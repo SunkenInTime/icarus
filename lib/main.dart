@@ -220,14 +220,18 @@ Future<void> main(List<String> args) async {
         }
       }
 
-      staticDrawingCursor = await CustomMouseCursor.icon(
-        CustomIcons.drawcursor,
-        size: 12,
-        hotX: 6,
-        hotY: 6,
-        color: Colors.white,
-      );
-      await initializeShapeRotationCursors();
+      // The vendored custom_mouse_cursor has no Linux side: its channel call
+      // never answers there, and the window stays black.
+      if (kIsWeb || defaultTargetPlatform != TargetPlatform.linux) {
+        staticDrawingCursor = await CustomMouseCursor.icon(
+          CustomIcons.drawcursor,
+          size: 12,
+          hotX: 6,
+          hotY: 6,
+          color: Colors.white,
+        );
+        await initializeShapeRotationCursors();
+      }
 
       registerIcarusAdapters(Hive);
 

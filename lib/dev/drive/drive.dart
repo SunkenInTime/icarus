@@ -189,6 +189,8 @@ import 'package:url_launcher_platform_interface/link.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 import 'package:window_manager/window_manager.dart';
 
+part 'film.dart';
+
 /// Starts the script in ICARUS_DRIVE_SCRIPT, if there is one, once the app
 /// is up. Call it after runApp.
 void startDrive() {
@@ -923,6 +925,7 @@ Future<void> _run(Map<String, dynamic> step) async {
   final name = step.keys.first;
   final value = step[name];
   final nth = (step['nth'] ?? 0) as int;
+  if (await _runFilmStep(name, value, step)) return;
   switch (name) {
     case 'wait':
       await _seconds(value as num);
