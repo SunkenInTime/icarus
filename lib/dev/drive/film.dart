@@ -152,7 +152,10 @@ class _Film {
     dispatcher.onBeginFrame = _engineBegin;
     dispatcher.onDrawFrame = _engineDraw;
     WidgetsBinding.instance.resetEpoch();
-    WidgetsBinding.instance.scheduleFrame();
+    // A frame the app asked for while the film was drawing them reached the
+    // engine and came back to nothing, so the binding still thinks one is on
+    // its way and asks for no more. Asking the engine itself gets one.
+    dispatcher.scheduleFrame();
     final ffmpeg = _ffmpeg;
     if (ffmpeg == null) throw StateError('no frame was filmed');
     await ffmpeg.stdin.close();
