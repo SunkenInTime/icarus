@@ -34,6 +34,7 @@ class _Film {
   final double scale;
 
   Process? _ffmpeg;
+  RandomAccessFile? _pipe;
   final _mouse = <List<num>>[];
   final _cues = <Map<String, Object>>[];
   late final Duration _start;
@@ -45,6 +46,9 @@ class _Film {
   var _running = false;
   Completer<void>? _stopped;
   final _waiters = <(int, Completer<void>)>[];
+  // Microseconds spent drawing, making the image, reading its pixels and
+  // handing them to the encoder.
+  final _spent = [0, 0, 0, 0];
 
   int get frame => _mouse.length;
   Duration get clock => Duration(microseconds: frame * 1000000 ~/ fps);
@@ -74,8 +78,11 @@ class _Film {
       while (_running) {
         final stamp = _start +
             Duration(microseconds: (frame + 1) * 1000000 ~/ fps);
+        final watch = Stopwatch()..start();
         binding.handleBeginFrame(stamp);
         binding.handleDrawFrame();
+        _spent[0] += watch.elapsedMicroseconds;
+        watch.reset();
         final layer =
             // The root layer is what the window shows.
             // ignore: invalid_use_of_protected_member
@@ -84,11 +91,17 @@ class _Film {
           Offset.zero & (_logical * ratio),
           pixelRatio: scale / ratio,
         );
+        _spent[1] += watch.elapsedMicroseconds;
+        watch.reset();
         final bytes = await image.toByteData();
+        _spent[2] += watch.elapsedMicroseconds;
+        watch.reset();
         final ffmpeg = _ffmpeg ??= await _encoder(image.width, image.height);
         image.dispose();
-        ffmpeg.stdin.add(bytes!.buffer.asUint8List());
-        await ffmpeg.stdin.flush();
+        // Straight into the pipe: a process's stdin takes a quarter of a
+        // second to pass a 4K frame along.
+        _pipe!.writeFromSync(bytes!.buffer.asUint8List());
+        _spent[3] += watch.elapsedMicroseconds;
         final at = _mouseAt;
         _mouse.add([
           at == null ? -1 : _round(at.dx),
@@ -115,17 +128,23 @@ class _Film {
   Future<Process> _encoder(int width, int height) async {
     _width = width;
     _height = height;
+    final pipe = '$path.frames';
+    if (File(pipe).existsSync()) File(pipe).deleteSync();
+    final made = Process.runSync('mkfifo', [pipe]);
+    if (made.exitCode != 0) throw StateError('mkfifo: ${made.stderr}');
     final ffmpeg = await Process.start('ffmpeg', [
       '-y', '-loglevel', 'error',
       '-f', 'rawvideo', '-pix_fmt', 'rgba',
-      '-s', '${width}x$height', '-r', '$fps', '-i', '-',
+      '-s', '${width}x$height', '-r', '$fps', '-i', pipe,
       // The encoder refuses odd sizes.
-      '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2',
+      if (width.isOdd || height.isOdd) ...['-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2'],
       '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '6',
       '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
       '$path.mp4',
     ]);
     unawaited(ffmpeg.stderr.transform(utf8.decoder).forEach(_log));
+    // Waits here until ffmpeg has the other end open.
+    _pipe = File(pipe).openSync(mode: FileMode.writeOnly);
     return ffmpeg;
   }
 
@@ -158,8 +177,9 @@ class _Film {
     dispatcher.scheduleFrame();
     final ffmpeg = _ffmpeg;
     if (ffmpeg == null) throw StateError('no frame was filmed');
-    await ffmpeg.stdin.close();
+    _pipe!.closeSync();
     final code = await ffmpeg.exitCode;
+    File('$path.frames').deleteSync();
     await File('$path.json').writeAsString(jsonEncode({
       'fps': fps,
       'scale': scale,
@@ -170,7 +190,9 @@ class _Film {
       'mouse': _mouse,
       'cues': _cues,
     }));
-    _log('FILM stop $path frames=$frame ffmpeg=$code');
+    final each = [for (final us in _spent) (us / 1000 / frame).round()];
+    _log('FILM stop $path frames=$frame ffmpeg=$code, ms a frame: '
+        'draw ${each[0]} image ${each[1]} pixels ${each[2]} encode ${each[3]}');
     if (code != 0) throw StateError('ffmpeg exited $code');
   }
 }
