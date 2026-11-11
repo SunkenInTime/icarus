@@ -18,6 +18,8 @@
 //   {"pull": [[x, y], ...], "ms": n?}  travels to the first point, presses,
 //                                      moves through the rest, lets go
 //   {"cue": name}                      names this frame in path.json
+//   {"type": text, "cps": 14?}         types into the last text field on
+//                                      screen, a letter at a time
 //
 // Animations the app runs on tickers follow the film's clock. Timers and
 // stopwatches in the app still run on the wall clock, which is faster than
@@ -344,7 +346,10 @@ Future<void> _pull(List<Offset> points, {Duration? over}) async {
   await _travel(points.first);
   await _beat(0.08);
   _mouseDown();
-  await _beat(0.1);
+  // No pause with the button down: the app times a long press on the wall
+  // clock, which runs several times faster than the film, and would take a
+  // held press on an agent for one.
+  await _nextFrame();
   for (final to in points.skip(1)) {
     await _travel(to, over: over);
   }
@@ -383,6 +388,29 @@ Future<bool> _runFilmStep(
       await _beat(value as num);
     case 'cue':
       _film?.cue(value as String);
+    case 'type':
+      EditableTextState? field;
+      void visit(Element element) {
+        if (element case StatefulElement(:final EditableTextState state)) {
+          field = state;
+        }
+        element.visitChildElements(visit);
+      }
+      WidgetsBinding.instance.rootElement?.visitChildElements(visit);
+      final text = value as String;
+      final each = 1 / ((step['cps'] ?? 14) as num);
+      for (var i = 1; i <= text.length; i++) {
+        field!.userUpdateTextEditingValue(
+          TextEditingValue(
+            text: text.substring(0, i),
+            selection: TextSelection.collapsed(offset: i),
+          ),
+          SelectionChangedCause.keyboard,
+        );
+        _film?.cue('key');
+        // People don't type evenly: a little longer after a space.
+        await _beat(text[i - 1] == ' ' ? each * 1.6 : each);
+      }
     case 'move':
       await _travel(_point(step, name), over: over());
     case 'moveText':
