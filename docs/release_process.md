@@ -197,6 +197,9 @@ offering it after relaunch. Store installs update only through the Store.
   refuse an unsigned build.
 - A green PR check does not prove Azure login, signing permissions or an
   end-to-end signed release.
+- Linux builds have no in-app updater. They ask the GitHub Releases API for the
+  newest release that carries `icarus-x86_64.AppImage`, and the update dialog
+  opens its download. A release without that asset is never offered to Linux.
 
 ## Azure signing
 
