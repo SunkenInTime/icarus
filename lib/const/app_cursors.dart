@@ -1,14 +1,10 @@
 import 'package:custom_mouse_cursor/custom_mouse_cursor.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:icarus/const/settings.dart';
 
 CustomMouseCursor? staticDrawingCursor;
 CustomMouseCursor? shapeRotationCursor;
 CustomMouseCursor? activeShapeRotationCursor;
-
-bool get _customCursorsSupported =>
-    kIsWeb || defaultTargetPlatform != TargetPlatform.linux;
 
 Future<CustomMouseCursor?> iconCursor(
   IconData icon, {
@@ -18,7 +14,6 @@ Future<CustomMouseCursor?> iconCursor(
   required Color color,
   List<Shadow>? shadows,
 }) async {
-  if (!_customCursorsSupported) return null;
   return CustomMouseCursor.icon(
     icon,
     size: size,
