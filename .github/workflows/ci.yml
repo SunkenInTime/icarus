@@ -1003,21 +1003,28 @@ jobs:
             if (done.length === 0 || skipped.length > 0) process.exit(1);
           ' "$REPORT"
 
+  # Builds the Linux client and packs it as an AppImage anyone can download
+  # from the run and try.
   linux-build:
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The oldest supported runner: an AppImage needs at least the glibc it was
+    # built against, and 22.04's (2.35) reaches Debian 12 and Mint 21 as well.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
     steps:
       - name: Checkout Tested Commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ env.TESTED_SHA }}
 
+      # libstdc++-12-dev: 22.04's clang builds against the newest GCC it finds
+      # and needs that one's headers. desktop-file-utils lets appimagetool
+      # check the desktop entry.
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev xvfb
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev desktop-file-utils xvfb
 
       - uses: ./.github/actions/setup-flutter
 
@@ -1032,6 +1039,16 @@ jobs:
 
       - name: Check The Library Engine Ships
         run: test -s build/linux/x64/release/bundle/lib/libsqlite3.so
+
+      - name: Pack AppImage
+        run: bash scripts/package_linux_appimage.sh
+
+      - name: Upload AppImage
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: icarus-linux-appimage-${{ env.TESTED_SHA }}
+          path: build/appimage/Icarus-*-x86_64.AppImage
+          if-no-files-found: error
 
       - name: Open A Library Store In A Release Build
         run: |

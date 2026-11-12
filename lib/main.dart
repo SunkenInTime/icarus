@@ -87,6 +87,7 @@ import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/startup/cloud_bootstrap.dart';
 import 'package:icarus/startup/app_instance.dart';
 import 'package:icarus/startup/hive_store_launch.dart';
+import 'package:icarus/startup/launch_argument.dart';
 import 'package:icarus/startup/launch_clock.dart';
 import 'package:icarus/startup/startup_watch.dart';
 import 'package:icarus/library_store/library_store_open.dart'
@@ -833,9 +834,10 @@ class _MyAppState extends ConsumerState<MyApp> {
   /// Replays in one launch open together, so several land on the Replays
   /// tab instead of each opening the viewer in turn.
   void _handleIncomingArguments(
-    List<String> arguments, {
+    List<String> launchArguments, {
     required String source,
   }) {
+    final arguments = launchArguments.map(launchArgumentPath).toList();
     if (arguments.isNotEmpty) _dropLaunchIntro();
     final replays = arguments.where(isReplayPath).toList();
     if (replays.isNotEmpty) unawaited(openReplays(ref, replays));
