@@ -464,6 +464,7 @@ sealed class PageRow extends Row {
     'deleted',
     'deletedAt',
     'deletedBy',
+    'restorableUntil',
   };
 
   static Decoded<ReadablePageRow> decode(Object? json) =>
@@ -485,6 +486,10 @@ sealed class PageRow extends Row {
         }
         if (deletedAt == null && fields.has('deletedBy')) {
           fields.reject('who deleted a page comes with when');
+        }
+        final restorableUntil = fields.optionalTime('restorableUntil');
+        if (deletedAt == null && restorableUntil != null) {
+          fields.reject('how long a page can be restored comes with when');
         }
         final unknown = fields.rest(_known);
         return () => switch ((deleted, deletedAt)) {
@@ -518,6 +523,7 @@ sealed class PageRow extends Row {
             revision: revision,
             deletedAt: deletedAt,
             deletedBy: deletedBy!,
+            restorableUntil: restorableUntil,
             unknownFields: unknown,
           ),
         };
@@ -597,6 +603,8 @@ sealed class ReadablePageRow extends PageRow {
       'deletedAt': deletedAt.millisecondsSinceEpoch,
       'deletedBy': deletedBy.toJson(),
     },
+    if (this case ConfirmedTrashedPage(restorableUntil: final until?))
+      'restorableUntil': until.millisecondsSinceEpoch,
   };
 }
 
@@ -658,6 +666,17 @@ sealed class TrashedPage extends ReadablePageRow {
     required super.isAutoNamed,
     required super.unknownFields,
   }) : super._();
+
+  LivePage restored() => LivePage(
+    publicId: publicId,
+    strategyPublicId: strategyPublicId,
+    name: name,
+    isAutoNamed: isAutoNamed,
+    sortIndex: sortIndex,
+    isAttack: isAttack,
+    revision: revision,
+    unknownFields: unknownFields,
+  );
 }
 
 final class PendingTrashedPage extends TrashedPage {
@@ -683,12 +702,19 @@ final class ConfirmedTrashedPage extends TrashedPage {
     required super.revision,
     required this.deletedAt,
     required this.deletedBy,
+    this.restorableUntil,
     super.isAutoNamed,
     super.unknownFields = JsonObject.empty,
   }) : super._();
 
   final DateTime deletedAt;
   final PageDeleter deletedBy;
+  final DateTime? restorableUntil;
+
+  bool restorableAt(DateTime now) => switch (restorableUntil) {
+    final until? => now.isBefore(until),
+    null => false,
+  };
 }
 
 final class UnreadablePage extends PageRow {

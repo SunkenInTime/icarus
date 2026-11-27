@@ -138,6 +138,7 @@ EditMaking editOf(
     PageAddOp(:final pagePublicId) ||
         PagePatchOp(:final pagePublicId) ||
         PageReorderOp(:final pagePublicId) ||
+        PageRestoreOp(:final pagePublicId) ||
         PageSettingsPatchOp(:final pagePublicId) ||
         ElementAddOp(:final pagePublicId) ||
         ElementDeleteOp(:final pagePublicId) ||
@@ -170,6 +171,7 @@ Edit editOfAnotherLife(StrategyOp op) => PlainEdit._(op, switch (op) {
   PageReorderOp(:final pagePublicId) ||
   PageSettingsPatchOp(:final pagePublicId) ||
   PageDeleteOp(:final pagePublicId) ||
+  PageRestoreOp(:final pagePublicId) ||
   ElementAddOp(:final pagePublicId) ||
   ElementDeleteOp(:final pagePublicId) ||
   ElementReorderOp(:final pagePublicId) ||

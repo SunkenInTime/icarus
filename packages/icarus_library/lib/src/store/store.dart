@@ -1481,6 +1481,7 @@ final class LibraryStore {
         PagePatchOp() ||
         PageDeleteOp() ||
         PageReorderOp() ||
+        PageRestoreOp() ||
         PageSettingsPatchOp() => const [],
         PageAddOp(copyContentFromPagePublicId: null, :final pagePublicId) => [
           digestOf(pagePublicId),
@@ -1615,7 +1616,10 @@ final class LibraryStore {
         return CopyLeavesRowsBehind(source);
       }
     }
-    if (op is PageAddOp || op is PageDeleteOp || op is PageReorderOp) {
+    if (op is PageAddOp ||
+        op is PageDeleteOp ||
+        op is PageReorderOp ||
+        op is PageRestoreOp) {
       if (strategy.unplacedPages.firstOrNull case final row?) {
         return UnplacedRowInTheWay(row.ref);
       }

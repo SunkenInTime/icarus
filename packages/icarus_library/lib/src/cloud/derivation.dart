@@ -35,7 +35,8 @@ bool _oversized(PendingOp entry) =>
 
 String? _ownPage(StrategyOp op) => switch (op) {
   PageAddOp(:final pagePublicId) ||
-  PageDeleteOp(:final pagePublicId) => pagePublicId,
+  PageDeleteOp(:final pagePublicId) ||
+  PageRestoreOp(:final pagePublicId) => pagePublicId,
   _ => null,
 };
 
@@ -948,10 +949,11 @@ Set<ResultSubject> resultsNeeded(CloudQueue queue, DateTime now) => {
     if (lastId != null) {
       final last = index.byId[lastId]! as PendingOp;
       holds.add(
-        BehindEntry(
-          last.id,
-          last.op is PageAddOp ? Dependency.pageAdd : Dependency.pageDelete,
-        ),
+        BehindEntry(last.id, switch (last.op) {
+          PageAddOp() => Dependency.pageAdd,
+          PageRestoreOp() => Dependency.pageRestore,
+          _ => Dependency.pageDelete,
+        }),
       );
     }
   }

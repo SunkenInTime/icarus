@@ -364,6 +364,9 @@ final class Model {
     if (answer case RejectedAnswer(reason: RejectionReason.rowReplaced)) {
       count('ops refused as naming a row life that was replaced');
     }
+    if (op is PageRestoreOp) {
+      count('own restores answered ${answer.runtimeType}');
+    }
     if (answer case AppliedAnswer()) {
       final target = checkTargetOf(op);
       final named = expectedOf(op);
@@ -833,6 +836,15 @@ final class Model {
         expectedPageRevision: page.revision,
         name: 'Renamed ${random.nextInt(100)}',
       );
+    }
+    if (roll == 18) {
+      final trashed = [
+        for (final page in rows.pages)
+          if (page is TrashedPage) page.publicId,
+      ];
+      if (trashed.isEmpty) return null;
+      count('restores made');
+      return PageRestoreOp(opId: opId, pagePublicId: pick(trashed));
     }
     if (roll == 17 && pages.length > 2) {
       final page = pick(pages);
@@ -1833,6 +1845,10 @@ final class Model {
           if (page is LivePage) page.publicId,
       ];
       final kind = random.nextInt(14);
+      final trashedPages = [
+        for (final page in server.rows.pages)
+          if (page is TrashedPage) page.publicId,
+      ];
       final deleting = [
         for (final entry in client.queue.entries)
           if (entry case PendingOp(
@@ -1888,6 +1904,10 @@ final class Model {
           fresh('t'),
           pick(livePages),
           expected: server.rows.strategy.revision,
+        ),
+        5 when trashedPages.isNotEmpty => PageRestoreOp(
+          opId: fresh('t'),
+          pagePublicId: pick(trashedPages),
         ),
         _ => movePatch(
           fresh('t'),
@@ -2302,6 +2322,9 @@ const minimums = {
   'read refusals not taken: not newer than the content taken': 100,
   'read refusals not taken: older than the last refusal taken': 1,
   'read refusals not taken: from an ended connection': 12,
+  'restores made': 100,
+  'own restores answered AppliedAnswer': 30,
+  'teammate page.restore': 2,
 };
 
 void main() {

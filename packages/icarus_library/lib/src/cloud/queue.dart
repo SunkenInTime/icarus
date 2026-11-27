@@ -557,6 +557,7 @@ enum Dependency {
   pageChange,
   pageAdd,
   pageDelete,
+  pageRestore,
   pageWork,
 }
 
@@ -1127,7 +1128,8 @@ Target checkTargetOf(StrategyOp op) => switch (op) {
   StrategyPatchOp() ||
   PageAddOp() ||
   PageDeleteOp() ||
-  PageReorderOp() => const StrategyTarget(),
+  PageReorderOp() ||
+  PageRestoreOp() => const StrategyTarget(),
   _ => targetOf(op),
 };
 
@@ -1136,7 +1138,8 @@ LandedShape _shapeOf(StrategyOp sent) => switch (sent) {
   LineupGroupPatchOp(merge: _?) ||
   PageAddOp() ||
   PageDeleteOp() ||
-  PageReorderOp() => LandedShape.partial,
+  PageReorderOp() ||
+  PageRestoreOp() => LandedShape.partial,
   _ => LandedShape.whole,
 };
 
@@ -1948,7 +1951,9 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
   }
   if (base case HeaderRead(:final strategy)) {
     for (final work in edit.landed) {
-      if (work.op case PageAddOp(:final pagePublicId)
+      if (work.op
+          case PageAddOp(:final pagePublicId) ||
+              PageRestoreOp(:final pagePublicId)
           when work.own &&
               _listShowsLanded(strategy, work, before.strategy?.life) &&
               !edit.shown.pages.containsKey(pagePublicId)) {
@@ -2196,6 +2201,7 @@ String? _namedPage(StrategyOp op) => switch (op) {
   PagePatchOp(:final pagePublicId) ||
   PageDeleteOp(:final pagePublicId) ||
   PageReorderOp(:final pagePublicId) ||
+  PageRestoreOp(:final pagePublicId) ||
   PageSettingsPatchOp(:final pagePublicId) ||
   ElementAddOp(:final pagePublicId) ||
   ElementDeleteOp(:final pagePublicId) ||

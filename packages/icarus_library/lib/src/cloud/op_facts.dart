@@ -98,7 +98,8 @@ Target targetOf(StrategyOp op) => switch (op) {
   StrategyPatchOp() ||
   PageAddOp() ||
   PageDeleteOp() ||
-  PageReorderOp() => const StrategyTarget(),
+  PageReorderOp() ||
+  PageRestoreOp() => const StrategyTarget(),
   PagePatchOp(:final pagePublicId) => PageTarget(pagePublicId),
   PageSettingsPatchOp(:final pagePublicId) => SettingsTarget(pagePublicId),
   ElementAddOp(:final elementPublicId) ||
@@ -112,7 +113,10 @@ Target targetOf(StrategyOp op) => switch (op) {
 };
 
 bool renumbersPages(StrategyOp op) =>
-    op is PageAddOp || op is PageDeleteOp || op is PageReorderOp;
+    op is PageAddOp ||
+    op is PageDeleteOp ||
+    op is PageReorderOp ||
+    op is PageRestoreOp;
 
 Iterable<String> pagesNeeded(StrategyOp op) => switch (op) {
   StrategyPatchOp() => const [],
@@ -122,6 +126,7 @@ Iterable<String> pagesNeeded(StrategyOp op) => switch (op) {
   PagePatchOp(:final pagePublicId) ||
   PageDeleteOp(:final pagePublicId) ||
   PageReorderOp(:final pagePublicId) ||
+  PageRestoreOp(:final pagePublicId) ||
   PageSettingsPatchOp(:final pagePublicId) ||
   ElementAddOp(:final pagePublicId) ||
   ElementDeleteOp(:final pagePublicId) ||
@@ -172,6 +177,7 @@ StrategyOp _rewritten(StrategyOp op, String opId, int? to) => switch (op) {
     sortIndex: op.sortIndex,
     expectedStrategyRevision: to ?? op.expectedStrategyRevision,
   ),
+  PageRestoreOp() => PageRestoreOp(opId: opId, pagePublicId: op.pagePublicId),
   PageSettingsPatchOp() => PageSettingsPatchOp(
     opId: opId,
     pagePublicId: op.pagePublicId,
@@ -255,6 +261,7 @@ int? expectedOf(StrategyOp op) => switch (op) {
   PageDeleteOp(:final expectedStrategyRevision) ||
   PageReorderOp(:final expectedStrategyRevision) => expectedStrategyRevision,
   PagePatchOp(:final expectedPageRevision) => expectedPageRevision,
+  PageRestoreOp() => null,
   PageSettingsPatchOp(:final expectedPageSettingsRevision) =>
     expectedPageSettingsRevision,
   ElementAddOp(:final expectedElementRevision) => expectedElementRevision,
@@ -327,7 +334,8 @@ CheckKind checkKindOf(StrategyOp sent) => switch (sent) {
   ElementDeleteOp(lastWriterWins: true) ||
   LineupGroupDeleteOp(lastWriterWins: true) => CheckKind.none,
   ElementAddOp(expectedElementRevision: null) ||
-  LineupGroupAddOp(expectedLineupRevision: null) => CheckKind.none,
+  LineupGroupAddOp(expectedLineupRevision: null) ||
+  PageRestoreOp() => CheckKind.none,
   _ => CheckKind.revision,
 };
 
@@ -375,6 +383,7 @@ Entity entityOf(StrategyOp op) => switch (op) {
   PageAddOp(:final pagePublicId) ||
   PageDeleteOp(:final pagePublicId) ||
   PageReorderOp(:final pagePublicId) ||
+  PageRestoreOp(:final pagePublicId) ||
   PagePatchOp(:final pagePublicId) => ThePage(pagePublicId),
   _ => TheRow(targetOf(op)),
 };

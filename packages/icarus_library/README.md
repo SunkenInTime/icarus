@@ -15,7 +15,10 @@ the words it uses (Row, Element, Store, Base, Op, Pending op) are the ones in
   `ReadablePageSettings` or `UnreadablePageSettings`; `PageRow` a
   `LivePage`, a `TrashedPage` (`PendingTrashedPage`, deleted by an op the
   server has not confirmed, or `ConfirmedTrashedPage` with the time and who
-  deleted it: `DeletedByYou`, `DeletedByName` or `DeleterUnknown`) or an
+  deleted it: `DeletedByYou`, `DeletedByName` or `DeleterUnknown`, and, as
+  the page list lists it, `restorableUntil`; `restorableAt(now)` is true only
+  before that, so a row the server lists until its daily purge is not offered)
+  or an
   `UnreadablePage`; `ElementRow` a `LiveElement`, `DeletedElement` or
   `UnreadableElement`; `LineupGroupRow` a `LiveLineupGroup`,
   `DeletedLineupGroup` or `UnreadableLineupGroup`. A `ReadableStrategy` has
@@ -23,7 +26,7 @@ the words it uses (Row, Element, Store, Base, Op, Pending op) are the ones in
 - **Payloads**: an element or lineup group payload stays canonical JSON
   (`{kind, payloadVersion, data}`). The app turns it into a drawn item at the
   edge of the editor.
-- **Ops**: the fourteen the server takes, as the sealed `StrategyOp`, sent
+- **Ops**: the fifteen the server takes, as the sealed `StrategyOp`, sent
   exactly as the app sends them today (`toJson`).
 - **`applyOp`**: given a strategy's rows and an op, the rows the server would
   hold after accepting it, what an undo puts back, and which rows and fields
@@ -157,8 +160,8 @@ the words it uses (Row, Element, Store, Base, Op, Pending op) are the ones in
   turns it into an op against the rows as they are when the user presses
   undo, with their current revisions, so a run of undos works for every
   row kind. It answers `UndoReady(op)`; `RestoreFromTrash(page)` for a
-  deleted page, since restoring from the trash is a call of its own and
-  not an op; `NothingToUndo` when every field is already back; or
+  deleted page, which the app still restores with a call of its own, while
+  `PageRestoreOp` restores it through the cloud queue; `NothingToUndo` when every field is already back; or
   `UndoBlocked` with `TargetGone`, `TargetUnreadable`, `ChangedSince` (a
   field the edit wrote now holds something else, so the undo would
   overwrite a change not in the history being undone) or `CannotClear`.
@@ -1508,7 +1511,11 @@ refused (`NumbersUnreadable`), and local strategies are untouched. Getting out o
 
 **Reads never commit.** `readStrategy` and `readPage` return the drawn rows
 (the cached rows with landed work and then the queue applied) and the queue's
-views and tally, as recorded. Finding a held queue changes the summary in
+views and tally, as recorded. A queued `PageRestoreOp` is drawn as the server
+applies it: the page is live again at its place, renamed if it is auto-named,
+and the strategy one revision on; its content reads `ContentNotRead`, with
+whatever rows the store held from before the delete, until a result of the page
+arrives. Finding a held queue changes the summary in
 memory to the counts of the cached rows the held pages draw, saved with the
 next commit. Drawing a page loads the pages that hold
 the rows its queued and landed work act on, so a page draws the same in a
