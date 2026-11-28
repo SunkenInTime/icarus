@@ -87,8 +87,9 @@ void main() {
     });
 
     test(
-      'an item edit that names no page stays drawn, as on main, when its '
-      'page-gone, later than its answer, is taken before the answer lands',
+      'an item edit that names no page, landed on the row the store held, is '
+      'retired when its page-gone, later than its answer, is taken before the '
+      'answer lands',
       () {
         final client = connectedOn();
         client.must(arrivalAt(client, headerReadOf(initialRows()), pointAt(2)));
@@ -106,7 +107,7 @@ void main() {
           ),
         );
         expect(client.queue.entry('move'), isNull);
-        expect(client.queue.landed, hasLength(1));
+        expect(client.queue.landed, isEmpty);
       },
     );
 

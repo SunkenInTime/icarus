@@ -116,6 +116,14 @@ enum StallExit {
     goesAgain: 'a read that shows it, or an edit (which starts the quiet '
         'period again)',
   ),
+  landedItemNotShown(
+    title: 'Accepted work waiting for its item to be shown',
+    waitsFor: 'a read of the page the item is on',
+    calls: 'nothing',
+    onScreen: null,
+    goesAgain: 'a read that shows the item: its page open in the editor, or '
+        'read for other work',
+  ),
   viewerOnly(
     title: 'Edit access lost, and the page list says this account can view',
     waitsFor: 'a page list saying this account edits',
@@ -364,6 +372,7 @@ enum StallExit {
       replaced ||
       deletedOnServer ||
       refusedEdit ||
+      landedItemNotShown ||
       notBeingRead =>
         'never',
     };
@@ -420,6 +429,7 @@ enum StallExit {
         replaced ||
         deletedOnServer ||
         refusedEdit ||
+        landedItemNotShown ||
         notBeingRead =>
           'no calls',
       };

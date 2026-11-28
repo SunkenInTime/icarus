@@ -125,10 +125,9 @@ void main() {
         'the store took, is recorded: one read in three minutes, not the '
         'settle ladder', () {
       inWorld((world) {
-        world.commitMove(1);
-        world.settle();
-        world.teammateDeletesPage(pageId);
         final live = listNow(world);
+        world.commitRename(strategyId, 'rename');
+        world.settle();
         world.server.overrideRead = (call) => call.page == null ? live : null;
         world.sender
           ..liveOpened(strategyId, theList)
