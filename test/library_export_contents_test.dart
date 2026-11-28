@@ -229,6 +229,15 @@ void main() {
       ],
       contains('icarus-library-backup/root_strategies/Orphan.ica'),
     );
+    final manifest = ArchiveManifest.fromJson(jsonDecode(File(path.join(
+      backup.path,
+      libraryBackupRootDirectoryName,
+      archiveMetadataFileName,
+    )).readAsStringSync()));
+    final orphan =
+        manifest.strategies.singleWhere((strategy) => strategy.name == 'Orphan');
+    expect(orphan.archivePath, 'root_strategies/Orphan.ica');
+    expect(orphan.folderManifestId, isNull);
   });
 
   test(
@@ -271,8 +280,14 @@ void main() {
         strategies.values.singleWhere((strategy) => strategy.name == orphan.name);
     expect(back.folderID, isNull);
     expect(
-      [for (final page in back.pages) page.id],
-      [for (final page in orphan.pages) page.id],
+      [
+        for (final page in back.pages)
+          [page.id, for (final image in page.imageData) image.pictureId],
+      ],
+      [
+        for (final page in orphan.pages)
+          [page.id, for (final image in page.imageData) image.pictureId],
+      ],
     );
     final pictures = path.join(strategyFolderPath(support, back.id), 'images');
     for (final (index, name) in placed.indexed) {
@@ -342,6 +357,10 @@ void main() {
       },
       containsPair('Inside plan', inside.manifestId),
     );
+    for (final strategy in manifest.strategies) {
+      expect(File(path.join(root, strategy.archivePath)).existsSync(), isTrue,
+          reason: strategy.archivePath);
+    }
     expect(
       Hive.box<Folder>(HiveBoxNames.foldersBox).get('folder-stranded')!.parentID,
       'folder-gone',
