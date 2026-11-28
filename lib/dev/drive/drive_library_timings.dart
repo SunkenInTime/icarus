@@ -148,6 +148,10 @@ Future<List<String>> editToSavedLines(
   ];
 }
 
+String switchWindowLine(List<Duration> times, {required int items}) =>
+    'SWITCHWINDOW from reading the page on screen to the next page shown, '
+    '$items items on a page, ${times.length} switches: ${_spread(times)}';
+
 String backupLine(List<Duration> times, int bytes) =>
     'BACKUPTIME the whole library, '
     '${const LocalLibrary().storedStrategies.length} strategies, '

@@ -2635,6 +2635,91 @@ Future<void> _run(Map<String, dynamic> step) async {
         }
       }
       _log(backupLine(times, bytes));
+    case 'keysInARow':
+      await _expectKeyFocus();
+      final gap = Duration(milliseconds: ((step['gapMs'] ?? 10) as num).toInt());
+      final combos = value as List;
+      final pageAtFirstKey = c.read(strategyPageSessionProvider).activePageId;
+      for (final (index, combo) in combos.indexed) {
+        if (index > 0) await Future<void>.delayed(gap);
+        final session = c.read(strategyPageSessionProvider);
+        final phase = c.read(transitionProvider).phase;
+        _log('KEYS ${(combo as List).join('+')} on page '
+            '${session.activePageId}, transition ${phase.name}, '
+            '${session.isApplyingPage ? 'applying' : 'not applying'}');
+        final last = index == combos.length - 1;
+        if (last &&
+            step['lastWhileSwitching'] == true &&
+            (phase != PageTransitionPhase.preparing ||
+                session.activePageId != pageAtFirstKey)) {
+          _failedSteps++;
+          _log('FAIL keysInARow: the last key landed on page '
+              '${session.activePageId} with the transition ${phase.name}, '
+              'not while the switch from $pageAtFirstKey was under way');
+        }
+        _press(combo.cast<String>());
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await _frames();
+    case 'removeAgent':
+      c.read(agentProvider.notifier).removeAgentAsAction(value as String);
+      await _frames();
+    case 'expectActivePage':
+      final strategyId = c.read(strategyProvider).strategyId!;
+      final pages = [
+        ...const LocalLibrary().storedStrategy(strategyId)!.pages,
+      ]..sort((a, b) => a.sortIndex.compareTo(b.sortIndex));
+      final expected = pages[value as int].id;
+      final active = c.read(strategyPageSessionProvider).activePageId;
+      _log('ACTIVE page $active');
+      if (active != expected) {
+        _failedSteps++;
+        _log('FAIL expectActivePage: the editor is on page $active, expected '
+            '$expected');
+      }
+    case 'storedPageHolds':
+      final strategyId = c.read(strategyProvider).strategyId!;
+      final pages = [
+        ...const LocalLibrary().storedStrategy(strategyId)!.pages,
+      ]..sort((a, b) => a.sortIndex.compareTo(b.sortIndex));
+      final page = pages[(step['page'] ?? 0) as int];
+      final holds = [
+        ...page.agentData,
+        ...page.abilityData,
+        ...page.textData,
+        ...page.utilityData,
+      ].any((item) => item.id == value) ||
+          page.drawingData.any((drawing) => drawing.id == value);
+      final expected = step['expect'] != false;
+      _log('STORED page ${page.name} ${holds ? 'holds' : 'does not hold'} '
+          '$value');
+      if (holds != expected) {
+        _failedSteps++;
+        _log('FAIL storedPageHolds: page ${page.name} '
+            '${holds ? 'holds' : 'does not hold'} $value, expected it '
+            '${expected ? 'to' : 'not to'}');
+      }
+    case 'pageSwitchWindow':
+      final pages = c.read(strategyPageSessionProvider).availablePageIds;
+      final session = c.read(strategyPageSessionProvider.notifier);
+      final times = <Duration>[];
+      for (var run = 0; run < (value as int); run++) {
+        final from = c.read(strategyPageSessionProvider).activePageId;
+        final to = pages.firstWhere((page) => page != from);
+        final clock = Stopwatch()..start();
+        await session.setActivePage(to);
+        times.add(clock.elapsed);
+        await _frames();
+      }
+      _log(switchWindowLine(
+        times,
+        items: c.read(agentProvider).length +
+            c.read(abilityProvider).length +
+            c.read(drawingProvider).elements.length +
+            c.read(textProvider).length +
+            c.read(placedImageProvider).images.length +
+            c.read(utilityProvider).length,
+      ));
     case 'openFirstFrame':
       await _openFirstFrame(step);
     case 'loadCopyCost':

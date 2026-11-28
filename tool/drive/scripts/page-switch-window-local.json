@@ -1,0 +1,16 @@
+[
+  {"wait": 10},
+  {"tapIcon": "x", "optional": true},
+  {"resize": [1600, 900]},
+  {"tapText": "Three hundred items"},
+  {"wait": 8},
+  {"tapIcon": "x", "optional": true},
+  {"pageSwitchWindow": 20},
+  {"tapIcon": "house300"},
+  {"wait": 4},
+  {"tapText": "Three thousand items"},
+  {"wait": 20},
+  {"tapIcon": "x", "optional": true},
+  {"pageSwitchWindow": 20},
+  {"exit": 0}
+]

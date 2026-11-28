@@ -8,6 +8,7 @@ import 'package:hive_ce/hive.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/folder_icons.dart';
 import 'package:icarus/const/hive_boxes.dart';
+import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/domain/folder.dart';
 import 'package:icarus/library_rows/strategy_as_rows.dart';
@@ -15,6 +16,7 @@ import 'package:icarus/library_store/hive_library.dart';
 import 'package:icarus/library_store/library_migration.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/strategy/strategy_import_export.dart';
 import 'package:icarus_library/icarus_library.dart';
@@ -36,6 +38,8 @@ final _storeHoldsOut =
     Platform.environment['ICARUS_STORE_HOLDS_LIBRARY_FIXTURE'];
 final _styledFoldersOut =
     Platform.environment['ICARUS_STYLED_FOLDERS_FIXTURE'];
+
+final _switchWindowOut = Platform.environment['ICARUS_SWITCH_WINDOW_FIXTURE'];
 
 const newerBuildId = 'fixture-newer-build';
 
@@ -102,6 +106,57 @@ Future<void> writeStyledFoldersFixture(Directory out) async {
             .copyWith(id: id, name: name, folderID: folder),
     ],
     folders: [outer, inner],
+  );
+  await Hive.close();
+}
+
+StrategyPage _pageOfAbout(int items, {required String id, required int index}) {
+  final parts = <StrategyPage>[];
+  var held = 0;
+  while (held < items) {
+    final part = generatedPage(
+      id: '$id-part-${parts.length}',
+      sortIndex: index,
+      optionals: Optionals.set,
+      isAttack: true,
+      itemPrefix: '$id-${parts.length}',
+    );
+    parts.add(part);
+    held += part.agentData.length +
+        part.abilityData.length +
+        part.drawingData.length +
+        part.textData.length +
+        part.utilityData.length;
+  }
+  return parts.first.copyWith(
+    id: id,
+    agentData: [for (final part in parts) ...part.agentData],
+    abilityData: [for (final part in parts) ...part.abilityData],
+    drawingData: [for (final part in parts) ...part.drawingData],
+    textData: [for (final part in parts) ...part.textData],
+    utilityData: [for (final part in parts) ...part.utilityData],
+    imageData: const [],
+    lineUpGraph: LineUpGraph.empty,
+  );
+}
+
+Future<void> writeSwitchWindowFixture(Directory out) async {
+  await openScratchHive(
+    out,
+    strategies: [
+      for (final (items, name) in [
+        (300, 'Three hundred items'),
+        (3000, 'Three thousand items'),
+      ])
+        generatedStrategy(Optionals.unset).copyWith(
+          id: 'fixture-switch-$items',
+          name: name,
+          pages: [
+            for (final index in [0, 1])
+              _pageOfAbout(items, id: 'switch-$items-p$index', index: index),
+          ],
+        ),
+    ],
   );
   await Hive.close();
 }
@@ -305,6 +360,19 @@ void main() {
     },
     skip: _styledFoldersOut == null
         ? 'set ICARUS_STYLED_FOLDERS_FIXTURE to a new folder'
+        : false,
+  );
+
+  test(
+    'writes a library of two strategies of two pages each, one of about 300 '
+    'items a page and one of about 3,000',
+    () async {
+      final out = Directory(_switchWindowOut!)..createSync(recursive: true);
+      expect(out.listSync(), isEmpty, reason: 'give the fixture a new folder');
+      await writeSwitchWindowFixture(out);
+    },
+    skip: _switchWindowOut == null
+        ? 'set ICARUS_SWITCH_WINDOW_FIXTURE to a new folder'
         : false,
   );
 
