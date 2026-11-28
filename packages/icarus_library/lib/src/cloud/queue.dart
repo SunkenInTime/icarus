@@ -1987,7 +1987,8 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
   for (final work in [...edit.landed]) {
     if (!_alreadyShown(edit.shown, work) &&
         (edit.strategy.presence == Presence.gone ||
-            !_goneSince(edit.shown, work))) {
+            !_goneSince(edit.shown, work) &&
+                !_leftWithItsRow(edit.shown, work))) {
       continue;
     }
     edit.landed.remove(work);
@@ -2162,6 +2163,20 @@ bool _goneSince(Shown shown, LandedWork work) {
     (null, _) => false,
   };
   return ownSaysGone || listSaysGone;
+}
+
+bool _leftWithItsRow(Shown shown, LandedWork work) {
+  if (_namedPage(work.op) != null) return false;
+  final target = targetOf(work.op);
+  if (target is! ElementTarget && target is! LineupTarget) return false;
+  if (shown.rows.containsKey(target)) return false;
+  return switch (shown.tombstones[target]) {
+    Removed(:final order, :final held?) =>
+      !order.isBefore(work.answeredAt.order) &&
+          held.revisionOnTheWire == work.revision - 1 &&
+          held.lifeOnTheWire == work.life,
+    _ => false,
+  };
 }
 
 String? _namedPage(StrategyOp op) => switch (op) {
@@ -3051,7 +3066,8 @@ void _landed(
   );
   if (!_alreadyShown(edit.shown, work) &&
       (edit.strategy.presence == Presence.gone ||
-          !_goneSince(edit.shown, work))) {
+          !_goneSince(edit.shown, work) &&
+              !_leftWithItsRow(edit.shown, work))) {
     edit.landed
       ..add(work)
       ..sort((a, b) => a.compareTo(b));

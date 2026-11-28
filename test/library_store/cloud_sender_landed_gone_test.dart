@@ -28,9 +28,10 @@ void main() {
   });
 
   test(
-      'a move that names no page, landing on a page a teammate deletes, stays '
-      'drawn as on main, and the sender reads for it 7 times in the next '
-      'hour, as main does', () {
+      'a move that names no page, landing on the row the store held, on a '
+      'page a teammate deletes, is retired once a read of that page shows it '
+      'gone, and the sender stops reading for it (on main it stayed, read for '
+      '7 times an hour)', () {
     inWorld((world) {
       world.settle();
       final page =
@@ -44,8 +45,8 @@ void main() {
       world.settle(const Duration(minutes: 2));
       final reads = world.server.readCalls.length;
       world.settle(const Duration(hours: 1));
-      expect(world.cloud().queue.landed, hasLength(1));
-      expect(world.server.readCalls.length - reads, 7);
+      expect(world.cloud().queue.landed, isEmpty);
+      expect(world.server.readCalls.length - reads, lessThanOrEqualTo(1));
     });
   });
 }
