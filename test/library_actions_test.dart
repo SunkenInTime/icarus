@@ -26,6 +26,7 @@ import 'package:icarus/widgets/folder_edit_dialog.dart';
 import 'package:icarus/widgets/folder_navigator.dart';
 import 'package:icarus/widgets/library_breadcrumb.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:toastification/toastification.dart';
 
 import 'library_rows/generated_strategies.dart';
 
@@ -50,6 +51,9 @@ StrategyData _strategy(String id, {String? folder}) =>
     );
 
 enum _Record { live, missing, replaced }
+
+const _moveRefused =
+    "Couldn't move this folder there. It's still where it was.";
 
 Future<void> _inRealTime(
   WidgetTester tester,
@@ -101,7 +105,9 @@ Future<void> _pump(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: ShadApp(home: Scaffold(body: child)),
+      child: ToastificationWrapper(
+        child: ShadApp(home: Scaffold(body: child)),
+      ),
     ),
   );
   await tester.pump();
@@ -364,7 +370,7 @@ void main() {
   });
 
   testWidgets(
-      'a folder dropped on a crumb whose folder is removed while it is held is moved under the removed folder, as main does (#708)',
+      'a folder dropped on a crumb whose folder is removed while it is held stays where it was (#708)',
       (tester) async {
     await start(tester);
     final source = _folders.get('source')!;
@@ -381,7 +387,11 @@ void main() {
     );
 
     expect(_folders.containsKey('removed'), isFalse);
-    expect(_folders.get('source')!.parentID, 'removed');
+    expect(_folders.get('source')!.parentID, isNull);
+    expect(
+      find.text(_moveRefused),
+      findsOneWidget,
+    );
   });
 
   group('two folders sharing an id under different keys', () {
@@ -421,6 +431,89 @@ void main() {
 
       expect(_folders.get('elsewhere')!.parentID, isNull);
       expect(_folders.get('shared')!.parentID, 'destination');
+    });
+  });
+
+  group('a folder never goes inside itself', () {
+    Future<void> seed() async {
+      await _folders.put('outer', _folder('outer', name: 'Outer'));
+      await _folders.put('inner', _folder('inner', name: 'Inner', parent: 'outer'));
+      await _folders.put('beside', _folder('beside', name: 'Beside'));
+      await _folders.put('loop-a', _folder('loop-a', parent: 'loop-b'));
+      await _folders.put('loop-b', _folder('loop-b', parent: 'loop-a'));
+    }
+
+    for (final (onto, name) in [('outer', 'its own'), ('inner', 'an inner')]) {
+      testWidgets(
+          'dragging a folder onto $name folder\'s crumb moves nothing and '
+          'writes nothing', (tester) async {
+        await start(tester, seed);
+        final outer = _folders.get('outer')!;
+        await _pump(
+          tester,
+          container,
+          _dragScene(
+            FolderItem(outer, store: LibraryWorkspace.local),
+            _folders.get(onto)!,
+          ),
+        );
+        final writes = <BoxEvent>[];
+        final watching = _folders.watch().listen(writes.add);
+        addTearDown(watching.cancel);
+
+        await _drag(
+          tester,
+          destination: _folders.get(onto)!,
+          whileHeld: () async {},
+        );
+
+        expect(_folders.get('outer')!.parentID, isNull);
+        expect(writes, isEmpty);
+        expect(find.text(_moveRefused), findsNothing,
+            reason: 'the crumb itself does not take the drop');
+      });
+    }
+
+    testWidgets(
+        'the library refuses a move that would put a folder inside itself, '
+        'under a folder it does not hold, or under a loop, and writes nothing',
+        (tester) async {
+      await start(tester, seed);
+      final outer = _folders.get('outer')!;
+      final writes = <BoxEvent>[];
+      final watching = _folders.watch().listen(writes.add);
+      addTearDown(watching.cancel);
+
+      for (final parent in ['outer', 'inner', 'gone', 'loop-a']) {
+        final write = await tester
+            .runAsync(() => const LocalLibrary().moveFolder(outer, parent));
+        expect(
+          write,
+          isA<LibraryWriteFailed>().having(
+            (failed) => failed.error,
+            'error',
+            isA<FolderPlaceRefused>(),
+          ),
+          reason: parent,
+        );
+      }
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+
+      expect(_folders.get('outer')!.parentID, isNull);
+      expect(writes, isEmpty);
+    });
+
+    testWidgets('the library still moves a folder into one beside it',
+        (tester) async {
+      await start(tester, seed);
+      final write = await tester.runAsync(
+        () => const LocalLibrary().moveFolder(_folders.get('outer')!, 'beside'),
+      );
+
+      expect(write, isA<LibraryWritten>());
+      expect(_folders.get('outer')!.parentID, 'beside');
     });
   });
 

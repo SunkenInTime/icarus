@@ -1,5 +1,6 @@
 import 'package:collection/collection.dart';
 
+import '../digest.dart';
 import '../json.dart';
 import '../ops.dart';
 import '../outcome.dart';
@@ -14,6 +15,8 @@ import 'shown.dart';
 import 'version.dart';
 
 const cloudRowVersion = 1;
+
+const shownResultsVersion = 2;
 
 T? _named<T extends Enum>(JsonFields fields, String key, List<T> values) {
   final found = values.asNameMap()[fields.json[key]];
@@ -1049,63 +1052,227 @@ Map<String, ShownRow> _withLives(
     ),
 };
 
-Map<String?, Map<String, Object?>> shownToGroups(Shown shown) {
-  final byPage = _rowsByPage(shown);
-  return {
-    null: _headerGroup(shown),
-    for (final page in _groupPages(shown, byPage))
-      page: _pageGroup(shown, page, byPage[page] ?? const []),
-  };
+sealed class ShownPiece {
+  const ShownPiece();
 }
 
-Map<String?, Map<String, Object?>?> shownToGroupsSince(
-  Shown before,
-  Shown after, {
-  required bool Function(String? group) kept,
-}) {
-  final beforeByPage = _rowsByPage(before);
-  final afterByPage = _rowsByPage(after);
-  return {
-    null: kept(null) && _sameHeader(before, after) ? null : _headerGroup(after),
-    for (final page in _groupPages(after, afterByPage))
-      page:
-          kept(page) &&
-              _samePage(before, after, page, beforeByPage, afterByPage)
-          ? null
-          : _pageGroup(after, page, afterByPage[page] ?? const []),
-  };
+final class ListPiece extends ShownPiece {
+  const ListPiece();
+
+  @override
+  bool operator ==(Object other) => other is ListPiece;
+
+  @override
+  int get hashCode => (ListPiece).hashCode;
+
+  @override
+  String toString() => 'the page list';
 }
 
-typedef _PageRows = List<(Target, ShownRow)>;
+final class PagePiece extends ShownPiece {
+  const PagePiece(this.page);
 
-Map<String, _PageRows> _rowsByPage(Shown shown) {
-  final byPage = <String, _PageRows>{};
-  for (final MapEntry(:key, :value) in shown.rows.entries) {
-    (byPage[value.page] ??= []).add((key, value));
+  final String page;
+
+  @override
+  bool operator ==(Object other) => other is PagePiece && other.page == page;
+
+  @override
+  int get hashCode => Object.hash(PagePiece, page);
+
+  @override
+  String toString() => 'page $page';
+}
+
+final class ItemsPiece extends ShownPiece {
+  const ItemsPiece(this.piece);
+
+  final String piece;
+
+  @override
+  bool operator ==(Object other) => other is ItemsPiece && other.piece == piece;
+
+  @override
+  int get hashCode => Object.hash(ItemsPiece, piece);
+
+  @override
+  String toString() => 'items $piece';
+}
+
+const shownPieceDigits = 2;
+
+ItemsPiece _pieceOf(Target item) =>
+    ItemsPiece(digestOf(_targetKey(item)).substring(0, shownPieceDigits));
+
+typedef ShownPieces = ({
+  Map<ShownPiece, Map<String, Object?>?> pieces,
+  Map<ItemsPiece, Set<Target>> members,
+});
+
+Map<ShownPiece, Map<String, Object?>> shownToGroups(Shown shown) => {
+  for (final MapEntry(:key, :value) in shownPiecesOf(shown).pieces.entries)
+    key: value!,
+};
+
+ShownPieces shownPiecesOf(Shown shown) {
+  final members = <ItemsPiece, Set<Target>>{};
+  for (final item in {
+    for (final target in shown.rows.keys)
+      if (_isItem(target)) target,
+    for (final target in shown.highest.keys)
+      if (_isItem(target)) target,
+    for (final content in shown.content.values)
+      for (final part in content.keys) ?_itemOf(part),
+  }) {
+    (members[_pieceOf(item)] ??= {}).add(item);
   }
-  return byPage;
+  final contentOf = <Target, List<(String, String)>>{};
+  for (final MapEntry(key: page, value: content) in shown.content.entries) {
+    for (final MapEntry(key: part, value: digest) in content.entries) {
+      if (_itemOf(part) case final item?) {
+        (contentOf[item] ??= []).add((page, digest));
+      }
+    }
+  }
+  return (
+    pieces: {
+      const ListPiece(): _headerGroup(shown, members.keys),
+      for (final page in _groupPages(shown))
+        PagePiece(page): _pageGroup(shown, page),
+      for (final MapEntry(key: piece, value: items) in members.entries)
+        piece: _itemsPiece(shown, items, (item) => contentOf[item] ?? const []),
+    },
+    members: members,
+  );
 }
 
-Set<String> _groupPages(Shown shown, Map<String, _PageRows> byPage) => {
+ShownPieces shownPiecesSince(
+  Shown before,
+  Shown after,
+  Map<ItemsPiece, Set<Target>> members,
+) {
+  final pagesBefore = _groupPages(before);
+  final pagesAfter = _groupPages(after);
+  final changed = <Target>{};
+  void differing<V>(Map<Target, V> was, Map<Target, V> now) {
+    if (identical(was, now)) return;
+    for (final MapEntry(:key, :value) in now.entries) {
+      if (!_isItem(key)) continue;
+      final held = was[key];
+      if (!identical(held, value) && held != value) changed.add(key);
+    }
+    for (final key in was.keys) {
+      if (_isItem(key) && !now.containsKey(key)) changed.add(key);
+    }
+  }
+
+  differing(before.rows, after.rows);
+  differing(before.highest, after.highest);
+  for (final page in {...before.content.keys, ...after.content.keys}) {
+    final was = before.content[page];
+    final now = after.content[page];
+    if (identical(was, now)) continue;
+    for (final MapEntry(:key, :value) in (now ?? const {}).entries) {
+      if (was?[key] != value) changed.addAll([?_itemOf(key)]);
+    }
+    for (final key in (was ?? const {}).keys) {
+      if (now == null || !now.containsKey(key)) {
+        changed.addAll([?_itemOf(key)]);
+      }
+    }
+  }
+  final moved = <ItemsPiece, Set<Target>>{};
+  for (final item in changed) {
+    final piece = _pieceOf(item);
+    final now = moved[piece] ??= {...?members[piece]};
+    if (_holds(after, item)) {
+      now.add(item);
+    } else {
+      now.remove(item);
+    }
+  }
+  List<(String, String)> contentOf(Target item) {
+    final part = _partOfItem(item);
+    return [
+      for (final MapEntry(key: page, value: content) in after.content.entries)
+        if (content[part] case final digest?) (page, digest),
+    ];
+  }
+
+  final named = {...members.keys};
+  for (final MapEntry(key: piece, value: items) in moved.entries) {
+    items.isEmpty ? named.remove(piece) : named.add(piece);
+  }
+  final namesChanged =
+      named.length != members.length || !named.every(members.containsKey);
+  return (
+    pieces: {
+      if (namesChanged || !_sameHeader(before, after))
+        const ListPiece(): _headerGroup(after, named),
+      for (final page in pagesAfter)
+        if (!pagesBefore.contains(page) || !_samePage(before, after, page))
+          PagePiece(page): _pageGroup(after, page),
+      for (final page in pagesBefore)
+        if (!pagesAfter.contains(page)) PagePiece(page): null,
+      for (final MapEntry(key: piece, value: items) in moved.entries)
+        piece: items.isEmpty ? null : _itemsPiece(after, items, contentOf),
+    },
+    members: moved,
+  );
+}
+
+Set<String> _groupPages(Shown shown) => {
   ...shown.content.keys,
-  ...byPage.keys,
   for (final MapEntry(:key, :value) in shown.pageReads.entries)
     if (isDebt(value)) key,
 };
+
+bool _isItem(Target target) =>
+    target is ElementTarget || target is LineupTarget;
+
+Target? _itemOf(SeenPart part) => switch (part) {
+  SeenElement(:final id) => ElementTarget(id),
+  SeenLineupGroup(:final id) => LineupTarget(id),
+  SeenSettings() => null,
+};
+
+SeenPart _partOfItem(Target item) => switch (item) {
+  ElementTarget(:final elementPublicId) => SeenElement(elementPublicId),
+  LineupTarget(:final lineupPublicId) => SeenLineupGroup(lineupPublicId),
+  _ => throw StateError('$item is not an item'),
+};
+
+bool _holds(Shown shown, Target item) =>
+    shown.rows.containsKey(item) ||
+    shown.highest.containsKey(item) ||
+    shown.content.values.any(
+      (content) => content.containsKey(_partOfItem(item)),
+    );
+
+Iterable<MapEntry<Target, Version>> _listHighest(Shown shown) =>
+    shown.highest.entries.where((entry) => !_isItem(entry.key));
 
 bool _sameInOrder<K, V>(Map<K, V>? left, Map<K, V>? right) {
   if (identical(left, right)) return true;
   if (left == null || right == null || left.length != right.length) {
     return false;
   }
-  final others = right.entries.iterator;
-  for (final MapEntry(:key, :value) in left.entries) {
-    others.moveNext();
-    if (others.current.key != key || others.current.value != value) {
+  return _sameEntries(left.entries, right.entries);
+}
+
+bool _sameEntries<K, V>(
+  Iterable<MapEntry<K, V>> left,
+  Iterable<MapEntry<K, V>> right,
+) {
+  final others = right.iterator;
+  for (final MapEntry(:key, :value) in left) {
+    if (!others.moveNext() ||
+        others.current.key != key ||
+        others.current.value != value) {
       return false;
     }
   }
-  return true;
+  return !others.moveNext();
 }
 
 bool _sameHeader(Shown before, Shown after) =>
@@ -1113,25 +1280,16 @@ bool _sameHeader(Shown before, Shown after) =>
     before.list == after.list &&
     _sameInOrder(before.pages, after.pages) &&
     _sameInOrder(before.settings, after.settings) &&
-    _sameInOrder(before.highest, after.highest) &&
+    (identical(before.highest, after.highest) ||
+        _sameEntries(_listHighest(before), _listHighest(after))) &&
     before.trashListed == after.trashListed;
 
-bool _samePage(
-  Shown before,
-  Shown after,
-  String page,
-  Map<String, _PageRows> beforeByPage,
-  Map<String, _PageRows> afterByPage,
-) =>
+bool _samePage(Shown before, Shown after, String page) =>
     before.pageRead(page) == after.pageRead(page) &&
-    _sameInOrder(before.content[page], after.content[page]) &&
-    const ListEquality<(Target, ShownRow)>().equals(
-      beforeByPage[page] ?? const [],
-      afterByPage[page] ?? const [],
-    );
+    before.content.containsKey(page) == after.content.containsKey(page);
 
-Map<String, Object?> _headerGroup(Shown shown) => {
-  'version': cloudRowVersion,
+Map<String, Object?> _headerGroup(Shown shown, Iterable<ItemsPiece> items) => {
+  'version': shownResultsVersion,
   'strategy': [
     if (shown.strategy case final strategy?) _shownRow('strategy', strategy),
   ],
@@ -1144,7 +1302,7 @@ Map<String, Object?> _headerGroup(Shown shown) => {
       _shownRow(key, value),
   ],
   'highest': [
-    for (final MapEntry(:key, :value) in shown.highest.entries)
+    for (final MapEntry(:key, :value) in _listHighest(shown))
       [_targetKey(key), value.revisionOnTheWire],
   ],
   'lives': ?_unlessEmpty({
@@ -1152,11 +1310,12 @@ Map<String, Object?> _headerGroup(Shown shown) => {
     'pages': _livesOf(shown.pages),
     'settings': _livesOf(shown.settings),
     'highest': {
-      for (final MapEntry(:key, :value) in shown.highest.entries)
+      for (final MapEntry(:key, :value) in _listHighest(shown))
         _targetKey(key): ?value.lifeOnTheWire,
     },
   }),
   'read': ?_readToJson(shown.list),
+  'items': [for (final piece in items) piece.piece]..sort(),
   ...switch (shown.trashListed) {
     TrashNotKnown() => const {},
     TrashKnown(:final pages) => {
@@ -1166,21 +1325,42 @@ Map<String, Object?> _headerGroup(Shown shown) => {
   },
 };
 
-Map<String, Object?> _pageGroup(Shown shown, String page, _PageRows rows) => {
-  'version': cloudRowVersion,
+Map<String, Object?> _pageGroup(Shown shown, String page) => {
+  'version': shownResultsVersion,
   'page': page,
-  'content': switch (shown.content[page]) {
-    null => null,
-    final content => [
-      for (final MapEntry(:key, :value) in content.entries) ['$key', value],
-    ],
-  },
-  'rows': [for (final (key, value) in rows) _shownRow(_targetKey(key), value)],
-  'lives': ?_unlessEmpty({
-    for (final (key, value) in rows) _targetKey(key): ?value.life,
-  }),
+  if (shown.content.containsKey(page)) 'contentShown': true,
   'read': ?_readToJson(shown.pageRead(page)),
 };
+
+Map<String, Object?> _itemsPiece(
+  Shown shown,
+  Iterable<Target> items,
+  List<(String, String)> Function(Target item) contentOf,
+) => {
+  'version': shownResultsVersion,
+  'items': [
+    for (final item in [...items]..sort(_byKey))
+      [
+        _targetKey(item),
+        switch (shown.rows[item]) {
+          final row? => [row.page, row.revision, row.digest, row.life],
+          null => null,
+        },
+        switch (shown.highest[item]) {
+          final version? => [version.revisionOnTheWire, version.lifeOnTheWire],
+          null => null,
+        },
+        [
+          for (final (page, digest) in [
+            ...contentOf(item),
+          ]..sort((a, b) => a.$1.compareTo(b.$1)))
+            [page, digest],
+        ],
+      ],
+  ],
+};
+
+int _byKey(Target a, Target b) => _targetKey(a).compareTo(_targetKey(b));
 
 Object? _readToJson(ReadState state) => switch (state) {
   ReadOwed(:final unlessLife, :final namedLife, :final since) => {
@@ -1456,13 +1636,39 @@ final class ShownRead extends ShownReading {
 }
 
 final class ShownUnreadable extends ShownReading {
-  const ShownUnreadable(this.page, this.problem);
+  const ShownUnreadable(this.piece, this.problem);
 
-  final String? page;
+  final ShownPiece piece;
   final String problem;
 }
 
-ShownReading shownFromGroups(Map<String?, String> texts) {
+bool shownPieceReadsBack(ShownPiece piece, String text) => switch (piece) {
+  ItemsPiece() => switch (admit(text)) {
+    Admitted(:final json) => _itemsFrom(plainJson(json)) != null,
+    NotAdmitted() => false,
+  },
+  ListPiece() ||
+  PagePiece() => shownFromGroups({piece: text}, alone: true) is ShownRead,
+};
+
+ShownReading shownFromGroups(
+  Map<ShownPiece, String> pieces, {
+  bool alone = false,
+}) {
+  final texts = <String?, String>{
+    for (final MapEntry(:key, :value) in pieces.entries)
+      if (key case ListPiece())
+        null: value
+      else if (key case PagePiece(:final page))
+        page: value,
+  };
+  final items = <ItemsPiece, String>{
+    for (final MapEntry(:key, :value) in pieces.entries)
+      if (key case final ItemsPiece piece) piece: value,
+  };
+  int? form;
+  var named = <String>{};
+  final contentShown = <String>{};
   ShownRow? strategy;
   final pages = <String, ShownRow>{};
   final settings = <String, ShownRow>{};
@@ -1476,7 +1682,14 @@ ShownReading shownFromGroups(Map<String?, String> texts) {
     final reading = _fromText<void>(
       text,
       (json) => JsonFields.read(json, 'shown results', (fields) {
-        _versioned(fields, 'shown results');
+        final version = fields.whole('version');
+        if (version != cloudRowVersion && version != shownResultsVersion) {
+          fields.reject('a shown results version this build does not read');
+        }
+        if (form != null && version != form) {
+          fields.reject('stored results of two versions');
+        }
+        final old = version == cloudRowVersion;
         if (group == null) {
           final lives = switch (fields.json['lives']) {
             null => const <String, Object?>{},
@@ -1511,7 +1724,16 @@ ShownReading shownFromGroups(Map<String?, String> texts) {
           if (pageRows == null || settingsRows == null || tops == null) {
             fields.reject('unreadable shown rows');
           }
+          if (!old && (tops?.keys.any(_isItem) ?? false)) {
+            fields.reject('an item kept with the page list');
+          }
+          final pieceNames = old
+              ? const <String>[]
+              : _namesFrom(fields.json['items']);
+          if (pieceNames == null) fields.reject('unreadable item piece names');
           return () {
+            form = version;
+            named = {...?pieceNames};
             list = owed!;
             trash = listedTrash;
             strategy = _withLives(strategyRows!, strategyLives!)['strategy'];
@@ -1529,10 +1751,34 @@ ShownReading shownFromGroups(Map<String?, String> texts) {
         if (fields.json['page'] != group) fields.reject('another page');
         final pageOwed = _readFrom(fields.json['read']);
         if (pageOwed == null) fields.reject('an unreadable page debt');
+        if (!old) {
+          final shown = fields.json['contentShown'];
+          if (shown != null && shown != true) {
+            fields.reject('unreadable shown content');
+          }
+          if (fields.json.keys.any(
+            (key) => !const {
+              'version',
+              'page',
+              'contentShown',
+              'read',
+            }.contains(key),
+          )) {
+            fields.reject('a field this build does not read');
+          }
+          return () {
+            form = version;
+            if (shown == true) contentShown.add(group);
+            if (isDebt(pageOwed!)) pageReads[group] = pageOwed;
+          };
+        }
         final raw = fields.json['content'];
         final digests = raw == null ? null : _digests(raw);
         if (raw != null && digests == null) {
           fields.reject('unreadable shown content');
+        }
+        if (digests?.keys.any((part) => _itemOf(part) == null) ?? false) {
+          fields.reject('shown content that is not an item');
         }
         final rowLives = _livesFrom(fields.json['lives']);
         if (rowLives == null) fields.reject('unreadable lives');
@@ -1555,6 +1801,7 @@ ShownReading shownFromGroups(Map<String?, String> texts) {
           fields.reject('a shown row stored in two page groups');
         }
         return () {
+          form = version;
           if (digests != null) content[group] = digests;
           if (isDebt(pageOwed!)) pageReads[group] = pageOwed;
           rows.addAll({
@@ -1567,8 +1814,69 @@ ShownReading shownFromGroups(Map<String?, String> texts) {
       case CloudRowRead():
         break;
       case CloudRowUnreadable(:final problem):
-        return ShownUnreadable(group, problem);
+        return ShownUnreadable(
+          group == null ? const ListPiece() : PagePiece(group),
+          problem,
+        );
     }
+  }
+  final inPieces = <Target>{};
+  final contentOf = <String, Map<SeenPart, String>>{};
+  for (final MapEntry(key: piece, value: text) in items.entries) {
+    final reading = _fromText<void>(text, (json) {
+      final found = _itemsFrom(plainJson(json));
+      if (found == null) return CouldNotRead(json, 'unreadable shown items');
+      if (form == cloudRowVersion) {
+        return CouldNotRead(json, 'shown items beside results of version 1');
+      }
+      if (found.any((entry) => inPieces.contains(entry.item))) {
+        return CouldNotRead(json, 'a shown item stored in two pieces');
+      }
+      for (final (:item, :row, :top, :shownOn) in found) {
+        inPieces.add(item);
+        if (row != null) rows[item] = row;
+        if (top != null) highest[item] = top;
+        for (final (page, digest) in shownOn) {
+          (contentOf[page] ??= {})[_partOfItem(item)] = digest;
+        }
+      }
+      return const Read(null);
+    });
+    switch (reading) {
+      case CloudRowRead():
+        break;
+      case CloudRowUnreadable(:final problem):
+        return ShownUnreadable(piece, problem);
+    }
+  }
+  if (!alone && (form == shownResultsVersion || items.isNotEmpty)) {
+    for (final piece in items.keys) {
+      if (!named.contains(piece.piece)) {
+        return ShownUnreadable(
+          piece,
+          'an item piece the page list does not name',
+        );
+      }
+    }
+    for (final name in named) {
+      if (!items.containsKey(ItemsPiece(name))) {
+        return ShownUnreadable(
+          ItemsPiece(name),
+          'an item piece the page list names is missing',
+        );
+      }
+    }
+  }
+  for (final page in contentOf.keys) {
+    if (!contentShown.contains(page)) {
+      return ShownUnreadable(
+        PagePiece(page),
+        'shown content of a page not shown',
+      );
+    }
+  }
+  for (final page in contentShown) {
+    content[page] = contentOf[page] ?? const {};
   }
   return ShownRead(
     Shown(
@@ -1603,6 +1911,105 @@ TrashListed _trashFrom(Object? raw, Object? unreadable) {
     }
   }
   return TrashKnown(found);
+}
+
+List<String>? _namesFrom(Object? raw) {
+  if (raw is! List<Object?>) return null;
+  final names = <String>[];
+  for (final each in raw) {
+    if (each is! String ||
+        (names.isNotEmpty && each.compareTo(names.last) <= 0)) {
+      return null;
+    }
+    names.add(each);
+  }
+  return names;
+}
+
+typedef _ItemEntry = ({
+  Target item,
+  ShownRow? row,
+  Version? top,
+  List<(String, String)> shownOn,
+});
+
+List<_ItemEntry>? _itemsFrom(Object? json) {
+  if (json case {
+    'version': shownResultsVersion,
+    'items': final List<Object?> raw,
+  } when json.length == 2 && raw.isNotEmpty) {
+    final found = <_ItemEntry>[];
+    String? last;
+    for (final each in raw) {
+      final entry = _itemEntryFrom(each);
+      if (entry == null) return null;
+      final key = _targetKey(entry.item);
+      if (last != null && key.compareTo(last) <= 0) return null;
+      last = key;
+      found.add(entry);
+    }
+    return found;
+  }
+  return null;
+}
+
+bool _wholeOrNull(Object? value) =>
+    value == null || (value is num && isSafeWhole(value));
+
+_ItemEntry? _itemEntryFrom(Object? raw) {
+  if (raw case [
+    final Object? key,
+    final Object? row,
+    final Object? top,
+    final List<Object?> shownOn,
+  ]) {
+    final item = _target(key);
+    if (item == null || !_isItem(item)) return null;
+    final ShownRow? shownRow;
+    switch (row) {
+      case null:
+        shownRow = null;
+      case [
+            final String page,
+            final Object? revision,
+            final String digest,
+            final Object? life,
+          ]
+          when _wholeOrNull(revision) && _wholeOrNull(life):
+        shownRow = ShownRow(
+          page: page,
+          revision: (revision as num?)?.toInt(),
+          digest: digest,
+          life: (life as num?)?.toInt(),
+        );
+      default:
+        return null;
+    }
+    final Version? version;
+    switch (top) {
+      case null:
+        version = null;
+      case [final num revision, final Object? life]
+          when isSafeWhole(revision) && _wholeOrNull(life):
+        version = Version(revision.toInt(), life: (life as num?)?.toInt());
+      default:
+        return null;
+    }
+    final pages = <(String, String)>[];
+    for (final each in shownOn) {
+      if (each case [
+        final String page,
+        final String digest,
+      ] when pages.isEmpty || page.compareTo(pages.last.$1) > 0) {
+        pages.add((page, digest));
+      } else {
+        return null;
+      }
+    }
+    if (shownRow == null && version == null && pages.isEmpty) return null;
+    return (item: item, row: shownRow, top: version, shownOn: pages);
+  }
+  return null;
 }
 
 Map<String, ShownRow>? _shownRows(Object? raw) {

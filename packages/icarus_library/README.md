@@ -1472,16 +1472,37 @@ rows sit beside them, each versioned and each read back before it is written:
 - `pending/<place>`: one row per entry.
 - `attempt/<number>`: one row per attempt.
 - `landed/<attempt>/<position>`: one row per piece of landed work.
-- `read/header` and `read/page/<page digest>`: what the results showed, as
-  the queue keeps it (`Shown`): revisions and digests, not rows. A digest
-  read back from here is never reused: a page result digests every item
-  whose digest this run of the app has not computed. After that, an item
+- `read/header`, `read/page/<page digest>` and `read/item/<piece>`: what the
+  results showed, as the queue keeps it (`Shown`): revisions and digests, not
+  rows. `read/header` holds the strategy, page and settings rows the page list
+  showed, the highest versions of those, and the list's debt. `read/page/`
+  holds, for a page whose content a result showed or whose read is owed,
+  whether its content is shown and its debt. Everything about one item lives
+  in one entry of one items piece: the row the results hold for it (page,
+  revision, digest, life), the highest version seen of it, and the pages whose
+  shown content holds it with that digest. An item's piece is the first two
+  hex characters of `digestOf('element:<id>')` or `digestOf('lineup:<id>')`,
+  so a strategy has at most 256 items pieces, entries are sorted by that key,
+  and a piece holds no item twice. `read/header` also names, sorted, the
+  items pieces that exist, and is written again in the commit that creates
+  or empties one; a named piece that is missing, or a piece that is present
+  but not named, makes the stored results unreadable, so they are dropped,
+  reported and rebuilt from the stored rows. These rows are version 2. The version 1
+  form, which kept every item of a page in its page group and items' highest
+  versions in the page list's, is still read: the first write after such a
+  store loads writes the version 2 form whole in that one commit, and results
+  that mix the two versions are dropped like any unreadable results. Opening
+  a cloud strategy reads every items piece, whichever page is shown.
+  A digest read back from here is never reused: a page result digests every
+  item whose digest this run of the app has not computed. After that, an item
   whose page, revision and life are the ones `Shown` holds keeps its digest,
   because the server raises an item's revision with every change to what the
   digest covers (every convex test checks this through
-  `convex/revisionGuard.setup.ts`). For the same reason the store leaves an
-  item it already holds at that revision and life, on that page only, as
-  stored, and encodes a group here again only when what it holds changed.
+  `convex/revisionGuard.setup.ts`). For the same reason a page take makes no
+  decision for such an item, the store leaves it as stored, and a write
+  encodes again only the pieces whose items changed, with the page list's and
+  a page's only when those changed; the first write after the queue loads
+  encodes every piece and writes those that differ from what is stored.
   `heldOnPage` hands out those stored rows of one page (the results, not the
   page as drawn with queued work). The app's sender seeds a memo of decodes
   from them when a page's watch begins, keyed by id, page, revision and life,
@@ -1489,10 +1510,16 @@ rows sit beside them, each versioned and each read back before it is written:
   that answer or not. It is right for one reason only: within a life a
   revision names one content, so an item at the same id, page, revision and
   life is the same row and isn't decoded again.
-  Tests and driver builds also take every page from scratch, compare every
-  item they leave as stored and encode every group, and fail on any
-  difference (`shownTakesChecked`, on unless the build is a release without
-  `ICARUS_DRIVE`).
+  Tests and driver builds also take every page from scratch, check that every
+  item a page result leaves alone has a readable stored copy with the same
+  content, encode every piece, and fail on any difference
+  (`shownTakesChecked`, on unless the build is a release without
+  `ICARUS_DRIVE`). A release build checks the stored copies when the queue
+  loads. `test/shown_take_reference_test.dart` runs today's take beside the
+  one from before items were left alone (`test/shown_take_reference.dart`)
+  over the shown take model and the arrival-order model, through the
+  `shownTakesSeen` hook, and requires the same results and every decision
+  but those for unchanged items.
 
 Any row under one of these names, or under the `pending/`, `attempt/`,
 `landed/`, `read/` or `assets/` prefixes, marks the area as a cloud strategy
@@ -2367,7 +2394,7 @@ it covers a teammate's move arriving as a live page result. For each step it
 gives:
 - the time, and how much of it was spent waiting on the SQLite isolate;
 - how many rows the store decided on, and how many rows it wrote;
-- how many result groups it wrote, and their characters;
+- how many results pieces it wrote, and their characters;
 - how many rows it made visible, the base rows of the pages it read back;
 - how many rows its summary tallied.
 
@@ -2377,8 +2404,20 @@ They show which path a step took; the time alone cannot.
 The second part, medians of 15 runs each after closing and reopening the
 store, reads a cloud strategy of 300 and 3,000 items on one page and on ten.
 It gives the store open, `readStrategy`, the first page, and their sum. It
-also gives every page read cold, a page read again warm, and the SQLite wait.
-The code is `lib/store_cost.dart`.
+also gives every page read cold, a page read again warm, the SQLite wait, and
+how many results pieces `readStrategy` read and their characters.
+The code is `lib/store_cost.dart`. `test/store_landing_count_test.dart` holds
+the landing to its counts in CI: one moved item on a page of 300 or 3,000
+items decides fewer than 10 rows and writes 1 row and 1 results piece of
+under 3,000 characters, and commit, claim and answer write no results.
+
+`dart run tool/store_read_check.dart keys|read|land <library.sqlite>` checks
+a stored library from outside the repo: `keys` prints every stored row,
+`read` prints what the store reads (each strategy, its pages, drawn and
+stored items, and a cloud strategy's queue and shown results), and `land`
+delivers each cloud strategy a page result of what it already holds. Built
+from this commit and from an older one, it shows a store reads the same on
+both and that opening it writes nothing.
 
 `dart run tool/store_benchmark.dart` times opening the store and a
 700-strategy library list, opening a 300-item page where half the items are

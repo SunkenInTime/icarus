@@ -69,10 +69,12 @@ final class DiskQueue {
       } else if (name.startsWith('landed/')) {
         landed[name] = text;
       } else if (name == 'read/header') {
-        groups[null] = text;
+        groups[const ListPiece()] = text;
       } else if (name.startsWith('read/page/')) {
         final json = jsonDecode(text) as Map<String, Object?>;
-        groups[json['page']! as String] = text;
+        groups[PagePiece(json['page']! as String)] = text;
+      } else if (name.startsWith('read/item/')) {
+        groups[ItemsPiece(name.substring('read/item/'.length))] = text;
       }
     }
     entries = switch (entriesFrom(pending)) {
@@ -94,7 +96,7 @@ final class DiskQueue {
   late final List<Map<String, Object?>> entries;
   final attempts = <int, Map<String, Object?>>{};
   final landed = <String, String>{};
-  final groups = <String?, String>{};
+  final groups = <ShownPiece, String>{};
   late final Map<String, Object?>? facts;
 }
 

@@ -67,21 +67,21 @@ void dropFromHeader(Contents disk, String page, List<String> lists) {
 }
 
 void dropFromPage(Contents disk, String page, String entry) {
-  final key = 'read/page/${digestOf(page)}';
-  final group = json(disk[area]![key]!);
+  final key = 'read/item/${digestOf(entry).substring(0, 2)}';
+  final piece = json(disk[area]![key]!);
   disk[area]![key] = jsonEncode({
-    for (final MapEntry(:key, :value) in group.entries)
-      key: switch (value) {
-        final List<Object?> rows => [
-          for (final row in rows)
-            if (!(row is List && row.first == entry)) row,
-        ],
-        final Map<String, Object?> lives => {
-          for (final MapEntry(:key, :value) in lives.entries)
-            if (key != entry) key: value,
-        },
-        _ => value,
-      },
+    ...piece,
+    'items': [
+      for (final item in piece['items']! as List<Object?>)
+        if (item case [
+          final Object? name,
+          final List<Object?> row,
+          ...final rest,
+        ] when name == entry && row[0] == page)
+          [name, null, ...rest]
+        else
+          item,
+    ],
   });
 }
 

@@ -41,6 +41,8 @@ final class StoreWork {
   int rowsWritten = 0;
   int groupsWritten = 0;
   int groupCharsWritten = 0;
+  int resultPiecesRead = 0;
+  int resultCharsRead = 0;
   int rowsMadeVisible = 0;
   int rowsTallied = 0;
   int Function() sessionRecords = () => 0;
@@ -56,6 +58,8 @@ final class StoreWork {
     rowsWritten = 0;
     groupsWritten = 0;
     groupCharsWritten = 0;
+    resultPiecesRead = 0;
+    resultCharsRead = 0;
     rowsMadeVisible = 0;
     rowsTallied = 0;
   }
@@ -565,6 +569,7 @@ final class LibraryStore {
       LandedName() ||
       HeaderReadName() ||
       PageReadName() ||
+      ItemsReadName() ||
       AssetsName() ||
       UnknownKindName() ||
       ForeignName() => Unplaced(null, '${name.name} holds no row'),

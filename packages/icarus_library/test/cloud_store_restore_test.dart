@@ -2,7 +2,13 @@ import 'package:icarus_library/icarus_library.dart';
 import 'dart:convert';
 
 import 'package:icarus_library/src/cloud/codec.dart'
-    show ShownRead, decodeEntry, entryToJson, shownFromGroups, shownToGroups;
+    show
+        ShownPiece,
+        ShownRead,
+        decodeEntry,
+        entryToJson,
+        shownFromGroups,
+        shownToGroups;
 import 'package:test/test.dart';
 
 import 'cloud_page_deleted_refusal_test.dart' show keepMine;
@@ -615,7 +621,7 @@ void main() {
       );
     });
 
-    Map<String?, String> storedWith(
+    Map<ShownPiece, String> storedWith(
       Shown shown,
       Map<String, Object?> Function(Map<String, Object?> header) change,
     ) {
@@ -629,7 +635,7 @@ void main() {
       };
     }
 
-    Shown readBack(Map<String?, String> groups) =>
+    Shown readBack(Map<ShownPiece, String> groups) =>
         switch (shownFromGroups(groups)) {
           ShownRead(:final shown) => shown,
           final other => fail('$other'),

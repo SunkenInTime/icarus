@@ -4748,6 +4748,10 @@
   "@folderMsgMoveCloudFailed": {
     "description": "Error when moving a cloud folder into another folder failed."
   },
+  "folderMsgMoveFailed": "Couldn't move this folder there. It's still where it was.",
+  "@folderMsgMoveFailed": {
+    "description": "Toast when a local folder cannot be moved where it was dropped, because that place no longer exists or is inside the folder itself."
+  },
   "strategyMsgCreatedNotOpened": "Strategy created, but it could not be opened. Open it from your cloud library.",
   "@strategyMsgCreatedNotOpened": {
     "description": "Toast when a new cloud strategy was made but the editor could not open it."

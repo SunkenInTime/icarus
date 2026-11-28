@@ -226,6 +226,8 @@ typedef ReadCost = ({
   int wholeStrategy,
   int warmPage,
   int disk,
+  int piecesRead,
+  int charsRead,
 });
 
 Future<ReadCost> readCosts(Directory folder, int items, int pages) async {
@@ -249,10 +251,13 @@ Future<ReadCost> readCosts(Directory folder, int items, int pages) async {
   final whole = <int>[];
   final warm = <int>[];
   final disk = <int>[];
+  final piecesRead = <int>[];
+  final charsRead = <int>[];
   for (var run = 0; run < 2 + _openRuns; run++) {
     final watch = Stopwatch()..start();
     final (opened, openedEngine, clock) = await _opened(path);
     final openIn = watch.elapsedMicroseconds;
+    storeWork.reset();
     watch
       ..reset()
       ..start();
@@ -261,6 +266,10 @@ Future<ReadCost> readCosts(Directory folder, int items, int pages) async {
       throw StateError('the strategy could not be read: $other');
     }
     final strategyIn = watch.elapsedMicroseconds;
+    final (pieces, chars) = (
+      storeWork.resultPiecesRead,
+      storeWork.resultCharsRead,
+    );
     watch
       ..reset()
       ..start();
@@ -288,6 +297,8 @@ Future<ReadCost> readCosts(Directory folder, int items, int pages) async {
       whole.add(wholeIn);
       warm.add(warmIn);
       disk.add(waited);
+      piecesRead.add(pieces);
+      charsRead.add(chars);
     }
   }
   return (
@@ -297,6 +308,8 @@ Future<ReadCost> readCosts(Directory folder, int items, int pages) async {
     wholeStrategy: _median(whole),
     warmPage: _median(warm),
     disk: _median(disk),
+    piecesRead: _median(piecesRead),
+    charsRead: _median(charsRead),
   );
 }
 
@@ -327,9 +340,9 @@ Future<void> measureStoreCosts() async {
       ..writeln(
         '| Items | Pages | Store open | readStrategy cold | First page '
         'cold | Open to first page | Whole strategy cold | A page warm | '
-        'SQLite ms |',
+        'SQLite ms | Result pieces read | Result chars read |',
       )
-      ..writeln('|---|---|---|---|---|---|---|---|---|');
+      ..writeln('|---|---|---|---|---|---|---|---|---|---|---|');
     for (final items in storeCostSizes) {
       for (final pages in [1, 10]) {
         final cost = await readCosts(folder, items, pages);
@@ -338,7 +351,7 @@ Future<void> measureStoreCosts() async {
           '${_ms(cost.firstPage)} | '
           '${_ms(cost.open + cost.strategy + cost.firstPage)} | '
           '${_ms(cost.wholeStrategy)} | ${_ms(cost.warmPage)} | '
-          '${_ms(cost.disk)} |',
+          '${_ms(cost.disk)} | ${cost.piecesRead} | ${cost.charsRead} |',
         );
       }
     }

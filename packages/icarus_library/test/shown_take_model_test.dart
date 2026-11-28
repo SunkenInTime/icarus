@@ -131,7 +131,6 @@ String? decisionCase(RowDecision decision) => switch (decision) {
     'kept out: removed by a newer result',
   ItemLeft() => 'item left',
   PageLeft() => 'page left',
-  RowUnchanged() => 'unchanged',
   _ => null,
 };
 
@@ -262,7 +261,6 @@ void main() {
       'kept out: removed by a newer result',
       'item left',
       'page left',
-      'unchanged',
     ]) {
       expect(delivered[what] ?? 0, greaterThan(100), reason: what);
     }
