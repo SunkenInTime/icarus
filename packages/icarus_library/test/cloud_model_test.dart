@@ -630,6 +630,20 @@ final class Model {
     for (final effect in result.effects) {
       if (effect case SendBatch(:final ops)) {
         final sentNow = {for (final op in ops) op.opId};
+        final lastPlace = <Target, int>{};
+        for (final op in ops) {
+          final target = targetOf(op);
+          if (target is! ElementTarget && target is! LineupTarget) continue;
+          final place = before.entry(op.opId)?.place;
+          if (place == null) continue;
+          if (lastPlace[target] case final earlier? when earlier > place) {
+            throw StateError(
+              '${op.opId} on $target was sent in one batch ahead of an edit '
+              'made after it',
+            );
+          }
+          lastPlace[target] = place;
+        }
         for (final op in ops) {
           final target = targetOf(op);
           if (target is! ElementTarget && target is! LineupTarget) continue;
