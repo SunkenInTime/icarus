@@ -14,6 +14,7 @@ import 'package:icarus/providers/collab/remote_library_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/providers/pinned_items_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/services/cloud_library_action.dart';
 import 'package:icarus/services/cloud_needs_connection.dart';
 import 'package:icarus/strategy/local_library.dart';
@@ -350,9 +351,21 @@ class FolderProvider extends Notifier<String?> {
 
     final folder = const LocalLibrary().storedFolder(folderID);
 
-    if (folder != null) {
-      (await const LocalLibrary().moveFolder(folder, parentID)).orThrow();
+    if (folder == null) return CloudLibraryActionResult.succeeded;
+    final moved = await const LocalLibrary().moveFolder(folder, parentID);
+    if (moved case LibraryWriteFailed(error: final FolderPlaceRefused refused)) {
+      AppErrorReporter.reportInfo(
+        'A folder move was refused: $refused',
+        source: 'folder:move',
+      );
+      final message = ref.read(l10nProvider).folderMsgMoveFailed;
+      Settings.showToast(
+        message: message,
+        backgroundColor: Settings.tacticalVioletTheme.destructive,
+      );
+      return CloudLibraryActionResult.failed(message);
     }
+    moved.orThrow();
     return CloudLibraryActionResult.succeeded;
   }
 

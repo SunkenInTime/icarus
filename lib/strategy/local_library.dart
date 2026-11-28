@@ -38,6 +38,42 @@ final class LibraryWriteFailed extends LibraryWrite {
   final bool mayHaveLanded;
 }
 
+final class FolderPlaceRefused implements Exception {
+  const FolderPlaceRefused(this.words);
+
+  final String words;
+
+  @override
+  String toString() => words;
+}
+
+LibraryWriteFailed? folderPlaceRefused(
+  Folder folder,
+  String? parentId,
+  LibraryRecords<Folder> folders,
+) =>
+    switch (_placeRefusal(folder, parentId, folders)) {
+      final words? =>
+        LibraryWriteFailed(FolderPlaceRefused(words), StackTrace.current),
+      null => null,
+    };
+
+String? _placeRefusal(
+  Folder folder,
+  String? parentId,
+  LibraryRecords<Folder> folders,
+) {
+  final seen = <String>{};
+  for (String? at = parentId; at != null; at = folders.get(at)?.parentID) {
+    if (at == folder.id) {
+      return 'the folder ${folder.id} would be inside itself';
+    }
+    if (!folders.containsKey(at)) return 'the folder $at is not in the library';
+    if (!seen.add(at)) return 'the folders above ${folder.id} form a loop';
+  }
+  return null;
+}
+
 sealed class LocalLibrarySource {
   const LocalLibrarySource();
 }
@@ -238,7 +274,10 @@ final class LocalLibrary {
         LibraryInStore(:final library) => library.moveFolder(stored, parentId),
         LibraryNotOpened() => _notOpened(),
         LibraryInHive() =>
-          _saveFolderInHive(stored, () => stored.parentID = parentId),
+          switch (folderPlaceRefused(stored, parentId, folderRecords)) {
+            final refused? => Future.value(refused),
+            null => _saveFolderInHive(stored, () => stored.parentID = parentId),
+          },
       };
 
   Future<LibraryWrite> _saveFolderInHive(

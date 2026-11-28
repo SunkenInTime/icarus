@@ -413,19 +413,6 @@ final class StoreLibrary {
           ? null
           : 'the folder $folderId is not in the library';
 
-  String? _placeRefusal(Folder folder, String? parentId) {
-    final seen = <String>{};
-    for (String? at = parentId; at != null; at = folders.get(at)?.parentID) {
-      if (at == folder.id) {
-        return 'the folder ${folder.id} would be inside itself';
-      }
-      if (!folders.containsKey(at))
-        return 'the folder $at is not in the library';
-      if (!seen.add(at)) return 'the folders above ${folder.id} form a loop';
-    }
-    return null;
-  }
-
   String? _heldRefusal<T>(StoreRecords<T> records, String id, T stored) =>
       identical(records.get(id), stored)
           ? null
@@ -521,8 +508,9 @@ final class StoreLibrary {
   }
 
   Future<LibraryWrite> putFolder(Folder folder) async {
-    if (_placeRefusal(folder, folder.parentID) case final refusal?) {
-      return _failed(refusal);
+    if (folderPlaceRefused(folder, folder.parentID, folders)
+        case final refused?) {
+      return refused;
     }
     return _writeFolder(folder);
   }
@@ -536,10 +524,11 @@ final class StoreLibrary {
   }
 
   Future<LibraryWrite> moveFolder(Folder stored, String? parentId) {
-    if (_heldRefusal(folders, stored.id, stored) ??
-            _placeRefusal(stored, parentId)
-        case final refusal?) {
+    if (_heldRefusal(folders, stored.id, stored) case final refusal?) {
       return Future.value(_failed(refusal));
+    }
+    if (folderPlaceRefused(stored, parentId, folders) case final refused?) {
+      return Future.value(refused);
     }
     stored.parentID = parentId;
     return _writeFolder(stored);

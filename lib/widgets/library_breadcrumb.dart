@@ -8,6 +8,7 @@ import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/providers/library_navigation_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/widgets/folder_navigator.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -156,7 +157,17 @@ class FolderTab extends ConsumerWidget {
       normalColor: isActive ? Settings.tacticalVioletTheme.foreground : null,
       onPressed: onOpen,
       child: DragTarget<GridItem>(
-        onWillAcceptWithDetails: (details) => details.data.store == store,
+        onWillAcceptWithDetails: (details) => switch (details.data) {
+          final item when item.store != store => false,
+          FolderItem(folder: final moved) when store == LibraryWorkspace.local =>
+            folderPlaceRefused(
+                  moved,
+                  folder?.id,
+                  const LocalLibrary().folderRecords,
+                ) ==
+                null,
+          _ => true,
+        },
         onAcceptWithDetails: (details) async {
           final item = details.data;
           if (item is StrategyItem) {
