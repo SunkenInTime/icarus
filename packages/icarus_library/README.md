@@ -2367,6 +2367,14 @@ the landing to its counts in CI: one moved item on a page of 300 or 3,000
 items decides fewer than 10 rows and writes 1 row and 1 results piece of
 under 3,000 characters, and commit, claim and answer write no results.
 
+`dart run tool/store_read_check.dart keys|read|land <library.sqlite>` checks
+a stored library from outside the repo: `keys` prints every stored row,
+`read` prints what the store reads (each strategy, its pages, drawn and
+stored items, and a cloud strategy's queue and shown results), and `land`
+delivers each cloud strategy a page result of what it already holds. Built
+from this commit and from an older one, it shows a store reads the same on
+both and that opening it writes nothing.
+
 `dart run tool/store_benchmark.dart` times opening the store and a
 700-strategy library list, opening a 300-item page where half the items are
 1000-point drawings (in a strategy not yet read, and in one already read),
