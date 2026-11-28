@@ -296,6 +296,59 @@ void main() {
   });
 
   test(
+      'a library backup holds the folders as they were when it listed them, '
+      'so a folder moved into a new one while the backup is written is still '
+      'in it with what it holds', () async {
+    final support = path.join(temp.path, 'support');
+    final folders = Hive.box<Folder>(HiveBoxNames.foldersBox);
+    var moved = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_pathProvider, (call) async {
+      if (!moved) {
+        moved = true;
+        final scrims = Folder(
+          name: 'Scrims',
+          id: 'folder-scrims',
+          dateCreated: DateTime.utc(2026, 3, 1),
+        );
+        await folders.put(scrims.id, scrims);
+        folders.get('folder-1')!.parentID = scrims.id;
+        await folders.get('folder-1')!.save();
+      }
+      return support;
+    });
+
+    final backup = await StrategyImportExportService(container)
+        .buildLibraryExportDirectoryForTest();
+    addTearDown(() => backup.delete(recursive: true));
+
+    expect(moved, isTrue);
+    expect(folders.get('folder-1')!.parentID, 'folder-scrims');
+    final manifest = ArchiveManifest.fromJson(jsonDecode(File(path.join(
+      backup.path,
+      libraryBackupRootDirectoryName,
+      archiveMetadataFileName,
+    )).readAsStringSync()));
+    final retakes =
+        manifest.folders.singleWhere((folder) => folder.name == 'Retakes');
+    final bSite =
+        manifest.folders.singleWhere((folder) => folder.name == 'B site');
+    expect(retakes.parentManifestId, isNull);
+    expect(bSite.parentManifestId, retakes.manifestId);
+    expect(
+      {
+        for (final strategy in manifest.strategies)
+          strategy.name: strategy.folderManifestId,
+      },
+      containsPair('Deep', bSite.manifestId),
+    );
+    expect(
+      manifest.folders.map((folder) => folder.name),
+      isNot(contains('Scrims')),
+    );
+  });
+
+  test(
       'a library backup holds a folder whose parent is gone at its top level, '
       'with what is in it, where the start-up repair puts it', () async {
     await Hive.box<Folder>(HiveBoxNames.foldersBox).putAll({
