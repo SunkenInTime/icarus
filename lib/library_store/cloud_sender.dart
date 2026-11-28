@@ -1036,6 +1036,28 @@ final class CloudSender implements LiveResults {
             started = at;
         }
     }
+    return _adoptAnswered(
+      id,
+      account,
+      snap,
+      now,
+      outcome,
+      started,
+      late: kept != null,
+    );
+  }
+
+  Future<_Step> _adoptAnswered(
+    String id,
+    Account account,
+    Snapshot snap,
+    DateTime now,
+    StoreReadOutcome outcome,
+    DateTime started, {
+    required bool late,
+  }) async {
+    const read = ReadOfList();
+    final under = readsUnder(snap);
     if (disposed) return const _Ended();
     if (_inputs != snap) {
       _note(
@@ -1074,7 +1096,7 @@ final class CloudSender implements LiveResults {
             );
             return _troubled(id, trouble);
           case WrittenWith(:final session):
-            _governor.written(id, read, late: kept != null);
+            _governor.written(id, read, late: late);
             restarted.add(id);
             if (_inputs != snap || session == null) return const _Restart();
             _wanted.remove(id);
@@ -1508,7 +1530,7 @@ final class CloudSender implements LiveResults {
             _owedPastTheWatch.remove((id, read));
         }
     }
-    final (step, _) = await _answered(
+    return _readAnswered(
       id,
       owner,
       snap,
@@ -1518,10 +1540,34 @@ final class CloudSender implements LiveResults {
       outcome,
       started,
       late: kept != null,
-      troubled: () => _governor.hold(id, read, (
+    );
+  }
+
+  Future<_Step> _readAnswered(
+    String id,
+    Account owner,
+    Snapshot snap,
+    int session,
+    CloudStrategy cloud,
+    _Planned planned,
+    StoreReadOutcome outcome,
+    DateTime started, {
+    required bool late,
+  }) async {
+    final (step, _) = await _answered(
+      id,
+      owner,
+      snap,
+      session,
+      cloud,
+      planned,
+      outcome,
+      started,
+      late: late,
+      troubled: () => _governor.hold(id, planned.read, (
         outcome: outcome,
         started: started,
-        under: under,
+        under: readsUnder(snap),
         readIn: session,
       )),
     );
@@ -2116,6 +2162,17 @@ final class CloudSender implements LiveResults {
     final answeredAt = _elapsed();
     sendingUnder = null;
     if (disposed) return const _Ended();
+    final events = await _received(id, batch, outcome, answeredAt);
+    if (disposed) return const _Ended();
+    return _writeAnswer(id, owner, snap, batch, outcome, events);
+  }
+
+  Future<List<QueueEvent>> _received(
+    String id,
+    ClaimedBatch batch,
+    StoreBatchOutcome outcome,
+    Duration answeredAt,
+  ) async {
     if (outcome is StoreBatchOutsideWindow &&
         batch.basis == null &&
         batch.unchecked.isNotEmpty) {
@@ -2146,7 +2203,17 @@ final class CloudSender implements LiveResults {
             ),
           ],
     };
-    if (disposed) return const _Ended();
+    return events;
+  }
+
+  Future<_Step> _writeAnswer(
+    String id,
+    Account owner,
+    Snapshot snap,
+    ClaimedBatch batch,
+    StoreBatchOutcome outcome,
+    List<QueueEvent> events,
+  ) async {
     final written = await _store.write(owner, id, events, batch: batch);
     if (disposed) return const _Ended();
     switch (written) {
