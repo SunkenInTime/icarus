@@ -902,13 +902,88 @@ void main() {
       final remote = container.read(remoteEditorSnapshotProvider.notifier);
       expect(repository.pageStreams['a']?.hasListener, isTrue);
 
+      final canvasBefore = container.read(canvasShowsProvider);
       remote.showFetchedPage(await remote.fetchPage('b'));
-      repository.pageStreams['a']!.add(_page('a', revision: 2));
+      repository.pageStreams['a']!.add(_page(
+        'a',
+        revision: 2,
+        images: [_image('added-to-a-elsewhere')],
+        assets: [_activeAsset('added-to-a-elsewhere')],
+      ));
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
       final shown =
           container.read(remoteEditorSnapshotProvider).valueOrNull!.activePage!;
       expect(shown.page.publicId, 'b');
+      expect(container.read(canvasShowsProvider), canvasBefore);
+      expect(
+        container.read(placedImageProvider).images.map((image) => image.id),
+        isNot(contains('added-to-a-elsewhere')),
+      );
+    });
+
+    test(
+        'showing a page made on this device and not on the server yet stops '
+        'watching the page left, and watches nothing in its place', () async {
+      final repository = _Repository()..pageIds = ['a', 'b'];
+      final (container, _) =
+          await desktop(repository, queue: _RecordingOpQueue.new);
+      await container.read(remoteEditorSnapshotProvider.future);
+      expect(
+        await container
+            .read(strategyProvider.notifier)
+            .openCloudStrategy('strategy'),
+        isTrue,
+      );
+      final remote = container.read(remoteEditorSnapshotProvider.notifier);
+      expect(repository.pageStreams['a']?.hasListener, isTrue);
+      final drawn = _page('made-here');
+      final watchesBefore = repository.watchedPages.length;
+
+      remote.showFetchedPage(RemotePageSnapshot(
+        page: drawn.page,
+        content: drawn.content,
+        elements: drawn.elements,
+        lineups: drawn.lineups,
+        assetsById: drawn.assetsById,
+        madeHere: true,
+      ));
+
+      expect(await remote.watchShownPage(), isA<ShownPageWatched>());
+      expect(repository.pageStreams['a']!.hasListener, isFalse);
+      expect(repository.watchedPages.skip(watchesBefore), isEmpty);
+    });
+
+    test(
+        'when the page switched to cannot start being watched, it is watched '
+        'again, and a teammate\'s change to it reaches the canvas', () async {
+      final repository = _Repository()
+        ..pageIds = ['a', 'b']
+        ..failsToWatch = 'b';
+      final (container, _) =
+          await desktop(repository, queue: _RecordingOpQueue.new);
+      await container.read(remoteEditorSnapshotProvider.future);
+      final strategies = container.read(strategyProvider.notifier);
+      expect(await strategies.openCloudStrategy('strategy'), isTrue);
+
+      await container
+          .read(strategyPageSessionProvider.notifier)
+          .setActivePage('b');
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(container.read(strategyPageSessionProvider).activePageId, 'b');
+      expect(repository.failsToWatch, isNull);
+      repository.pageStreams['b']!.add(_page(
+        'b',
+        revision: 2,
+        images: [_image('added-by-a-teammate')],
+        assets: [_activeAsset('added-by-a-teammate')],
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      expect(
+        container.read(placedImageProvider).images.map((image) => image.id),
+        contains('added-by-a-teammate'),
+      );
     });
 
     test(
@@ -1559,6 +1634,10 @@ class _Repository extends ConvexStrategyRepository {
   }) {
     readTokens.add(shareToken);
     watchedPages.add(pagePublicId);
+    if (failsToWatch == pagePublicId) {
+      failsToWatch = null;
+      throw StateError('the server did not start watching $pagePublicId');
+    }
     final watched = (pageStreams[pagePublicId] ??=
             StreamController<RemotePageSnapshot>.broadcast())
         .stream;
@@ -1588,6 +1667,8 @@ class _Repository extends ConvexStrategyRepository {
   final List<String> pageReads = [];
 
   bool replaysOnWatch = false;
+
+  String? failsToWatch;
 
   final unwatchHeld = Completer<void>();
 }

@@ -299,10 +299,19 @@ class RemoteEditorSnapshotNotifier
       return const ShownPageWatched();
     }
     try {
+      if (_shownPageMadeHere(pagePublicId)) {
+        final left = _pageSubscription;
+        _pageSubscription = null;
+        await left?.cancel();
+        return const ShownPageWatched();
+      }
       await _startPageSubscription(strategyPublicId, pagePublicId);
       return const ShownPageWatched();
     } catch (error, stackTrace) {
       _pageSubscription = null;
+      if (_subscribedPagePublicId == pagePublicId) {
+        _subscribedPagePublicId = null;
+      }
       _reportWarning(
         'Watching the page shown after a page switch failed; trying again.',
         source: 'remote_editor:page_watch_after_switch',
@@ -586,18 +595,21 @@ class RemoteEditorSnapshotNotifier
     );
   }
 
+  bool _shownPageMadeHere(String pagePublicId) {
+    final shown = state.valueOrNull?.activePage;
+    return shown != null &&
+        shown.madeHere &&
+        shown.page.publicId == pagePublicId;
+  }
+
   Future<void> _startPageSubscription(
     String strategyPublicId,
     String pagePublicId,
   ) async {
     // A page the server does not have yet has nothing to watch: the shell
     // listing it reads it (see _startShellSubscription).
+    if (_shownPageMadeHere(pagePublicId)) return;
     final shown = state.valueOrNull?.activePage;
-    if (shown != null &&
-        shown.madeHere &&
-        shown.page.publicId == pagePublicId) {
-      return;
-    }
     // Claimed before the await: a start that overlaps this one wins, and
     // this one must not install a second watcher.
     final epoch = ++_pageEpoch;

@@ -1280,11 +1280,11 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
           return true;
         },
       );
-      if (shownPageId == null) return _PageSwitch.superseded;
+      if (shownPageId == null || superseded()) return _PageSwitch.superseded;
       if (animated && direction != null) {
         _updateHydrationBookkeeping(shownPageId);
       }
-      await remote.watchShownPage();
+      unawaited(remote.watchShownPage());
       return _PageSwitch.switched;
     }
 
@@ -1314,8 +1314,8 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
 
   void _reportEditAfterTheLastCheck(String? leftPageId) {
     AppErrorReporter.reportWarning(
-      'The canvas of page $leftPageId changed between the page switch\'s '
-      'last check and its swap; that change is on the page switched to.',
+      'An edit made on page $leftPageId during the page switch\'s swap '
+      'could not be kept.',
       source: 'strategy_page_session',
     );
     assert(false, 'the canvas changed inside a page switch\'s swap');

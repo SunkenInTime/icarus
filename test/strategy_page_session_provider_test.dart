@@ -3452,13 +3452,16 @@ void main() {
       );
       expect(
         container.read(canvasShowsProvider),
-        isA<ShowsPage>()
-            .having((shows) => shows.pageId, 'page', two.publicId),
+        isA<ShowsPage>().having((shows) => shows.pageId, 'page', two.publicId),
       );
+      var switched = false;
+      unawaited(switching.then((_) => switched = true));
       placeAgent(container);
       await _settle();
+      expect(switched, isTrue,
+          reason: 'the switch ends, and its transition can start, while the '
+              'page is still being watched');
       hold.complete();
-      await switching;
       await queue.flushNow();
       await _settle();
 
@@ -3491,8 +3494,7 @@ void main() {
       await _settle();
       expect(
         container.read(canvasShowsProvider),
-        isA<ShowsPage>()
-            .having((shows) => shows.pageId, 'page', two.publicId),
+        isA<ShowsPage>().having((shows) => shows.pageId, 'page', two.publicId),
       );
       expect(
           container.read(agentProvider).map((agent) => agent.id), ['agent-1']);
