@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/store_batch.dart';
 import 'package:icarus/library_store/call_governor.dart';
 import 'package:icarus/library_store/cloud_sender.dart';
+import 'package:icarus/library_store/sender_store.dart';
 import 'package:icarus/library_store/stall_exits.dart';
 import 'package:icarus_library/icarus_library.dart';
 
@@ -48,14 +49,22 @@ List<String> endsOf(World world, int from) => [
         },
     ].nonNulls.toList();
 
-int revisionHeld(World world, String elementId) {
-  Reading<PageContent>? read;
-  world.store.readPage(strategyId, pageId).then((value) => read = value);
+Map<String, Map<String, String>> storedNow(MemoryStorage storage) => {
+      for (final MapEntry(:key, :value) in storage.contents.entries)
+        key: {...value},
+    };
+
+({int revision, double? rotation}) heldRow(World world) {
+  HeldOnPage? held;
+  world.sender.store
+      .heldOnPage(strategyId, pageId)
+      .then((value) => held = value);
   world.async.flushMicrotasks();
-  final rows = (read! as Found<PageContent>).value.elements;
-  return (rows.firstWhere((row) => row.publicId == elementId)
-          as ReadableElementRow)
-      .revision;
+  final row = held!.elements[world.firstElement().publicId]! as LiveElement;
+  return (
+    revision: row.revision,
+    rotation: (row.payload.data.toJson() as Map)['rotation'] as double?,
+  );
 }
 
 void main() {
@@ -91,6 +100,19 @@ void main() {
         expect(endsOf(world, before).first, 'failed timeout');
         world.settle(const Duration(minutes: 1));
         expect(world.queueLength(), 0);
+        expect(
+          endsOf(world, before),
+          ['failed timeout', 'answered NoopAnswer'],
+          reason: 'one end for the timed-out attempt, one for the edit sent '
+              'again',
+        );
+        final ended = {
+          for (final event in world.written().skip(before))
+            if (event case TransportFailed(:final attempt)) attempt,
+          for (final event in world.written().skip(before))
+            if (event case OpAnswered(:final attempt)) attempt,
+        };
+        expect(ended, hasLength(2), reason: 'two attempts, each ended once');
         expect(notes.where((note) => note.contains(closedAsLost)), isEmpty);
       });
     });
@@ -167,12 +189,21 @@ void main() {
             world.commitMove(1);
             world.settle(const Duration(seconds: 1));
             expect(world.sender.callOf(strategyId), isA<SendOut>());
+            final open = openAttempts(world.cloud());
+            expect(open, hasLength(1));
             end(world);
             expect(world.sender.busy, isFalse);
             final reports = world.sender.store.reports.length;
+            final stored = storedNow(storage);
             answer.complete(applied.last);
             world.settle(const Duration(seconds: 5));
             expect(world.sender.store.reports, hasLength(reports));
+            expect(
+              storedNow(storage),
+              stored,
+              reason: 'the late answer changed nothing stored: the queue, '
+                  'the open attempt and the rows are as they were',
+            );
             expect(world.sender.callOf(strategyId), isA<NothingOut>());
             unawaited(world.store.close());
             world.async.flushMicrotasks();
@@ -213,24 +244,34 @@ void main() {
       holdAnswer(world, const Duration(seconds: 20));
       world.commitMove(1);
       world.settle(const Duration(seconds: 1));
-      final element = world.firstElement();
-      for (var n = 0; n < 20; n++) {
+      final open = openAttempts(world.cloud());
+      expect(open, hasLength(1));
+      for (var n = 0; n < 16; n++) {
         world.sender.wake();
         if (n.isEven) world.commitMove(2 + n);
+        world.teammateRotates(n + 1);
         world.sender.liveArrived(
           strategyId,
           const ReadOfPage(pageId),
           servedAccount,
           world.server.answerNow(ReadCall(strategyId, pageId, servedAccount)),
         );
-        world.settle(const Duration(milliseconds: 500));
+        world.settle(const Duration(milliseconds: 1100));
         expect(endsOf(world, before), isEmpty, reason: 'step $n');
+        expect(openAttempts(world.cloud()), open, reason: 'step $n');
+        final onServer = world.server.rows[strategyId]!
+            .element(world.firstElement().publicId)! as LiveElement;
+        expect(
+          heldRow(world),
+          (revision: onServer.revision, rotation: (n + 1).toDouble()),
+          reason: 'step $n took the teammate\'s rotation while the send was '
+              'out',
+        );
       }
-      expect(revisionHeld(world, element.publicId), isPositive);
       world.settle(const Duration(seconds: 30));
       expect(endsOf(world, before).first, 'answered AppliedAnswer');
       expect(notes.where((note) => note.contains(closedAsLost)), isEmpty);
-      expect(world.queueLength(), 0);
+      expect(openAttempts(world.cloud()), isEmpty);
     });
   });
 
@@ -292,7 +333,16 @@ void main() {
             expect(world.sender.callOf(strategyId), isA<SendOut>());
             final shownAt =
                 live ? world.async.elapsed : opened + timing.firstLiveResult;
-            if (!live) world.settle(shownAt - world.async.elapsed);
+            if (!live) {
+              world.settle(shownAt - world.async.elapsed);
+              expect(
+                world.cloud().queue.shown.content.containsKey('p2'),
+                isFalse,
+                reason: 'the page is not held before the first-result wait '
+                    'ends',
+              );
+            }
+            Duration? replied;
             if (live) {
               world.sender.liveArrived(
                 strategyId,
@@ -306,6 +356,10 @@ void main() {
             Duration? read;
             for (var tick = 0; tick < 400 && read == null; tick++) {
               world.async.elapse(const Duration(milliseconds: 10));
+              if (replied == null &&
+                  world.written().any((event) => event is OpAnswered)) {
+                replied = world.async.elapsed;
+              }
               if (world.cloud().queue.shown.content.containsKey('p2')) {
                 read = world.async.elapsed - shownAt;
               }
@@ -322,6 +376,19 @@ void main() {
               expect(world.server.readCalls.skip(reads), isEmpty);
             } else {
               expect(read, lessThanOrEqualTo(answer));
+              final fetched = [
+                for (final call in world.server.readCalls.skip(reads))
+                  if (call.page == 'p2') call.at!.difference(start),
+              ];
+              expect(fetched, hasLength(1));
+              expect(replied, isNotNull);
+              expect(
+                fetched.single,
+                greaterThanOrEqualTo(
+                    replied! - const Duration(milliseconds: 10)),
+                reason: 'the fetch went out after the send\'s reply was '
+                    'written',
+              );
             }
             world.sender.liveClosed(strategyId, second);
             world.settle(const Duration(seconds: 30));
@@ -470,6 +537,11 @@ void main() {
         expect(world.sender.busy, isTrue);
         expect(world.sender.waitingOn(strategyId), StallExit.callOut);
         expect(world.sender.reading(strategyId), 'the queue asked for it');
+        expect(
+          world.status(),
+          'reading the page list (the queue asked for it); waiting for its '
+          'answer',
+        );
         world.settle(const Duration(seconds: 10));
         expect(world.sender.busy, isFalse);
         expect(world.sender.reading(strategyId), isNull);

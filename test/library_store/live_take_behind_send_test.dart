@@ -15,6 +15,16 @@ int _revisionHeld(World world, String elementId) {
       .revision;
 }
 
+double? _rotationHeld(World world, String elementId) {
+  HeldOnPage? held;
+  world.sender.store
+      .heldOnPage(strategyId, pageId)
+      .then((value) => held = value);
+  world.async.flushMicrotasks();
+  final row = held!.elements[elementId]! as LiveElement;
+  return (row.payload.data.toJson() as Map)['rotation'] as double?;
+}
+
 void main() {
   test(
       'a teammate\'s change arriving live while a send waits on a slow answer '
@@ -47,6 +57,11 @@ void main() {
         _revisionHeld(world, element.publicId),
         greaterThan(before),
         reason: 'the live result waited behind the send',
+      );
+      expect(
+        _rotationHeld(world, element.publicId),
+        1.0,
+        reason: 'the store holds the teammate\'s rotation',
       );
       expect(world.async.elapsed, arrived);
       expect(
