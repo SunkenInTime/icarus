@@ -204,6 +204,33 @@ void main() {
   });
 
   test(
+      'a library backup holds a strategy whose folder is gone, at its top '
+      'level, where the library shows it', () async {
+    await Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
+      'strategy-orphan',
+      generatedStrategy(Optionals.set).copyWith(
+        id: 'strategy-orphan',
+        name: 'Orphan',
+        folderID: 'folder-gone',
+      ),
+    );
+
+    final backup = await StrategyImportExportService(container)
+        .buildLibraryExportDirectoryForTest();
+    addTearDown(() => backup.delete(recursive: true));
+
+    expect(
+      [
+        for (final file in backup.listSync(recursive: true).whereType<File>())
+          path.posix.joinAll(
+            path.split(path.relative(file.path, from: backup.path)),
+          ),
+      ],
+      contains('icarus-library-backup/root_strategies/Orphan.ica'),
+    );
+  });
+
+  test(
       'a single .ica exported by a separate instance carries the pictures in '
       "that instance's folder, not the support folder's", () async {
     final instance = await Directory(path.join(temp.path, 'instance')).create();

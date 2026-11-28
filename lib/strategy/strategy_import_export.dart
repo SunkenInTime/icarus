@@ -2479,22 +2479,28 @@ class StrategyImportExportService {
     return _localLibraryOnDisk();
   }
 
-  _ExportLibrary _localLibraryOnDisk() => _ExportLibrary(
-        folders: ref.read(localLibraryViewProvider).onDisk.folders.value,
-        strategies: [
-          for (final strategy
-              in ref.read(localLibraryViewProvider).onDisk.strategies.value)
-            (
-              id: strategy.id,
-              name: strategy.name,
-              folderId: strategy.folderId,
-            ),
-        ],
-        writeStrategy: (strategy, directory) async => (
-          path: await zipStrategy(id: strategy.id, saveDir: directory),
-          name: strategy.name,
-        ),
-      );
+  _ExportLibrary _localLibraryOnDisk() {
+    final folders = ref.read(localLibraryViewProvider).onDisk.folders.value;
+    final folderIds = {for (final folder in folders) folder.id};
+    return _ExportLibrary(
+      folders: folders,
+      strategies: [
+        for (final strategy
+            in ref.read(localLibraryViewProvider).onDisk.strategies.value)
+          (
+            id: strategy.id,
+            name: strategy.name,
+            folderId: folderIds.contains(strategy.folderId)
+                ? strategy.folderId
+                : null,
+          ),
+      ],
+      writeStrategy: (strategy, directory) async => (
+        path: await zipStrategy(id: strategy.id, saveDir: directory),
+        name: strategy.name,
+      ),
+    );
+  }
 
   /// The signed-in user's own cloud library, My Library's cloud half: their
   /// folders and strategies, not what others shared with them. Null when
