@@ -1639,10 +1639,7 @@ final class LibraryStore {
         return CopyLeavesRowsBehind(source);
       }
     }
-    if (op is PageAddOp ||
-        op is PageDeleteOp ||
-        op is PageReorderOp ||
-        op is PageRestoreOp) {
+    if (op is PageAddOp || op is PageDeleteOp || op is PageReorderOp) {
       if (strategy.unplacedPages.firstOrNull case final row?) {
         return UnplacedRowInTheWay(row.ref);
       }
@@ -1680,6 +1677,11 @@ final class LibraryStore {
     return _inTurn(() async {
       if (_settle() case StorageFailed(:final failure)) {
         return NotSaved(failure);
+      }
+      for (final op in asked) {
+        if (op case PageRestoreOp(:final pagePublicId)) {
+          return Refused(RestoreNotTaken(pagePublicId));
+        }
       }
       final LoadedStrategy strategy;
       switch (await _strategy(strategyPublicId)) {

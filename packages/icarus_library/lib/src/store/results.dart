@@ -242,6 +242,22 @@ final class NumbersUnreadable implements CommitRefusal, LibraryRefusal {
   String toString() => 'NumbersUnreadable';
 }
 
+final class RestoreNotTaken implements CommitRefusal {
+  const RestoreNotTaken(this.pagePublicId);
+
+  final String pagePublicId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RestoreNotTaken && other.pagePublicId == pagePublicId;
+
+  @override
+  int get hashCode => Object.hash(RestoreNotTaken, pagePublicId);
+
+  @override
+  String toString() => 'RestoreNotTaken($pagePublicId)';
+}
+
 sealed class CopyStopped implements CommitRefusal {
   const CopyStopped(this.pagePublicId);
 

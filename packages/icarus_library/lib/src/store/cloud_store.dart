@@ -2010,9 +2010,6 @@ extension _CloudStore on LibraryStore {
       case Done(:final value):
         rows = value;
     }
-    for (final op in asked) {
-      rows = restoringFrom(rows, op, queue.shown);
-    }
     final madeAs = madeAsIn(queue.session.number, made);
     final pagesAsSeen = made?.pagesAsSeen ?? const {};
     final applied = <(StrategyOp, OpApplied)>[];
@@ -2279,7 +2276,7 @@ extension _CloudStore on LibraryStore {
       now,
     );
     for (final event in events.map(_atStoredPrecision)) {
-      if (event is UserEdited) {
+      if (event is UserEdited || event is EditOfAnotherLife) {
         outcomes.add(const EditsGoThroughCommit());
         continue;
       }

@@ -160,8 +160,9 @@ the words it uses (Row, Element, Store, Base, Op, Pending op) are the ones in
   turns it into an op against the rows as they are when the user presses
   undo, with their current revisions, so a run of undos works for every
   row kind. It answers `UndoReady(op)`; `RestoreFromTrash(page)` for a
-  deleted page, which the app still restores with a call of its own, while
-  `PageRestoreOp` restores it through the cloud queue; `NothingToUndo` when every field is already back; or
+  deleted page, which the app still restores with a call of its own (the
+  store refuses a `PageRestoreOp` until #931); `NothingToUndo` when every
+  field is already back; or
   `UndoBlocked` with `TargetGone`, `TargetUnreadable`, `ChangedSince` (a
   field the edit wrote now holds something else, so the undo would
   overwrite a change not in the history being undone) or `CannotClear`.
@@ -1538,47 +1539,30 @@ refused (`NumbersUnreadable`), and local strategies are untouched. Getting out o
 
 **Reads never commit.** `readStrategy` and `readPage` return the drawn rows
 (the cached rows with landed work and then the queue applied) and the queue's
-views and tally, as recorded. A queued `PageRestoreOp` is drawn as the server
-applies it: the page is live again at its place, renamed if it is auto-named,
-and the strategy one revision on. What it holds then depends on whether the
-store still holds the page's content. When it does (this device's own delete,
-not yet cleared by a page list without the page), the page draws that content
-and those settings at once, and an edit of its settings or a copy of it is the
-page's own and is taken. When it does not (a list has cleared it, or a teammate
-deleted the page and this device never read it), the page reads
-`ContentNotRead`, with no unread remote content (queued edits can still add
-items), and with no settings of its own unless a page list has listed them
-(`NoSettingsStored` otherwise); an edit of its settings or a copy of it is
-refused until its read. A restore that lands over the page's held content
-shows that content and owes no read: a shown page is brought up to date by its
-watch, and a page not shown may be one step behind until it is. Edits made after a restore of their page wait for it; an edit made before it does not. A restore the server refused is not drawn (unlike
-other refused edits, which are the user's own work); the refusal waits for the
-user, the only answer is to let it go, and edits queued on the page wait behind
-it, then are sent and answered by the server. A page the drawn rows no longer
-hold is restored from the page list's trash: the trashed pages a page list
-carries beside its live pages when it asks for them (`HeaderRead.trash`, kept
-as `Shown.trashListed` and stored with the list). It is known (its entries),
-not known, or unreadable, and it keeps the stamp of the reply that carried it
-(`Shown.trashAt`, held in memory only). A reply that did not ask changes
-neither. A reply that carried the trash (one that asked and got none makes it
-known and empty, which is also what a viewer's list is) replaces it when its
-stamp is newer than the side list's own, whether or not the reply's pages were
-taken or turned away as older; two replies at one stamp that differ are
-reported (`ReportSameOrderDiffers`); no other result touches it. A trash entry
-that cannot be read costs only the trash: the side list becomes unreadable and
-is reported where it is set (`ReportTrashUnreadable`), and the live list is
-taken as normal. A stored side list that cannot be read loads as unreadable
-and is reported as the copy loads (`StoredTrashUnreadable`); a store written
-before it was kept reads it as not known. The two that act on it are a restore's application, at commit and on
-each draw (`restoringFrom`), and the trash offered for restore (`trashOffered`,
-the entries still restorable now that the drawn rows do not hold live);
-storing, loading, copying and equality also read the field. The side list only
-feeds the restore's application: whatever the user does on the restored page is
-done on a prediction the server checks, and it can come back changed by
-someone else if the page landed elsewhere or under another name. A page in
-neither is refused at commit; an entry the server has since purged, or past
-its time (`restoringFrom` does not read `restorableUntil`), is sent anyway and
-the server refuses it.
+views and tally, as recorded. The store takes no page restore yet (#931): a
+`PageRestoreOp` given to `commitAs` or `commitAllAs`, alone or in a batch, for
+a cloud or a local strategy, is refused at commit as `RestoreNotTaken(page)`,
+with nothing stored, queued or drawn, and an edit of another life handed to
+`record` goes through commit like any other edit. The queue itself still knows
+the op: drawn over a trashed row it holds, held behind and holding the page's
+other work, and refused restores not drawn. The trashed pages a page list
+carries beside its live pages when it asks for them (`HeaderRead.trash`) are
+kept as `Shown.trashListed` and stored with the list. It is known (its
+entries), not known, or unreadable, and it keeps the stamp of the reply that
+carried it (`Shown.trashAt`, held in memory only). A reply that did not ask
+changes neither. A reply that carried the trash (one that asked and got none
+makes it known and empty, which is also what a viewer's list is) replaces it
+when its stamp is newer than the side list's own, whether or not the reply's
+pages were taken or turned away as older; two replies at one stamp that differ
+are reported (`ReportSameOrderDiffers`); no other result touches it. A trash
+entry that cannot be read costs only the trash: the side list becomes
+unreadable and is reported where it is set (`ReportTrashUnreadable`), and the
+live list is taken as normal. A stored side list that cannot be read, or a
+stored mark of it that is not text, loads as unreadable and is reported as the
+copy loads (`StoredTrashUnreadable`); a store written before it was kept reads
+it as not known. Nothing draws, counts or acts on a page from it: it is read
+only by `trashOffered` (the entries still restorable now that the drawn rows do
+not hold live), and by storing, loading, copying and equality.
 Finding a held queue changes the summary in
 memory to the counts of the cached rows the held pages draw, saved with the
 next commit. Drawing a page loads the pages that hold

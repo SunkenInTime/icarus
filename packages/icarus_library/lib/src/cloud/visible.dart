@@ -77,18 +77,6 @@ StrategyOp _drawnForm(PendingOp entry) =>
       _ => entry.op,
     };
 
-StrategyRowSet restoringFrom(StrategyRowSet rows, StrategyOp op, Shown shown) =>
-    switch (op) {
-      PageRestoreOp(:final pagePublicId) when rows.page(pagePublicId) == null =>
-        switch (shown.trashListed.entries.where(
-          (page) => page.publicId == pagePublicId,
-        )) {
-          final listed when listed.isNotEmpty => rows.withRows([listed.first]),
-          _ => rows,
-        },
-      _ => rows,
-    };
-
 List<ConfirmedTrashedPage> trashOffered(
   Shown shown,
   Iterable<PageRow> drawn,
@@ -111,9 +99,8 @@ StrategyRowSet visibleOver(StrategyRowSet base, CloudQueue queue, Pages pages) {
       (_?, final revision?) => rebased(op, revision),
       _ => op,
     };
-    final over = restoringFrom(rows, rebasedOp, queue.shown);
-    return switch (applyOp(over, rebasedOp)) {
-      final OpApplied done => over.withRows(done.rows),
+    return switch (applyOp(rows, rebasedOp)) {
+      final OpApplied done => rows.withRows(done.rows),
       _ => rows,
     };
   }
