@@ -57,13 +57,6 @@ class StrategyNotKeptOffline implements Exception {
   String toString() => 'StrategyNotKeptOffline($strategyPublicId)';
 }
 
-/// Owns the editor's bounded live read set: one shell and one active page.
-///
-/// Every answer it gets from the server is also written to the copy on this
-/// computer (see CloudStrategyCopyStore). While the server can't answer,
-/// the shell and pages come from that copy instead, marked
-/// [RemoteStrategyShell.fromCopy], and the live reads that answer later
-/// replace them.
 sealed class ShownPageWatch {
   const ShownPageWatch();
 }
@@ -78,6 +71,13 @@ final class ShownPageNotWatched extends ShownPageWatch {
   final Object error;
 }
 
+/// Owns the editor's bounded live read set: one shell and one active page.
+///
+/// Every answer it gets from the server is also written to the copy on this
+/// computer (see CloudStrategyCopyStore). While the server can't answer,
+/// the shell and pages come from that copy instead, marked
+/// [RemoteStrategyShell.fromCopy], and the live reads that answer later
+/// replace them.
 class RemoteEditorSnapshotNotifier
     extends AsyncNotifier<RemoteEditorSnapshot?> {
   String? _activeStrategyPublicId;
