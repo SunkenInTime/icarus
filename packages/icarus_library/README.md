@@ -1513,18 +1513,43 @@ refused (`NumbersUnreadable`), and local strategies are untouched. Getting out o
 (the cached rows with landed work and then the queue applied) and the queue's
 views and tally, as recorded. A queued `PageRestoreOp` is drawn as the server
 applies it: the page is live again at its place, renamed if it is auto-named,
-and the strategy one revision on; its content reads `ContentNotRead`, with no
-items and no settings of its own (`NoSettingsStored`), until a result of the
-page arrives, so an edit of its settings or a copy of it is refused until then.
-A page the drawn rows no longer hold is restored from the page list's trash:
-the trashed pages a page list carries beside its live pages (`HeaderRead.trash`,
-kept as `Shown.trashListed` and stored with the list; a store written before
-it was kept reads it as empty). A newer page list replaces it whole, an older
-one is ignored, and no other result touches it. Only two things read it: a
-restore's application, at commit and on each draw (`restoringFrom`), and the
-trash offered for restore (`trashOffered`, the entries still restorable now
-that the drawn rows do not hold live). A page in neither is refused at commit;
-an entry the server has since purged is sent anyway and the server refuses it. Finding a held queue changes the summary in
+and the strategy one revision on. What it holds then depends on whether the
+store still holds the page's content. When it does (this device's own delete,
+not yet cleared by a page list without the page), the page draws that content
+and those settings at once, and an edit of its settings or a copy of it is the
+page's own and is taken. When it does not (a list has cleared it, or a teammate
+deleted the page and this device never read it), the page reads
+`ContentNotRead`, with no unread remote content (queued edits can still add
+items), and with no settings of its own unless a page list has listed them
+(`NoSettingsStored` otherwise); an edit of its settings or a copy of it is
+refused until its read. No read of the page is owed when the restore lands: the
+held content is taken as current, and the page catches up when it is next
+shown and its watch answers. A restore the server refused is not drawn (unlike
+other refused edits, which are the user's own work); the refusal waits for the
+user, the only answer is to let it go, and edits queued on the page wait behind
+it, then are sent and answered by the server. A page the drawn rows no longer
+hold is restored from the page list's trash: the trashed pages a page list
+carries beside its live pages when it asks for them (`HeaderRead.trash`, kept
+as `Shown.trashListed` and stored with the list). It is known (its entries, as
+of that list), not known, or unreadable. A page list that did not ask leaves
+it as it is; one that asked and got none makes it known and empty (a viewer's
+list is this case); a newer list that asked replaces it whole, an older one is
+ignored, no other result touches it, and two lists at one point that both
+asked must agree or are reported. A trash entry that cannot be read costs only
+the trash: the side list becomes unreadable and is reported
+(`ReportTrashUnreadable`), and the live list is taken as normal; the same holds
+for a stored side list, and a store written before it was kept reads it as not
+known. The two that act on it are a restore's application, at commit and on
+each draw (`restoringFrom`), and the trash offered for restore (`trashOffered`,
+the entries still restorable now that the drawn rows do not hold live);
+storing, loading, copying and equality also read the field. The side list only
+feeds the restore's application: whatever the user does on the restored page is
+done on a prediction the server checks, and it can come back changed by
+someone else if the page landed elsewhere or under another name. A page in
+neither is refused at commit; an entry the server has since purged, or past
+its time (`restoringFrom` does not read `restorableUntil`), is sent anyway and
+the server refuses it.
+Finding a held queue changes the summary in
 memory to the counts of the cached rows the held pages draw, saved with the
 next commit. Drawing a page loads the pages that hold
 the rows its queued and landed work act on, so a page draws the same in a

@@ -113,61 +113,127 @@ void main() {
     expect(header.role, const RoleKnown(CloudRole.owner));
   });
 
-  test(
-      'the page list asks for the trash and carries each trashed page beside '
-      'the live pages, as the store\'s confirmed trashed row', () async {
-    transport.answer = (_) => {
-          ...listAnswer(),
-          'trashedPages': [
-            {
-              'createdAt': 1795828106631,
-              'deletedAt': 1795828112278,
-              'deletedBy': {'name': 'jules'},
-              'isAttack': false,
-              'isAutoNamed': false,
-              'name': 'Page 3',
-              'publicId': 'p3',
-              'restorableUntil': 1798420112278,
-              'revision': 2,
-              'sortIndex': 1,
-              'strategyPublicId': strategy,
-            },
-            {
-              'createdAt': 1795828105415,
-              'deletedAt': 1795828111096,
-              'deletedBy': 'you',
-              'isAttack': false,
-              'isAutoNamed': false,
-              'name': 'Page 2',
-              'publicId': 'p2',
-              'restorableUntil': 1798420111096,
-              'revision': 1,
-              'sortIndex': 1,
-              'strategyPublicId': strategy,
-            },
-          ],
-        };
+  Map<String, Object?> trashedEntry({
+    required String id,
+    required Object deletedBy,
+    required int deletedAt,
+    required int sortIndex,
+    required int revision,
+    bool isAutoNamed = false,
+    bool isAttack = false,
+  }) =>
+      {
+        'createdAt': 1795828100000 + revision,
+        'deletedAt': deletedAt,
+        'deletedBy': deletedBy,
+        'isAttack': isAttack,
+        'isAutoNamed': isAutoNamed,
+        'name': 'Page $id',
+        'publicId': id,
+        'restorableUntil': deletedAt + 2592000000,
+        'revision': revision,
+        'sortIndex': sortIndex,
+        'strategyPublicId': strategy,
+      };
+
+  final listedTrash = [
+    trashedEntry(
+      id: 'p3',
+      deletedBy: {'name': 'jules'},
+      deletedAt: 1795828112278,
+      sortIndex: 2,
+      revision: 2,
+      isAttack: true,
+    ),
+    trashedEntry(
+      id: 'p2',
+      deletedBy: 'you',
+      deletedAt: 1795828111096,
+      sortIndex: 1,
+      revision: 5,
+      isAutoNamed: true,
+    ),
+  ];
+
+  Future<HeaderRead> listed(Map<String, Object?> answer) async {
+    transport.answer = (_) => answer;
     final outcome = await reads.pageList(
       strategyPublicId: strategy,
       account: owner,
     );
+    return (outcome as StoreReadAnswered).base as HeaderRead;
+  }
+
+  DateTime at(int millis) =>
+      DateTime.fromMillisecondsSinceEpoch(millis, isUtc: true);
+
+  test(
+      'the page list asks for the trash and carries each trashed page beside '
+      'the live pages, every field as the server sent it, and the store '
+      'keeps them as its side list', () async {
+    final header = await listed({...listAnswer(), 'trashedPages': listedTrash});
     expect(transport.queries.single.$2['includeTrashed'], isTrue);
-    final header = (outcome as StoreReadAnswered).base as HeaderRead;
     expect([for (final page in header.pages) page.publicId], ['p1']);
-    final trashed = header.trash;
-    expect([for (final page in trashed) page.publicId], ['p3', 'p2']);
+    final trash = header.trash as TrashKnown;
+    expect(trash.pages, hasLength(2));
+    for (final (page, wire) in [
+      for (var i = 0; i < 2; i++) (trash.pages[i], listedTrash[i]),
+    ]) {
+      expect(page.publicId, wire['publicId']);
+      expect(page.strategyPublicId, wire['strategyPublicId']);
+      expect(page.name, wire['name']);
+      expect(page.isAutoNamed, wire['isAutoNamed']);
+      expect(page.isAttack, wire['isAttack']);
+      expect(page.sortIndex, wire['sortIndex']);
+      expect(page.revision, wire['revision']);
+      expect(createdAtOf(page), wire['createdAt']);
+      expect(page.deletedAt, at(wire['deletedAt']! as int));
+      expect(page.restorableUntil, at(wire['restorableUntil']! as int));
+    }
     expect([
-      for (final page in trashed) page.deletedBy
+      for (final page in trash.pages) page.deletedBy
     ], const [
       DeletedByName('jules'),
       DeletedByYou(),
     ]);
     expect(
-      trashed.first.restorableUntil,
-      DateTime.fromMillisecondsSinceEpoch(1798420112278, isUtc: true),
+      Shown.nothing.taken(header, arrival: null).shown.trashListed,
+      trash,
     );
-    expect(trashed.first.sortIndex, 1);
-    expect(trashed.first.revision, 2);
+  });
+
+  test(
+      'a page list read without asking for the trash leaves it not known, '
+      'and one that asked and got none makes it known and empty', () async {
+    expect((await listed(listAnswer())).trash, const TrashNotKnown());
+    expect(
+      (await listed({...listAnswer(), 'trashedPages': <Object?>[]})).trash,
+      TrashKnown(const []),
+    );
+  });
+
+  test(
+      'a viewer\'s page list takes no trash, even a reply that carries '
+      'entries', () async {
+    final header = await listed({
+      ...listAnswer(role: 'viewer'),
+      'trashedPages': listedTrash,
+    });
+    expect(header.trash, TrashKnown(const []));
+  });
+
+  test(
+      'a trash entry this build cannot read costs only the trash: the live '
+      'pages are read as normal and the trash is unreadable', () async {
+    final header = await listed({
+      ...listAnswer(),
+      'trashedPages': [
+        listedTrash.first,
+        {...listedTrash.last, 'revision': 1.5},
+      ],
+    });
+    expect([for (final page in header.pages) page.publicId], ['p1']);
+    expect(header.trash, isA<TrashUnreadable>());
   });
 
   test('a viewer\'s page list says the caller cannot edit', () async {

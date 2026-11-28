@@ -559,6 +559,8 @@ String outcome(Client before, Step result) {
               'reports two results at one point that differ for '
                   '${page ?? 'the page list'}',
             ReportAccountMismatch() => 'reports another account',
+            ReportTrashUnreadable(:final problem) =>
+              'reports the page list\'s trash unreadable: $problem',
             AnswerAdmitted(:final attempt, :final opId) =>
               'admits attempt $attempt\'s answer'
                   '${opId == null ? '' : ' for $opId'}',

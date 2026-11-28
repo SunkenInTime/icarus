@@ -860,5 +860,41 @@ List<MergeStory> mergeStories() {
         },
       },
     ),
+    MergeStory(
+      'a page deleted from the middle comes back into the middle, and the '
+      'auto-named page that took its label moves on one',
+      ops: [
+        const PageAddOp(
+          opId: 'add-third',
+          pagePublicId: 'p2',
+          sortIndex: 2,
+          expectedStrategyRevision: 1,
+          name: 'Page 3',
+          isAutoNamed: true,
+        ),
+        const PageDeleteOp(
+          opId: 'delete-middle',
+          pagePublicId: 'p1',
+          expectedStrategyRevision: 2,
+        ),
+        const PageRestoreOp(opId: 'restore-middle', pagePublicId: 'p1'),
+      ],
+      outcomes: [_applied, _applied, _applied],
+      expected: const {},
+    ),
+    MergeStory(
+      'a first page deleted comes back first, and the auto-named page that '
+      'took its label moves on one',
+      ops: [
+        const PageDeleteOp(
+          opId: 'delete-first',
+          pagePublicId: 'p0',
+          expectedStrategyRevision: 1,
+        ),
+        const PageRestoreOp(opId: 'restore-first', pagePublicId: 'p0'),
+      ],
+      outcomes: [_applied, _applied],
+      expected: const {},
+    ),
   ];
 }

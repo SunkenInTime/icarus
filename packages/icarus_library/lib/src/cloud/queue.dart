@@ -781,6 +781,22 @@ final class SessionOpened extends QueueEffect {
   String toString() => 'SessionOpened($session)';
 }
 
+final class ReportTrashUnreadable extends QueueEffect {
+  const ReportTrashUnreadable(this.problem);
+
+  final String problem;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReportTrashUnreadable && other.problem == problem;
+
+  @override
+  int get hashCode => Object.hash(ReportTrashUnreadable, problem);
+
+  @override
+  String toString() => 'ReportTrashUnreadable($problem)';
+}
+
 final class ReportSameOrderDiffers extends QueueEffect {
   const ReportSameOrderDiffers(this.page);
 
@@ -1932,6 +1948,9 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
   final before = edit.shown;
   final taken = edit.shown.taken(base, arrival: arrival);
   edit.decisions.addAll(taken.decisions);
+  if (base case HeaderRead(trash: TrashUnreadable(:final problem))) {
+    edit.effects.add(ReportTrashUnreadable(problem));
+  }
   edit.effects.addAll(taken.differing.map(ReportSameOrderDiffers.new));
   edit.shown = taken.shown;
   final moved = _marksMoved(before, edit.shown);

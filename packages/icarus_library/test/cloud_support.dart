@@ -449,7 +449,13 @@ ConfirmedTrashedPage listedInTheTrash(TrashedPage page, {DateTime? deletedAt}) {
   };
 }
 
-HeaderRead headerReadOf(StrategyRowSet rows, {DateTime? deletedAt}) =>
+HeaderRead headerReadOf(
+  StrategyRowSet rows, {
+  DateTime? deletedAt,
+  Map<String, DateTime> deletedAtOf = const {},
+  bool asked = true,
+  bool viewer = false,
+}) =>
     HeaderRead(
       strategy: rows.strategy,
       pages: [
@@ -460,11 +466,21 @@ HeaderRead headerReadOf(StrategyRowSet rows, {DateTime? deletedAt}) =>
         for (final row in rows.settings)
           if (rows.page(row.pagePublicId) is! TrashedPage) row,
       ],
-      trash: [
-        for (final page in rows.pages)
-          if (page case final TrashedPage trashed)
-            listedInTheTrash(trashed, deletedAt: deletedAt),
-      ],
+      role: viewer ? const RoleKnown(CloudRole.viewer) : const RoleUnknown(),
+      trash: !asked
+          ? const TrashNotKnown()
+          : viewer
+          ? TrashKnown(const [])
+          : TrashKnown(
+              [
+                for (final page in rows.pages)
+                  if (page case final TrashedPage trashed)
+                    listedInTheTrash(
+                      trashed,
+                      deletedAt: deletedAtOf[trashed.publicId] ?? deletedAt,
+                    ),
+              ]..sort((a, b) => b.deletedAt.compareTo(a.deletedAt)),
+            ),
     );
 
 HeaderRead headerWithTrashedRows(StrategyRowSet rows) => HeaderRead(

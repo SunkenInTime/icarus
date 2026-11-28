@@ -895,11 +895,10 @@ final class Shown {
     this.listRefusedAt,
     Map<String, ResultOrder> pagesRefusedAt = const {},
     Map<String, ResultOrder> leftAt = const {},
-    List<ConfirmedTrashedPage> trashListed = const [],
+    this.trashListed = const TrashNotKnown(),
     this.fence,
   }) : marks = marks ?? Marks.none,
        leftAt = Map.unmodifiable(leftAt),
-       trashListed = List.unmodifiable(trashListed),
        pagesSeen = Map.unmodifiable(pagesSeen),
        pagesTaken = Map.unmodifiable(pagesTaken),
        pagesRefusedAt = Map.unmodifiable(pagesRefusedAt),
@@ -1008,7 +1007,7 @@ final class Shown {
   final ResultOrder? listRefusedAt;
   final Map<String, ResultOrder> pagesRefusedAt;
   final Map<String, ResultOrder> leftAt;
-  final List<ConfirmedTrashedPage> trashListed;
+  final TrashListed trashListed;
   final ResultOrder? fence;
 
   PaidBy? owedBy(ArrivedBase result) => switch (switch (result) {
@@ -1129,7 +1128,7 @@ final class Shown {
     ResultOrder? listRefusedAt,
     Map<String, ResultOrder>? pagesRefusedAt,
     Map<String, ResultOrder>? leftAt,
-    List<ConfirmedTrashedPage>? trashListed,
+    TrashListed? trashListed,
     ShownRow? strategy,
   }) => Shown(
     listTaken: listTaken ?? this.listTaken,
@@ -1336,7 +1335,10 @@ final class Shown {
     return Taken(
       Shown(
         fence: fence,
-        trashListed: result.trash,
+        trashListed: switch (result.trash) {
+          TrashNotKnown() => trashListed,
+          final asked => asked,
+        },
         listTaken: arrival?.order ?? listTaken,
         pagesTaken: pagesTaken,
         listRefusedAt: listRefusedAt,
@@ -1727,6 +1729,9 @@ final class Shown {
 
   bool sameContentAs(Shown other) =>
       other.strategy == strategy &&
+      (other.trashListed is TrashNotKnown ||
+          trashListed is TrashNotKnown ||
+          other.trashListed == trashListed) &&
       sameMap(other.pages, pages) &&
       sameMap(other.trashed, trashed) &&
       sameMap(other.settings, settings) &&
@@ -1734,6 +1739,10 @@ final class Shown {
       sameMap(other.rows, rows);
 
   Shown paidAgain(Shown again) => _with(
+    trashListed: switch (trashListed) {
+      TrashNotKnown() => again.trashListed,
+      final known => known,
+    },
     list: again.list,
     pageReads: again.pageReads,
     marks: again.marks,
@@ -1897,10 +1906,7 @@ final class Shown {
         pagesRefusedAt,
       ) &&
       const MapEquality<String, ResultOrder>().equals(other.leftAt, leftAt) &&
-      const ListEquality<ConfirmedTrashedPage>().equals(
-        other.trashListed,
-        trashListed,
-      ) &&
+      other.trashListed == trashListed &&
       const MapEquality<String, ReadState>().equals(
         other.pageReads,
         pageReads,

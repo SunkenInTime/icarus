@@ -5,12 +5,12 @@ class RemotePageList {
   const RemotePageList({
     required this.header,
     required this.pages,
-    this.trashedPages = const [],
+    this.trashedPages,
   });
 
   final RemoteStrategyHeader header;
   final List<RemoteFullPage> pages;
-  final List<RemoteTrashedPage> trashedPages;
+  final List<RemoteTrashedPage>? trashedPages;
 }
 
 final class RemoteTrashedPage {
@@ -32,13 +32,13 @@ final class RemoteTrashedPage {
   final String strategyPublicId;
   final String name;
   final bool? isAutoNamed;
-  final int sortIndex;
+  final num sortIndex;
   final bool isAttack;
-  final int revision;
-  final DateTime createdAt;
-  final DateTime deletedAt;
+  final num revision;
+  final num createdAt;
+  final num deletedAt;
   final Object? deletedBy;
-  final DateTime restorableUntil;
+  final num restorableUntil;
 }
 
 sealed class ResultRows<T> {
@@ -157,9 +157,23 @@ ResultRows<HeaderRead> pageListRead(RemotePageList list) => _rows(
             _settings(page.page.publicId, page.content),
         ],
         role: StrategyRole.ofWire(list.header.role),
-        trash: [for (final page in list.trashedPages) _trashed(page)],
+        trash: _trash(list),
       ),
     );
+
+TrashListed _trash(RemotePageList list) {
+  final listed = list.trashedPages;
+  if (listed == null) return const TrashNotKnown();
+  if (StrategyRole.ofWire(list.header.role)
+      case RoleKnown(role: CloudRole.viewer)) {
+    return TrashKnown(const []);
+  }
+  try {
+    return TrashKnown([for (final page in listed) _trashed(page)]);
+  } on _Unreadable catch (unreadable) {
+    return TrashUnreadable(unreadable.problem);
+  }
+}
 
 ConfirmedTrashedPage _trashed(RemoteTrashedPage page) => switch (_read(
       PageRow.decode({
@@ -170,11 +184,11 @@ ConfirmedTrashedPage _trashed(RemoteTrashedPage page) => switch (_read(
         'sortIndex': page.sortIndex,
         'isAttack': page.isAttack,
         'revision': page.revision,
-        'createdAt': _millis(page.createdAt),
+        'createdAt': page.createdAt,
         'deleted': true,
-        'deletedAt': _millis(page.deletedAt),
+        'deletedAt': page.deletedAt,
         'deletedBy': page.deletedBy,
-        'restorableUntil': _millis(page.restorableUntil),
+        'restorableUntil': page.restorableUntil,
       }),
     )) {
       final ConfirmedTrashedPage trashed => trashed,

@@ -5,6 +5,8 @@ import 'package:icarus_library/src/cloud/codec.dart'
     show ShownRead, decodeEntry, entryToJson, shownFromGroups, shownToGroups;
 import 'package:test/test.dart';
 
+import 'cloud_page_deleted_refusal_test.dart'
+    show keepMine, refusedOnB, sendTo, theyDeleted;
 import 'cloud_server.dart';
 import 'cloud_store_support.dart';
 import 'cloud_support.dart';
@@ -103,6 +105,19 @@ Future<EntryView> viewOf(LibraryStore store, String id) async =>
 Future<PageContent> pageIn(LibraryStore store, String page) async =>
     pageOf(await store.readPage(strategyId, page));
 
+ReadablePageRow inAnotherStrategy(TrashedPage page) => switch (PageRow.decode({
+  ...listedInTheTrash(page).toJson(),
+  'strategyPublicId': 'another',
+  'createdAt': createdAtOf(page) ?? fixtureLife,
+})) {
+  Read(:final value) => value,
+  final other => throw StateError('$other'),
+};
+
+Future<List<String>> pagesHeld(LibraryStore store) async => [
+  for (final page in (await read(store)).pages) page.publicId,
+];
+
 Future<List<ConfirmedTrashedPage>> offered(
   LibraryStore store,
   DateTime now,
@@ -144,6 +159,7 @@ void main() {
         (await offered(store, fixedClock())).map((page) => page.publicId),
         ['page-b'],
       );
+      expect(await pagesHeld(store), ['page-a']);
       await commit(store, restoreOf('page-b'));
       expect(await livePages(store), ['page-a', 'page-b']);
       final waiting = await pageIn(store, 'page-b');
@@ -151,32 +167,46 @@ void main() {
       expect(waiting.elements, isEmpty);
     });
 
-    test('a restored auto-named page takes the name of the place it lands '
-        'in, as the server names it', () {
+    test('a restored auto-named page goes back into the middle, at the '
+        'place it left, and takes that place\'s name from the live page now '
+        'holding it, which moves on one, as the server names them', () {
       final rows = strategyRows(
         pages: [
           page('a', sortIndex: 0, isAutoNamed: true),
           page('b', sortIndex: 1, isAutoNamed: true),
           page('c', sortIndex: 2, isAutoNamed: true),
+          page('d', sortIndex: 3, isAutoNamed: true),
         ],
       );
-      final gone = withOp(
-        withOp(rows, pageDelete('drop-c', 'c')),
-        pageDelete('drop-a', 'a', expected: 2),
-      );
-      final back = withOp(gone, restoreOf('c'));
-      expect([
-        for (final page in back.pages)
+      List<(String, String, int)> named(StrategyRowSet rows) => [
+        for (final page in rows.pages)
           if (page case LivePage(
             :final publicId,
             :final name,
             :final sortIndex,
           ))
             (publicId, name, sortIndex),
-      ], unorderedEquals([('b', 'Page 1', 0), ('c', 'Page 2', 1)]));
+      ]..sort((x, y) => x.$3.compareTo(y.$3));
+      final gone = withOp(rows, pageDelete('drop-b', 'b'));
+      expect(named(gone), [
+        ('a', 'Page 1', 0),
+        ('c', 'Page 2', 1),
+        ('d', 'Page 3', 2),
+      ]);
+      final back = withOp(gone, restoreOf('b'));
+      expect(named(back), [
+        ('a', 'Page 1', 0),
+        ('b', 'Page 2', 1),
+        ('c', 'Page 3', 2),
+        ('d', 'Page 4', 3),
+      ]);
+      expect(
+        (back.page('b')! as LivePage).revision,
+        (gone.page('b')! as TrashedPage).revision,
+      );
       expect(
         (back.page('c')! as LivePage).revision,
-        (gone.page('c')! as TrashedPage).revision + 1,
+        (gone.page('c')! as LivePage).revision + 1,
       );
       expect(back.strategy.revision, gone.strategy.revision + 1);
     });
@@ -291,7 +321,9 @@ void main() {
       () async {
         final store = await storeOver(trashed, deletedAt: expiredAt);
         expect(await offered(store, now), isEmpty);
-        final row = (await syncOf(store)).queue.shown.trashListed.single;
+        final row = (await syncOf(
+          store,
+        )).queue.shown.trashListed.entries.single;
         expect(row.restorableUntil!.isBefore(now), isTrue);
         expect(row.restorableAt(now), isFalse);
         expect(row.restorableAt(row.restorableUntil!), isFalse);
@@ -323,7 +355,7 @@ void main() {
         ),
       );
       expect((await viewOf(store, 'restore')).state, refused);
-      expect(await livePages(store), ['page-a', 'page-b']);
+      expect(await livePages(store), ['page-a']);
       await recordAll(store, [const UserDiscarded('restore')]);
       final cloud = await syncOf(store);
       expect(cloud.queue.entries, isEmpty);
@@ -331,11 +363,18 @@ void main() {
       expect(resultsNeeded(cloud.queue, now), isEmpty);
       expect(await livePages(store), ['page-a']);
       expect(await revisionOf(store), before);
+      expect(
+        (await syncOf(
+          store,
+        )).queue.shown.trashListed.entries.map((page) => page.publicId),
+        ['page-b'],
+      );
       await listed(store, withoutPage(trashed, 'page-b'));
       expect(
         [for (final page in (await read(store)).pages) page.publicId],
         ['page-a'],
       );
+      expect((await syncOf(store)).queue.shown.trashListed, TrashKnown([]));
       expect(resultsNeeded((await syncOf(store)).queue, now), isEmpty);
     });
   });
@@ -518,9 +557,42 @@ void main() {
   });
 
   group('the trash beside the page list', () {
-    List<String> trashIn(CloudStrategy cloud) => [
-      for (final page in cloud.queue.shown.trashListed) page.publicId,
-    ];
+    TrashListed trashOf(CloudStrategy cloud) => cloud.queue.shown.trashListed;
+
+    Future<TrashListed> trashIn(LibraryStore store) async =>
+        trashOf(await syncOf(store));
+
+    TrashKnown known(StrategyRowSet rows) =>
+        headerReadOf(rows).trash as TrashKnown;
+
+    Future<Recorded> listAt(
+      LibraryStore store,
+      HeaderRead list,
+      ResultPoint point,
+    ) async => recordAll(store, [
+      BaseArrived(
+        list,
+        session: (await syncOf(store)).queue.session.number,
+        point: point,
+      ),
+    ]);
+
+    final otherTrashed = withOp(
+      restored,
+      pageDelete('drop-a', 'page-a', expected: before + 1),
+    );
+
+    Future<LibraryStore> storeListedAs(HeaderRead list) async {
+      final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+      savedValue(
+        await store.addCloudStrategy(
+          testAccount,
+          stamped(list),
+          stampedPages([pageReadOf(trashed, 'page-a') as PageRead]),
+        ),
+      );
+      return store;
+    }
 
     test('is stored with the list and read back after the store opens '
         'again', () async {
@@ -533,87 +605,232 @@ void main() {
           stampedPages([pageReadOf(trashed, 'page-a') as PageRead]),
         ),
       );
-      final kept = (await syncOf(store)).queue.shown.trashListed;
-      expect(kept.map((page) => page.publicId), ['page-b']);
+      final kept = await trashIn(store);
+      expect(kept, known(trashed));
       await store.close();
       final reopened = await openCloudStore(MemoryEngine(storage));
-      expect((await syncOf(reopened)).queue.shown.trashListed, kept);
+      expect(await trashIn(reopened), kept);
       expect(
         (await offered(reopened, fixedClock())).map((page) => page.publicId),
         ['page-b'],
       );
     });
 
-    test('a store written before the trash was kept reads it as empty and '
-        'everything else as it was', () async {
-      final store = await storeOver(trashed);
-      final shown = (await syncOf(store)).queue.shown;
+    Map<String?, String> storedWith(
+      Shown shown,
+      Map<String, Object?> Function(Map<String, Object?> header) change,
+    ) {
       final groups = shownToGroups(shown);
       final header = groups.entries.singleWhere(
         (group) => group.value.containsKey('trash'),
       );
-      final older = {
+      return {
         for (final MapEntry(:key, :value) in groups.entries)
-          key: jsonEncode(
-            key == header.key ? ({...value}..remove('trash')) : value,
-          ),
+          key: jsonEncode(key == header.key ? change({...value}) : value),
       };
-      final read = switch (shownFromGroups(older)) {
-        ShownRead(:final shown) => shown,
-        final other => fail('$other'),
-      };
-      expect(read.trashListed, isEmpty);
+    }
+
+    Shown readBack(Map<String?, String> groups) =>
+        switch (shownFromGroups(groups)) {
+          ShownRead(:final shown) => shown,
+          final other => fail('$other'),
+        };
+
+    test('a store written before the trash was kept reads it as not known, '
+        'and everything else as it was', () async {
+      final shown = (await syncOf(await storeOver(trashed))).queue.shown;
+      final read = readBack(
+        storedWith(shown, (header) => header..remove('trash')),
+      );
+      expect(read.trashListed, const TrashNotKnown());
       expect(read.pages, shown.pages);
       expect(read.rows, shown.rows);
       expect(read.highest, shown.highest);
     });
 
-    test('a newer page list replaces it whole', () async {
-      final store = await storeOver(trashed);
-      expect(trashIn(await syncOf(store)), ['page-b']);
-      final otherTrashed = withOp(
-        restored,
-        pageDelete('drop-a', 'page-a', expected: before + 1),
+    test('a stored trash entry that cannot be read costs only the trash: the '
+        'rest reads as it was, and nothing is offered', () async {
+      final shown = (await syncOf(await storeOver(trashed))).queue.shown;
+      final read = readBack(
+        storedWith(
+          shown,
+          (header) => header
+            ..['trash'] = [
+              {'publicId': 'page-b', 'deleted': true},
+            ],
+        ),
       );
-      await listed(store, otherTrashed);
-      expect(trashIn(await syncOf(store)), ['page-a']);
-      await listed(store, restored);
-      expect(trashIn(await syncOf(store)), isEmpty);
+      expect(read.trashListed, isA<TrashUnreadable>());
+      expect(read.trashListed.entries, isEmpty);
+      expect(read.pages, shown.pages);
+      expect(read.rows, shown.rows);
+      expect(read.highest, shown.highest);
     });
 
-    test('an older page list leaves it as it was', () async {
+    for (final (name, newerFirst) in [
+      ('the older first', false),
+      ('the newer first', true),
+    ]) {
+      test('two page lists delivered $name end with the newer one\'s trash, '
+          'whole, straight after the later reply', () async {
+        final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+        await addCloud(store, initialRows());
+        final older = tick();
+        final newer = tick();
+        final deliveries = [
+          (headerReadOf(trashed), older),
+          (headerReadOf(otherTrashed), newer),
+        ];
+        for (final (list, point)
+            in newerFirst ? deliveries.reversed : deliveries) {
+          await listAt(store, list, point);
+        }
+        expect(await trashIn(store), known(otherTrashed));
+      });
+    }
+
+    test('a newer page list that did not ask for the trash leaves the trash '
+        'as it was', () async {
+      final store = await storeOver(trashed);
+      final kept = await trashIn(store);
+      await listAt(store, headerReadOf(trashed, asked: false), tick());
+      expect(await trashIn(store), kept);
+    });
+
+    for (final (name, askingFirst) in [
+      ('the one that asked first', true),
+      ('the one that did not ask first', false),
+    ]) {
+      test('two page lists at one point, one that asked for the trash and one '
+          'that did not, delivered $name, end with the trash the asking one '
+          'carried', () async {
+        final store = await storeListedAs(headerReadOf(trashed, asked: false));
+        expect(await trashIn(store), const TrashNotKnown());
+        final point = tick();
+        final asking = headerReadOf(trashed);
+        final notAsking = headerReadOf(trashed, asked: false);
+        final effects = <QueueEffect>[];
+        for (final list
+            in askingFirst ? [asking, notAsking] : [notAsking, asking]) {
+          effects.addAll(effectsOf(await listAt(store, list, point)));
+        }
+        expect(await trashIn(store), known(trashed));
+        expect(effects.whereType<ReportSameOrderDiffers>(), isEmpty);
+      });
+    }
+
+    test('two page lists at one point that both asked and differ in their '
+        'trash are reported, and the first stays', () async {
       final store = await openCloudStore(MemoryEngine(MemoryStorage()));
       await addCloud(store, initialRows());
-      final older = tick();
-      await recordAll(store, [await arrivalIn(store, headerReadOf(trashed))]);
-      final session = (await syncOf(store)).queue.session.number;
-      await recordAll(store, [
-        BaseArrived(
-          headerReadOf(initialRows()),
-          session: session,
-          point: older,
+      final point = tick();
+      await listAt(store, headerReadOf(trashed), point);
+      final second = HeaderRead(
+        strategy: trashed.strategy,
+        pages: headerReadOf(trashed).pages,
+        settings: headerReadOf(trashed).settings,
+        trash: TrashKnown(const []),
+      );
+      final effects = effectsOf(await listAt(store, second, point));
+      expect(effects, contains(const ReportSameOrderDiffers(null)));
+      expect(await trashIn(store), known(trashed));
+    });
+
+    test('a page list whose trash cannot be read is taken for its live pages, '
+        'with the trash not known and reported', () async {
+      final store = await storeOver(trashed);
+      final unreadable = HeaderRead(
+        strategy: restored.strategy,
+        pages: headerReadOf(restored).pages,
+        settings: headerReadOf(restored).settings,
+        trash: const TrashUnreadable('a trashed page with no deletedBy'),
+      );
+      final effects = effectsOf(await listAt(store, unreadable, tick()));
+      expect(
+        effects,
+        contains(
+          const ReportTrashUnreadable('a trashed page with no deletedBy'),
         ),
-      ]);
-      expect(trashIn(await syncOf(store)), ['page-b']);
+      );
+      expect(await livePages(store), ['page-a', 'page-b']);
+      expect(await trashIn(store), isA<TrashUnreadable>());
+      expect(await offered(store, fixedClock()), isEmpty);
     });
 
     test('no other answer touches it: a page result, a page gone, and an '
-        'answered edit', () async {
+        'answered edit each leave it as it was', () async {
       final store = await storeOver(trashed);
-      final kept = (await syncOf(store)).queue.shown.trashListed;
+      final kept = await trashIn(store);
       await recordAll(store, [
         await arrivalIn(store, pageReadOf(trashed, 'page-a')),
       ]);
+      expect(await trashIn(store), kept);
       await recordAll(store, [
         await arrivalIn(store, const PageGone('page-b')),
       ]);
+      expect(await trashIn(store), kept);
       await commit(store, renamed(trashed));
+      expect(await trashIn(store), kept);
       await answer(store, (op) => applied(op, before + 1));
-      expect((await syncOf(store)).queue.shown.trashListed, kept);
+      expect(await trashIn(store), kept);
     });
   });
 
-  group('undo of my own page delete', () {
+  group('a restore the server refused', () {
+    test('is not drawn: the tab goes, the refusal waits for the user, and an '
+        'item added on the tab before the refusal waits behind it; once the '
+        'user lets the restore go the item is sent, and the server\'s '
+        'page-deleted answer asks the user about it', () async {
+      final store = await storeOver(trashed);
+      await commit(store, restoreOf('page-b'));
+      await commit(store, elementAdd('add', elementId: 'e9', pageId: 'page-b'));
+      expect(await livePages(store), ['page-a', 'page-b']);
+      final sent = await answer(
+        store,
+        (op) => RejectedAnswer(
+          op.opId,
+          RejectionReason.notFound,
+          const NoServerCopy(),
+        ),
+      );
+      expect(sent.ops.map((op) => op.opId), ['restore']);
+      expect(await livePages(store), ['page-a']);
+      expect(
+        (await viewOf(store, 'restore')).state,
+        const NeedsUser(
+          RefusedByServer(
+            RejectedByServer(RejectionReason.notFound, NoServerCopy()),
+          ),
+        ),
+      );
+      final add = await viewOf(store, 'add');
+      expect(add.holds, [const BehindEntry('restore', Dependency.pageRestore)]);
+      expect(add.sendable, isFalse);
+      await recordAll(store, [const UserDiscarded('restore')]);
+      expect(
+        [for (final entry in (await syncOf(store)).queue.entries) entry.id],
+        ['add'],
+      );
+      expect(await livePages(store), ['page-a']);
+      final next = await claimAll(store);
+      expect(next.ops.map((op) => op.opId), ['add']);
+      final server = Server()..rows = trashed;
+      await recordAll(store, [
+        OpAnswered(
+          next.attempt,
+          server.apply(clientId, next.ops.single),
+          point: tick(),
+        ),
+      ]);
+      expect(
+        (await viewOf(store, 'add')).state,
+        const NeedsUser(RefusedAsPageDeleted()),
+      );
+    });
+  });
+
+  group('undo of my own page delete, committed here as the op the store-owned '
+      'editor\'s Undo will send (the app\'s Undo does not send it yet)', () {
     Future<UndoBuild> undoOf(LibraryStore store, Committed done) async {
       final content = await read(store);
       return buildUndo(
@@ -630,32 +847,92 @@ void main() {
       );
     }
 
-    test('draws the page back at once from the row my delete left, before '
-        'any answer or list', () async {
-      final store = await storeOver(initialRows());
-      final done = await commit(store, pageDelete('drop', 'page-b'));
-      expect(await livePages(store), ['page-a']);
-      expect(
-        await undoOf(store, done),
-        isA<RestoreFromTrash>().having(
-          (undo) => undo.pagePublicId,
-          'page',
-          'page-b',
-        ),
-      );
-      await commit(store, restoreOf('page-b'));
-      expect(await livePages(store), ['page-a', 'page-b']);
-    });
+    PageSettingsPatchOp settingsEdit(int revision) => PageSettingsPatchOp(
+      opId: 'settings',
+      pagePublicId: 'page-b',
+      settings: const PageSettings(
+        agentSize: 2,
+        abilitySize: 2,
+        useNeutralTeamColors: true,
+      ),
+      expectedPageSettingsRevision: revision,
+    );
 
-    test('once a page list without the page drops my delete\'s row, it '
-        'draws from the trash the list carries', () async {
+    test(
+      'while the store still holds the page\'s content (no list has '
+      'cleared my delete\'s row), it draws that content and those settings '
+      'at once, and a settings edit is the page\'s own and is taken',
+      () async {
+        final store = await storeOver(initialRows());
+        final held = await pageIn(store, 'page-b');
+        final done = await commit(store, pageDelete('drop', 'page-b'));
+        expect(await livePages(store), ['page-a']);
+        expect(
+          await undoOf(store, done),
+          isA<RestoreFromTrash>().having(
+            (undo) => undo.pagePublicId,
+            'page',
+            'page-b',
+          ),
+        );
+        await commit(store, restoreOf('page-b'));
+        expect(await livePages(store), ['page-a', 'page-b']);
+        final back = await pageIn(store, 'page-b');
+        expect(back.content, isA<ContentShown>());
+        expect(
+          back.elements.map((row) => row.publicId),
+          held.elements.map((row) => row.publicId),
+        );
+        final stored = back.settings as SettingsStored;
+        expect(stored.row, (held.settings as SettingsStored).row);
+        await commit(
+          store,
+          settingsEdit((stored.row as ReadablePageSettings).revision),
+        );
+        expect(
+          [for (final entry in (await syncOf(store)).queue.entries) entry.id],
+          ['drop', 'restore', 'settings'],
+        );
+      },
+    );
+
+    test('once a page list without the page has cleared my delete\'s row, '
+        'it draws from the trash the list carries: unread, with no settings '
+        'of its own, and a settings edit is refused', () async {
       final store = await storeOver(initialRows());
       await commit(store, pageDelete('drop', 'page-b'));
       await answer(store, (op) => applied(op, before));
       await listed(store, trashed);
       expect((await syncOf(store)).queue.landed, isEmpty);
+      expect(await pagesHeld(store), ['page-a']);
       await commit(store, restoreOf('page-b'));
       expect(await livePages(store), ['page-a', 'page-b']);
+      final back = await pageIn(store, 'page-b');
+      expect(back.content, isA<ContentNotRead>());
+      expect(back.elements, isEmpty);
+      expect(back.settings, isA<NoSettingsStored>());
+      final refused = await store.commitAs(
+        testAccount,
+        strategyId,
+        settingsEdit(1),
+        seen: await seenIn(store),
+      );
+      expect(
+        refused,
+        isA<Refused<Object?, Object?>>().having(
+          (result) => result.reason,
+          'reason',
+          isA<OpRefusal>().having(
+            (refusal) => refusal.refusal,
+            'refusal',
+            const Failed(FailureCode.invalidPageContentCount),
+          ),
+        ),
+      );
+      expect(
+        [for (final entry in (await syncOf(store)).queue.entries) entry.id],
+        ['restore'],
+      );
     });
 
     test('once a page list holds the page neither live nor in the trash, '
@@ -664,13 +941,25 @@ void main() {
       await commit(store, pageDelete('drop', 'page-b'));
       await answer(store, (op) => applied(op, before));
       await listed(store, withoutPage(trashed, 'page-b'));
+      expect(await pagesHeld(store), ['page-a']);
       final refused = await store.commitAs(
         testAccount,
         strategyId,
         restoreOf('page-b'),
         seen: await seenIn(store),
       );
-      expect(refused, isA<Refused<Object?, Object?>>());
+      expect(
+        refused,
+        isA<Refused<Object?, Object?>>().having(
+          (result) => result.reason,
+          'reason',
+          isA<OpRefusal>().having(
+            (refusal) => refusal.refusal,
+            'refusal',
+            const Rejected(RejectionReason.notFound),
+          ),
+        ),
+      );
       expect((await syncOf(store)).queue.entries, isEmpty);
       expect(await livePages(store), ['page-a']);
     });
@@ -678,18 +967,74 @@ void main() {
 
   group('the server still judges', () {
     test('a page the trash still lists, though the server has purged it, is '
-        'sent anyway and refused there', () async {
+        'sent anyway; the server refuses it, the refusal is recorded, and '
+        'the page is not drawn', () async {
       final store = await storeOver(trashed);
       await commit(store, restoreOf('page-b'));
       final sent = await claimAll(store);
       final server = Server()..rows = withoutPage(trashed, 'page-b');
+      final reply = server.apply(clientId, sent.ops.single);
       expect(
-        server.apply(clientId, sent.ops.single),
+        reply,
         isA<RejectedAnswer>().having(
           (answer) => answer.reason,
           'reason',
           RejectionReason.notFound,
         ),
+      );
+      await recordAll(store, [OpAnswered(sent.attempt, reply, point: tick())]);
+      expect(
+        (await viewOf(store, 'restore')).state,
+        const NeedsUser(
+          RefusedByServer(
+            RejectedByServer(RejectionReason.notFound, NoServerCopy()),
+          ),
+        ),
+      );
+      expect(await livePages(store), ['page-a']);
+    });
+
+    test('the pretend server refuses a restore at the end of the trash\'s '
+        'time and for another strategy\'s page, as Convex does', () {
+      final server = Server()..rows = trashed;
+      server.now = listedDeletedAt.add(trashRetention);
+      expect(
+        server.apply(clientId, restoreOf('page-b', opId: 'late')),
+        isA<RejectedAnswer>().having(
+          (answer) => answer.reason,
+          'reason',
+          RejectionReason.notFound,
+        ),
+      );
+      final elsewhere = Server()
+        ..rows = StrategyRowSet(
+          strategy: trashed.strategy,
+          pages: [
+            for (final page in trashed.pages)
+              if (page case final TrashedPage trashedPage)
+                inAnotherStrategy(trashedPage)
+              else
+                page,
+          ],
+          settings: trashed.settings,
+          elements: trashed.elements,
+          lineupGroups: trashed.lineupGroups,
+        );
+      expect(
+        elsewhere.apply(clientId, restoreOf('page-b', opId: 'theirs')),
+        isA<RejectedAnswer>().having(
+          (answer) => answer.reason,
+          'reason',
+          RejectionReason.notFound,
+        ),
+      );
+      final inTime = Server()..rows = trashed;
+      inTime.now = listedDeletedAt.add(
+        trashRetention - const Duration(minutes: 1),
+      );
+      expect(
+        inTime.apply(clientId, restoreOf('page-b', opId: 'in-time')),
+        isA<AppliedAnswer>(),
       );
     });
 
@@ -705,26 +1050,36 @@ void main() {
       expect((await syncOf(store)).queue.entries, isEmpty);
     });
 
-    test(
-      'a page in neither the list nor its trash is refused at commit',
-      () async {
-        final store = await storeOver(trashed);
-        final refused = await store.commitAs(
-          testAccount,
-          strategyId,
-          restoreOf('page-z'),
-          seen: await seenIn(store),
-        );
-        expect(refused, isA<Refused<Object?, Object?>>());
-        expect((await syncOf(store)).queue.entries, isEmpty);
-      },
-    );
+    test('a page in neither the drawn rows nor the trash is refused at '
+        'commit', () async {
+      final store = await storeOver(trashed);
+      final refused = await store.commitAs(
+        testAccount,
+        strategyId,
+        restoreOf('page-z'),
+        seen: await seenIn(store),
+      );
+      expect(
+        refused,
+        isA<Refused<Object?, Object?>>().having(
+          (result) => result.reason,
+          'reason',
+          isA<OpRefusal>().having(
+            (refusal) => refusal.refusal,
+            'refusal',
+            const Rejected(RejectionReason.notFound),
+          ),
+        ),
+      );
+      expect((await syncOf(store)).queue.entries, isEmpty);
+    });
   });
 
-  group('a restored page before its page result', () {
-    test('has no settings of its own: an edit of its settings and a copy of '
-        'the page are refused at commit, so the defaults it draws are never '
-        'saved as its own', () async {
+  group('a restored page the store holds no content for, before its read', () {
+    test('has no settings of its own: a settings edit and a copy are '
+        'refused at commit for that reason, nothing of either is stored or '
+        'claimed, and the page then takes the server\'s settings from its '
+        'read', () async {
       final store = await storeOver(trashed);
       await commit(store, restoreOf('page-b'));
       expect((await pageIn(store, 'page-b')).settings, isA<NoSettingsStored>());
@@ -739,19 +1094,44 @@ void main() {
         ),
         seen: await seenIn(store),
       );
-      expect(settingsEdit, isA<Refused<Object?, Object?>>());
+      expect(
+        settingsEdit,
+        isA<Refused<Object?, Object?>>().having(
+          (result) => result.reason,
+          'reason',
+          isA<OpRefusal>().having(
+            (refusal) => refusal.refusal,
+            'refusal',
+            const Failed(FailureCode.invalidPageContentCount),
+          ),
+        ),
+      );
       final copy = await store.commitAs(
         testAccount,
         strategyId,
         pageAdd('copy', 'page-c', expected: before + 1, copyFrom: 'page-b'),
         seen: await seenIn(store),
       );
-      expect(copy, isA<Refused<Object?, Object?>>());
+      expect(
+        copy,
+        isA<Refused<Object?, Object?>>().having(
+          (result) => result.reason,
+          'reason',
+          isA<CopyNeedsContent>().having(
+            (stop) => stop.pagePublicId,
+            'page',
+            'page-b',
+          ),
+        ),
+      );
       expect(
         [for (final entry in (await syncOf(store)).queue.entries) entry.id],
         ['restore'],
       );
-      await answer(store, (op) => applied(op, before + 1));
+      expect((await pageIn(store, 'page-b')).settings, isA<NoSettingsStored>());
+      expect(await livePages(store), ['page-a', 'page-b']);
+      final sent = await answer(store, (op) => applied(op, before + 1));
+      expect(sent.ops, [restoreOf('page-b')]);
       await listed(store, restored);
       final filled = await pageIn(store, 'page-b');
       expect(
@@ -782,5 +1162,27 @@ void main() {
         isA<Outstanding>().having((state) => state.face, 'face', Face.offline),
       );
     });
+  });
+
+  test('known, open on #918: a teammate whose edit was refused as its page '
+      'deleted brings the page back and then keeps the edit; the kept edit '
+      'keeps its place ahead of the restore, goes out first in the same '
+      'batch, and the server refuses it again', () async {
+    final store = await refusedOnB();
+    final server = Server()..rows = theyDeleted;
+    await recordAll(store, [await arrivalIn(store, server.listed())]);
+    await commit(store, restoreOf('page-b'));
+    await keepMine(store, 'mine', 'kept');
+    expect(
+      [for (final entry in (await syncOf(store)).queue.entries) entry.id],
+      ['kept', 'restore'],
+    );
+    final sent = await sendTo(store, server);
+    expect(sent.ops.map((op) => op.opId), ['kept', 'restore']);
+    expect(livePagesOf(server.rows), ['page-a', 'page-b']);
+    expect(
+      (await viewOf(store, 'kept')).state,
+      const NeedsUser(RefusedAsPageDeleted()),
+    );
   });
 }

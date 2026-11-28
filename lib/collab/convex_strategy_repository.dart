@@ -347,10 +347,9 @@ class ConvexStrategyRepository {
   RemotePageList _pageList(StrategyGetPageListResult result) => RemotePageList(
         header: _strategyHeader(result.header),
         pages: result.pages.map(_fullPage).toList(growable: false),
-        trashedPages: [
-          if (result.trashedPages.isPresent)
-            for (final page in result.trashedPages.value) _trashedPage(page),
-        ],
+        trashedPages: result.trashedPages.isPresent
+            ? [for (final page in result.trashedPages.value) _trashedPage(page)]
+            : null,
       );
 
   RemoteTrashedPage _trashedPage(
@@ -361,17 +360,14 @@ class ConvexStrategyRepository {
         strategyPublicId: page.strategyPublicId,
         name: page.name,
         isAutoNamed: page.isAutoNamed.isPresent ? page.isAutoNamed.value : null,
-        sortIndex: page.sortIndex.toInt(),
+        sortIndex: page.sortIndex,
         isAttack: page.isAttack,
-        revision: page.revision.toInt(),
-        createdAt: _time(page.createdAt),
-        deletedAt: _time(page.deletedAt),
+        revision: page.revision,
+        createdAt: page.createdAt,
+        deletedAt: page.deletedAt,
         deletedBy: page.deletedBy.toDart(),
-        restorableUntil: _time(page.restorableUntil),
+        restorableUntil: page.restorableUntil,
       );
-
-  static DateTime _time(double millis) =>
-      DateTime.fromMillisecondsSinceEpoch(millis.toInt(), isUtc: true);
 
   ConvexQuery<PageGetSnapshotResult> _pageQuery(
     String strategyPublicId,

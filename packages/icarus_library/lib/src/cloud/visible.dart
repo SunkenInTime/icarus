@@ -67,6 +67,7 @@ bool _drawn(CloudQueue queue, StrategyRows rows, PendingOp entry) =>
     switch ((entry.strategyLife, queue.shown.strategy?.life, entry.refusal)) {
       (final written?, final shown?, _) when written != shown => false,
       (_, _, ConflictedAtCommit()) => false,
+      (_, _, RefusedWith()) when entry.op is PageRestoreOp => false,
       _ => _ofTheRowsLife(rows, entry.op, expectedLifeOf(entry)),
     };
 
@@ -79,7 +80,7 @@ StrategyOp _drawnForm(PendingOp entry) =>
 StrategyRowSet restoringFrom(StrategyRowSet rows, StrategyOp op, Shown shown) =>
     switch (op) {
       PageRestoreOp(:final pagePublicId) when rows.page(pagePublicId) == null =>
-        switch (shown.trashListed.where(
+        switch (shown.trashListed.entries.where(
           (page) => page.publicId == pagePublicId,
         )) {
           final listed when listed.isNotEmpty => rows.withRows([listed.first]),
@@ -98,7 +99,7 @@ List<ConfirmedTrashedPage> trashOffered(
       if (page is LivePage) page.publicId,
   };
   return [
-    for (final page in shown.trashListed)
+    for (final page in shown.trashListed.entries)
       if (page.restorableAt(now) && !live.contains(page.publicId)) page,
   ];
 }

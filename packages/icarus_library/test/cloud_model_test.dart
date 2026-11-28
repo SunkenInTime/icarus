@@ -59,6 +59,8 @@ final class Model {
   final bool teammates;
   final bool folding;
   final Random random;
+  final everRead = <String>{};
+  final restoresChecked = <String>{};
   final Random replacing;
   final Random lateness;
   final Random making;
@@ -85,7 +87,7 @@ final class Model {
     sessionNumber = client.queue.session.number;
     labelsFrom = client.queue.session.labelsFrom;
     heldGeneration = client.queue.session.generation;
-    arrive(headerReadOf(server.rows), 'first read strategy', reliable: true);
+    arrive(server.listed(), 'first read strategy', reliable: true);
     for (final page in server.rows.pages) {
       arrive(
         pageReadOf(server.rows, page.publicId),
@@ -518,12 +520,12 @@ final class Model {
     ArrivedBase pageResult(String page) =>
         rows.page(page) == null ? PageGone(page) : pageReadOf(rows, page);
     return switch (subject) {
-      PageListResult() => [headerReadOf(rows)],
+      PageListResult() => [server.listed()],
       PageResult(:final page) => [pageResult(page)],
       RowResult(target: StrategyTarget() || PageTarget() || SettingsTarget()) =>
-        [headerReadOf(rows)],
+        [server.listed()],
       RowResult(:final page?) => [pageResult(page)],
-      RowResult() => [headerReadOf(rows)],
+      RowResult() => [server.listed()],
     };
   }
 
@@ -550,16 +552,30 @@ final class Model {
   }
 
   void checkRestoredContentWaitsForItsRead() {
-    final ops = [
-      for (final entry in client.queue.entries.whereType<PendingOp>())
-        entry.op,
+    final drawn = [
       for (final work in client.queue.landed) work.op,
+      for (final entry in client.queue.entries.whereType<PendingOp>())
+        if (entry.refusal is! RefusedWith) entry.op,
     ];
-    final own = {for (final op in ops) targetOf(op)};
+    final own = {
+      for (final entry in client.queue.entries.whereType<PendingOp>())
+        targetOf(entry.op),
+      for (final work in client.queue.landed) targetOf(work.op),
+    };
     final visible = client.visible;
-    for (final op in ops) {
-      if (op case PageRestoreOp(:final pagePublicId)
-          when !client.queue.shown.content.containsKey(pagePublicId)) {
+    for (final (at, op) in drawn.indexed) {
+      if (op case PageRestoreOp(:final pagePublicId, :final opId)
+          when !client.queue.shown.content.containsKey(pagePublicId) &&
+              everRead.contains(pagePublicId)) {
+        final deletedAgain = drawn
+            .skip(at + 1)
+            .any(
+              (later) =>
+                  later is PageDeleteOp && later.pagePublicId == pagePublicId,
+            );
+        if (!deletedAgain && visible.page(pagePublicId) is! LivePage) {
+          throw StateError('page $pagePublicId is restored but not drawn live');
+        }
         for (final target in [
           for (final row in visible.elementsOn(pagePublicId))
             ElementTarget(row.publicId) as Target,
@@ -572,7 +588,15 @@ final class Model {
             );
           }
         }
-        count('restored pages checked to draw nothing unread');
+        if (visible.settingsOf(pagePublicId) case final drawnSettings?
+            when versionOfRow(drawnSettings) !=
+                    client.queue.shown.settings[pagePublicId]?.version &&
+                !own.contains(SettingsTarget(pagePublicId))) {
+          throw StateError(
+            'page $pagePublicId draws settings no result or edit gave it',
+          );
+        }
+        restoresChecked.add(opId);
       }
     }
   }
@@ -894,9 +918,22 @@ final class Model {
         for (final page in rows.pages)
           if (page is TrashedPage) page.publicId,
       ];
-      if (trashed.isEmpty) return null;
+      final listed = [
+        for (final page in client.queue.shown.trashListed.entries)
+          if (rows.page(page.publicId) == null) page.publicId,
+      ];
+      if (trashed.isEmpty && listed.isEmpty) return null;
+      final fromTheList = listed.isNotEmpty;
+      count(
+        fromTheList
+            ? 'restores made from the page list\'s trash'
+            : 'restores made from a trashed row',
+      );
       count('restores made');
-      return PageRestoreOp(opId: opId, pagePublicId: pick(trashed));
+      return PageRestoreOp(
+        opId: opId,
+        pagePublicId: pick(fromTheList || trashed.isEmpty ? listed : trashed),
+      );
     }
     if (roll == 17 && pages.length > 2) {
       final page = pick(pages);
@@ -1357,7 +1394,7 @@ final class Model {
     if (server.exists && lateness.nextBool()) {
       count('reads of a strategy life answered after it was replaced');
       for (final base in [
-        headerReadOf(server.rows),
+        server.listed(),
         for (final page in server.rows.pages.take(1))
           pageReadOf(server.rows, page.publicId),
       ]) {
@@ -1727,7 +1764,7 @@ final class Model {
   }
 
   void readEverything() {
-    arrive(headerReadOf(server.rows), 'final read strategy', reliable: true);
+    arrive(server.listed(), 'final read strategy', reliable: true);
     final pages = {
       for (final page in server.rows.pages) page.publicId,
       ...client.queue.shown.pagesTaken.keys,
@@ -1761,8 +1798,9 @@ final class Model {
             elements: client.base.elements,
             lineupGroups: client.base.lineupGroups,
           ),
-        PageRead(:final page, :final elements, :final lineupGroups) =>
-          StrategyRowSet(
+        PageRead(:final page, :final elements, :final lineupGroups) => () {
+          everRead.add(page.publicId);
+          return StrategyRowSet(
             strategy: client.base.strategy,
             pages: client.base.pages,
             settings: client.base.settings,
@@ -1778,7 +1816,8 @@ final class Model {
               ),
               ...lineupGroups,
             ],
-          ),
+          );
+        }(),
         HeaderRead() || PageGone() || StrategyGone() => client.base,
       };
     }
@@ -1786,7 +1825,9 @@ final class Model {
     client.base = StrategyRowSet(
       strategy: client.base.strategy,
       pages: client.base.pages,
-      settings: client.base.settings,
+      settings: client.base.settings.where(
+        (row) => client.queue.shown.settings.containsKey(row.pagePublicId),
+      ),
       elements: client.base.elements.where(
         (row) => held.contains(row.pagePublicId),
       ),
@@ -1808,7 +1849,7 @@ final class Model {
         arrive(PageGone(page.publicId), 'read ${page.publicId}: gone');
       }
     }
-    arrive(headerReadOf(rows), 'read strategy');
+    arrive(server.listed(), 'read strategy');
   }
 
   void readPage(String pageId) {
@@ -2201,7 +2242,7 @@ final class Model {
     if (stamps.random!.nextInt(3) == 0) {
       count('stamps delivered ahead of their reconnect event');
       if (server.exists) {
-        arrive(headerReadOf(server.rows), 'read strategy ahead of $generation');
+        arrive(server.listed(), 'read strategy ahead of $generation');
       } else {
         arrive(const StrategyGone(), 'read: gone ahead of $generation');
       }
@@ -2291,6 +2332,10 @@ void runSeed(int seed, int steps, {required bool folding}) {
       folding ? 'ops received, folding' : 'ops received, no folding',
       model.server.received,
     );
+    count(
+      'distinct restores checked on a live unread page',
+      model.restoresChecked.length,
+    );
   } on StateError catch (error) {
     fail(
       'seed $seed (folding: $folding) failed: ${error.message}\n'
@@ -2378,7 +2423,8 @@ const minimums = {
   'restores made': 100,
   'own restores answered AppliedAnswer': 30,
   'teammate page.restore': 2,
-  'restored pages checked to draw nothing unread': 500,
+  'distinct restores checked on a live unread page': 30,
+  'restores made from the page list\'s trash': 5,
 };
 
 void main() {
