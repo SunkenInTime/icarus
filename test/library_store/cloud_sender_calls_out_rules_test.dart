@@ -198,9 +198,9 @@ void main() {
         world.settle(const Duration(seconds: 2));
         expect(world.sender.callOf(strategyId), isA<SendOut>());
         world.settle(const Duration(milliseconds: 300));
-        expect(world.sender.callOf(strategyId), isNot(isA<SendOut>()));
+        expect(world.sender.callOf(strategyId), isA<SendPreparing>());
         expect(world.sender.busy, isTrue,
-            reason: 'the answer is being written');
+            reason: 'the answer is being prepared');
         world.commitRename(otherStrategy, 'ready');
         world.settle(const Duration(seconds: 2));
         expect(world.sender.upgradeAsked, isFalse, reason: 'still preparing');
@@ -305,8 +305,8 @@ void main() {
 
   group('whatever throws, a call ends as answered or lost', () {
     test(
-        'the report of a send throws: nothing goes out, the claim is closed '
-        'as lost on the next look, and the edit is sent exactly once', () {
+        'the report of a send throws: nothing goes out, the claim is given '
+        'back, and the edit is sent exactly once', () {
       inWorld((world) {
         var once = true;
         world.slowStore.reportThrows = (report) {
@@ -328,12 +328,13 @@ void main() {
             for (final event in world.written().skip(before))
               switch (event) {
                 BatchClaimed() => 'claimed',
+                ClaimReleased() => 'given back',
                 TransportFailed(:final failure) => 'failed ${failure.name}',
                 OpAnswered(:final answer) => 'answered ${answer.runtimeType}',
                 _ => null,
               },
           ].nonNulls,
-          ['claimed', 'failed network', 'claimed', 'answered AppliedAnswer'],
+          ['claimed', 'given back', 'claimed', 'answered AppliedAnswer'],
         );
         expect(world.server.appliedTimes[(strategyId, 'move-1')], 1);
         expect(world.sender.busy, isFalse);
@@ -505,4 +506,134 @@ void main() {
       });
     });
   }
+  preparationRules();
+}
+
+void slowFirstLookup(
+  World world,
+  Completer<({int client, int connection})> lookup,
+) {
+  var first = true;
+  world.server.lookup = () {
+    if (first) {
+      first = false;
+      return lookup.future;
+    }
+    return Future.value(
+      (client: world.server.client, connection: world.server.connection),
+    );
+  };
+}
+
+void preparationRules() {
+  group('a send\'s answer being prepared', () {
+    test(
+        'one strategy\'s slow preparation holds new calls, but not another '
+        'strategy\'s live take', () {
+      inWorld((world) {
+        world.addOtherStrategy();
+        world.commitRename(otherStrategy, 'served');
+        world.settle();
+        final sends = world.server.calls.length;
+        final lookup = Completer<({int client, int connection})>();
+        world.server.answerNext(otherStrategy, (call) async {
+          final outcome = world.server.applyAll(call);
+          slowFirstLookup(world, lookup);
+          return outcome;
+        });
+        world.commitRename(otherStrategy, 'slow-to-prepare');
+        world.settle(const Duration(seconds: 1));
+        expect(world.sender.callOf(otherStrategy), isA<SendPreparing>());
+        expect(world.sender.waitingOn(otherStrategy), StallExit.callOut);
+        final reads = world.readsRecorded().length;
+        world.sender.owesFreshRead(strategyId, const ReadOfList());
+        world.settle(const Duration(seconds: 1));
+        expect(
+          world.readsRecorded().skip(reads),
+          isEmpty,
+          reason: 'no new call while an answer is being prepared',
+        );
+        teammateLive(world, 4);
+        world.settle(const Duration(seconds: 1));
+        expect(heldRotation(world), 4.0, reason: 'the live take went on');
+        expect(world.sender.callOf(otherStrategy), isA<SendPreparing>());
+        lookup.complete(
+          (client: world.server.client, connection: world.server.connection),
+        );
+        world.settle(const Duration(seconds: 3));
+        expect(world.sender.callOf(otherStrategy), isA<NothingOut>());
+        expect(world.readsRecorded().skip(reads), contains('the page list'));
+        expect(world.server.calls.length - sends, 1);
+        expect(world.queueLength(otherStrategy), 0);
+        world.server.lookup = null;
+      });
+    });
+
+    test(
+        'a ready answer for one strategy is written while another\'s answer '
+        'is still being prepared', () {
+      inWorld((world) {
+        world.addOtherStrategy();
+        world.commitRename(otherStrategy, 'served');
+        world.settle();
+        final lookup = Completer<({int client, int connection})>();
+        world.server.answerNext(otherStrategy, (call) async {
+          final outcome = world.server.applyAll(call);
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+          slowFirstLookup(world, lookup);
+          return outcome;
+        });
+        world.server.answerReadNext(strategyId, (call) async {
+          await Future<void>.delayed(const Duration(seconds: 1));
+          return world.server.answerNow(call);
+        });
+        final reads = world.readsRecorded().length;
+        world.sender.owesFreshRead(strategyId, const ReadOfList());
+        world.settle(const Duration(milliseconds: 100));
+        expect(world.sender.callOf(strategyId), isA<ReadOut>());
+        world.commitRename(otherStrategy, 'slow-to-prepare');
+        world.settle(const Duration(seconds: 2));
+        expect(world.sender.callOf(otherStrategy), isA<SendPreparing>());
+        expect(world.readsRecorded().skip(reads), ['the page list']);
+        expect(world.sender.callOf(strategyId), isA<NothingOut>());
+        lookup.complete(
+          (client: world.server.client, connection: world.server.connection),
+        );
+        world.settle(const Duration(seconds: 3));
+        expect(world.queueLength(otherStrategy), 0);
+        world.server.lookup = null;
+      });
+    });
+
+    test(
+        'the lost answer itself throws: the entry is removed, the claim is '
+        'closed as lost on the next look, and the edit is sent once', () {
+      inWorld((world) {
+        final notes = <String>[];
+        world.sender.views.listen((view) {
+          if (view.strategies[strategyId] case final note?) notes.add(note);
+        });
+        world.server.answerNext(strategyId, (call) async {
+          final outcome = world.server.applyAll(call);
+          world.elapsedThrows.value = true;
+          world.clockThrows.value = true;
+          return outcome;
+        });
+        final sends = world.server.calls.length;
+        world.commitMove(1);
+        world.settle(const Duration(seconds: 30));
+        expect(world.elapsedThrows.value, isFalse, reason: 'the reply threw');
+        expect(world.clockThrows.value, isFalse, reason: 'the fallback threw');
+        expect(
+          notes.where((note) => note.contains('that no call answers')),
+          hasLength(1),
+          reason: 'the open claim was closed as lost, as after a restart',
+        );
+        expect(world.server.calls.length - sends, 2);
+        expect(world.server.appliedTimes[(strategyId, 'move-1')], 1);
+        expect(world.sender.busy, isFalse);
+        expect(world.queueLength(), 0);
+      });
+    });
+  });
 }

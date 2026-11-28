@@ -236,6 +236,82 @@ void main() {
   });
 
   test(
+      'the sender is disposed while a send\'s answer is being prepared: it '
+      'writes nothing once the lookup returns, and the next sender closes the '
+      'attempt as lost and sends the edit once', () {
+    final storage = MemoryStorage();
+    final server = FakeServer();
+    inWorld(
+      (world) {
+        world.addServedStrategy();
+        final answer = neverAnswered(world);
+        world.commitMove(1);
+        world.settle(const Duration(seconds: 1));
+        expect(world.sender.callOf(strategyId), isA<SendOut>());
+        final lookup = Completer<({int client, int connection})>();
+        var looked = false;
+        world.server.lookup = () {
+          looked = true;
+          return lookup.future;
+        };
+        answer.complete(applied.last);
+        world.settle(const Duration(seconds: 1));
+        expect(looked, isTrue, reason: 'the answer is being prepared');
+        expect(world.sender.callOf(strategyId), isA<SendPreparing>());
+        expect(world.sender.busy, isTrue);
+        expect(
+          world.written().whereType<OpAnswered>(),
+          isEmpty,
+          reason: 'the answer is not written while it is being prepared',
+        );
+        final reports = world.sender.store.reports.length;
+        final stored = storedNow(storage);
+        world.sender.dispose();
+        world.server.lookup = null;
+        lookup.complete(
+          (client: world.server.client, connection: world.server.connection),
+        );
+        world.settle(const Duration(seconds: 5));
+        expect(world.sender.callOf(strategyId), isA<NothingOut>());
+        expect(world.sender.busy, isFalse);
+        expect(world.sender.store.reports, hasLength(reports));
+        expect(
+          storedNow(storage),
+          stored,
+          reason: 'the answer prepared after the dispose changed nothing '
+              'stored: the queue, the open attempt and the rows are as they '
+              'were',
+        );
+        unawaited(world.store.close());
+        world.async.flushMicrotasks();
+      },
+      storage: storage,
+      server: server,
+      addStrategy: false,
+      keepOpen: true,
+    );
+    inWorld(
+      (world) {
+        world.settle(const Duration(minutes: 1));
+        expect(
+          [
+            for (final event in world.written())
+              if (event is AppRestarted) '${event.runtimeType}',
+          ],
+          ['AppRestarted'],
+        );
+        expect(server.calls, hasLength(2));
+        expect(world.queueLength(), 0);
+        expect(server.anyAppliedTwice, isFalse);
+      },
+      storage: storage,
+      server: server,
+      addStrategy: false,
+      clientId: 'client-2',
+    );
+  });
+
+  test(
       'a strategy\'s own call out is never closed as lost, however often its '
       'step runs while the call is out', () {
     inWorld((world) {

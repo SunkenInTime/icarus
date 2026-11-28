@@ -158,6 +158,16 @@ final class ReadOut extends CallOut {
   String toString() => 'reading $read ($why)';
 }
 
+final class SendPreparing extends CallState {
+  const SendPreparing(this.out, this.outcome);
+
+  final SendOut out;
+  final StoreBatchOutcome outcome;
+
+  @override
+  String toString() => '$out; its answer is in and being prepared';
+}
+
 sealed class AnswerHeld extends CallState {
   const AnswerHeld({required this.at});
 
@@ -172,7 +182,7 @@ final class SendAnswered extends AnswerHeld {
   @override
   final SendOut out;
   final StoreBatchOutcome outcome;
-  final Future<List<QueueEvent>> events;
+  final List<QueueEvent> events;
 }
 
 final class ReadAnswered extends AnswerHeld {
@@ -1057,7 +1067,7 @@ final class CloudSender implements LiveResults {
         if (waiting[candidate.id] == wakes && !_livePending(candidate.id)) {
           continue;
         }
-        if (_inputs != snap || held != null || _answerWaits) {
+        if (_inputs != snap || held != null || _answerReady) {
           _woken = true;
           break;
         }
@@ -1112,14 +1122,23 @@ final class CloudSender implements LiveResults {
           (a, b) => (lastServed[a] ?? -1).compareTo(lastServed[b] ?? -1),
         );
 
-  bool get _answerWaits => _calls.values.any((call) => call is AnswerHeld);
+  bool get _answerReady => _calls.values.any((call) => call is AnswerHeld);
+
+  bool get _answerWaits =>
+      _calls.values.any((call) => call is AnswerHeld || call is SendPreparing);
 
   bool get _roomForACall => _calls.length < _timing.callsOut && !_answerWaits;
 
   bool _stillOut(String id, CallOut out) =>
-      !disposed && ended == null && identical(_calls[id], out);
+      !disposed &&
+      ended == null &&
+      switch (_calls[id]) {
+        final CallOut held => identical(held, out),
+        SendPreparing(out: final held) => identical(held, out),
+        _ => false,
+      };
 
-  Future<_Step> _writeAnswered(String id, AnswerHeld answer) async {
+  Future<_Step> _writeAnswered(String id, AnswerHeld answer) {
     switch (answer) {
       case SendAnswered(:final out, :final outcome, :final events):
         return _writeAnswer(
@@ -1128,7 +1147,7 @@ final class CloudSender implements LiveResults {
           out.under,
           out.batch,
           outcome,
-          await events,
+          events,
         );
       case ReadAnswered(:final out, :final outcome, :final started):
         switch ((out.session, out.cloud)) {
@@ -1351,7 +1370,7 @@ final class CloudSender implements LiveResults {
         break;
       case final CallOut out:
         return _whileOut(id, owner, snap, out);
-      case AnswerHeld():
+      case AnswerHeld() || SendPreparing():
         return const _Skipped(StallExit.callOut);
     }
     if (notBefore[id] case final at? when at.isAfter(now)) {
@@ -1698,7 +1717,6 @@ final class CloudSender implements LiveResults {
       case NotYet():
         _calls.remove(id);
       case Asked(:final answer, :final started):
-        _note(id, '$out; waiting for its answer');
         _awaitAnswer(
           id,
           out,
@@ -1718,6 +1736,7 @@ final class CloudSender implements LiveResults {
             at: _clock(),
           ),
         );
+        _note(id, '$out; waiting for its answer');
     }
     return issued;
   }
@@ -1729,15 +1748,20 @@ final class CloudSender implements LiveResults {
     AnswerHeld Function(Object error) lost,
   ) =>
       unawaited(() async {
-        AnswerHeld? answer;
         try {
-          answer = await answered();
-        } catch (error) {
-          answer = lost(error);
+          AnswerHeld? answer;
+          try {
+            answer = await answered();
+          } catch (error) {
+            answer = lost(error);
+          }
+          if (answer == null || !_stillOut(id, out)) return;
+          _calls[id] = answer;
+          wake();
+        } catch (_) {
+          if (_stillOut(id, out)) _calls.remove(id);
+          wake();
         }
-        if (answer == null || !_stillOut(id, out)) return;
-        _calls[id] = answer;
-        wake();
       }());
 
   Future<_Step> _whileOut(
@@ -2422,15 +2446,7 @@ final class CloudSender implements LiveResults {
     }
     if (disposed) return const _Ended();
     if (_whyNotSend(id, snap) case final why?) {
-      final written = await _store.write(
-        owner,
-        id,
-        [ClaimReleased(batch.attempt)],
-        batch: batch,
-      );
-      if (disposed) return const _Ended();
-      _note(id, 'gave back $batch unsent: $why');
-      return _afterWrite(id, written, mustApply: true);
+      return _giveBack(id, owner, batch, why);
     }
     final out = SendOut(batch, session: session, under: snap, owner: owner);
     _calls[id] = out;
@@ -2438,8 +2454,13 @@ final class CloudSender implements LiveResults {
       _store.report(BatchSentAs(id, batch));
     } catch (error) {
       _calls.remove(id);
-      _note(id, '$batch was not sent: the send could not be reported ($error)');
-      return const _Acted();
+      return _giveBack(
+        id,
+        owner,
+        batch,
+        'the send could not be reported ($error)',
+        retry: true,
+      );
     }
     _awaitAnswer(
       id,
@@ -2448,25 +2469,41 @@ final class CloudSender implements LiveResults {
         final outcome = await _call(batch);
         final answeredAt = _elapsed();
         if (!_stillOut(id, out)) return null;
-        return SendAnswered(
-          out,
-          outcome,
-          _received(id, batch, outcome, answeredAt).then(
-            (events) => events,
-            onError: (Object error) => _lostEvents(batch, error),
-          ),
-          at: _clock(),
-        );
+        _calls[id] = SendPreparing(out, outcome);
+        final events = await _received(id, batch, outcome, answeredAt);
+        return SendAnswered(out, outcome, events, at: _clock());
       },
       (error) => SendAnswered(
         out,
         _lostOutcome(error),
-        Future.value(_lostEvents(batch, error)),
+        _lostEvents(batch, error),
         at: _clock(),
       ),
     );
     _note(id, '$out; waiting for its answer');
     return const _Called();
+  }
+
+  Future<_Step> _giveBack(
+    String id,
+    Account owner,
+    ClaimedBatch batch,
+    String why, {
+    bool retry = false,
+  }) async {
+    final written = await _store.write(
+      owner,
+      id,
+      [ClaimReleased(batch.attempt)],
+      batch: batch,
+    );
+    if (disposed) return const _Ended();
+    _note(id, 'gave back $batch unsent: $why');
+    return switch (written) {
+      WrittenWith(:final notApplied) when retry && notApplied.isEmpty =>
+        _troubled(id, NotWrittenNow(why)),
+      _ => _afterWrite(id, written, mustApply: true),
+    };
   }
 
   static StoreBatchLost _lostOutcome(Object error) => StoreBatchLost(

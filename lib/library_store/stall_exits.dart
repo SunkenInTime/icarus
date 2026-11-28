@@ -225,11 +225,13 @@ enum StallExit {
   ),
   callOut(
     title: 'A batch or a read for this strategy is out, waiting for its answer',
-    waitsFor: 'the answer, for as long as the call is given up after; then, '
-        'answered, to be written by the next look (a send\'s answer first '
-        'has its connection looked up)',
+    waitsFor: 'the answer, for as long as the call is given up after; then a '
+        'send\'s answer is prepared outside the loop (its connection looked '
+        'up), and once ready the answer is written by the next look',
     calls: 'nothing more for this strategy: a live result is still taken, '
-        'unless it is of the very page or page list being read',
+        'unless it is of the very page or page list being read or the answer '
+        'is in; no call for any strategy while an answer is in and not yet '
+        'written',
     onScreen: Face.sending,
     goesAgain: 'the answer, written before anything else the next time the '
         'sender looks',

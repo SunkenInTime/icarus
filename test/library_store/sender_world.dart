@@ -834,6 +834,7 @@ final class World {
   final CloudSender sender;
   late OnOff dropsConnectionLost;
   late OnOff elapsedThrows;
+  late OnOff clockThrows;
   late _Slept _slept;
   late _Shows _shows;
   late _Reconnects _reconnects;
@@ -921,6 +922,7 @@ final class World {
         (account: servedAccount, connection: 1, signIns: 1, signOuts: 0);
     final dropsConnectionLost = OnOff();
     final elapsedThrows = OnOff();
+    final clockThrows = OnOff();
     final slept = _Slept();
     final shows = _Shows();
     final reconnects = _Reconnects();
@@ -953,7 +955,13 @@ final class World {
       clientId: clientId,
       inputs: inputs,
       timing: timing,
-      clock: () => start.add(async.elapsed),
+      clock: () {
+        if (clockThrows.value) {
+          clockThrows.value = false;
+          throw StateError('the clock broke');
+        }
+        return start.add(async.elapsed);
+      },
       elapsed: () {
         if (elapsedThrows.value) {
           elapsedThrows.value = false;
@@ -972,6 +980,7 @@ final class World {
     final world = World._(async, engine, store!, fake, sender)
       ..dropsConnectionLost = dropsConnectionLost
       ..elapsedThrows = elapsedThrows
+      ..clockThrows = clockThrows
       .._slept = slept
       .._shows = shows
       .._reconnects = reconnects
