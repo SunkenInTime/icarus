@@ -13,6 +13,9 @@ bool shownTakesChecked =
 
 bool shownTakesReuse = true;
 
+void Function(Shown before, ArrivedBase result, Arrival? arrival, Taken taken)?
+shownTakesSeen;
+
 final class ShownWork {
   int contentRowsDigested = 0;
   int marksLooked = 0;
@@ -765,22 +768,6 @@ final class RowKept extends RowDecision {
   String toString() => 'kept ${row.key}: ${because.name}';
 }
 
-final class RowUnchanged extends RowDecision {
-  const RowUnchanged(this.row);
-
-  final Row row;
-
-  @override
-  bool operator ==(Object other) =>
-      other is RowUnchanged && other.row.key == row.key && other.row == row;
-
-  @override
-  int get hashCode => Object.hash(RowUnchanged, row.key);
-
-  @override
-  String toString() => 'unchanged ${row.key}';
-}
-
 final class ItemLeft extends RowDecision {
   const ItemLeft(this.target, {required this.page});
 
@@ -1199,9 +1186,11 @@ final class Shown {
         const [],
       ),
     };
-    return identical(settled, taken.shown)
+    final done = identical(settled, taken.shown)
         ? taken
         : Taken(settled, taken.decisions, differing: taken.differing);
+    shownTakesSeen?.call(this, result, arrival, done);
+    return done;
   }
 
   Taken _taken(
@@ -1804,11 +1793,13 @@ final class Shown {
         decisions.add(RowKept(row, KeptBecause.heldIsNewer));
         continue;
       }
-      decisions.addAll([
-        if (held != null && held.page != page)
-          ItemLeft(target, page: held.page),
-        held == shown ? RowUnchanged(row) : RowTaken(row),
-      ]);
+      if (held != shown) {
+        decisions.addAll([
+          if (held != null && held.page != page)
+            ItemLeft(target, page: held.page),
+          RowTaken(row),
+        ]);
+      }
       next[target] = shown;
       liveNow[target] = lifeOfRow(row) == Life.live;
       nextTombstones.remove(target);

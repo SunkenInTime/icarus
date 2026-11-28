@@ -574,7 +574,9 @@ void main() {
       final groups = shownToGroups(Shown.nothing);
       return shownFromGroups({
         for (final MapEntry(:key, :value) in groups.entries)
-          key: jsonEncode(key == null ? {...value, 'read': read} : value),
+          key: jsonEncode(
+            key == const ListPiece() ? {...value, 'read': read} : value,
+          ),
       });
     }
 
@@ -599,7 +601,7 @@ void main() {
           ),
         ),
       );
-      final strategy = groups[null]!;
+      final strategy = groups[const ListPiece()]!;
       final old = {
         ...strategy,
         'read': {
@@ -608,7 +610,7 @@ void main() {
       };
       final read = switch (shownFromGroups({
         for (final MapEntry(:key, :value) in groups.entries)
-          key: jsonEncode(key == null ? old : value),
+          key: jsonEncode(key == const ListPiece() ? old : value),
       })) {
         ShownRead(:final shown) => shown.list,
         final other => fail('expected results, got $other'),

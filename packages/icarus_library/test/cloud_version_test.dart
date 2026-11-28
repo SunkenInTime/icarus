@@ -5,6 +5,7 @@ import 'package:icarus_library/src/cloud/codec.dart';
 import 'package:test/test.dart';
 
 import 'cloud_support.dart';
+import 'old_shown_form.dart';
 import 'support.dart';
 
 const olderLife = 1767000000000;
@@ -157,8 +158,8 @@ void main() {
       final shown = shownAfter([
         [withoutLife('e1', 3)],
       ]);
-      final groups = shownToGroups(shown);
-      expect(groups['page-a']!.keys, isNot(contains('lives')));
+      final groups = oldFormGroups(shown);
+      expect(groups[const PagePiece('page-a')]!.keys, isNot(contains('lives')));
       final asMainWroteThem = {
         for (final MapEntry(:key, :value) in groups.entries)
           key: jsonEncode({...value}..remove('lives')),
@@ -173,14 +174,19 @@ void main() {
       expect(read.highest[const ElementTarget('e1')], const Version(3));
       expect(
         {
-          for (final MapEntry(:key, :value) in shownToGroups(read).entries)
-            key: roundTripped(value),
+          for (final MapEntry(:key, :value) in oldFormGroups(read).entries)
+            key: roundTripped({...value}..remove('lives')),
         },
         {
           for (final MapEntry(:key, :value) in asMainWroteThem.entries)
             key: jsonDecode(value),
         },
       );
+      final again = shownFromGroups({
+        for (final MapEntry(:key, :value) in shownToGroups(read).entries)
+          key: jsonEncode(value),
+      });
+      expect((again as ShownRead).shown, read);
     });
 
     test('a stored row without a life is ordered by revision against one with '

@@ -327,19 +327,20 @@ void main() {
   group(
     'stored lives and debts read back as written, and nothing else does',
     () {
-      Map<String?, String> storedGroups(Shown shown) => {
+      Map<ShownPiece, String> storedGroups(Shown shown) => {
         for (final MapEntry(:key, :value) in shownToGroups(shown).entries)
           key: jsonEncode(value),
       };
 
       test('a header whose lives are not a map is unreadable', () {
         final groups = storedGroups(Client().queue.shown);
-        final header = jsonDecode(groups[null]!) as Map<String, Object?>;
+        final header =
+            jsonDecode(groups[const ListPiece()]!) as Map<String, Object?>;
         for (final broken in [7, 'lives', <Object?>[]]) {
           expect(
             shownFromGroups({
               ...groups,
-              null: jsonEncode({...header, 'lives': broken}),
+              const ListPiece(): jsonEncode({...header, 'lives': broken}),
             }),
             isA<ShownUnreadable>().having(
               (unreadable) => unreadable.problem,
@@ -352,11 +353,12 @@ void main() {
 
       test('a page list debt that is not true or false is unreadable', () {
         final groups = storedGroups(Client().queue.shown);
-        final header = jsonDecode(groups[null]!) as Map<String, Object?>;
+        final header =
+            jsonDecode(groups[const ListPiece()]!) as Map<String, Object?>;
         expect(
           shownFromGroups({
             ...groups,
-            null: jsonEncode({...header, 'read': 'maybe'}),
+            const ListPiece(): jsonEncode({...header, 'read': 'maybe'}),
           }),
           isA<ShownUnreadable>(),
         );

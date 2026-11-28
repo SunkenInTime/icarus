@@ -20,8 +20,9 @@ final class _OnDisk {
   StrategyRole role;
   final Map<String, StoredPictures?> pictures;
   final Map<(int, int), LandedWork> landed;
-  final Map<String?, String> groups;
-  final encodedThisRun = <String?, String>{};
+  final Map<ShownPiece, String> groups;
+  final itemsIn = <ItemsPiece, Set<Target>>{};
+  bool encodedThisRun = false;
   Shown shown;
 }
 
@@ -78,11 +79,17 @@ final class _PutLanded extends _Write {
 }
 
 final class _PutGroup extends _Write {
-  const _PutGroup(super.area, this.page, this.text);
+  const _PutGroup(super.area, this.piece, this.text);
 
-  final String? page;
+  final ShownPiece piece;
   final String text;
 }
+
+typedef _ResultTexts = ({
+  Map<ShownPiece, String?> texts,
+  Map<ItemsPiece, Set<Target>> members,
+  bool whole,
+});
 
 final class _PutNumbers extends _Write {
   const _PutNumbers(this.numbers) : super(libraryArea);
@@ -291,9 +298,10 @@ bool _comparedEqual(Row now, Row before) {
       sameJsonTree(now.toJsonView(), before.toJsonView());
 }
 
-String _groupName(String? page) => switch (page) {
-  null => const HeaderReadName().name,
-  final page => PageReadName(digestOf(page)).name,
+String _groupName(ShownPiece piece) => switch (piece) {
+  ListPiece() => const HeaderReadName().name,
+  PagePiece(:final page) => PageReadName(digestOf(page)).name,
+  ItemsPiece(:final piece) => ItemsReadName(piece).name,
 };
 
 int _highest(Iterable<int> numbers) =>
@@ -341,34 +349,36 @@ String _groupText(Map<String, Object?> group) {
   }
 }
 
-Map<String?, String> _groupTextsSince(
-  Shown before,
-  Map<String?, String> encodedThisRun,
-  Shown shown,
-) {
-  final texts = <String?, String>{
-    for (final MapEntry(:key, :value) in shownToGroupsSince(
-      before,
-      shown,
-      kept: encodedThisRun.containsKey,
-    ).entries)
-      key: switch (value) {
-        null => encodedThisRun[key]!,
-        final group => _groupText(group),
+_ResultTexts _resultTextsSince(_OnDisk disk, Shown shown) {
+  final reuse = shownTakesReuse && disk.encodedThisRun;
+  final found = reuse
+      ? shownPiecesSince(disk.shown, shown, disk.itemsIn)
+      : shownPiecesOf(shown);
+  final texts = <ShownPiece, String?>{
+    for (final MapEntry(key: piece, value: json) in found.pieces.entries)
+      piece: switch (json) {
+        final json? => _groupText(json),
+        null => null,
       },
+    if (!reuse)
+      for (final piece in disk.groups.keys)
+        if (!found.pieces.containsKey(piece)) piece: null,
   };
   if (shownTakesChecked) {
-    final whole = {
-      for (final MapEntry(:key, :value) in shownToGroups(shown).entries)
-        key: encodeJson(value),
-    };
-    for (final MapEntry(:key, :value) in whole.entries) {
-      if (value case Encoded(:final text) when text == texts[key]) continue;
-      throw TakesDiffer.group(key);
+    final kept = {...disk.groups};
+    for (final MapEntry(key: piece, value: text) in texts.entries) {
+      text == null ? kept.remove(piece) : kept[piece] = text;
     }
-    if (texts.length != whole.length) throw TakesDiffer.group(null);
+    final whole = shownToGroups(shown);
+    if (whole.length != kept.length) throw TakesDiffer.group(null);
+    for (final MapEntry(key: piece, value: json) in whole.entries) {
+      if (encodeJson(json) case Encoded(:final text) when text == kept[piece]) {
+        continue;
+      }
+      throw TakesDiffer.group('$piece');
+    }
   }
-  return texts;
+  return (texts: texts, members: found.members, whole: !reuse);
 }
 
 String? _groupPage(StoreName name, String text) => switch (name) {
@@ -510,10 +520,10 @@ extension _CloudStore on LibraryStore {
         landedToJson(work),
         (text) => same(landedFromText(work.attempt, work.position, text), work),
       ),
-      _PutGroup(:final page, :final text) =>
-        shownFromGroups({page: text}) is ShownRead
-            ? Done(Put(write.area, _groupName(page), text))
-            : wouldNot(_groupName(page), 'does not read back as written'),
+      _PutGroup(:final piece, :final text) =>
+        shownPieceReadsBack(piece, text)
+            ? Done(Put(write.area, _groupName(piece), text))
+            : wouldNot(_groupName(piece), 'does not read back as written'),
       _ => throw StateError('$write is not a cloud row'),
     };
   }
@@ -614,7 +624,7 @@ extension _CloudStore on LibraryStore {
           }
         }
     }
-    var groups = <String?, String>{};
+    var groups = <ShownPiece, String>{};
     final resultKeys = <String>[];
     final resultsUnread = <UnreadableQueueRow>[];
     void resultsCannotRead(String name, String problem) =>
@@ -625,13 +635,17 @@ extension _CloudStore on LibraryStore {
       case Done(:final value):
         for (final (:key, :value) in value) {
           resultKeys.add(key);
+          storeWork.resultPiecesRead++;
+          storeWork.resultCharsRead += value.length;
           switch (readName(storeArea, key)) {
             case HeaderReadName():
-              groups[null] = value;
+              groups[const ListPiece()] = value;
+            case ItemsReadName(:final piece):
+              groups[ItemsPiece(piece)] = value;
             case final PageReadName name:
               switch (_groupPage(name, value)) {
                 case final page?:
-                  groups[page] = value;
+                  groups[PagePiece(page)] = value;
                 case null:
                   resultsCannotRead(key, 'stored results for another page');
               }
@@ -644,8 +658,8 @@ extension _CloudStore on LibraryStore {
     switch (shownFromGroups(groups)) {
       case ShownRead(shown: final read):
         shown = read.withTrashedPages(strategy.pages);
-      case ShownUnreadable(:final page, :final problem):
-        resultsCannotRead(_groupName(page), problem);
+      case ShownUnreadable(:final piece, :final problem):
+        resultsCannotRead(_groupName(piece), problem);
     }
     final heldBeforeEntries = unreadable.length;
     final List<QueueEntry> entries;
@@ -772,8 +786,8 @@ extension _CloudStore on LibraryStore {
     if (dropped != null) {
       final saved = await _commit<void, CommitRefusal>([
         for (final key in resultKeys) _DeleteName(area, key),
-        for (final MapEntry(key: page, value: text) in groups.entries)
-          _PutGroup(area, page, text),
+        for (final MapEntry(key: piece, value: text) in groups.entries)
+          _PutGroup(area, piece, text),
       ], () {});
       switch (saved) {
         case Saved():
@@ -1080,12 +1094,14 @@ extension _CloudStore on LibraryStore {
   List<_Write> _resultWrites(
     String area,
     _OnDisk disk,
-    Map<String?, String> groups,
+    _ResultTexts? results,
   ) => [
-    for (final MapEntry(key: page, value: text) in groups.entries)
-      if (disk.groups[page] != text) _PutGroup(area, page, text),
-    for (final page in disk.groups.keys)
-      if (!groups.containsKey(page)) _DeleteName(area, _groupName(page)),
+    for (final MapEntry(key: piece, value: text)
+        in results?.texts.entries ?? const <MapEntry<ShownPiece, String?>>[])
+      if (text == null && disk.groups.containsKey(piece))
+        _DeleteName(area, _groupName(piece))
+      else if (text != null && disk.groups[piece] != text)
+        _PutGroup(area, piece, text),
   ];
 
   List<_Write> _picturesWrites(String area, _OnDisk disk, _Taken taken) => [
@@ -1100,8 +1116,7 @@ extension _CloudStore on LibraryStore {
     _OnDisk disk,
     Account owner,
     CloudQueue next,
-    Map<String?, String> groups,
-    Map<String?, String> encoded,
+    _ResultTexts? results,
     StrategyRole role,
     _Taken taken,
   ) {
@@ -1126,12 +1141,19 @@ extension _CloudStore on LibraryStore {
       ..addAll({
         for (final work in next.landed) (work.attempt, work.position): work,
       });
-    disk.groups
-      ..clear()
-      ..addAll(groups);
-    disk.encodedThisRun
-      ..clear()
-      ..addAll(encoded);
+    if (results != null) {
+      if (results.whole) disk.itemsIn.clear();
+      for (final MapEntry(key: piece, value: members)
+          in results.members.entries) {
+        members.isEmpty
+            ? disk.itemsIn.remove(piece)
+            : disk.itemsIn[piece] = members;
+      }
+      for (final MapEntry(key: piece, value: text) in results.texts.entries) {
+        text == null ? disk.groups.remove(piece) : disk.groups[piece] = text;
+      }
+      disk.encodedThisRun = true;
+    }
     disk.shown = next.shown;
   }
 
@@ -1181,14 +1203,11 @@ extension _CloudStore on LibraryStore {
           checked
             ..add(items.of(row.pagePublicId))
             ..addAll(strategy.pagesOfLineupGroupAt(items.of(row.publicId)));
-        case RowUnchanged(row: ElementRow(:final pagePublicId)) ||
-            RowUnchanged(row: LineupGroupRow(:final pagePublicId)):
-          checked.add(items.of(pagePublicId));
         case ItemLeft(:final page) || UnreadableLeft(:final page):
           checked.add(items.of(page));
         case PageLeft(:final page):
           leaving.add(items.of(page));
-        case RowTaken() || RowKept() || RowUnchanged() || SettingsLeft():
+        case RowTaken() || RowKept() || SettingsLeft():
           break;
       }
     }
@@ -1284,6 +1303,28 @@ extension _CloudStore on LibraryStore {
       }
     }
 
+    void unchanged(Row row) {
+      switch (strategy.heldUnder(items.nameOf(row))) {
+        case HeldRow(row: final held)
+            when shownTakesChecked &&
+                !sameJsonTree(held.toJsonView(), row.toJsonView()):
+          final reason =
+              '${row.key} holds other contents here than a result the '
+              'queue found unchanged';
+          throw _RowsDisagree(_refuse(strategy, reason));
+        case HeldRow():
+          break;
+        case HeldNothing() || HeldUnplaced():
+          throw _RowsDisagree(
+            _refuse(
+              strategy,
+              '${row.key} is held unchanged by the queue, but no readable '
+              'copy is stored here',
+            ),
+          );
+      }
+    }
+
     StoreName itemName(Target target, String page) => switch (target) {
       ElementTarget(:final elementPublicId) => ElementName(
         items.of(page),
@@ -1296,40 +1337,22 @@ extension _CloudStore on LibraryStore {
       _ => throw StateError('$target is not an item on a page'),
     };
 
+    final decidedInTake = <RowKey>{};
     for (final decision in decisions) {
       switch (decision) {
         case RowTaken(:final row):
+          decidedInTake.add(row.key);
           put(row);
-        case RowKept():
-          break;
+        case RowKept(:final row):
+          decidedInTake.add(row.key);
         case ItemLeft(:final target, :final page):
           drop(itemName(target, page));
           pages.add(page);
-        case RowUnchanged(:final row):
-          switch (strategy.heldUnder(items.nameOf(row))) {
-            case HeldRow(row: final held)
-                when shownTakesChecked &&
-                    !sameJsonTree(held.toJsonView(), row.toJsonView()):
-              final reason =
-                  '${row.key} holds other contents here than a result the '
-                  'queue found unchanged';
-              throw _RowsDisagree(_refuse(strategy, reason));
-            case HeldRow():
-              break;
-            case HeldNothing() || HeldUnplaced():
-              throw _RowsDisagree(
-                _refuse(
-                  strategy,
-                  '${row.key} is held unchanged by the queue, but no readable '
-                  'copy is stored here',
-                ),
-              );
-          }
         case PageLeft(:final page):
           dropPageAt(digestOf(page));
         case SettingsLeft(:final page):
           drop(SettingsName(items.of(page)));
-        case UnreadableLeft(:final page):
+        case UnreadableLeft(:final page, :final carried):
           if (strategy.loadedPage(items.of(page)) case final loaded?) {
             for (final row in loaded.unknownKinds) {
               gone.add(row.key);
@@ -1337,6 +1360,12 @@ extension _CloudStore on LibraryStore {
             loaded.unknownKinds.clear();
           }
           pages.add(page);
+          if (shownTakesChecked) {
+            for (final row in carried) {
+              if (!decidedInTake.contains(row.key)) unchanged(row);
+            }
+          }
+          decidedInTake.clear();
       }
     }
     if (shownTakesChecked) {
@@ -1405,14 +1434,7 @@ extension _CloudStore on LibraryStore {
       final role = results.role ?? disk.role;
       final queued = _queueWrites(strategy, disk, owner, next, role);
       final unchanged = identical(next.shown, disk.shown);
-      final groups = unchanged
-          ? {...disk.groups}
-          : _groupTextsSince(
-              shownTakesReuse ? disk.shown : Shown.nothing,
-              shownTakesReuse ? disk.encodedThisRun : const {},
-              next.shown,
-            );
-      final encoded = unchanged ? {...disk.encodedThisRun} : groups;
+      final shown = unchanged ? null : _resultTextsSince(disk, next.shown);
       final header = _baseHeader(strategy, cloud.header);
       final previous = _summaries[digest];
       final StrategySummary summary;
@@ -1516,7 +1538,7 @@ extension _CloudStore on LibraryStore {
       final writes = [
         ...base.writes,
         ...queued.writes,
-        ..._resultWrites(area, disk, groups),
+        ..._resultWrites(area, disk, shown),
         ..._picturesWrites(area, disk, results),
         if (_numbersRow != _NumbersRowRead(numbers)) _PutNumbers(numbers),
         if (summary != previous || _unsaved.contains(digest))
@@ -1540,7 +1562,7 @@ extension _CloudStore on LibraryStore {
         }
       }
       final result = await _commit<T, CommitRefusal>(writes, () {
-        _written(disk, owner, next, groups, encoded, role, results);
+        _written(disk, owner, next, shown, role, results);
         cloud.queue.current = next;
         _sessions[digest] = (session: next.session, shown: next.shown);
         _summaries[digest] = summary;
@@ -2507,7 +2529,7 @@ extension _CloudStore on LibraryStore {
           null => _syncOf(account, reset, _cloudNow()),
         });
     final storeArea = StrategyArea(digest);
-    final listOwed = _groupText(shownToGroups(reset.shown)[null]!);
+    final listOwed = _groupText(shownToGroups(reset.shown)[const ListPiece()]!);
     final result = await _commit<StrategySummary, CommitRefusal>(
       [
         for (final key in keys)
@@ -2522,7 +2544,7 @@ extension _CloudStore on LibraryStore {
           })
             _DeleteName(area, key),
         _PutFacts(area, account, StrategyFacts.fresh),
-        _PutGroup(area, null, listOwed),
+        _PutGroup(area, const ListPiece(), listOwed),
         _PutSummary(digest, summary),
       ],
       () {
