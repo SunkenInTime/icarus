@@ -700,6 +700,20 @@ bool replaces(ShownRow? held, Row incoming) =>
 
 enum KeptBecause { heldIsNewer, leftByANewerResult }
 
+sealed class QueueTrashReport {
+  const QueueTrashReport();
+}
+
+final class TrashDiffersAtOnePoint extends QueueTrashReport {
+  const TrashDiffersAtOnePoint();
+}
+
+final class TrashUnreadableReport extends QueueTrashReport {
+  const TrashUnreadableReport(this.problem);
+
+  final String problem;
+}
+
 final class Removed {
   const Removed(this.at, {required this.held});
 
@@ -896,6 +910,7 @@ final class Shown {
     Map<String, ResultOrder> pagesRefusedAt = const {},
     Map<String, ResultOrder> leftAt = const {},
     this.trashListed = const TrashNotKnown(),
+    this.trashAt,
     this.fence,
   }) : marks = marks ?? Marks.none,
        leftAt = Map.unmodifiable(leftAt),
@@ -1008,6 +1023,7 @@ final class Shown {
   final Map<String, ResultOrder> pagesRefusedAt;
   final Map<String, ResultOrder> leftAt;
   final TrashListed trashListed;
+  final ResultOrder? trashAt;
   final ResultOrder? fence;
 
   PaidBy? owedBy(ArrivedBase result) => switch (switch (result) {
@@ -1040,6 +1056,7 @@ final class Shown {
     pagesRefusedAt: pagesRefusedAt,
     leftAt: leftAt,
     trashListed: trashListed,
+    trashAt: trashAt,
     fence: fence,
   );
 
@@ -1129,6 +1146,7 @@ final class Shown {
     Map<String, ResultOrder>? pagesRefusedAt,
     Map<String, ResultOrder>? leftAt,
     TrashListed? trashListed,
+    ResultOrder? trashAt,
     ShownRow? strategy,
   }) => Shown(
     listTaken: listTaken ?? this.listTaken,
@@ -1137,6 +1155,7 @@ final class Shown {
     pagesRefusedAt: pagesRefusedAt ?? this.pagesRefusedAt,
     leftAt: leftAt ?? this.leftAt,
     trashListed: trashListed ?? this.trashListed,
+    trashAt: trashAt ?? this.trashAt,
     fence: fence,
     marks: marks ?? this.marks,
     listSeen: listSeen ?? this.listSeen,
@@ -1335,10 +1354,8 @@ final class Shown {
     return Taken(
       Shown(
         fence: fence,
-        trashListed: switch (result.trash) {
-          TrashNotKnown() => trashListed,
-          final asked => asked,
-        },
+        trashListed: trashListed,
+        trashAt: trashAt,
         listTaken: arrival?.order ?? listTaken,
         pagesTaken: pagesTaken,
         listRefusedAt: listRefusedAt,
@@ -1418,6 +1435,28 @@ final class Shown {
     for (final MapEntry(:key, :value) in seen.entries)
       if (highest[key] == null || value > highest[key]!) key: value,
   };
+
+  ({Shown shown, QueueTrashReport? report}) withTrashFrom(
+    TrashListed listed,
+    ResultOrder at,
+  ) {
+    if (listed is TrashNotKnown) return (shown: this, report: null);
+    final held = trashAt;
+    if (held != null && at.isBefore(held)) return (shown: this, report: null);
+    if (held == at) {
+      return (
+        shown: this,
+        report: listed == trashListed ? null : const TrashDiffersAtOnePoint(),
+      );
+    }
+    return (
+      shown: _with(trashListed: listed, trashAt: at),
+      report: switch (listed) {
+        TrashUnreadable(:final problem) => TrashUnreadableReport(problem),
+        _ => null,
+      },
+    );
+  }
 
   Shown withGone(String page) =>
       _with(goneThisSession: {...goneThisSession, page});
@@ -1729,9 +1768,6 @@ final class Shown {
 
   bool sameContentAs(Shown other) =>
       other.strategy == strategy &&
-      (other.trashListed is TrashNotKnown ||
-          trashListed is TrashNotKnown ||
-          other.trashListed == trashListed) &&
       sameMap(other.pages, pages) &&
       sameMap(other.trashed, trashed) &&
       sameMap(other.settings, settings) &&
@@ -1739,10 +1775,6 @@ final class Shown {
       sameMap(other.rows, rows);
 
   Shown paidAgain(Shown again) => _with(
-    trashListed: switch (trashListed) {
-      TrashNotKnown() => again.trashListed,
-      final known => known,
-    },
     list: again.list,
     pageReads: again.pageReads,
     marks: again.marks,
@@ -1767,6 +1799,7 @@ final class Shown {
     content: content,
     rows: rows,
     trashListed: trashListed,
+    trashAt: trashAt,
   );
 
   static Taken _checkedTake(String page, Taken Function(bool reuse) take) {
@@ -1907,6 +1940,7 @@ final class Shown {
       ) &&
       const MapEquality<String, ResultOrder>().equals(other.leftAt, leftAt) &&
       other.trashListed == trashListed &&
+      other.trashAt == trashAt &&
       const MapEquality<String, ReadState>().equals(
         other.pageReads,
         pageReads,

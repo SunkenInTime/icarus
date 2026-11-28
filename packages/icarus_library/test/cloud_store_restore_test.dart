@@ -667,6 +667,44 @@ void main() {
       expect(read.highest, shown.highest);
     });
 
+    test('a stored trash this build cannot read is reported once the stored '
+        'copy loads, and the rest of the copy loads as it was', () async {
+      final storage = MemoryStorage();
+      final store = await openCloudStore(MemoryEngine(storage));
+      savedValue(
+        await store.addCloudStrategy(
+          testAccount,
+          stamped(headerReadOf(trashed)),
+          stampedPages([pageReadOf(trashed, 'page-a') as PageRead]),
+        ),
+      );
+      final pagesBefore = (await syncOf(store)).queue.shown.pages;
+      await store.close();
+      final area = strategyArea(strategyId);
+      final contents = {
+        for (final MapEntry(:key, :value) in storage.contents.entries)
+          key: {...value},
+      };
+      final header = jsonDecode(contents[area]!['read/header']!) as Map;
+      contents[area]!['read/header'] = jsonEncode({
+        ...header,
+        'trash': [
+          {'publicId': 'page-b', 'deleted': true},
+        ],
+      });
+      final reopened = await openCloudStore(
+        MemoryEngine(MemoryStorage(contents)),
+      );
+      final changes = <StoreChange>[];
+      final listening = reopened.changes.listen(changes.add);
+      final cloud = await syncOf(reopened);
+      await Future<void>.delayed(Duration.zero);
+      await listening.cancel();
+      expect(cloud.queue.shown.trashListed, isA<TrashUnreadable>());
+      expect(cloud.queue.shown.pages, pagesBefore);
+      expect(changes.whereType<StoredTrashUnreadable>(), hasLength(1));
+    });
+
     for (final (name, newerFirst) in [
       ('the older first', false),
       ('the newer first', true),
@@ -1363,11 +1401,120 @@ void main() {
       final first = await sendAllTo(store, server);
       expect(first, ['restore RejectedAnswer']);
       expect((await viewOf(store, 'kept')).sendable, isFalse);
+      expect((await syncOf(store)).tally.attention, {
+        Attention.rejectedByServer: 1,
+        Attention.waitingOnRefused: 1,
+      });
       await recordAll(store, [const UserDiscarded('restore')]);
       final second = await sendAllTo(store, server);
       expect(second, hasLength(1));
       expect(second.single, startsWith('kept '));
       expect((await viewOf(store, 'kept')).state, isA<NeedsUser>());
+    });
+  });
+
+  group('the trash register: two replies in either order end the same', () {
+    final entryA = (headerReadOf(trashed).trash as TrashKnown).pages.single;
+    final entryB =
+        (headerReadOf(
+                  withOp(
+                    restored,
+                    pageDelete('drop-a', 'page-a', expected: before + 1),
+                  ),
+                ).trash
+                as TrashKnown)
+            .pages
+            .single;
+    final kinds = <String, TrashListed>{
+      'asked, [A]': TrashKnown([entryA]),
+      'asked, [B]': TrashKnown([entryB]),
+      'asked, empty': TrashKnown(const []),
+      'did not ask': const TrashNotKnown(),
+      'unreadable': const TrashUnreadable('a bad entry'),
+    };
+    HeaderRead listCarrying(TrashListed trash) => HeaderRead(
+      strategy: trashed.strategy,
+      pages: headerReadOf(trashed).pages,
+      settings: headerReadOf(trashed).settings,
+      trash: trash,
+    );
+
+    Future<(TrashListed, bool)> deliver(
+      List<(TrashListed, ResultPoint)> replies,
+    ) async {
+      final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+      savedValue(
+        await store.addCloudStrategy(
+          testAccount,
+          stamped(headerReadOf(trashed, asked: false)),
+          stampedPages([pageReadOf(trashed, 'page-a') as PageRead]),
+        ),
+      );
+      var reported = false;
+      for (final (trash, point) in replies) {
+        final recorded = await recordAll(store, [
+          BaseArrived(
+            listCarrying(trash),
+            session: (await syncOf(store)).queue.session.number,
+            point: point,
+          ),
+        ]);
+        reported =
+            reported ||
+            effectsOf(recorded).contains(const ReportSameOrderDiffers(null));
+      }
+      return ((await syncOf(store)).queue.shown.trashListed, reported);
+    }
+
+    for (final MapEntry(key: firstName, value: first) in kinds.entries) {
+      for (final MapEntry(key: secondName, value: second) in kinds.entries) {
+        for (final stamps in ['older', 'equal', 'newer']) {
+          final conflict =
+              stamps == 'equal' &&
+              first is! TrashNotKnown &&
+              second is! TrashNotKnown &&
+              first != second;
+          test(
+            '$firstName then $secondName at an $stamps stamp: '
+            '${conflict ? 'reported in both orders' : 'the same end in both orders'}',
+            () async {
+              final low = tick();
+              final high = stamps == 'equal' ? low : tick();
+              final firstAt = stamps == 'older' ? high : low;
+              final secondAt = stamps == 'older' ? low : high;
+              final (forward, forwardReported) = await deliver([
+                (first, firstAt),
+                (second, secondAt),
+              ]);
+              final (backward, backwardReported) = await deliver([
+                (second, secondAt),
+                (first, firstAt),
+              ]);
+              if (conflict) {
+                expect(forwardReported, isTrue);
+                expect(backwardReported, isTrue);
+              } else {
+                expect(forward, backward);
+                expect(forwardReported, isFalse);
+                expect(backwardReported, isFalse);
+              }
+            },
+          );
+        }
+      }
+    }
+
+    test('[A] at 1, a reply that did not ask at 2, then [B] at 2 ends [B] '
+        'with nothing reported, as [B] at 2 first does', () async {
+      final one = tick();
+      final two = tick();
+      final (ended, reported) = await deliver([
+        (TrashKnown([entryA]), one),
+        (const TrashNotKnown(), two),
+        (TrashKnown([entryB]), two),
+      ]);
+      expect(ended, TrashKnown([entryB]));
+      expect(reported, isFalse);
     });
   });
 }

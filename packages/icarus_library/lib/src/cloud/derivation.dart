@@ -771,6 +771,9 @@ final class _Deriving {
         if (!full && (before != view || _spread.contains(entry.id))) {
           _spreadFrom(entry);
         }
+        if (entry.op is PageRestoreOp && before?.state != view.state) {
+          _markPageLifeChange(entry);
+        }
         count = _countOf(view, (id) => views[id]);
     }
     if (counted[entry.id] case final was?) _count(was, -1);

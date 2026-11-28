@@ -1896,22 +1896,42 @@ int? _refusedLife(ReadState list) => switch (list) {
   NotReadThisSession() || ReadThisSession() => null,
 };
 
+bool _tookTrash(_Edit edit, ArrivedBase base, Arrival arrival) {
+  if (base is! HeaderRead) return false;
+  final (:shown, :report) = edit.shown.withTrashFrom(base.trash, arrival.order);
+  final changed = shown != edit.shown;
+  edit.shown = shown;
+  switch (report) {
+    case TrashDiffersAtOnePoint():
+      edit.effects.add(const ReportSameOrderDiffers(null));
+    case TrashUnreadableReport(:final problem):
+      edit.effects.add(ReportTrashUnreadable(problem));
+    case null:
+      break;
+  }
+  return changed || report != null;
+}
+
 Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
   switch (resultFit(edit.shown, base, arrival)) {
     case ResultFit.older:
+      if (_tookTrash(edit, base, arrival)) return edit.done();
       return NotApplicable(edit.original, const OlderResult());
     case ResultFit.same:
       final again = edit.shown.taken(base, arrival: arrival).shown;
       if (!again.sameContentAs(edit.shown) ||
           (base is StrategyGone && edit.strategy.presence != Presence.gone)) {
         edit.effects.add(ReportSameOrderDiffers(_subjectOf(base)));
+        _tookTrash(edit, base, arrival);
         return edit.done();
       }
       final paid = edit.shown.paidAgain(again);
       if (paid == edit.shown) {
+        if (_tookTrash(edit, base, arrival)) return edit.done();
         return NotApplicable(edit.original, const SameResult());
       }
       edit.shown = paid;
+      _tookTrash(edit, base, arrival);
       return edit.done();
     case ResultFit.startedInAnotherLife:
       return NotApplicable(edit.original, const StartedInAnotherLife());
@@ -1936,6 +1956,7 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
         ...adopted.decisions,
       ]);
       edit.shown = adopted.shown.fencedAt(arrival.order);
+      _tookTrash(edit, base, arrival);
       return edit.done();
     case ResultFit.applies:
       edit.tookResult = true;
@@ -1948,11 +1969,9 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
   final before = edit.shown;
   final taken = edit.shown.taken(base, arrival: arrival);
   edit.decisions.addAll(taken.decisions);
-  if (base case HeaderRead(trash: TrashUnreadable(:final problem))) {
-    edit.effects.add(ReportTrashUnreadable(problem));
-  }
   edit.effects.addAll(taken.differing.map(ReportSameOrderDiffers.new));
   edit.shown = taken.shown;
+  _tookTrash(edit, base, arrival);
   final moved = _marksMoved(before, edit.shown);
   edit.change.lives.addAll(moved);
   edit.change.targets.addAll(

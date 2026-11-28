@@ -661,6 +661,17 @@ extension _CloudStore on LibraryStore {
       HeaderPlaced(row: final ReadableStrategy header) => header,
       _ => null,
     };
+    if ((storedHeader, shown.trashListed) case (
+      final header?,
+      TrashUnreadable(:final problem),
+    )) {
+      _emit(
+        StoredTrashUnreadable(
+          strategyPublicId: header.publicId,
+          problem: problem,
+        ),
+      );
+    }
     if (resultsUnread.isNotEmpty &&
         (unreadable.isNotEmpty || storedHeader == null)) {
       unreadable.insertAll(heldBeforeEntries, resultsUnread);

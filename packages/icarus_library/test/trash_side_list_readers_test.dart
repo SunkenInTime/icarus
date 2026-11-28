@@ -22,8 +22,7 @@ const allowed = {
     'Shown.fencedAt',
     'Shown._with',
     'Shown._withList',
-    'Shown.sameContentAs',
-    'Shown.paidAgain',
+    'Shown.withTrashFrom',
     'Shown.inNewSession',
     'Shown.==',
   },
@@ -33,7 +32,7 @@ const allowed = {
     'shownFromGroups',
     '_trashFrom',
   },
-  'packages/icarus_library/lib/src/cloud/queue.dart': {'_arrived'},
+  'packages/icarus_library/lib/src/cloud/queue.dart': {'_tookTrash'},
   'packages/icarus_library/lib/src/cloud/visible.dart': {
     'restoringFrom',
     'trashOffered',
@@ -41,6 +40,7 @@ const allowed = {
   },
   'packages/icarus_library/lib/src/store/cloud_store.dart': {
     '_CloudStore._commitCloud',
+    '_CloudStore._queueOf',
   },
   'packages/icarus_library/lib/icarus_library.dart': {'export'},
   'lib/collab/cloud_results.dart': {'RemotePageList', 'pageListRead', '_trash'},
@@ -56,8 +56,18 @@ final _skipped = RegExp(
   r'^(?:}|\)|//|@|import |part |return\b|if\b|for\b|case\b|switch\b|\.\.)',
 );
 
+String afterRecordType(String text) {
+  if (!text.startsWith('(')) return text;
+  var depth = 0;
+  for (final (at, char) in text.split('').indexed) {
+    if (char == '(') depth++;
+    if (char == ')' && --depth == 0) return text.substring(at + 1).trimLeft();
+  }
+  return text;
+}
+
 String? declared(String line) {
-  final text = line.trim();
+  final text = afterRecordType(line.trim());
   if (text.startsWith('export ')) return 'export';
   if (_skipped.hasMatch(text)) return null;
   if (_classLike.firstMatch(text) case final match?) return match.group(1);

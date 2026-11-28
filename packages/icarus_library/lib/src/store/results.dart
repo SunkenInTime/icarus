@@ -571,6 +571,30 @@ final class StoredResultsDropped extends StoreChange {
       '$problem)';
 }
 
+final class StoredTrashUnreadable extends StoreChange {
+  const StoredTrashUnreadable({
+    required this.strategyPublicId,
+    required this.problem,
+  });
+
+  final String strategyPublicId;
+  final String problem;
+
+  @override
+  bool operator ==(Object other) =>
+      other is StoredTrashUnreadable &&
+      other.strategyPublicId == strategyPublicId &&
+      other.problem == problem;
+
+  @override
+  int get hashCode => Object.hash(strategyPublicId, problem);
+
+  @override
+  String toString() =>
+      'StoredTrashUnreadable($strategyPublicId: the stored trash could not be '
+      'read: $problem)';
+}
+
 final class LibraryEdited extends StoreChange {
   LibraryEdited({
     required List<StrategySummary> summaries,

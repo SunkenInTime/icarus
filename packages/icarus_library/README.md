@@ -1536,16 +1536,19 @@ user, the only answer is to let it go, and edits queued on the page wait behind
 it, then are sent and answered by the server. A page the drawn rows no longer
 hold is restored from the page list's trash: the trashed pages a page list
 carries beside its live pages when it asks for them (`HeaderRead.trash`, kept
-as `Shown.trashListed` and stored with the list). It is known (its entries, as
-of that list), not known, or unreadable. A page list that did not ask leaves
-it as it is; one that asked and got none makes it known and empty (a viewer's
-list is this case); a newer list that asked replaces it whole, an older one is
-ignored, no other result touches it, and two lists at one point that both
-asked must agree or are reported. A trash entry that cannot be read costs only
-the trash: the side list becomes unreadable and is reported
-(`ReportTrashUnreadable`), and the live list is taken as normal; the same holds
-for a stored side list, and a store written before it was kept reads it as not
-known. The two that act on it are a restore's application, at commit and on
+as `Shown.trashListed` and stored with the list). It is known (its entries),
+not known, or unreadable, and it keeps the stamp of the reply that carried it
+(`Shown.trashAt`, held in memory only). A reply that did not ask changes
+neither. A reply that carried the trash (one that asked and got none makes it
+known and empty, which is also what a viewer's list is) replaces it when its
+stamp is newer than the side list's own, whether or not the reply's pages were
+taken or turned away as older; two replies at one stamp that differ are
+reported (`ReportSameOrderDiffers`); no other result touches it. A trash entry
+that cannot be read costs only the trash: the side list becomes unreadable and
+is reported where it is set (`ReportTrashUnreadable`), and the live list is
+taken as normal. A stored side list that cannot be read loads as unreadable
+and is reported as the copy loads (`StoredTrashUnreadable`); a store written
+before it was kept reads it as not known. The two that act on it are a restore's application, at commit and on
 each draw (`restoringFrom`), and the trash offered for restore (`trashOffered`,
 the entries still restorable now that the drawn rows do not hold live);
 storing, loading, copying and equality also read the field. The side list only
