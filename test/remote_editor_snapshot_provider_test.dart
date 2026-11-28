@@ -823,9 +823,9 @@ void main() {
     });
 
     test(
-        'a page clicked after an edit made while the page clicked before it '
-        'is selected but not drawn stays, and the editor ends on the first '
-        'page drawn and saving', () async {
+        'an edit made while the page clicked is drawn and being watched goes '
+        'to that page, and a page clicked then ends the editor on the page '
+        'last clicked', () async {
       final repository = _Repository()..pageIds = ['a', 'b', 'c'];
       final queue = _RecordingOpQueue();
       final (container, _) = await desktop(repository, queue: () => queue);
@@ -833,29 +833,39 @@ void main() {
       final strategies = container.read(strategyProvider.notifier);
       expect(await strategies.openCloudStrategy('strategy'), isTrue);
 
-      final drawingB = Completer<void>();
-      repository.unwatchGate = drawingB;
+      final watchingB = Completer<void>();
+      repository.unwatchGate = watchingB;
       final first = strategies.selectPage('b');
       await repository.unwatchHeld.future;
       expect(container.read(strategyPageSessionProvider).activePageId, 'b');
+      expect(
+        container.read(canvasShowsProvider),
+        isA<ShowsPage>().having((shows) => shows.pageId, 'page', 'b'),
+      );
       container.read(agentProvider.notifier).addAgent(PlacedAgent(
             type: AgentType.jett,
             position: const Offset(300, 300),
-            id: 'made-while-b-reads',
+            id: 'made-while-b-is-watched',
           ));
       strategies.setUnsaved();
       final second = strategies.selectPage('c');
-      drawingB.complete();
+      watchingB.complete();
       await first;
       await second;
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
-      const page = 'b';
-      expect(container.read(strategyPageSessionProvider).activePageId, page);
+      expect(container.read(strategyPageSessionProvider).activePageId, 'c');
       expect(
         container.read(canvasShowsProvider),
-        isA<ShowsPage>().having((shows) => shows.pageId, 'page', page),
+        isA<ShowsPage>().having((shows) => shows.pageId, 'page', 'c'),
       );
+      List<String?> pagesQueuedFor(String entityId) => [
+            for (final desired in queue.desired)
+              for (final MapEntry(:key) in desired.entries)
+                if (key.entityId == entityId) key.pageId,
+          ];
+      expect(pagesQueuedFor('made-while-b-is-watched').toSet(), {'b'});
+
       container.read(agentProvider.notifier).addAgent(PlacedAgent(
             type: AgentType.sova,
             position: const Offset(400, 300),
@@ -872,13 +882,356 @@ void main() {
           for (final MapEntry(:key, :value) in desired.entries)
             if (key.entityId == 'made-after') (page: key.pageId, op: value),
       ];
-      expect(handedOver.map((handed) => handed.page), [page]);
+      expect(handedOver.map((handed) => handed.page), ['c']);
       expect(handedOver.single.op, isA<ElementAddOp>());
     });
 
     test(
-        'a page clicked once the page clicked before it is selected but not '
-        'drawn ends, as on main, on the first page, drawn', () async {
+        'a change to the page left that arrives on its old watch after the '
+        'page switched to is shown never replaces it', () async {
+      final repository = _Repository()..pageIds = ['a', 'b'];
+      final (container, _) =
+          await desktop(repository, queue: _RecordingOpQueue.new);
+      await container.read(remoteEditorSnapshotProvider.future);
+      expect(
+        await container
+            .read(strategyProvider.notifier)
+            .openCloudStrategy('strategy'),
+        isTrue,
+      );
+      final remote = container.read(remoteEditorSnapshotProvider.notifier);
+      expect(repository.pageStreams['a']?.hasListener, isTrue);
+
+      final canvasBefore = container.read(canvasShowsProvider);
+      remote.showFetchedPage(await remote.fetchPage('b'));
+      repository.pageStreams['a']!.add(_page(
+        'a',
+        revision: 2,
+        images: [_image('added-to-a-elsewhere')],
+        assets: [_activeAsset('added-to-a-elsewhere')],
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      final shown =
+          container.read(remoteEditorSnapshotProvider).valueOrNull!.activePage!;
+      expect(shown.page.publicId, 'b');
+      expect(container.read(canvasShowsProvider), canvasBefore);
+      expect(
+        container.read(placedImageProvider).images.map((image) => image.id),
+        isNot(contains('added-to-a-elsewhere')),
+      );
+    });
+
+    test(
+        'showing a page made on this device and not on the server yet stops '
+        'watching the page left, and watches nothing in its place', () async {
+      final repository = _Repository()..pageIds = ['a', 'b'];
+      final (container, _) =
+          await desktop(repository, queue: _RecordingOpQueue.new);
+      await container.read(remoteEditorSnapshotProvider.future);
+      expect(
+        await container
+            .read(strategyProvider.notifier)
+            .openCloudStrategy('strategy'),
+        isTrue,
+      );
+      final remote = container.read(remoteEditorSnapshotProvider.notifier);
+      expect(repository.pageStreams['a']?.hasListener, isTrue);
+      final drawn = _page('made-here');
+      final watchesBefore = repository.watchedPages.length;
+
+      remote.showFetchedPage(RemotePageSnapshot(
+        page: drawn.page,
+        content: drawn.content,
+        elements: drawn.elements,
+        lineups: drawn.lineups,
+        assetsById: drawn.assetsById,
+        madeHere: true,
+      ));
+
+      expect(await remote.watchShownPage(), isA<ShownPageWatched>());
+      expect(repository.pageStreams['a']!.hasListener, isFalse);
+      expect(repository.watchedPages.skip(watchesBefore), isEmpty);
+    });
+
+    test(
+        'when the page switched to cannot start being watched, twice, a '
+        'later refresh still watches it', () async {
+      final repository = _Repository()..pageIds = ['a', 'b'];
+      repository.failingWatches['b'] = 2;
+      final (container, _) =
+          await desktop(repository, queue: _RecordingOpQueue.new);
+      await container.read(remoteEditorSnapshotProvider.future);
+      final strategies = container.read(strategyProvider.notifier);
+      expect(await strategies.openCloudStrategy('strategy'), isTrue);
+
+      await container
+          .read(strategyPageSessionProvider.notifier)
+          .setActivePage('b');
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(repository.failingWatches['b'], 0);
+      expect(repository.pageStreams['b']?.hasListener ?? false, isFalse);
+
+      await container.read(remoteEditorSnapshotProvider.notifier).refresh();
+      expect(repository.pageStreams['b']!.hasListener, isTrue);
+      repository.pageStreams['b']!.add(_page(
+        'b',
+        revision: 2,
+        images: [_image('added-by-a-teammate')],
+        assets: [_activeAsset('added-by-a-teammate')],
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(
+        container.read(placedImageProvider).images.map((image) => image.id),
+        contains('added-by-a-teammate'),
+      );
+    });
+
+    test(
+        'a page switched to while the watch of the page before last is still '
+        'ending, whose end then fails, is watched, and stops being watched '
+        'on the next switch', () async {
+      final repository = _Repository()..pageIds = ['a', 'b', 'c'];
+      final (container, _) =
+          await desktop(repository, queue: _RecordingOpQueue.new);
+      await container.read(remoteEditorSnapshotProvider.future);
+      final strategies = container.read(strategyProvider.notifier);
+      expect(await strategies.openCloudStrategy('strategy'), isTrue);
+      final session = container.read(strategyPageSessionProvider.notifier);
+
+      final endingA = Completer<void>();
+      repository.unwatchGate = endingA;
+      await session.setActivePage('b');
+      await repository.unwatchHeld.future;
+      await session.setActivePage('c');
+      endingA.completeError(StateError('the server did not let go of a'));
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+
+      expect(container.read(strategyPageSessionProvider).activePageId, 'c');
+      expect(repository.pageStreams['c']!.hasListener, isTrue);
+      expect(repository.pageStreams['b']?.hasListener ?? false, isFalse);
+
+      await session.setActivePage('a');
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(repository.pageStreams['c']!.hasListener, isFalse);
+      expect(repository.pageStreams['a']!.hasListener, isTrue);
+    });
+
+    test(
+        'a page shown while the watch of a page left for one made here is '
+        'still ending, whose end then fails, is watched, and stops being '
+        'watched on the next switch', () async {
+      final repository = _Repository()..pageIds = ['a', 'b', 'c'];
+      final (container, _) =
+          await desktop(repository, queue: _RecordingOpQueue.new);
+      await container.read(remoteEditorSnapshotProvider.future);
+      expect(
+        await container
+            .read(strategyProvider.notifier)
+            .openCloudStrategy('strategy'),
+        isTrue,
+      );
+      final remote = container.read(remoteEditorSnapshotProvider.notifier);
+      final drawn = _page('made-here');
+
+      final endingA = Completer<void>();
+      repository.unwatchGate = endingA;
+      remote.showFetchedPage(RemotePageSnapshot(
+        page: drawn.page,
+        content: drawn.content,
+        elements: drawn.elements,
+        lineups: drawn.lineups,
+        assetsById: drawn.assetsById,
+        madeHere: true,
+      ));
+      final watchingMadeHere = remote.watchShownPage();
+      await repository.unwatchHeld.future;
+      remote.showFetchedPage(await remote.fetchPage('c'));
+      final watchingC = remote.watchShownPage();
+      endingA.completeError(StateError('the server did not let go of a'));
+      await watchingMadeHere;
+      await watchingC;
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(repository.pageStreams['c']!.hasListener, isTrue);
+
+      remote.showFetchedPage(await remote.fetchPage('a'));
+      await remote.watchShownPage();
+      expect(repository.pageStreams['c']!.hasListener, isFalse);
+      expect(repository.pageStreams['a']!.hasListener, isTrue);
+    });
+
+    test(
+        'when the page switched to cannot start being watched, it is watched '
+        'again, and a teammate\'s change to it reaches the canvas', () async {
+      final repository = _Repository()
+        ..pageIds = ['a', 'b']
+        ..failingWatches['b'] = 1;
+      final (container, _) =
+          await desktop(repository, queue: _RecordingOpQueue.new);
+      await container.read(remoteEditorSnapshotProvider.future);
+      final strategies = container.read(strategyProvider.notifier);
+      expect(await strategies.openCloudStrategy('strategy'), isTrue);
+
+      await container
+          .read(strategyPageSessionProvider.notifier)
+          .setActivePage('b');
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(container.read(strategyPageSessionProvider).activePageId, 'b');
+      expect(repository.failingWatches['b'], 0);
+      repository.pageStreams['b']!.add(_page(
+        'b',
+        revision: 2,
+        images: [_image('added-by-a-teammate')],
+        assets: [_activeAsset('added-by-a-teammate')],
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      expect(
+        container.read(placedImageProvider).images.map((image) => image.id),
+        contains('added-by-a-teammate'),
+      );
+    });
+
+    test(
+        'three pages clicked quickly, after an edit, end on the last one; the '
+        'edit is queued for the page it was made on, and the pages passed '
+        'through are never drawn or watched', () async {
+      final repository = _Repository()..pageIds = ['a', 'b', 'c', 'd'];
+      final queue = _RecordingOpQueue();
+      final (container, _) = await desktop(repository, queue: () => queue);
+      await container.read(remoteEditorSnapshotProvider.future);
+      final strategies = container.read(strategyProvider.notifier);
+      expect(await strategies.openCloudStrategy('strategy'), isTrue);
+      final shown = <String>[];
+      final watching = container.listen(canvasShowsProvider, (_, now) {
+        if (now case ShowsPage(:final pageId)) shown.add(pageId);
+      });
+      addTearDown(watching.close);
+      final readsBefore = repository.pageReads.length;
+      final watchesBefore = repository.watchedPages.length;
+      container.read(agentProvider.notifier).addAgent(PlacedAgent(
+            type: AgentType.jett,
+            position: const Offset(300, 300),
+            id: 'made-on-a',
+          ));
+      strategies.setUnsaved();
+
+      final readingB = Completer<void>();
+      repository.pageReadGate = readingB;
+      final clicks = [strategies.selectPage('b')];
+      await repository.pageReadHeld.future;
+      clicks.add(strategies.selectPage('c'));
+      clicks.add(strategies.selectPage('d'));
+      readingB.complete();
+      for (final click in clicks) {
+        await click.then((_) {}, onError: (Object _) {});
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      expect(container.read(strategyPageSessionProvider).activePageId, 'd');
+      expect(shown, isNot(contains('b')));
+      expect(shown, isNot(contains('c')));
+      expect(shown.last, 'd');
+      expect(
+        {
+          for (final desired in queue.desired)
+            for (final MapEntry(:key) in desired.entries)
+              if (key.entityId == 'made-on-a') key.pageId,
+        },
+        {'a'},
+      );
+      expect(repository.pageReads.skip(readsBefore), ['b', 'd']);
+      expect(repository.watchedPages.skip(watchesBefore), ['d']);
+    });
+
+    test('a clean page switch reads the page once and watches it once',
+        () async {
+      final repository = _Repository()..pageIds = ['a', 'b'];
+      final (container, _) =
+          await desktop(repository, queue: _RecordingOpQueue.new);
+      await container.read(remoteEditorSnapshotProvider.future);
+      final strategies = container.read(strategyProvider.notifier);
+      expect(await strategies.openCloudStrategy('strategy'), isTrue);
+      final readsBefore = repository.pageReads.length;
+      final watchesBefore = repository.watchedPages.length;
+
+      await strategies.selectPage('b');
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      expect(container.read(strategyPageSessionProvider).activePageId, 'b');
+      expect(repository.pageReads.skip(readsBefore), ['b']);
+      expect(repository.watchedPages.skip(watchesBefore), ['b']);
+    });
+
+    test(
+        'a change to the page switched to, made after it was read and before '
+        'it is watched, reaches the canvas', () async {
+      final repository = _Repository()
+        ..pageIds = ['a', 'b']
+        ..replaysOnWatch = true;
+      final (container, _) =
+          await desktop(repository, queue: _RecordingOpQueue.new);
+      await container.read(remoteEditorSnapshotProvider.future);
+      final strategies = container.read(strategyProvider.notifier);
+      expect(await strategies.openCloudStrategy('strategy'), isTrue);
+
+      final unwatching = Completer<void>();
+      repository.unwatchGate = unwatching;
+      final selecting = container
+          .read(strategyPageSessionProvider.notifier)
+          .setActivePage('b');
+      await repository.unwatchHeld.future;
+      expect(container.read(placedImageProvider).images, isEmpty);
+      repository.pageSnapshots['b'] = _page(
+        'b',
+        revision: 2,
+        images: [_image('added-by-a-teammate')],
+        assets: [_activeAsset('added-by-a-teammate')],
+      );
+      unwatching.complete();
+      await selecting;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      expect(container.read(strategyPageSessionProvider).activePageId, 'b');
+      final shown =
+          container.read(remoteEditorSnapshotProvider).valueOrNull!.activePage!;
+      expect(shown.page.publicId, 'b');
+      expect(shown.page.revision, 2);
+      expect(
+        container.read(placedImageProvider).images.map((image) => image.id),
+        contains('added-by-a-teammate'),
+      );
+    });
+
+    test(
+        'when watching the page switched to fails, the page stays on the '
+        'canvas and is watched again', () async {
+      final repository = _Repository()..pageIds = ['a', 'b'];
+      final (container, _) =
+          await desktop(repository, queue: _RecordingOpQueue.new);
+      await container.read(remoteEditorSnapshotProvider.future);
+      final strategies = container.read(strategyProvider.notifier);
+      expect(await strategies.openCloudStrategy('strategy'), isTrue);
+
+      final unwatching = Completer<void>();
+      repository.unwatchGate = unwatching;
+      final selecting = strategies.selectPage('b');
+      await repository.unwatchHeld.future;
+      unwatching.completeError(StateError('the server did not let go of a'));
+      await selecting;
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+
+      expect(container.read(strategyPageSessionProvider).activePageId, 'b');
+      expect(
+        container.read(canvasShowsProvider),
+        isA<ShowsPage>().having((shows) => shows.pageId, 'page', 'b'),
+      );
+      expect(repository.watchedPages.where((page) => page == 'b'), isNotEmpty);
+    });
+
+    test(
+        'a page clicked while the page clicked before it is drawn and being '
+        'watched ends the editor on the page last clicked', () async {
       final repository = _Repository()..pageIds = ['a', 'b', 'c'];
       repository.pageSnapshots['a'] = _page(
         'a',
@@ -896,6 +1249,10 @@ void main() {
       final first = strategies.selectPage('b');
       await repository.unwatchHeld.future;
       expect(container.read(strategyPageSessionProvider).activePageId, 'b');
+      expect(
+        container.read(canvasShowsProvider),
+        isA<ShowsPage>().having((shows) => shows.pageId, 'page', 'b'),
+      );
       final second = strategies.selectPage('c');
       await Future<void>.delayed(const Duration(milliseconds: 20));
       drawingB.complete();
@@ -904,10 +1261,10 @@ void main() {
       }
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
-      expect(container.read(strategyPageSessionProvider).activePageId, 'b');
+      expect(container.read(strategyPageSessionProvider).activePageId, 'c');
       expect(
         container.read(canvasShowsProvider),
-        isA<ShowsPage>().having((shows) => shows.pageId, 'page', 'b'),
+        isA<ShowsPage>().having((shows) => shows.pageId, 'page', 'c'),
       );
       expect(container.read(placedImageProvider).images, isEmpty);
     });
@@ -1352,6 +1709,7 @@ class _Repository extends ConvexStrategyRepository {
     String? shareToken,
   }) async {
     readTokens.add(shareToken);
+    pageReads.add(pagePublicId);
     final gate = pageReadGate;
     if (gate != null) {
       pageReadGate = null;
@@ -1382,12 +1740,21 @@ class _Repository extends ConvexStrategyRepository {
   }) {
     readTokens.add(shareToken);
     watchedPages.add(pagePublicId);
+    final failures = failingWatches[pagePublicId] ?? 0;
+    if (failures > 0) {
+      failingWatches[pagePublicId] = failures - 1;
+      throw StateError('the server did not start watching $pagePublicId');
+    }
     final watched = (pageStreams[pagePublicId] ??=
             StreamController<RemotePageSnapshot>.broadcast())
         .stream;
     late final StreamSubscription<RemotePageSnapshot> forwarding;
-    final watch = StreamController<RemotePageSnapshot>(
-      onListen: () {},
+    late final StreamController<RemotePageSnapshot> watch;
+    watch = StreamController<RemotePageSnapshot>(
+      onListen: () {
+        final current = pageSnapshots[pagePublicId];
+        if (replaysOnWatch && current != null) watch.add(current);
+      },
       onCancel: () async {
         await forwarding.cancel();
         final gate = unwatchGate;
@@ -1403,6 +1770,12 @@ class _Repository extends ConvexStrategyRepository {
   }
 
   Completer<void>? unwatchGate;
+
+  final List<String> pageReads = [];
+
+  bool replaysOnWatch = false;
+
+  final Map<String, int> failingWatches = {};
 
   final unwatchHeld = Completer<void>();
 }

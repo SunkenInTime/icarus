@@ -1216,7 +1216,16 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     }
 
     int edits() => ref.read(strategySaveStateProvider.notifier).dirtyMarks;
+    Map<String, String> drafts() => ref.read(textDraftProvider);
     var written = edits();
+    var writtenDrafts = drafts();
+    bool editedSinceWritten() {
+      ref
+          .read(drawingProvider.notifier)
+          .finishCurrentDrawing(CoordinateSystem.instance);
+      return edits() != written || !identical(drafts(), writtenDrafts);
+    }
+
     final handover = await pageSource.flushCurrentPage();
     if (superseded()) return _PageSwitch.superseded;
     if (staysFor(handover)) return _PageSwitch.stayed;
@@ -1246,12 +1255,51 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       if (superseded()) return _PageSwitch.superseded;
       // Or deleted while the page was read.
       if (_deletedPageHoldsWork()) return _PageSwitch.stayed;
+      while (editedSinceWritten()) {
+        written = edits();
+        writtenDrafts = drafts();
+        final again = await pageSource.flushCurrentPage();
+        if (superseded()) return _PageSwitch.superseded;
+        if (staysFor(again)) return _PageSwitch.stayed;
+      }
+      if (_deletedPageHoldsWork()) return _PageSwitch.stayed;
+      final cloudSource = pageSource as CloudStrategyPageSource;
+      if (!target.madeHere && !cloudSource.pageIdsNow().contains(pageId)) {
+        AppErrorReporter.reportInfo(
+          'Page $pageId was deleted while the switch to it handed over this '
+          'page; staying on this page.',
+          source: 'strategy_page_session',
+        );
+        _showPageUnreachable(pageId);
+        return _PageSwitch.stayed;
+      }
+      final checked = edits();
       state = state.copyWith(activePageId: pageId);
       ref.read(activePageLiveSyncProvider.notifier).setContext(
             strategyPublicId: strategyId,
             activePageId: pageId,
           );
-      await remote.setActivePage(pageId, fetched: target);
+      remote.showFetchedPage(target);
+      final pageData = cloudSource.shownPageData(pageId);
+      onTargetRead?.call(pageData);
+      final shownPageId = await _applyLoadedPageData(
+        pageData,
+        strategyId: strategyId,
+        source: source,
+        loadedRemoteSnapshot: cloudSource.loadedRemoteSnapshot,
+        pageIds: cloudSource.pageIdsNow(),
+        canApply: () {
+          if (edits() != checked) _reportEditAfterTheLastCheck(leftPageId);
+          return true;
+        },
+      );
+      if (shownPageId == null) return _PageSwitch.superseded;
+      unawaited(remote.watchShownPage());
+      if (superseded()) return _PageSwitch.superseded;
+      if (animated && direction != null) {
+        _updateHydrationBookkeeping(shownPageId);
+      }
+      return _PageSwitch.switched;
     }
 
     while (true) {
@@ -1262,14 +1310,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         strategyId: strategyId,
         source: source,
         loadedRemoteSnapshot: pageSource.loadedRemoteSnapshot,
-        canApply: () {
-          if (source == StrategySource.cloud) return true;
-          if (superseded()) return false;
-          ref
-              .read(drawingProvider.notifier)
-              .finishCurrentDrawing(CoordinateSystem.instance);
-          return edits() == written;
-        },
+        canApply: () => !superseded() && !editedSinceWritten(),
       );
       if (shownPageId != null) {
         if (animated && direction != null) {
@@ -1277,14 +1318,22 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         }
         return _PageSwitch.switched;
       }
-      if (source == StrategySource.cloud || superseded()) {
-        return _PageSwitch.superseded;
-      }
+      if (superseded()) return _PageSwitch.superseded;
       written = edits();
+      writtenDrafts = drafts();
       final again = await pageSource.flushCurrentPage();
       if (superseded()) return _PageSwitch.superseded;
       if (staysFor(again)) return _PageSwitch.stayed;
     }
+  }
+
+  void _reportEditAfterTheLastCheck(String? leftPageId) {
+    AppErrorReporter.reportWarning(
+      'An edit made on page $leftPageId during the page switch\'s swap '
+      'could not be kept.',
+      source: 'strategy_page_session',
+    );
+    assert(false, 'the canvas changed inside a page switch\'s swap');
   }
 
   /// Says the page the user asked for could not be read, by the name the
@@ -1358,13 +1407,15 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     ({MapValue? map, StrategyThemeState? theme})? preservedMetadata,
     bool Function()? canApply,
     OpenAttempt? attempt,
+    List<String>? pageIds,
   }) async {
     // The open this page is read for, if it is one: a page read for an open
     // that gave way must not replace the canvas of what took its place.
     final opening = attempt ?? OpenAttempt.unchallenged;
-    final availablePageIds = await opening.wait(
-      _resolvePageSource(strategyId, source).listPageIds(),
-    );
+    final availablePageIds = pageIds ??
+        await opening.wait(
+          _resolvePageSource(strategyId, source).listPageIds(),
+        );
     if (canApply != null && !canApply()) return null;
     final preserveHistory = source == StrategySource.cloud &&
         _lastHydratedRemotePageKey?.strategyPublicId == strategyId &&

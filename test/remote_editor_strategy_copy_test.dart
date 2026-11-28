@@ -107,6 +107,22 @@ void main() {
     expect(store.readPage(_scope, 'strategy', 'b'), isNotNull);
   });
 
+  test(
+      'a change to the page left that arrives on its old watch after the '
+      'page switched to is shown is kept, and never replaces it', () async {
+    await openOnline();
+    remote().showFetchedPage(await remote().fetchPage('b'));
+    transport.pushPage('a', [agentRow('agent', 'a', revision: 2, x: 9)]);
+    await _settle();
+
+    final shown = container.read(remoteEditorSnapshotProvider).valueOrNull!;
+    expect(shown.activePage!.page.publicId, 'b');
+    expect(
+      store.readPage(_scope, 'strategy', 'a')!.elements.single.revision,
+      2,
+    );
+  });
+
   test('offline, a kept strategy opens from the copy and switches pages',
       () async {
     await openOnline();

@@ -263,6 +263,19 @@ class CloudStrategyPageSource implements StrategyPageSource {
           .read(remoteEditorSnapshotProvider.notifier)
           .setActivePage(pageId);
     }
+    return shownPageData(pageId, excludedOverlays: excludedOverlays);
+  }
+
+  List<String> pageIdsNow() {
+    final pages = [..._snapshot.pages]
+      ..sortBySortIndex((item) => item.sortIndex);
+    return pages.map((page) => page.publicId).toList(growable: false);
+  }
+
+  StrategyEditorPageData shownPageData(
+    String pageId, {
+    Set<EntitySyncKey> excludedOverlays = const {},
+  }) {
     final snapshot = _snapshot;
     _loadedRemoteSnapshot = snapshot;
     final pages = [...snapshot.pages]
