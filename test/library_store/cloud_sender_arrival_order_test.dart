@@ -160,6 +160,16 @@ void _otherSentWhileOut(World world) => expect(
       reason: 'the other strategy\'s send went out while the reply was out',
     );
 
+void _otherRefusedWhileOut(World world, BatchRefusal refusal) => expect(
+      [
+        for (final event in world.written(otherStrategy))
+          if (event is BatchRefused) event.refusal,
+      ],
+      [refusal],
+      reason: 'the other strategy\'s refusal was written while the reply '
+          'was out',
+    );
+
 void _firstReplyLanded(World world, Seen seen) => expect(
       seen.written,
       contains('OpAnswered AppliedAnswer'),
@@ -249,6 +259,7 @@ final arrivals = <Arrival>[
         ),
     whileOut: (world) {
       _otherSentWhileOut(world);
+      _otherRefusedWhileOut(world, BatchRefusal.upgradeRequired);
       expect(world.sender.upgradeAsked, isTrue);
     },
     after: _firstReplyLanded,
@@ -266,6 +277,7 @@ final arrivals = <Arrival>[
         ),
     whileOut: (world) {
       _otherSentWhileOut(world);
+      _otherRefusedWhileOut(world, BatchRefusal.unauthenticated);
       expect(world.sender.signInWaitFrom, world.sender.inputs.signIns);
     },
     after: _firstReplyLanded,
