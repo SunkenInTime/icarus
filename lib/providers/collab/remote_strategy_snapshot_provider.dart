@@ -299,19 +299,9 @@ class RemoteEditorSnapshotNotifier
       return const ShownPageWatched();
     }
     try {
-      if (_shownPageMadeHere(pagePublicId)) {
-        final left = _pageSubscription;
-        _pageSubscription = null;
-        await left?.cancel();
-        return const ShownPageWatched();
-      }
       await _startPageSubscription(strategyPublicId, pagePublicId);
       return const ShownPageWatched();
     } catch (error, stackTrace) {
-      _pageSubscription = null;
-      if (_subscribedPagePublicId == pagePublicId) {
-        _subscribedPagePublicId = null;
-      }
       _reportWarning(
         'Watching the page shown after a page switch failed; trying again.',
         source: 'remote_editor:page_watch_after_switch',
@@ -321,7 +311,13 @@ class RemoteEditorSnapshotNotifier
       _refreshDebounce?.cancel();
       _refreshDebounce = Timer(
         const Duration(milliseconds: 120),
-        () => unawaited(refresh()),
+        () => unawaited(refresh().then((_) {},
+            onError: (Object error, StackTrace stackTrace) => _reportWarning(
+                  'Watching the page shown after a page switch failed again.',
+                  source: 'remote_editor:page_watch_after_switch',
+                  error: error,
+                  stackTrace: stackTrace,
+                ))),
       );
       return ShownPageNotWatched(error);
     }
@@ -595,59 +591,69 @@ class RemoteEditorSnapshotNotifier
     );
   }
 
-  bool _shownPageMadeHere(String pagePublicId) {
-    final shown = state.valueOrNull?.activePage;
-    return shown != null &&
-        shown.madeHere &&
-        shown.page.publicId == pagePublicId;
-  }
-
   Future<void> _startPageSubscription(
     String strategyPublicId,
     String pagePublicId,
   ) async {
-    // A page the server does not have yet has nothing to watch: the shell
-    // listing it reads it (see _startShellSubscription).
-    if (_shownPageMadeHere(pagePublicId)) return;
     final shown = state.valueOrNull?.activePage;
     // Claimed before the await: a start that overlaps this one wins, and
     // this one must not install a second watcher.
     final epoch = ++_pageEpoch;
-    await _pageSubscription?.cancel();
-    if (epoch != _pageEpoch ||
-        _activeStrategyPublicId != strategyPublicId ||
-        _activePagePublicId != pagePublicId) {
+    bool ownsTheWatch() =>
+        epoch == _pageEpoch &&
+        _activeStrategyPublicId == strategyPublicId &&
+        _activePagePublicId == pagePublicId;
+    final left = _pageSubscription;
+    try {
+      await left?.cancel();
+    } finally {
+      if (epoch == _pageEpoch && _pageSubscription == left) {
+        _pageSubscription = null;
+        _subscribedPagePublicId = null;
+      }
+    }
+    if (!ownsTheWatch()) return;
+    // A page the server does not have yet has nothing to watch: the shell
+    // listing it reads it (see _startShellSubscription).
+    if (shown != null &&
+        shown.madeHere &&
+        shown.page.publicId == pagePublicId) {
       return;
     }
     _subscribedPagePublicId = pagePublicId;
-    CloudUsageMeter.instance.pageWatched(
-      shown != null && shown.page.publicId == pagePublicId
-          ? shown.elements.length + shown.lineups.length
-          : 0,
-    );
-    final scope = _copyScope;
-    final watch = ref.read(editorSubscriptionsProvider).page(
-          strategyPublicId: strategyPublicId,
-          pagePublicId: pagePublicId,
-          shareToken: _shareToken,
-        );
-    _pageSubscription =
-        (driveBuild ? HeldPageWatch.of(watch, pagePublicId) : watch).listen(
-      (page) {
-        _keepPage(page, askedAt: DateTime.now(), scope: scope);
-        if (epoch != _pageEpoch ||
-            _activeStrategyPublicId != strategyPublicId ||
-            _activePagePublicId != pagePublicId ||
-            ref.read(authProvider).hasActiveAuthIncident) return;
-        _replacePage(_received(page));
-      },
-      onError: (Object error, StackTrace stackTrace) =>
-          _handleSubscriptionError(
-        source: 'remote_editor:page_subscription',
-        error: error,
-        stackTrace: stackTrace,
-      ),
-    );
+    try {
+      CloudUsageMeter.instance.pageWatched(
+        shown != null && shown.page.publicId == pagePublicId
+            ? shown.elements.length + shown.lineups.length
+            : 0,
+      );
+      final scope = _copyScope;
+      final watch = ref.read(editorSubscriptionsProvider).page(
+            strategyPublicId: strategyPublicId,
+            pagePublicId: pagePublicId,
+            shareToken: _shareToken,
+          );
+      _pageSubscription =
+          (driveBuild ? HeldPageWatch.of(watch, pagePublicId) : watch).listen(
+        (page) {
+          _keepPage(page, askedAt: DateTime.now(), scope: scope);
+          if (epoch != _pageEpoch ||
+              _activeStrategyPublicId != strategyPublicId ||
+              _activePagePublicId != pagePublicId ||
+              ref.read(authProvider).hasActiveAuthIncident) return;
+          _replacePage(_received(page));
+        },
+        onError: (Object error, StackTrace stackTrace) =>
+            _handleSubscriptionError(
+          source: 'remote_editor:page_subscription',
+          error: error,
+          stackTrace: stackTrace,
+        ),
+      );
+    } catch (_) {
+      if (epoch == _pageEpoch) _subscribedPagePublicId = null;
+      rethrow;
+    }
   }
 
   /// Whether reads would go unanswered right now, so the copy is read
