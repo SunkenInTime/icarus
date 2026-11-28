@@ -1603,10 +1603,18 @@ session number and returns it), the queue is in session 0, which is never
 issued, so every result is refused, including one labelled 0. `addCloudStrategy` creates the strategy
 empty (its `cloud` row and nothing else), opens a session, and runs `record`
 on the results it was given, in one commit, by the same rules as any later
-result. The library summary carries the sync tally; every page whose drawing
-a call can change gets its count rebuilt in that call, including a page a row
-left and the pages of queued and landed work on any row of a page the call
-changed. A clean stored summary of a cloud strategy is listed as
+result. The library summary carries the sync tally. Its page counts are kept in
+memory item by item (`PageTallyIndex`, held with the loaded queue): a call
+draws only the items it changed (rows the results changed, and items whose
+queued or landed work changed), takes each one's old part out of the page it
+was counted on and puts its new part into the page it is drawn on now. A page
+with no count kept yet is drawn whole and counted once. When the drawn page
+rows or the strategy's life change, or queued work copies a page, the call
+counts every touched page whole, as before, and the kept counts start over;
+they are dropped with the queue, and by any call that is refused, not saved or
+in doubt. A commit whose ops all act on elements draws only those elements.
+Tests and driver builds also count every touched page whole and draw every
+changed row with its pages, and fail on any difference. A clean stored summary of a cloud strategy is listed as
 `CloudUnverified` until that strategy's queue has been loaded in this run,
 because only the queue can say nothing is waiting; loading it on the normal
 lazy read promotes it and sends `StrategyRefreshed`. The status is on the

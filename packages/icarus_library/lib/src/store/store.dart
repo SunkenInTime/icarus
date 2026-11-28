@@ -63,9 +63,27 @@ final class StoreWork {
     rowsMadeVisible = 0;
     rowsTallied = 0;
   }
+
+  _Drawing get _drawing =>
+      (drawn: rowsDrawn, visible: rowsMadeVisible, tallied: rowsTallied);
+
+  void _onlyChecked(_Drawing before) {
+    rowsDrawn = before.drawn;
+    rowsMadeVisible = before.visible;
+    rowsTallied = before.tallied;
+  }
 }
 
+typedef _Drawing = ({int drawn, int visible, int tallied});
+
 final storeWork = StoreWork();
+
+final class KeptChecks {
+  int summaries = 0;
+  int rows = 0;
+}
+
+final keptChecks = KeptChecks();
 
 final _plainDecimal = RegExp(r'^[1-9][0-9]{0,8}$');
 

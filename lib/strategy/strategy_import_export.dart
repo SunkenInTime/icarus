@@ -2490,16 +2490,16 @@ class StrategyImportExportService {
     return _ExportLibrary(
       folders: [
         for (final folder in folders)
-          underMissingParents.contains(folder)
-              ? Folder(
-                  name: folder.name,
-                  id: folder.id,
-                  dateCreated: folder.dateCreated,
-                  iconId: folder.iconId,
-                  color: folder.color,
-                  customColor: folder.customColor,
-                )
-              : folder,
+          Folder(
+            name: folder.name,
+            id: folder.id,
+            dateCreated: folder.dateCreated,
+            iconId: folder.iconId,
+            color: folder.color,
+            customColor: folder.customColor,
+            parentID:
+                underMissingParents.contains(folder) ? null : folder.parentID,
+          ),
       ],
       strategies: [
         for (final strategy

@@ -32,7 +32,117 @@ final class _LoadedQueue {
   final _OnDisk disk;
   CloudQueue current;
   final Account owner;
+  _Tallies? tallies;
 }
+
+final class _Tallies {
+  _Tallies(this.life, this.pages);
+
+  final int? life;
+  final List<PageRow> pages;
+  final kept = <String, PageTallyIndex>{};
+  final pageOf = <RowKey, String>{};
+
+  bool drawsTheSameHeader(StrategyRowSet header) =>
+      createdAtOf(header.strategy) == life &&
+      const ListEquality<PageRow>().equals(header.pages.toList(), pages);
+
+  void build(String page, StrategyRowSet drawn) {
+    if (kept.remove(page) case final old?) {
+      for (final key in old.keys) {
+        if (pageOf[key] == page) pageOf.remove(key);
+      }
+    }
+    final elements = drawn.elementsOn(page).toList();
+    final groups = drawn.lineupGroupsOn(page).toList();
+    storeWork.rowsTallied += elements.length;
+    final index = PageTallyIndex(elements, groups);
+    for (final key in index.keys) {
+      if (pageOf[key] case final other? when other != page) {
+        _leave(key, other);
+      }
+      pageOf[key] = page;
+    }
+    kept[page] = index;
+  }
+
+  void place(RowKey key, Row? row) {
+    if (pageOf.remove(key) case final was?) _leave(key, was);
+    final page = switch (row) {
+      ElementRow(:final pagePublicId) ||
+      LineupGroupRow(:final pagePublicId) => pagePublicId,
+      _ => null,
+    };
+    final index = kept[page];
+    if (page == null || index == null) return;
+    storeWork.rowsTallied++;
+    switch (row) {
+      case final ElementRow element:
+        index.setElement(key, element);
+      case final LineupGroupRow group:
+        index.setLineupGroup(key, group);
+      case _:
+        return;
+    }
+    pageOf[key] = page;
+  }
+
+  void _leave(RowKey key, String page) {
+    switch (key) {
+      case ElementKey():
+        kept[page]?.setElement(key, null);
+      case LineupGroupKey():
+        kept[page]?.setLineupGroup(key, null);
+      case _:
+        break;
+    }
+  }
+}
+
+RowKey _keyOf(Target target, String strategyId) => switch (target) {
+  ElementTarget(:final elementPublicId) => ElementKey(elementPublicId),
+  LineupTarget(:final lineupPublicId) => LineupGroupKey(
+    strategyId,
+    lineupPublicId,
+  ),
+  _ => throw StateError('$target is not an item'),
+};
+
+Row? _drawnRowOf(StrategyRowSet rows, Target target) => switch (target) {
+  ElementTarget(:final elementPublicId) => rows.element(elementPublicId),
+  LineupTarget(:final lineupPublicId) => rows.lineupGroup(lineupPublicId),
+  _ => null,
+};
+
+bool _copiesAPage(CloudQueue queue) => [
+  for (final entry in queue.entries)
+    if (entry is PendingOp) entry.op,
+  for (final work in queue.landed) work.op,
+].any((op) => op is PageAddOp && op.copyContentFromPagePublicId != null);
+
+Set<Target> _queuedTargets(_OnDisk disk, CloudQueue next) {
+  final entries = {for (final entry in next.entries) entry.place: entry};
+  final landed = {
+    for (final work in next.landed) (work.attempt, work.position): work,
+  };
+  return {
+    for (final MapEntry(key: place, value: entry) in entries.entries)
+      if (entry is PendingOp && disk.entries[place] != entry)
+        targetOf(entry.op),
+    for (final MapEntry(key: place, value: entry) in disk.entries.entries)
+      if (entry is PendingOp && entries[place] != entry) targetOf(entry.op),
+    for (final MapEntry(key: at, value: work) in landed.entries)
+      if (disk.landed[at] != work) targetOf(work.op),
+    for (final MapEntry(key: at, value: work) in disk.landed.entries)
+      if (landed[at] != work) targetOf(work.op),
+  };
+}
+
+bool _itemOp(StrategyOp op) =>
+    op is ElementAddOp ||
+    op is ElementPatchOp ||
+    op is ElementDeleteOp ||
+    op is ElementReorderOp;
 
 final class _PutEntry extends _Write {
   const _PutEntry(super.area, this.entry);
@@ -398,11 +508,10 @@ PageTally _tallyOn(
   String pageId,
 ) {
   final loaded = strategy.loadedPage(digestOf(pageId));
+  final elements = rows.elementsOn(pageId).toList();
+  storeWork.rowsTallied += elements.length;
   return PageTally.count(
-    elements: rows.elementsOn(pageId).map((row) {
-      storeWork.rowsTallied++;
-      return row;
-    }),
+    elements: elements,
     lineupGroups: rows.lineupGroupsOn(pageId),
     damaged: loaded?.unplaced.length ?? 0,
     newer: loaded?.unknownKinds.length ?? 0,
@@ -981,6 +1090,190 @@ extension _CloudStore on LibraryStore {
     return Done(_throughReader(base, visibleOver(base, queue, pages)));
   }
 
+  Future<Stored<StrategyRowSet>> _drawnRows(
+    LoadedStrategy strategy,
+    ReadableStrategy header,
+    CloudQueue queue,
+    Set<Target> targets,
+  ) async {
+    final pages = {
+      for (final target in targets)
+        ..._pagesShowingRow(strategy, queue, target),
+    };
+    final digests = [
+      for (final page in pages)
+        if (strategy.hasPageRow(digestOf(page))) digestOf(page),
+    ];
+    if (await _checkedPages(strategy, digests) case StorageFailed(
+      :final failure,
+    )) {
+      return StorageFailed(failure);
+    }
+    final elements = <ElementRow>[];
+    final groups = <LineupGroupRow>[];
+    for (final digest in digests) {
+      final loaded = strategy.loadedPage(digest);
+      if (loaded == null) continue;
+      for (final target in targets) {
+        if (target case ElementTarget(:final elementPublicId)) {
+          elements.addAll([?loaded.elements[digestOf(elementPublicId)]]);
+        }
+      }
+      groups.addAll(loaded.lineupGroups.values);
+    }
+    storeWork.rowsMadeVisible += elements.length + groups.length;
+    final base = StrategyRowSet(
+      strategy: header,
+      pages: strategy.pages,
+      settings: strategy.allSettings,
+      elements: elements,
+      lineupGroups: groups,
+    );
+    final drawn = _throughReader(
+      base,
+      visibleOver(base, queue, SomePages(pages)),
+    );
+    if (shownTakesChecked) {
+      final counted = storeWork._drawing;
+      final StrategyRowSet whole;
+      switch (await _visibleFor(strategy, header, queue, SomePages(pages))) {
+        case StorageFailed(:final failure):
+          return StorageFailed(failure);
+        case Done(:final value):
+          whole = value;
+      }
+      storeWork._onlyChecked(counted);
+      keptChecks.rows += targets.length;
+      for (final target in targets) {
+        if (_drawnRowOf(drawn, target) != _drawnRowOf(whole, target)) {
+          throw StateError(
+            '$target is drawn differently on its own than with its pages',
+          );
+        }
+      }
+      if (!const ListEquality<PageRow>().equals(
+            drawn.pages.toList(),
+            whole.pages.toList(),
+          ) ||
+          drawn.strategy != whole.strategy) {
+        throw StateError('the page list is drawn differently on its own');
+      }
+    }
+    return Done(drawn);
+  }
+
+  Future<Stored<StrategySummary?>> _keptSummary(
+    _CloudReady cloud,
+    ReadableStrategy header,
+    CloudQueue next,
+    Set<Target> changedRows,
+    Set<String> changedPages,
+    StrategySummary previous,
+    Account owner,
+    DateTime now,
+  ) async {
+    final strategy = cloud.strategy;
+    if (_copiesAPage(next)) {
+      cloud.queue.tallies = null;
+      return const Done(null);
+    }
+    final StrategyRowSet listed;
+    switch (await _drawnRows(strategy, header, next, const {})) {
+      case StorageFailed(:final failure):
+        return StorageFailed(failure);
+      case Done(:final value):
+        listed = value;
+    }
+    final tallies = cloud.queue.tallies;
+    if (tallies == null || !tallies.drawsTheSameHeader(listed)) {
+      cloud.queue.tallies = _Tallies(
+        createdAtOf(listed.strategy),
+        listed.pages.toList(),
+      );
+      return const Done(null);
+    }
+    final queued = _queuedTargets(cloud.queue.disk, next);
+    final changed = {
+      for (final target in {...changedRows, ...queued})
+        if (target is ElementTarget || target is LineupTarget) target,
+    };
+    final items = {
+      ...changed,
+      if (changed.any((target) => target is LineupTarget))
+        for (final op in [
+          for (final entry in next.entries)
+            if (entry is PendingOp) entry.op,
+          for (final work in next.landed) work.op,
+        ])
+          if (targetOf(op) case final LineupTarget target) target,
+    };
+    final StrategyRowSet drawn;
+    switch (await _drawnRows(strategy, header, next, items)) {
+      case StorageFailed(:final failure):
+        return StorageFailed(failure);
+      case Done(:final value):
+        drawn = value;
+    }
+    final pages = {for (final page in listed.pages) page.publicId};
+    final was = cloud.queue.current;
+    final involved = {
+      ...changedPages,
+      for (final target in items) ...[
+        ?tallies.pageOf[_keyOf(target, header.publicId)],
+        ...pagesShowing(was, target),
+        ..._pagesShowingRow(strategy, next, target),
+        if (_drawnRowOf(drawn, target)
+            case ElementRow(:final pagePublicId) ||
+                LineupGroupRow(:final pagePublicId))
+          pagePublicId,
+      ],
+      for (final page in pages)
+        if (!tallies.kept.containsKey(page) &&
+            !previous.tallies.containsKey(page))
+          page,
+    };
+    final unkept = [
+      for (final page in involved)
+        if (pages.contains(page) && !tallies.kept.containsKey(page)) page,
+    ];
+    if (unkept.isNotEmpty) {
+      switch (await _visibleFor(strategy, header, next, SomePages(unkept))) {
+        case StorageFailed(:final failure):
+          return StorageFailed(failure);
+        case Done(:final value):
+          for (final page in unkept) {
+            tallies.build(page, value);
+          }
+      }
+    }
+    for (final target in items) {
+      tallies.place(
+        _keyOf(target, header.publicId),
+        _drawnRowOf(drawn, target),
+      );
+    }
+    PageTally tallyOf(String page) => switch (tallies.kept[page]) {
+      final index? => switch (strategy.loadedPage(digestOf(page))) {
+        final loaded? => index.tally(
+          damaged: loaded.unplaced.length,
+          newer: loaded.unknownKinds.length,
+        ),
+        null => index.tally(damaged: 0, newer: 0),
+      },
+      null => previous.tallies[page] ?? PageTally.empty,
+    };
+    return Done(
+      StrategySummary.of(
+        strategy: listed.strategy,
+        pages: listed.pages,
+        settings: listed.settings,
+        tallies: {for (final page in pages) page: tallyOf(page)},
+        elsewhere: strategy.elsewhere,
+        sync: _syncOf(owner, next, now),
+      ),
+    );
+  }
+
   Set<String> _wantedPages(
     LoadedStrategy strategy,
     CloudQueue? queue,
@@ -1428,6 +1721,7 @@ extension _CloudStore on LibraryStore {
     final numbersBefore = _numbers;
     void asBefore() {
       _strategies.remove(digest);
+      cloud.queue.tallies = null;
       _numbers = numbersBefore;
     }
 
@@ -1450,6 +1744,7 @@ extension _CloudStore on LibraryStore {
       final previous = _summaries[digest];
       final StrategySummary summary;
       if (previous == null) {
+        cloud.queue.tallies = null;
         switch (await _cloudSummaryAll(strategy, header, owner, next)) {
           case StorageFailed(:final failure):
             asBefore();
@@ -1469,17 +1764,6 @@ extension _CloudStore on LibraryStore {
           asBefore();
           return NotSaved(failure);
         }
-        final loadedRows = <Target, Iterable<String>>{
-          for (final digest in cachedOnChanged)
-            if (strategy.loadedPage(digest) case final loaded?) ...{
-              for (final MapEntry(key: id, value: row)
-                  in loaded.elements.entries)
-                ElementTarget(row.publicId): strategy.pagesOfElementAt(id),
-              for (final MapEntry(key: id, value: row)
-                  in loaded.lineupGroups.entries)
-                LineupTarget(row.publicId): strategy.pagesOfLineupGroupAt(id),
-            },
-        };
         final changedRows = {
           ...base.rows,
           for (final entry in next.entries)
@@ -1489,61 +1773,112 @@ extension _CloudStore on LibraryStore {
             if (pagesNeeded(work.op).any(changedPages.contains))
               targetOf(work.op),
         };
-        final touched = {
-          ...changedPages,
-          for (final MapEntry(key: target, value: pages)
-              in loadedRows.entries) ...{
-            for (final digest in pages) ?strategy.pageIdOf(digest),
-            ...pagesShowing(next, target),
-          },
-          for (final target in changedRows)
-            if (!loadedRows.containsKey(target))
-              ..._pagesShowingRow(strategy, next, target),
-        };
-        final StrategyRowSet rows;
-        switch (await _visibleFor(strategy, header, next, SomePages(touched))) {
+        final now = _cloudNow();
+        final StrategySummary? kept;
+        switch (await _keptSummary(
+          cloud,
+          header,
+          next,
+          changedRows,
+          changedPages,
+          previous,
+          owner,
+          now,
+        )) {
           case StorageFailed(:final failure):
             asBefore();
             return NotSaved(failure);
           case Done(:final value):
-            rows = value;
+            kept = value;
         }
-        final missing = [
-          for (final page in rows.pages)
-            if (!touched.contains(page.publicId) &&
-                !previous.tallies.containsKey(page.publicId))
-              page.publicId,
-        ];
-        var all = rows;
-        if (missing.isNotEmpty) {
+        if (kept != null && !shownTakesChecked) {
+          summary = kept;
+        } else {
+          final counting = storeWork._drawing;
+          final loadedRows = <Target, Iterable<String>>{
+            for (final digest in cachedOnChanged)
+              if (strategy.loadedPage(digest) case final loaded?) ...{
+                for (final MapEntry(key: id, value: row)
+                    in loaded.elements.entries)
+                  ElementTarget(row.publicId): strategy.pagesOfElementAt(id),
+                for (final MapEntry(key: id, value: row)
+                    in loaded.lineupGroups.entries)
+                  LineupTarget(row.publicId): strategy.pagesOfLineupGroupAt(id),
+              },
+          };
+          final touched = {
+            ...changedPages,
+            for (final MapEntry(key: target, value: pages)
+                in loadedRows.entries) ...{
+              for (final digest in pages) ?strategy.pageIdOf(digest),
+              ...pagesShowing(next, target),
+            },
+            for (final target in changedRows)
+              if (!loadedRows.containsKey(target))
+                ..._pagesShowingRow(strategy, next, target),
+          };
+          final StrategyRowSet rows;
           switch (await _visibleFor(
             strategy,
             header,
             next,
-            SomePages({...touched, ...missing}),
+            SomePages(touched),
           )) {
             case StorageFailed(:final failure):
               asBefore();
               return NotSaved(failure);
             case Done(:final value):
-              all = value;
+              rows = value;
           }
+          final missing = [
+            for (final page in rows.pages)
+              if (!touched.contains(page.publicId) &&
+                  !previous.tallies.containsKey(page.publicId))
+                page.publicId,
+          ];
+          var all = rows;
+          if (missing.isNotEmpty) {
+            switch (await _visibleFor(
+              strategy,
+              header,
+              next,
+              SomePages({...touched, ...missing}),
+            )) {
+              case StorageFailed(:final failure):
+                asBefore();
+                return NotSaved(failure);
+              case Done(:final value):
+                all = value;
+            }
+          }
+          final counted = StrategySummary.of(
+            strategy: all.strategy,
+            pages: all.pages,
+            settings: all.settings,
+            tallies: {
+              for (final page in all.pages)
+                page.publicId:
+                    touched.contains(page.publicId) ||
+                        missing.contains(page.publicId)
+                    ? _tallyOn(strategy, all, page.publicId)
+                    : previous.tallies[page.publicId]!,
+            },
+            elsewhere: strategy.elsewhere,
+            sync: _syncOf(owner, next, now),
+          );
+          if (kept != null) {
+            storeWork._onlyChecked(counting);
+            keptChecks.summaries++;
+          }
+          if (kept != null && kept != counted) {
+            throw StateError(
+              'the summary kept by changed rows differs from counting every '
+              'touched page again: ${canonicalJson(kept.toJson())} against '
+              '${canonicalJson(counted.toJson())}',
+            );
+          }
+          summary = counted;
         }
-        summary = StrategySummary.of(
-          strategy: all.strategy,
-          pages: all.pages,
-          settings: all.settings,
-          tallies: {
-            for (final page in all.pages)
-              page.publicId:
-                  touched.contains(page.publicId) ||
-                      missing.contains(page.publicId)
-                  ? _tallyOn(strategy, all, page.publicId)
-                  : previous.tallies[page.publicId]!,
-          },
-          elsewhere: strategy.elsewhere,
-          sync: _syncOf(owner, next, _cloudNow()),
-        );
       }
       final numbers = _higher(_numbers, _numbersOf(next));
       final writes = [
@@ -1665,12 +2000,11 @@ extension _CloudStore on LibraryStore {
     }
     final pages = {for (final op in asked) ..._ownPages(strategy, queue, op)};
     StrategyRowSet rows;
-    switch (await _visibleFor(
-      strategy,
-      cloud.header,
-      queue,
-      SomePages(pages),
-    )) {
+    switch (await (asked.every(_itemOp) && !_copiesAPage(queue)
+        ? _drawnRows(strategy, cloud.header, queue, {
+            for (final op in asked) targetOf(op),
+          })
+        : _visibleFor(strategy, cloud.header, queue, SomePages(pages)))) {
       case StorageFailed(:final failure):
         return NotSaved(failure);
       case Done(:final value):
