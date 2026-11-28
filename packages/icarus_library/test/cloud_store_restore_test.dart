@@ -13,6 +13,7 @@ import 'package:test/test.dart';
 
 import 'cloud_page_deleted_refusal_test.dart' show keepMine;
 import 'cloud_server.dart';
+import 'cloud_set_aside_test.dart' show replaced;
 import 'cloud_store_support.dart';
 import 'cloud_support.dart';
 import 'store_support.dart';
@@ -1348,6 +1349,53 @@ void main() {
       ]);
       expect(ended, TrashKnown([entryB]));
       expect(reported, isFalse);
+    });
+  });
+
+  group('across a strategy being replaced, two replies of the new life, the '
+      'older carrying its trash and the newer not asking', () {
+    final firstLife = headerReadOf(trashed, deletedAt: listedDeletedAt);
+    final newLife = replaced(trashed);
+    final olderOfNewLife = headerReadOf(
+      newLife,
+      deletedAt: listedDeletedAt.add(const Duration(hours: 1)),
+    );
+    final newerOfNewLife = headerReadOf(newLife, asked: false);
+    final newLifeTrash = olderOfNewLife.trash;
+
+    TrashListed afterBoth({required bool newerFirst}) {
+      final client = Client();
+      client.arrive(firstLife);
+      expect(client.queue.shown.trashListed, firstLife.trash);
+      final older = tick();
+      final newer = tick();
+      final replies = [(olderOfNewLife, older), (newerOfNewLife, newer)];
+      for (final (reply, point) in newerFirst ? replies.reversed : replies) {
+        client.step(
+          BaseArrived(
+            reply,
+            session: client.queue.session.number,
+            point: point,
+          ),
+        );
+      }
+      expect(client.queue.shown.strategy?.life, createdAtOf(newLife.strategy));
+      return client.queue.shown.trashListed;
+    }
+
+    test('the older first: the new life\'s trash is taken, and the newer '
+        'reply that did not ask leaves it', () {
+      expect(newLifeTrash, isNot(firstLife.trash));
+      expect(afterBoth(newerFirst: false), newLifeTrash);
+    });
+
+    test('known behaviour, not the fixed case: the newer first adopts the new '
+        'life with the trash not known, and the older reply\'s trash is not '
+        'taken, so the trash stays not known until a read that asks for it; '
+        'in neither order is anything from the first life kept', () {
+      final ended = afterBoth(newerFirst: true);
+      expect(ended, isNot(firstLife.trash));
+      expect(ended, const TrashNotKnown());
     });
   });
 
