@@ -1,3 +1,8 @@
+import '../library_store/hive_scratch.dart' show openStoreOn;
+import 'package:icarus_library/icarus_library.dart' show MemoryEngine, MemoryStorage;
+import 'package:icarus/strategy/local_library.dart';
+import 'package:icarus/library_store/store_library.dart';
+import 'package:icarus/library_store/library_migration.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -1047,6 +1052,71 @@ void main() {
         true,
       ),
     ]);
+  });
+
+  test(
+      'on the store, a strategy refiled while its folder waits to move goes '
+      'with the folder it is in at its turn', () async {
+    for (final (id, name, parent) in [
+      ('f1', 'Bind', null),
+      ('f2', 'Retakes', 'f1'),
+    ]) {
+      await folders().put(
+        id,
+        Folder(
+          id: id,
+          name: name,
+          iconId: 0,
+          color: FolderColor.generic,
+          dateCreated: DateTime.utc(2026),
+          parentID: parent,
+        ),
+      );
+    }
+    await putStrategy('s1', folderID: 'f1');
+    await putStrategy('s2', folderID: 'f1');
+    await strategies().put(
+      's2',
+      strategies().get('s2')!.copyWith(lastEdited: DateTime.utc(2027)),
+    );
+    final store = await openStoreOn(MemoryEngine(MemoryStorage()));
+    expect(
+      await migrateLibraryIntoStore(
+        store,
+        strategies: [...strategies().values],
+        folders: [...folders().values],
+      ),
+      isA<MigrationFinishedNow>(),
+    );
+    LocalLibrary.source = switch (await StoreLibrary.load(store, lost: (_) {})) {
+      StoreLibraryLoaded(:final library) => LibraryInStore(library),
+      StoreLibraryNotLoaded(:final why) => fail(why),
+    };
+    addTearDown(() async {
+      LocalLibrary.source = const LibraryInHive();
+      await store.close();
+    });
+    uploads.autoUpload = false;
+    open();
+
+    final move = mover().moveFolder('f1');
+    await untilUploading();
+    const library = LocalLibrary();
+    final refiling = library.moveStrategy(library.storedStrategy('s2')!, 'f2');
+    uploads
+      ..autoUpload = true
+      ..uploadAll();
+    (await refiling).orThrow();
+    await move;
+
+    final retakes =
+        cloud.folders.values.singleWhere((folder) => folder.name == 'Retakes');
+    expect(
+      cloud.strategies.values
+          .singleWhere((strategy) => strategy.name == 'Strategy s2')
+          .folderId,
+      retakes.id,
+    );
   });
 
   test('a folder moves with its subfolders; what fails stays here', () async {

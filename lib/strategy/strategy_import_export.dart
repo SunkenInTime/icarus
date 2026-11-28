@@ -987,9 +987,11 @@ class StrategyImportExportService {
     ImportBatchResult contents,
   ) async {
     bool holdsSomething() =>
-        const LocalLibrary()
-            .storedStrategies
-            .any((strategy) => strategy.folderID == folder.id) ||
+        ref
+            .read(localLibraryViewProvider)
+            .strategies
+            .value
+            .any((strategy) => strategy.folderId == folder.id) ||
         const LocalLibrary()
             .storedFolders
             .any((child) => child.parentID == folder.id);
