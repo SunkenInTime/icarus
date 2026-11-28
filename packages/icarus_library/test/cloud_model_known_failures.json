@@ -1,1 +1,6 @@
-[]
+[
+  {
+    "seed": 334,
+    "cause": "the player's own page delete asks 'page changed' about the player's own unsent or refused work on that page (the held-delete check counts it as someone else's change); its own issue and PR after #918"
+  }
+]

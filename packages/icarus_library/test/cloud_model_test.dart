@@ -283,7 +283,7 @@ final class Model {
   final produced = <Target, Set<int>>{};
 
   final seenDigest = <String, String>{};
-  final history = <(Target, int?, int), String>{};
+  final history = <(Target, int?, int), Set<String>>{};
 
   void recordHistory() {
     for (final MapEntry(key: target, value: revision) in revisionsOf(
@@ -291,9 +291,11 @@ final class Model {
     ).entries) {
       final row = rowOf(server.rows, target);
       if (row == null) continue;
-      history[(target, createdAtOf(row), revision)] = target is StrategyTarget
-          ? strategyDigest(server.rows.strategy, server.rows.pages)
-          : rowDigest(row);
+      (history[(target, createdAtOf(row), revision)] ??= {}).add(
+        target is StrategyTarget
+            ? strategyDigest(server.rows.strategy, server.rows.pages)
+            : rowDigest(row),
+      );
     }
   }
 
@@ -338,7 +340,7 @@ final class Model {
           if (row == target &&
               revision == produced.revision &&
               (produced.life == null || life == produced.life))
-            value,
+            ...value,
       ];
       final truth = held.contains(produced.digest)
           ? produced.digest
@@ -561,9 +563,15 @@ final class Model {
         if (entry.refusal is! RefusedWith) entry.op,
     ];
     final own = {
-      for (final entry in client.queue.entries.whereType<PendingOp>())
-        targetOf(entry.op),
-      for (final work in client.queue.landed) targetOf(work.op),
+      for (final op in [
+        for (final entry in client.queue.entries.whereType<PendingOp>())
+          entry.op,
+        for (final work in client.queue.landed) work.op,
+      ]) ...[
+        targetOf(op),
+        if (op case PageAddOp(:final pagePublicId))
+          SettingsTarget(pagePublicId),
+      ],
     };
     final visible = client.visible;
     for (final (at, op) in drawn.indexed) {
