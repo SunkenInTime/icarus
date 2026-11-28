@@ -1,4 +1,5 @@
 import 'package:icarus_library/icarus_library.dart';
+import 'package:icarus_library/src/cloud/op_facts.dart' show renamed;
 import 'package:test/test.dart';
 
 import 'cloud_live_basis_test.dart' show claimAt, heldAt, hold, quietClient;
@@ -50,8 +51,23 @@ void landOwnEdit(Client client, Server server) {
   return (client: client, server: server, seenAt: seenAt);
 }
 
-OpAnswer sendDrop(Client client, Server server) {
-  final sent = claimAt(client, ['drop'], live);
+String confirmedIf(Client client, {required bool behindOwn}) {
+  if (!behindOwn) return 'drop';
+  expect(client.view('drop').state, const NeedsUser(ChangedUnseen()));
+  expect(client.view('drop').sendable, isFalse);
+  final entry = client.queue.entry('drop')! as PendingOp;
+  client.must(
+    UserKeptMine(
+      'drop',
+      renamed(entry.op, 'drop-kept'),
+      authored: const AuthoredNoRow(),
+    ),
+  );
+  return 'drop-kept';
+}
+
+OpAnswer sendDrop(Client client, Server server, String id) {
+  final sent = claimAt(client, [id], live);
   final answer = server.apply(clientId, sent.ops.single);
   client.must(OpAnswered(sent.attempt, answer, point: tick()));
   return answer;
@@ -64,12 +80,14 @@ void main() {
     for (final behindOwn in [false, true]) {
       final where = behindOwn ? 'behind my own work' : 'on its own';
       test('$where: a teammate moved the item to page B first, so the '
-          'delete is refused as changed and the item stays on page B', () {
+          'delete${behindOwn ? ', once I confirm it,' : ''} is refused as '
+          'changed and the item stays on page B', () {
         final (:client, :server, :seenAt) = deleteWaiting(behindOwn: behindOwn);
         server.rows = aTrashed(movedToB(server.rows));
         client.arrive(headerReadOf(server.rows));
-        expect(client.view('drop').sendable, isTrue);
-        final sent = claimAt(client, ['drop'], live).ops.single;
+        final id = confirmedIf(client, behindOwn: behindOwn);
+        expect(client.view(id).sendable, isTrue);
+        final sent = claimAt(client, [id], live).ops.single;
         expect((sent as ElementDeleteOp).lastWriterWins, isFalse);
         expect(sent.expectedElementRevision, seenAt);
         final answer = server.apply(clientId, sent);
@@ -78,7 +96,7 @@ void main() {
           OpAnswered(client.queue.nextAttempt - 1, answer, point: tick()),
         );
         expect(
-          client.view('drop').state,
+          client.view(id).state,
           isA<NeedsUser>().having(
             (state) => state.reason,
             'reason',
@@ -104,11 +122,9 @@ void main() {
         );
         server.rows = aTrashed(server.rows);
         client.arrive(headerReadOf(server.rows));
-        sendDrop(client, server);
-        expect(
-          client.view('drop').state,
-          const NeedsUser(RefusedAsPageDeleted()),
-        );
+        final id = confirmedIf(client, behindOwn: behindOwn);
+        sendDrop(client, server, id);
+        expect(client.view(id).state, const NeedsUser(RefusedAsPageDeleted()));
       });
 
       test('$where: the item was purged with page A, so the delete has '
@@ -118,8 +134,9 @@ void main() {
         );
         server.rows = withoutPage(aTrashed(server.rows), page);
         client.arrive(headerReadOf(server.rows));
-        expect(sendDrop(client, server), isA<NoopWithoutRevision>());
-        expect(client.queue.entry('drop'), isNull);
+        final id = confirmedIf(client, behindOwn: behindOwn);
+        expect(sendDrop(client, server, id), isA<NoopWithoutRevision>());
+        expect(client.queue.entry(id), isNull);
       });
     }
 
@@ -155,44 +172,38 @@ void main() {
       expect(client.effects, contains(isA<OpRemoved>()));
     });
 
-    test(
-      'known behaviour, not covered: my field edit, then my delete, '
-      'while a teammate moves the item to page B and sets that field to '
-      'the same value in one write; my edit lands as a no-op at their '
-      'revision, so my checked delete names it and deletes the item on B',
-      () {
-        final server = Server();
-        final client = quietClient()..read(server.rows);
-        hold(client, 1000, heldAt);
-        final fields = FieldMerge(fields: ['position']);
-        client.edit(movePatch('field', x: 40, merge: fields));
-        client.edit(elementDelete('drop', expected: 2));
-        server.rows = aTrashed(
-          withOp(
-            server.rows,
-            ElementPatchOp(
-              opId: 'their-move',
-              elementPublicId: 'e1',
-              expectedElementRevision: 1,
-              pagePublicId: 'page-b',
-              payload: movePatch('theirs', x: 40).payload,
-              sortIndex: 5,
-            ),
+    test('my field edit, then my delete, while a teammate moves the item to '
+        'page B and sets that field to the same value in one write: my edit '
+        'lands as a no-op at their revision, and my delete, behind my own work '
+        'on a page that left the list, is asked, not sent', () {
+      final server = Server();
+      final client = quietClient()..read(server.rows);
+      hold(client, 1000, heldAt);
+      final fields = FieldMerge(fields: ['position']);
+      client.edit(movePatch('field', x: 40, merge: fields));
+      client.edit(elementDelete('drop', expected: 2));
+      server.rows = aTrashed(
+        withOp(
+          server.rows,
+          ElementPatchOp(
+            opId: 'their-move',
+            elementPublicId: 'e1',
+            expectedElementRevision: 1,
+            pagePublicId: 'page-b',
+            payload: movePatch('theirs', x: 40).payload,
+            sortIndex: 5,
           ),
-        );
-        final field = claimAt(client, ['field'], live);
-        final fieldAnswer = server.apply(clientId, field.ops.single);
-        expect(fieldAnswer, isA<NoopAnswer>());
-        client.must(OpAnswered(field.attempt, fieldAnswer, point: tick()));
-        client.arrive(headerReadOf(server.rows));
-        final drop = claimAt(client, ['drop'], live).ops.single;
-        expect((drop as ElementDeleteOp).lastWriterWins, isFalse);
-        expect(drop.expectedElementRevision, 2);
-        expect(server.apply(clientId, drop), isA<AppliedAnswer>());
-        expect(server.rows.element('e1'), isA<DeletedElement>());
-        expect(server.rows.element('e1')!.pagePublicId, 'page-b');
-      },
-    );
+        ),
+      );
+      final field = claimAt(client, ['field'], live);
+      final fieldAnswer = server.apply(clientId, field.ops.single);
+      expect(fieldAnswer, isA<NoopAnswer>());
+      client.must(OpAnswered(field.attempt, fieldAnswer, point: tick()));
+      client.arrive(headerReadOf(server.rows));
+      expect(client.view('drop').state, const NeedsUser(ChangedUnseen()));
+      expect(client.view('drop').sendable, isFalse);
+      expect(server.rows.element('e1'), isA<LiveElement>());
+    });
 
     test('known behaviour, main\'s: once the store has read the item on '
         'page B, a live delete is last writer wins and deletes it there', () {

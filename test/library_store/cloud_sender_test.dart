@@ -3161,6 +3161,38 @@ void main() {
     });
 
     test(
+        'a fresh read owed for a page that read not found and is back on the '
+        'page list is made: only a page still off the list is skipped', () {
+      final storage = MemoryStorage();
+      final server = FakeServer();
+      withSecondPage(storage, server);
+      inWorld(
+        (world) {
+          final kept = server.rows[strategyId]!;
+          world.teammateDeletesPage(secondId());
+          world.sender.owesFreshRead(strategyId, ReadOfPage(secondId()));
+          world.settle(const Duration(seconds: 5));
+          expect(
+            world.cloud().queue.shown.pagesSeen[secondId()]?.gone,
+            isTrue,
+          );
+          server.rows[strategyId] = kept;
+          world.sender.owesFreshRead(strategyId, const ReadOfList());
+          world.settle(const Duration(seconds: 5));
+          expect(world.cloud().queue.shown.pages, contains(secondId()));
+          final before = server.readCalls.length;
+          world.sender.owesFreshRead(strategyId, ReadOfPage(secondId()));
+          world.settle(const Duration(seconds: 5));
+          expect(readsAfter(world, before), contains('page ${secondId()}'));
+        },
+        storage: storage,
+        server: server,
+        addStrategy: false,
+        clientId: 'client-2',
+      );
+    });
+
+    test(
         'a need shown as could not resolve is read again at once on a new '
         'connection', () {
       final storage = MemoryStorage();

@@ -2639,7 +2639,9 @@ _Verdict _wholeBehindOwn(
     (_, _, Moving(:final from)) => from,
     _ => null,
   };
-  if (page != null && _pageGone(shown, page)) return _NameAt(authored);
+  if (page != null && _pageGone(shown, page)) {
+    return _deletes(entry.op) ? const _AskUser() : _NameAt(authored);
+  }
   final renumbering =
       row is PageTarget &&
       queue.landed.any(
