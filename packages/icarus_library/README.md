@@ -2179,9 +2179,9 @@ from the moment of the edit, before and after its answer, until a result of
 the destination replaces it; a source result removes it from the source page
 and nothing else. A queued edit of a row a teammate
 moved is drawn wherever the row now is.
-An edit of an item that names no page also ends when a result at or after
-its answer takes the item's row out of the store and the row held was the
-revision just before the answer; the store then remembers the row as it left
+An edit of an item that names no page also ends when its answer applied this
+device's write, a result at or after that answer takes the item's row out of
+the store, and the row held was the revision just before the answer; the store then remembers the row as it left
 at the edit's revision, so this device's next edit of it ends the same way.
 Any other such edit, with no row held, draws nothing and waits, without a read
 of its own, until a result shows the item again (the stall table's "accepted

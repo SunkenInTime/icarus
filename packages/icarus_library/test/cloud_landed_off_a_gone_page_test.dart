@@ -242,6 +242,75 @@ void main() {
       );
     });
 
+    test('the landed work visited latest first still retires both: the '
+        'rule keeps settling until nothing more settles', () {
+      final client = readA();
+      land(client, 2);
+      final queue = client.queue;
+      client.queue = CloudQueue(
+        entries: queue.entries,
+        attempts: queue.attempts,
+        landed: queue.landed.reversed.toList(),
+        nextAttempt: queue.nextAttempt,
+        nextSession: queue.nextSession,
+        shown: queue.shown,
+        strategy: queue.strategy,
+        session: queue.session,
+      );
+      expect([for (final work in client.queue.landed) work.revision], [3, 2]);
+      pageAGone(client);
+      expect(client.queue.landed, isEmpty);
+      expect(
+        client.queue.shown.tombstones[item]?.held,
+        versionOfRow(withEdits(2).element('e1')!),
+      );
+    });
+
+    test('a read of page A from before it left, showing the item at the '
+        'row the store held, below both my edits, is turned away', () {
+      final client = readA();
+      land(client, 2, steps: [1, 2, 'gone']);
+      final late = client.step(
+        arrivalAt(client, pageReadOf(initialRows(), 'page-a'), pointAt(9)),
+      );
+      expect(late, isA<NotApplicable>());
+      expect(client.queue.shown.rows, isNot(contains(item)));
+      final removed = client.queue.shown.tombstones[item]!;
+      final before = ResultOrder(
+        session: removed.order.session,
+        client: removed.order.client,
+        snapshot: removed.order.snapshot - 1,
+      );
+      expect(removed.keepsOut(initialRows().element('e1')!, before), isTrue);
+    });
+
+    test('an answer that was not my write (the server already held what I '
+        'wrote, one past the row the store held) is kept, and the marker '
+        'stays at the row the store held', () {
+      final client = readA();
+      client.edit(myEdit(1));
+      final attempt = client.claim([idOf(1)]);
+      client.must(
+        OpAnswered(
+          attempt,
+          NoopAnswer(
+            idOf(1),
+            revision: 2,
+            replay: NoopReplay.notApplied,
+            life: fixtureLife,
+          ),
+          point: pointAt(6),
+        ),
+      );
+      expect(client.queue.landed.single.own, isFalse);
+      pageAGone(client);
+      expect([for (final work in client.queue.landed) work.op.opId], ['mine']);
+      expect(
+        client.queue.shown.tombstones[item]?.held,
+        versionOfRow(initialRows().element('e1')!),
+      );
+    });
+
     test('a teammate\'s write between my two edits keeps the second', () {
       final client = readA();
       land(client, 2, steps: [1, 2, 'gone'], revision: (n) => n == 1 ? 2 : 4);

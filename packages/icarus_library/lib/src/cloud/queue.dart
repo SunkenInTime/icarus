@@ -1977,15 +1977,7 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
       }
     }
   }
-  for (final work in [...edit.landed]) {
-    if (!_settles(edit, work)) continue;
-    edit.landed.remove(work);
-    edit.change.lives.addAll([
-      ...pagesNeeded(work.op),
-      ?before.rows[targetOf(work.op)]?.page,
-      ?edit.shown.rows[targetOf(work.op)]?.page,
-    ]);
-  }
+  _settleLanded(edit, before);
   switch (base) {
     case HeaderRead():
       edit.change.everything = true;
@@ -2153,6 +2145,23 @@ bool _goneSince(Shown shown, LandedWork work) {
   return ownSaysGone || listSaysGone;
 }
 
+void _settleLanded(_Edit edit, Shown before) {
+  var settledAny = true;
+  while (settledAny) {
+    settledAny = false;
+    for (final work in [...edit.landed]) {
+      if (!_settles(edit, work)) continue;
+      settledAny = true;
+      edit.landed.remove(work);
+      edit.change.lives.addAll([
+        ...pagesNeeded(work.op),
+        ?before.rows[targetOf(work.op)]?.page,
+        ?edit.shown.rows[targetOf(work.op)]?.page,
+      ]);
+    }
+  }
+}
+
 bool _settles(_Edit edit, LandedWork work) {
   final leftWithItsRow = _leftWithItsRow(edit.shown, work);
   final settles =
@@ -2166,7 +2175,7 @@ bool _settles(_Edit edit, LandedWork work) {
 }
 
 bool _leftWithItsRow(Shown shown, LandedWork work) {
-  if (_namedPage(work.op) != null) return false;
+  if (!work.own || _namedPage(work.op) != null) return false;
   final target = targetOf(work.op);
   if (target is! ElementTarget && target is! LineupTarget) return false;
   if (shown.rows.containsKey(target)) return false;
@@ -3077,11 +3086,7 @@ void _landed(
     answeredAt: answeredAt,
   );
   if (_settles(edit, work)) {
-    for (final later in [...edit.landed]) {
-      if (targetOf(later.op) == targetOf(sent) && _settles(edit, later)) {
-        edit.landed.remove(later);
-      }
-    }
+    _settleLanded(edit, edit.shown);
   } else {
     edit.landed
       ..add(work)
