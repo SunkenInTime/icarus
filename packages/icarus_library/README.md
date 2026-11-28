@@ -1557,7 +1557,10 @@ changes neither. A reply that carried the trash (one that asked and got none
 makes it known and empty, which is also what a viewer's list is) replaces it
 when its stamp is newer than the side list's own, whether or not the reply's
 pages were taken or turned away as older; two replies at one stamp that differ
-are reported (`ReportSameOrderDiffers`); no other result touches it. A trash
+are reported (`ReportSameOrderDiffers`); no other result touches it. Across a
+strategy being replaced, a trash list carried by a reply older than the one
+that adopted the new life is not taken (the reply is behind the fence), so the
+list stays not known until the next read that asks for it. A trash
 entry that cannot be read costs only the trash: the side list becomes
 unreadable and is reported where it is set (`ReportTrashUnreadable`), and the
 live list is taken as normal. A stored side list that cannot be read, or a
