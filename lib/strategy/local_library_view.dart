@@ -185,6 +185,8 @@ abstract interface class LibraryListing {
 
   bool get holdsAnything;
 
+  int get strategyCount;
+
   ValueListenable<bool> mixesSides(String? id);
 }
 
@@ -227,6 +229,9 @@ final class StoreLibraryListing implements LibraryListing {
   @override
   bool get holdsAnything =>
       _library.summaries.isNotEmpty || _library.folders.isNotEmpty;
+
+  @override
+  int get strategyCount => _library.summaries.length;
 
   @override
   ValueListenable<bool> mixesSides(String? id) => _Mapped(
@@ -275,6 +280,9 @@ final class HiveLibraryListing implements LibraryListing {
 
   @override
   bool get holdsAnything => _strategyBox.isNotEmpty || _folderBox.isNotEmpty;
+
+  @override
+  int get strategyCount => _strategyBox.length;
 
   @override
   ValueListenable<bool> mixesSides(String? id) => _Mapped(
@@ -329,6 +337,8 @@ final class LocalLibraryView {
       };
 
   bool get holdsAnything => onDisk.holdsAnything;
+
+  int get strategyCount => onDisk.strategyCount;
 
   ValueListenable<bool> mixesSides(String? id) => onDisk.mixesSides(id);
 

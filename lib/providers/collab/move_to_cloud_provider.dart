@@ -266,14 +266,20 @@ class MoveToCloudNotifier extends Notifier<void> {
 
         var failed = 0;
         final movedInto = <String>{};
-        for (final strategy in strategies) {
+        for (final queued in strategies) {
+          final strategy =
+              ref.read(localLibraryViewProvider).strategy(queued.id) ?? queued;
           final outcome = await _moveOne(
             strategy.id,
             cloudFolderId: cloudFolderIds[strategy.folderId],
             accountId: accountId,
           );
           if (outcome == _Outcome.moved || outcome == _Outcome.movedLocalKept) {
-            movedInto.add(strategy.folderId!);
+            movedInto.add(
+              (ref.read(localLibraryViewProvider).strategy(queued.id) ??
+                      strategy)
+                  .folderId!,
+            );
           }
           if (outcome != _Outcome.moved) failed++;
           _unmarkMoving({strategy.id});

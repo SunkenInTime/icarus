@@ -370,7 +370,7 @@ Future<void> main(List<String> args) async {
       unawaited(CloudUsageMeter.instance.reportLeftover());
       if (PlatformPolicy.current.allowsLocalLibrary && LocalLibrary.isOpen) {
         ProductMetrics.instance.localLibrary(
-          strategies: LocalLibraryView().strategies.value.length,
+          strategies: LocalLibraryView().strategyCount,
           folders: const LocalLibrary().folderRecords.length,
         );
       }
