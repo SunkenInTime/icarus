@@ -1553,41 +1553,44 @@ Future<void> _drag(
       position: points.first,
     ),
   );
-  await _frames(2);
-  for (final held in stepsAt[0] ?? const []) {
-    await _run(held);
-  }
   var last = points.first;
-  for (final (leg, to) in points.skip(1).indexed) {
-    final from = last;
-    for (var i = 1; i <= stepsPerLeg; i++) {
-      final at = from + (to - from) * (i / stepsPerLeg);
-      binding.handlePointerEvent(
-        PointerMoveEvent(
-          pointer: pointer,
-          kind: PointerDeviceKind.mouse,
-          buttons: kPrimaryMouseButton,
-          position: at,
-          delta: at - last,
-        ),
-      );
-      last = at;
-      await _frames(1);
-    }
-    for (final held in stepsAt[leg + 1] ?? const []) {
+  try {
+    await _frames(2);
+    for (final held in stepsAt[0] ?? const []) {
       await _run(held);
     }
+    for (final (leg, to) in points.skip(1).indexed) {
+      final from = last;
+      for (var i = 1; i <= stepsPerLeg; i++) {
+        final at = from + (to - from) * (i / stepsPerLeg);
+        binding.handlePointerEvent(
+          PointerMoveEvent(
+            pointer: pointer,
+            kind: PointerDeviceKind.mouse,
+            buttons: kPrimaryMouseButton,
+            position: at,
+            delta: at - last,
+          ),
+        );
+        last = at;
+        await _frames(1);
+      }
+      for (final held in stepsAt[leg + 1] ?? const []) {
+        await _run(held);
+      }
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    if (shotWhileHeld != null) await _run({'shot': shotWhileHeld});
+    if (markAtRelease != null) _marks[markAtRelease] = Stopwatch()..start();
+  } finally {
+    binding.handlePointerEvent(
+      PointerUpEvent(
+        pointer: pointer,
+        kind: PointerDeviceKind.mouse,
+        position: last,
+      ),
+    );
   }
-  await Future<void>.delayed(const Duration(milliseconds: 300));
-  if (shotWhileHeld != null) await _run({'shot': shotWhileHeld});
-  if (markAtRelease != null) _marks[markAtRelease] = Stopwatch()..start();
-  binding.handlePointerEvent(
-    PointerUpEvent(
-      pointer: pointer,
-      kind: PointerDeviceKind.mouse,
-      position: last,
-    ),
-  );
   await Future<void>.delayed(const Duration(milliseconds: 300));
   await _frames();
 }
@@ -2013,6 +2016,7 @@ Future<void> _run(Map<String, dynamic> step) async {
         ),
         secondary: step['button'] == 'secondary',
         markAtRelease: step['mark'] as String?,
+        touch: step['touch'] == true,
       );
     case 'tapKey':
       await _tap(
