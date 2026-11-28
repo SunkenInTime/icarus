@@ -27,22 +27,26 @@ LineupGroupPayload _group(String notes, {String id = 'g1'}) =>
     );
 
 void main() {
-  final rows = strategyRows(
-    elements: [
-      element('jett', fields: {'isAlly': true, 'caption': 'entry'}),
-      element('sage', pageId: 'page-b'),
-    ],
-    lineupGroups: [
-      LiveLineupGroup(
-        strategyPublicId: strategyId,
-        publicId: 'g1',
-        pagePublicId: 'page-a',
-        payload: _group(''),
-        sortIndex: 0,
-        revision: 1,
-      ),
-    ],
-  ).withRows([deletedElement('omen', revision: 4)]);
+  final rows =
+      strategyRows(
+        elements: [
+          element('jett', fields: {'isAlly': true, 'caption': 'entry'}),
+          element('sage', pageId: 'page-b'),
+        ],
+        lineupGroups: [
+          LiveLineupGroup(
+            strategyPublicId: strategyId,
+            publicId: 'g1',
+            pagePublicId: 'page-a',
+            payload: _group(''),
+            sortIndex: 0,
+            revision: 1,
+          ),
+        ],
+      ).withRows([
+        deletedElement('omen', revision: 4),
+        page('page-c', sortIndex: 1, deleted: true),
+      ]);
 
   final edited = agentPayload('jett', {'isAlly': false});
 
@@ -87,6 +91,7 @@ void main() {
       sortIndex: 1,
       expectedStrategyRevision: 1,
     ),
+    'page.restore': const PageRestoreOp(opId: 'op', pagePublicId: 'page-c'),
     'pageContent.patch': const PageSettingsPatchOp(
       opId: 'op',
       pagePublicId: 'page-a',

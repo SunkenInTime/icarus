@@ -131,7 +131,8 @@ int? _revisionOf(StrategyRows rows, StrategyOp op) => switch (op) {
   StrategyPatchOp() ||
   PageAddOp() ||
   PageDeleteOp() ||
-  PageReorderOp() => rows.strategy.revision,
+  PageReorderOp() ||
+  PageRestoreOp() => rows.strategy.revision,
   PagePatchOp(:final pagePublicId) => _page(rows, pagePublicId)?.revision,
   PageSettingsPatchOp(:final pagePublicId) => _settingsOf(
     rows,
@@ -844,6 +845,16 @@ final class _Generator {
           expectedStrategyRevision: rev(rows.strategy.revision),
         );
       case 4:
+        if (chance(0.4)) {
+          return PageRestoreOp(
+            opId: opId,
+            pagePublicId: trashedPages().isNotEmpty && chance(0.7)
+                ? pick(trashedPages())
+                : chance(0.6)
+                ? pick(allPages())
+                : 'p${newId()}',
+          );
+        }
         return PageReorderOp(
           opId: opId,
           pagePublicId: pick(allPages()),

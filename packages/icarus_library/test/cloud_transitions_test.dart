@@ -534,6 +534,8 @@ String outcome(Client before, Step result) {
           'standing ${standingOf(queue).name}',
         if (queue.shown.list != before.queue.shown.list)
           'page list ${queue.shown.list}',
+        if (queue.shown.trashListed != before.queue.shown.trashListed)
+          'the page list\'s trash: ${queue.shown.trashListed}',
         for (final page in {
           ...queue.shown.pageReads.keys,
           ...before.queue.shown.pageReads.keys,
@@ -559,6 +561,8 @@ String outcome(Client before, Step result) {
               'reports two results at one point that differ for '
                   '${page ?? 'the page list'}',
             ReportAccountMismatch() => 'reports another account',
+            ReportTrashUnreadable(:final problem) =>
+              'reports the page list\'s trash unreadable: $problem',
             AnswerAdmitted(:final attempt, :final opId) =>
               'admits attempt $attempt\'s answer'
                   '${opId == null ? '' : ' for $opId'}',

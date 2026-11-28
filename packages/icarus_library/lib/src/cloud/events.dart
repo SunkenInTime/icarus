@@ -1,6 +1,9 @@
+import 'package:collection/collection.dart';
+
 import '../ops.dart';
 import '../outcome.dart';
 import '../rows.dart';
+import 'op_facts.dart' show restoreNotTaken;
 import 'pending.dart';
 import 'pictures.dart';
 
@@ -122,6 +125,7 @@ EditMaking editOf(
   required Authored authored,
   String? rowPage,
 }) => switch ((op, rowPage)) {
+  (final PageRestoreOp restore, _) => restoreNotTaken(restore),
   (
     ElementPatchOp(merge: FieldMerge(base: null)) ||
         LineupGroupPatchOp(merge: FieldMerge(base: null)),
@@ -164,6 +168,7 @@ EditMaking editOf(
 };
 
 Edit editOfAnotherLife(StrategyOp op) => PlainEdit._(op, switch (op) {
+  final PageRestoreOp restore => restoreNotTaken(restore),
   StrategyPatchOp() => const StrategyWide(),
   PageAddOp(:final pagePublicId) ||
   PagePatchOp(:final pagePublicId) ||
@@ -494,12 +499,69 @@ sealed class ArrivedBase {
   const ArrivedBase();
 }
 
+sealed class TrashListed {
+  const TrashListed();
+
+  List<ConfirmedTrashedPage> get entries => switch (this) {
+    TrashKnown(:final pages) => pages,
+    TrashNotKnown() || TrashUnreadable() => const [],
+  };
+}
+
+final class TrashNotKnown extends TrashListed {
+  const TrashNotKnown();
+
+  @override
+  bool operator ==(Object other) => other is TrashNotKnown;
+
+  @override
+  int get hashCode => (TrashNotKnown).hashCode;
+
+  @override
+  String toString() => 'trash not known';
+}
+
+final class TrashKnown extends TrashListed {
+  TrashKnown(Iterable<ConfirmedTrashedPage> pages)
+    : pages = List.unmodifiable(pages);
+
+  final List<ConfirmedTrashedPage> pages;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TrashKnown &&
+      const ListEquality<ConfirmedTrashedPage>().equals(other.pages, pages);
+
+  @override
+  int get hashCode => Object.hashAll(pages);
+
+  @override
+  String toString() => 'trash $pages';
+}
+
+final class TrashUnreadable extends TrashListed {
+  const TrashUnreadable(this.problem);
+
+  final String problem;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TrashUnreadable && other.problem == problem;
+
+  @override
+  int get hashCode => Object.hash(TrashUnreadable, problem);
+
+  @override
+  String toString() => 'trash unreadable: $problem';
+}
+
 final class HeaderRead extends ArrivedBase {
   HeaderRead({
     required this.strategy,
     required List<PageRow> pages,
     required List<PageSettingsRow> settings,
     this.role = const RoleUnknown(),
+    this.trash = const TrashNotKnown(),
   }) : pages = List.unmodifiable(pages),
        settings = List.unmodifiable(settings);
 
@@ -507,6 +569,7 @@ final class HeaderRead extends ArrivedBase {
   final List<PageRow> pages;
   final List<PageSettingsRow> settings;
   final StrategyRole role;
+  final TrashListed trash;
 }
 
 final class PageRead extends ArrivedBase {

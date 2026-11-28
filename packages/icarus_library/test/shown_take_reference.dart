@@ -118,6 +118,8 @@ ReferenceTake referencePageTake(
       listRefusedAt: shown.listRefusedAt,
       pagesRefusedAt: shown.pagesRefusedAt,
       leftAt: shown.leftAt,
+      trashListed: shown.trashListed,
+      trashAt: shown.trashAt,
       fence: shown.fence,
       listSeen: shown.listSeen,
       pagesSeen: {

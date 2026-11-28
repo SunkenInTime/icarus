@@ -106,7 +106,8 @@ StreamSubscription<StoreChange> feedStoreAheadOfServer(
       case StrategyEdited() ||
             StrategyRefreshed() ||
             StrategyRefused() ||
-            StoredResultsDropped():
+            StoredResultsDropped() ||
+            StoredTrashUnreadable():
         break;
     }
   });

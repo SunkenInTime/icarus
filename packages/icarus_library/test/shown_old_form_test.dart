@@ -16,7 +16,13 @@ final area = strategyArea(strategyId);
 Future<Contents> storedNow() async {
   final storage = MemoryStorage();
   final store = await openCloudStore(MemoryEngine(storage));
-  await addCloud(store, initialRows());
+  savedValue(
+    await store.addCloudStrategy(
+      testAccount,
+      stamped(headerReadOf(initialRows(), asked: false)),
+      stampedPages(pageReadsOf(initialRows())),
+    ),
+  );
   savedValue(
     await store.commitAs(
       testAccount,

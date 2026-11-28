@@ -780,6 +780,22 @@ final class SessionOpened extends QueueEffect {
   String toString() => 'SessionOpened($session)';
 }
 
+final class ReportTrashUnreadable extends QueueEffect {
+  const ReportTrashUnreadable(this.problem);
+
+  final String problem;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReportTrashUnreadable && other.problem == problem;
+
+  @override
+  int get hashCode => Object.hash(ReportTrashUnreadable, problem);
+
+  @override
+  String toString() => 'ReportTrashUnreadable($problem)';
+}
+
 final class ReportSameOrderDiffers extends QueueEffect {
   const ReportSameOrderDiffers(this.page);
 
@@ -1877,22 +1893,48 @@ int? _refusedLife(ReadState list) => switch (list) {
   NotReadThisSession() || ReadThisSession() => null,
 };
 
+bool _tookTrash(_Edit edit, ArrivedBase base, Arrival arrival) {
+  if (base is! HeaderRead) return false;
+  final life = createdAtOf(base.strategy);
+  if (life != edit.shown.strategy?.life) return false;
+  if (_refusedLife(edit.shown.list) case final replaced?
+      when life != null && life <= replaced) {
+    return false;
+  }
+  final (:shown, :report) = edit.shown.withTrashFrom(base.trash, arrival.order);
+  final changed = shown != edit.shown;
+  edit.shown = shown;
+  switch (report) {
+    case TrashDiffersAtOnePoint():
+      edit.effects.add(const ReportSameOrderDiffers(null));
+    case TrashUnreadableReport(:final problem):
+      edit.effects.add(ReportTrashUnreadable(problem));
+    case null:
+      break;
+  }
+  return changed || report != null;
+}
+
 Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
   switch (resultFit(edit.shown, base, arrival)) {
     case ResultFit.older:
+      if (_tookTrash(edit, base, arrival)) return edit.done();
       return NotApplicable(edit.original, const OlderResult());
     case ResultFit.same:
       final again = edit.shown.taken(base, arrival: arrival).shown;
       if (!again.sameContentAs(edit.shown) ||
           (base is StrategyGone && edit.strategy.presence != Presence.gone)) {
         edit.effects.add(ReportSameOrderDiffers(_subjectOf(base)));
+        _tookTrash(edit, base, arrival);
         return edit.done();
       }
       final paid = edit.shown.paidAgain(again);
       if (paid == edit.shown) {
+        if (_tookTrash(edit, base, arrival)) return edit.done();
         return NotApplicable(edit.original, const SameResult());
       }
       edit.shown = paid;
+      _tookTrash(edit, base, arrival);
       return edit.done();
     case ResultFit.startedInAnotherLife:
       return NotApplicable(edit.original, const StartedInAnotherLife());
@@ -1917,6 +1959,7 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
         ...adopted.decisions,
       ]);
       edit.shown = adopted.shown.fencedAt(arrival.order);
+      _tookTrash(edit, base, arrival);
       return edit.done();
     case ResultFit.applies:
       edit.tookResult = true;
@@ -1931,6 +1974,7 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
   edit.decisions.addAll(taken.decisions);
   edit.effects.addAll(taken.differing.map(ReportSameOrderDiffers.new));
   edit.shown = taken.shown;
+  _tookTrash(edit, base, arrival);
   final moved = _marksMoved(before, edit.shown);
   edit.change.lives.addAll(moved);
   edit.change.targets.addAll(
@@ -2190,6 +2234,7 @@ bool _leftWithItsRow(Shown shown, LandedWork work) {
 
 String? _namedPage(StrategyOp op) => switch (op) {
   StrategyPatchOp() => null,
+  final PageRestoreOp restore => restoreNotTaken(restore),
   ElementPatchOp(:final pagePublicId) ||
   LineupGroupPatchOp(:final pagePublicId) => pagePublicId,
   PageAddOp(:final pagePublicId) ||
@@ -3141,7 +3186,8 @@ Step _keepMine(
   if (!_userMayReplace(view)) {
     return NotApplicable(queue, NotInThatState(opId, '${view.state}'));
   }
-  if (entityOf(replacement) != entityOf(entry.op) ||
+  if (replacement is PageRestoreOp ||
+      entityOf(replacement) != entityOf(entry.op) ||
       (replacement.type != entry.op.type &&
           !_putsBackDeleted(entry, replacement))) {
     return NotApplicable(queue, OtherEntity(replacement.opId));

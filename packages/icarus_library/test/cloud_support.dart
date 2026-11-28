@@ -136,8 +136,11 @@ StrategyRowSet initialRows() => strategyRows(
   ],
 );
 
+Target serverTargetOf(StrategyOp op) =>
+    op is PageRestoreOp ? const StrategyTarget() : targetOf(op);
+
 int? visibleRevision(StrategyRows rows, StrategyOp op) =>
-    switch (targetOf(op)) {
+    switch (serverTargetOf(op)) {
       StrategyTarget() => rows.strategy.revision,
       PageTarget(:final pagePublicId) => switch (rows.page(pagePublicId)) {
         final row? => revisionOfRowForTest(row),
@@ -164,7 +167,9 @@ int? visibleRevision(StrategyRows rows, StrategyOp op) =>
     };
 
 int? lifeOfCheckedRowForTest(StrategyRows rows, StrategyOp op) =>
-    switch (switch (checkTargetOf(op)) {
+    switch (switch (op is PageRestoreOp
+    ? const StrategyTarget()
+    : checkTargetOf(op)) {
       StrategyTarget() => rows.strategy,
       PageTarget(:final pagePublicId) => rows.page(pagePublicId),
       SettingsTarget(:final pagePublicId) => rows.settingsOf(pagePublicId),
@@ -340,11 +345,7 @@ final class Client {
       must(arrival(base, at: at));
 
   BaseArrived arrival(ArrivedBase base, {ResultPoint? at}) =>
-      BaseArrived(
-        base,
-        session: queue.session.number,
-        point: at ?? tick(),
-      );
+      BaseArrived(base, session: queue.session.number, point: at ?? tick());
 
   ResultRefused readRefused(String? page, String problem) => ResultRefused(
     page: page,
@@ -424,7 +425,38 @@ StrategyRowSet withOp(StrategyRowSet rows, StrategyOp op) =>
       final other => fail('expected $op to apply, got $other'),
     };
 
-HeaderRead headerReadOf(StrategyRowSet rows) => HeaderRead(
+final listedDeletedAt = DateTime.utc(2026, 11, 20);
+
+const trashRetention = Duration(days: 30);
+
+ConfirmedTrashedPage listedInTheTrash(TrashedPage page, {DateTime? deletedAt}) {
+  final at = switch (page) {
+    ConfirmedTrashedPage(deletedAt: final confirmed) => confirmed,
+    PendingTrashedPage() => deletedAt ?? listedDeletedAt,
+  };
+  return switch (PageRow.decode({
+    ...page.toJson(),
+    'createdAt': createdAtOf(page) ?? fixtureLife,
+    'deleted': true,
+    'deletedAt': at.millisecondsSinceEpoch,
+    'deletedBy': switch (page) {
+      ConfirmedTrashedPage(:final deletedBy) => deletedBy.toJson(),
+      PendingTrashedPage() => 'you',
+    },
+    'restorableUntil': at.add(trashRetention).millisecondsSinceEpoch,
+  })) {
+    Read(value: final ConfirmedTrashedPage listed) => listed,
+    final other => throw StateError('not a listed trashed page: $other'),
+  };
+}
+
+HeaderRead headerReadOf(
+  StrategyRowSet rows, {
+  DateTime? deletedAt,
+  Map<String, DateTime> deletedAtOf = const {},
+  bool asked = true,
+  bool viewer = false,
+}) => HeaderRead(
   strategy: rows.strategy,
   pages: [
     for (final page in rows.pages)
@@ -434,6 +466,21 @@ HeaderRead headerReadOf(StrategyRowSet rows) => HeaderRead(
     for (final row in rows.settings)
       if (rows.page(row.pagePublicId) is! TrashedPage) row,
   ],
+  role: viewer ? const RoleKnown(CloudRole.viewer) : const RoleUnknown(),
+  trash: !asked
+      ? const TrashNotKnown()
+      : viewer
+      ? TrashKnown(const [])
+      : TrashKnown(
+          [
+            for (final page in rows.pages)
+              if (page case final TrashedPage trashed)
+                listedInTheTrash(
+                  trashed,
+                  deletedAt: deletedAtOf[trashed.publicId] ?? deletedAt,
+                ),
+          ]..sort((a, b) => b.deletedAt.compareTo(a.deletedAt)),
+        ),
 );
 
 HeaderRead headerWithTrashedRows(StrategyRowSet rows) => HeaderRead(

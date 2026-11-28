@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +27,7 @@ final class _CountingServer extends LivePageServer {
   @override
   Future<ConvexValue> query(String name, ConvexObject args) async {
     calls.add('query $name');
+    (arguments[name] ??= []).add(args.toDart());
     return switch (name) {
       'strategy:getPageList' => wireOf(theList),
       _ => wireOf(args.value['pagePublicId']!.toDart()! as String),
@@ -190,6 +192,9 @@ void main() {
         ];
         expect(first.editor, open);
         expect(first.sender, ['read list']);
+        final listArguments = server.arguments['strategy:getPageList']!;
+        expect(listArguments.first['includeTrashed'], isTrue);
+        expect(listArguments.map(jsonEncode).toSet(), hasLength(1));
         expect(later.editor, open);
         expect(later.sender, isEmpty);
         expect(switched.editor, [

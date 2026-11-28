@@ -2,10 +2,43 @@ import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus_library/icarus_library.dart';
 
 class RemotePageList {
-  const RemotePageList({required this.header, required this.pages});
+  const RemotePageList({
+    required this.header,
+    required this.pages,
+    this.trashedPages,
+  });
 
   final RemoteStrategyHeader header;
   final List<RemoteFullPage> pages;
+  final List<RemoteTrashedPage>? trashedPages;
+}
+
+final class RemoteTrashedPage {
+  const RemoteTrashedPage({
+    required this.publicId,
+    required this.strategyPublicId,
+    required this.name,
+    required this.isAutoNamed,
+    required this.sortIndex,
+    required this.isAttack,
+    required this.revision,
+    required this.createdAt,
+    required this.deletedAt,
+    required this.deletedBy,
+    required this.restorableUntil,
+  });
+
+  final String publicId;
+  final String strategyPublicId;
+  final String name;
+  final bool? isAutoNamed;
+  final num sortIndex;
+  final bool isAttack;
+  final num revision;
+  final num createdAt;
+  final num deletedAt;
+  final Object? deletedBy;
+  final num restorableUntil;
 }
 
 sealed class ResultRows<T> {
@@ -124,8 +157,43 @@ ResultRows<HeaderRead> pageListRead(RemotePageList list) => _rows(
             _settings(page.page.publicId, page.content),
         ],
         role: StrategyRole.ofWire(list.header.role),
+        trash: _trash(list),
       ),
     );
+
+TrashListed _trash(RemotePageList list) {
+  final listed = list.trashedPages;
+  if (listed == null) return const TrashNotKnown();
+  if (StrategyRole.ofWire(list.header.role)
+      case RoleKnown(role: CloudRole.viewer)) {
+    return TrashKnown(const []);
+  }
+  try {
+    return TrashKnown([for (final page in listed) _trashed(page)]);
+  } on _Unreadable catch (unreadable) {
+    return TrashUnreadable(unreadable.problem);
+  }
+}
+
+ConfirmedTrashedPage _trashed(RemoteTrashedPage page) => switch (_read(
+      PageRow.decode({
+        'publicId': page.publicId,
+        'strategyPublicId': page.strategyPublicId,
+        'name': page.name,
+        if (page.isAutoNamed case final autoNamed?) 'isAutoNamed': autoNamed,
+        'sortIndex': page.sortIndex,
+        'isAttack': page.isAttack,
+        'revision': page.revision,
+        'createdAt': page.createdAt,
+        'deleted': true,
+        'deletedAt': page.deletedAt,
+        'deletedBy': page.deletedBy,
+        'restorableUntil': page.restorableUntil,
+      }),
+    )) {
+      final ConfirmedTrashedPage trashed => trashed,
+      _ => throw const _Unreadable('a trashed page that is not in the trash'),
+    };
 
 ResultRows<PageRead> pageRead(RemotePageSnapshot page, CanRead canRead) =>
     pageReadOver(page, canRead, held: DecodedRows(), decoded: (_) {});
