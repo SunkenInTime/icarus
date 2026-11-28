@@ -1561,6 +1561,10 @@ are reported (`ReportSameOrderDiffers`); no other result touches it. Across a
 strategy being replaced, a trash list carried by a reply older than the one
 that adopted the new life is not taken (the reply is behind the fence), so the
 list stays not known until the next read that asks for it. A trash
+entry that belongs to another strategy, or whose page the same reply lists
+live, makes that reply's trash unreadable when it is taken, with the live list
+taken as usual; the saved list is not checked again, since it passed this when
+it was taken. A trash
 entry that cannot be read costs only the trash: the side list becomes
 unreadable and is reported where it is set (`ReportTrashUnreadable`), and the
 live list is taken as normal. A stored side list that cannot be read, or a

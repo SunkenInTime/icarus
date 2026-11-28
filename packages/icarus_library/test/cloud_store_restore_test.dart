@@ -654,6 +654,46 @@ void main() {
   });
 
   group('the trash beside the page list', () {
+    for (final (name, entry, problem) in [
+      (
+        'belongs to another strategy',
+        inAnotherStrategy(trashed.page('page-b')! as TrashedPage)
+            as ConfirmedTrashedPage,
+        'page page-b in the trash belongs to another strategy',
+      ),
+      (
+        'is listed live in the same reply',
+        listedInTheTrash(
+          withOp(initialRows(), pageDelete('x', 'page-a')).page('page-a')!
+              as TrashedPage,
+        ),
+        'page page-a is in the trash and listed live',
+      ),
+    ]) {
+      test('a page list whose trash holds a page that $name is taken for its '
+          'live pages, with the trash unreadable and reported', () async {
+        final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+        await addCloud(store, initialRows());
+        final server = withOp(initialRows(), pageAdd('add', 'page-c'));
+        final listed = headerReadOf(server, asked: false);
+        final recorded = await recordAll(store, [
+          await arrivalIn(
+            store,
+            HeaderRead(
+              strategy: listed.strategy,
+              pages: listed.pages,
+              settings: listed.settings,
+              trash: TrashKnown([entry]),
+            ),
+          ),
+        ]);
+        final shown = (await syncOf(store)).queue.shown;
+        expect(shown.pages.keys, contains('page-c'));
+        expect(shown.trashListed, TrashUnreadable(problem));
+        expect(effectsOf(recorded), contains(ReportTrashUnreadable(problem)));
+      });
+    }
+
     TrashListed trashOf(CloudStrategy cloud) => cloud.queue.shown.trashListed;
 
     Future<TrashListed> trashIn(LibraryStore store) async =>
@@ -1000,13 +1040,16 @@ void main() {
     final entryB =
         (headerReadOf(
                   withOp(
-                    restored,
-                    pageDelete('drop-a', 'page-a', expected: before + 1),
+                    withOp(
+                      trashed,
+                      pageAdd('add-c', 'page-c', expected: before),
+                    ),
+                    pageDelete('drop-c', 'page-c', expected: before + 1),
                   ),
                 ).trash
                 as TrashKnown)
             .pages
-            .single;
+            .firstWhere((page) => page.publicId == 'page-c');
     final kinds = <String, TrashListed>{
       'asked, [A]': TrashKnown([entryA]),
       'asked, [B]': TrashKnown([entryB]),
