@@ -2177,8 +2177,8 @@ bool _leftWithItsRow(Shown shown, LandedWork work) {
   if (target is! ElementTarget && target is! LineupTarget) return false;
   if (shown.rows.containsKey(target)) return false;
   return switch (shown.tombstones[target]) {
-    Removed(:final order, :final held?) =>
-      !order.isBefore(work.answeredAt.order) &&
+    Removed(:final at, :final held?) =>
+      work.answeredAt.reachedBy(at) &&
           held.revisionOnTheWire == work.revision - 1 &&
           held.lifeOnTheWire == work.life,
     _ => false,

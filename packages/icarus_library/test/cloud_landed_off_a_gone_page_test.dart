@@ -2,7 +2,7 @@ import 'package:icarus_library/icarus_library.dart';
 import 'package:test/test.dart';
 
 import 'cloud_ordering_rules_test.dart'
-    show arrivalAt, connectedOn, listWithout, pageA, pointAt;
+    show answerTime, arrivalAt, connectedOn, listWithout, pageA, pointAt;
 import 'cloud_support.dart';
 
 Client readA() {
@@ -102,6 +102,37 @@ void main() {
     );
     expect(client.queue.landed, isEmpty);
     expect(client.queue.entries, isEmpty);
+  });
+
+  group('a removal is after my answer only by the answer\'s own test, order '
+      'and server time', () {
+    test('a removal with a later order but an earlier server time than my '
+        'answer, as after a reconnect, does not retire it', () {
+      final client = readA();
+      landMine(client, revision: 2);
+      client.must(
+        arrivalAt(
+          client,
+          const PageGone('page-a'),
+          pointAt(11, time: answerTime + 5, later: 1),
+        ),
+      );
+      expect(landedMine(client), isTrue);
+    });
+
+    test('the same removal with a server time at or after my answer retires '
+        'it', () {
+      final client = readA();
+      landMine(client, revision: 2);
+      client.must(
+        arrivalAt(
+          client,
+          const PageGone('page-a'),
+          pointAt(11, time: answerTime + 10, later: 1),
+        ),
+      );
+      expect(landedMine(client), isFalse);
+    });
   });
 
   group('it is kept when the store cannot tell my edit landed on the row it '
