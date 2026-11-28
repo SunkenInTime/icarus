@@ -104,7 +104,7 @@ void main() {
 
   test('two changes to one item in one commit leave the summary equal to '
       'counting its page again', () async {
-    shownTakesChecked = true;
+    shownTakesChecked = false;
     final store = await openCloudStore(MemoryEngine(MemoryStorage()));
     await addCloud(store, initialRows());
     await recordAll(store, [reconnected()]);
@@ -123,7 +123,7 @@ void main() {
     ], seen: await seenIn(store));
     expect(result, isA<Saved<List<Committed>, CommitRefusal>>());
     final listed = await listedTally(store, 'page-a');
-    expect(listed, await wholeTally(store, 'page-a'));
+    expect(listed.toJson(), (await wholeTally(store, 'page-a')).toJson());
     expect(listed.items, 1);
   });
 

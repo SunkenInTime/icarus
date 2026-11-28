@@ -101,18 +101,41 @@ void main() {
   for (final items in const [300, 3000]) {
     test('one moved item on a page of $items items: commit, applied answer '
         'and landing each draw and tally at most 2 rows; the stored results '
-        'still compare every item once per map that changed', () async {
+        'still compare every item once per map that changed; a delete after '
+        'them leaves the saved tally equal to a whole count', () async {
       final bench = await Bench.open(folder, items, 'steps-$items');
       addTearDown(bench.close);
       for (var run = 0; run < 3; run++) {
         await ownMove(bench, run);
       }
       final steps = await ownMove(bench, 3);
-      await bench.checkStored();
+      final doomed = bench.server
+          .read()
+          .elements
+          .whereType<LiveElement>()
+          .firstWhere((row) => row.publicId != bench.server.lastMove.$1);
+      saved(
+        await bench.store.commitAs(
+          takeAccount,
+          takeStrategyId,
+          ElementDeleteOp(
+            opId: 'step-count-delete',
+            elementPublicId: doomed.publicId,
+            pagePublicId: takePageId,
+            expectedElementRevision: doomed.revision,
+          ),
+          seen: switch (await bench.store.readStrategy(takeStrategyId)) {
+            Found(:final value) => value,
+            final other => fail('the strategy could not be read: $other'),
+          },
+        ),
+        'a delete',
+      );
       final listed = switch (bench.store.library) {
         LibraryOpen(:final list) => list.strategies.single.tallies[takePageId],
         LibraryShut(:final failure) => fail('the library is shut: $failure'),
       };
+      await bench.checkStored();
       final page = switch (await bench.store.readPage(
         takeStrategyId,
         takePageId,
@@ -121,12 +144,13 @@ void main() {
         final other => fail('the page could not be read: $other'),
       };
       expect(
-        listed,
+        listed?.toJson(),
         PageTally.count(
           elements: page.elements,
           lineupGroups: page.lineupGroups,
-        ),
+        ).toJson(),
       );
+      expect(listed!.items, items - 1);
       for (final MapEntry(key: step, value: work) in steps.entries) {
         expect(work.visible, inInclusiveRange(1, 2), reason: step);
         expect(work.tallied, inInclusiveRange(1, 2), reason: step);
