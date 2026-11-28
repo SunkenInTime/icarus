@@ -163,7 +163,7 @@ final class FakeServer {
   void Function(ServerCall call)? onCall;
   void Function(ReadCall call)? onRead;
   DateTime Function()? clock;
-  String? Function()? whyNow;
+  String? Function(String strategyId)? whyNow;
   StoreReadOutcome? Function(ReadCall call)? overrideRead;
   late final stamps = StampSource(
     varies,
@@ -524,7 +524,7 @@ final class FakeServer {
   Future<StoreReadOutcome> _read(ReadCall call) {
     call
       ..at = clock?.call()
-      ..why = whyNow?.call()
+      ..why = whyNow?.call(call.strategyId)
       ..role = roles[call.strategyId] ?? StoreReadRole.owner;
     if (call.at case final at?) {
       final key = (call.strategyId, call.page);
@@ -941,7 +941,7 @@ final class World {
         reconnects.then?.call();
       },
     );
-    fake.whyNow = () => sender.reading;
+    fake.whyNow = sender.reading;
     final world = World._(async, engine, store!, fake, sender)
       ..dropsConnectionLost = dropsConnectionLost
       .._slept = slept

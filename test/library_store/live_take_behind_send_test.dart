@@ -33,25 +33,29 @@ void main() {
       world.teammateRotates(1);
       const subject = ReadOfPage(pageId);
       world.sender.liveOpened(strategyId, subject);
-      final arrived = world.async.elapsed;
+      world.async.flushMicrotasks();
+      final (looks, acts, arrived) =
+          (world.sender.looks, world.sender.acts, world.async.elapsed);
       world.sender.liveArrived(
         strategyId,
         subject,
         servedAccount,
         world.server.answerNow(ReadCall(strategyId, pageId, servedAccount)),
       );
-      Duration? taken;
-      for (var step = 0; step < 300 && taken == null; step++) {
-        world.settle(const Duration(milliseconds: 100));
-        if (_revisionHeld(world, element.publicId) > before) {
-          taken = world.async.elapsed - arrived;
-        }
-      }
+      world.async.flushMicrotasks();
       expect(
-        taken,
-        lessThan(const Duration(seconds: 1)),
-        reason: 'the live result waited behind the send for $taken',
+        _revisionHeld(world, element.publicId),
+        greaterThan(before),
+        reason: 'the live result waited behind the send',
       );
+      expect(world.async.elapsed, arrived);
+      expect(
+        (world.sender.looks - looks, world.sender.acts - acts),
+        (2, 1),
+        reason: 'the live result is taken within one loop pass, the take its '
+            'one act, and the second look the one every act asks for',
+      );
+      expect(world.server.calls, hasLength(1));
       world.sender.liveClosed(strategyId, subject);
       world.settle(const Duration(seconds: 30));
     });

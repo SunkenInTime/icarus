@@ -215,6 +215,25 @@ enum StallExit {
     onScreen: null,
     goesAgain: 'at once',
   ),
+  callOut(
+    title: 'A batch or a read for this strategy is out, waiting for its answer',
+    waitsFor: 'the answer, or none by the time the call is given up',
+    calls: 'nothing more for this strategy: a live result is still taken, '
+        'unless it is of the very page or page list being read',
+    onScreen: Face.sending,
+    goesAgain: 'the answer, written before anything else the next time the '
+        'sender looks',
+  ),
+  callsCeiling(
+    title: 'As many calls as the sender allows at once are out for other '
+        'strategies, or an answer that arrived waits to be written',
+    waitsFor: 'one of those calls to be answered or given up, or the answer '
+        'to be written',
+    calls: 'nothing until then; then strategies in the order they were last '
+        'served',
+    onScreen: Face.sending,
+    goesAgain: 'an answer to any call out',
+  ),
   sendSpacing(
     title: 'A batch for this strategy went out moments ago',
     waitsFor: 'the send floor',
@@ -326,6 +345,8 @@ enum StallExit {
           'local-trouble ladder',
       uncheckedTooLate => 'at once',
       sendSpacing => 'one batch per ${span(timing.sendFloor)} per strategy',
+      callOut => 'none while the call is out',
+      callsCeiling => 'none until a call out is answered',
       localTrouble => 'the write again after ${span(timing.firstWriteRetry)}, '
           'doubling to ${span(timing.longestWriteRetry)}; '
           '${span(timing.heldRetry)} while the store holds the strategy',
@@ -376,6 +397,10 @@ enum StallExit {
               'asked',
         uncheckedTooLate => 'one send again in checked form; a refusal after '
             'that climbs the lost-send ladder',
+        callOut => 'one call out per strategy, given up after '
+            '${timing.giveUpAfter.inSeconds} s',
+        callsCeiling => '${timing.callsOut} calls out at once across '
+            'strategies',
         sendSpacing => 'the floor. It only spaces batches that are ready at '
             'once; fresh edits already wait to settle, so a user dragging '
             'makes at most a batch a second, and a batch refused or lost '

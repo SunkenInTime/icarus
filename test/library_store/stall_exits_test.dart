@@ -510,6 +510,41 @@ final stalls = <StallExit, Stall>{
         world.sender.waitingOn(strategyId) != StallExit.localTrouble &&
         world.readsRecorded().where((read) => read == 'page p1').length == 3,
   ),
+  StallExit.callOut: Stall(
+    look: const Duration(seconds: 1),
+    start: (world) {
+      world.server.answerNext(strategyId, (call) async {
+        await Future<void>.delayed(const Duration(seconds: 20));
+        return world.server.applyAll(call);
+      });
+      world.commitMove(1);
+    },
+    goAgain: (world) => world.commitMove(2),
+    wentAgain: (world, after) => sent(after),
+  ),
+  StallExit.callsCeiling: Stall(
+    look: const Duration(seconds: 1),
+    prepare: (world) {
+      for (var n = 0; n < timing.callsOut; n++) {
+        world.addOtherStrategy(id: 'busy-$n');
+      }
+      world.settle();
+    },
+    start: (world) {
+      for (var n = 0; n < timing.callsOut; n++) {
+        world.server.answerNext('busy-$n', (call) async {
+          await Future<void>.delayed(const Duration(seconds: 20));
+          return world.server.applyAll(call);
+        });
+        world.commitRename('busy-$n', 'busy-rename-$n');
+        world.async.elapse(const Duration(milliseconds: 300));
+      }
+      world.settle(const Duration(seconds: 1));
+      world.commitMove(1);
+    },
+    goAgain: (world) => world.commitMove(2),
+    wentAgain: (world, after) => sent(after),
+  ),
   StallExit.sendSpacing: Stall(
     look: const Duration(milliseconds: 300),
     start: (world) {
@@ -779,6 +814,22 @@ const logs = <StallExit, List<String>>{
   StallExit.localTrouble: [
     '0 s send move-1',
     '0 s page p1',
+  ],
+  StallExit.callOut: [
+    '0 s send move-1',
+    '50 s page p1',
+  ],
+  StallExit.callsCeiling: [
+    '0 s send busy-rename-0',
+    '0 s send busy-rename-1',
+    '0 s send busy-rename-2',
+    '1 s send busy-rename-3',
+    '20 s send move-1',
+    '50 s list',
+    '50 s page p1',
+    '50 s list',
+    '50 s list',
+    '51 s list',
   ],
   StallExit.sendSpacing: [
     '0 s send move-1',

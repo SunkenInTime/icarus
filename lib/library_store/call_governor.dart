@@ -143,10 +143,10 @@ final class NotYet extends Issued {
   final StallExit? why;
 }
 
-final class Answered extends Issued {
-  const Answered(this.outcome, {required this.started});
+final class Asked extends Issued {
+  const Asked(this.answer, {required this.started});
 
-  final StoreReadOutcome outcome;
+  final Future<StoreReadOutcome> answer;
   final DateTime started;
 }
 
@@ -374,12 +374,12 @@ final class CallGovernor {
     );
   }
 
-  Future<Issued> issue(
+  Issued issue(
     String id,
     Account account,
     ReadOf read,
     Snapshot snap,
-  ) async {
+  ) {
     final now = _clock();
     switch (readAt(id, read, snap)) {
       case ReadStopped(:final why):
@@ -391,8 +391,12 @@ final class CallGovernor {
     }
     _issuedAt[(id, read)] = now;
     issued++;
+    return Asked(_ask(id, account, read), started: now);
+  }
+
+  Future<StoreReadOutcome> _ask(String id, Account account, ReadOf read) async {
     try {
-      final outcome = await Future<StoreReadOutcome>.sync(
+      return await Future<StoreReadOutcome>.sync(
         () => switch (read) {
           ReadOfList() =>
             _reads.pageList(strategyPublicId: id, account: account),
@@ -409,12 +413,8 @@ final class CallGovernor {
               'no answer within ${_timing.giveUpAfter.inSeconds} s',
             ),
           );
-      return Answered(outcome, started: now);
     } catch (error) {
-      return Answered(
-        StoreReadLost(TransportFailure.network, 'the read threw: $error'),
-        started: now,
-      );
+      return StoreReadLost(TransportFailure.network, 'the read threw: $error');
     }
   }
 }

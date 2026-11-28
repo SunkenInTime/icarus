@@ -28,6 +28,7 @@ final class SenderTiming {
     this.lookupGiveUpAfter = const Duration(seconds: 10),
     this.firstLiveResult = const Duration(seconds: 10),
     this.liveGrace = const Duration(seconds: 2),
+    this.callsOut = 4,
   });
 
   final Duration wait;
@@ -42,6 +43,7 @@ final class SenderTiming {
   final Duration lookupGiveUpAfter;
   final Duration firstLiveResult;
   final Duration liveGrace;
+  final int callsOut;
 
   RetiringTiming get retiring => (
         quiet: quietBeforeRetiring,
@@ -103,12 +105,100 @@ typedef Bound = ({
   int number,
 });
 
+sealed class CallState {
+  const CallState();
+}
+
+final class NothingOut extends CallState {
+  const NothingOut();
+}
+
+sealed class CallOut extends CallState {
+  const CallOut({required this.under, required this.owner});
+
+  final Snapshot under;
+  final Account owner;
+}
+
+final class SendOut extends CallOut {
+  const SendOut(
+    this.batch, {
+    required this.session,
+    required super.under,
+    required super.owner,
+  });
+
+  final ClaimedBatch batch;
+  final int session;
+
+  @override
+  String toString() => 'sent $batch';
+}
+
+final class ReadOut extends CallOut {
+  const ReadOut._(
+    this.read,
+    this._why, {
+    required this.session,
+    required this.cloud,
+    required this.late,
+    required super.under,
+    required super.owner,
+  });
+
+  final ReadOf read;
+  final _Why _why;
+  final int? session;
+  final CloudStrategy? cloud;
+  final bool late;
+
+  String get why => _why.words;
+
+  @override
+  String toString() => 'reading $read ($why)';
+}
+
+sealed class AnswerHeld extends CallState {
+  const AnswerHeld({required this.at});
+
+  final DateTime at;
+
+  CallOut get out;
+}
+
+final class SendAnswered extends AnswerHeld {
+  const SendAnswered(this.out, this.outcome, this.events, {required super.at});
+
+  @override
+  final SendOut out;
+  final StoreBatchOutcome outcome;
+  final List<QueueEvent> events;
+}
+
+final class ReadAnswered extends AnswerHeld {
+  const ReadAnswered(
+    this.out,
+    this.outcome, {
+    required this.started,
+    required super.at,
+  });
+
+  @override
+  final ReadOut out;
+  final StoreReadOutcome outcome;
+  final DateTime started;
+}
+
 sealed class _Step {
   const _Step();
 }
 
 final class _Acted extends _Step {
   const _Acted();
+}
+
+final class _Called extends _Step {
+  const _Called();
 }
 
 final class _Skipped extends _Step {
@@ -412,8 +502,7 @@ final class CloudSender implements LiveResults {
   var dues = 0;
   var acts = 0;
   var inStep = false;
-  Snapshot? sendingUnder;
-  String? reading;
+  final _calls = <String, CallState>{};
 
   var _woken = true;
   Completer<void>? _waiting;
@@ -434,7 +523,15 @@ final class CloudSender implements LiveResults {
 
   Future<void> get done => _running ?? Future<void>.value();
 
-  bool get busy => inStep;
+  bool get busy => inStep || _calls.isNotEmpty;
+
+  CallState callOf(String strategyId) =>
+      _calls[strategyId] ?? const NothingOut();
+
+  String? reading(String strategyId) => switch (callOf(strategyId)) {
+        ReadOut(:final why) => why,
+        _ => null,
+      };
 
   int get reads => _governor.issued;
 
@@ -467,6 +564,7 @@ final class CloudSender implements LiveResults {
   }
 
   StallExit? waitingOn(String strategyId) => switch (runHold) {
+        _ when _calls.containsKey(strategyId) => StallExit.callOut,
         _ when held != null => StallExit.heldByHand,
         _ when _inputs.account == null => StallExit.signedOut,
         _ when _inputs.connection == null => StallExit.offline,
@@ -774,10 +872,14 @@ final class CloudSender implements LiveResults {
   bool _livePending(String id) => _live.entries
       .any((entry) => entry.key.$1 == id && entry.value.pending != null);
 
-  ({ReadOf read, _LiveResult result})? _nextLive(String id, Account owner) {
+  ({ReadOf read, _LiveResult result})? _nextLive(
+    String id,
+    Account owner, {
+    ReadOf? except,
+  }) {
     for (final MapEntry(key: (strategy, read), value: live)
         in _live.entries.toList()) {
-      if (strategy != id) continue;
+      if (strategy != id || read == except) continue;
       final pending = live.pending;
       if (pending == null) continue;
       if (pending.account != owner) {
@@ -872,6 +974,7 @@ final class CloudSender implements LiveResults {
   void dispose() {
     if (disposed) return;
     disposed = true;
+    _calls.clear();
     unawaited(_changes?.cancel());
     wake();
     _publish();
@@ -890,9 +993,23 @@ final class CloudSender implements LiveResults {
         _end(shut.why);
         return;
       }
+      final waiting = <String>{};
+      for (final id in _answeredInTurn()) {
+        final woken = wakes;
+        inStep = true;
+        final step = await _writeAnswered(id, _calls.remove(id)! as AnswerHeld);
+        inStep = false;
+        if (disposed || step is _Ended) return;
+        due = _took(id, step, due);
+        if (step case _Skipped(due: final at)
+            when wakes == woken && (at == null || at.isAfter(_clock()))) {
+          waiting.add(id);
+        }
+      }
+      _woken = _calls.values.any((call) => call is AnswerHeld);
       final snap = _inputs;
       if ((snap.connection == null || snap.account == null) &&
-          bound.isNotEmpty) {
+          bound.keys.any((id) => !_calls.containsKey(id))) {
         inStep = true;
         await _sessionsEnded();
         inStep = false;
@@ -939,7 +1056,8 @@ final class CloudSender implements LiveResults {
           (a, b) => (lastServed[a.id] ?? -1).compareTo(lastServed[b.id] ?? -1),
         );
       for (final candidate in candidates) {
-        if (_inputs != snap || held != null) {
+        if (waiting.contains(candidate.id)) continue;
+        if (_inputs != snap || held != null || _answerWaits) {
           _woken = true;
           break;
         }
@@ -949,31 +1067,95 @@ final class CloudSender implements LiveResults {
           _Held(:final stored) => await _step(stored, account, snap, now),
         };
         inStep = false;
+        due = _took(candidate.id, step, due);
         switch (step) {
-          case _Acted():
-            _waits.remove(candidate.id);
-            lastServed[candidate.id] = looks;
-            acts++;
-            _woken = true;
-          case _Skipped(:final why, due: final at?):
-            _waits[candidate.id] = why;
-            if (!at.isAfter(_clock())) {
-              _woken = true;
-            } else if (due == null || at.isBefore(due)) {
-              due = at;
-            }
+          case _Called() || _Skipped():
             continue;
-          case _Skipped(:final why):
-            _waits[candidate.id] = why;
-            continue;
-          case _Restart():
-            break;
           case _Ended():
             return;
+          case _Acted():
+            _woken = true;
+          case _Restart():
+            break;
         }
         break;
       }
       _publish();
+    }
+  }
+
+  DateTime? _took(String id, _Step step, DateTime? due) {
+    switch (step) {
+      case _Acted() || _Called():
+        _waits.remove(id);
+        lastServed[id] = looks;
+        acts++;
+      case _Skipped(:final why, due: final at?):
+        _waits[id] = why;
+        if (!at.isAfter(_clock())) {
+          _woken = true;
+        } else if (due == null || at.isBefore(due)) {
+          return at;
+        }
+      case _Skipped(:final why):
+        _waits[id] = why;
+      case _Restart() || _Ended():
+        break;
+    }
+    return due;
+  }
+
+  List<String> _answeredInTurn() => [
+        for (final MapEntry(key: id, value: call) in _calls.entries)
+          if (call is AnswerHeld) id,
+      ]..sort(
+          (a, b) => (lastServed[a] ?? -1).compareTo(lastServed[b] ?? -1),
+        );
+
+  bool get _answerWaits => _calls.values.any((call) => call is AnswerHeld);
+
+  bool get _roomForACall => _calls.length < _timing.callsOut && !_answerWaits;
+
+  bool _stillOut(String id, CallOut out) =>
+      !disposed && ended == null && identical(_calls[id], out);
+
+  Future<_Step> _writeAnswered(String id, AnswerHeld answer) {
+    switch (answer) {
+      case SendAnswered(:final out, :final outcome, :final events):
+        return _writeAnswer(
+          id,
+          out.owner,
+          out.under,
+          out.batch,
+          outcome,
+          events,
+        );
+      case ReadAnswered(:final out, :final outcome, :final started):
+        switch ((out.session, out.cloud)) {
+          case (final session?, final cloud?):
+            _owedPastTheWatch.remove((id, out.read));
+            return _readAnswered(
+              id,
+              out.owner,
+              out.under,
+              session,
+              cloud,
+              (read: out.read, why: out._why),
+              outcome,
+              started,
+              late: out.late,
+            );
+          case _:
+            return _adoptAnswered(
+              id,
+              out.owner,
+              out.under,
+              started,
+              outcome,
+              started,
+              late: out.late,
+            );
+        }
     }
   }
 
@@ -993,8 +1175,13 @@ final class CloudSender implements LiveResults {
   }
 
   Future<void> _sessionsEnded() async {
-    final lost = [...bound.entries];
-    bound.clear();
+    final lost = [
+      for (final entry in bound.entries)
+        if (!_calls.containsKey(entry.key)) entry,
+    ];
+    for (final MapEntry(key: strategyId) in lost) {
+      bound.remove(strategyId);
+    }
     for (final MapEntry(key: strategyId, value: session) in lost) {
       if (disposed) return;
       if (!_recordsLost()) continue;
@@ -1009,6 +1196,7 @@ final class CloudSender implements LiveResults {
     DateTime now,
   ) async {
     _boundMemory(id, snap);
+    if (_calls.containsKey(id)) return const _Skipped(StallExit.callOut);
     if (notBefore[id] case final at? when at.isAfter(now)) {
       return _Skipped(StallExit.localTrouble, at);
     }
@@ -1019,32 +1207,26 @@ final class CloudSender implements LiveResults {
       return const _Skipped(StallExit.localTrouble);
     }
     const read = ReadOfList();
-    final under = readsUnder(snap);
-    final StoreReadOutcome outcome;
-    final DateTime started;
-    final kept = _governor.heldFor(id, read, under);
-    switch (kept) {
-      case (outcome: final held, started: final at, under: _, readIn: _):
-        outcome = held;
-        started = at;
-      case null:
-        switch (await _issue(id, account, read, snap, _Why.adopt)) {
-          case NotYet(:final at, :final why):
-            return _Skipped(why ?? StallExit.firstRead, at);
-          case Answered(outcome: final fresh, started: final at):
-            outcome = fresh;
-            started = at;
-        }
+    final kept = _governor.heldFor(id, read, readsUnder(snap));
+    if (kept
+        case (outcome: final held, started: final at, under: _, readIn: _)) {
+      return _adoptAnswered(id, account, snap, now, held, at, late: true);
     }
-    return _adoptAnswered(
+    return switch (_issue(
       id,
-      account,
-      snap,
-      now,
-      outcome,
-      started,
-      late: kept != null,
-    );
+      ReadOut._(
+        read,
+        _Why.adopt,
+        session: null,
+        cloud: null,
+        late: false,
+        under: snap,
+        owner: account,
+      ),
+    )) {
+      NotYet(:final at, :final why) => _Skipped(why ?? StallExit.firstRead, at),
+      Asked() => const _Called(),
+    };
   }
 
   Future<_Step> _adoptAnswered(
@@ -1077,7 +1259,7 @@ final class CloudSender implements LiveResults {
               case final step?) {
             return step;
           }
-          _wanted.remove(id);
+          _answeredRequest(id, snap);
           _note(id, 'not adopted: this account can only view it');
           return const _Skipped(StallExit.viewerOnTakeUp);
         }
@@ -1099,7 +1281,7 @@ final class CloudSender implements LiveResults {
             _governor.written(id, read, late: late);
             restarted.add(id);
             if (_inputs != snap || session == null) return const _Restart();
-            _wanted.remove(id);
+            _answeredRequest(id, snap);
             _unread.add(id);
             _governor.remember(id, freshReads(under));
             bound[id] = (
@@ -1119,11 +1301,18 @@ final class CloudSender implements LiveResults {
             case final step?) {
           return step;
         }
-        _wanted.remove(id);
+        _answeredRequest(id, snap);
         _note(id, 'not adopted: the server no longer has it');
         return const _Skipped(StallExit.goneOnTakeUp);
       case final other:
         return _readRefused(id, account, read, other, snap);
+    }
+  }
+
+  void _answeredRequest(String id, Snapshot snap) {
+    if (_wanted[id] case (:final account, :final signOuts)
+        when account == snap.account && signOuts == snap.signOuts) {
+      _wanted.remove(id);
     }
   }
 
@@ -1157,6 +1346,14 @@ final class CloudSender implements LiveResults {
   ) async {
     final id = stored.id;
     _boundMemory(id, snap);
+    switch (callOf(id)) {
+      case NothingOut():
+        break;
+      case final CallOut out:
+        return _whileOut(id, owner, snap, out);
+      case AnswerHeld():
+        return const _Skipped(StallExit.callOut);
+    }
     if (notBefore[id] case final at? when at.isAfter(now)) {
       return _Skipped(StallExit.localTrouble, at);
     }
@@ -1469,26 +1666,57 @@ final class CloudSender implements LiveResults {
         (final a?, final b?) => a.isBefore(b) ? a : b,
       };
 
-  Future<Issued> _issue(
-    String id,
-    Account account,
-    ReadOf read,
-    Snapshot snap,
-    _Why why,
-  ) async {
+  Issued _issue(String id, ReadOut out) {
     if (_store.shut != null) return const NotYet(null, StallExit.localTrouble);
     if (_store.store.refusedStrategies[id] case final refusal?) {
       _store.refused(id, refusal);
       _note(id, 'held: $refusal');
       return const NotYet(null, StallExit.localTrouble);
     }
-    sendingUnder = snap;
-    reading = why.words;
-    try {
-      return await _governor.issue(id, account, read, snap);
-    } finally {
-      sendingUnder = null;
-      reading = null;
+    if (!_roomForACall) return const NotYet(null, StallExit.callsCeiling);
+    _calls[id] = out;
+    final issued = _governor.issue(id, out.owner, out.read, out.under);
+    switch (issued) {
+      case NotYet():
+        _calls.remove(id);
+      case Asked(:final answer, :final started):
+        _note(id, '$out; waiting for its answer');
+        unawaited(answer.then((outcome) {
+          if (!_stillOut(id, out)) return;
+          _calls[id] = ReadAnswered(
+            out,
+            outcome,
+            started: started,
+            at: _clock(),
+          );
+          wake();
+        }));
+    }
+    return issued;
+  }
+
+  Future<_Step> _whileOut(
+    String id,
+    Account owner,
+    Snapshot snap,
+    CallOut out,
+  ) async {
+    final (session, reading) = switch (out) {
+      SendOut(:final session) => (session, null),
+      ReadOut(:final session, :final read) => (session, read),
+    };
+    if (session == null || out.under != snap) {
+      return const _Skipped(StallExit.callOut);
+    }
+    final next = _nextLive(id, owner, except: reading);
+    if (next == null) return const _Skipped(StallExit.callOut);
+    switch (await _store.read(id)) {
+      case QueueFound(:final cloud):
+        if (disposed) return const _Ended();
+        return _takeLive(
+            id, owner, snap, session, cloud, next.read, next.result);
+      case QueueTroubled(:final trouble):
+        return _troubled(id, trouble);
     }
   }
 
@@ -1501,46 +1729,45 @@ final class CloudSender implements LiveResults {
     _Planned planned,
   ) async {
     final (:read, :why) = planned;
-    final under = readsUnder(snap);
-    final StoreReadOutcome outcome;
-    final DateTime started;
-    final kept = _governor.heldFor(id, read, under);
-    switch (kept) {
-      case (
-            outcome: final kept,
-            started: final at,
-            under: _,
-            readIn: final heldIn?
-          )
-          when heldIn == session:
-        outcome = kept;
-        started = at;
-      case _:
-        if (_governor.readAt(id, read, snap)
-            case ReadFrom(:final at?, why: final row)
-            when at.isAfter(_clock())) {
-          return _Skipped(row ?? why.row, at);
-        }
-        switch (await _issue(id, owner, read, snap, why)) {
-          case NotYet(:final at, why: final row):
-            return _Skipped(row ?? why.row, at);
-          case Answered(outcome: final fresh, started: final at):
-            outcome = fresh;
-            started = at;
-            _owedPastTheWatch.remove((id, read));
-        }
+    final kept = _governor.heldFor(id, read, readsUnder(snap));
+    if (kept
+        case (
+          outcome: final held,
+          started: final at,
+          under: _,
+          readIn: final heldIn?
+        ) when heldIn == session) {
+      return _readAnswered(
+        id,
+        owner,
+        snap,
+        session,
+        cloud,
+        planned,
+        held,
+        at,
+        late: true,
+      );
     }
-    return _readAnswered(
+    if (_governor.readAt(id, read, snap)
+        case ReadFrom(:final at?, why: final row) when at.isAfter(_clock())) {
+      return _Skipped(row ?? why.row, at);
+    }
+    return switch (_issue(
       id,
-      owner,
-      snap,
-      session,
-      cloud,
-      planned,
-      outcome,
-      started,
-      late: kept != null,
-    );
+      ReadOut._(
+        read,
+        why,
+        session: session,
+        cloud: cloud,
+        late: kept != null,
+        under: snap,
+        owner: owner,
+      ),
+    )) {
+      NotYet(:final at, why: final row) => _Skipped(row ?? why.row, at),
+      Asked() => const _Called(),
+    };
   }
 
   Future<_Step> _readAnswered(
@@ -1888,7 +2115,7 @@ final class CloudSender implements LiveResults {
     CloudStrategy? seen,
   ]) async {
     final kept = _governor.kept(id);
-    if (kept.isEmpty) return null;
+    if (kept.isEmpty || _calls.containsKey(id)) return null;
     var cloud = seen;
     if (cloud == null) {
       switch (await _store.read(id)) {
@@ -2122,6 +2349,7 @@ final class CloudSender implements LiveResults {
     if (_governor.sendAt(id) case final at?) {
       return _Skipped(StallExit.sendSpacing, at);
     }
+    if (!_roomForACall) return const _Skipped(StallExit.callsCeiling);
     final ClaimedBatch batch;
     switch (await _store.claim(
       owner,
@@ -2156,15 +2384,19 @@ final class CloudSender implements LiveResults {
       _note(id, 'gave back $batch unsent: $why');
       return _afterWrite(id, written, mustApply: true);
     }
-    sendingUnder = snap;
+    final out = SendOut(batch, session: session, under: snap, owner: owner);
+    _calls[id] = out;
     _store.report(BatchSentAs(id, batch));
-    final outcome = await _call(batch);
-    final answeredAt = _elapsed();
-    sendingUnder = null;
-    if (disposed) return const _Ended();
-    final events = await _received(id, batch, outcome, answeredAt);
-    if (disposed) return const _Ended();
-    return _writeAnswer(id, owner, snap, batch, outcome, events);
+    unawaited(_call(batch).then((outcome) async {
+      final answeredAt = _elapsed();
+      if (!_stillOut(id, out)) return;
+      final events = await _received(id, batch, outcome, answeredAt);
+      if (!_stillOut(id, out)) return;
+      _calls[id] = SendAnswered(out, outcome, events, at: _clock());
+      wake();
+    }));
+    _note(id, '$out; waiting for its answer');
+    return const _Called();
   }
 
   Future<List<QueueEvent>> _received(
@@ -2423,6 +2655,7 @@ final class CloudSender implements LiveResults {
     }
     if (upgradeAsked) return 'the server asks for a newer build';
     if (signInWaitFrom == now.signIns) return 'waiting for the sign-in';
+    if (_answerWaits) return 'an answer to another call waits to be written';
     if (now != snap) {
       return 'the connection, the sign-in or the account changed during the '
           'claim';
@@ -2486,6 +2719,7 @@ final class CloudSender implements LiveResults {
 
   void _end(String why) {
     ended ??= why;
+    _calls.clear();
     _publish();
   }
 
