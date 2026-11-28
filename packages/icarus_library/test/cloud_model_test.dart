@@ -2636,6 +2636,7 @@ void main() {
   }
 
   test('random interleavings keep every edit and end where the user meant', () {
+    reached.clear();
     final picked = one == null
         ? [
             for (var s = 1; s <= seeds; s++)
