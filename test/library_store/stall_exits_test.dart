@@ -9,7 +9,7 @@ import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/stall_exits.dart';
 import 'package:icarus_library/icarus_library.dart';
 
-import 'server_fixtures.dart' show servedAccount, strategyId;
+import 'server_fixtures.dart' show secondPage, servedAccount, strategyId;
 import 'sender_world.dart';
 
 typedef Call = ({Duration at, String what});
@@ -455,6 +455,21 @@ final stalls = <StallExit, Stall>{
     goAgain: (world) => world.commitMove(2),
     wentAgain: (world, after) => sent(after),
   ),
+  StallExit.landedItemNotShown: Stall(
+    start: (world) => world.strandMyEditOffItsPage(),
+    goAgain: (world) {
+      world.sender
+        ..liveOpened(strategyId, const ReadOfList())
+        ..liveArrived(
+          strategyId,
+          const ReadOfList(),
+          servedAccount,
+          world.server.answerNow(ReadCall(strategyId, null, servedAccount)),
+        );
+      world.show(secondPage().page.publicId);
+    },
+    wentAgain: (world, after) => world.cloud().queue.landed.isEmpty,
+  ),
   StallExit.viewerOnTakeUp: Stall(
     held: false,
     start: (world) {
@@ -707,6 +722,11 @@ const logs = <StallExit, List<String>>{
   StallExit.landedWork: [
     '0 s send move-1',
     '30 s page p1',
+  ],
+  StallExit.landedItemNotShown: [
+    '0 s send move-1',
+    '1 s send merge-2 on a live basis',
+    '31 s page p1',
   ],
   StallExit.viewerOnly: [
     '0 s send move-1',

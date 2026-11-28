@@ -701,10 +701,12 @@ bool replaces(ShownRow? held, Row incoming) =>
 enum KeptBecause { heldIsNewer, leftByANewerResult }
 
 final class Removed {
-  const Removed(this.order, {required this.held});
+  const Removed(this.at, {required this.held});
 
-  final ResultOrder order;
+  final Arrival at;
   final Version? held;
+
+  ResultOrder get order => at.order;
 
   bool keepsOut(Row row, ResultOrder? started) =>
       started != null &&
@@ -717,10 +719,10 @@ final class Removed {
 
   @override
   bool operator ==(Object other) =>
-      other is Removed && other.order == order && other.held == held;
+      other is Removed && other.at == at && other.held == held;
 
   @override
-  int get hashCode => Object.hash(order, held);
+  int get hashCode => Object.hash(at, held);
 
   @override
   String toString() => 'removed at $order, last held at $held';
@@ -1162,12 +1164,12 @@ final class Shown {
 
   Map<Target, Removed> _removedOn(
     bool Function(String page) gone,
-    ResultOrder? started,
+    Arrival? arrival,
   ) => {
     ...tombstones,
-    if (started != null)
+    if (arrival != null)
       for (final MapEntry(:key, :value) in rows.entries)
-        if (gone(value.page)) key: Removed(started, held: value.version),
+        if (gone(value.page)) key: Removed(arrival, held: value.version),
   };
 
   Taken taken(ArrivedBase result, {required Arrival? arrival}) {
@@ -1231,7 +1233,7 @@ final class Shown {
         trashed: {...trashed}..remove(pagePublicId),
         settings: {...settings}..remove(pagePublicId),
         content: {...content}..remove(pagePublicId),
-        tombstones: _removedOn((page) => page == pagePublicId, arrival?.order),
+        tombstones: _removedOn((page) => page == pagePublicId, arrival),
         rows: {
           for (final MapEntry(:key, :value) in rows.entries)
             if (value.page != pagePublicId) key: value,
@@ -1376,7 +1378,7 @@ final class Shown {
         strategy: _strategyRow(strategyRow, listed),
         pages: nextPages,
         trashed: nextTrashed,
-        tombstones: _removedOn(removed.contains, arrival?.order),
+        tombstones: _removedOn(removed.contains, arrival),
         settings: {
           for (final MapEntry(:key, :value) in this.settings.entries)
             if (remaining.contains(key) &&
@@ -1410,6 +1412,17 @@ final class Shown {
 
   Shown withGone(String page) =>
       _with(goneThisSession: {...goneThisSession, page});
+
+  Shown leftAtVersion(Target target, Version version) =>
+      switch (tombstones[target]) {
+        final removed? => _with(
+          tombstones: {
+            ...tombstones,
+            target: Removed(removed.at, held: version),
+          },
+        ),
+        null => this,
+      };
 
   Shown marked(
     AnswerMark mark, {
@@ -1806,7 +1819,7 @@ final class Shown {
       next.remove(key);
       decisions.add(ItemLeft(key, page: page));
       if (arrival != null) {
-        nextTombstones[key] = Removed(arrival.order, held: value.version);
+        nextTombstones[key] = Removed(arrival, held: value.version);
       }
     }
     decisions.add(UnreadableLeft(page, found));
