@@ -68,6 +68,42 @@ void main() {
     });
   });
 
+  test('a teammate moves the item to page B after my edit landed, then page '
+      'A leaves: my work is retired, and the next read of page B draws the '
+      'item there with my edit in it, with nothing left waiting', () {
+    final client = readA();
+    landMine(client, revision: 2);
+    final mine = withOp(
+      initialRows(),
+      movePatch('mine', x: 40, merge: FieldMerge(fields: ['position'])),
+    );
+    final moved = withOp(
+      mine,
+      ElementPatchOp(
+        opId: 'their-move',
+        elementPublicId: 'e1',
+        expectedElementRevision: 2,
+        pagePublicId: 'page-b',
+        payload: (mine.element('e1')! as LiveElement).payload,
+        sortIndex: 5,
+      ),
+    );
+    client.must(arrivalAt(client, listWithout(moved, 'page-a'), pointAt(11)));
+    expect(landedMine(client), isFalse);
+    expect(client.queue.shown.rows, isNot(contains(const ElementTarget('e1'))));
+    client.must(arrivalAt(client, pageReadOf(moved, 'page-b'), pointAt(12)));
+    final held = client.queue.shown.rows[const ElementTarget('e1')]!;
+    expect(held.page, 'page-b');
+    expect(held.revision, 3);
+    expect(held.digest, rowDigest(moved.element('e1')!));
+    expect(
+      (moved.element('e1')! as LiveElement).payload,
+      (mine.element('e1')! as LiveElement).payload,
+    );
+    expect(client.queue.landed, isEmpty);
+    expect(client.queue.entries, isEmpty);
+  });
+
   group('it is kept when the store cannot tell my edit landed on the row it '
       'held', () {
     test('a teammate wrote the item before my edit landed (my answer is two '
