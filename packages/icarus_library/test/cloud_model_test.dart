@@ -284,7 +284,7 @@ final class Model {
   final produced = <Target, Set<int>>{};
 
   final seenDigest = <String, String>{};
-  final history = <(Target, int?, int), Set<String>>{};
+  final history = <(Target, int?, int), String>{};
 
   void recordHistory() {
     for (final MapEntry(key: target, value: revision) in revisionsOf(
@@ -292,11 +292,9 @@ final class Model {
     ).entries) {
       final row = rowOf(server.rows, target);
       if (row == null) continue;
-      (history[(target, createdAtOf(row), revision)] ??= {}).add(
-        target is StrategyTarget
-            ? strategyDigest(server.rows.strategy, server.rows.pages)
-            : rowDigest(row),
-      );
+      history[(target, createdAtOf(row), revision)] = target is StrategyTarget
+          ? strategyDigest(server.rows.strategy, server.rows.pages)
+          : rowDigest(row);
     }
   }
 
@@ -341,7 +339,7 @@ final class Model {
           if (row == target &&
               revision == produced.revision &&
               (produced.life == null || life == produced.life))
-            ...value,
+            value,
       ];
       final truth = held.contains(produced.digest)
           ? produced.digest
@@ -369,9 +367,6 @@ final class Model {
     final answer = server.apply(owner, op, expectedLife: livesSent[op.opId]);
     if (answer case RejectedAnswer(reason: RejectionReason.rowReplaced)) {
       count('ops refused as naming a row life that was replaced');
-    }
-    if (op is PageRestoreOp) {
-      count('own restores answered ${answer.runtimeType}');
     }
     if (answer case AppliedAnswer()) {
       final target = checkTargetOf(op);
