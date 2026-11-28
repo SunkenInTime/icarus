@@ -1523,8 +1523,8 @@ deleted the page and this device never read it), the page reads
 items), and with no settings of its own unless a page list has listed them
 (`NoSettingsStored` otherwise); an edit of its settings or a copy of it is
 refused until its read. A restore that lands over the page's held content
-owes one read of the page, which the page's next result pays, its live watch's
-included; a page the store held no content for owes none. While a restore of a
+shows that content and owes no read: a shown page is brought up to date by its
+watch, and a page not shown may be one step behind until it is. While a restore of a
 page is queued and unanswered, nothing on that page (its items, lineup groups
 and settings) is sent, wherever it sits in the queue, and nothing moves: the
 restore goes as soon as its own order allows, then the page's edits go in the

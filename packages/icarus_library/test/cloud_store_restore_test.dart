@@ -1370,41 +1370,4 @@ void main() {
       expect((await viewOf(store, 'kept')).state, isA<NeedsUser>());
     });
   });
-
-  group('a restore that lands', () {
-    test('over the page\'s held content owes one read of the page, which its '
-        'next result pays', () async {
-      final store = await storeOver(initialRows());
-      await commit(store, pageDelete('drop', 'page-b'));
-      await commit(store, restoreOf('page-b'));
-      final first = await answer(store, (op) => applied(op, before));
-      expect(first.ops.map((op) => op.opId), ['drop']);
-      expect(
-        owedReads((await syncOf(store)).queue),
-        isNot(contains(const PageResult('page-b'))),
-      );
-      final second = await answer(store, (op) => applied(op, before + 1));
-      expect(second.ops.map((op) => op.opId), ['restore']);
-      final owed = owedReads((await syncOf(store)).queue);
-      expect(owed, contains(const PageResult('page-b')));
-      await recordAll(store, [
-        await arrivalIn(store, pageReadOf(restored, 'page-b')),
-      ]);
-      expect(
-        owedReads((await syncOf(store)).queue),
-        isNot(contains(const PageResult('page-b'))),
-      );
-    });
-
-    test('over a page whose content the store does not hold owes no read of '
-        'it', () async {
-      final store = await storeOver(trashed);
-      await commit(store, restoreOf('page-b'));
-      await answer(store, (op) => applied(op, before + 1));
-      expect(
-        owedReads((await syncOf(store)).queue),
-        isNot(contains(const PageResult('page-b'))),
-      );
-    });
-  });
 }
