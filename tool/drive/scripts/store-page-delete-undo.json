@@ -46,8 +46,6 @@
   {"shot": "{out}/u2-after-toast-undo.png"},
   {"waitStoreSent": 60, "landed": "may wait"},
   {"wait": 6},
-  {"tapAt": [206, 857]},
-  {"wait": 2},
   {"logPagesBar": "before the second delete"},
   {"hoverAt": [100, 656]},
   {"wait": 1},
