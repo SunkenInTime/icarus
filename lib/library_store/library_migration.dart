@@ -174,9 +174,7 @@ Future<LibraryMigration> migrateLibraryIntoStore(
   }
 
   final orphanStrategies =
-      inMissingFolders(strategies, (strategy) => strategy.folderID,
-              folderIds.contains)
-          .toSet();
+      strategiesInMissingFolders(strategies, folderIds.contains).toSet();
   final strategiesLeft = <LeftBehind>[];
   final strategyIds = <String>{};
   var batch = <_Copied>[];
