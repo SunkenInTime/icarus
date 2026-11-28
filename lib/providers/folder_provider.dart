@@ -239,8 +239,8 @@ class FolderProvider extends Notifier<String?> {
       for (final folder in library.storedFolders) folder.id: folder.parentID,
     });
     final strategyIds = [
-      for (final strategy in library.storedStrategies)
-        if (folderIds.contains(strategy.folderID)) strategy.id,
+      for (final strategy in ref.read(localLibraryViewProvider).strategies.value)
+        if (folderIds.contains(strategy.folderId)) strategy.id,
     ];
 
     // Deleting it would delete a strategy that is moving to the cloud.

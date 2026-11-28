@@ -9,6 +9,7 @@ import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/domain/folder.dart';
 import 'package:icarus/hive/hive_registration.dart';
 import 'package:icarus/strategy/local_library.dart';
+import 'package:icarus/strategy/library_records.dart';
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 
@@ -65,6 +66,32 @@ List<StrategyData> varied() {
       ],
     ),
   ];
+}
+
+final class _Counted implements LibraryRecords<StrategyData> {
+  _Counted(this.length);
+
+  @override
+  final int length;
+
+  @override
+  Iterable<StrategyData> get values =>
+      throw StateError('the records were walked to count them');
+
+  @override
+  StrategyData? get(String id) => null;
+
+  @override
+  bool containsKey(String id) => false;
+
+  @override
+  bool get isNotEmpty => length > 0;
+
+  @override
+  Listenable listenable({List<String?>? keys}) => ChangeNotifier();
+
+  @override
+  Stream<String> changes() => const Stream.empty();
 }
 
 void main() {
@@ -184,6 +211,11 @@ void main() {
     expect(view.strategyImageChanges(null).value.current, isNull);
     await library.deleteStrategy('open');
     expect(image.current, isNull);
+  });
+
+  test('the library\'s count is the records\' own length, and never walks them',
+      () {
+    expect(HiveLibraryListing(_Counted(700)).strategyCount, 700);
   });
 
   test('reading a whole strategy answers without giving up the turn', () async {

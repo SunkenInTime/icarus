@@ -185,6 +185,8 @@ abstract interface class LibraryListing {
 
   bool get holdsAnything;
 
+  int get strategyCount;
+
   ValueListenable<bool> mixesSides(String? id);
 }
 
@@ -229,6 +231,9 @@ final class StoreLibraryListing implements LibraryListing {
       _library.summaries.isNotEmpty || _library.folders.isNotEmpty;
 
   @override
+  int get strategyCount => _library.summaries.length;
+
+  @override
   ValueListenable<bool> mixesSides(String? id) => _Mapped(
         _library.summaries.listenable(keys: [id]),
         () => switch (id) {
@@ -239,8 +244,12 @@ final class StoreLibraryListing implements LibraryListing {
 }
 
 final class HiveLibraryListing implements LibraryListing {
+  HiveLibraryListing([this._strategies]);
+
+  final LibraryRecords<StrategyData>? _strategies;
+
   LibraryRecords<StrategyData> get _strategyBox =>
-      const LocalLibrary().strategyRecords;
+      _strategies ?? const LocalLibrary().strategyRecords;
 
   LibraryRecords<Folder> get _folderBox => const LocalLibrary().folderRecords;
 
@@ -275,6 +284,9 @@ final class HiveLibraryListing implements LibraryListing {
 
   @override
   bool get holdsAnything => _strategyBox.isNotEmpty || _folderBox.isNotEmpty;
+
+  @override
+  int get strategyCount => _strategyBox.length;
 
   @override
   ValueListenable<bool> mixesSides(String? id) => _Mapped(
@@ -329,6 +341,8 @@ final class LocalLibraryView {
       };
 
   bool get holdsAnything => onDisk.holdsAnything;
+
+  int get strategyCount => onDisk.strategyCount;
 
   ValueListenable<bool> mixesSides(String? id) => onDisk.mixesSides(id);
 
