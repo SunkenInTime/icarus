@@ -63,13 +63,13 @@ void main() {
         'served longer ago goes first, whatever order their edits came in', () {
       inWorld((world) {
         const busy = [strategyId, 'other-0', 'other-1', 'other-2'];
-        for (final id in [...busy.skip(1), 'early', 'late']) {
+        for (final id in [...busy.skip(1), 'waiter-a', 'waiter-z']) {
           world.addOtherStrategy(id: id);
         }
         world.settle();
-        world.commitRename('early', 'served-early');
+        world.commitRename('waiter-z', 'served-z');
         world.settle();
-        world.commitRename('late', 'served-late');
+        world.commitRename('waiter-a', 'served-a');
         world.settle();
         final before = world.server.calls.length;
         for (final id in busy) {
@@ -81,16 +81,16 @@ void main() {
         }
         world.settle();
         expect(callsAfter(world, before), unorderedEquals(busy));
-        world.commitRename('late', 'waiting-late');
-        world.commitRename('early', 'waiting-early');
+        world.commitRename('waiter-a', 'waiting-a');
+        world.commitRename('waiter-z', 'waiting-z');
         world.settle();
         expect(callsAfter(world, before), hasLength(timing.callsOut));
-        expect(world.sender.waitingOn('early'), StallExit.callsCeiling);
-        expect(world.sender.waitingOn('late'), StallExit.callsCeiling);
+        expect(world.sender.waitingOn('waiter-z'), StallExit.callsCeiling);
+        expect(world.sender.waitingOn('waiter-a'), StallExit.callsCeiling);
         world.settle(const Duration(seconds: 20));
         expect(
           callsAfter(world, before).skip(timing.callsOut),
-          ['early', 'late'],
+          ['waiter-z', 'waiter-a'],
         );
       });
     });

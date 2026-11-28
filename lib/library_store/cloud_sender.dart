@@ -995,14 +995,13 @@ final class CloudSender implements LiveResults {
       }
       final waiting = <String, int>{};
       for (final id in _answeredInTurn()) {
-        final woken = wakes;
         inStep = true;
         final step = await _writeAnswered(id, _calls.remove(id)! as AnswerHeld);
         inStep = false;
         if (disposed || step is _Ended) return;
         due = _took(id, step, due);
         if (step case _Skipped(due: final at)
-            when wakes == woken && (at == null || at.isAfter(_clock()))) {
+            when at == null || at.isAfter(_clock())) {
           waiting[id] = wakes;
         }
       }

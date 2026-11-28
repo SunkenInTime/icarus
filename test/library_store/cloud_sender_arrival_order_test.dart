@@ -15,8 +15,10 @@ const answerAfter = Duration(seconds: 5);
 const recordedOn = 'today is what main\'s loop wrote for each timeline: this '
     'file run unchanged at main 043d350b3 with `flutter test '
     'test/library_store/cloud_sender_arrival_order_test.dart`, each case '
-    'missing from today, and the written events and shapes it printed '
-    'copied in';
+    'missing from today, the written events and shapes it printed copied in, '
+    'and checked equal again at main e67f6fd51. On main the checks made while '
+    'the reply is out fail, since main acts on nothing until the reply; the '
+    'recorded values hold there';
 
 typedef Seen = ({
   List<String> written,
