@@ -1532,6 +1532,7 @@ Future<void> _drag(
   int stepsPerLeg = 30,
   String? shotWhileHeld,
   String? markAtRelease,
+  Map<int, List<Map<String, Object?>>> stepsAt = const {},
 }) async {
   final pointer = _pointer++;
   final binding = GestureBinding.instance;
@@ -1553,8 +1554,11 @@ Future<void> _drag(
     ),
   );
   await _frames(2);
+  for (final held in stepsAt[0] ?? const []) {
+    await _run(held);
+  }
   var last = points.first;
-  for (final to in points.skip(1)) {
+  for (final (leg, to) in points.skip(1).indexed) {
     final from = last;
     for (var i = 1; i <= stepsPerLeg; i++) {
       final at = from + (to - from) * (i / stepsPerLeg);
@@ -1569,6 +1573,9 @@ Future<void> _drag(
       );
       last = at;
       await _frames(1);
+    }
+    for (final held in stepsAt[leg + 1] ?? const []) {
+      await _run(held);
     }
   }
   await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -2089,10 +2096,20 @@ Future<void> _run(Map<String, dynamic> step) async {
         markAtRelease: step['mark'] as String?,
       );
     case 'path':
-      await _drag([
-        for (final p in (value as List).cast<List>())
-          Offset((p[0] as num).toDouble(), (p[1] as num).toDouble()),
-      ], stepsPerLeg: 6, shotWhileHeld: step['held'] as String?);
+      final points = <Offset>[];
+      final stepsAt = <int, List<Map<String, Object?>>>{};
+      for (final entry in value as List) {
+        if (entry case final Map held) {
+          (stepsAt[points.length - 1] ??= []).add(held.cast<String, Object?>());
+        } else {
+          final xy = (entry as List).cast<num>();
+          points.add(Offset(xy[0].toDouble(), xy[1].toDouble()));
+        }
+      }
+      await _drag(points,
+          stepsPerLeg: 6,
+          shotWhileHeld: step['held'] as String?,
+          stepsAt: stepsAt);
     case 'scrollAt':
       final xy = (value as List).cast<num>();
       await _wheel(
