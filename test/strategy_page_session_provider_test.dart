@@ -3471,6 +3471,131 @@ void main() {
     });
 
     test(
+        'text typed on the page left while the page switched to is read is '
+        'handed over for the page left, and the page is read once', () async {
+      final (:container, :remote, :queue) = await openOnPageOne();
+      final textOnOne = 'text-${one.publicId}';
+      var reads = 0;
+      remote.onFetchPage = (pageId) async {
+        if (pageId != two.publicId) return;
+        reads++;
+        container
+            .read(textDraftProvider.notifier)
+            .setDraft(textOnOne, 'one, typed');
+      };
+
+      await container
+          .read(strategyPageSessionProvider.notifier)
+          .setActivePageAnimated(
+            two.publicId,
+            direction: PageTransitionDirection.forward,
+          );
+      await _settle();
+
+      expect(
+        container.read(strategyPageSessionProvider).activePageId,
+        two.publicId,
+      );
+      expect(reads, 1);
+      expect(queue.flushNowCount, 1);
+      final queued = container.read(strategyOpQueueProvider).queuedByEntityKey;
+      expect(
+        jsonEncode(queued[EntitySyncKey.element(one.publicId, textOnOne)]
+            ?.pending
+            .op
+            .toConvexJson()),
+        contains('one, typed'),
+      );
+    });
+
+    Future<void> deleteWhileThePageLeftIsHandedOverAgain(
+      ProviderContainer container,
+      _FakeRemoteEditorNotifier remote,
+      _FakeStrategyOpQueueNotifier queue,
+      RemoteEditorSnapshot afterTheDelete,
+    ) async {
+      final handingOver = Completer<void>();
+      var writesBefore = 0;
+      remote.onFetchPage = (pageId) async {
+        if (pageId != two.publicId) return;
+        placeAgent(container);
+        writesBefore = queue.pageSyncCount;
+        queue.writeGate = handingOver;
+      };
+      final switching = container
+          .read(strategyPageSessionProvider.notifier)
+          .setActivePageAnimated(
+            two.publicId,
+            direction: PageTransitionDirection.forward,
+          );
+      while (queue.writeGate == null || queue.pageSyncCount == writesBefore) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      remote.setSnapshot(afterTheDelete);
+      queue.writeGate = null;
+      handingOver.complete();
+      await switching;
+      await _settle();
+    }
+
+    test(
+        'a page switched to that a teammate deletes while the page left is '
+        'handed over again is never shown, and the editor stays on the page '
+        'left with its edit', () async {
+      final (:container, :remote, :queue) = await openOnPageOne();
+      await deleteWhileThePageLeftIsHandedOverAgain(
+        container,
+        remote,
+        queue,
+        _editorSnapshot(
+          pages: [one],
+          activePage: _pageSnapshot(one, text: 'one'),
+        ),
+      );
+
+      expect(
+        container.read(strategyPageSessionProvider).activePageId,
+        one.publicId,
+      );
+      expect(
+        container.read(canvasShowsProvider),
+        isA<ShowsPage>().having((shows) => shows.pageId, 'page', one.publicId),
+      );
+      expect(remote.selectedPageIds, isNot(contains(two.publicId)));
+      expect(
+        container
+            .read(remoteEditorSnapshotProvider)
+            .valueOrNull
+            ?.activePage
+            ?.page
+            .publicId,
+        one.publicId,
+      );
+      await expectAgentQueuedForPageOne(container, queue);
+    });
+
+    test(
+        'a page left that a teammate deletes while it is handed over again '
+        'keeps the editor on it and says so', () async {
+      final (:container, :remote, :queue) = await openOnPageOne();
+      await deleteWhileThePageLeftIsHandedOverAgain(
+        container,
+        remote,
+        queue,
+        _editorSnapshot(
+          pages: [two],
+          activePage: _pageSnapshot(two, text: 'two'),
+        ),
+      );
+
+      final session = container.read(strategyPageSessionProvider);
+      expect(session.deletedPage?.pageId, one.publicId);
+      expect(session.activePageId, one.publicId);
+      expect(
+          container.read(agentProvider).map((agent) => agent.id), ['agent-1']);
+    });
+
+    test(
         'a page clicked as the switch puts its page on the canvas, whose own '
         'switch stays, leaves the page on the canvas watched', () async {
       final (:container, :remote, queue: _) = await openOnPageOne();

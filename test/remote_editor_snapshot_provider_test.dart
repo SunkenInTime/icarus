@@ -1218,7 +1218,7 @@ void main() {
       final selecting = strategies.selectPage('b');
       await repository.unwatchHeld.future;
       unwatching.completeError(StateError('the server did not let go of a'));
-      await selecting.then((_) {}, onError: (Object _) {});
+      await selecting;
       await Future<void>.delayed(const Duration(milliseconds: 400));
 
       expect(container.read(strategyPageSessionProvider).activePageId, 'b');

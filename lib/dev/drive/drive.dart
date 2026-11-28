@@ -828,6 +828,10 @@ Future<void> _cloudSwitchTime(int runs) async {
     );
     await _expectKeyFocus();
     final from = c.read(strategyPageSessionProvider).activePageId;
+    if (from != pages[0] && from != pages[1]) {
+      throw StateError('cloudSwitchTime switches between pages 1 and 2, and '
+          'the editor is on ${page(from)}');
+    }
     final to = from == pages[0] ? pages[1] : pages[0];
     final clock = Stopwatch();
     final pictureChanged = Completer<int>();
@@ -3652,15 +3656,22 @@ Future<void> _run(Map<String, dynamic> step) async {
           'version=${row()?.payload['payloadVersion']} '
           '${held() ? 'held' : 'gone'}');
     case 'expectItem':
-      final id = _itemId(value as String);
+      String? id() => value == 'lastImage'
+          ? appProviderContainer
+              .read(placedImageProvider)
+              .images
+              .lastOrNull
+              ?.id
+          : value as String;
+      bool present() => _placedItems().any((item) => item.id == id());
       final gone = step['gone'] == true;
       final until = DateTime.now().add(Duration(
           milliseconds: (((step['seconds'] ?? 0) as num) * 1000).round()));
-      while (_placedItems().any((item) => item.id == id) == gone &&
-          DateTime.now().isBefore(until)) {
+      while (present() == gone && DateTime.now().isBefore(until)) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
-      final items = _placedItems().where((item) => item.id == id);
+      final shownId = id();
+      final items = _placedItems().where((item) => item.id == shownId);
       final at = items.isEmpty
           ? 'gone'
           : '(${items.first.position.dx.toStringAsFixed(1)}, '

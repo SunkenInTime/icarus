@@ -1216,12 +1216,14 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     }
 
     int edits() => ref.read(strategySaveStateProvider.notifier).dirtyMarks;
+    Map<String, String> drafts() => ref.read(textDraftProvider);
     var written = edits();
+    var writtenDrafts = drafts();
     bool editedSinceWritten() {
       ref
           .read(drawingProvider.notifier)
           .finishCurrentDrawing(CoordinateSystem.instance);
-      return edits() != written;
+      return edits() != written || !identical(drafts(), writtenDrafts);
     }
 
     final handover = await pageSource.flushCurrentPage();
@@ -1255,9 +1257,21 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       if (_deletedPageHoldsWork()) return _PageSwitch.stayed;
       while (editedSinceWritten()) {
         written = edits();
+        writtenDrafts = drafts();
         final again = await pageSource.flushCurrentPage();
         if (superseded()) return _PageSwitch.superseded;
         if (staysFor(again)) return _PageSwitch.stayed;
+      }
+      if (_deletedPageHoldsWork()) return _PageSwitch.stayed;
+      final cloudSource = pageSource as CloudStrategyPageSource;
+      if (!target.madeHere && !cloudSource.pageIdsNow().contains(pageId)) {
+        AppErrorReporter.reportInfo(
+          'Page $pageId was deleted while the switch to it handed over this '
+          'page; staying on this page.',
+          source: 'strategy_page_session',
+        );
+        _showPageUnreachable(pageId);
+        return _PageSwitch.stayed;
       }
       final checked = edits();
       state = state.copyWith(activePageId: pageId);
@@ -1266,7 +1280,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
             activePageId: pageId,
           );
       remote.showFetchedPage(target);
-      final cloudSource = pageSource as CloudStrategyPageSource;
       final pageData = cloudSource.shownPageData(pageId);
       onTargetRead?.call(pageData);
       final shownPageId = await _applyLoadedPageData(
@@ -1307,6 +1320,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       }
       if (superseded()) return _PageSwitch.superseded;
       written = edits();
+      writtenDrafts = drafts();
       final again = await pageSource.flushCurrentPage();
       if (superseded()) return _PageSwitch.superseded;
       if (staysFor(again)) return _PageSwitch.stayed;
