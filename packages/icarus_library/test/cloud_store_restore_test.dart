@@ -1048,6 +1048,19 @@ void main() {
       return ((await syncOf(store)).queue.shown.trashListed, reported);
     }
 
+    TrashListed expectedAfter(List<(TrashListed, int)> delivered) {
+      TrashListed ended = const TrashNotKnown();
+      int? at;
+      for (final (trash, rank) in delivered) {
+        if (trash is TrashNotKnown) continue;
+        if (at == null || rank > at) {
+          ended = trash;
+          at = rank;
+        }
+      }
+      return ended;
+    }
+
     for (final MapEntry(key: firstName, value: first) in kinds.entries) {
       for (final MapEntry(key: secondName, value: second) in kinds.entries) {
         for (final stamps in ['older', 'equal', 'newer']) {
@@ -1056,14 +1069,16 @@ void main() {
               first is! TrashNotKnown &&
               second is! TrashNotKnown &&
               first != second;
+          final firstRank = stamps == 'older' ? 1 : 0;
+          final secondRank = stamps == 'newer' ? 1 : 0;
           test(
             '$firstName then $secondName at an $stamps stamp: '
-            '${conflict ? 'reported in both orders' : 'the same end in both orders'}',
+            '${conflict ? 'reported in both orders, each keeping the first delivered' : 'each order ends as the rule says, with nothing reported'}',
             () async {
               final low = tick();
               final high = stamps == 'equal' ? low : tick();
-              final firstAt = stamps == 'older' ? high : low;
-              final secondAt = stamps == 'older' ? low : high;
+              final firstAt = firstRank == 1 ? high : low;
+              final secondAt = secondRank == 1 ? high : low;
               final (forward, forwardReported) = await deliver([
                 (first, firstAt),
                 (second, secondAt),
@@ -1072,14 +1087,16 @@ void main() {
                 (second, secondAt),
                 (first, firstAt),
               ]);
-              if (conflict) {
-                expect(forwardReported, isTrue);
-                expect(backwardReported, isTrue);
-              } else {
-                expect(forward, backward);
-                expect(forwardReported, isFalse);
-                expect(backwardReported, isFalse);
-              }
+              expect(
+                forward,
+                expectedAfter([(first, firstRank), (second, secondRank)]),
+              );
+              expect(
+                backward,
+                expectedAfter([(second, secondRank), (first, firstRank)]),
+              );
+              expect(forwardReported, conflict);
+              expect(backwardReported, conflict);
             },
           );
         }
