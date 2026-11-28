@@ -74,6 +74,7 @@ import 'package:icarus/services/guarded_sign_out.dart';
 import 'package:icarus/services/open_cloud_strategy_store.dart';
 import 'package:icarus/strategy/strategy_import_export.dart';
 import 'package:icarus/strategy/local_library.dart';
+import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:icarus/startup/cloud_bootstrap.dart';
 import 'package:icarus/startup/app_instance.dart';
@@ -369,7 +370,7 @@ Future<void> main(List<String> args) async {
       unawaited(CloudUsageMeter.instance.reportLeftover());
       if (PlatformPolicy.current.allowsLocalLibrary && LocalLibrary.isOpen) {
         ProductMetrics.instance.localLibrary(
-          strategies: const LocalLibrary().strategyRecords.length,
+          strategies: LocalLibraryView().strategyCount,
           folders: const LocalLibrary().folderRecords.length,
         );
       }

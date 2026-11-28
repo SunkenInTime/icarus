@@ -2357,7 +2357,6 @@ class StrategyProvider extends Notifier<StrategyState> {
     String? name,
     bool local = false,
   }) async {
-    const library = LocalLibrary();
     final isCloud = !local && _selectedWorkspaceIsCloud();
     if (isCloud && _refuseCloudChangeOffline()) {
       throw StateError(cloudNeedsConnectionMessage);
@@ -2366,7 +2365,11 @@ class StrategyProvider extends Notifier<StrategyState> {
     final existingNames = isCloud
         ? (ref.read(cloudStrategiesProvider).valueOrNull ?? const [])
             .map((entry) => entry.strategy.name)
-        : library.storedStrategies.map((strategy) => strategy.name);
+        : ref
+            .read(localLibraryViewProvider)
+            .strategies
+            .value
+            .map((strategy) => strategy.name);
     final strategyName = name ?? autoStrategyName(map, existingNames);
     final newID = const Uuid().v4();
     final pageID = const Uuid().v4();
