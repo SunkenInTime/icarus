@@ -3106,8 +3106,9 @@ void main() {
 
     test(
         'a page delete whose page results the disk refuses once each is '
-        'written from the result in hand, read once more after each late '
-        'write, and the refusals are not counted toward could not resolve', () {
+        'written from the result in hand and read once more after a late '
+        'write, except once its page reads not found; the refusals are not '
+        'counted toward could not resolve', () {
       final storage = MemoryStorage();
       final server = FakeServer();
       withSecondPage(storage, server);
@@ -3121,21 +3122,68 @@ void main() {
             }
           };
           final before = server.readCalls.length;
+          final from = world.written().length;
           world.commitPageDelete('delete-p2', secondId());
-          world.settle(const Duration(minutes: 1));
+          for (var second = 0; second < 60; second++) {
+            world.settle(const Duration(seconds: 1));
+            expect(
+              world.sender.couldNotResolve(strategyId),
+              isNull,
+              reason: 'after $second s',
+            );
+          }
+          expect(readsAfter(world, before), ['list', 'page p2', 'page p2']);
           expect(
-            readsAfter(world, before).where((read) => read == 'page p2'),
-            hasLength(3),
+            [
+              for (final event in world.written().skip(from))
+                if (event case BaseArrived(:final base)
+                    when base is! HeaderRead)
+                  base.runtimeType,
+            ],
+            [PageRead, PageGone],
           );
-          expect(
-            world.readsRecorded().where((read) => read == 'page p2'),
-            hasLength(3),
-          );
+          expect(world.readsRecorded(), [
+            'the page list',
+            'page p2',
+            'page p2',
+          ]);
           expect(world.sender.couldNotResolve(strategyId), isNull);
           expect(
             [for (final call in server.calls) ...call.opIds],
             contains('delete-p2'),
           );
+        },
+        storage: storage,
+        server: server,
+        addStrategy: false,
+        clientId: 'client-2',
+      );
+    });
+
+    test(
+        'a fresh read owed for a page that read not found and is back on the '
+        'page list is made: only a page still off the list is skipped', () {
+      final storage = MemoryStorage();
+      final server = FakeServer();
+      withSecondPage(storage, server);
+      inWorld(
+        (world) {
+          final kept = server.rows[strategyId]!;
+          world.teammateDeletesPage(secondId());
+          world.sender.owesFreshRead(strategyId, ReadOfPage(secondId()));
+          world.settle(const Duration(seconds: 5));
+          expect(
+            world.cloud().queue.shown.pagesSeen[secondId()]?.gone,
+            isTrue,
+          );
+          server.rows[strategyId] = kept;
+          world.sender.owesFreshRead(strategyId, const ReadOfList());
+          world.settle(const Duration(seconds: 5));
+          expect(world.cloud().queue.shown.pages, contains(secondId()));
+          final before = server.readCalls.length;
+          world.sender.owesFreshRead(strategyId, ReadOfPage(secondId()));
+          world.settle(const Duration(seconds: 5));
+          expect(readsAfter(world, before), contains('page ${secondId()}'));
         },
         storage: storage,
         server: server,
