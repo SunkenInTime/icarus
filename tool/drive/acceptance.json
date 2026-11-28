@@ -63,6 +63,12 @@
     "library-save-drawings-local": {
       "fixture": "ICARUS_SIXTY_DRAWINGS_FIXTURE"
     },
+    "page-switch-window-local": {
+      "fixture": "ICARUS_SWITCH_WINDOW_FIXTURE"
+    },
+    "page-switch-restore-local": {
+      "fixture": "ICARUS_SWITCH_WINDOW_FIXTURE"
+    },
     "rectangle-without-size-local": {
       "library": true
     },
@@ -95,6 +101,10 @@
     "close-after-video-dismissed"
   ],
   "slow": {
+    "page-switch-window-local": {
+      "seconds": 1800,
+      "because": "it opens a 3,000-item page and switches pages twenty times on it. The Linux build draws in software, so on t3os a whole run took about 540 s on Hive and on the store, close to the 900 s default. Its timings are judged on the PC, not here."
+    },
     "open-time-dense-local": {
       "seconds": 2700,
       "because": "it opens a 3,000-item page twelve times. The Linux build draws in software, so on t3os a whole run took 612 s on the store and 778 s on Hive, close to the 900 s default. Its timings are judged on the PC, not here."
