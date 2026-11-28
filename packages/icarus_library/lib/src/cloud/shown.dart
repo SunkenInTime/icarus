@@ -19,10 +19,14 @@ shownTakesSeen;
 final class ShownWork {
   int contentRowsDigested = 0;
   int marksLooked = 0;
+  int itemsCompared = 0;
+  int highestCompared = 0;
 
   void reset() {
     contentRowsDigested = 0;
     marksLooked = 0;
+    itemsCompared = 0;
+    highestCompared = 0;
   }
 }
 

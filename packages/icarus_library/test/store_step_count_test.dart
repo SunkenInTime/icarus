@@ -1,0 +1,130 @@
+import 'dart:io';
+
+import 'package:icarus_library/icarus_library.dart';
+import 'package:icarus_library/src/store/store.dart' show storeWork;
+import 'package:icarus_library/take_cost.dart';
+import 'package:test/test.dart';
+
+typedef StepWork = ({
+  int visible,
+  int tallied,
+  int itemsCompared,
+  int highestCompared,
+});
+
+Future<StepWork> counted(Future<void> Function() step) async {
+  storeWork.reset();
+  shownWork.reset();
+  await step();
+  return (
+    visible: storeWork.rowsMadeVisible,
+    tallied: storeWork.rowsTallied,
+    itemsCompared: shownWork.itemsCompared,
+    highestCompared: shownWork.highestCompared,
+  );
+}
+
+Future<Map<String, StepWork>> ownMove(Bench bench, int run) async {
+  final move = bench.server.nextMove();
+  final opId = 'step-count-$run';
+  final seen = switch (await bench.store.readStrategy(takeStrategyId)) {
+    Found(:final value) => value,
+    final other => fail('the strategy could not be read: $other'),
+  };
+  final commit = await counted(
+    () async => saved(
+      await bench.store.commitAs(
+        takeAccount,
+        takeStrategyId,
+        ElementPatchOp(
+          opId: opId,
+          elementPublicId: move.id,
+          pagePublicId: takePageId,
+          expectedElementRevision: move.revision,
+          payload: move.payload,
+        ),
+        seen: seen,
+      ),
+      'an own move',
+    ),
+  );
+  final claimed = saved(
+    await bench.store.record(takeAccount, takeStrategyId, [
+      BatchClaimed(
+        clientId: 'step-count-client',
+        opIds: [opId],
+        at: DateTime.now().toUtc(),
+      ),
+    ]),
+    'claiming the move',
+  );
+  final attempt = [
+    for (final outcome in claimed.outcomes)
+      if (outcome case ReportApplied(:final effects))
+        ...effects.whereType<SendBatch>(),
+  ].single.attempt;
+  final answer = await counted(
+    () async => applied(
+      saved(
+        await bench.store.record(takeAccount, takeStrategyId, [
+          OpAnswered(
+            attempt,
+            AppliedAnswer(opId, revision: move.revision + 1, life: itemLife),
+            point: nextStamp(),
+          ),
+        ]),
+        'the applied answer',
+      ),
+      'the applied answer',
+    ),
+  );
+  final landing = await counted(() => bench.take(bench.server.landed(move)));
+  return {'commit': commit, 'applied answer': answer, 'landing': landing};
+}
+
+void main() {
+  late bool checked;
+  late Directory folder;
+  setUp(() async {
+    checked = shownTakesChecked;
+    shownTakesChecked = false;
+    folder = await Directory.systemTemp.createTemp('step-count-');
+  });
+  tearDown(() async {
+    shownTakesChecked = checked;
+    await folder.delete(recursive: true);
+  });
+
+  for (final items in const [300, 3000]) {
+    test('one moved item on a page of $items items: commit, applied answer '
+        'and landing each draw and tally at most 2 rows; the stored results '
+        'still compare every item once per map that changed', () async {
+      final bench = await Bench.open(folder, items, 'steps-$items');
+      addTearDown(bench.close);
+      for (var run = 0; run < 3; run++) {
+        await ownMove(bench, run);
+      }
+      final steps = await ownMove(bench, 3);
+      await bench.checkStored();
+      for (final MapEntry(key: step, value: work) in steps.entries) {
+        expect(work.visible, lessThanOrEqualTo(2), reason: step);
+        expect(work.tallied, lessThanOrEqualTo(2), reason: step);
+        expect(
+          work.itemsCompared,
+          lessThanOrEqualTo(6 * items + 12),
+          reason: step,
+        );
+        expect(
+          work.highestCompared,
+          lessThanOrEqualTo(2 * items + 6),
+          reason: step,
+        );
+      }
+      expect(steps['commit']!.itemsCompared, 0);
+      expect(steps['commit']!.highestCompared, 0);
+      stdout.writeln(
+        '$items items: ${[for (final MapEntry(:key, :value) in steps.entries) '$key: ${value.visible} drawn, ${value.tallied} tallied, ${value.itemsCompared} result entries and ${value.highestCompared} highest versions compared'].join('; ')}',
+      );
+    });
+  }
+}

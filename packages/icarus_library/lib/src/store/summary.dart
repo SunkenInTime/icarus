@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:collection/collection.dart';
 
 import '../json.dart';
@@ -143,26 +145,11 @@ final class PageTally {
   PageTally plusNewer(int count) => _with(newer: count);
 
   PageTally _plus(ElementRow row) {
-    final counted = switch (row) {
-      UnreadableElement(reason: Damaged()) => _with(damaged: 1),
-      UnreadableElement(reason: FromNewerBuild()) => _with(newer: 1),
-      LiveElement() || DeletedElement() => this,
-    };
-    final live = switch (row) {
-      LiveElement() => true,
-      DeletedElement() => false,
-      UnreadableElement(:final deleted) => deleted == false,
-    };
-    if (!live) return counted;
-    final agent = switch (row) {
-      LiveElement(:final payload) when payload.kind == ElementKind.agent =>
-        switch (payload.data.raw['type']) {
-          final String type => type,
-          _ => null,
-        },
-      _ => null,
-    };
-    return counted._with(
+    final (:damaged, :newer, :live, :agent) = _countOf(row);
+    if (!live) return _with(damaged: damaged, newer: newer);
+    return _with(
+      damaged: damaged,
+      newer: newer,
       items: items + 1,
       agents: agent == null
           ? agents
@@ -209,6 +196,158 @@ final class PageTally {
 
   @override
   int get hashCode => canonicalJson(toJson()).hashCode;
+}
+
+typedef _RowCount = ({int damaged, int newer, bool live, String? agent});
+
+_RowCount _countOf(ElementRow row) => (
+  damaged: row is UnreadableElement && row.reason is Damaged ? 1 : 0,
+  newer: row is UnreadableElement && row.reason is FromNewerBuild ? 1 : 0,
+  live: switch (row) {
+    LiveElement() => true,
+    DeletedElement() => false,
+    UnreadableElement(:final deleted) => deleted == false,
+  },
+  agent: switch (row) {
+    LiveElement(:final payload) when payload.kind == ElementKind.agent =>
+      switch (payload.data.raw['type']) {
+        final String type => type,
+        _ => null,
+      },
+    _ => null,
+  },
+);
+
+typedef _Place = (int, String);
+
+typedef _OriginPlace = (int, String, int);
+
+int _byOriginPlace(_OriginPlace a, _OriginPlace b) {
+  final byPlace = _byPlaceThenId((a.$1, a.$2), (b.$1, b.$2));
+  return byPlace != 0 ? byPlace : a.$3.compareTo(b.$3);
+}
+
+final class _Counted {
+  const _Counted(this.count, this.agent);
+
+  final _RowCount count;
+  final (_Place, String)? agent;
+}
+
+final class _GroupCounted {
+  const _GroupCounted(this.damaged, this.origins);
+
+  final int damaged;
+  final List<(_OriginPlace, String)> origins;
+}
+
+final class PageTallyIndex {
+  PageTallyIndex(
+    Iterable<ElementRow> elements,
+    Iterable<LineupGroupRow> lineupGroups,
+  ) {
+    for (final row in elements) {
+      setElement(row.key, row);
+    }
+    for (final row in lineupGroups) {
+      setLineupGroup(row.key, row);
+    }
+  }
+
+  final _elements = <RowKey, _Counted>{};
+  final _groups = <RowKey, _GroupCounted>{};
+  int _items = 0;
+  int _damaged = 0;
+  int _newer = 0;
+  final _agents = <String, int>{};
+  final _agentPlaces = <String, SplayTreeSet<_Place>>{};
+  final _originPlaces = <String, SplayTreeSet<_OriginPlace>>{};
+
+  Iterable<RowKey> get keys => [..._elements.keys, ..._groups.keys];
+
+  void setElement(RowKey key, ElementRow? row) {
+    if (_elements.remove(key) case final was?) _count(was, -1);
+    if (row == null) return;
+    final counted = _Counted(_countOf(row), switch (row) {
+      LiveElement(:final payload, :final sortIndex, :final publicId)
+          when payload.kind == ElementKind.agent =>
+        switch (payload.data.raw['type']) {
+          final String type => ((sortIndex, publicId), type),
+          _ => null,
+        },
+      _ => null,
+    });
+    _elements[key] = counted;
+    _count(counted, 1);
+  }
+
+  void setLineupGroup(RowKey key, LineupGroupRow? row) {
+    if (_groups.remove(key) case final was?) _countGroup(was, -1);
+    if (row == null) return;
+    final counted = _GroupCounted(row is UnreadableLineupGroup ? 1 : 0, [
+      if (row case LiveLineupGroup(
+        :final payload,
+        :final sortIndex,
+        :final publicId,
+      ))
+        if (payload.data.raw['origins'] case final List<Object?> origins)
+          for (final (index, origin) in origins.indexed)
+            if (origin case {'agent': {'type': final String type}})
+              ((sortIndex, publicId, index), type),
+    ]);
+    _groups[key] = counted;
+    _countGroup(counted, 1);
+  }
+
+  void _count(_Counted counted, int by) {
+    final (:damaged, :newer, :live, :agent) = counted.count;
+    _damaged += by * damaged;
+    _newer += by * newer;
+    if (live) {
+      _items += by;
+      if (agent != null) {
+        final now = (_agents[agent] ?? 0) + by;
+        now == 0 ? _agents.remove(agent) : _agents[agent] = now;
+      }
+    }
+    if (counted.agent case (final place, final type)) {
+      final places = _agentPlaces[type] ??= SplayTreeSet(_byPlaceThenId);
+      by > 0 ? places.add(place) : places.remove(place);
+      if (places.isEmpty) _agentPlaces.remove(type);
+    }
+  }
+
+  void _countGroup(_GroupCounted counted, int by) {
+    _damaged += by * counted.damaged;
+    for (final (place, type) in counted.origins) {
+      final places = _originPlaces[type] ??= SplayTreeSet(_byOriginPlace);
+      by > 0 ? places.add(place) : places.remove(place);
+      if (places.isEmpty) _originPlaces.remove(type);
+    }
+  }
+
+  PageTally tally({required int damaged, required int newer}) {
+    final agentTypes = [..._agentPlaces.keys]
+      ..sort(
+        (a, b) =>
+            _byPlaceThenId(_agentPlaces[a]!.first, _agentPlaces[b]!.first),
+      );
+    final originTypes =
+        [
+          for (final type in _originPlaces.keys)
+            if (!_agentPlaces.containsKey(type)) type,
+        ]..sort(
+          (a, b) =>
+              _byOriginPlace(_originPlaces[a]!.first, _originPlaces[b]!.first),
+        );
+    return PageTally(
+      items: _items,
+      agents: _agents,
+      damaged: _damaged + damaged,
+      newer: _newer + newer,
+      order: [...agentTypes, ...originTypes],
+    );
+  }
 }
 
 final class StrategySummary {
