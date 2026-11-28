@@ -1895,6 +1895,9 @@ ShownReading shownFromGroups(
 
 TrashListed _trashFrom(Object? raw, Object? unreadable) {
   if (unreadable case final String problem) return TrashUnreadable(problem);
+  if (unreadable != null) {
+    return const TrashUnreadable('the stored trash marker is not text');
+  }
   if (raw == null) return const TrashNotKnown();
   if (raw is! List<Object?>) {
     return const TrashUnreadable('the stored trash is not a list');

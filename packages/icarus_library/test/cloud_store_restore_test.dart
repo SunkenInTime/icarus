@@ -710,6 +710,44 @@ void main() {
       expect(changes.whereType<StoredTrashUnreadable>(), hasLength(1));
     });
 
+    test('a stored mark of unreadable trash that is not text reads as '
+        'trash that cannot be read, and is reported once the stored copy '
+        'loads', () async {
+      final storage = MemoryStorage();
+      final store = await openCloudStore(MemoryEngine(storage));
+      savedValue(
+        await store.addCloudStrategy(
+          testAccount,
+          stamped(headerReadOf(trashed)),
+          stampedPages([pageReadOf(trashed, 'page-a') as PageRead]),
+        ),
+      );
+      await store.close();
+      final area = strategyArea(strategyId);
+      final contents = {
+        for (final MapEntry(:key, :value) in storage.contents.entries)
+          key: {...value},
+      };
+      final header = jsonDecode(contents[area]!['read/header']!) as Map;
+      contents[area]!['read/header'] = jsonEncode({
+        ...header,
+        'trashUnreadable': 7,
+      });
+      final reopened = await openCloudStore(
+        MemoryEngine(MemoryStorage(contents)),
+      );
+      final changes = <StoreChange>[];
+      final listening = reopened.changes.listen(changes.add);
+      final cloud = await syncOf(reopened);
+      await Future<void>.delayed(Duration.zero);
+      await listening.cancel();
+      expect(
+        cloud.queue.shown.trashListed,
+        const TrashUnreadable('the stored trash marker is not text'),
+      );
+      expect(changes.whereType<StoredTrashUnreadable>(), hasLength(1));
+    });
+
     for (final (name, newerFirst) in [
       ('the older first', false),
       ('the newer first', true),
