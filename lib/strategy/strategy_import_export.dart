@@ -24,6 +24,7 @@ import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/const/sort_index_order.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/migrations/hidden_folder_repair.dart';
 import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/favorite_agents_provider.dart';
@@ -2482,8 +2483,22 @@ class StrategyImportExportService {
   _ExportLibrary _localLibraryOnDisk() {
     final folders = ref.read(localLibraryViewProvider).onDisk.folders.value;
     final folderIds = {for (final folder in folders) folder.id};
+    final underMissingParents =
+        foldersUnderMissingParents(folders, folderIds.contains).toSet();
     return _ExportLibrary(
-      folders: folders,
+      folders: [
+        for (final folder in folders)
+          underMissingParents.contains(folder)
+              ? Folder(
+                  name: folder.name,
+                  id: folder.id,
+                  dateCreated: folder.dateCreated,
+                  iconId: folder.iconId,
+                  color: folder.color,
+                  customColor: folder.customColor,
+                )
+              : folder,
+      ],
       strategies: [
         for (final strategy
             in ref.read(localLibraryViewProvider).onDisk.strategies.value)

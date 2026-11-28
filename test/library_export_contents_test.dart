@@ -233,13 +233,26 @@ void main() {
 
   test(
       'a strategy whose folder is gone comes back from a backup at the top '
-      'level of an empty library, with its pages and its picture', () async {
+      'level of an empty library, with its pages and the pictures it places',
+      () async {
     final strategies = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
     final orphan = strategies.get('strategy-set')!;
     await strategies.put(
       'strategy-set',
       orphan.copyWith(folderID: 'folder-gone'),
     );
+    final placed = {
+      for (final page in orphan.pages)
+        for (final image in page.imageData)
+          imageFileName(image.pictureId, image.fileExtension)!,
+    };
+    expect(placed, isNotEmpty);
+    final support = path.join(temp.path, 'support');
+    for (final (index, name) in placed.indexed) {
+      File(path.join(strategyFolderPath(support, 'strategy-set'), 'images',
+              name))
+          .writeAsBytesSync([7, index]);
+    }
     final service = StrategyImportExportService(container);
     final backup = await service.buildLibraryExportDirectoryForTest();
     final zip = path.join(temp.path, 'backup.zip');
@@ -249,7 +262,7 @@ void main() {
     await backup.delete(recursive: true);
     await strategies.clear();
     await Hive.box<Folder>(HiveBoxNames.foldersBox).clear();
-    await Directory(path.join(temp.path, 'support')).delete(recursive: true);
+    await Directory(support).delete(recursive: true);
 
     final imported = await service.loadFromFileDrop([XFile(zip)]);
 
@@ -261,16 +274,77 @@ void main() {
       [for (final page in back.pages) page.id],
       [for (final page in orphan.pages) page.id],
     );
-    final pictures = Directory(path.join(
-      strategyFolderPath(path.join(temp.path, 'support'), back.id),
-      'images',
-    ));
+    final pictures = path.join(strategyFolderPath(support, back.id), 'images');
+    for (final (index, name) in placed.indexed) {
+      expect(File(path.join(pictures, name)).readAsBytesSync(), [7, index]);
+    }
+  });
+
+  test(
+      'a library backup holds a folder whose parent is gone at its top level, '
+      'with what is in it, where the start-up repair puts it', () async {
+    await Hive.box<Folder>(HiveBoxNames.foldersBox).putAll({
+      'folder-stranded': Folder(
+        name: 'Stranded',
+        id: 'folder-stranded',
+        dateCreated: DateTime.utc(2026, 2, 1),
+        parentID: 'folder-gone',
+      ),
+      'folder-inside': Folder(
+        name: 'Inside',
+        id: 'folder-inside',
+        dateCreated: DateTime.utc(2026, 2, 2),
+        parentID: 'folder-stranded',
+      ),
+    });
+    final strategies = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
+    await strategies.put(
+      'strategy-stranded',
+      generatedStrategy(Optionals.set).copyWith(
+        id: 'strategy-stranded',
+        name: 'Stranded plan',
+        folderID: 'folder-stranded',
+      ),
+    );
+    await strategies.put(
+      'strategy-inside',
+      generatedStrategy(Optionals.unset).copyWith(
+        id: 'strategy-inside',
+        name: 'Inside plan',
+        folderID: 'folder-inside',
+      ),
+    );
+
+    final backup = await StrategyImportExportService(container)
+        .buildLibraryExportDirectoryForTest();
+    addTearDown(() => backup.delete(recursive: true));
+
+    final root = path.join(backup.path, libraryBackupRootDirectoryName);
+    final manifest = ArchiveManifest.fromJson(jsonDecode(
+        File(path.join(root, archiveMetadataFileName)).readAsStringSync()));
+    final stranded =
+        manifest.folders.singleWhere((folder) => folder.name == 'Stranded');
+    final inside =
+        manifest.folders.singleWhere((folder) => folder.name == 'Inside');
+    expect(stranded.parentManifestId, isNull);
+    expect(inside.parentManifestId, stranded.manifestId);
     expect(
-      [
-        for (final file in pictures.listSync().whereType<File>())
-          path.basename(file.path),
-      ],
-      contains('strategy-set-picture.png'),
+      {
+        for (final strategy in manifest.strategies)
+          strategy.name: strategy.folderManifestId,
+      },
+      containsPair('Stranded plan', stranded.manifestId),
+    );
+    expect(
+      {
+        for (final strategy in manifest.strategies)
+          strategy.name: strategy.folderManifestId,
+      },
+      containsPair('Inside plan', inside.manifestId),
+    );
+    expect(
+      Hive.box<Folder>(HiveBoxNames.foldersBox).get('folder-stranded')!.parentID,
+      'folder-gone',
     );
   });
 
