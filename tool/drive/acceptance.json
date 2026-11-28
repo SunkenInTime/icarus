@@ -60,6 +60,12 @@
     "library-copy-only-local": {
       "library": true
     },
+    "library-backup-comes-home-0-export-local": {
+      "fixture": "ICARUS_STYLED_FOLDERS_FIXTURE"
+    },
+    "library-backup-comes-home-1-import-local": {
+      "following": "library-backup-comes-home-0-export-local"
+    },
     "library-save-drawings-local": {
       "fixture": "ICARUS_SIXTY_DRAWINGS_FIXTURE"
     },
