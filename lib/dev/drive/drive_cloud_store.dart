@@ -14,9 +14,11 @@ import 'package:icarus/library_rows/page_items.dart';
 import 'package:icarus/library_store/call_governor.dart' show WordFrom;
 import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
+import 'package:icarus/library_store/landed_retiring.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/library_store/library_store_sqlite.dart';
 import 'package:icarus/library_store/server_rows.dart';
+import 'package:icarus/library_store/stall_exits.dart';
 import 'package:icarus/library_store/sender_store.dart';
 import 'package:icarus/library_store/storage_failure_words.dart';
 import 'package:icarus/providers/auth_provider.dart';
@@ -1210,14 +1212,33 @@ final class CloudStoreLog {
               '${cloud.views[entry.id]?.state}',
               problem: true,
             ),
-          if (cloud.queue.landed.isNotEmpty)
-            CloudStoreLine(
-              'CLOUDSTORE ${cloud.queue.landed.length} landed ops of '
-              '$strategyId wait for a result to show them',
-              problem: false,
-            ),
+          ..._landedLines(strategyId, cloud),
         ],
       ];
+
+  static List<CloudStoreLine> _landedLines(
+    String strategyId,
+    CloudStrategy cloud,
+  ) {
+    final reading = Retiring.landedByPage(cloud)
+        .values
+        .fold(0, (count, works) => count + works.length);
+    final waiting = cloud.queue.landed.length - reading;
+    return [
+      if (reading > 0)
+        CloudStoreLine(
+          'CLOUDSTORE $reading landed ops of $strategyId wait for a result '
+          'to show them',
+          problem: false,
+        ),
+      if (waiting > 0)
+        CloudStoreLine(
+          'CLOUDSTORE $waiting landed ops of $strategyId: '
+          '${StallExit.landedItemNotShown.title.toLowerCase()}',
+          problem: false,
+        ),
+    ];
+  }
 
   List<CloudStoreLine> closeFailed(ProviderContainer c, Object error) {
     if (!isOn(c)) return const [];

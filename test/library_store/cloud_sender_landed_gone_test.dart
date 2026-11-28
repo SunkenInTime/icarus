@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/library_store/call_governor.dart';
+import 'package:icarus/library_store/stall_exits.dart';
 import 'package:icarus_library/icarus_library.dart';
 
-import 'server_fixtures.dart' show serverRows, strategyId;
+import 'server_fixtures.dart'
+    show secondPage, servedAccount, serverRows, strategyId;
 import 'sender_world.dart';
 
 void main() {
@@ -51,43 +54,30 @@ void main() {
   });
 
   test(
-      'known behaviour, open on #915: two moves that name no page land one '
-      'after the other on the row the store held, then a teammate deletes '
-      'the page; the second stays landed, and the page list is read for it '
-      '7 times in the first hour and 6 an hour after, starting over at each '
-      'app start, with the work kept in storage', () {
+      'my edit that names no page, landed after a teammate wrote the item, '
+      'whose page then leaves while the item moves to another page, makes '
+      'no read over five hours, across an app start and a reconnect, and '
+      'the next read of the page the item is on retires it', () {
     final storage = MemoryStorage();
     final server = FakeServer();
-    List<int> hourlyListReads(World world, int hours) => [
-          for (var hour = 0; hour < hours; hour++)
-            () {
-              final from = server.readCalls.length;
-              world.settle(const Duration(hours: 1));
-              final calls = server.readCalls.skip(from).toList();
-              expect(calls.every((call) => call.page == null), isTrue);
-              return calls.length;
-            }(),
-        ];
     List<String> landed(World world) =>
         [for (final work in world.cloud().queue.landed) work.op.opId];
+    late int quiet;
     inWorld(
       (world) {
         world.addServedStrategy();
         world.settle();
-        final page =
-            serverRows().elements.whereType<LiveElement>().first.pagePublicId;
-        world.commitMove(1);
-        world.settle(const Duration(seconds: 1));
-        world.server.answerNext(strategyId, (call) async {
-          final applied = world.server.applyAll(call);
-          world.teammateDeletesPage(page);
-          return applied;
-        });
-        world.commitMove(2);
+        world.strandMyEditOffItsPage();
         world.settle(const Duration(minutes: 2));
-        expect(landed(world), ['move-2']);
-        expect(hourlyListReads(world, 3), [7, 6, 6]);
-        expect(landed(world), ['move-2']);
+        expect(landed(world), ['merge-2']);
+        expect(
+          world.sender.waitingOn(strategyId),
+          StallExit.landedItemNotShown,
+        );
+        quiet = server.readCalls.length;
+        world.settle(const Duration(hours: 3));
+        expect(server.readCalls.skip(quiet), isEmpty);
+        expect(world.sender.couldNotResolve(strategyId), isNull);
       },
       storage: storage,
       server: server,
@@ -95,9 +85,31 @@ void main() {
     );
     inWorld(
       (world) {
-        expect(landed(world), ['move-2']);
-        expect(hourlyListReads(world, 2), [7, 6]);
-        expect(landed(world), ['move-2']);
+        expect(landed(world), ['merge-2']);
+        world.settle(const Duration(hours: 1));
+        world
+          ..connection = null
+          ..connection = 2;
+        world.settle(const Duration(hours: 1));
+        expect(server.readCalls.skip(quiet), isEmpty);
+        expect(landed(world), ['merge-2']);
+        expect(
+          world.sender.waitingOn(strategyId),
+          StallExit.landedItemNotShown,
+        );
+        world.sender
+          ..liveOpened(strategyId, const ReadOfList())
+          ..liveArrived(
+            strategyId,
+            const ReadOfList(),
+            servedAccount,
+            server.answerNow(ReadCall(strategyId, null, servedAccount)),
+          );
+        world.settle(const Duration(seconds: 1));
+        expect(landed(world), ['merge-2']);
+        world.show(secondPage().page.publicId);
+        world.settle(const Duration(minutes: 1));
+        expect(landed(world), isEmpty);
       },
       storage: storage,
       server: server,

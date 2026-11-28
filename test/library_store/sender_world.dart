@@ -1079,6 +1079,39 @@ final class World {
     );
   }
 
+  OpAnswer teammateMovesToPage(String page) {
+    final first = serverRows().elements.whereType<LiveElement>().first;
+    final onServer =
+        server.rows[strategyId]!.element(first.publicId)! as LiveElement;
+    return server.teammate(
+      strategyId,
+      ElementPatchOp(
+        opId: 'teammate-to-$page',
+        elementPublicId: onServer.publicId,
+        expectedElementRevision: onServer.revision,
+        pagePublicId: page,
+        payload: onServer.payload,
+        sortIndex: 5,
+      ),
+    );
+  }
+
+  void strandMyEditOffItsPage() {
+    final page =
+        serverRows().elements.whereType<LiveElement>().first.pagePublicId;
+    secondPageOnServer();
+    commitMove(1);
+    settle(const Duration(seconds: 1));
+    teammateRotates(1);
+    server.answerNext(strategyId, (call) async {
+      final applied = server.applyAll(call);
+      teammateMovesToPage(secondPage().page.publicId);
+      teammateDeletesPage(page);
+      return applied;
+    });
+    commitMerge(2);
+  }
+
   void secondPageOnServer() {
     final header = switch (pageListRead(
       pageList(serverRows(), more: [secondPage()]),
