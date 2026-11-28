@@ -217,7 +217,9 @@ enum StallExit {
   ),
   callOut(
     title: 'A batch or a read for this strategy is out, waiting for its answer',
-    waitsFor: 'the answer, or none by the time the call is given up',
+    waitsFor: 'the answer, for as long as the call is given up after; then, '
+        'answered, to be written by the next look (a send\'s answer first '
+        'has its connection looked up)',
     calls: 'nothing more for this strategy: a live result is still taken, '
         'unless it is of the very page or page list being read',
     onScreen: Face.sending,
@@ -397,8 +399,10 @@ enum StallExit {
               'asked',
         uncheckedTooLate => 'one send again in checked form; a refusal after '
             'that climbs the lost-send ladder',
-        callOut => 'one call out per strategy, given up after '
-            '${timing.giveUpAfter.inSeconds} s',
+        callOut => 'one call out per strategy: its answer given up after '
+            '${timing.giveUpAfter.inSeconds} s, then written by the next look, '
+            'after a connection lookup given up after '
+            '${timing.lookupGiveUpAfter.inSeconds} s',
         callsCeiling => '${timing.callsOut} calls out at once across '
             'strategies',
         sendSpacing => 'the floor. It only spaces batches that are ready at '

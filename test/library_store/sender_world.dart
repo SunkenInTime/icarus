@@ -697,6 +697,16 @@ final class SlowSenderStore extends SenderStore {
   var refusesStampWrites = 0;
   void Function()? whileStampRefused;
   var baseWritesWait = Duration.zero;
+  var answerWritesWait = Duration.zero;
+  bool Function(SenderReport report)? reportThrows;
+
+  @override
+  void report(SenderReport report) {
+    if (reportThrows?.call(report) ?? false) {
+      throw StateError('the store broke on a report');
+    }
+    super.report(report);
+  }
 
   @override
   Future<ClaimResult> claim(
@@ -776,6 +786,12 @@ final class SlowSenderStore extends SenderStore {
         events.any((event) => event is BaseArrived)) {
       await Future<void>.delayed(baseWritesWait);
     }
+    if (answerWritesWait > Duration.zero &&
+        events.any((event) => event is OpAnswered)) {
+      final wait = answerWritesWait;
+      answerWritesWait = Duration.zero;
+      await Future<void>.delayed(wait);
+    }
     if (readSession) {
       final during = duringSessionWrite;
       duringSessionWrite = null;
@@ -817,6 +833,7 @@ final class World {
   final FakeServer server;
   final CloudSender sender;
   late OnOff dropsConnectionLost;
+  late OnOff elapsedThrows;
   late _Slept _slept;
   late _Shows _shows;
   late _Reconnects _reconnects;
@@ -903,6 +920,7 @@ final class World {
     final inputs = startingWith ??
         (account: servedAccount, connection: 1, signIns: 1, signOuts: 0);
     final dropsConnectionLost = OnOff();
+    final elapsedThrows = OnOff();
     final slept = _Slept();
     final shows = _Shows();
     final reconnects = _Reconnects();
@@ -936,7 +954,13 @@ final class World {
       inputs: inputs,
       timing: timing,
       clock: () => start.add(async.elapsed),
-      elapsed: () => async.elapsed - slept.value,
+      elapsed: () {
+        if (elapsedThrows.value) {
+          elapsedThrows.value = false;
+          throw StateError('the clock broke after the reply');
+        }
+        return async.elapsed - slept.value;
+      },
       recordsConnectionLost: () => !dropsConnectionLost.value,
       editorShows: () => shows.value,
       reconnect: () async {
@@ -947,6 +971,7 @@ final class World {
     fake.whyNow = sender.reading;
     final world = World._(async, engine, store!, fake, sender)
       ..dropsConnectionLost = dropsConnectionLost
+      ..elapsedThrows = elapsedThrows
       .._slept = slept
       .._shows = shows
       .._reconnects = reconnects
