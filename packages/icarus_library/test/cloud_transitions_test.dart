@@ -534,6 +534,8 @@ String outcome(Client before, Step result) {
           'standing ${standingOf(queue).name}',
         if (queue.shown.list != before.queue.shown.list)
           'page list ${queue.shown.list}',
+        if (queue.shown.trashListed != before.queue.shown.trashListed)
+          'the page list\'s trash: ${queue.shown.trashListed}',
         for (final page in {
           ...queue.shown.pageReads.keys,
           ...before.queue.shown.pageReads.keys,

@@ -1898,6 +1898,7 @@ int? _refusedLife(ReadState list) => switch (list) {
 
 bool _tookTrash(_Edit edit, ArrivedBase base, Arrival arrival) {
   if (base is! HeaderRead) return false;
+  if (createdAtOf(base.strategy) != edit.shown.strategy?.life) return false;
   final (:shown, :report) = edit.shown.withTrashFrom(base.trash, arrival.order);
   final changed = shown != edit.shown;
   edit.shown = shown;
