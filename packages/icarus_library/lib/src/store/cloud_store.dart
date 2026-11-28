@@ -1159,6 +1159,7 @@ extension _CloudStore on LibraryStore {
     Set<String> changedPages,
     StrategySummary previous,
     Account owner,
+    DateTime now,
   ) async {
     final strategy = cloud.strategy;
     if (_copiesAPage(next)) {
@@ -1257,7 +1258,7 @@ extension _CloudStore on LibraryStore {
         settings: listed.settings,
         tallies: {for (final page in pages) page: tallyOf(page)},
         elsewhere: strategy.elsewhere,
-        sync: _syncOf(owner, next, _cloudNow()),
+        sync: _syncOf(owner, next, now),
       ),
     );
   }
@@ -1761,6 +1762,7 @@ extension _CloudStore on LibraryStore {
             if (pagesNeeded(work.op).any(changedPages.contains))
               targetOf(work.op),
         };
+        final now = _cloudNow();
         final StrategySummary? kept;
         switch (await _keptSummary(
           cloud,
@@ -1770,6 +1772,7 @@ extension _CloudStore on LibraryStore {
           changedPages,
           previous,
           owner,
+          now,
         )) {
           case StorageFailed(:final failure):
             asBefore();
@@ -1777,10 +1780,10 @@ extension _CloudStore on LibraryStore {
           case Done(:final value):
             kept = value;
         }
-        final counting = storeWork._drawing;
         if (kept != null && !shownTakesChecked) {
           summary = kept;
         } else {
+          final counting = storeWork._drawing;
           final loadedRows = <Target, Iterable<String>>{
             for (final digest in cachedOnChanged)
               if (strategy.loadedPage(digest) case final loaded?) ...{
@@ -1850,7 +1853,7 @@ extension _CloudStore on LibraryStore {
                     : previous.tallies[page.publicId]!,
             },
             elsewhere: strategy.elsewhere,
-            sync: _syncOf(owner, next, _cloudNow()),
+            sync: _syncOf(owner, next, now),
           );
           if (kept != null) {
             storeWork._onlyChecked(counting);
@@ -1986,7 +1989,7 @@ extension _CloudStore on LibraryStore {
     }
     final pages = {for (final op in asked) ..._ownPages(strategy, queue, op)};
     StrategyRowSet rows;
-    switch (await (asked.every(_itemOp)
+    switch (await (asked.every(_itemOp) && !_copiesAPage(queue)
         ? _drawnRows(strategy, cloud.header, queue, {
             for (final op in asked) targetOf(op),
           })

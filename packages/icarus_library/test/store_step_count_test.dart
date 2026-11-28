@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:icarus_library/icarus_library.dart';
 import 'package:icarus_library/src/store/store.dart' show storeWork;
+import 'package:icarus_library/src/store/summary.dart' show PageTally;
 import 'package:icarus_library/take_cost.dart';
 import 'package:test/test.dart';
 
@@ -108,9 +109,27 @@ void main() {
       }
       final steps = await ownMove(bench, 3);
       await bench.checkStored();
+      final listed = switch (bench.store.library) {
+        LibraryOpen(:final list) => list.strategies.single.tallies[takePageId],
+        LibraryShut(:final failure) => fail('the library is shut: $failure'),
+      };
+      final page = switch (await bench.store.readPage(
+        takeStrategyId,
+        takePageId,
+      )) {
+        Found(:final value) => value,
+        final other => fail('the page could not be read: $other'),
+      };
+      expect(
+        listed,
+        PageTally.count(
+          elements: page.elements,
+          lineupGroups: page.lineupGroups,
+        ),
+      );
       for (final MapEntry(key: step, value: work) in steps.entries) {
-        expect(work.visible, lessThanOrEqualTo(2), reason: step);
-        expect(work.tallied, lessThanOrEqualTo(2), reason: step);
+        expect(work.visible, inInclusiveRange(1, 2), reason: step);
+        expect(work.tallied, inInclusiveRange(1, 2), reason: step);
         expect(
           work.itemsCompared,
           lessThanOrEqualTo(6 * items + 12),
