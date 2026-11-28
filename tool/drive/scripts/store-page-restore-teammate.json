@@ -27,9 +27,14 @@
   {"releaseSender": true},
   {"wait": 20},
   {"storeQueueRecord": true},
+  {"expectStoreNeedsYou": true},
+  {"shot": "{out}/mate-2-kept-move-refused-again.png"},
+  {"storeKeepMine": true},
+  {"wait": 20},
+  {"storeQueueRecord": true},
   {"storeSyncState": true},
   {"logPagesBar": true},
-  {"shot": "{out}/mate-2-after-bring-back-and-keep.png"},
+  {"shot": "{out}/mate-3-kept-again-after-the-page-is-back.png"},
   {"signal": "mate-done"},
   {"exit": 1}
 ]
