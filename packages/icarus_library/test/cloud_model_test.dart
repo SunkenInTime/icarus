@@ -60,6 +60,7 @@ final class Model {
   final bool folding;
   final Random random;
   final everRead = <String>{};
+  String? movedJustNow;
   final restoresChecked = <String>{};
   final Random replacing;
   final Random lateness;
@@ -442,6 +443,7 @@ final class Model {
     }
     if (opened > 0) count('sessions opened, checked against the model');
     checkNothingTakenGoesBack(before, result.queue, label);
+    checkItemOrder(before, result);
     if (result case NotApplicable(:final queue)) client.queue = queue;
     log.add(
       '$label -> ${switch (result) {
@@ -574,8 +576,14 @@ final class Model {
               (later) =>
                   later is PageDeleteOp && later.pagePublicId == pagePublicId,
             );
+        final shown = client.queue.shown;
         final seenGone =
-            client.queue.shown.pagesSeen[pagePublicId]?.gone ?? false;
+            (shown.pagesSeen[pagePublicId]?.gone ?? false) ||
+            !shown.pages.containsKey(pagePublicId) &&
+                !shown.trashed.containsKey(pagePublicId) &&
+                !shown.trashListed.entries.any(
+                  (page) => page.publicId == pagePublicId,
+                );
         if (!deletedAgain &&
             !seenGone &&
             visible.page(pagePublicId) is! LivePage) {
@@ -602,6 +610,36 @@ final class Model {
           );
         }
         restoresChecked.add(opId);
+      }
+    }
+  }
+
+  void checkItemOrder(CloudQueue before, Step result) {
+    if (result is! Stepped) return;
+    final sentBefore = {
+      for (final attempt in before.attempts.values) ...attempt.opIds,
+    };
+    for (final effect in result.effects) {
+      if (effect case SendBatch(:final ops)) {
+        final sentNow = {for (final op in ops) op.opId};
+        for (final op in ops) {
+          final target = targetOf(op);
+          if (target is! ElementTarget && target is! LineupTarget) continue;
+          final place = before.entry(op.opId)?.place;
+          if (place == null) continue;
+          for (final entry in before.entries.whereType<PendingOp>()) {
+            if (targetOf(entry.op) == target &&
+                entry.place < place &&
+                !sentBefore.contains(entry.id) &&
+                !sentNow.contains(entry.id)) {
+              throw StateError(
+                '${op.opId} on $target was sent before ${entry.id}, made '
+                'earlier on the same item and never sent',
+              );
+            }
+          }
+        }
+        count('sends checked for item order');
       }
     }
   }
@@ -897,6 +935,7 @@ final class Model {
       ];
       if (elsewhere.isNotEmpty && random.nextInt(4) == 0) {
         count('own moves to another page');
+        movedJustNow = target.publicId;
         return ElementPatchOp(
           opId: opId,
           elementPublicId: target.publicId,
@@ -2219,6 +2258,60 @@ final class Model {
     }
   }
 
+  void recolourAfterMove(String elementId) {
+    if (client.visible.element(elementId) case final LiveElement moved) {
+      count('recolours made right after a move');
+      edit(
+        ElementPatchOp(
+          opId: fresh('op'),
+          elementPublicId: moved.publicId,
+          expectedElementRevision: moved.revision,
+          payload: agentPayload(moved.publicId, {
+            ...moved.payload.data.toJson(),
+            'rotation': random.nextInt(360).toDouble(),
+          }),
+        ),
+      );
+    }
+  }
+
+  void deleteAndUndoAPageWithWork() {
+    final visible = client.visible;
+    final withWork = [
+      for (final entry in client.queue.entries.whereType<PendingOp>())
+        if (entry.op case ElementPatchOp(:final elementPublicId))
+          if (visible.element(elementPublicId) case LiveElement(
+            :final pagePublicId,
+          ) when visible.page(pagePublicId) is LivePage)
+            pagePublicId,
+    ];
+    final live = [
+      for (final page in visible.pages)
+        if (page is LivePage) page.publicId,
+    ];
+    if (withWork.isEmpty || live.length < 2) return;
+    final page = pick(withWork);
+    edit(pageDelete(fresh('op'), page, expected: visible.strategy.revision));
+    if (client.visible.page(page) is! TrashedPage) return;
+    edit(PageRestoreOp(opId: fresh('op'), pagePublicId: page));
+    count('own page deletes undone with work on the page');
+    if (teammates &&
+        server.exists &&
+        server.rows.page(page) is LivePage &&
+        random.nextBool()) {
+      final op = pageDelete(
+        fresh('t'),
+        page,
+        expected: server.rows.strategy.revision,
+      );
+      if (applyOp(server.rows, op) case final OpApplied done) {
+        server.write(done);
+        server.deletedAt[page] = server.now;
+        count('the page also deleted on the server');
+      }
+    }
+  }
+
   bool bringBackAndKeep(String id, StrategyOp op) {
     final visible = client.visible;
     final offered = {
@@ -2279,7 +2372,11 @@ final class Model {
     if (jump) held.clear();
     switch (random.nextInt(24)) {
       case < 6:
+        movedJustNow = null;
         edit();
+        if (movedJustNow case final moved? when random.nextBool()) {
+          recolourAfterMove(moved);
+        }
         if (making.nextInt(4) == 0) madeEdit();
       case 6:
         deleteAndPutBack();
@@ -2330,8 +2427,12 @@ final class Model {
           );
         }
       case 19:
-        final pages = [for (final page in client.base.pages) page.publicId];
-        if (pages.isNotEmpty) openPage = pick(pages);
+        if (random.nextInt(4) == 0) {
+          deleteAndUndoAPageWithWork();
+        } else {
+          final pages = [for (final page in client.base.pages) page.publicId];
+          if (pages.isNotEmpty) openPage = pick(pages);
+        }
       case _:
         if (random.nextBool()) {
           must(const ConnectionLost(), 'connection lost');

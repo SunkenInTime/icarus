@@ -1524,13 +1524,7 @@ items), and with no settings of its own unless a page list has listed them
 (`NoSettingsStored` otherwise); an edit of its settings or a copy of it is
 refused until its read. A restore that lands over the page's held content
 shows that content and owes no read: a shown page is brought up to date by its
-watch, and a page not shown may be one step behind until it is. While a restore of a
-page is queued and unanswered, nothing on that page (its items, lineup groups
-and settings) is sent, wherever it sits in the queue, and nothing moves: the
-restore goes as soon as its own order allows, then the page's edits go in the
-order they were made. An edit kept after the server refused it as its page
-deleted keeps its place, so bringing the page back and keeping the edit sends
-the restore first. A restore the server refused is not drawn (unlike
+watch, and a page not shown may be one step behind until it is. Edits made after a restore of their page wait for it; an edit made before it does not. A restore the server refused is not drawn (unlike
 other refused edits, which are the user's own work); the refusal waits for the
 user, the only answer is to let it go, and edits queued on the page wait behind
 it, then are sent and answered by the server. A page the drawn rows no longer

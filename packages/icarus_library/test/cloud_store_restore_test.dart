@@ -5,8 +5,7 @@ import 'package:icarus_library/src/cloud/codec.dart'
     show ShownRead, decodeEntry, entryToJson, shownFromGroups, shownToGroups;
 import 'package:test/test.dart';
 
-import 'cloud_page_deleted_refusal_test.dart'
-    show keepMine, refusedOnB, theyDeleted;
+import 'cloud_page_deleted_refusal_test.dart' show keepMine;
 import 'cloud_server.dart';
 import 'cloud_store_support.dart';
 import 'cloud_support.dart';
@@ -1202,217 +1201,6 @@ void main() {
     });
   });
 
-  group('edits on a page wait for a queued restore of that page, wherever '
-      'they sit, and then go in the order the player made them', () {
-    Future<List<String>> sendAllTo(LibraryStore store, Server server) async {
-      final log = <String>[];
-      for (var round = 0; round < 8; round++) {
-        final cloud = await syncOf(store);
-        if (!cloud.views.values.any((view) => view.sendable)) break;
-        final sent = await claimAll(store);
-        final answers = [
-          for (final op in sent.ops) (op, server.apply(clientId, op)),
-        ];
-        log.add(
-          [
-            for (final (op, answer) in answers)
-              '${op.opId} ${answer.runtimeType}',
-          ].join(', '),
-        );
-        await recordAll(store, [
-          for (final (_, answer) in answers)
-            OpAnswered(sent.attempt, answer, point: tick()),
-        ]);
-        await recordAll(store, [await arrivalIn(store, server.listed())]);
-        for (final page in livePagesOf(server.rows)) {
-          await recordAll(store, [
-            await arrivalIn(store, pageReadOf(server.rows, page)),
-          ]);
-        }
-      }
-      return log;
-    }
-
-    Future<(LibraryStore, Server)> questionOpen() async {
-      final store = await refusedOnB();
-      final server = Server()..rows = theyDeleted;
-      await recordAll(store, [await arrivalIn(store, server.listed())]);
-      return (store, server);
-    }
-
-    test('the preview story: the page brought back, then the move kept; the '
-        'restore goes first and the move lands once', () async {
-      final (store, server) = await questionOpen();
-      await commit(store, restoreOf('page-b'));
-      await keepMine(store, 'mine', 'kept');
-      expect(
-        [for (final entry in (await syncOf(store)).queue.entries) entry.id],
-        ['kept', 'restore'],
-      );
-      expect(
-        (await viewOf(store, 'kept')).holds,
-        contains(const BehindEntry('restore', Dependency.pageRestore)),
-      );
-      expect(await sendAllTo(store, server), [
-        'restore AppliedAnswer',
-        'kept AppliedAnswer',
-      ]);
-      expect((await syncOf(store)).queue.entries, isEmpty);
-      expect([
-        for (final op in server.firstClient.keys) op,
-      ], containsAll(['restore', 'kept']));
-    });
-
-    test(
-      'two kept edits on the page and one made while the question was '
-      'open all land, in the order they were made, after the restore',
-      () async {
-        final store = await openCloudStore(MemoryEngine(MemoryStorage()));
-        await addCloud(store, initialRows());
-        await commit(
-          store,
-          movePatch(
-            'mine',
-            elementId: 'e3',
-            pageId: 'page-b',
-            merge: FieldMerge(fields: ['position']),
-          ),
-        );
-        await commit(
-          store,
-          elementAdd('mine-add', elementId: 'e9', pageId: 'page-b'),
-        );
-        final server = Server()..rows = theyDeleted;
-        await sendAllTo(store, server);
-        expect(
-          (await viewOf(store, 'mine')).state,
-          const NeedsUser(RefusedAsPageDeleted()),
-        );
-        expect(
-          (await viewOf(store, 'mine-add')).state,
-          const NeedsUser(RefusedAsPageDeleted()),
-        );
-        await commit(store, restoreOf('page-b'));
-        await commit(
-          store,
-          elementAdd('during', elementId: 'e10', pageId: 'page-b'),
-        );
-        await keepMine(store, 'mine', 'kept');
-        await keepMine(store, 'mine-add', 'kept-add');
-        expect(
-          [for (final entry in (await syncOf(store)).queue.entries) entry.id],
-          ['kept', 'kept-add', 'restore', 'during'],
-        );
-        expect(await sendAllTo(store, server), [
-          'restore AppliedAnswer',
-          'kept AppliedAnswer, kept-add AppliedAnswer, during AppliedAnswer',
-        ]);
-        expect((await syncOf(store)).queue.entries, isEmpty);
-      },
-    );
-
-    test(
-      'a kept edit and a later edit of the same item made on top of it '
-      'keep their order: the restore, then the kept edit lands, and only '
-      'then is the later one judged; as for any edit made on top of a kept '
-      'one, it then asks the player, since the kept edit predicted no row',
-      () async {
-        final store = await refusedOnB();
-        final server = Server()..rows = theyDeleted;
-        await commit(
-          store,
-          movePatch(
-            'later',
-            elementId: 'e3',
-            pageId: 'page-b',
-            x: 30,
-            merge: FieldMerge(fields: ['position']),
-          ),
-        );
-        await recordAll(store, [await arrivalIn(store, server.listed())]);
-        await commit(store, restoreOf('page-b'));
-        await keepMine(store, 'mine', 'kept');
-        expect(
-          [for (final entry in (await syncOf(store)).queue.entries) entry.id],
-          ['kept', 'later', 'restore'],
-        );
-        expect(
-          (await viewOf(store, 'later')).holds,
-          containsAll([
-            const BehindEntry('kept', Dependency.sameRow),
-            const BehindEntry('restore', Dependency.pageRestore),
-          ]),
-        );
-        expect(await sendAllTo(store, server), [
-          'restore AppliedAnswer',
-          'kept AppliedAnswer',
-        ]);
-        expect(
-          [for (final entry in (await syncOf(store)).queue.entries) entry.id],
-          ['later'],
-        );
-        expect(
-          (await viewOf(store, 'later')).state,
-          const NeedsUser(ChangedUnseen()),
-        );
-      },
-    );
-
-    test('an edit made before my own delete of the page goes before the '
-        'delete, not behind the undo that follows it', () async {
-      final store = await storeOver(initialRows());
-      final server = Server()..rows = initialRows();
-      await commit(
-        store,
-        movePatch(
-          'before-drop',
-          elementId: 'e3',
-          pageId: 'page-b',
-          merge: FieldMerge(fields: ['position']),
-        ),
-      );
-      await commit(store, pageDelete('drop', 'page-b'));
-      await commit(store, restoreOf('page-b'));
-      expect(
-        (await viewOf(store, 'before-drop')).holds,
-        isNot(contains(const BehindEntry('restore', Dependency.pageRestore))),
-      );
-      expect(
-        (await sendAllTo(store, server)).join('; ').split(RegExp('[,;] ')),
-        [
-          'before-drop AppliedAnswer',
-          'drop AppliedAnswer',
-          'restore AppliedAnswer',
-        ],
-      );
-      expect((await syncOf(store)).queue.entries, isEmpty);
-    });
-
-    test('a restore refused because the page is gone for good releases the '
-        'waiting kept edit once the player lets it go, and the server '
-        'answers it', () async {
-      final store = await refusedOnB();
-      await recordAll(store, [
-        await arrivalIn(store, headerReadOf(theyDeleted)),
-      ]);
-      final server = Server()..rows = withoutPage(theyDeleted, 'page-b');
-      await commit(store, restoreOf('page-b'));
-      await keepMine(store, 'mine', 'kept');
-      final first = await sendAllTo(store, server);
-      expect(first, ['restore RejectedAnswer']);
-      expect((await viewOf(store, 'kept')).sendable, isFalse);
-      expect((await syncOf(store)).tally.attention, {
-        Attention.rejectedByServer: 1,
-        Attention.waitingOnRefused: 1,
-      });
-      await recordAll(store, [const UserDiscarded('restore')]);
-      final second = await sendAllTo(store, server);
-      expect(second, hasLength(1));
-      expect(second.single, startsWith('kept '));
-      expect((await viewOf(store, 'kept')).state, isA<NeedsUser>());
-    });
-  });
-
   group('the trash register: two replies in either order end the same', () {
     final entryA = (headerReadOf(trashed).trash as TrashKnown).pages.single;
     final entryB =
@@ -1516,5 +1304,199 @@ void main() {
       expect(ended, TrashKnown([entryB]));
       expect(reported, isFalse);
     });
+  });
+
+  group('without a backward hold: an unsent edit on page A, A deleted by a '
+      'teammate, and the player bringing A back', () {
+    final threePages = initialRows().withRows([
+      page('page-c', sortIndex: 2),
+      settings('page-c'),
+    ]);
+
+    ElementPatchOp moveOnA(String opId) => movePatch(
+      opId,
+      elementId: 'e1',
+      x: 25,
+      merge: FieldMerge(fields: ['position']),
+    );
+
+    ElementPatchOp moveToB(String opId) => ElementPatchOp(
+      opId: opId,
+      elementPublicId: 'e1',
+      expectedElementRevision: 1,
+      pagePublicId: 'page-b',
+      sortIndex: 0,
+      payload: (initialRows().element('e1')! as LiveElement).payload,
+    );
+
+    String faces(CloudStrategy cloud) => [
+      for (final entry in cloud.queue.entries)
+        '${entry.id}: ${cloud.views[entry.id]?.state}'
+            '${cloud.views[entry.id]?.holds.isEmpty ?? true ? '' : ' ${cloud.views[entry.id]?.holds}'}',
+      'tally ${cloud.tally.toJson()}',
+    ].join('; ');
+
+    void everyEntryAccountedFor(CloudStrategy cloud) {
+      final counted =
+          cloud.tally.waiting.values.fold(0, (a, b) => a + b) +
+          cloud.tally.attention.values.fold(0, (a, b) => a + b);
+      expect(
+        counted,
+        cloud.queue.entries.length,
+        reason: 'every entry is asking or counted: ${faces(cloud)}',
+      );
+    }
+
+    Future<List<String>> sendRound(LibraryStore store, Server server) async {
+      final sent = await claimAll(store);
+      final answers = [
+        for (final op in sent.ops) (op, server.apply(clientId, op)),
+      ];
+      await recordAll(store, [
+        for (final (_, answer) in answers)
+          OpAnswered(sent.attempt, answer, point: tick()),
+      ]);
+      await recordAll(store, [await arrivalIn(store, server.listed())]);
+      for (final page in livePagesOf(server.rows)) {
+        await recordAll(store, [
+          await arrivalIn(store, pageReadOf(server.rows, page)),
+        ]);
+      }
+      return [
+        for (final (op, answer) in answers) '${op.opId} ${answer.runtimeType}',
+      ];
+    }
+
+    Future<List<String>> idsIn(LibraryStore store) async => [
+      for (final entry in (await syncOf(store)).queue.entries) entry.id,
+    ];
+
+    for (final restoreFirst in [true, false]) {
+      test('only page A: with the restore queued '
+          '${restoreFirst ? 'before' : 'after'} the edit\'s refusal comes '
+          'back, the edit is asked about once, and kept it lands because A '
+          'is back', () async {
+        final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+        await addCloud(store, threePages);
+        final server = Server()
+          ..rows = withOp(threePages, pageDelete('their-drop', 'page-a'));
+        await commit(store, moveOnA('edit'));
+        await recordAll(store, [await arrivalIn(store, server.listed())]);
+        everyEntryAccountedFor(await syncOf(store));
+        if (restoreFirst) {
+          await commit(store, restoreOf('page-a'));
+          everyEntryAccountedFor(await syncOf(store));
+          expect(await sendRound(store, server), [
+            'edit FailedAnswer',
+            'restore AppliedAnswer',
+          ]);
+        } else {
+          expect(await sendRound(store, server), ['edit FailedAnswer']);
+          everyEntryAccountedFor(await syncOf(store));
+          await commit(store, restoreOf('page-a'));
+          everyEntryAccountedFor(await syncOf(store));
+          expect(await sendRound(store, server), ['restore AppliedAnswer']);
+        }
+        expect(await idsIn(store), ['edit']);
+        expect(
+          (await viewOf(store, 'edit')).state,
+          const NeedsUser(RefusedAsPageDeleted()),
+        );
+        everyEntryAccountedFor(await syncOf(store));
+        await keepMine(store, 'edit', 'kept');
+        expect(await sendRound(store, server), ['kept AppliedAnswer']);
+        expect(await idsIn(store), isEmpty);
+      });
+
+      test('with page B deleted in between, which the move also works on: '
+          'with the restore queued ${restoreFirst ? 'before' : 'after'} the '
+          'refusal, B\'s delete waits on the asking move, the restore waits on '
+          'B\'s delete, every entry is asking or counted, and a kept move is '
+          'refused again, so the way out is to let it go; then B\'s delete '
+          'asks "page changed" about the player\'s own let-go move (the '
+          'held-delete question to be fixed on its own), and B\'s delete, sent, is '
+          'refused because the teammate\'s delete moved the strategy on; kept, '
+          'it goes, then A comes back', () async {
+        final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+        await addCloud(store, threePages);
+        final server = Server()
+          ..rows = withOp(threePages, pageDelete('their-drop', 'page-a'));
+        await commit(store, moveToB('move'));
+        await commit(
+          store,
+          pageDelete('drop-b', 'page-b', expected: await revisionOf(store)),
+        );
+        await recordAll(store, [await arrivalIn(store, server.listed())]);
+        if (restoreFirst) await commit(store, restoreOf('page-a'));
+        everyEntryAccountedFor(await syncOf(store));
+        expect(await sendRound(store, server), ['move FailedAnswer']);
+        if (!restoreFirst) await commit(store, restoreOf('page-a'));
+        expect(await idsIn(store), ['move', 'drop-b', 'restore']);
+        expect(
+          (await viewOf(store, 'move')).state,
+          const NeedsUser(RefusedAsPageDeleted()),
+        );
+        expect(
+          (await viewOf(store, 'drop-b')).holds,
+          contains(const BehindEntry('move', Dependency.pageWork)),
+        );
+        expect(
+          (await viewOf(store, 'restore')).holds,
+          contains(const BehindEntry('drop-b', Dependency.strategyChange)),
+        );
+        expect((await syncOf(store)).tally.attention, {
+          Attention.refusedAsPageDeleted: 1,
+          Attention.waitingOnRefused: 1,
+        });
+        everyEntryAccountedFor(await syncOf(store));
+        await keepMine(store, 'move', 'kept');
+        expect(await sendRound(store, server), ['kept FailedAnswer']);
+        expect(
+          (await viewOf(store, 'kept')).state,
+          const NeedsUser(RefusedAsPageDeleted()),
+        );
+        everyEntryAccountedFor(await syncOf(store));
+        await recordAll(store, [const UserDiscarded('kept')]);
+        expect(
+          (await viewOf(store, 'drop-b')).state,
+          isA<NeedsUser>().having(
+            (state) => state.reason,
+            'reason',
+            isA<DeleteHeld>(),
+          ),
+        );
+        everyEntryAccountedFor(await syncOf(store));
+        await recordAll(store, [const UserDeletedAnyway('drop-b')]);
+        expect(await sendRound(store, server), ['drop-b RejectedAnswer']);
+        expect(
+          (await viewOf(store, 'drop-b')).state,
+          isA<NeedsUser>().having(
+            (state) => state.reason,
+            'reason',
+            isA<RefusedByServer>(),
+          ),
+        );
+        everyEntryAccountedFor(await syncOf(store));
+        await recordAll(store, [
+          UserKeptMine(
+            'drop-b',
+            pageDelete(
+              'drop-b-again',
+              'page-b',
+              expected: server.rows.strategy.revision,
+            ),
+            authored: const AuthoredNoRow(),
+          ),
+        ]);
+        expect(await sendRound(store, server), ['drop-b-again AppliedAnswer']);
+        expect(await sendRound(store, server), ['restore AppliedAnswer']);
+        expect(await idsIn(store), isEmpty);
+        expect(
+          (server.rows.element('e1')! as LiveElement).pagePublicId,
+          'page-a',
+        );
+        expect(server.rows.page('page-a'), isA<LivePage>());
+      });
+    }
   });
 }
