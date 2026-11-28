@@ -240,7 +240,8 @@ void main() {
       },
     );
 
-    test('lands whole as one batch by the server\'s rules', () {
+    test('the server accepts the add at the strategy revision the restore '
+        'produced', () {
       final server = Server()..rows = trashed;
       expect(server.apply(clientId, restoreOf('page-b')), isA<AppliedAnswer>());
       expect(
