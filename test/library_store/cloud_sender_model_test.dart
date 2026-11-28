@@ -89,9 +89,13 @@ final class Model {
           (restarts, world.readEras),
         );
       }
-      if (world.sender.sendingUnder != stamp) {
+      final under = switch (world.sender.callOf(call.strategyId)) {
+        CallOut(:final under) => under,
+        _ => null,
+      };
+      if (under != stamp) {
         broken.add('$call of ${call.strategyId} went out under '
-            '${world.sender.sendingUnder} while the inputs were $stamp');
+            '$under while the inputs were $stamp');
       }
       if (world.sender.held case final reason?) {
         broken.add('a read while sending was held ($reason)');
@@ -102,7 +106,10 @@ final class Model {
       }
     };
     server.onCall = (call) {
-      final under = world.sender.sendingUnder;
+      final under = switch (world.sender.callOf(call.strategyId)) {
+        CallOut(:final under) => under,
+        _ => null,
+      };
       if (under != stamp) {
         broken.add('a batch went out under $under while the inputs were '
             '$stamp');
