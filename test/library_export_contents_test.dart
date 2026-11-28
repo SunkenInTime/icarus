@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive_io.dart';
+import 'package:cross_file/cross_file.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -227,6 +228,49 @@ void main() {
           ),
       ],
       contains('icarus-library-backup/root_strategies/Orphan.ica'),
+    );
+  });
+
+  test(
+      'a strategy whose folder is gone comes back from a backup at the top '
+      'level of an empty library, with its pages and its picture', () async {
+    final strategies = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
+    final orphan = strategies.get('strategy-set')!;
+    await strategies.put(
+      'strategy-set',
+      orphan.copyWith(folderID: 'folder-gone'),
+    );
+    final service = StrategyImportExportService(container);
+    final backup = await service.buildLibraryExportDirectoryForTest();
+    final zip = path.join(temp.path, 'backup.zip');
+    final encoder = ZipFileEncoder()..create(zip);
+    await encoder.addDirectory(backup, includeDirName: false);
+    await encoder.close();
+    await backup.delete(recursive: true);
+    await strategies.clear();
+    await Hive.box<Folder>(HiveBoxNames.foldersBox).clear();
+    await Directory(path.join(temp.path, 'support')).delete(recursive: true);
+
+    final imported = await service.loadFromFileDrop([XFile(zip)]);
+
+    expect(imported.issues, isEmpty);
+    final back =
+        strategies.values.singleWhere((strategy) => strategy.name == orphan.name);
+    expect(back.folderID, isNull);
+    expect(
+      [for (final page in back.pages) page.id],
+      [for (final page in orphan.pages) page.id],
+    );
+    final pictures = Directory(path.join(
+      strategyFolderPath(path.join(temp.path, 'support'), back.id),
+      'images',
+    ));
+    expect(
+      [
+        for (final file in pictures.listSync().whereType<File>())
+          path.basename(file.path),
+      ],
+      contains('strategy-set-picture.png'),
     );
   });
 
