@@ -6,6 +6,7 @@ import '../strategy_rows.dart';
 import 'op_facts.dart';
 import 'pending.dart';
 import 'queue.dart';
+import 'shown.dart';
 import 'version.dart';
 
 sealed class Pages {
@@ -75,6 +76,33 @@ StrategyOp _drawnForm(PendingOp entry) =>
       _ => entry.op,
     };
 
+StrategyRowSet restoringFrom(StrategyRowSet rows, StrategyOp op, Shown shown) =>
+    switch (op) {
+      PageRestoreOp(:final pagePublicId) when rows.page(pagePublicId) == null =>
+        switch (shown.trashListed.where(
+          (page) => page.publicId == pagePublicId,
+        )) {
+          final listed when listed.isNotEmpty => rows.withRows([listed.first]),
+          _ => rows,
+        },
+      _ => rows,
+    };
+
+List<ConfirmedTrashedPage> trashOffered(
+  Shown shown,
+  Iterable<PageRow> drawn,
+  DateTime now,
+) {
+  final live = {
+    for (final page in drawn)
+      if (page is LivePage) page.publicId,
+  };
+  return [
+    for (final page in shown.trashListed)
+      if (page.restorableAt(now) && !live.contains(page.publicId)) page,
+  ];
+}
+
 StrategyRowSet visibleOver(StrategyRowSet base, CloudQueue queue, Pages pages) {
   var rows = base;
   StrategyRowSet onTop(StrategyRowSet rows, StrategyOp op) {
@@ -82,8 +110,9 @@ StrategyRowSet visibleOver(StrategyRowSet base, CloudQueue queue, Pages pages) {
       (_?, final revision?) => rebased(op, revision),
       _ => op,
     };
-    return switch (applyOp(rows, rebasedOp)) {
-      final OpApplied done => rows.withRows(done.rows),
+    final over = restoringFrom(rows, rebasedOp, queue.shown);
+    return switch (applyOp(over, rebasedOp)) {
+      final OpApplied done => over.withRows(done.rows),
       _ => rows,
     };
   }

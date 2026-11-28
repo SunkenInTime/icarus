@@ -502,13 +502,16 @@ final class HeaderRead extends ArrivedBase {
     required List<PageRow> pages,
     required List<PageSettingsRow> settings,
     this.role = const RoleUnknown(),
+    List<ConfirmedTrashedPage> trash = const [],
   }) : pages = List.unmodifiable(pages),
-       settings = List.unmodifiable(settings);
+       settings = List.unmodifiable(settings),
+       trash = List.unmodifiable(trash);
 
   final StrategyRow strategy;
   final List<PageRow> pages;
   final List<PageSettingsRow> settings;
   final StrategyRole role;
+  final List<ConfirmedTrashedPage> trash;
 }
 
 final class PageRead extends ArrivedBase {

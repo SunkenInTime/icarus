@@ -1113,7 +1113,11 @@ bool _sameHeader(Shown before, Shown after) =>
     before.list == after.list &&
     _sameInOrder(before.pages, after.pages) &&
     _sameInOrder(before.settings, after.settings) &&
-    _sameInOrder(before.highest, after.highest);
+    _sameInOrder(before.highest, after.highest) &&
+    const ListEquality<ConfirmedTrashedPage>().equals(
+      before.trashListed,
+      after.trashListed,
+    );
 
 bool _samePage(
   Shown before,
@@ -1156,6 +1160,8 @@ Map<String, Object?> _headerGroup(Shown shown) => {
     },
   }),
   'read': ?_readToJson(shown.list),
+  if (shown.trashListed.isNotEmpty)
+    'trash': [for (final page in shown.trashListed) page.toJson()],
 };
 
 Map<String, Object?> _pageGroup(Shown shown, String page, _PageRows rows) => {
@@ -1463,6 +1469,7 @@ ShownReading shownFromGroups(Map<String?, String> texts) {
   final rows = <Target, ShownRow>{};
   ReadState list = const NotReadThisSession();
   final pageReads = <String, ReadState>{};
+  final trash = <ConfirmedTrashedPage>[];
   for (final MapEntry(key: group, value: text) in texts.entries) {
     final reading = _fromText<void>(
       text,
@@ -1495,11 +1502,14 @@ ShownReading shownFromGroups(Map<String?, String> texts) {
           final pageRows = _shownRows(fields.json['pages']);
           final settingsRows = _shownRows(fields.json['settings']);
           final tops = _highest(fields.json['highest']);
+          final listedTrash = _trashFrom(fields.json['trash']);
+          if (listedTrash == null) fields.reject('an unreadable trash list');
           if (pageRows == null || settingsRows == null || tops == null) {
             fields.reject('unreadable shown rows');
           }
           return () {
             list = owed!;
+            trash.addAll(listedTrash!);
             strategy = _withLives(strategyRows!, strategyLives!)['strategy'];
             pages.addAll(_withLives(pageRows!, pageLives!));
             settings.addAll(_withLives(settingsRows!, settingsLives!));
@@ -1566,8 +1576,24 @@ ShownReading shownFromGroups(Map<String?, String> texts) {
       highest: highest,
       list: list,
       pageReads: pageReads,
+      trashListed: trash,
     ),
   );
+}
+
+List<ConfirmedTrashedPage>? _trashFrom(Object? raw) {
+  if (raw == null) return const [];
+  if (raw is! List<Object?>) return null;
+  final found = <ConfirmedTrashedPage>[];
+  for (final each in raw) {
+    switch (PageRow.decode(each)) {
+      case Read(value: final ConfirmedTrashedPage page):
+        found.add(page);
+      case _:
+        return null;
+    }
+  }
+  return found;
 }
 
 Map<String, ShownRow>? _shownRows(Object? raw) {

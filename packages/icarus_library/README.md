@@ -1513,9 +1513,18 @@ refused (`NumbersUnreadable`), and local strategies are untouched. Getting out o
 (the cached rows with landed work and then the queue applied) and the queue's
 views and tally, as recorded. A queued `PageRestoreOp` is drawn as the server
 applies it: the page is live again at its place, renamed if it is auto-named,
-and the strategy one revision on; its content reads `ContentNotRead`, with
-whatever rows the store held from before the delete, until a result of the page
-arrives. Finding a held queue changes the summary in
+and the strategy one revision on; its content reads `ContentNotRead`, with no
+items and no settings of its own (`NoSettingsStored`), until a result of the
+page arrives, so an edit of its settings or a copy of it is refused until then.
+A page the drawn rows no longer hold is restored from the page list's trash:
+the trashed pages a page list carries beside its live pages (`HeaderRead.trash`,
+kept as `Shown.trashListed` and stored with the list; a store written before
+it was kept reads it as empty). A newer page list replaces it whole, an older
+one is ignored, and no other result touches it. Only two things read it: a
+restore's application, at commit and on each draw (`restoringFrom`), and the
+trash offered for restore (`trashOffered`, the entries still restorable now
+that the drawn rows do not hold live). A page in neither is refused at commit;
+an entry the server has since purged is sent anyway and the server refuses it. Finding a held queue changes the summary in
 memory to the counts of the cached rows the held pages draw, saved with the
 next commit. Drawing a page loads the pages that hold
 the rows its queued and landed work act on, so a page draws the same in a

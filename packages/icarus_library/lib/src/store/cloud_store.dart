@@ -1643,6 +1643,9 @@ extension _CloudStore on LibraryStore {
       case Done(:final value):
         rows = value;
     }
+    for (final op in asked) {
+      rows = restoringFrom(rows, op, queue.shown);
+    }
     final madeAs = madeAsIn(queue.session.number, made);
     final pagesAsSeen = made?.pagesAsSeen ?? const {};
     final applied = <(StrategyOp, OpApplied)>[];

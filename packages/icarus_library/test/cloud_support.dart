@@ -424,17 +424,48 @@ StrategyRowSet withOp(StrategyRowSet rows, StrategyOp op) =>
       final other => fail('expected $op to apply, got $other'),
     };
 
-HeaderRead headerReadOf(StrategyRowSet rows) => HeaderRead(
-  strategy: rows.strategy,
-  pages: [
-    for (final page in rows.pages)
-      if (page is! TrashedPage) page,
-  ],
-  settings: [
-    for (final row in rows.settings)
-      if (rows.page(row.pagePublicId) is! TrashedPage) row,
-  ],
-);
+final listedDeletedAt = DateTime.utc(2026, 11, 20);
+
+const trashRetention = Duration(days: 30);
+
+ConfirmedTrashedPage listedInTheTrash(TrashedPage page, {DateTime? deletedAt}) {
+  final at = switch (page) {
+    ConfirmedTrashedPage(deletedAt: final confirmed) => confirmed,
+    PendingTrashedPage() => deletedAt ?? listedDeletedAt,
+  };
+  return switch (PageRow.decode({
+    ...page.toJson(),
+    'createdAt': createdAtOf(page) ?? fixtureLife,
+    'deleted': true,
+    'deletedAt': at.millisecondsSinceEpoch,
+    'deletedBy': switch (page) {
+      ConfirmedTrashedPage(:final deletedBy) => deletedBy.toJson(),
+      PendingTrashedPage() => 'you',
+    },
+    'restorableUntil': at.add(trashRetention).millisecondsSinceEpoch,
+  })) {
+    Read(value: final ConfirmedTrashedPage listed) => listed,
+    final other => throw StateError('not a listed trashed page: $other'),
+  };
+}
+
+HeaderRead headerReadOf(StrategyRowSet rows, {DateTime? deletedAt}) =>
+    HeaderRead(
+      strategy: rows.strategy,
+      pages: [
+        for (final page in rows.pages)
+          if (page is! TrashedPage) page,
+      ],
+      settings: [
+        for (final row in rows.settings)
+          if (rows.page(row.pagePublicId) is! TrashedPage) row,
+      ],
+      trash: [
+        for (final page in rows.pages)
+          if (page case final TrashedPage trashed)
+            listedInTheTrash(trashed, deletedAt: deletedAt),
+      ],
+    );
 
 HeaderRead headerWithTrashedRows(StrategyRowSet rows) => HeaderRead(
   strategy: rows.strategy,

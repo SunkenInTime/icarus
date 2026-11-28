@@ -504,9 +504,11 @@ final class Model {
         );
       }
     }
+    if (event is OpAnswered) leftByTheAnswer(result);
     checkStates();
     checkJustified();
     checkNothingStalls();
+    if (event is! BaseArrived) checkRestoredContentWaitsForItsRead();
     if (event is! BaseArrived && event is! ResultRefused) checkTaken();
     return result;
   }
@@ -523,6 +525,56 @@ final class Model {
       RowResult(:final page?) => [pageResult(page)],
       RowResult() => [headerReadOf(rows)],
     };
+  }
+
+  void leftByTheAnswer(Step step) {
+    if (step is! Stepped) return;
+    final left = {
+      for (final decision in step.decisions)
+        if (decision case PageLeft(:final page)) page,
+    };
+    final held = client.queue.shown.content.keys.toSet();
+    client.base = StrategyRowSet(
+      strategy: client.base.strategy,
+      pages: client.base.pages.where((page) => !left.contains(page.publicId)),
+      settings: client.base.settings.where(
+        (row) => !left.contains(row.pagePublicId),
+      ),
+      elements: client.base.elements.where(
+        (row) => held.contains(row.pagePublicId),
+      ),
+      lineupGroups: client.base.lineupGroups.where(
+        (row) => held.contains(row.pagePublicId),
+      ),
+    );
+  }
+
+  void checkRestoredContentWaitsForItsRead() {
+    final ops = [
+      for (final entry in client.queue.entries.whereType<PendingOp>())
+        entry.op,
+      for (final work in client.queue.landed) work.op,
+    ];
+    final own = {for (final op in ops) targetOf(op)};
+    final visible = client.visible;
+    for (final op in ops) {
+      if (op case PageRestoreOp(:final pagePublicId)
+          when !client.queue.shown.content.containsKey(pagePublicId)) {
+        for (final target in [
+          for (final row in visible.elementsOn(pagePublicId))
+            ElementTarget(row.publicId) as Target,
+          for (final row in visible.lineupGroupsOn(pagePublicId))
+            LineupTarget(row.publicId),
+        ]) {
+          if (!own.contains(target)) {
+            throw StateError(
+              'page $pagePublicId draws $target before its content is read',
+            );
+          }
+        }
+        count('restored pages checked to draw nothing unread');
+      }
+    }
   }
 
   void checkNothingStalls() {
@@ -1558,6 +1610,7 @@ final class Model {
       count('reads not taken on arrival: ${notTaken(result)}');
     }
     if (result case Stepped()) mirror(read.base, result);
+    checkRestoredContentWaitsForItsRead();
     checkTaken();
     final queueTook = result is Stepped && result.tookResult;
     if (!queueTook && !reliable && lateness.nextInt(3) == 0) {
@@ -2325,6 +2378,7 @@ const minimums = {
   'restores made': 100,
   'own restores answered AppliedAnswer': 30,
   'teammate page.restore': 2,
+  'restored pages checked to draw nothing unread': 500,
 };
 
 void main() {
