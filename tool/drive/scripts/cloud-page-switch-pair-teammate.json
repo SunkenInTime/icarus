@@ -1,0 +1,43 @@
+[
+  {"wait": 10},
+  {"tapIcon": "x", "optional": true},
+  {"resize": [1600, 900]},
+  {"signIn": true},
+  {"wait": 4},
+  {"waitSignal": "items-up", "seconds": 300},
+  {"openShareLink": "{out}/edit-code.txt"},
+  {"wait": 10},
+  {"tapIcon": "x", "optional": true},
+  {"key": "keyD"},
+  {"wait": 4},
+  {"expectShownPage": 2},
+  {"expectItem": "p2-{run}"},
+  {"signal": "mate-on-2"},
+
+  {"waitSignal": "added", "seconds": 180},
+  {"expectItem": "edit-{run}", "seconds": 20},
+  {"expectShownPage": 2},
+  {"expectServerPages": "edit-{run}"},
+  {"signal": "mate-saw-edit"},
+
+  {"key": "keyA"},
+  {"wait": 4},
+  {"expectShownPage": 1},
+  {"addAgent": "mate1-{run}", "agent": "brimstone", "at": [700, 600]},
+  {"waitSettled": 60},
+  {"signal": "mate-changed-1"},
+  {"waitSignal": "owner-checked-1", "seconds": 120},
+
+  {"key": "keyD"},
+  {"wait": 4},
+  {"expectShownPage": 2},
+  {"addAgent": "mate2-{run}", "agent": "viper", "at": [1000, 600]},
+  {"waitSettled": 60},
+  {"signal": "mate-changed-2"},
+
+  {"waitSignal": "owner-done", "seconds": 180},
+  {"tapIcon": "house300"},
+  {"wait": 3},
+  {"signal": "mate-done"},
+  {"exit": 1}
+]

@@ -130,7 +130,7 @@
 //                                      fails unless the text box or picture's tag
 //                                      is this color, six lowercase hex digits,
 //                                      or gray without one; lastImage as above
-//   {"expectItem": id, "gone": b?}     fails unless the item is on the page; gone flips it
+//   {"expectItem": id, "gone": b?, "seconds": s?}  fails unless the item is on the page; gone flips it; waits up to s
 //   {"expectRow": id, "gone": b?, "copy": b?, "version": n?}  the same for the server's copy of the page; copy: a copy of id
 //   {"sendRow": id, "kind": k, "data": {}, "version": n?}  adds or replaces a row as another build writes it
 //   {"expectImages": n, "lineups": m?} fails unless n pictures are on the page, m in lineups
@@ -2770,6 +2770,14 @@ Future<void> _run(Map<String, dynamic> step) async {
       _log(releasePageWatch());
     case 'waitPageWatchHeld':
       _log(await waitPageWatchHeld(c, value as num));
+    case 'deleteCloudFolder':
+      _log(await deleteCloudFolder(c, value as String));
+    case 'rememberScreenPage':
+      _log(rememberScreenPage(c, value as String));
+    case 'expectStrokeOn':
+      _log(await expectStrokeOn(c, value as String));
+    case 'expectShownPage':
+      _log(expectShownPage(c, value as int));
     case 'expectServerPages':
       _log(
         await expectServerPages(
@@ -3452,13 +3460,20 @@ Future<void> _run(Map<String, dynamic> step) async {
           '${held() ? 'held' : 'gone'}');
     case 'expectItem':
       final id = _itemId(value as String);
+      final gone = step['gone'] == true;
+      final until = DateTime.now().add(Duration(
+          milliseconds: (((step['seconds'] ?? 0) as num) * 1000).round()));
+      while (_placedItems().any((item) => item.id == id) == gone &&
+          DateTime.now().isBefore(until)) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
       final items = _placedItems().where((item) => item.id == id);
       final at = items.isEmpty
           ? 'gone'
           : '(${items.first.position.dx.toStringAsFixed(1)}, '
               '${items.first.position.dy.toStringAsFixed(1)})';
       _log('ITEM $value $at');
-      if (items.isEmpty != (step['gone'] == true)) {
+      if (items.isEmpty != gone) {
         throw StateError('$value is $at');
       }
     case 'expectTag':
