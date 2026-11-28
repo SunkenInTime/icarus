@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:icarus/const/app_provider_container.dart';
+import 'package:icarus/const/folder_icons.dart';
 import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/domain/folder.dart';
@@ -301,6 +302,11 @@ void main() {
       'in it with what it holds', () async {
     final support = path.join(temp.path, 'support');
     final folders = Hive.box<Folder>(HiveBoxNames.foldersBox);
+    final styled = folders.get('folder-1')!
+      ..iconId = FolderIconRegistry.defaultId + 3
+      ..color = FolderColor.custom
+      ..customColor = const Color(0xFF3B82F6);
+    await styled.save();
     var moved = false;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_pathProvider, (call) async {
@@ -334,7 +340,21 @@ void main() {
     final bSite =
         manifest.folders.singleWhere((folder) => folder.name == 'B site');
     expect(retakes.parentManifestId, isNull);
+    expect(retakes.iconId, FolderIconRegistry.defaultId + 3);
+    expect(retakes.color, FolderColor.custom);
+    expect(retakes.customColorValue, 0xFF3B82F6);
     expect(bSite.parentManifestId, retakes.manifestId);
+    for (final strategy in manifest.strategies) {
+      expect(
+        File(path.join(
+          backup.path,
+          libraryBackupRootDirectoryName,
+          strategy.archivePath,
+        )).existsSync(),
+        isTrue,
+        reason: strategy.archivePath,
+      );
+    }
     expect(
       {
         for (final strategy in manifest.strategies)
