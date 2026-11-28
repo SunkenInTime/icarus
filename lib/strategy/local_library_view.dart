@@ -244,8 +244,12 @@ final class StoreLibraryListing implements LibraryListing {
 }
 
 final class HiveLibraryListing implements LibraryListing {
+  HiveLibraryListing([this._strategies]);
+
+  final LibraryRecords<StrategyData>? _strategies;
+
   LibraryRecords<StrategyData> get _strategyBox =>
-      const LocalLibrary().strategyRecords;
+      _strategies ?? const LocalLibrary().strategyRecords;
 
   LibraryRecords<Folder> get _folderBox => const LocalLibrary().folderRecords;
 
