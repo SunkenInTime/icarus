@@ -197,7 +197,13 @@ void main() {
       DeletedByYou(),
     ]);
     expect(
-      Shown.nothing.taken(header, arrival: null).shown.trashListed,
+      Shown.nothing
+          .withTrashFrom(
+            header.trash,
+            const ResultOrder(session: 1, client: 2, snapshot: 41),
+          )
+          .shown
+          .trashListed,
       trash,
     );
   });
