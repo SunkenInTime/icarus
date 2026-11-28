@@ -37,6 +37,7 @@ import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/services/product_metrics.dart';
 import 'package:icarus/services/image_file_name.dart';
 import 'package:icarus/strategy/local_library.dart';
+import 'package:icarus/strategy/local_library_view.dart';
 import 'package:uuid/uuid.dart';
 
 /// The local strategies and folders waiting to move to the cloud or moving
@@ -160,13 +161,13 @@ class MoveToCloudNotifier extends Notifier<void> {
     String? cloudFolderId,
     bool importing = false,
   }) {
-    final strategy = const LocalLibrary().storedStrategy(localId);
+    final strategy = ref.read(localLibraryViewProvider).strategy(localId);
     final accountId = ref.read(cloudMediaAccountIdProvider);
     if (strategy == null || accountId == null || _isMoving(localId)) {
       return Future.value();
     }
     final name = strategy.name;
-    final leavesFolder = cloudFolderId == null && strategy.folderID != null;
+    final leavesFolder = cloudFolderId == null && strategy.folderId != null;
     _markMoving({localId});
     return _enqueue(() async {
       try {
@@ -232,8 +233,11 @@ class MoveToCloudNotifier extends Notifier<void> {
           library.storedFolders.where((f) => f.parentID == tree[i].id));
     }
     final treeIds = {for (final folder in tree) folder.id};
-    final strategies = library.storedStrategies
-        .where((s) => treeIds.contains(s.folderID))
+    final strategies = ref
+        .read(localLibraryViewProvider)
+        .strategies
+        .value
+        .where((s) => treeIds.contains(s.folderId))
         .toList()
       // Oldest edit first, so "Date updated" keeps their order in the cloud.
       ..sort((a, b) => a.lastEdited.compareTo(b.lastEdited));
@@ -265,11 +269,11 @@ class MoveToCloudNotifier extends Notifier<void> {
         for (final strategy in strategies) {
           final outcome = await _moveOne(
             strategy.id,
-            cloudFolderId: cloudFolderIds[strategy.folderID],
+            cloudFolderId: cloudFolderIds[strategy.folderId],
             accountId: accountId,
           );
           if (outcome == _Outcome.moved || outcome == _Outcome.movedLocalKept) {
-            movedInto.add(strategy.folderID!);
+            movedInto.add(strategy.folderId!);
           }
           if (outcome != _Outcome.moved) failed++;
           _unmarkMoving({strategy.id});
@@ -368,7 +372,11 @@ class MoveToCloudNotifier extends Notifier<void> {
         cloudHolds.add(folder.parentID!);
       }
       final emptyHere =
-          !library.storedStrategies.any((s) => s.folderID == folder.id) &&
+          !ref
+                  .read(localLibraryViewProvider)
+                  .strategies
+                  .value
+                  .any((s) => s.folderId == folder.id) &&
               !library.storedFolders.any((f) => f.parentID == folder.id);
       final cloudId = cloudFolderIds[folder.id]!;
       if (emptyHere && !inCloud.contains(cloudId)) {
