@@ -1480,7 +1480,11 @@ rows sit beside them, each versioned and each read back before it is written:
   shown content holds it with that digest. An item's piece is the first two
   hex characters of `digestOf('element:<id>')` or `digestOf('lineup:<id>')`,
   so a strategy has at most 256 items pieces, entries are sorted by that key,
-  and a piece holds no item twice. These rows are version 2. The version 1
+  and a piece holds no item twice. `read/header` also names, sorted, the
+  items pieces that exist, and is written again in the commit that creates
+  or empties one; a named piece that is missing, or a piece that is present
+  but not named, makes the stored results unreadable, so they are dropped,
+  reported and rebuilt from the stored rows. These rows are version 2. The version 1
   form, which kept every item of a page in its page group and items' highest
   versions in the page list's, is still read: the first write after such a
   store loads writes the version 2 form whole in that one commit, and results

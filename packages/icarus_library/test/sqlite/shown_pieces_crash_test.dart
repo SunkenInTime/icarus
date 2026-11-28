@@ -36,23 +36,35 @@ Future<Contents> answeredOnDisk() async {
   return editable(storage.contents);
 }
 
-StrategyRowSet serverAfter() => withOp(
-  withOp(initialRows(), movePatch('move', x: 40)),
-  movePatch('teammate', elementId: 'e2', x: 70),
-);
-
-Future<Recorded> sessionOpened(LibraryStore store) =>
-    recordAll(store, [const AppRestarted(build: build), reconnected()]);
-
-Future<Saving<Recorded, CommitRefusal>> landing(LibraryStore store) async =>
-    store.record(testAccount, strategyId, [
-      await arrivalIn(store, pageReadOf(serverAfter(), 'page-a')),
-    ]);
-
 final area = strategyArea(strategyId);
 
 String itemPiece(String id) =>
     'read/item/${digestOf('element:$id').substring(0, 2)}';
+
+final newcomer = [
+  for (var i = 0; i < 64; i++)
+    if (!{
+      for (final id in ['e1', 'e2', 'e3']) itemPiece(id),
+    }.contains(itemPiece('n$i')))
+      'n$i',
+].first;
+
+StrategyRowSet serverAfter() => withOp(
+  withOp(initialRows(), movePatch('move', x: 40)),
+  movePatch('teammate', elementId: 'e2', x: 70),
+).withRows([element(newcomer, sortIndex: 5)]);
+
+const replayed = Generation(client: testClient, connection: 1000);
+
+Future<Recorded> sessionOpened(LibraryStore store) => recordAll(store, [
+  const AppRestarted(build: build),
+  const ConnectionReturned(replayed),
+]);
+
+Future<Saving<Recorded, CommitRefusal>> landing(
+  LibraryStore store,
+  BaseArrived arrival,
+) => store.record(testAccount, strategyId, [arrival]);
 
 void main() {
   late Contents answered;
@@ -74,7 +86,20 @@ void main() {
       final cleanStore = await openCloudStore(MemoryEngine(clean));
       await sessionOpened(cleanStore);
       final before = editable(clean.contents);
-      expect(savedValue(await landing(cleanStore)).outcomes, isNotEmpty);
+      final arrival = BaseArrived(
+        pageReadOf(serverAfter(), 'page-a'),
+        session: (await syncOf(cleanStore)).queue.session.number,
+        point: const ResultPoint(
+          client: testClient,
+          connection: 1000,
+          snapshot: 1000000,
+          serverTime: 1000000000,
+        ),
+      );
+      expect(
+        savedValue(await landing(cleanStore, arrival)).outcomes,
+        isNotEmpty,
+      );
       await cleanStore.close();
       final after = clean.contents;
       final changed = {
@@ -86,12 +111,15 @@ void main() {
         containsAll([
           itemPiece('e1'),
           itemPiece('e2'),
+          itemPiece(newcomer),
+          'read/header',
           elementName('page-a', 'e1'),
           elementName('page-a', 'e2'),
         ]),
       );
       expect(changed.where((key) => key.startsWith('landed/')), isNotEmpty);
       expect(itemPiece('e1'), isNot(itemPiece('e2')));
+      expect(before[area]!.containsKey(itemPiece(newcomer)), isFalse);
       final areas = {...before.keys, ...after.keys};
 
       final harness = makeHarness();
@@ -100,19 +128,23 @@ void main() {
       final counting = await openCloudStore(await harness.open());
       await sessionOpened(counting);
       harness.disarm();
-      savedValue(await landing(counting));
+      savedValue(await landing(counting, arrival));
       final steps = harness.stepsSinceArmed;
       expect(steps, greaterThan(harness is SqliteCrashHarness ? 1 : 0));
 
       var landedWhole = 0;
       var leftWhole = 0;
-      for (var step = 1; step <= steps; step++) {
+      for (var step = 1; step <= steps + 1; step++) {
         await harness.start(answered);
         final store = await openCloudStore(await harness.open());
         await sessionOpened(store);
         harness.arm(step);
-        final result = await landing(store);
-        expect(harness.crashed, isTrue, reason: 'no crash at step $step');
+        final result = await landing(store, arrival);
+        expect(
+          harness.crashed,
+          step <= steps,
+          reason: 'a crash at step $step of $steps',
+        );
         await harness.crash();
         harness.disarm();
         final engine = await harness.open();
@@ -134,8 +166,8 @@ void main() {
         }
         isAfter ? landedWhole++ : leftWhole++;
       }
-      expect(leftWhole, greaterThan(0));
-      expect(landedWhole + leftWhole, steps);
+      expect(leftWhole, steps, reason: 'every cut inside the commit');
+      expect(landedWhole, 1, reason: 'the cut after the commit returned');
     });
   }
 }

@@ -285,6 +285,37 @@ void main() {
     });
   });
 
+  test('a page result that leaves an item alone checks that item\'s stored '
+      'copy, even when a later result in the same call takes it', () async {
+    shownTakesChecked = true;
+    final storage = MemoryStorage();
+    final first = await openCloudStore(MemoryEngine(storage));
+    await addCloud(first, initialRows());
+    await first.close();
+    final contents = editable(storage.contents);
+    final area = strategyArea(strategyId);
+    final key = elementName('page-a', 'e1');
+    contents[area]![key] = jsonEncode({
+      ...(jsonDecode(contents[area]![key]!) as Map<String, Object?>),
+      'sortIndex': 99,
+    });
+    final store = await reopened(MemoryStorage(contents));
+    final moved = initialRows().withRows([
+      element('e1', pageId: 'page-b', revision: 2),
+    ]);
+    expect(
+      await store.record(testAccount, strategyId, [
+        await arrivalIn(store, pageReadOf(initialRows(), 'page-a')),
+        await arrivalIn(store, pageReadOf(moved, 'page-b')),
+      ]),
+      isA<Refused<Recorded, CommitRefusal>>().having(
+        (refused) => refused.reason,
+        'reason',
+        isA<StoredRowsDisagree>(),
+      ),
+    );
+  });
+
   test('a page whose rows changed without a new revision refuses the '
       'strategy while takes are checked', () async {
     shownTakesChecked = true;

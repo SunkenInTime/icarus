@@ -1136,7 +1136,7 @@ ShownPieces shownPiecesOf(Shown shown) {
   }
   return (
     pieces: {
-      const ListPiece(): _headerGroup(shown),
+      const ListPiece(): _headerGroup(shown, members.keys),
       for (final page in _groupPages(shown))
         PagePiece(page): _pageGroup(shown, page),
       for (final MapEntry(key: piece, value: items) in members.entries)
@@ -1199,9 +1199,16 @@ ShownPieces shownPiecesSince(
     ];
   }
 
+  final named = {...members.keys};
+  for (final MapEntry(key: piece, value: items) in moved.entries) {
+    items.isEmpty ? named.remove(piece) : named.add(piece);
+  }
+  final namesChanged =
+      named.length != members.length || !named.every(members.containsKey);
   return (
     pieces: {
-      if (!_sameHeader(before, after)) const ListPiece(): _headerGroup(after),
+      if (namesChanged || !_sameHeader(before, after))
+        const ListPiece(): _headerGroup(after, named),
       for (final page in pagesAfter)
         if (!pagesBefore.contains(page) || !_samePage(before, after, page))
           PagePiece(page): _pageGroup(after, page),
@@ -1280,7 +1287,7 @@ bool _samePage(Shown before, Shown after, String page) =>
     before.pageRead(page) == after.pageRead(page) &&
     before.content.containsKey(page) == after.content.containsKey(page);
 
-Map<String, Object?> _headerGroup(Shown shown) => {
+Map<String, Object?> _headerGroup(Shown shown, Iterable<ItemsPiece> items) => {
   'version': shownResultsVersion,
   'strategy': [
     if (shown.strategy case final strategy?) _shownRow('strategy', strategy),
@@ -1307,6 +1314,7 @@ Map<String, Object?> _headerGroup(Shown shown) => {
     },
   }),
   'read': ?_readToJson(shown.list),
+  'items': [for (final piece in items) piece.piece]..sort(),
 };
 
 Map<String, Object?> _pageGroup(Shown shown, String page) => {
@@ -1626,7 +1634,19 @@ final class ShownUnreadable extends ShownReading {
   final String problem;
 }
 
-ShownReading shownFromGroups(Map<ShownPiece, String> pieces) {
+bool shownPieceReadsBack(ShownPiece piece, String text) => switch (piece) {
+  ItemsPiece() => switch (admit(text)) {
+    Admitted(:final json) => _itemsFrom(plainJson(json)) != null,
+    NotAdmitted() => false,
+  },
+  ListPiece() ||
+  PagePiece() => shownFromGroups({piece: text}, alone: true) is ShownRead,
+};
+
+ShownReading shownFromGroups(
+  Map<ShownPiece, String> pieces, {
+  bool alone = false,
+}) {
   final texts = <String?, String>{
     for (final MapEntry(:key, :value) in pieces.entries)
       if (key case ListPiece())
@@ -1639,6 +1659,7 @@ ShownReading shownFromGroups(Map<ShownPiece, String> pieces) {
       if (key case final ItemsPiece piece) piece: value,
   };
   int? form;
+  var named = <String>{};
   final contentShown = <String>{};
   ShownRow? strategy;
   final pages = <String, ShownRow>{};
@@ -1693,8 +1714,13 @@ ShownReading shownFromGroups(Map<ShownPiece, String> pieces) {
           if (!old && (tops?.keys.any(_isItem) ?? false)) {
             fields.reject('an item kept with the page list');
           }
+          final pieceNames = old
+              ? const <String>[]
+              : _namesFrom(fields.json['items']);
+          if (pieceNames == null) fields.reject('unreadable item piece names');
           return () {
             form = version;
+            named = {...?pieceNames};
             list = owed!;
             strategy = _withLives(strategyRows!, strategyLives!)['strategy'];
             pages.addAll(_withLives(pageRows!, pageLives!));
@@ -1809,6 +1835,24 @@ ShownReading shownFromGroups(Map<ShownPiece, String> pieces) {
         return ShownUnreadable(piece, problem);
     }
   }
+  if (!alone && (form == shownResultsVersion || items.isNotEmpty)) {
+    for (final piece in items.keys) {
+      if (!named.contains(piece.piece)) {
+        return ShownUnreadable(
+          piece,
+          'an item piece the page list does not name',
+        );
+      }
+    }
+    for (final name in named) {
+      if (!items.containsKey(ItemsPiece(name))) {
+        return ShownUnreadable(
+          ItemsPiece(name),
+          'an item piece the page list names is missing',
+        );
+      }
+    }
+  }
   for (final page in contentOf.keys) {
     if (!contentShown.contains(page)) {
       return ShownUnreadable(
@@ -1834,17 +1878,25 @@ ShownReading shownFromGroups(Map<ShownPiece, String> pieces) {
   );
 }
 
+List<String>? _namesFrom(Object? raw) {
+  if (raw is! List<Object?>) return null;
+  final names = <String>[];
+  for (final each in raw) {
+    if (each is! String ||
+        (names.isNotEmpty && each.compareTo(names.last) <= 0)) {
+      return null;
+    }
+    names.add(each);
+  }
+  return names;
+}
+
 typedef _ItemEntry = ({
   Target item,
   ShownRow? row,
   Version? top,
   List<(String, String)> shownOn,
 });
-
-bool shownItemsReadBack(String text) => switch (admit(text)) {
-  Admitted(:final json) => _itemsFrom(plainJson(json)) != null,
-  NotAdmitted() => false,
-};
 
 List<_ItemEntry>? _itemsFrom(Object? json) {
   if (json case {

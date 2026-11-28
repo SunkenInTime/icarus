@@ -521,11 +521,7 @@ extension _CloudStore on LibraryStore {
         (text) => same(landedFromText(work.attempt, work.position, text), work),
       ),
       _PutGroup(:final piece, :final text) =>
-        switch (piece) {
-              ItemsPiece() => shownItemsReadBack(text),
-              ListPiece() ||
-              PagePiece() => shownFromGroups({piece: text}) is ShownRead,
-            }
+        shownPieceReadsBack(piece, text)
             ? Done(Put(write.area, _groupName(piece), text))
             : wouldNot(_groupName(piece), 'does not read back as written'),
       _ => throw StateError('$write is not a cloud row'),
@@ -1196,15 +1192,8 @@ extension _CloudStore on LibraryStore {
     final area = strategy.area;
     final checked = <String>{};
     final leaving = <String>{};
-    final decided = <RowKey>{};
     final items = _ItemDigests(strategy);
     for (final decision in decisions) {
-      switch (decision) {
-        case RowTaken(:final row) || RowKept(:final row):
-          decided.add(row.key);
-        case _:
-          break;
-      }
       switch (decision) {
         case RowTaken(row: final ElementRow row):
           checked
@@ -1348,12 +1337,14 @@ extension _CloudStore on LibraryStore {
       _ => throw StateError('$target is not an item on a page'),
     };
 
+    final decidedInTake = <RowKey>{};
     for (final decision in decisions) {
       switch (decision) {
         case RowTaken(:final row):
+          decidedInTake.add(row.key);
           put(row);
-        case RowKept():
-          break;
+        case RowKept(:final row):
+          decidedInTake.add(row.key);
         case ItemLeft(:final target, :final page):
           drop(itemName(target, page));
           pages.add(page);
@@ -1371,9 +1362,10 @@ extension _CloudStore on LibraryStore {
           pages.add(page);
           if (shownTakesChecked) {
             for (final row in carried) {
-              if (!decided.contains(row.key)) unchanged(row);
+              if (!decidedInTake.contains(row.key)) unchanged(row);
             }
           }
+          decidedInTake.clear();
       }
     }
     if (shownTakesChecked) {

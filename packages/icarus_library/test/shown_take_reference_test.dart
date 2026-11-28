@@ -35,9 +35,9 @@ void main() {
       '${checks.decisionsKept} decisions kept, ${checks.unchangedDropped} '
       'unchanged rows no longer decided',
     );
-    if (seeds != 500) return;
-    expect(checks.pageTakes, greaterThan(40000));
-    expect(checks.unchangedDropped, greaterThan(130000));
+    expect(seeds, greaterThan(0));
+    expect(checks.pageTakes, greaterThan(seeds * 80));
+    expect(checks.unchangedDropped, greaterThan(seeds * 260));
   });
 
   test('over the arrival-order model, every page take gives the shown '
