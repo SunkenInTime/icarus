@@ -125,7 +125,8 @@ void main() {
         'the store took, is recorded: one read in three minutes, not the '
         'settle ladder', () {
       inWorld((world) {
-        world.commitMove(1);
+        world.teammateRotates(1);
+        world.commitMerge(1);
         world.settle();
         world.teammateDeletesPage(pageId);
         final live = listNow(world);
