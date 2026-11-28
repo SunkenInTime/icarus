@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:icarus/const/app_provider_container.dart';
+import 'package:icarus/const/folder_icons.dart';
 import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/domain/folder.dart';
@@ -33,6 +34,8 @@ final _acceptanceLibraryOut =
     Platform.environment['ICARUS_ACCEPTANCE_LIBRARY_FIXTURE'];
 final _storeHoldsOut =
     Platform.environment['ICARUS_STORE_HOLDS_LIBRARY_FIXTURE'];
+final _styledFoldersOut =
+    Platform.environment['ICARUS_STYLED_FOLDERS_FIXTURE'];
 
 const newerBuildId = 'fixture-newer-build';
 
@@ -68,6 +71,39 @@ Future<void> writeLeftBehindFixture(Directory out) async {
   );
   await Hive.close();
   expect(strategyToRows(strategyAsHiveHoldsIt(newer)), isA<StrategyRowsRefused>());
+}
+
+Future<void> writeStyledFoldersFixture(Directory out) async {
+  final outer = Folder(
+    name: 'Outer',
+    id: 'fixture-outer',
+    dateCreated: DateTime.utc(2026, 2, 1),
+    iconId: FolderIconRegistry.controllerRoleId,
+    color: FolderColor.custom,
+    customColor: const Color(0xFF3B82F6),
+  );
+  final inner = Folder(
+    name: 'Inner',
+    id: 'fixture-inner',
+    dateCreated: DateTime.utc(2026, 2, 2),
+    iconId: FolderIconRegistry.premierModeId,
+    color: FolderColor.green,
+    parentID: outer.id,
+  );
+  await openScratchHive(
+    out,
+    strategies: [
+      for (final (id, name, folder) in [
+        ('fixture-top', 'Top plan', null),
+        ('fixture-in-outer', 'Outer plan', outer.id),
+        ('fixture-in-inner', 'Inner plan', inner.id),
+      ])
+        generatedStrategy(Optionals.unset)
+            .copyWith(id: id, name: name, folderID: folder),
+    ],
+    folders: [outer, inner],
+  );
+  await Hive.close();
 }
 
 Future<void> writeStoreHoldsLibraryFixture(Directory out) async {
@@ -256,6 +292,19 @@ void main() {
     },
     skip: _storeHoldsOut == null
         ? 'set ICARUS_STORE_HOLDS_LIBRARY_FIXTURE to a new folder'
+        : false,
+  );
+
+  test(
+    'writes a library of a styled folder holding a styled folder, with a '
+    'strategy at the top level and one in each folder',
+    () async {
+      final out = Directory(_styledFoldersOut!)..createSync(recursive: true);
+      expect(out.listSync(), isEmpty, reason: 'give the fixture a new folder');
+      await writeStyledFoldersFixture(out);
+    },
+    skip: _styledFoldersOut == null
+        ? 'set ICARUS_STYLED_FOLDERS_FIXTURE to a new folder'
         : false,
   );
 
