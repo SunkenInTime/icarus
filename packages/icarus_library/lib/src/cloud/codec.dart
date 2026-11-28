@@ -1156,6 +1156,7 @@ ShownPieces shownPiecesSince(
   final changed = <Target>{};
   void differing<V>(Map<Target, V> was, Map<Target, V> now) {
     if (identical(was, now)) return;
+    shownWork.itemsCompared += now.length + was.length;
     for (final MapEntry(:key, :value) in now.entries) {
       if (!_isItem(key)) continue;
       final held = was[key];
@@ -1172,6 +1173,7 @@ ShownPieces shownPiecesSince(
     final was = before.content[page];
     final now = after.content[page];
     if (identical(was, now)) continue;
+    shownWork.itemsCompared += (now?.length ?? 0) + (was?.length ?? 0);
     for (final MapEntry(:key, :value) in (now ?? const {}).entries) {
       if (was?[key] != value) changed.addAll([?_itemOf(key)]);
     }
@@ -1281,7 +1283,12 @@ bool _sameHeader(Shown before, Shown after) =>
     _sameInOrder(before.pages, after.pages) &&
     _sameInOrder(before.settings, after.settings) &&
     (identical(before.highest, after.highest) ||
-        _sameEntries(_listHighest(before), _listHighest(after)));
+        _sameListHighest(before, after));
+
+bool _sameListHighest(Shown before, Shown after) {
+  shownWork.highestCompared += before.highest.length + after.highest.length;
+  return _sameEntries(_listHighest(before), _listHighest(after));
+}
 
 bool _samePage(Shown before, Shown after, String page) =>
     before.pageRead(page) == after.pageRead(page) &&
