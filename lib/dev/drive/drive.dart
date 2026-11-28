@@ -200,6 +200,7 @@ import 'package:icarus/providers/collab/cloud_media_cache_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/collab/remote_library_provider.dart';
+import 'package:icarus/providers/collab/held_page_watch.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/drawing_provider.dart';
@@ -786,6 +787,9 @@ Future<void> _cloudOpenTime(Map<String, dynamic> step) async {
       'page shown ${spread(shownAfter)}');
 }
 
+var _switchFramesWatched = false;
+void Function(int frame)? _switchFrameStarted;
+
 Future<void> _cloudSwitchTime(int runs) async {
   final c = appProviderContainer;
   final strategyId = c.read(strategyProvider).strategyId;
@@ -794,10 +798,27 @@ Future<void> _cloudSwitchTime(int runs) async {
     throw StateError('cloudSwitchTime needs a strategy of two pages open');
   }
   String ms(int micros) => (micros / 1000).toStringAsFixed(1);
+  String page(String? id) =>
+      id == null ? 'none' : 'page ${pages.indexOf(id) + 1}';
+  final timings = <int, ui.FrameTiming>{};
+  void heard(List<ui.FrameTiming> frames) {
+    for (final frame in frames) {
+      timings[frame.frameNumber] = frame;
+    }
+  }
+
+  SchedulerBinding.instance.addTimingsCallback(heard);
+  if (!_switchFramesWatched) {
+    _switchFramesWatched = true;
+    SchedulerBinding.instance.addPersistentFrameCallback((_) =>
+        _switchFrameStarted?.call(SchedulerBinding
+            .instance.platformDispatcher.frameData.frameNumber));
+  }
   final changed = <int>[];
   final changedDrawn = <int>[];
   final shown = <int>[];
   final shownDrawn = <int>[];
+  final details = <(List<(int, String)>, List<(int, int)>, int)>[];
   for (var run = 1; run <= runs; run++) {
     await _waitFor(
       () =>
@@ -811,27 +832,56 @@ Future<void> _cloudSwitchTime(int runs) async {
     final clock = Stopwatch();
     final pictureChanged = Completer<int>();
     final targetShown = Completer<int>();
+    final events = <(int, String)>[];
+    final frames = <(int, int)>[];
+    void event(String what) => events.add((clock.elapsedMicroseconds, what));
     void note(Completer<int> moment) {
       if (!moment.isCompleted) moment.complete(clock.elapsedMicroseconds);
     }
 
     bool showsTarget() =>
         c.read(canvasShowsProvider.notifier).shows(strategyId, to);
+    HeldPageWatch.told = (what, watched) => event('watch of ${page(watched)} '
+        '$what');
+    _switchFrameStarted = (frame) {
+      if (!pictureChanged.isCompleted || !targetShown.isCompleted) {
+        frames.add((clock.elapsedMicroseconds, frame));
+      }
+    };
     final subscriptions = [
-      c.listen(transitionProvider, (_, now) {
-        if (now.phase == PageTransitionPhase.animating &&
-                now.targetPageId == to ||
-            now.phase == PageTransitionPhase.idle && showsTarget()) {
+      c.listen(transitionProvider.select((state) => state.phase), (_, now) {
+        event('transition ${now.name}');
+        final state = c.read(transitionProvider);
+        if (now == PageTransitionPhase.animating && state.targetPageId == to ||
+            now == PageTransitionPhase.idle && showsTarget()) {
           note(pictureChanged);
         }
       }),
       c.listen(canvasShowsProvider, (_, __) {
+        event('canvas shows '
+            '${page(c.read(canvasShowsProvider.notifier).pageShownOf(strategyId))}');
         if (!showsTarget()) return;
         note(targetShown);
         if (c.read(transitionProvider).phase == PageTransitionPhase.idle) {
           note(pictureChanged);
         }
       }),
+      c.listen(
+        remoteEditorSnapshotProvider
+            .select((state) => state.valueOrNull?.activePage),
+        (before, now) {
+          final sameRows = before != null &&
+              now != null &&
+              _pageRowsOf(before) == _pageRowsOf(now);
+          event('server copy of ${page(now?.page.publicId)} set, '
+              '${sameRows ? 'the same revisions and rows as before' : 'changed from ${before == null ? 'none' : '${page(before.page.publicId)} ${_pageRowsOf(before)}'} to ${now == null ? 'none' : _pageRowsOf(now)}'}');
+        },
+      ),
+      c.listen(
+        strategyPageSessionProvider.select((state) => state.isApplyingPage),
+        (_, now) => event(now ? 'session applying a page' : 'session applied'),
+      ),
+      c.listen(agentProvider, (_, __) => event('canvas agents replaced')),
     ];
     Future<int> drawnAfter(Future<int> moment) async {
       await moment;
@@ -845,30 +895,84 @@ Future<void> _cloudSwitchTime(int runs) async {
       drawnAfter(pictureChanged.future),
       drawnAfter(targetShown.future),
     ]).timeout(const Duration(seconds: 30));
-    for (final subscription in subscriptions) {
-      subscription.close();
-    }
     changed.add(await pictureChanged.future);
     changedDrawn.add(drawn[0]);
     shown.add(await targetShown.future);
     shownDrawn.add(drawn[1]);
-    _log('CLOUDSWITCH run $run: page ${pages.indexOf(to) + 1} ($to); the '
+    _log('CLOUDSWITCH run $run: ${page(to)} ($to); the '
         'picture changed ${ms(changed.last)} ms after the key, drawn by '
         '${ms(changedDrawn.last)} ms; the page on the canvas after '
         '${ms(shown.last)} ms, drawn by ${ms(shownDrawn.last)} ms');
     await Future<void>.delayed(const Duration(seconds: 1));
+    for (final subscription in subscriptions) {
+      subscription.close();
+    }
+    HeldPageWatch.told = null;
+    _switchFrameStarted = null;
+    details.add((events, frames, shown.last));
+  }
+  await Future<void>.delayed(const Duration(seconds: 2));
+  SchedulerBinding.instance.removeTimingsCallback(heard);
+  String frameWords((int, int) frame) {
+    final (at, number) = frame;
+    final timing = timings[number];
+    return timing == null
+        ? 'frame $number from ${ms(at)} ms, not timed'
+        : 'frame $number from ${ms(at)} ms: build '
+            '${ms(timing.buildDuration.inMicroseconds)} ms, raster '
+            '${ms(timing.rasterDuration.inMicroseconds)} ms';
+  }
+
+  final swapBuilds = <int>[];
+  final swapRasters = <int>[];
+  for (final (index, (events, frames, swappedAt)) in details.indexed) {
+    _log('CLOUDSWITCHDETAIL run ${index + 1}: ${[
+      for (final (at, what) in events) '${ms(at)} $what',
+    ].join('; ')} | ${frames.map(frameWords).join('; ')}');
+    final swapFrame =
+        frames.where((frame) => frame.$1 >= swappedAt).firstOrNull;
+    if (swapFrame case (final startedAt, final number)
+        when timings[number] != null) {
+      final timing = timings[number]!;
+      swapBuilds.add(timing.buildDuration.inMicroseconds);
+      swapRasters.add(timing.rasterDuration.inMicroseconds);
+      final next = frames.where((frame) => frame.$1 > startedAt).firstOrNull;
+      _log('CLOUDSWITCHFRAME run ${index + 1}: the page reached the canvas at '
+          '${ms(swappedAt)} ms; the first frame after it, $number, from '
+          '${ms(startedAt)} ms, build ${ms(timing.buildDuration.inMicroseconds)} '
+          'ms, raster ${ms(timing.rasterDuration.inMicroseconds)} ms; between '
+          'the swap and the next frame${next == null ? '' : ' (from ${ms(next.$1)} ms)'}: ${[
+        for (final (at, what) in events)
+          if (at >= swappedAt && (next == null || at < next.$1))
+            '${ms(at)} $what',
+      ].join('; ')}');
+    }
   }
   String spread(List<int> values) {
+    if (values.isEmpty) return 'none timed';
     final sorted = [...values]..sort();
     return 'median ${ms(sorted[sorted.length ~/ 2])} ms, '
         'worst ${ms(sorted.last)} ms';
   }
 
-  _log('CLOUDSWITCH summary $runs switches between two pages: key to the '
+  _log('CLOUDSWITCH summary $runs switches between two pages'
+      '${HeldPageWatch.endDelay > Duration.zero ? ', each page watch ending '
+          '${HeldPageWatch.endDelay.inMilliseconds} ms late' : ''}: key to the '
       'picture changing ${spread(changed)}, drawn ${spread(changedDrawn)}; '
       'key to the page on the canvas ${spread(shown)}, drawn '
-      '${spread(shownDrawn)}');
+      '${spread(shownDrawn)}; the first frame after the page reached the '
+      'canvas: build ${spread(swapBuilds)}, raster ${spread(swapRasters)}');
 }
+
+String _pageRowsOf(RemotePageSnapshot snapshot) =>
+    'page r${snapshot.page.revision} content r${snapshot.content.revision} '
+    '${snapshot.elements.length} elements ${[
+      for (final row in snapshot.elements)
+        '${row.publicId}@${row.revision}${row.deleted ? 'x' : ''}',
+    ].join(',')} ${snapshot.lineups.length} lineups ${[
+      for (final row in snapshot.lineups)
+        '${row.publicId}@${row.revision}${row.deleted ? 'x' : ''}',
+    ].join(',')}';
 
 int _markersOn(StrategyPage page) =>
     page.agentData.length + page.abilityData.length;
@@ -2697,6 +2801,9 @@ Future<void> _run(Map<String, dynamic> step) async {
       await _cloudOpenTime(step);
     case 'cloudSwitchTime':
       await _cloudSwitchTime(value as int);
+    case 'delayPageWatchEnd':
+      HeldPageWatch.endDelay = Duration(milliseconds: value as int);
+      _log('PAGEWATCH a page watch that ends now waits $value ms first');
     case 'logMemory':
       _log(memoryLine(value as String));
     case 'editToSaved':
