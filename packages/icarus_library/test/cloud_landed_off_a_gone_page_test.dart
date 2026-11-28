@@ -152,4 +152,92 @@ void main() {
       expect(landedMine(client), isTrue);
     });
   });
+
+  group('two of my edits of the item land one after the other on the row '
+      'the store held, before any read, and the page then leaves', () {
+    Client landBoth() {
+      final client = readA();
+      landMine(client, revision: 2, at: 6);
+      client.edit(
+        movePatch(
+          'mine-again',
+          expected: 2,
+          x: 50,
+          merge: FieldMerge(fields: ['position']),
+        ),
+      );
+      final attempt = client.claim(['mine-again']);
+      client.must(
+        OpAnswered(
+          attempt,
+          const AppliedAnswer('mine-again', revision: 3, life: fixtureLife),
+          point: pointAt(7),
+        ),
+      );
+      return client;
+    }
+
+    bool landed(Client client, String opId) =>
+        client.queue.landed.any((work) => work.op.opId == opId);
+
+    final firstOnly = withOp(
+      initialRows(),
+      movePatch('mine', x: 40, merge: FieldMerge(fields: ['position'])),
+    );
+
+    test('the removal retires the first and keeps the second, which draws '
+        'nothing', () {
+      final client = landBoth();
+      client.must(arrivalAt(client, const PageGone('page-a'), pointAt(11)));
+      expect(landed(client, 'mine'), isFalse);
+      expect(landed(client, 'mine-again'), isTrue);
+    });
+
+    test('a read of page A from before it left, showing the item with only '
+        'my first edit, arrives late and is dropped as older', () {
+      final client = landBoth();
+      client.must(arrivalAt(client, const PageGone('page-a'), pointAt(11)));
+      final late = client.step(
+        arrivalAt(client, pageReadOf(firstOnly, 'page-a'), pointAt(8)),
+      );
+      expect(late, isA<NotApplicable>());
+      expect(
+        client.queue.shown.rows,
+        isNot(contains(const ElementTarget('e1'))),
+      );
+    });
+
+    test('a read of page A on a later connection, whose server time is '
+        'before my second answer, waits for that session\'s page list, and '
+        'the list without A leaves the item out', () {
+      final client = landBoth();
+      client.must(arrivalAt(client, const PageGone('page-a'), pointAt(11)));
+      final late = client.step(
+        arrivalAt(
+          client,
+          pageReadOf(firstOnly, 'page-a'),
+          pointAt(12, time: answerTime + 6, later: 1),
+        ),
+      );
+      expect(
+        (late as Stepped).effects,
+        contains(const PageResultDeferred('page-a')),
+      );
+      expect(
+        client.queue.shown.rows,
+        isNot(contains(const ElementTarget('e1'))),
+      );
+      client.must(
+        arrivalAt(
+          client,
+          listWithout(initialRows(), 'page-a'),
+          pointAt(13, later: 1),
+        ),
+      );
+      expect(
+        client.queue.shown.rows,
+        isNot(contains(const ElementTarget('e1'))),
+      );
+    });
+  });
 }
