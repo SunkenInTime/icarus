@@ -10,6 +10,7 @@ typedef StepWork = ({
   int tallied,
   int itemsCompared,
   int highestCompared,
+  int entriesCopied,
 });
 
 Future<StepWork> counted(Future<void> Function() step) async {
@@ -21,6 +22,7 @@ Future<StepWork> counted(Future<void> Function() step) async {
     tallied: storeWork.rowsTallied,
     itemsCompared: shownWork.itemsCompared,
     highestCompared: shownWork.highestCompared,
+    entriesCopied: shownWork.entriesCopied,
   );
 }
 
@@ -119,11 +121,17 @@ void main() {
           lessThanOrEqualTo(2 * items + 6),
           reason: step,
         );
+        expect(
+          work.entriesCopied,
+          lessThanOrEqualTo(7 * items + 60),
+          reason: step,
+        );
       }
       expect(steps['commit']!.itemsCompared, 0);
       expect(steps['commit']!.highestCompared, 0);
+      expect(steps['commit']!.entriesCopied, 0);
       stdout.writeln(
-        '$items items: ${[for (final MapEntry(:key, :value) in steps.entries) '$key: ${value.visible} drawn, ${value.tallied} tallied, ${value.itemsCompared} result entries and ${value.highestCompared} highest versions compared'].join('; ')}',
+        '$items items: ${[for (final MapEntry(:key, :value) in steps.entries) '$key: ${value.visible} drawn, ${value.tallied} tallied, ${value.itemsCompared} result entries and ${value.highestCompared} highest versions compared, ${value.entriesCopied} entries copied into shown results'].join('; ')}',
       );
     });
   }

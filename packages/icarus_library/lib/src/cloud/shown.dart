@@ -21,16 +21,28 @@ final class ShownWork {
   int marksLooked = 0;
   int itemsCompared = 0;
   int highestCompared = 0;
+  int entriesCopied = 0;
 
   void reset() {
     contentRowsDigested = 0;
     marksLooked = 0;
     itemsCompared = 0;
     highestCompared = 0;
+    entriesCopied = 0;
   }
 }
 
 final shownWork = ShownWork();
+
+Map<K, V> _copied<K, V>(Map<K, V> map) {
+  shownWork.entriesCopied += map.length;
+  return Map.unmodifiable(map);
+}
+
+Set<T> _copiedSet<T>(Set<T> set) {
+  shownWork.entriesCopied += set.length;
+  return Set.unmodifiable(set);
+}
 
 final class TakesDiffer extends StateError {
   TakesDiffer(String page)
@@ -888,22 +900,22 @@ final class Shown {
     Map<String, ResultOrder> leftAt = const {},
     this.fence,
   }) : marks = marks ?? Marks.none,
-       leftAt = Map.unmodifiable(leftAt),
-       pagesSeen = Map.unmodifiable(pagesSeen),
-       pagesTaken = Map.unmodifiable(pagesTaken),
-       pagesRefusedAt = Map.unmodifiable(pagesRefusedAt),
-       pageReads = Map.unmodifiable({
+       leftAt = _copied(leftAt),
+       pagesSeen = _copied(pagesSeen),
+       pagesTaken = _copied(pagesTaken),
+       pagesRefusedAt = _copied(pagesRefusedAt),
+       pageReads = _copied({
          for (final MapEntry(:key, :value) in pageReads.entries)
            if (value is! NotReadThisSession) key: value,
        }),
-       goneThisSession = Set.unmodifiable(goneThisSession),
-       highest = Map.unmodifiable(highest),
-       pages = Map.unmodifiable(pages),
-       trashed = Map.unmodifiable(trashed),
-       tombstones = Map.unmodifiable(tombstones),
-       settings = Map.unmodifiable(settings),
-       content = Map.unmodifiable(content),
-       rows = Map.unmodifiable(rows);
+       goneThisSession = _copiedSet(goneThisSession),
+       highest = _copied(highest),
+       pages = _copied(pages),
+       trashed = _copied(trashed),
+       tombstones = _copied(tombstones),
+       settings = _copied(settings),
+       content = _copied(content),
+       rows = _copied(rows);
 
   static final nothing = Shown(
     strategy: null,

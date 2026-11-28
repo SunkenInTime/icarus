@@ -30,6 +30,7 @@ final class StepCost {
   final _tallied = <int>[];
   final _itemsCompared = <int>[];
   final _highestCompared = <int>[];
+  final _copied = <int>[];
 
   Future<T> measure<T>(EngineClock clock, Future<T> Function() step) async {
     storeWork.reset();
@@ -47,6 +48,7 @@ final class StepCost {
     _tallied.add(storeWork.rowsTallied);
     _itemsCompared.add(shownWork.itemsCompared);
     _highestCompared.add(shownWork.highestCompared);
+    _copied.add(shownWork.entriesCopied);
     return value;
   }
 
@@ -54,7 +56,8 @@ final class StepCost {
       '${_ms(_median(_wall))} | ${_ms(_median(_disk))} | '
       '${_median(_decided)} | ${_median(_rows)} | ${_median(_groups)} | '
       '${_median(_chars)} | ${_median(_visible)} | ${_median(_tallied)} | '
-      '${_median(_itemsCompared)} | ${_median(_highestCompared)}';
+      '${_median(_itemsCompared)} | ${_median(_highestCompared)} | '
+      '${_median(_copied)}';
 }
 
 Future<Map<String, StepCost>> writeCosts(Directory folder, int items) async {
@@ -328,9 +331,10 @@ Future<void> measureStoreCosts() async {
       ..writeln(
         '| Items | Step | ms | SQLite ms | Rows decided | Rows '
         'written | Groups written | Group chars | Rows made visible | Rows '
-        'tallied | Results entries compared | Highest compared |',
+        'tallied | Results entries compared | Highest compared | Shown '
+        'entries copied |',
       )
-      ..writeln('|---|---|---|---|---|---|---|---|---|---|---|---|');
+      ..writeln('|---|---|---|---|---|---|---|---|---|---|---|---|---|');
     for (final items in storeCostSizes) {
       for (final MapEntry(key: step, value: cost) in (await writeCosts(
         folder,
