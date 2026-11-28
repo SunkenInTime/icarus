@@ -1280,11 +1280,12 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
           return true;
         },
       );
-      if (shownPageId == null || superseded()) return _PageSwitch.superseded;
+      if (shownPageId == null) return _PageSwitch.superseded;
+      unawaited(remote.watchShownPage());
+      if (superseded()) return _PageSwitch.superseded;
       if (animated && direction != null) {
         _updateHydrationBookkeeping(shownPageId);
       }
-      unawaited(remote.watchShownPage());
       return _PageSwitch.switched;
     }
 

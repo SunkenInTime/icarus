@@ -3471,6 +3471,46 @@ void main() {
     });
 
     test(
+        'a page clicked as the switch puts its page on the canvas, whose own '
+        'switch stays, leaves the page on the canvas watched', () async {
+      final (:container, :remote, queue: _) = await openOnPageOne();
+      remote.onFetchPage = (pageId) async {
+        if (pageId == one.publicId) {
+          throw StateError('page 1 cannot be read');
+        }
+      };
+      final session = container.read(strategyPageSessionProvider.notifier);
+      Future<void>? clickingBack;
+      final swapping = container.listen(canvasShowsProvider, (_, now) {
+        if (now case ShowsPage(:final pageId)
+            when pageId == two.publicId && clickingBack == null) {
+          scheduleMicrotask(
+            () => clickingBack = session.setActivePage(one.publicId),
+          );
+        }
+      });
+      addTearDown(swapping.close);
+
+      await session.setActivePageAnimated(
+        two.publicId,
+        direction: PageTransitionDirection.forward,
+      );
+      await clickingBack;
+      await _settle();
+
+      expect(clickingBack, isNotNull);
+      expect(
+        container.read(strategyPageSessionProvider).activePageId,
+        two.publicId,
+      );
+      expect(
+        container.read(canvasShowsProvider),
+        isA<ShowsPage>().having((shows) => shows.pageId, 'page', two.publicId),
+      );
+      expect(remote.watchedPageIds, contains(two.publicId));
+    });
+
+    test(
         'a canvas change queued on a microtask as the switch flips lands after '
         'the swap, on the page switched to, and is handed over for it',
         () async {
