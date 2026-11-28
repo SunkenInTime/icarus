@@ -1799,7 +1799,6 @@ final class Shown {
     content: content,
     rows: rows,
     trashListed: trashListed,
-    trashAt: trashAt,
   );
 
   static Taken _checkedTake(String page, Taken Function(bool reuse) take) {

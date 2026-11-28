@@ -574,7 +574,11 @@ final class Model {
               (later) =>
                   later is PageDeleteOp && later.pagePublicId == pagePublicId,
             );
-        if (!deletedAgain && visible.page(pagePublicId) is! LivePage) {
+        final seenGone =
+            client.queue.shown.pagesSeen[pagePublicId]?.gone ?? false;
+        if (!deletedAgain &&
+            !seenGone &&
+            visible.page(pagePublicId) is! LivePage) {
           throw StateError('page $pagePublicId is restored but not drawn live');
         }
         for (final target in [
