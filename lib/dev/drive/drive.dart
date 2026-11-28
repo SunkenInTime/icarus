@@ -2736,6 +2736,10 @@ Future<void> _run(Map<String, dynamic> step) async {
       );
     case 'expectStoreNeedsYou':
       (await storeNeedsYou(c)).forEach(_log);
+    case 'storeRestorePage':
+      _log(await storeRestorePage(c));
+    case 'storeKeepMine':
+      (await storeKeepMine(c)).forEach(_log);
     case 'storeUseCloud':
       _log(await storeUseCloud(c, value as String));
     case 'storeSyncState':
