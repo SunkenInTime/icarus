@@ -472,17 +472,48 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
   ),
 };
 
+final _storeOnly = <String, (Map<String, Object?>, store.StrategyOp)>{
+  'page.restore': (
+    {'opId': 'op', 'type': 'page.restore', 'pagePublicId': 'p'},
+    const store.PageRestoreOp(opId: 'op', pagePublicId: 'p'),
+  ),
+};
+
 void main() {
-  test('the cases cover all fourteen op types', () {
+  test('the cases cover all fifteen op types', () {
     expect(
-      {for (final (_, op) in _pairs.values) op.type},
+      {
+        for (final (_, op) in _pairs.values) op.type,
+        for (final (_, op) in _storeOnly.values) op.type,
+      },
       store.OpType.values.toSet(),
     );
     expect(
-      {for (final (op, _) in _pairs.values) op.type.wireName},
+      {
+        for (final (op, _) in _pairs.values) op.type.wireName,
+        for (final (wire, _) in _storeOnly.values) wire['type'],
+      },
       {for (final type in store.OpType.values) type.wireName},
     );
   });
+
+  for (final MapEntry(key: name, value: (wire, storeOp))
+      in _storeOnly.entries) {
+    test(
+        '$name, which only the library sends, is sent in the shape the '
+        'server takes and read back', () {
+      expect(
+        _json.equals(storeOp.toJson(), wire),
+        isTrue,
+        reason: 'library ${storeOp.toJson()}\nserver  $wire',
+      );
+      final decoded = switch (store.StrategyOp.decode(wire)) {
+        store.Read(:final value) => value,
+        store.CouldNotRead(:final problem) => fail(problem),
+      };
+      expect(decoded, storeOp);
+    });
+  }
 
   for (final MapEntry(key: name, value: (appOp, storeOp)) in _pairs.entries) {
     test('$name is sent the same by the app and the library', () {

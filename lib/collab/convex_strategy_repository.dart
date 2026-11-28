@@ -273,6 +273,7 @@ class ConvexStrategyRepository {
                 strategyPublicId: strategyPublicId,
                 shareToken: _optional(shareToken),
                 accountSubject: _optional(accountSubject),
+                includeTrashed: const ConvexOptional.present(true),
               )
               .fetch(),
         ),
