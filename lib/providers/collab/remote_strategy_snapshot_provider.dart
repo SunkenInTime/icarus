@@ -10,6 +10,7 @@ import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/page_changes.dart';
 import 'package:icarus/collab/page_made_here.dart';
+import 'package:icarus/config/drive_build.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
@@ -17,6 +18,7 @@ import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
+import 'package:icarus/providers/collab/held_page_watch.dart';
 import 'package:icarus/providers/collab/strategy_copy_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/share_link_provider.dart';
@@ -612,14 +614,13 @@ class RemoteEditorSnapshotNotifier
           : 0,
     );
     final scope = _copyScope;
-    _pageSubscription = ref
-        .read(editorSubscriptionsProvider)
-        .page(
+    final watch = ref.read(editorSubscriptionsProvider).page(
           strategyPublicId: strategyPublicId,
           pagePublicId: pagePublicId,
           shareToken: _shareToken,
-        )
-        .listen(
+        );
+    _pageSubscription =
+        (driveBuild ? HeldPageWatch.of(watch, pagePublicId) : watch).listen(
       (page) {
         _keepPage(page, askedAt: DateTime.now(), scope: scope);
         if (epoch != _pageEpoch ||

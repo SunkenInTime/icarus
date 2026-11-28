@@ -49,7 +49,7 @@
 //   {"resize": [w, h]}                 the window
 //   {"typeText": t}                    replaces the text in the last text field
 // Editor content
-//   {"addAgent": id, "at": [x, y], "agent": "jett"?, "cone": "viewCone90"?, "facing": degrees?, "length": n?, "enemy": b?}
+//   {"addAgent": id, "at": [x, y]?, "agent": "jett"?, "cone": "viewCone90"?, "facing": degrees?, "length": n?, "enemy": b?}
 //   {"addHighTide": id, "at": [x, y], "wall": [[dx, dy], ...]?}
 //   {"addSmoke": id, "at": [x, y]}     {"addText": id, "at": [x, y], "text": t?}
 //   {"setCaption": id, "text": t}      {"setWeapon": id, "weapon": name}  {"setWallPath": id, "path": [[x, y], ...]}
@@ -185,6 +185,7 @@ import 'package:icarus/dev/drive/drive_library_timings.dart';
 import 'package:icarus/dev/drive/drive_load_copy_cost.dart';
 import 'package:icarus/dev/drive/drive_page_assets.dart';
 import 'package:icarus/dev/drive/drive_page_take.dart';
+import 'package:icarus/dev/drive/drive_page_watch.dart';
 import 'package:icarus/dev/drive/drive_screens.dart';
 import 'package:icarus/dev/drive/clickable.dart';
 import 'package:icarus/interactive_map.dart';
@@ -2212,7 +2213,10 @@ Future<void> _run(Map<String, dynamic> step) async {
                 isAlly: isAlly,
               ),
       );
-      await _place(id, _point(step, 'at'), (p) => agents.updatePosition(p, id));
+      if (step.containsKey('at')) {
+        await _place(
+            id, _point(step, 'at'), (p) => agents.updatePosition(p, id));
+      }
     case 'liveHandOffCost':
       final shown =
           c.read(remoteEditorSnapshotProvider).valueOrNull?.activePage;
@@ -2760,6 +2764,20 @@ Future<void> _run(Map<String, dynamic> step) async {
       _log(holdSender(c));
     case 'releaseSender':
       _log(releaseSender(c));
+    case 'holdPageWatch':
+      _log(holdPageWatch());
+    case 'releasePageWatch':
+      _log(releasePageWatch());
+    case 'waitPageWatchHeld':
+      _log(await waitPageWatchHeld(c, value as num));
+    case 'expectServerPages':
+      _log(
+        await expectServerPages(
+          c,
+          value as String,
+          pages: ((step['pages'] ?? 1) as num).toInt(),
+        ),
+      );
     case 'storeMove':
       final by = step['by'] as List;
       _log(
