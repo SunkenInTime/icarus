@@ -2159,31 +2159,37 @@ void main() {
         });
       }
 
-      test('a shown row stored in two page groups drops the stored results '
+      test('a shown item stored in two pieces drops the stored results '
           'and loads the strategy from its stored rows', () async {
         final storage = MemoryStorage();
         var store = await openCloudStore(MemoryEngine(storage));
         await addCloud(store, initialRows());
         await store.close();
         final contents = editable(storage.contents);
-        final groups = <String, Map<String, Object?>>{
-          for (final key in contents[area]!.keys)
-            if (key.startsWith('read/page/'))
-              key: jsonDecode(contents[area]![key]!) as Map<String, Object?>,
-        };
-        final a = groups.values.firstWhere((g) => g['page'] == 'page-a');
-        final bKey = groups.keys.firstWhere(
-          (k) => groups[k]!['page'] == 'page-b',
-        );
-        final b = groups[bKey]!;
-        final e1 = (a['rows']! as List<Object?>)
+        String pieceOf(String item) =>
+            'read/item/${digestOf(item).substring(0, 2)}';
+        final aKey = pieceOf('element:e1');
+        final pieceA =
+            jsonDecode(contents[area]![aKey]!) as Map<String, Object?>;
+        final e1 = (pieceA['items']! as List<Object?>)
             .cast<List<Object?>>()
-            .firstWhere((row) => row[0] == 'element:e1');
-        b['rows'] = [
-          ...b['rows']! as List<Object?>,
-          ['element:e1', 'page-b', e1[2], e1[3]],
-        ];
-        contents[area]![bKey] = canonicalJson(b);
+            .firstWhere((entry) => entry[0] == 'element:e1');
+        final other = [
+          for (final id in ['e2', 'e3'])
+            if (pieceOf('element:$id') != aKey) pieceOf('element:$id'),
+        ].first;
+        final held =
+            jsonDecode(contents[area]![other]!) as Map<String, Object?>;
+        contents[area]![other] = canonicalJson({
+          ...held,
+          'items': [...held['items']! as List<Object?>, e1]
+            ..sort(
+              (a, b) => ((a! as List<Object?>)[0]! as String).compareTo(
+                (b! as List<Object?>)[0]! as String,
+              ),
+            ),
+        });
+        final bKey = ([aKey, other]..sort()).last;
         final disk = MemoryStorage(contents);
         store = await openCloudStore(MemoryEngine(disk));
         final dropped = store.changes
@@ -2198,7 +2204,7 @@ void main() {
           StoredResultsDropped(
             strategyPublicId: strategyId,
             group: bKey,
-            problem: 'shown results: a shown row stored in two page groups',
+            problem: 'a shown item stored in two pieces',
           ),
         ]);
         expect(disk.contents[area]![bKey], isNot(contents[area]![bKey]));

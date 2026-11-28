@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:icarus_library/icarus_library.dart';
 import 'package:icarus_library/src/cloud/codec.dart'
-    show ShownRead, shownFromGroups, shownToGroups;
+    show ListPiece, ShownRead, shownFromGroups, shownToGroups;
 import 'package:test/test.dart';
 
 import 'cloud_lives_test.dart' show asTheServerHoldsIt, newerLife;
@@ -513,21 +513,21 @@ void main() {
         '"evidence":{"strategyLife":$fixtureLife}}}]}';
 
     test('is written as allOf', () {
-      final read = shownToGroups(shown)[null]!['read']! as Map;
+      final read = shownToGroups(shown)[const ListPiece()]!['read']! as Map;
       expect(jsonEncode(read['owedSince']), fixture);
     });
 
     test('reads back, and an earlier single debt still reads', () {
-      final group = shownToGroups(shown)[null]!;
+      final group = shownToGroups(shown)[const ListPiece()]!;
       final stored = jsonEncode(group);
       expect(stored, contains(fixture));
-      final read = shownFromGroups({null: stored});
+      final read = shownFromGroups({const ListPiece(): stored});
       expect((read as ShownRead).shown.list, shown.list);
       final earlier = stored.replaceFirst(
         fixture,
         '{"session":3,"client":1,"snapshot":9}',
       );
-      final single = shownFromGroups({null: earlier});
+      final single = shownFromGroups({const ListPiece(): earlier});
       expect(
         ((single as ShownRead).shown.list as ReadOwed).since,
         ResultAtOrAfter(orderAt(9)),

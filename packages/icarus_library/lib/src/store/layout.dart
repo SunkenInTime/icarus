@@ -1,8 +1,8 @@
-import 'dart:typed_data';
-
-import 'package:crypto/crypto.dart';
-
+import '../cloud/codec.dart' show shownPieceDigits;
+import '../digest.dart';
 import '../rows.dart';
+
+export '../digest.dart';
 
 const libraryArea = 'library';
 
@@ -11,19 +11,6 @@ const formatKey = 'format';
 const storeFormat = 2;
 
 const strategyAreaPrefix = 's/';
-
-const _digestLength = 32;
-
-String digestOf(String text) {
-  final bytes = ByteData(text.length * 2);
-  for (var i = 0; i < text.length; i++) {
-    bytes.setUint16(i * 2, text.codeUnitAt(i), Endian.little);
-  }
-  return sha256
-      .convert(bytes.buffer.asUint8List())
-      .toString()
-      .substring(0, _digestLength);
-}
 
 final _digest = RegExp(r'^[0-9a-f]{32}$');
 
@@ -39,7 +26,7 @@ String strategyArea(String strategyPublicId) =>
     '$strategyAreaPrefix${digestOf(strategyPublicId)}';
 
 const longestName =
-    'content/'.length + _digestLength + '/e/'.length + _digestLength;
+    'content/'.length + digestLength + '/e/'.length + digestLength;
 
 sealed class StoreArea {
   const StoreArea();
@@ -229,6 +216,20 @@ final class PageReadName extends StoreName {
   String get name => '${readPrefix}page/$digest';
 }
 
+final class ItemsReadName extends StoreName {
+  const ItemsReadName(this.piece);
+
+  final String piece;
+
+  @override
+  String get name => '${readPrefix}item/$piece';
+}
+
+final _hex = RegExp(r'^[0-9a-f]+$');
+
+bool _isPiece(String text) =>
+    text.length == shownPieceDigits && _hex.hasMatch(text);
+
 final class UnknownKindName extends StoreName {
   const UnknownKindName(this.page, this.name);
 
@@ -292,6 +293,8 @@ StoreName readName(StoreArea area, String name) =>
       (StrategyArea(), ['read', 'header']) => const HeaderReadName(),
       (StrategyArea(), ['read', 'page', final digest]) when _isDigest(digest) =>
         PageReadName(digest),
+      (StrategyArea(), ['read', 'item', final piece]) when _isPiece(piece) =>
+        ItemsReadName(piece),
       (StrategyArea(), ['assets', final digest]) when _isDigest(digest) =>
         AssetsName(digest),
       (StrategyArea(), ['page', final digest]) when _isDigest(digest) =>
@@ -333,6 +336,7 @@ bool isCloudName(StoreName name) => switch (name) {
   LandedName() ||
   HeaderReadName() ||
   PageReadName() ||
+  ItemsReadName() ||
   AssetsName() => true,
   ForeignName(:final name) => isCloudKey(name),
   _ => false,

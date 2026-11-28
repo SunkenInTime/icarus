@@ -63,42 +63,53 @@ Future<void> takePage(
 Future<Shown> shownIn(LibraryStore store) async =>
     (await syncOf(store)).queue.shown;
 
+int piecesOf(Iterable<String> items) =>
+    {for (final id in items) digestOf('element:$id').substring(0, 2)}.length;
+
 Contents olderBuildDigests(Contents contents) {
   String older(String digest) => digest.split('').reversed.join();
-  Object? rewritten(Object? group) => switch (group) {
-    {'rows': final List<Object?> rows, 'content': final List<Object?>? content}
-        when group is Map<String, Object?> =>
-      {
-        ...group,
-        'rows': [
-          for (final row in rows)
-            if (row case [
-              final key,
-              final page,
-              final revision,
-              final String d,
-            ])
-              [key, page, revision, older(d)]
-            else
-              row,
-        ],
-        'content': content == null
-            ? null
-            : [
-                for (final part in content)
-                  if (part case [final key, final String d])
-                    [key, older(d)]
+  Object? rewritten(Object? piece) => switch (piece) {
+    {'items': final List<Object?> items} when piece is Map<String, Object?> => {
+      ...piece,
+      'items': [
+        for (final item in items)
+          if (item case [
+            final key,
+            final row,
+            final top,
+            final List<Object?> shownOn,
+          ])
+            [
+              key,
+              if (row case [
+                final page,
+                final revision,
+                final String d,
+                final life,
+              ])
+                [page, revision, older(d), life]
+              else
+                row,
+              top,
+              [
+                for (final part in shownOn)
+                  if (part case [final page, final String d])
+                    [page, older(d)]
                   else
                     part,
               ],
-      },
-    _ => group,
+            ]
+          else
+            item,
+      ],
+    },
+    _ => piece,
   };
   return {
     for (final MapEntry(key: area, value: keys) in contents.entries)
       area: {
         for (final MapEntry(:key, :value) in keys.entries)
-          key: key.contains('read/page/')
+          key: key.contains('read/item/')
               ? jsonEncode(rewritten(jsonDecode(value)))
               : value,
       },
@@ -175,7 +186,10 @@ void main() {
         expect(shownWork.contentRowsDigested, changed);
         expect(storeWork.rowsEncoded, changed);
         expect(storeWork.rowsCompared, changed + 1);
-        expect(storeWork.resultGroupsEncoded, 2);
+        expect(
+          storeWork.resultGroupsEncoded,
+          piecesOf([for (var i = 0; i < changed; i++) 'e$i']),
+        );
         shownWork.reset();
         storeWork.reset();
         await takePage(store, dense(round: 1, changed: changed));
@@ -186,8 +200,8 @@ void main() {
       });
     }
 
-    test('on one page of three encodes the page list\'s results and that '
-        'page\'s, and leaves the other pages\' as stored', () async {
+    test('on one page of three encodes the one piece holding the item that '
+        'changed, and leaves the list\'s and every page\'s', () async {
       shownTakesChecked = false;
       final store = await openCloudStore(MemoryEngine(MemoryStorage()));
       await addCloud(store, threePages());
@@ -200,7 +214,7 @@ void main() {
       expect(shownWork.contentRowsDigested, 1);
       expect(storeWork.rowsEncoded, 1);
       expect(storeWork.rowsCompared, 2);
-      expect(storeWork.resultGroupsEncoded, 2);
+      expect(storeWork.resultGroupsEncoded, 1);
     });
   });
 

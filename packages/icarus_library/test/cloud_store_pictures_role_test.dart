@@ -301,7 +301,7 @@ void main() {
           counts.written,
           containsAll([
             (area, assetsName('page-a')),
-            (area, 'read/page/${digestOf('page-a')}'),
+            (area, 'read/item/${digestOf('element:e1').substring(0, 2)}'),
           ]),
         );
       },
