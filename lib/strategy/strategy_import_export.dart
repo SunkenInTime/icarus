@@ -24,6 +24,7 @@ import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/const/sort_index_order.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/migrations/hidden_folder_repair.dart';
 import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/favorite_agents_provider.dart';
@@ -2481,22 +2482,42 @@ class StrategyImportExportService {
     return _localLibraryOnDisk();
   }
 
-  _ExportLibrary _localLibraryOnDisk() => _ExportLibrary(
-        folders: ref.read(localLibraryViewProvider).onDisk.folders.value,
-        strategies: [
-          for (final strategy
-              in ref.read(localLibraryViewProvider).onDisk.strategies.value)
-            (
-              id: strategy.id,
-              name: strategy.name,
-              folderId: strategy.folderId,
-            ),
-        ],
-        writeStrategy: (strategy, directory) async => (
-          path: await zipStrategy(id: strategy.id, saveDir: directory),
-          name: strategy.name,
-        ),
-      );
+  _ExportLibrary _localLibraryOnDisk() {
+    final folders = ref.read(localLibraryViewProvider).onDisk.folders.value;
+    final folderIds = {for (final folder in folders) folder.id};
+    final underMissingParents =
+        foldersUnderMissingParents(folders, folderIds.contains).toSet();
+    return _ExportLibrary(
+      folders: [
+        for (final folder in folders)
+          underMissingParents.contains(folder)
+              ? Folder(
+                  name: folder.name,
+                  id: folder.id,
+                  dateCreated: folder.dateCreated,
+                  iconId: folder.iconId,
+                  color: folder.color,
+                  customColor: folder.customColor,
+                )
+              : folder,
+      ],
+      strategies: [
+        for (final strategy
+            in ref.read(localLibraryViewProvider).onDisk.strategies.value)
+          (
+            id: strategy.id,
+            name: strategy.name,
+            folderId: folderIds.contains(strategy.folderId)
+                ? strategy.folderId
+                : null,
+          ),
+      ],
+      writeStrategy: (strategy, directory) async => (
+        path: await zipStrategy(id: strategy.id, saveDir: directory),
+        name: strategy.name,
+      ),
+    );
+  }
 
   /// The signed-in user's own cloud library, My Library's cloud half: their
   /// folders and strategies, not what others shared with them. Null when

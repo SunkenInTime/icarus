@@ -1187,7 +1187,14 @@ void main() {
           'page p1',
         ]);
         expect(world.cloud().queue.landed, isEmpty);
-        expect(world.sender.looks - looks, lessThanOrEqualTo(2));
+        expect(
+          world.sender.looks - looks,
+          lessThanOrEqualTo(3),
+          reason: 'one look issues the read, one writes its answer, and one '
+              'more answers the wake that write raises: a call is not '
+              'awaited inside a pass, and a wake is cleared only at the top '
+              'of a pass',
+        );
       });
     });
 

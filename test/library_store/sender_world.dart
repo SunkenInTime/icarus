@@ -163,7 +163,7 @@ final class FakeServer {
   void Function(ServerCall call)? onCall;
   void Function(ReadCall call)? onRead;
   DateTime Function()? clock;
-  String? Function()? whyNow;
+  String? Function(String strategyId)? whyNow;
   StoreReadOutcome? Function(ReadCall call)? overrideRead;
   late final stamps = StampSource(
     varies,
@@ -527,7 +527,7 @@ final class FakeServer {
   Future<StoreReadOutcome> _read(ReadCall call) {
     call
       ..at = clock?.call()
-      ..why = whyNow?.call()
+      ..why = whyNow?.call(call.strategyId)
       ..role = roles[call.strategyId] ?? StoreReadRole.owner;
     if (call.at case final at?) {
       final key = (call.strategyId, call.page);
@@ -697,6 +697,16 @@ final class SlowSenderStore extends SenderStore {
   var refusesStampWrites = 0;
   void Function()? whileStampRefused;
   var baseWritesWait = Duration.zero;
+  var answerWritesWait = Duration.zero;
+  bool Function(SenderReport report)? reportThrows;
+
+  @override
+  void report(SenderReport report) {
+    if (reportThrows?.call(report) ?? false) {
+      throw StateError('the store broke on a report');
+    }
+    super.report(report);
+  }
 
   @override
   Future<ClaimResult> claim(
@@ -776,6 +786,12 @@ final class SlowSenderStore extends SenderStore {
         events.any((event) => event is BaseArrived)) {
       await Future<void>.delayed(baseWritesWait);
     }
+    if (answerWritesWait > Duration.zero &&
+        events.any((event) => event is OpAnswered)) {
+      final wait = answerWritesWait;
+      answerWritesWait = Duration.zero;
+      await Future<void>.delayed(wait);
+    }
     if (readSession) {
       final during = duringSessionWrite;
       duringSessionWrite = null;
@@ -817,6 +833,8 @@ final class World {
   final FakeServer server;
   final CloudSender sender;
   late OnOff dropsConnectionLost;
+  late OnOff elapsedThrows;
+  late OnOff clockThrows;
   late _Slept _slept;
   late _Shows _shows;
   late _Reconnects _reconnects;
@@ -903,6 +921,8 @@ final class World {
     final inputs = startingWith ??
         (account: servedAccount, connection: 1, signIns: 1, signOuts: 0);
     final dropsConnectionLost = OnOff();
+    final elapsedThrows = OnOff();
+    final clockThrows = OnOff();
     final slept = _Slept();
     final shows = _Shows();
     final reconnects = _Reconnects();
@@ -935,8 +955,20 @@ final class World {
       clientId: clientId,
       inputs: inputs,
       timing: timing,
-      clock: () => start.add(async.elapsed),
-      elapsed: () => async.elapsed - slept.value,
+      clock: () {
+        if (clockThrows.value) {
+          clockThrows.value = false;
+          throw StateError('the clock broke');
+        }
+        return start.add(async.elapsed);
+      },
+      elapsed: () {
+        if (elapsedThrows.value) {
+          elapsedThrows.value = false;
+          throw StateError('the clock broke after the reply');
+        }
+        return async.elapsed - slept.value;
+      },
       recordsConnectionLost: () => !dropsConnectionLost.value,
       editorShows: () => shows.value,
       reconnect: () async {
@@ -944,9 +976,11 @@ final class World {
         reconnects.then?.call();
       },
     );
-    fake.whyNow = () => sender.reading;
+    fake.whyNow = sender.reading;
     final world = World._(async, engine, store!, fake, sender)
       ..dropsConnectionLost = dropsConnectionLost
+      ..elapsedThrows = elapsedThrows
+      ..clockThrows = clockThrows
       .._slept = slept
       .._shows = shows
       .._reconnects = reconnects

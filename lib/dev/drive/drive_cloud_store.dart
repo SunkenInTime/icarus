@@ -693,6 +693,7 @@ Future<String> waitStoreHeld(
     final sender = _sender(c);
     final viewer = sender.readWord(strategyId);
     if (standingOf(cloud.queue) == Standing.editAccessLost &&
+        sender.callOf(strategyId) is NothingOut &&
         cloud.queue.entries.isNotEmpty &&
         viewer != null &&
         viewer.cannot == null &&
@@ -722,7 +723,7 @@ Future<String> waitStoreReading(ProviderContainer c, Duration within) async {
   final until = DateTime.now().add(within);
   while (true) {
     if (sender.reads > before) {
-      if (sender.reading case final why?) {
+      if (sender.reading(storedCloudStrategy(c)) case final why?) {
         return 'CLOUDSTORE the sender had a read in flight when this step '
             'looked: $why; it may be answered or lost before the network '
             'returns; sender ${_senderWords(c)}';
@@ -1232,7 +1233,8 @@ final class CloudStoreLog {
         ...stopping,
         const CloudStoreLine(
           'CLOUDSTORE the store was not compared with the server: the sender '
-          'was still in a step, so the store could still change',
+          'was still in a step or had a call out, so the store could still '
+          'change',
           problem: true,
         ),
       ];
