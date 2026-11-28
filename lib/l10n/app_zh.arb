@@ -1043,6 +1043,7 @@
   "folderMsgDeleteWhileMoving": "此文件夹中有内容正在移至云端。请等移动完成后再删除。",
   "folderMsgUpdateCloudFailed": "无法更新此云端文件夹。请再试一次。",
   "folderMsgMoveCloudFailed": "无法移动此云端文件夹。请再试一次。",
+  "folderMsgMoveFailed": "无法将此文件夹移到那里。它仍在原来的位置。",
   "strategyMsgCreatedNotOpened": "战术已创建，但无法打开。请从云端资料库中打开。",
   "strategyMsgTooLargeToDuplicate": "此战术太大，无法创建副本。",
   "strategyMsgDuplicateFailed": "无法创建此战术的副本。请再试一次。",

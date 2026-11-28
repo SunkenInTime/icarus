@@ -1043,6 +1043,7 @@
   "folderMsgDeleteWhileMoving": "このフォルダー内の項目をクラウドに移動中です。移動が終わってから削除してください。",
   "folderMsgUpdateCloudFailed": "このクラウドのフォルダーを更新できませんでした。もう一度お試しください。",
   "folderMsgMoveCloudFailed": "このクラウドのフォルダーを移動できませんでした。もう一度お試しください。",
+  "folderMsgMoveFailed": "このフォルダーをそこへ移動できませんでした。元の場所に残っています。",
   "strategyMsgCreatedNotOpened": "作戦を作成しましたが、開けませんでした。クラウドのライブラリから開いてください。",
   "strategyMsgTooLargeToDuplicate": "この作戦は大きすぎるため複製できません。",
   "strategyMsgDuplicateFailed": "この作戦を複製できませんでした。もう一度お試しください。",

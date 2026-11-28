@@ -350,9 +350,17 @@ class FolderProvider extends Notifier<String?> {
 
     final folder = const LocalLibrary().storedFolder(folderID);
 
-    if (folder != null) {
-      (await const LocalLibrary().moveFolder(folder, parentID)).orThrow();
+    if (folder == null) return CloudLibraryActionResult.succeeded;
+    final moved = await const LocalLibrary().moveFolder(folder, parentID);
+    if (moved case LibraryWriteFailed(error: FolderPlaceRefused())) {
+      final message = ref.read(l10nProvider).folderMsgMoveFailed;
+      Settings.showToast(
+        message: message,
+        backgroundColor: Settings.tacticalVioletTheme.destructive,
+      );
+      return CloudLibraryActionResult.failed(message);
     }
+    moved.orThrow();
     return CloudLibraryActionResult.succeeded;
   }
 
