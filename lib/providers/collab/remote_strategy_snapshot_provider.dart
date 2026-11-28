@@ -62,6 +62,20 @@ class StrategyNotKeptOffline implements Exception {
 /// the shell and pages come from that copy instead, marked
 /// [RemoteStrategyShell.fromCopy], and the live reads that answer later
 /// replace them.
+sealed class ShownPageWatch {
+  const ShownPageWatch();
+}
+
+final class ShownPageWatched extends ShownPageWatch {
+  const ShownPageWatched();
+}
+
+final class ShownPageNotWatched extends ShownPageWatch {
+  const ShownPageNotWatched(this.error);
+
+  final Object error;
+}
+
 class RemoteEditorSnapshotNotifier
     extends AsyncNotifier<RemoteEditorSnapshot?> {
   String? _activeStrategyPublicId;
@@ -263,6 +277,42 @@ class RemoteEditorSnapshotNotifier
         stackTrace: stackTrace,
       );
       return null;
+    }
+  }
+
+  void showFetchedPage(RemotePageSnapshot fetched) {
+    _activePagePublicId = fetched.page.publicId;
+    _readEpoch += 1;
+    _pageEpoch += 1;
+    _subscribedPagePublicId = null;
+    _replacePage(fetched);
+  }
+
+  Future<ShownPageWatch> watchShownPage() async {
+    final strategyPublicId = _activeStrategyPublicId;
+    final pagePublicId = _activePagePublicId;
+    if (strategyPublicId == null ||
+        pagePublicId == null ||
+        pagePublicId == _subscribedPagePublicId) {
+      return const ShownPageWatched();
+    }
+    try {
+      await _startPageSubscription(strategyPublicId, pagePublicId);
+      return const ShownPageWatched();
+    } catch (error, stackTrace) {
+      _pageSubscription = null;
+      _reportWarning(
+        'Watching the page shown after a page switch failed; trying again.',
+        source: 'remote_editor:page_watch_after_switch',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _refreshDebounce?.cancel();
+      _refreshDebounce = Timer(
+        const Duration(milliseconds: 120),
+        () => unawaited(refresh()),
+      );
+      return ShownPageNotWatched(error);
     }
   }
 

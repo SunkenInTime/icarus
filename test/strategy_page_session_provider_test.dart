@@ -110,6 +110,8 @@ class _FakeRemoteEditorNotifier extends RemoteEditorSnapshotNotifier {
   /// Runs as each page is asked for, before it is read.
   void Function(String? pagePublicId)? onSetActivePage;
 
+  Future<void> Function(String? pagePublicId)? holdSelectingAPage;
+
   /// While set, every page read fails, as with the connection down.
   bool offline = false;
 
@@ -134,6 +136,7 @@ class _FakeRemoteEditorNotifier extends RemoteEditorSnapshotNotifier {
   }) async {
     selectedPageIds.add(pagePublicId);
     onSetActivePage?.call(pagePublicId);
+    await holdSelectingAPage?.call(pagePublicId);
     if (pagePublicId == failingPageId) {
       throw StateError('Failed to load $pagePublicId');
     }
@@ -151,6 +154,28 @@ class _FakeRemoteEditorNotifier extends RemoteEditorSnapshotNotifier {
       activePage: page,
     ));
     return page;
+  }
+
+  final List<String> watchedPageIds = <String>[];
+
+  @override
+  void showFetchedPage(RemotePageSnapshot fetched) {
+    selectedPageIds.add(fetched.page.publicId);
+    onSetActivePage?.call(fetched.page.publicId);
+    final current = state.valueOrNull ?? initialSnapshot;
+    state = AsyncData(RemoteEditorSnapshot(
+      shell: current.shell,
+      activePage: fetched,
+    ));
+  }
+
+  @override
+  Future<ShownPageWatch> watchShownPage() async {
+    final shown = state.valueOrNull?.activePage?.page.publicId;
+    if (shown == null) return const ShownPageWatched();
+    watchedPageIds.add(shown);
+    await holdSelectingAPage?.call(shown);
+    return const ShownPageWatched();
   }
 
   /// While set, a refresh reads nothing, as a read refused or cut off.
@@ -3306,6 +3331,205 @@ void main() {
       container.read(strategyOpQueueProvider).queuedByEntityKey.keys,
       contains(EntitySyncKey.element(pageOne.publicId, 'agent-1')),
     );
+  });
+
+  group('an edit made while a cloud page switch is under way', () {
+    final one = _page('page-1', 0);
+    final two = _page('page-2', 1);
+    final agentOnOne = EntitySyncKey.element(one.publicId, 'agent-1');
+    final agentOnTwo = EntitySyncKey.element(two.publicId, 'agent-1');
+
+    Future<
+        ({
+          ProviderContainer container,
+          _FakeRemoteEditorNotifier remote,
+          _FakeStrategyOpQueueNotifier queue,
+        })> openOnPageOne() async {
+      final loadedOne = _pageSnapshot(one, text: 'one');
+      final remote = _FakeRemoteEditorNotifier(
+        _editorSnapshot(pages: [one, two], activePage: loadedOne),
+        pageCatalog: {
+          one.publicId: loadedOne,
+          two.publicId: _pageSnapshot(two, text: 'two'),
+        },
+      );
+      final queue = _FakeStrategyOpQueueNotifier();
+      final container = await _cloudContainer(remote: remote, queue: queue);
+      await container
+          .read(strategyPageSessionProvider.notifier)
+          .initializeForStrategy(
+            strategyId: 'cloud-strategy',
+            source: StrategySource.cloud,
+            selectFirstPageIfNeeded: true,
+          );
+      await _settle();
+      return (container: container, remote: remote, queue: queue);
+    }
+
+    void placeAgent(ProviderContainer container) {
+      container.read(agentProvider.notifier).addAgent(PlacedAgent(
+            id: 'agent-1',
+            type: AgentType.jett,
+            position: const Offset(40, 40),
+          ));
+      expect(
+          container.read(agentProvider).map((agent) => agent.id), ['agent-1']);
+    }
+
+    Future<void> expectAgentQueuedForPageOne(
+      ProviderContainer container,
+      _FakeStrategyOpQueueNotifier queue,
+    ) async {
+      await queue.flushNow();
+      await _settle();
+      final queued = container.read(strategyOpQueueProvider).queuedByEntityKey;
+      expect(
+        queued.keys,
+        contains(agentOnOne),
+        reason: 'the agent placed while page 1 was on screen is queued for '
+            'page 1; queued: ${queued.keys.toList()}',
+      );
+      expect(queued.keys, isNot(contains(agentOnTwo)));
+    }
+
+    test('before the switch selects the page it is kept for the page left',
+        () async {
+      final (:container, :remote, :queue) = await openOnPageOne();
+      final reading = Completer<void>();
+      final hold = Completer<void>();
+      remote.onFetchPage = (pageId) async {
+        if (pageId != two.publicId) return;
+        reading.complete();
+        await hold.future;
+      };
+
+      final switching = container
+          .read(strategyPageSessionProvider.notifier)
+          .setActivePageAnimated(
+            two.publicId,
+            direction: PageTransitionDirection.forward,
+          );
+      await reading.future;
+      expect(
+        container.read(strategyPageSessionProvider).activePageId,
+        one.publicId,
+      );
+      placeAgent(container);
+      await _settle();
+      hold.complete();
+      await switching;
+      await _settle();
+
+      expect(
+        container.read(strategyPageSessionProvider).activePageId,
+        two.publicId,
+      );
+      await expectAgentQueuedForPageOne(container, queue);
+    });
+
+    test(
+        'once the switch has selected the page, that page is already on the '
+        'canvas, and an edit made then is queued for it', () async {
+      final (:container, :remote, :queue) = await openOnPageOne();
+      final watching = Completer<void>();
+      final hold = Completer<void>();
+      remote.holdSelectingAPage = (pageId) async {
+        if (pageId != two.publicId || watching.isCompleted) return;
+        watching.complete();
+        await hold.future;
+      };
+
+      final switching = container
+          .read(strategyPageSessionProvider.notifier)
+          .setActivePageAnimated(
+            two.publicId,
+            direction: PageTransitionDirection.forward,
+          );
+      await watching.future;
+      expect(
+        container.read(strategyPageSessionProvider).activePageId,
+        two.publicId,
+      );
+      expect(
+        container.read(canvasShowsProvider),
+        isA<ShowsPage>()
+            .having((shows) => shows.pageId, 'page', two.publicId),
+      );
+      placeAgent(container);
+      await _settle();
+      hold.complete();
+      await switching;
+      await queue.flushNow();
+      await _settle();
+
+      final queued = container.read(strategyOpQueueProvider).queuedByEntityKey;
+      expect(queued.keys, contains(agentOnTwo));
+      expect(queued.keys, isNot(contains(agentOnOne)));
+    });
+
+    test(
+        'a canvas change queued on a microtask as the switch flips lands after '
+        'the swap, on the page switched to, and is handed over for it',
+        () async {
+      final (:container, remote: _, :queue) = await openOnPageOne();
+      final flipping = container.listen(
+        strategyPageSessionProvider.select((state) => state.activePageId),
+        (_, now) {
+          if (now == two.publicId) {
+            scheduleMicrotask(() => placeAgent(container));
+          }
+        },
+      );
+      addTearDown(flipping.close);
+
+      await container
+          .read(strategyPageSessionProvider.notifier)
+          .setActivePageAnimated(
+            two.publicId,
+            direction: PageTransitionDirection.forward,
+          );
+      await _settle();
+      expect(
+        container.read(canvasShowsProvider),
+        isA<ShowsPage>()
+            .having((shows) => shows.pageId, 'page', two.publicId),
+      );
+      expect(
+          container.read(agentProvider).map((agent) => agent.id), ['agent-1']);
+      await container
+          .read(strategyPageSessionProvider.notifier)
+          .handOverForSyncStatus();
+      await queue.flushNow();
+      await _settle();
+
+      final queued = container.read(strategyOpQueueProvider).queuedByEntityKey;
+      expect(queued.keys, contains(agentOnTwo));
+      expect(queued.keys, isNot(contains(agentOnOne)));
+    });
+
+    test(
+        'an edit made as the page is read, before its own handover has run, '
+        'is handed over for the page left by the last check', () async {
+      final (:container, :remote, :queue) = await openOnPageOne();
+      remote.onFetchPage = (pageId) async {
+        if (pageId == two.publicId) placeAgent(container);
+      };
+
+      await container
+          .read(strategyPageSessionProvider.notifier)
+          .setActivePageAnimated(
+            two.publicId,
+            direction: PageTransitionDirection.forward,
+          );
+      await _settle();
+
+      expect(
+        container.read(strategyPageSessionProvider).activePageId,
+        two.publicId,
+      );
+      expect(queue.flushNowCount, 1);
+      await expectAgentQueuedForPageOne(container, queue);
+    });
   });
 
   test('remote hydration waits until an unchanged text draft is dismissed',
