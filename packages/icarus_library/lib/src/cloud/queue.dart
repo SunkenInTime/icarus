@@ -1978,12 +1978,7 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
     }
   }
   for (final work in [...edit.landed]) {
-    if (!_alreadyShown(edit.shown, work) &&
-        (edit.strategy.presence == Presence.gone ||
-            !_goneSince(edit.shown, work) &&
-                !_leftWithItsRow(edit.shown, work))) {
-      continue;
-    }
+    if (!_settles(edit, work)) continue;
     edit.landed.remove(work);
     edit.change.lives.addAll([
       ...pagesNeeded(work.op),
@@ -2156,6 +2151,18 @@ bool _goneSince(Shown shown, LandedWork work) {
     (null, _) => false,
   };
   return ownSaysGone || listSaysGone;
+}
+
+bool _settles(_Edit edit, LandedWork work) {
+  final leftWithItsRow = _leftWithItsRow(edit.shown, work);
+  final settles =
+      _alreadyShown(edit.shown, work) ||
+      edit.strategy.presence != Presence.gone &&
+          (_goneSince(edit.shown, work) || leftWithItsRow);
+  if (settles && leftWithItsRow) {
+    edit.shown = edit.shown.leftAtVersion(targetOf(work.op), work.version);
+  }
+  return settles;
 }
 
 bool _leftWithItsRow(Shown shown, LandedWork work) {
@@ -3069,10 +3076,13 @@ void _landed(
     },
     answeredAt: answeredAt,
   );
-  if (!_alreadyShown(edit.shown, work) &&
-      (edit.strategy.presence == Presence.gone ||
-          !_goneSince(edit.shown, work) &&
-              !_leftWithItsRow(edit.shown, work))) {
+  if (_settles(edit, work)) {
+    for (final later in [...edit.landed]) {
+      if (targetOf(later.op) == targetOf(sent) && _settles(edit, later)) {
+        edit.landed.remove(later);
+      }
+    }
+  } else {
     edit.landed
       ..add(work)
       ..sort((a, b) => a.compareTo(b));

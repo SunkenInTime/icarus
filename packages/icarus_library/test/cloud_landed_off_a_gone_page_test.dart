@@ -153,69 +153,134 @@ void main() {
     });
   });
 
-  group('two of my edits of the item land one after the other on the row '
-      'the store held, before any read, and the page then leaves', () {
-    Client landBoth() {
-      final client = readA();
-      landMine(client, revision: 2, at: 6);
-      client.edit(
-        movePatch(
-          'mine-again',
-          expected: 2,
-          x: 50,
-          merge: FieldMerge(fields: ['position']),
-        ),
-      );
-      final attempt = client.claim(['mine-again']);
-      client.must(
-        OpAnswered(
-          attempt,
-          const AppliedAnswer('mine-again', revision: 3, life: fixtureLife),
-          point: pointAt(7),
-        ),
-      );
-      return client;
-    }
+  group('several of my edits of the item land one after the other on the '
+      'row the store held, before any read, and the page then leaves', () {
+    String idOf(int n) => n == 1 ? 'mine' : 'mine-$n';
 
-    bool landed(Client client, String opId) =>
-        client.queue.landed.any((work) => work.op.opId == opId);
-
-    final firstOnly = withOp(
-      initialRows(),
-      movePatch('mine', x: 40, merge: FieldMerge(fields: ['position'])),
+    ElementPatchOp myEdit(int n) => movePatch(
+      idOf(n),
+      expected: n,
+      x: 40.0 + 10 * (n - 1),
+      merge: FieldMerge(fields: ['position']),
     );
 
-    test('the removal retires the first and keeps the second, which draws '
-        'nothing', () {
-      final client = landBoth();
-      client.must(arrivalAt(client, const PageGone('page-a'), pointAt(11)));
-      expect(landed(client, 'mine'), isFalse);
-      expect(landed(client, 'mine-again'), isTrue);
+    void pageAGone(Client client) =>
+        client.must(arrivalAt(client, const PageGone('page-a'), pointAt(11)));
+
+    void land(
+      Client client,
+      int count, {
+      List<Object>? steps,
+      int Function(int n)? revision,
+    }) {
+      client.edit(myEdit(1));
+      var attempt = client.claim([idOf(1)]);
+      if (count > 1) client.edit(myEdit(2));
+      for (final step in steps ?? [for (var n = 1; n <= count; n++) n]) {
+        if (step case final int n) {
+          client.must(
+            OpAnswered(
+              attempt,
+              AppliedAnswer(
+                idOf(n),
+                revision: revision?.call(n) ?? n + 1,
+                life: fixtureLife,
+              ),
+              point: pointAt(5 + n),
+            ),
+          );
+          if (n < count) attempt = client.claim([idOf(n + 1)]);
+          if (n + 2 <= count) client.edit(myEdit(n + 2));
+        } else {
+          pageAGone(client);
+        }
+      }
+    }
+
+    StrategyRowSet withEdits(int count) => [
+      for (var n = 1; n <= count; n++) myEdit(n),
+    ].fold(initialRows(), withOp);
+
+    const item = ElementTarget('e1');
+
+    test('the queue holds my second edit back until the first is answered, '
+        'so my answers come in the order I made the edits', () {
+      final client = readA();
+      client.edit(myEdit(1));
+      client.claim([idOf(1)]);
+      client.edit(myEdit(2));
+      final second = client.step(
+        BatchClaimed(clientId: clientId, opIds: [idOf(2)], at: client.at),
+      );
+      expect((second as NotApplicable).why, isA<HeldBack>());
+    });
+
+    for (final (name, steps) in <(String, List<Object>)>[
+      ('both answers, then the removal', [1, 2, 'gone']),
+      ('the removal delivered between the answers', [1, 'gone', 2]),
+      ('the removal delivered before both answers', ['gone', 1, 2]),
+    ]) {
+      test('two edits, $name: both are retired', () {
+        final client = readA();
+        land(client, 2, steps: steps);
+        expect(client.queue.landed, isEmpty);
+        expect(client.queue.shown.rows, isNot(contains(item)));
+        expect(
+          client.queue.shown.tombstones[item]?.held,
+          versionOfRow(withEdits(2).element('e1')!),
+        );
+      });
+    }
+
+    test('three edits in a row are all retired', () {
+      final client = readA();
+      land(client, 3, steps: [1, 2, 3, 'gone']);
+      expect(client.queue.landed, isEmpty);
+      expect(
+        client.queue.shown.tombstones[item]?.held,
+        versionOfRow(withEdits(3).element('e1')!),
+      );
+    });
+
+    test('a teammate\'s write between my two edits keeps the second', () {
+      final client = readA();
+      land(client, 2, steps: [1, 2, 'gone'], revision: (n) => n == 1 ? 2 : 4);
+      expect(
+        [for (final work in client.queue.landed) work.op.opId],
+        ['mine-2'],
+      );
     });
 
     test('a read of page A from before it left, showing the item with only '
-        'my first edit, arrives late and is dropped as older', () {
-      final client = landBoth();
-      client.must(arrivalAt(client, const PageGone('page-a'), pointAt(11)));
+        'my first edit, arrives late and is dropped, and the marker keeps '
+        'out any row of the item at or below my second edit\'s revision from '
+        'a result started before the removal', () {
+      final client = readA();
+      land(client, 2, steps: [1, 2, 'gone']);
       final late = client.step(
-        arrivalAt(client, pageReadOf(firstOnly, 'page-a'), pointAt(8)),
+        arrivalAt(client, pageReadOf(withEdits(1), 'page-a'), pointAt(8)),
       );
       expect(late, isA<NotApplicable>());
-      expect(
-        client.queue.shown.rows,
-        isNot(contains(const ElementTarget('e1'))),
+      expect(client.queue.shown.rows, isNot(contains(item)));
+      final removed = client.queue.shown.tombstones[item]!;
+      final before = ResultOrder(
+        session: removed.order.session,
+        client: removed.order.client,
+        snapshot: removed.order.snapshot - 1,
       );
+      expect(removed.keepsOut(withEdits(1).element('e1')!, before), isTrue);
+      expect(removed.keepsOut(withEdits(2).element('e1')!, before), isTrue);
     });
 
     test('a read of page A on a later connection, whose server time is '
         'before my second answer, waits for that session\'s page list, and '
         'the list without A leaves the item out', () {
-      final client = landBoth();
-      client.must(arrivalAt(client, const PageGone('page-a'), pointAt(11)));
+      final client = readA();
+      land(client, 2, steps: [1, 2, 'gone']);
       final late = client.step(
         arrivalAt(
           client,
-          pageReadOf(firstOnly, 'page-a'),
+          pageReadOf(withEdits(1), 'page-a'),
           pointAt(12, time: answerTime + 6, later: 1),
         ),
       );
@@ -223,10 +288,7 @@ void main() {
         (late as Stepped).effects,
         contains(const PageResultDeferred('page-a')),
       );
-      expect(
-        client.queue.shown.rows,
-        isNot(contains(const ElementTarget('e1'))),
-      );
+      expect(client.queue.shown.rows, isNot(contains(item)));
       client.must(
         arrivalAt(
           client,
@@ -234,10 +296,57 @@ void main() {
           pointAt(13, later: 1),
         ),
       );
-      expect(
-        client.queue.shown.rows,
-        isNot(contains(const ElementTarget('e1'))),
-      );
+      expect(client.queue.shown.rows, isNot(contains(item)));
+    });
+
+    group('the page brought back brings the item back at the revision it '
+        'left with, which the marker now holds', () {
+      test('the marker keeps out that row only from a result started before '
+          'the removal', () {
+        final client = readA();
+        land(client, 2, steps: [1, 2, 'gone']);
+        final removed = client.queue.shown.tombstones[item]!;
+        final row = withEdits(2).element('e1')!;
+        expect(removed.held, versionOfRow(row));
+        ResultOrder moved(int by) => ResultOrder(
+          session: removed.order.session,
+          client: removed.order.client,
+          snapshot: removed.order.snapshot + by,
+        );
+        expect(removed.keepsOut(row, moved(-1)), isTrue);
+        expect(removed.keepsOut(row, removed.order), isFalse);
+        expect(removed.keepsOut(row, moved(1)), isFalse);
+      });
+
+      for (final (name, removal) in <(String, ArrivedBase)>[
+        ('its not-found', const PageGone('page-a')),
+        ('a page list without it', listWithout(initialRows(), 'page-a')),
+      ]) {
+        test('after $name, a page list with the page again and then a read '
+            'of the page, both stamped after the removal, take the item at '
+            'that revision', () {
+          final client = readA();
+          land(client, 2);
+          client.must(arrivalAt(client, removal, pointAt(11)));
+          expect(client.queue.landed, isEmpty);
+          expect(
+            client.queue.shown.tombstones[item]?.held,
+            versionOfRow(withEdits(2).element('e1')!),
+          );
+          client.must(
+            arrivalAt(client, headerReadOf(withEdits(2)), pointAt(12)),
+          );
+          client.must(
+            arrivalAt(client, pageReadOf(withEdits(2), 'page-a'), pointAt(13)),
+          );
+          final held = client.queue.shown.rows[item]!;
+          expect(held.page, 'page-a');
+          expect(held.revision, 3);
+          expect(held.digest, rowDigest(withEdits(2).element('e1')!));
+          expect(client.queue.shown.tombstones, isNot(contains(item)));
+          expect(client.queue.landed, isEmpty);
+        });
+      }
     });
   });
 }

@@ -1413,6 +1413,17 @@ final class Shown {
   Shown withGone(String page) =>
       _with(goneThisSession: {...goneThisSession, page});
 
+  Shown leftAtVersion(Target target, Version version) =>
+      switch (tombstones[target]) {
+        final removed? => _with(
+          tombstones: {
+            ...tombstones,
+            target: Removed(removed.at, held: version),
+          },
+        ),
+        null => this,
+      };
+
   Shown marked(
     AnswerMark mark, {
     required Iterable<String> pages,
