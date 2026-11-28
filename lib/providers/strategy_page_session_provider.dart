@@ -1176,43 +1176,50 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         generation != _pageSessionGeneration ||
         ref.read(strategyProvider).strategyId != strategyId;
     final leftPageId = state.activePageId;
+    bool staysFor(PageHandover handover) {
+      switch (handover) {
+        case HeldOnCanvas(reason: HeldReason.pageMissing)
+            when source == StrategySource.local:
+          break;
+        case HeldOnCanvas()
+            when source == StrategySource.cloud &&
+                leftPageId != null &&
+                _deletedOnThisDevice(leftPageId):
+          break;
+        case HeldOnCanvas(:final reason):
+          AppErrorReporter.reportInfo(
+            'The edits on page $leftPageId could not be saved '
+            '(${reason.name}); staying on it.',
+            source: 'strategy_page_session',
+          );
+          _showToast(ref.read(l10nProvider).strategyMsgPageEditsNotSaved);
+          return true;
+        case NothingShown() when !_anythingUnsavedOnCanvas():
+          break;
+        case NothingShown()
+            when source == StrategySource.cloud &&
+                leftPageId != null &&
+                _deletedOnThisDevice(leftPageId):
+          break;
+        case NothingShown():
+          AppErrorReporter.reportInfo(
+            'Page $leftPageId is not on the canvas, and the canvas has unsaved '
+            'edits; staying on it.',
+            source: 'strategy_page_session',
+          );
+          _showToast(ref.read(l10nProvider).strategyMsgPageEditsNotSaved);
+          return true;
+        case SavedToLibrary() || QueuedForServer() || NothingToHandOver():
+          break;
+      }
+      return false;
+    }
+
+    int edits() => ref.read(strategySaveStateProvider.notifier).dirtyMarks;
+    var written = edits();
     final handover = await pageSource.flushCurrentPage();
     if (superseded()) return _PageSwitch.superseded;
-    switch (handover) {
-      case HeldOnCanvas(reason: HeldReason.pageMissing)
-          when source == StrategySource.local:
-        break;
-      case HeldOnCanvas()
-          when source == StrategySource.cloud &&
-              leftPageId != null &&
-              _deletedOnThisDevice(leftPageId):
-        break;
-      case HeldOnCanvas(:final reason):
-        AppErrorReporter.reportInfo(
-          'The edits on page $leftPageId could not be saved '
-          '(${reason.name}); staying on it.',
-          source: 'strategy_page_session',
-        );
-        _showToast(ref.read(l10nProvider).strategyMsgPageEditsNotSaved);
-        return _PageSwitch.stayed;
-      case NothingShown() when !_anythingUnsavedOnCanvas():
-        break;
-      case NothingShown()
-          when source == StrategySource.cloud &&
-              leftPageId != null &&
-              _deletedOnThisDevice(leftPageId):
-        break;
-      case NothingShown():
-        AppErrorReporter.reportInfo(
-          'Page $leftPageId is not on the canvas, and the canvas has unsaved '
-          'edits; staying on it.',
-          source: 'strategy_page_session',
-        );
-        _showToast(ref.read(l10nProvider).strategyMsgPageEditsNotSaved);
-        return _PageSwitch.stayed;
-      case SavedToLibrary() || QueuedForServer() || NothingToHandOver():
-        break;
-    }
+    if (staysFor(handover)) return _PageSwitch.stayed;
     if (source == StrategySource.cloud) {
       await ref
           .read(strategyOpQueueProvider.notifier)
@@ -1247,20 +1254,37 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       await remote.setActivePage(pageId, fetched: target);
     }
 
-    final pageData = await pageSource.loadPage(pageId);
-    onTargetRead?.call(pageData);
-    final shownPageId = await _applyLoadedPageData(
-      pageData,
-      strategyId: strategyId,
-      source: source,
-      loadedRemoteSnapshot: pageSource.loadedRemoteSnapshot,
-    );
-    if (shownPageId == null) return _PageSwitch.superseded;
-
-    if (animated && direction != null) {
-      _updateHydrationBookkeeping(shownPageId);
+    while (true) {
+      final pageData = await pageSource.loadPage(pageId);
+      onTargetRead?.call(pageData);
+      final shownPageId = await _applyLoadedPageData(
+        pageData,
+        strategyId: strategyId,
+        source: source,
+        loadedRemoteSnapshot: pageSource.loadedRemoteSnapshot,
+        canApply: () {
+          if (source == StrategySource.cloud) return true;
+          if (superseded()) return false;
+          ref
+              .read(drawingProvider.notifier)
+              .finishCurrentDrawing(CoordinateSystem.instance);
+          return edits() == written;
+        },
+      );
+      if (shownPageId != null) {
+        if (animated && direction != null) {
+          _updateHydrationBookkeeping(shownPageId);
+        }
+        return _PageSwitch.switched;
+      }
+      if (source == StrategySource.cloud || superseded()) {
+        return _PageSwitch.superseded;
+      }
+      written = edits();
+      final again = await pageSource.flushCurrentPage();
+      if (superseded()) return _PageSwitch.superseded;
+      if (staysFor(again)) return _PageSwitch.stayed;
     }
-    return _PageSwitch.switched;
   }
 
   /// Says the page the user asked for could not be read, by the name the
