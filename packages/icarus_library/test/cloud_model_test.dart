@@ -510,6 +510,7 @@ final class Model {
     checkStates();
     checkJustified();
     checkNothingStalls();
+    checkNoCircle();
     if (event is! BaseArrived) checkRestoredContentWaitsForItsRead();
     if (event is! BaseArrived && event is! ResultRefused) checkTaken();
     return result;
@@ -599,6 +600,43 @@ final class Model {
         restoresChecked.add(opId);
       }
     }
+  }
+
+  void checkNoCircle() {
+    final views = entryViews(client.queue, clock);
+    final behind = {
+      for (final MapEntry(key: id, value: view) in views.entries)
+        id: [
+          for (final hold in view.holds)
+            if (hold case BehindEntry(:final opId)) opId,
+        ],
+    };
+    final done = <String>{};
+    final path = <String>[];
+    void visit(String id) {
+      if (done.contains(id)) return;
+      final at = path.indexOf(id);
+      if (at != -1) {
+        final circle = [...path.sublist(at), id];
+        throw StateError(
+          'entries wait on each other in a circle: ${[for (final each in circle) '$each ${switch (client.queue.entry(each)) {
+              PendingOp(:final op) => op.type.wireName,
+              _ => '?',
+            }} ${views[each]?.holds}'].join(' -> ')}',
+        );
+      }
+      path.add(id);
+      for (final next in behind[id] ?? const <String>[]) {
+        visit(next);
+      }
+      path.removeLast();
+      done.add(id);
+    }
+
+    for (final id in behind.keys) {
+      visit(id);
+    }
+    count('queues checked for a circle of holds');
   }
 
   void checkNothingStalls() {
@@ -849,6 +887,21 @@ final class Model {
         ...target.payload.data.toJson(),
         'position': {'dx': random.nextInt(1000), 'dy': 0},
       });
+      final elsewhere = [
+        for (final page in pages)
+          if (page != target.pagePublicId) page,
+      ];
+      if (elsewhere.isNotEmpty && random.nextInt(4) == 0) {
+        count('own moves to another page');
+        return ElementPatchOp(
+          opId: opId,
+          elementPublicId: target.publicId,
+          expectedElementRevision: target.revision,
+          payload: payload,
+          pagePublicId: pick(elsewhere),
+          sortIndex: 0,
+        );
+      }
       return ElementPatchOp(
         opId: opId,
         elementPublicId: target.publicId,
@@ -1994,7 +2047,7 @@ final class Model {
           payload: target.payload,
           sortIndex: 0,
         ),
-        4 when livePages.length > 2 => pageDelete(
+        4 || 6 || 7 when livePages.length > 1 => pageDelete(
           fresh('t'),
           pick(livePages),
           expected: server.rows.strategy.revision,
@@ -2136,6 +2189,9 @@ final class Model {
       if (forgotten) count('forgotten answers handed to the user');
       if (view?.state case NeedsUser(reason: RefusedAsPageDeleted())) {
         count('refused as page deleted, handed to the user');
+        if (entry case PendingOp(:final op) when random.nextBool()) {
+          if (bringBackAndKeep(entry.id, op)) return;
+        }
       }
       final retriedAfterTheLadder = action is UserRetried;
       if (draining && retriedAfterTheLadder) {
@@ -2158,6 +2214,52 @@ final class Model {
       }
     }
   }
+
+  bool bringBackAndKeep(String id, StrategyOp op) {
+    final visible = client.visible;
+    final offered = {
+      for (final page in client.queue.shown.trashListed.entries) page.publicId,
+      for (final page in visible.pages)
+        if (page is TrashedPage) page.publicId,
+    };
+    final gone = [
+      for (final page in {
+        ...pagesNeeded(op),
+        ...?_pagesOfOp(op),
+        ?client.queue.shown.rows[targetOf(op)]?.page,
+      })
+        if (visible.page(page) is! LivePage && offered.contains(page)) page,
+    ];
+    if (gone.isEmpty) return false;
+    final restore = PageRestoreOp(opId: fresh('op'), pagePublicId: pick(gone));
+    if (apply(
+          client.editEvent(restore),
+          'user brings back ${restore.pagePublicId} for $id',
+        )
+        is! Stepped) {
+      return false;
+    }
+    final replacement = switch (StrategyOp.decode({
+      ...op.toJson(),
+      'opId': fresh('op'),
+    })) {
+      Read(:final value) => value,
+      CouldNotRead(:final problem) => throw StateError(problem),
+    };
+    if (apply(
+          UserKeptMine(id, replacement, authored: const AuthoredNoRow()),
+          'user keeps $id as ${replacement.opId}',
+        )
+        is Stepped) {
+      count('kept after bringing the page back');
+    }
+    return true;
+  }
+
+  Set<String>? _pagesOfOp(StrategyOp op) => switch (op) {
+    ElementPatchOp(:final pagePublicId?) => {pagePublicId},
+    _ => null,
+  };
 
   void stepOnce() {
     final jump = random.nextInt(400) == 0;
