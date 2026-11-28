@@ -1186,6 +1186,11 @@ void main() {
             OpAnswered(sent.attempt, answer, point: tick()),
         ]);
         await recordAll(store, [await arrivalIn(store, server.listed())]);
+        for (final page in livePagesOf(server.rows)) {
+          await recordAll(store, [
+            await arrivalIn(store, pageReadOf(server.rows, page)),
+          ]);
+        }
       }
       return log;
     }
@@ -1268,44 +1273,90 @@ void main() {
       },
     );
 
-    test('a kept edit and a later edit of the same item made on top of it '
-        'keep their order', () async {
-      final store = await refusedOnB();
-      final server = Server()..rows = theyDeleted;
+    test(
+      'a kept edit and a later edit of the same item made on top of it '
+      'keep their order: the restore, then the kept edit lands, and only '
+      'then is the later one judged; as for any edit made on top of a kept '
+      'one, it then asks the player, since the kept edit predicted no row',
+      () async {
+        final store = await refusedOnB();
+        final server = Server()..rows = theyDeleted;
+        await commit(
+          store,
+          movePatch(
+            'later',
+            elementId: 'e3',
+            pageId: 'page-b',
+            x: 30,
+            merge: FieldMerge(fields: ['position']),
+          ),
+        );
+        await recordAll(store, [await arrivalIn(store, server.listed())]);
+        await commit(store, restoreOf('page-b'));
+        await keepMine(store, 'mine', 'kept');
+        expect(
+          [for (final entry in (await syncOf(store)).queue.entries) entry.id],
+          ['kept', 'later', 'restore'],
+        );
+        expect(
+          (await viewOf(store, 'later')).holds,
+          containsAll([
+            const BehindEntry('kept', Dependency.sameRow),
+            const BehindEntry('restore', Dependency.pageRestore),
+          ]),
+        );
+        expect(await sendAllTo(store, server), [
+          'restore AppliedAnswer',
+          'kept AppliedAnswer',
+        ]);
+        expect(
+          [for (final entry in (await syncOf(store)).queue.entries) entry.id],
+          ['later'],
+        );
+        expect(
+          (await viewOf(store, 'later')).state,
+          const NeedsUser(ChangedUnseen()),
+        );
+      },
+    );
+
+    test('an edit made before my own delete of the page goes before the '
+        'delete, not behind the undo that follows it', () async {
+      final store = await storeOver(initialRows());
+      final server = Server()..rows = initialRows();
       await commit(
         store,
         movePatch(
-          'later',
+          'before-drop',
           elementId: 'e3',
           pageId: 'page-b',
-          x: 30,
           merge: FieldMerge(fields: ['position']),
         ),
       );
+      await commit(store, pageDelete('drop', 'page-b'));
       await commit(store, restoreOf('page-b'));
-      await keepMine(store, 'mine', 'kept');
       expect(
-        [for (final entry in (await syncOf(store)).queue.entries) entry.id],
-        ['kept', 'later', 'restore'],
+        (await viewOf(store, 'before-drop')).holds,
+        isNot(contains(const BehindEntry('restore', Dependency.pageRestore))),
       );
-      final sent = await sendAllTo(store, server);
-      expect(sent.first, 'restore AppliedAnswer');
       expect(
-        sent.skip(1).join(', '),
-        'kept AppliedAnswer, later AppliedAnswer',
+        (await sendAllTo(store, server)).join('; ').split(RegExp('[,;] ')),
+        [
+          'before-drop AppliedAnswer',
+          'drop AppliedAnswer',
+          'restore AppliedAnswer',
+        ],
       );
       expect((await syncOf(store)).queue.entries, isEmpty);
-      expect(
-        ((server.rows.element('e3')! as LiveElement).payload.data.toJson()
-            as Map)['position'],
-        {'dx': 30.0, 'dy': 0},
-      );
     });
 
     test('a restore refused because the page is gone for good releases the '
         'waiting kept edit once the player lets it go, and the server '
         'answers it', () async {
       final store = await refusedOnB();
+      await recordAll(store, [
+        await arrivalIn(store, headerReadOf(theyDeleted)),
+      ]);
       final server = Server()..rows = withoutPage(theyDeleted, 'page-b');
       await commit(store, restoreOf('page-b'));
       await keepMine(store, 'mine', 'kept');
@@ -1317,6 +1368,43 @@ void main() {
       expect(second, hasLength(1));
       expect(second.single, startsWith('kept '));
       expect((await viewOf(store, 'kept')).state, isA<NeedsUser>());
+    });
+  });
+
+  group('a restore that lands', () {
+    test('over the page\'s held content owes one read of the page, which its '
+        'next result pays', () async {
+      final store = await storeOver(initialRows());
+      await commit(store, pageDelete('drop', 'page-b'));
+      await commit(store, restoreOf('page-b'));
+      final first = await answer(store, (op) => applied(op, before));
+      expect(first.ops.map((op) => op.opId), ['drop']);
+      expect(
+        owedReads((await syncOf(store)).queue),
+        isNot(contains(const PageResult('page-b'))),
+      );
+      final second = await answer(store, (op) => applied(op, before + 1));
+      expect(second.ops.map((op) => op.opId), ['restore']);
+      final owed = owedReads((await syncOf(store)).queue);
+      expect(owed, contains(const PageResult('page-b')));
+      await recordAll(store, [
+        await arrivalIn(store, pageReadOf(restored, 'page-b')),
+      ]);
+      expect(
+        owedReads((await syncOf(store)).queue),
+        isNot(contains(const PageResult('page-b'))),
+      );
+    });
+
+    test('over a page whose content the store does not hold owes no read of '
+        'it', () async {
+      final store = await storeOver(trashed);
+      await commit(store, restoreOf('page-b'));
+      await answer(store, (op) => applied(op, before + 1));
+      expect(
+        owedReads((await syncOf(store)).queue),
+        isNot(contains(const PageResult('page-b'))),
+      );
     });
   });
 }

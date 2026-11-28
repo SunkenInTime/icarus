@@ -258,6 +258,15 @@ final class _Index {
     }
   }
 
+  Iterable<String> allAfter(Object key, int place) sync* {
+    final slots = under[key];
+    if (slots == null) return;
+    for (var i = _slotAt(slots, place + 1); i < slots.length; i++) {
+      derivationWork.visits++;
+      yield slots[i].$2;
+    }
+  }
+
   bool anyAfter(Object key, int place) {
     final slots = under[key];
     if (slots == null) return false;
@@ -657,6 +666,17 @@ final class _Deriving {
     if (index.byId[id] case final entry?) _dirty[entry.place] = id;
   }
 
+  void _markPageLifeChange(QueueEntry entry) {
+    if (entry case PendingOp(
+      op: PageRestoreOp(:final pagePublicId) ||
+          PageDeleteOp(:final pagePublicId),
+    )) {
+      for (final id in index.ids(_OnPage(pagePublicId))) {
+        _mark(id);
+      }
+    }
+  }
+
   void _spreadFrom(PendingOp entry) {
     for (final key in _keysOf(entry).published) {
       for (final id in index.readersAfter(key, entry.place)) {
@@ -678,11 +698,13 @@ final class _Deriving {
       for (final entry in change.removed) {
         _forget(entry.id);
         if (entry is PendingOp) _spreadFrom(entry);
+        _markPageLifeChange(entry);
       }
       for (final id in change.touched) {
         states.remove(id);
         _spread.add(id);
         _mark(id);
+        if (index.byId[id] case final entry?) _markPageLifeChange(entry);
       }
       for (final page in change.pages) {
         for (final id in index.ids(_OnPage(page))) {
@@ -955,6 +977,20 @@ Set<ResultSubject> resultsNeeded(CloudQueue queue, DateTime now) => {
           _ => Dependency.pageDelete,
         }),
       );
+    }
+  }
+  if (target is ElementTarget ||
+      target is LineupTarget ||
+      target is SettingsTarget) {
+    for (final page in pages) {
+      for (final id in index.allAfter(_PageLife(page), place)) {
+        final later = index.byId[id];
+        if (later case PendingOp(op: PageRestoreOp())) {
+          behind(id, Dependency.pageRestore);
+        } else {
+          break;
+        }
+      }
     }
   }
   if (_workPage(op) case final work?) {
