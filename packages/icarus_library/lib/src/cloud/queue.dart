@@ -2923,16 +2923,24 @@ Step _answered(_Edit edit, int attempt, OpAnswer answer, ResultPoint point) {
     serverTime: point.serverTime,
   );
   _resultsStale(edit, entry, sent.op, point, answer);
-  void landed(int revision, {required int? life, required bool ours}) =>
-      _landed(
-        edit,
-        entry,
-        sent,
-        revision,
-        life: life,
-        ours: ours,
-        answeredAt: answeredAt,
-      );
+  void landed(int revision, {required int? life, required bool ours}) {
+    _landed(
+      edit,
+      entry,
+      sent,
+      revision,
+      life: life,
+      ours: ours,
+      answeredAt: answeredAt,
+    );
+    if (sent.op case PageRestoreOp(
+      :final pagePublicId,
+    ) when edit.shown.content.containsKey(pagePublicId)) {
+      edit.change.pages.add(pagePublicId);
+      edit.shown = edit.shown.owingPage(pagePublicId, answeredAt);
+    }
+  }
+
   switch (answer) {
     case AppliedAnswer(:final revision, :final life):
       landed(revision, life: life, ours: true);
