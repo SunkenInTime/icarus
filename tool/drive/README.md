@@ -55,6 +55,10 @@ What doesn't run on Linux:
 
 `{"cloudOpenTime": b, "from": a, "pages": p?, "items": n?, "runs": r?, "restAt": [x, y]}` (`scripts/cloud-open-time.json`) times opening cloud strategy b in place of a with the mouse back button, as a player does. With `items` it first gives b `p` pages of `n` items each (agents and text boxes) and waits for them to reach the server. Each of the r runs (20 by default) opens b, then a, then presses the back button at `restAt`, and logs `CLOUDOPEN run`: when the server read of b was done (b became the open strategy) and when its page was shown, both from the press. `CLOUDOPEN summary` gives the median and the worst of each.
 
+## How long a cloud page switch takes, by the keyboard
+
+`{"cloudSwitchTime": n}` (`scripts/cloud-page-switch-time.json`) switches the open cloud strategy between its first two pages `n` times with D and A, as a player does, and logs `CLOUDSWITCH` for each switch and a summary: the time from the key to the picture changing (the transition starting to animate to the page, or with nothing to animate, the page on the canvas) and to the page on the canvas, each also to the end of the next frame drawn. Between switches it waits for the transition to end and the page to be applied, then a second.
+
 `scripts/text-draft-switch-local.json` types into a text box and switches strategy with the quick switcher while it is still in the box, then comes back and logs the box's text.
 
 At the end of every run `CANVAS` counts, besides the lines above, each time an edit reached the canvas while a strategy was opening (`an edit reaching the canvas during an open`), and names its caller. It should be zero in every script: while an open runs the editor takes no input.

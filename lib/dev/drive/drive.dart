@@ -786,6 +786,90 @@ Future<void> _cloudOpenTime(Map<String, dynamic> step) async {
       'page shown ${spread(shownAfter)}');
 }
 
+Future<void> _cloudSwitchTime(int runs) async {
+  final c = appProviderContainer;
+  final strategyId = c.read(strategyProvider).strategyId;
+  final pages = c.read(strategyPageSessionProvider).availablePageIds;
+  if (strategyId == null || pages.length < 2) {
+    throw StateError('cloudSwitchTime needs a strategy of two pages open');
+  }
+  String ms(int micros) => (micros / 1000).toStringAsFixed(1);
+  final changed = <int>[];
+  final changedDrawn = <int>[];
+  final shown = <int>[];
+  final shownDrawn = <int>[];
+  for (var run = 1; run <= runs; run++) {
+    await _waitFor(
+      () =>
+          c.read(transitionProvider).phase == PageTransitionPhase.idle &&
+          !c.read(strategyPageSessionProvider).isApplyingPage,
+      30,
+    );
+    await _expectKeyFocus();
+    final from = c.read(strategyPageSessionProvider).activePageId;
+    final to = from == pages[0] ? pages[1] : pages[0];
+    final clock = Stopwatch();
+    final pictureChanged = Completer<int>();
+    final targetShown = Completer<int>();
+    void note(Completer<int> moment) {
+      if (!moment.isCompleted) moment.complete(clock.elapsedMicroseconds);
+    }
+
+    bool showsTarget() =>
+        c.read(canvasShowsProvider.notifier).shows(strategyId, to);
+    final subscriptions = [
+      c.listen(transitionProvider, (_, now) {
+        if (now.phase == PageTransitionPhase.animating &&
+                now.targetPageId == to ||
+            now.phase == PageTransitionPhase.idle && showsTarget()) {
+          note(pictureChanged);
+        }
+      }),
+      c.listen(canvasShowsProvider, (_, __) {
+        if (!showsTarget()) return;
+        note(targetShown);
+        if (c.read(transitionProvider).phase == PageTransitionPhase.idle) {
+          note(pictureChanged);
+        }
+      }),
+    ];
+    Future<int> drawnAfter(Future<int> moment) async {
+      await moment;
+      await WidgetsBinding.instance.endOfFrame;
+      return clock.elapsedMicroseconds;
+    }
+
+    clock.start();
+    _press([from == pages[0] ? 'keyD' : 'keyA']);
+    final drawn = await Future.wait([
+      drawnAfter(pictureChanged.future),
+      drawnAfter(targetShown.future),
+    ]).timeout(const Duration(seconds: 30));
+    for (final subscription in subscriptions) {
+      subscription.close();
+    }
+    changed.add(await pictureChanged.future);
+    changedDrawn.add(drawn[0]);
+    shown.add(await targetShown.future);
+    shownDrawn.add(drawn[1]);
+    _log('CLOUDSWITCH run $run: page ${pages.indexOf(to) + 1} ($to); the '
+        'picture changed ${ms(changed.last)} ms after the key, drawn by '
+        '${ms(changedDrawn.last)} ms; the page on the canvas after '
+        '${ms(shown.last)} ms, drawn by ${ms(shownDrawn.last)} ms');
+    await Future<void>.delayed(const Duration(seconds: 1));
+  }
+  String spread(List<int> values) {
+    final sorted = [...values]..sort();
+    return 'median ${ms(sorted[sorted.length ~/ 2])} ms, '
+        'worst ${ms(sorted.last)} ms';
+  }
+
+  _log('CLOUDSWITCH summary $runs switches between two pages: key to the '
+      'picture changing ${spread(changed)}, drawn ${spread(changedDrawn)}; '
+      'key to the page on the canvas ${spread(shown)}, drawn '
+      '${spread(shownDrawn)}');
+}
+
 int _markersOn(StrategyPage page) =>
     page.agentData.length + page.abilityData.length;
 
@@ -2611,6 +2695,8 @@ Future<void> _run(Map<String, dynamic> step) async {
       await _mapThenOpen(step);
     case 'cloudOpenTime':
       await _cloudOpenTime(step);
+    case 'cloudSwitchTime':
+      await _cloudSwitchTime(value as int);
     case 'logMemory':
       _log(memoryLine(value as String));
     case 'editToSaved':
