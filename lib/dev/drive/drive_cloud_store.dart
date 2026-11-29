@@ -1299,7 +1299,7 @@ Future<List<CloudStoreLine>> _namedReadBack(
       ),
     ];
   }
-  switch (await openLibraryStore(opened.file, build: sender.build)) {
+  switch (await openLibraryStore(opened.place, build: sender.build)) {
     case LibraryStoreReady(:final store, :final closeEngine):
       try {
         return await _compareWithServer(

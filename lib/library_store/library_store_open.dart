@@ -11,6 +11,30 @@ import 'package:path/path.dart' as path;
 File libraryStoreFile(String hiveDirectory) =>
     File(path.join(hiveDirectory, 'library_store', 'library.sqlite'));
 
+const webLibraryStoreName = 'icarus-library';
+
+sealed class StorePlace {
+  const StorePlace();
+}
+
+final class StoreFile extends StorePlace {
+  const StoreFile(this.file);
+
+  final File file;
+
+  @override
+  String toString() => file.path;
+}
+
+final class StoreDatabase extends StorePlace {
+  const StoreDatabase(this.name);
+
+  final String name;
+
+  @override
+  String toString() => 'the browser database $name';
+}
+
 sealed class LibraryStoreState {
   const LibraryStoreState();
 }
@@ -20,9 +44,9 @@ final class LibraryStoreOff extends LibraryStoreState {
 }
 
 final class LibraryStoreOpening extends LibraryStoreState {
-  const LibraryStoreOpening(this.file);
+  const LibraryStoreOpening(this.place);
 
-  final File file;
+  final StorePlace place;
 }
 
 final class LibraryStoreClosed extends LibraryStoreState {
@@ -32,14 +56,14 @@ final class LibraryStoreClosed extends LibraryStoreState {
 }
 
 sealed class LibraryStoreOpened extends LibraryStoreState {
-  const LibraryStoreOpened(this.file);
+  const LibraryStoreOpened(this.place);
 
-  final File file;
+  final StorePlace place;
 }
 
 final class LibraryStoreReady extends LibraryStoreOpened {
   const LibraryStoreReady(
-    super.file,
+    super.place,
     this.store,
     this.origin,
     this.foreignNames,
@@ -53,17 +77,17 @@ final class LibraryStoreReady extends LibraryStoreOpened {
 }
 
 final class LibraryStoreHeldElsewhere extends LibraryStoreOpened {
-  const LibraryStoreHeldElsewhere(super.file);
+  const LibraryStoreHeldElsewhere(super.place);
 }
 
 final class LibraryStoreRefused extends LibraryStoreOpened {
-  const LibraryStoreRefused(super.file, this.failure);
+  const LibraryStoreRefused(super.place, this.failure);
 
   final StorageFailure failure;
 }
 
 final class LibraryStoreTooSmall extends LibraryStoreOpened {
-  const LibraryStoreTooSmall(super.file, this.maxKeyLength);
+  const LibraryStoreTooSmall(super.place, this.maxKeyLength);
 
   final int maxKeyLength;
 }
@@ -107,12 +131,12 @@ class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
     return run;
   }
 
-  Future<LibraryStoreOpened> open(File file, {String build = ''}) {
+  Future<LibraryStoreOpened> open(StorePlace place, {String build = ''}) {
     _closing = null;
     return _inTurn(() async {
-      state = LibraryStoreOpening(file);
+      state = LibraryStoreOpening(place);
       final opened =
-          await openLibraryStore(file, build: build, wrapEngine: wrapEngine);
+          await openLibraryStore(place, build: build, wrapEngine: wrapEngine);
       state = opened;
       return opened;
     });

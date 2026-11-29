@@ -291,7 +291,7 @@ void main() {
     final (_, held, writing) = await closeHeldByAWrite();
     final states = statesFrom();
     final closing = notifier().close();
-    final opening = notifier().open(libraryStoreFile(directory.path));
+    final opening = notifier().open(StoreFile(libraryStoreFile(directory.path)));
     await Future<void>.delayed(const Duration(milliseconds: 20));
 
     expect(states, isEmpty);

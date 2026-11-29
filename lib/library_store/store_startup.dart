@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
@@ -21,13 +23,18 @@ StoreStartup openStores(
   Future<LibraryStoreOpened>? alreadyOpening,
 }) {
   final cloudSends = launch.cloud is CloudStoreSend;
+  final StorePlace? place = kIsWeb
+      ? const StoreDatabase(webLibraryStoreName)
+      : switch (hiveDirectory) {
+          final String directory => StoreFile(libraryStoreFile(directory)),
+          null => null,
+        };
   return (
     opening: alreadyOpening ??
-        switch (hiveDirectory) {
-          final String directory when cloudSends => container
+        switch (place) {
+          final StorePlace place when cloudSends => container
               .read(libraryStoreProvider.notifier)
-              .open(libraryStoreFile(directory),
-                  build: cloudSends ? build : ''),
+              .open(place, build: build),
           _ => null,
         },
     cloudSends: cloudSends,

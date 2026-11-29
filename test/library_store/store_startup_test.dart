@@ -45,7 +45,7 @@ void main() {
       addTearDown(container.dispose);
       final moving = container
           .read(libraryStoreProvider.notifier)
-          .open(libraryStoreFile(directory.path));
+          .open(StoreFile(libraryStoreFile(directory.path)));
       final stores = openStores(
         container,
         LibraryStoreLaunch.parse(
