@@ -1153,6 +1153,7 @@ ShownPieces shownPiecesSince(
 ) {
   final pagesBefore = _groupPages(before);
   final pagesAfter = _groupPages(after);
+  if (stepTimesOn) stepTimes.enter(StepPart.resultsWalk);
   final changed = <Target>{};
   void differing<V>(Map<Target, V> was, Map<Target, V> now) {
     if (identical(was, now)) return;
@@ -1183,6 +1184,7 @@ ShownPieces shownPiecesSince(
       }
     }
   }
+  if (stepTimesOn) stepTimes.leave();
   final moved = <ItemsPiece, Set<Target>>{};
   for (final item in changed) {
     final piece = _pieceOf(item);
@@ -1288,7 +1290,13 @@ bool _sameHeader(Shown before, Shown after) =>
 
 bool _sameListHighest(Shown before, Shown after) {
   shownWork.highestCompared += before.highest.length + after.highest.length;
-  return _sameEntries(_listHighest(before), _listHighest(after));
+  if (!stepTimesOn) {
+    return _sameEntries(_listHighest(before), _listHighest(after));
+  }
+  stepTimes.enter(StepPart.highestCompare);
+  final same = _sameEntries(_listHighest(before), _listHighest(after));
+  stepTimes.leave();
+  return same;
 }
 
 bool _samePage(Shown before, Shown after, String page) =>

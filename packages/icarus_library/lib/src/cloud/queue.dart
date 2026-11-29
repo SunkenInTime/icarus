@@ -1392,6 +1392,14 @@ void _pruneAttempts(_Edit edit) {
 }
 
 Step transition(CloudQueue queue, QueueEvent event, {required DateTime now}) {
+  if (!stepTimesOn) return _transition(queue, event, now);
+  stepTimes.enter(StepPart.queueStep);
+  final step = _transition(queue, event, now);
+  stepTimes.leave();
+  return step;
+}
+
+Step _transition(CloudQueue queue, QueueEvent event, DateTime now) {
   final start = recordExpiries(queue, now);
   final step = _step(_Edit(start, now), start, event, now);
   return switch (step) {

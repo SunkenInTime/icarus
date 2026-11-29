@@ -553,6 +553,14 @@ final class _Lineage {
 }
 
 _Derivation _derive(CloudQueue queue, DateTime now) {
+  if (!stepTimesOn) return _derivedNow(queue, now);
+  stepTimes.enter(StepPart.derivation);
+  final derived = _derivedNow(queue, now);
+  stepTimes.leave();
+  return derived;
+}
+
+_Derivation _derivedNow(CloudQueue queue, DateTime now) {
   final known = queue._derived;
   if (known != null && known.at == now) return known;
   final _Derivation derived;

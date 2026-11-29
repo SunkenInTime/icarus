@@ -34,14 +34,61 @@ final class ShownWork {
 
 final shownWork = ShownWork();
 
+enum StepPart {
+  resultsWalk,
+  highestCompare,
+  shownCopies,
+  pageTake,
+  queueStep,
+  derivation,
+  baseApply,
+  takeMarks,
+}
+
+bool stepTimesOn = false;
+
+final class StepTimes {
+  final ticks = {for (final part in StepPart.values) part: 0};
+  final _open = <(StepPart, Stopwatch)>[];
+
+  void reset() {
+    for (final part in StepPart.values) {
+      ticks[part] = 0;
+    }
+  }
+
+  int micros(StepPart part) => ticks[part]! * 1000000 ~/ Stopwatch().frequency;
+
+  void enter(StepPart part) {
+    if (_open.isNotEmpty) _open.last.$2.stop();
+    _open.add((part, Stopwatch()..start()));
+  }
+
+  void leave() {
+    final (part, watch) = _open.removeLast();
+    ticks[part] = ticks[part]! + watch.elapsedTicks;
+    if (_open.isNotEmpty) _open.last.$2.start();
+  }
+}
+
+final stepTimes = StepTimes();
+
 Map<K, V> _copied<K, V>(Map<K, V> map) {
   shownWork.entriesCopied += map.length;
-  return Map.unmodifiable(map);
+  if (!stepTimesOn) return Map.unmodifiable(map);
+  stepTimes.enter(StepPart.shownCopies);
+  final copied = Map<K, V>.unmodifiable(map);
+  stepTimes.leave();
+  return copied;
 }
 
 Set<T> _copiedSet<T>(Set<T> set) {
   shownWork.entriesCopied += set.length;
-  return Set.unmodifiable(set);
+  if (!stepTimesOn) return Set.unmodifiable(set);
+  stepTimes.enter(StepPart.shownCopies);
+  final copied = Set<T>.unmodifiable(set);
+  stepTimes.leave();
+  return copied;
 }
 
 final class TakesDiffer extends StateError {
@@ -1201,6 +1248,7 @@ final class Shown {
 
   Taken taken(ArrivedBase result, {required Arrival? arrival}) {
     final taken = _taken(result, arrival: arrival);
+    if (stepTimesOn) stepTimes.enter(StepPart.takeMarks);
     final found = switch (result) {
       PageRead(:final elements, :final lineupGroups) => [
         for (final row in elements)
@@ -1229,6 +1277,7 @@ final class Shown {
     final done = identical(settled, taken.shown)
         ? taken
         : Taken(settled, taken.decisions, differing: taken.differing);
+    if (stepTimesOn) stepTimes.leave();
     shownTakesSeen?.call(this, result, arrival, done);
     return done;
   }
@@ -1813,6 +1862,34 @@ final class Shown {
   }
 
   Taken _withPage(
+    PageRow pageRow,
+    List<Row> found, {
+    required bool paid,
+    required Arrival? arrival,
+    required bool reuse,
+  }) {
+    if (!stepTimesOn) {
+      return _withPageTaken(
+        pageRow,
+        found,
+        paid: paid,
+        arrival: arrival,
+        reuse: reuse,
+      );
+    }
+    stepTimes.enter(StepPart.pageTake);
+    final taken = _withPageTaken(
+      pageRow,
+      found,
+      paid: paid,
+      arrival: arrival,
+      reuse: reuse,
+    );
+    stepTimes.leave();
+    return taken;
+  }
+
+  Taken _withPageTaken(
     PageRow pageRow,
     List<Row> found, {
     required bool paid,

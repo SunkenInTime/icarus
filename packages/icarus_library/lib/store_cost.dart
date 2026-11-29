@@ -31,10 +31,20 @@ final class StepCost {
   final _itemsCompared = <int>[];
   final _highestCompared = <int>[];
   final _copied = <int>[];
+  final _parts = {for (final part in StepPart.values) part: <int>[]};
+  final _built = <int>[];
+
+  Future<void> taken(Bench bench, PageRead Function() result) {
+    final watch = Stopwatch()..start();
+    final read = result();
+    _built.add(watch.elapsedMicroseconds);
+    return bench.take(read);
+  }
 
   Future<T> measure<T>(EngineClock clock, Future<T> Function() step) async {
     storeWork.reset();
     shownWork.reset();
+    stepTimes.reset();
     clock.reset();
     final watch = Stopwatch()..start();
     final value = await step();
@@ -49,7 +59,29 @@ final class StepCost {
     _itemsCompared.add(shownWork.itemsCompared);
     _highestCompared.add(shownWork.highestCompared);
     _copied.add(shownWork.entriesCopied);
+    for (final part in StepPart.values) {
+      _parts[part]!.add(stepTimes.micros(part));
+    }
     return value;
+  }
+
+  String get parts {
+    final whole = _median(_wall);
+    final named = {
+      for (final part in StepPart.values) part: _median(_parts[part]!),
+    };
+    final waited = _median(_disk);
+    final built = _built.isEmpty ? 0 : _median(_built);
+    final rest =
+        whole -
+        waited -
+        built -
+        named.values.fold<int>(0, (sum, each) => sum + each);
+    String share(int micros) =>
+        '${_ms(micros)} (${(100 * micros / whole).toStringAsFixed(0)}%)';
+    return '${_ms(whole)} | ${share(waited)} | ${share(built)} | '
+        '${[for (final part in StepPart.values) share(named[part]!)].join(' | ')}'
+        ' | ${share(rest)}';
   }
 
   String get row =>
@@ -60,8 +92,12 @@ final class StepCost {
       '${_median(_copied)}';
 }
 
-Future<Map<String, StepCost>> writeCosts(Directory folder, int items) async {
-  final bench = await Bench.open(folder, items, 'write-$items');
+Future<Map<String, StepCost>> writeCosts(
+  Directory folder,
+  int items, {
+  String label = 'write',
+}) async {
+  final bench = await Bench.open(folder, items, '$label-$items');
   final commit = StepCost();
   final claim = StepCost();
   final answer = StepCost();
@@ -132,12 +168,13 @@ Future<Map<String, StepCost>> writeCosts(Directory folder, int items) async {
       ),
       'the applied answer',
     );
-    await or(
-      landing,
-    ).measure(bench.clock, () => bench.take(bench.server.landed(move)));
+    await or(landing).measure(
+      bench.clock,
+      () => or(landing).taken(bench, () => bench.server.landed(move)),
+    );
     await or(
       teammate,
-    ).measure(bench.clock, () => bench.take(bench.server.moved()));
+    ).measure(bench.clock, () => or(teammate).taken(bench, bench.server.moved));
   }
   await bench.checkStored();
   await bench.close();
@@ -364,6 +401,34 @@ Future<void> measureStoreCosts() async {
           '${_ms(cost.disk)} | ${cost.piecesRead} | ${cost.charsRead} |',
         );
       }
+    }
+    stdout
+      ..writeln()
+      ..writeln(
+        'Where the time goes, with the step timers on, median of $_runs '
+        '(each part is the median of its own times, and the rest is the step '
+        'less those):',
+      )
+      ..writeln()
+      ..writeln(
+        '| Items | Step | ms | SQLite wait | Result built by the bench | '
+        'Results walk | Highest compare | Shown copies | Page take | Queue '
+        'step | Queue views | Base applied | Take marks | Rest |',
+      )
+      ..writeln('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+    stepTimesOn = true;
+    try {
+      for (final items in storeCostSizes) {
+        for (final MapEntry(key: step, value: cost) in (await writeCosts(
+          folder,
+          items,
+          label: 'parts',
+        )).entries) {
+          stdout.writeln('| $items | $step | ${cost.parts} |');
+        }
+      }
+    } finally {
+      stepTimesOn = false;
     }
   } finally {
     await folder.delete(recursive: true);

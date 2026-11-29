@@ -1763,7 +1763,10 @@ extension _CloudStore on LibraryStore {
     try {
       final next = proposed;
       final _BaseApplied base;
-      switch (await _applyBase(strategy, decisions)) {
+      if (stepTimesOn) stepTimes.enter(StepPart.baseApply);
+      final appliedBase = await _applyBase(strategy, decisions);
+      if (stepTimesOn) stepTimes.leave();
+      switch (appliedBase) {
         case StorageFailed(:final failure):
           asBefore();
           return NotSaved(failure);
