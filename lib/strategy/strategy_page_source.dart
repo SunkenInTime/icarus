@@ -21,6 +21,8 @@ import 'package:icarus_library/icarus_library.dart'
     show
         Account,
         AnsweredBatch,
+        CloudStrategy,
+        Found,
         LibraryStore,
         NotSaved,
         NothingToSave,
@@ -28,7 +30,8 @@ import 'package:icarus_library/icarus_library.dart'
         SaveInDoubt,
         Saved,
         SignedInAs,
-        StoreChange;
+        StoreChange,
+        StrategyContent;
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/strategy/store_page_commit.dart';
@@ -47,7 +50,6 @@ import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_cache_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
-import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
@@ -747,6 +749,13 @@ class StorePageSource extends CloudStrategyPageSource {
     if (ref.read(storePageNotReadProvider)?.pagePublicId == pageId) {
       return (const HeldOnCanvas(HeldReason.noServerRead), false);
     }
+    const dropped = (HeldOnCanvas(HeldReason.strategyMissing), false);
+    final heldForPlayer = switch (await owned.store.readStrategy(strategyId)) {
+      Found(value: StrategyContent(sync: final CloudStrategy cloud)) =>
+        heldForPlayerOn(pageId, cloud),
+      _ => const <EntitySyncKey>{},
+    };
+    if (!_stillOwned(session)) return dropped;
     final canvas = switch (readCanvas(ref, strategyId, pageId)) {
       final CanvasOf shown => shown,
       CanvasNotShown() => null,
@@ -756,6 +765,7 @@ class StorePageSource extends CloudStrategyPageSource {
           strategyPublicId: strategyId,
           pageId: pageId,
           canvas: canvas,
+          heldForPlayer: heldForPlayer,
         );
     final seen = batch == null
         ? null
@@ -782,7 +792,6 @@ class StorePageSource extends CloudStrategyPageSource {
       }
       ops.add(converted);
     }
-    const dropped = (HeldOnCanvas(HeldReason.strategyMissing), false);
     final AnsweredBatch result;
     try {
       result = await owned.store.commitEachAs(
@@ -811,18 +820,9 @@ class StorePageSource extends CloudStrategyPageSource {
     switch (result) {
       case Saved(value: final answers):
         ref.read(storeOwnedProvider.notifier).storeHoldsCanvas();
-        final byOp = {for (final answer in answers) answer.opId: answer};
-        final storeRows = {
-          for (final edit in batch.edits)
-            if (byOp[edit.op.opId]
-                case store.ChangeAlreadyStored() || store.ChangeHeldForUser())
-              edit.key,
-        };
-        final tookStoreRow = await _takeStoreRows(storeRows);
-        if (!_stillOwned(session)) return dropped;
         ref
             .read(activePageLiveSyncProvider.notifier)
-            .storeAnswered(batch, answers, tookStoreRow: tookStoreRow);
+            .storeAnswered(batch, answers);
         final held = [
           for (final answer in answers)
             if (answer case store.ChangeHeldForUser(:final reason)) reason,
@@ -864,17 +864,6 @@ class StorePageSource extends CloudStrategyPageSource {
             'The store lost the answer to the canvas of $strategyId: $failure.');
         return (_told(const SaveInDoubtFace(), HeldReason.saveInDoubt), false);
     }
-  }
-
-  Future<Set<EntitySyncKey>> _takeStoreRows(Set<EntitySyncKey> rows) async {
-    if (rows.isEmpty) return const {};
-    await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
-    final session = ref.read(strategyPageSessionProvider.notifier);
-    return {
-      for (final row in rows)
-        if (!session.holdsRefusedChange(row) && session.undoRefusedChange(row))
-          row,
-    };
   }
 
   void _reportWarning(String message) {

@@ -613,10 +613,10 @@ void main() {
       'after the store answers, the editor holds for each change what the '
       'store did with it', () {
     test(
-        'held: a drag of an item a teammate moved first takes the store\'s '
-        'row on the canvas at once, the player is told, the sync button needs '
-        'them, and a later drag of it is an ordinary edit, even when the page '
-        'was drawn again while the commit was awaited', () {
+        'held: a drag of an item a teammate moved first stays on the canvas '
+        'as the player left it, with an edit made while it was being saved, '
+        'neither is sent again, the player is told, the sync button needs '
+        'them, and a teammate\'s later change does not draw over it', () {
       inWorld((world) {
         final editor = _Editor.over(world);
         expect(editor.open(), isTrue);
@@ -629,11 +629,19 @@ void main() {
         editor.edit(
             (agents) => agents.updatePosition(const Offset(300, 400), 'a1'));
         expect(world.lease.holdNext, isNull);
-        editor.drawnDuringTheAwait();
+        editor.edit((agents) => agents.setCaption('a1', 'smoke first'));
         hold.complete();
         world.settle(const Duration(seconds: 5));
 
-        expect(editor.agentAt('a1'), theirs);
+        String captionOf(String id) =>
+            [
+              for (final agent in editor.container.read(agentProvider))
+                if (agent.id == id) agent.caption,
+            ].single ??
+            '';
+        expect(editor.agentAt('a1'), const Offset(300, 400));
+        expect(captionOf('a1'), 'smoke first');
+        expect(editor.storePosition('a1'), theirs);
         expect(editor.toldOf(const HeldChangedMeanwhileFace()), isTrue);
         expect(
           editor.saveState.storeOwned?.storeAheadOfServer,
@@ -645,10 +653,19 @@ void main() {
         );
 
         editor.edit(
-            (agents) => agents.updatePosition(const Offset(500, 500), 'a1'));
-        world.settle(const Duration(seconds: 30));
-        expect(editor.agentAt('a1'), const Offset(500, 500));
-        expect(editor.storePosition('a1'), const Offset(500, 500));
+            (agents) => agents.addAgent(_agent('b', const Offset(50, 60))));
+        world.settle(const Duration(seconds: 5));
+        editor.teammateSeen((world) => world.teammateRotates(3));
+        editor.releaseOffCanvas();
+        expect(editor.agentAt('a1'), const Offset(300, 400));
+        expect(captionOf('a1'), 'smoke first');
+        expect(
+          [
+            for (final view in world.views())
+              if (view.state is NeedsUser) view,
+          ],
+          hasLength(1),
+        );
         editor.dispose();
       }, addStrategy: false);
     });

@@ -22,7 +22,6 @@ import 'package:icarus_library/icarus_library.dart'
     show
         ChangeAlreadyStored,
         ChangeAnswer,
-        ChangeHeldForUser,
         ChangeWritten,
         Committed,
         Row;
@@ -1132,6 +1131,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
     required String strategyPublicId,
     required String pageId,
     required CanvasOf canvas,
+    required Set<EntitySyncKey> heldForPlayer,
   }) {
     if (canvas.strategyId != strategyPublicId || canvas.pageId != pageId) {
       return null;
@@ -1154,11 +1154,14 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
       heldDeletedKeys: _heldDeletedKeys,
       lineupGroupMemories: _lineupGroupMemories,
     );
-    final edits = storeEditsOf(
-      pageId: pageId,
-      local: local,
-      base: _hydratedBaseByEntityKey,
-    );
+    final edits = [
+      for (final edit in storeEditsOf(
+        pageId: pageId,
+        local: local,
+        base: _hydratedBaseByEntityKey,
+      ))
+        if (!heldForPlayer.contains(edit.key)) edit,
+    ];
     return StoreBatch(
       strategyPublicId: strategyPublicId,
       pageId: pageId,
@@ -1170,11 +1173,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
     );
   }
 
-  void storeAnswered(
-    StoreBatch batch,
-    List<ChangeAnswer> answers, {
-    required Set<EntitySyncKey> tookStoreRow,
-  }) {
+  void storeAnswered(StoreBatch batch, List<ChangeAnswer> answers) {
     if (state.strategyPublicId != batch.strategyPublicId) return;
     final byOp = {for (final answer in answers) answer.opId: answer};
     for (final edit in batch.edits) {
@@ -1191,10 +1190,10 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
               rowKeyOf(batch.strategyPublicId, edit.key),
             )),
           ),
-        ChangeAlreadyStored(stored: final row) ||
-        ChangeHeldForUser(stored: final row)
-            when tookStoreRow.contains(edit.key) =>
-          stored(row),
+        ChangeAlreadyStored(stored: final row) => switch (stored(row)) {
+            final store? when entitiesEquivalent(edit.after, store) => store,
+            _ => null,
+          },
         _ => null,
       };
       if (base != null) _hydratedBaseByEntityKey[edit.key] = base;
