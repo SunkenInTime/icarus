@@ -52,6 +52,20 @@ void main() {
     }
   });
 
+  test('a CPU cap is a whole percent of one core, from 1% to 100%', () {
+    for (final (given, percent) in [('1%', 1), ('20%', 20), ('100%', 100)]) {
+      expect(cpuQuotaPercent(given), percent, reason: given);
+    }
+    expect(cpuQuotaPercent(null), isNull);
+    for (final refused in ['0%', '101%', '20', '20.5%', '']) {
+      expect(
+        () => cpuQuotaPercent(refused),
+        throwsA(isA<UsageError>()),
+        reason: refused,
+      );
+    }
+  });
+
   test('a reloaded page plays the after-reload script and logs apart',
       () async {
     final root = Directory.systemTemp.createTempSync('drive-web-test-');

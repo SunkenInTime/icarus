@@ -24,6 +24,7 @@ import 'package:icarus/library_store/library_store_sqlite.dart';
 import 'package:icarus/library_store/server_rows.dart';
 import 'package:icarus/library_store/stall_exits.dart';
 import 'package:icarus/library_store/sender_store.dart';
+import 'package:icarus/library_store/slowed_engine.dart';
 import 'package:icarus/library_store/storage_failure_words.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
@@ -1455,6 +1456,10 @@ final class CloudStoreLog {
   final Duration finalWait;
 
   StreamSubscription<SenderView>? _senderViews;
+  CloudSender? _watched;
+  var stopArmed = false;
+
+  bool get _stoppedByTheScript => stopArmed && SlowedEngine.doubtedACommit;
   final _senderLines = <CloudStoreLine>[];
   int _senderReportsRead = 0;
   final expected = <ExpectedStrategy>[];
@@ -1536,9 +1541,11 @@ final class CloudStoreLog {
   }
 
   void _watchSender(ProviderContainer c) {
-    if (_senderViews != null) return;
     final sender = _sending(c);
-    if (sender == null) return;
+    if (sender == null || identical(sender, _watched)) return;
+    unawaited(_senderViews?.cancel());
+    _watched = sender;
+    _senderReportsRead = 0;
     _senderLines.add(
       CloudStoreLine(
         'CLOUDSTORE sender: ${_viewWords(sender.view)}',
@@ -1550,7 +1557,7 @@ final class CloudStoreLog {
         CloudStoreLine(
           'CLOUDSTORE sender at ${_clockTime(DateTime.now())}: '
           '${_viewWords(next)}',
-          problem: next.run.startsWith('ended'),
+          problem: next.run.startsWith('ended') && !_stoppedByTheScript,
         ),
       ),
     );
@@ -1577,7 +1584,15 @@ final class CloudStoreLog {
     final lines = [
       ..._senderLines,
       for (final report in senderReports)
-        if (_senderReportLine(report) case final line?) line,
+        if (_senderReportLine(report) case final line?)
+          _stoppedByTheScript &&
+                  report is WriteNotMade &&
+                  report.trouble is StoreShut
+              ? CloudStoreLine(
+                  '${line.text} (the script stopped the store)',
+                  problem: false,
+                )
+              : line,
     ];
     _senderLines.clear();
     return lines;
@@ -2223,6 +2238,7 @@ String _opened(LibraryStoreOpened opened) => switch (opened) {
         '${storageFailureWords(failure, StoreStep.opening)} ($failure)',
       LibraryStoreTooSmall(:final maxKeyLength) =>
         'the engine holds keys of only $maxKeyLength characters',
+      LibraryStoreStopped(:final failure) => 'stopped: $failure',
     };
 
 Future<String> waitStoreItemAhead(

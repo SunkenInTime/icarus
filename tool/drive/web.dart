@@ -30,6 +30,7 @@ Convex preview only, and is only ever served from the runner's own server on
       [--build DIR] [--out DIR] [--accounts-file FILE] [--accounts-host HOST]
       [--timeout-seconds N] [--cloud-store send] [--chrome FILE]
       [--cut-network both|in] [--second-tab FILE] [--after-reload FILE]
+      [--cpu-quota N%]
 
 build   Builds this checkout for the web into --out (default
         build/drive-web), talking to the preview at --convex with client
@@ -55,6 +56,10 @@ run     Serves the build in --build (default build/drive-web) on 127.0.0.1
         the runner; it then signals cut. On restore it lifts the rule and
         signals restored. It needs passwordless sudo for nft, and removes
         its rule when the run ends.
+        --cpu-quota starts every Chrome of the run in a systemd user scope
+        that may use N percent of one core (1 to 100), as a browser starved
+        by a slow or busy machine is; nothing else on the machine is
+        slowed. The run fails if a scope does not take the cap.
         --second-tab opens FILE in a second tab of the main Chrome, in the
         same profile, when the main script signals open-second-tab. When
         a script signals close-first-tab the runner closes the main tab
@@ -75,6 +80,20 @@ when the script cannot run on the web or the command was wrong.
 const developmentDeployment = 'majestic-eel-413';
 
 const _buildRecord = 'drive-web-build.json';
+
+int? cpuQuotaPercent(String? given) {
+  if (given == null) return null;
+  final percent = switch (RegExp(r'^(\d{1,3})%$').firstMatch(given)) {
+    final match? => int.parse(match.group(1)!),
+    null => null,
+  };
+  if (percent == null || percent < 1 || percent > 100) {
+    throw UsageError(
+      '--cpu-quota is a share of one core from 1% to 100%, not "$given"',
+    );
+  }
+  return percent;
+}
 
 String previewDeployment(String url) {
   final match =
@@ -144,6 +163,7 @@ Future<void> main(List<String> args) async {
           'cloud-store',
           'chrome',
           'cut-network',
+          'cpu-quota',
           'second-tab',
           'after-reload',
         })));
@@ -526,6 +546,7 @@ final class _Chrome {
     Directory out,
     DriveWebServer server, {
     String? scope,
+    int? cpuQuota,
     bool devTools = false,
   }) async {
     final profile = Directory(p.join(out.path, 'chrome-$name'))..createSync();
@@ -551,7 +572,14 @@ final class _Chrome {
       scope == null ? command.first : 'systemd-run',
       scope == null
           ? command.skip(1).toList()
-          : ['--user', '--scope', '--quiet', '--unit=$scope', ...command],
+          : [
+              '--user',
+              '--scope',
+              '--quiet',
+              '--unit=$scope',
+              if (cpuQuota != null) '--property=CPUQuota=$cpuQuota%',
+              ...command,
+            ],
       environment: {'TMPDIR': tmp.path},
     );
     final console = File(p.join(out.path, '$name-chrome.log')).openWrite();
@@ -767,6 +795,31 @@ final class _NetworkCut {
   }
 }
 
+Future<Duration?> _cpuQuotaOf(String scope) async {
+  final until = DateTime.now().add(const Duration(seconds: 10));
+  while (DateTime.now().isBefore(until)) {
+    final shown = await Process.run('systemctl', [
+      '--user',
+      'show',
+      '-p',
+      'CPUQuotaPerSecUSec',
+      '--value',
+      '$scope.scope',
+    ]);
+    final value = '${shown.stdout}'.trim();
+    final parts = RegExp(r'^(\d+(?:\.\d+)?)(ms|s)$').firstMatch(value);
+    if (parts != null) {
+      final amount = double.parse(parts.group(1)!);
+      return Duration(
+        microseconds:
+            (amount * (parts.group(2) == 's' ? 1000000 : 1000)).round(),
+      );
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+  }
+  return null;
+}
+
 List<Object?> _stepsOf(String script) {
   if (!File(script).existsSync()) throw UsageError('No script at $script');
   try {
@@ -785,6 +838,7 @@ Future<int> _run(Map<String, String> options) async {
     'send' => true,
     final other => throw UsageError('--cloud-store is send, not "$other"'),
   };
+  final cpuQuota = cpuQuotaPercent(options['cpu-quota']);
   final cutDirection = switch (options['cut-network']) {
     null || 'both' || 'in' => options['cut-network'],
     final other =>
@@ -1021,15 +1075,29 @@ Future<int> _run(Map<String, String> options) async {
         if (instance.name == 'second-tab') continue;
         final main = instance.name == 'main';
         final drives = secondTab != null || instance.afterReload != null;
+        final scope = (main ? cut?.scope : null) ??
+            (cpuQuota == null ? null : 'icarus-web-cpu-$run-${instance.name}');
         browsers.add(await _Chrome.launch(
           instance.name,
           chrome,
           server.pageFor(instance.name, run: run, send: send),
           out,
           server,
-          scope: main ? cut?.scope : null,
+          scope: scope,
+          cpuQuota: cpuQuota,
           devTools: main && drives,
         ));
+        if (cpuQuota != null) {
+          final taken = await _cpuQuotaOf(scope!);
+          if (taken != Duration(milliseconds: cpuQuota * 10)) {
+            throw StateError(
+              '$scope.scope did not take $cpuQuota% of a core: it has '
+              '${taken?.inMilliseconds ?? 'no'} ms of CPU each second',
+            );
+          }
+          say('the ${instance.name} Chrome may use $cpuQuota% of one core '
+              '($scope.scope: ${taken!.inMilliseconds} ms of CPU each second)');
+        }
         if (main && drives) {
           devTools = await _DevTools.connect(browsers.last.profile);
         }

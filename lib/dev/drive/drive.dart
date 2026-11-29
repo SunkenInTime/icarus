@@ -154,9 +154,12 @@ import 'package:uuid/uuid.dart';
 import 'package:icarus/collab/cloud_results.dart' show DecodedRows;
 import 'package:icarus/collab/store_reads.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
+import 'package:icarus/library_store/library_migration_start.dart'
+    show tryStoreAgainProvider;
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/widgets/store_waits_gate.dart';
-import 'package:icarus_library/icarus_library.dart' show ResultPoint;
+import 'package:icarus_library/icarus_library.dart'
+    show KeptHere, LibraryOpen, LibraryStore, ResultPoint;
 import 'package:icarus/collab/cloud_media_models.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/const/weapons.dart';
@@ -2163,6 +2166,52 @@ Future<void> _run(Map<String, dynamic> step) async {
         Future.sync(() => migrationLines(c, expected: expected)),
       ))
           .forEach(_log);
+    case 'storeDoubtCommitOf':
+      SlowedEngine.doubtCommitOf = value as String;
+      SlowedEngine.doubtedACommit = false;
+      _cloudStore.stopArmed = true;
+      _log('STORE the next commit that lands holding "$value" answers that '
+          'it may not have');
+    case 'storeRefuseNextOpen':
+      SlowedEngine.refuseNextLease = true;
+      _log('STORE the next open of the store is refused');
+    case 'expectStoreStopped':
+      final wanted = value as bool;
+      bool stopped() => c.read(libraryStoreStoppedProvider) != null;
+      try {
+        await _waitFor(
+          () => stopped() == wanted,
+          (step['seconds'] ?? 0) as num,
+        );
+      } on TimeoutException {
+        throw StateError(
+          'saving is ${stopped() ? 'stopped' : 'not stopped'}: the store is '
+          '${c.read(libraryStoreProvider).runtimeType}',
+        );
+      }
+      if (!wanted) _cloudStore.stopArmed = false;
+      _log('STORESTOPPED $wanted (${c.read(libraryStoreProvider).runtimeType})');
+    case 'expectLocalInStore':
+      final named = value as String;
+      final held = switch (c.read(libraryStoreProvider)) {
+        LibraryStoreReady(
+          store: LibraryStore(library: LibraryOpen(:final list))
+        ) =>
+          list.strategies
+              .where((summary) =>
+                  summary.name == named && summary.sync is KeptHere)
+              .length,
+        final other =>
+          throw StateError('the store is not open: ${other.runtimeType}'),
+      };
+      if (held != 1) {
+        throw StateError(
+            'the open store holds $held local strategies named "$named"');
+      }
+      _log('STORELOCAL "$named" is in the open store once');
+    case 'storeTryAgain':
+      await c.read(tryStoreAgainProvider)();
+      _log('STORE tried again: ${c.read(libraryStoreProvider).runtimeType}');
     case 'slowStoreCommits':
       SlowedEngine.commitDelay = Duration(milliseconds: (value as num).round());
       _log(

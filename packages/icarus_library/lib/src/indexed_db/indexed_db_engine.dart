@@ -8,6 +8,7 @@ import 'package:web/web.dart';
 import '../engines/names.dart';
 import '../store/engine.dart';
 import '../store/engine_contract.dart';
+import 'awake_wait.dart';
 
 const _rows = 'rows';
 
@@ -48,12 +49,14 @@ Future<StorageFailure?> _settles(
   Future<void> Function() call,
   String what,
   Duration patience,
-) => Future.sync(call)
-    .timeout(patience)
-    .then<StorageFailure?>(
-      (_) => null,
-      onError: (Object error) => _thrown(error, what),
-    );
+) => answeredWhileAwake(
+  Future.sync(call).then<StorageFailure?>(
+    (_) => null,
+    onError: (Object error) => _thrown(error, what),
+  ),
+  patience,
+  () => NoAnswer(what, patience),
+);
 
 StorageFailure? _done(void Function() call, String what) {
   try {
@@ -134,7 +137,12 @@ final class _Failed extends _Answer {
   final StorageFailure failure;
 }
 
-Future<_Answer> _answer(IDBRequest request, String what, Duration patience) {
+Future<_Answer> _answer(
+  IDBRequest request,
+  String what,
+  Duration patience, {
+  AwakeBudget? budget,
+}) {
   final answered = Completer<_Answer>();
   request
     ..onsuccess = ((Event _) => _into(
@@ -145,9 +153,11 @@ Future<_Answer> _answer(IDBRequest request, String what, Duration patience) {
       _handled(event);
       _into(answered, () => _Failed(_named(request.error, what)));
     }).toJS;
-  return answered.future.timeout(
+  return answeredWhileAwake(
+    answered.future,
     patience,
-    onTimeout: () => _Failed(NoAnswer(what, patience)),
+    () => _Failed(NoAnswer(what, patience)),
+    budget: budget,
   );
 }
 
@@ -241,14 +251,11 @@ Future<_Opened> _openDatabase(String name, Duration patience) {
             : _Refused(_named(request.error, 'opening')),
       );
     }).toJS;
-  final waiting = Timer(
-    patience,
-    () => _into(
-      opened,
-      () => _Refused(NoAnswer('opening the database', patience)),
-    ),
-  );
-  return opened.future.whenComplete(waiting.cancel);
+  return answeredWhileAwake(opened.future, patience, () {
+    final ranOut = _Refused(NoAnswer('opening the database', patience));
+    _into(opened, () => ranOut);
+    return ranOut;
+  });
 }
 
 Future<StorageFailure?> _deleteDatabase(String name, Duration patience) {
@@ -266,16 +273,16 @@ Future<StorageFailure?> _deleteDatabase(String name, Duration patience) {
       _handled(event);
       _into(deleted, () => _named(request.error, what));
     }).toJS;
-  return deleted.future.timeout(
+  return answeredWhileAwake(
+    deleted.future,
     patience,
-    onTimeout: () => NoAnswer(what, patience),
+    () => NoAnswer(what, patience),
   );
 }
 
 Future<Stored<int>> _versionOf(String name, Duration patience) {
   const what = 'reading the version of a newer database';
-  return Future.sync(() => window.indexedDB.databases().toDart)
-      .timeout(patience)
+  final read = Future.sync(() => window.indexedDB.databases().toDart)
       .then<Stored<int>>(
         (listed) => switch ([
           for (final info in listed.toDart)
@@ -291,6 +298,11 @@ Future<Stored<int>> _versionOf(String name, Duration patience) {
         (version) => version,
         onError: (Object error) => StorageFailed<int>(_thrown(error, what)),
       );
+  return answeredWhileAwake(
+    read,
+    patience,
+    () => StorageFailed(NoAnswer(what, patience)),
+  );
 }
 
 StorageFailure? _problemWith(IDBDatabase db) {
@@ -406,25 +418,40 @@ IDBTransaction _writeTransaction(IDBDatabase db) => db.transaction(
   IDBTransactionOptions(durability: 'strict'),
 );
 
-Future<_LastCommit> _lastCommit(IDBDatabase db, Duration patience) async {
-  final transaction = db.transaction(_last.toJS, 'readonly');
-  final answer = await _answer(
-    transaction.objectStore(_last).getAll(_lastCommitKey.toJS),
-    'reading the record of the last commit',
-    patience,
-  );
-  return switch (answer) {
-    _Failed(:final failure) => _Unreadable(failure),
+Future<Stored<String?>> _lastRecordText(
+  IDBDatabase db,
+  Duration patience, {
+  AwakeBudget? budget,
+}) async {
+  const what = 'reading the record of the last commit';
+  final IDBRequest request;
+  try {
+    request = db
+        .transaction(_last.toJS, 'readonly')
+        .objectStore(_last)
+        .getAll(_lastCommitKey.toJS);
+  } on Object catch (error) {
+    return StorageFailed(_thrown(error, what));
+  }
+  return switch (await _answer(request, what, patience, budget: budget)) {
+    _Failed(:final failure) => StorageFailed(failure),
     _Value(:final value) => switch (_list(value)) {
-      [] => const _NoLastCommit(),
+      [] => const Done(null),
       [final stored] => switch (_text(stored)) {
-        final text? => _parsedRecord(text),
-        null => const _Unreadable(_damagedRecord),
+        final text? => Done(text),
+        null => const StorageFailed(_damagedRecord),
       },
-      _ => const _Unreadable(_damagedRecord),
+      _ => const StorageFailed(_damagedRecord),
     },
   };
 }
+
+Future<_LastCommit> _lastCommit(IDBDatabase db, Duration patience) async =>
+    switch (await _lastRecordText(db, patience)) {
+      StorageFailed(:final failure) => _Unreadable(failure),
+      Done(value: null) => const _NoLastCommit(),
+      Done(value: final text?) => _parsedRecord(text),
+    };
 
 Future<Stored<bool>> _landedWhole(
   IDBDatabase db,
@@ -519,11 +546,74 @@ Future<Stored<bool>> _landedWhole(
   return const Done(true);
 }
 
+sealed class _Ending {
+  const _Ending();
+}
+
+final class _Completed extends _Ending {
+  const _Completed();
+}
+
+final class _Unsettled extends _Ending {
+  const _Unsettled(this.failure);
+
+  final StorageFailure failure;
+}
+
+Future<_Ending> _write(
+  IDBDatabase db,
+  String what,
+  Duration patience,
+  void Function(IDBTransaction transaction) queue, {
+  AwakeBudget? budget,
+}) {
+  final IDBTransaction transaction;
+  try {
+    transaction = _writeTransaction(db);
+  } on Object catch (error) {
+    return Future.value(_Unsettled(_thrown(error, 'starting $what')));
+  }
+  final ended = Completer<_Ending>();
+  StorageFailure? notQueued;
+  transaction
+    ..oncomplete = ((Event _) => _into(
+      ended,
+      () => switch (notQueued) {
+        final failure? => _Unsettled(failure),
+        null => const _Completed(),
+      },
+    )).toJS
+    ..onabort = ((Event _) => _into(
+      ended,
+      () => _Unsettled(switch ((notQueued, transaction.error)) {
+        (final StorageFailure failure?, _) => failure,
+        (null, final error?) when error.name == 'QuotaExceededError' =>
+          AbortedForQuota(error.message),
+        (null, final error) => _named(error, what),
+      }),
+    )).toJS;
+  try {
+    queue(transaction);
+  } on Object catch (error) {
+    final failure = notQueued = _thrown(error, what);
+    if (_abortOf(transaction) case final unconfirmed?) {
+      notQueued = DeviceFailure('$failure, and the abort failed: $unconfirmed');
+    }
+  }
+  return answeredWhileAwake(
+    ended.future,
+    patience,
+    () => _Unsettled(NoAnswer(what, patience)),
+    budget: budget,
+  );
+}
+
 Future<StorageFailure?> _replay(
   IDBDatabase db,
   List<Change> changes,
-  Duration patience,
-) {
+  Duration patience, {
+  AwakeBudget? budget,
+}) {
   const what = 'completing the last commit';
   final finished = Completer<StorageFailure?>();
   final transaction = _writeTransaction(db);
@@ -552,9 +642,11 @@ Future<StorageFailure?> _replay(
       );
     }
   }
-  return finished.future.timeout(
+  return answeredWhileAwake(
+    finished.future,
     patience,
-    onTimeout: () => NoAnswer(what, patience),
+    () => NoAnswer(what, patience),
+    budget: budget,
   );
 }
 
@@ -576,7 +668,7 @@ Future<StorageFailure?> _finishLastCommit(
   }
 }
 
-Future<bool> _keepsWritesStrict(IDBDatabase db, Duration patience) {
+Future<bool?> _keepsWritesStrict(IDBDatabase db, Duration patience) {
   final probe = db.transaction(
     _rows.toJS,
     'readwrite',
@@ -588,7 +680,11 @@ Future<bool> _keepsWritesStrict(IDBDatabase db, Duration patience) {
     ..oncomplete = ((Event _) => _into(ended, () {})).toJS;
   final durability = _text(probe.getProperty<JSAny?>('durability'.toJS));
   probe.abort();
-  return ended.future.timeout(patience).then((_) => durability == 'strict');
+  return answeredWhileAwake<bool?>(
+    ended.future.then((_) => durability == 'strict'),
+    patience,
+    () => null,
+  );
 }
 
 final class _Lock {
@@ -681,16 +777,19 @@ final class _Room {
         const _NoEstimate('this browser cannot estimate its storage'),
       );
     }
-    return Future.sync(() => window.navigator.storage.estimate().toDart)
-        .timeout(_patience)
-        .then<_Estimate>(
-          (estimate) => _Estimated(estimate.quota - estimate.usage),
-        )
-        .then<_Estimate>(
-          (estimate) => estimate,
-          onError: (Object error) =>
-              _NoEstimate('${_thrown(error, 'estimating storage')}'),
-        );
+    return answeredWhileAwake(
+      Future.sync(() => window.navigator.storage.estimate().toDart)
+          .then<_Estimate>(
+            (estimate) => _Estimated(estimate.quota - estimate.usage),
+          )
+          .then<_Estimate>(
+            (estimate) => estimate,
+            onError: (Object error) =>
+                _NoEstimate('${_thrown(error, 'estimating storage')}'),
+          ),
+      _patience,
+      () => _NoEstimate('${NoAnswer('estimating storage', _patience)}'),
+    );
   }
 
   Future<void> ask() => _asking ??= () {
@@ -750,7 +849,11 @@ final class _Acquiring {
 }
 
 final class IndexedDbEngine implements StorageEngine {
-  IndexedDbEngine(this.name, {this.patience = const Duration(seconds: 10)}) {
+  IndexedDbEngine(
+    this.name, {
+    this.patience = const Duration(seconds: 10),
+    Duration? settleWithin,
+  }) : settleWithin = settleWithin ?? patience * 4 {
     if (name.startsWith('-')) {
       throw ArgumentError.value(name, 'name', 'Web Locks keep names with -');
     }
@@ -758,6 +861,7 @@ final class IndexedDbEngine implements StorageEngine {
 
   final String name;
   final Duration patience;
+  final Duration settleWithin;
   final _granted = <IndexedDbLease>[];
   final _opening = <Future<Leasing>>{};
   var _closed = false;
@@ -797,7 +901,14 @@ final class IndexedDbEngine implements StorageEngine {
 
   Future<Leasing> _acquire(_Acquiring acquiring) async {
     final lock = acquiring.lock = _Lock(name);
-    if (!await lock.held.timeout(patience)) return const HeldByAnotherWriter();
+    switch (await answeredWhileAwake<bool?>(lock.held, patience, () => null)) {
+      case null:
+        return LeaseFailed(NoAnswer('leasing the library', patience));
+      case false:
+        return const HeldByAnotherWriter();
+      case true:
+        break;
+    }
     final IDBDatabase db;
     switch (await _openDatabase(name, patience)) {
       case _Refused(:final failure):
@@ -816,15 +927,26 @@ final class IndexedDbEngine implements StorageEngine {
         acquiring.created = created;
     }
     if (_problemWith(db) case final problem?) return LeaseFailed(problem);
-    if (!await _keepsWritesStrict(db, patience)) {
-      return const LeaseFailed(BrowserLacks(BrowserFeature.strictDurability));
+    switch (await _keepsWritesStrict(db, patience)) {
+      case null:
+        return LeaseFailed(NoAnswer('checking writes are kept', patience));
+      case false:
+        return const LeaseFailed(BrowserLacks(BrowserFeature.strictDurability));
+      case true:
+        break;
     }
     if (await _finishLastCommit(db, patience) case final failure?) {
       return LeaseFailed(failure);
     }
     final room = _Room(patience);
     await room.ask();
-    final lease = acquiring.lease = IndexedDbLease._(db, lock, room, patience);
+    final lease = acquiring.lease = IndexedDbLease._(
+      db,
+      lock,
+      room,
+      patience,
+      settleWithin,
+    );
     _granted.add(lease);
     return _closed ? const LeaseFailed(EngineClosed()) : Leased(lease);
   }
@@ -866,7 +988,13 @@ final class _RefusingWrites extends _LeaseState {
 }
 
 final class IndexedDbLease implements StorageLease {
-  IndexedDbLease._(this._db, this._lock, this._room, this._patience) {
+  IndexedDbLease._(
+    this._db,
+    this._lock,
+    this._room,
+    this._patience,
+    this._settleWithin,
+  ) {
     _db
       ..onversionchange = ((Event _) => unawaited(release())).toJS
       ..onclose = ((Event _) => unawaited(release())).toJS;
@@ -876,6 +1004,7 @@ final class IndexedDbLease implements StorageLease {
   final _Lock _lock;
   final _Room _room;
   final Duration _patience;
+  final Duration _settleWithin;
   final _writing = <Future<Committing>>{};
   Future<void> _turn = Future.value();
   _HeldCommit? _held;
@@ -1008,9 +1137,10 @@ final class IndexedDbLease implements StorageLease {
             ),
           );
         }).toJS;
-      return listed.future.timeout(
+      return answeredWhileAwake(
+        listed.future,
         _patience,
-        onTimeout: () => StorageFailed(NoAnswer('listing areas', _patience)),
+        () => StorageFailed(NoAnswer('listing areas', _patience)),
       );
     },
   );
@@ -1114,108 +1244,82 @@ final class IndexedDbLease implements StorageLease {
       return CommitRefused(failure);
     }
     admitted();
-    switch (await _record(changes)) {
-      case _RecordRefused(:final failure):
-        return CommitRefused(failure);
-      case _RecordInDoubt(:final failure):
-        return CommitUnknown(failure);
-      case _RecordKept():
-        break;
+    final budget = AwakeBudget(_settleWithin);
+    if (await _recorded(changes, budget) case final refusedOrUnknown?) {
+      return refusedOrUnknown;
     }
-    final IDBTransaction transaction;
-    try {
-      transaction = _writeTransaction(_db);
-    } on Object catch (error) {
-      return CommitUnknown(_thrown(error, 'starting the changes'));
-    }
-    return _queue(transaction, changes);
+    return _rowsWritten(changes, budget);
   }
 
-  Future<_RecordOutcome> _record(List<Change> changes) {
-    const what = 'recording the commit';
-    final recorded = Completer<_RecordOutcome>();
-    final IDBTransaction transaction;
-    try {
-      transaction = _writeTransaction(_db);
-    } on Object catch (error) {
-      return Future.value(_RecordRefused(_thrown(error, what)));
-    }
-    StorageFailure? notQueued;
-    transaction
-      ..oncomplete = ((Event _) => _into(
-        recorded,
-        () => switch (notQueued) {
-          final failure? => _RecordInDoubt(failure),
-          null => const _RecordKept(),
-        },
-      )).toJS
-      ..onabort = ((Event _) => _into(
-        recorded,
-        () => switch ((notQueued, transaction.error)) {
-          (final StorageFailure failure?, _) => _RecordRefused(failure),
-          (null, final error?) when error.name == 'QuotaExceededError' =>
-            _RecordInDoubt(AbortedForQuota(error.message)),
-          (null, final error) => _RecordRefused(_named(error, what)),
-        },
-      )).toJS;
-    try {
-      transaction
-          .objectStore(_last)
-          .put(_recordOf(changes).toJS, _lastCommitKey.toJS);
-    } on Object catch (error) {
-      final failure = notQueued = _thrown(error, what);
-      if (_abortOf(transaction) case final unconfirmed?) {
-        _into(
-          recorded,
-          () => _RecordInDoubt(
-            DeviceFailure('$failure, and the abort failed: $unconfirmed'),
-          ),
-        );
-      }
-    }
-    return recorded.future.timeout(
+  Future<Committing?> _recorded(
+    List<Change> changes,
+    AwakeBudget budget,
+  ) async {
+    final record = _recordOf(changes);
+    final written = await _write(
+      _db,
+      'recording the commit',
       _patience,
-      onTimeout: () => _RecordInDoubt(NoAnswer(what, _patience)),
+      (transaction) =>
+          transaction.objectStore(_last).put(record.toJS, _lastCommitKey.toJS),
+      budget: budget,
     );
+    if (written case _Unsettled(:final failure)) {
+      return switch (await _lastRecordText(_db, _patience, budget: budget)) {
+        Done(value: final kept) when kept == record => null,
+        Done() => CommitRefused(_notWritten(failure)),
+        StorageFailed() => CommitUnknown(failure),
+      };
+    }
+    return null;
   }
 
-  Future<Committing> _queue(IDBTransaction transaction, List<Change> changes) {
-    final landed = Completer<Committing>();
-    StorageFailure? notQueued;
-    transaction
-      ..oncomplete = ((Event _) => _into(
-        landed,
-        () => switch (notQueued) {
-          final failure? => CommitUnknown(failure),
-          null => const CommitApplied(),
-        },
-      )).toJS
-      ..onabort = ((Event _) => _into(
-        landed,
-        () => CommitUnknown(switch ((notQueued, transaction.error)) {
-          (final StorageFailure failure?, _) => failure,
-          (null, final error?) when error.name == 'QuotaExceededError' =>
-            AbortedForQuota(error.message),
-          (null, final error) => _named(error, 'committing'),
-        }),
-      )).toJS;
-    try {
-      _queueChanges(transaction.objectStore(_rows), changes);
-    } on Object catch (error) {
-      final failure = notQueued = _thrown(error, 'queuing a change');
-      if (_abortOf(transaction) case final unconfirmed?) {
-        _into(
-          landed,
-          () => CommitUnknown(
-            DeviceFailure('$failure, and the abort failed: $unconfirmed'),
-          ),
-        );
+  static StorageFailure _notWritten(StorageFailure failure) =>
+      switch (failure) {
+        AbortedForQuota(:final message) => OutOfRoom(message),
+        _ => failure,
+      };
+
+  Future<Committing> _rowsWritten(
+    List<Change> changes,
+    AwakeBudget budget,
+  ) async {
+    Future<bool?> whole() async => switch (await answeredWhileAwake(
+      _landedWhole(_db, changes, _patience),
+      _patience,
+      () => StorageFailed<bool>(NoAnswer('reading the commit back', _patience)),
+      budget: budget,
+    )) {
+      Done(:final value) => value,
+      StorageFailed() => null,
+    };
+    final written = await _write(
+      _db,
+      'committing',
+      _patience,
+      (transaction) => _queueChanges(transaction.objectStore(_rows), changes),
+      budget: budget,
+    );
+    if (written case _Unsettled(:final failure)) {
+      switch (await whole()) {
+        case true:
+          return const CommitApplied();
+        case null:
+          return CommitUnknown(failure);
+        case false:
+          final unfinished = await _replay(
+            _db,
+            changes,
+            _patience,
+            budget: budget,
+          );
+          if (unfinished == null) return const CommitApplied();
+          return await whole() == true
+              ? const CommitApplied()
+              : CommitUnknown(unfinished);
       }
     }
-    return landed.future.timeout(
-      _patience,
-      onTimeout: () => CommitUnknown(NoAnswer('committing', _patience)),
-    );
+    return const CommitApplied();
   }
 
   @override
@@ -1244,26 +1348,6 @@ final class IndexedDbLease implements StorageLease {
     ].nonNulls;
     return failures.isEmpty ? const Released() : ReleaseFailed(failures.first);
   }
-}
-
-sealed class _RecordOutcome {
-  const _RecordOutcome();
-}
-
-final class _RecordKept extends _RecordOutcome {
-  const _RecordKept();
-}
-
-final class _RecordRefused extends _RecordOutcome {
-  const _RecordRefused(this.failure);
-
-  final StorageFailure failure;
-}
-
-final class _RecordInDoubt extends _RecordOutcome {
-  const _RecordInDoubt(this.failure);
-
-  final StorageFailure failure;
 }
 
 final class _HeldCommit implements PendingWrite {

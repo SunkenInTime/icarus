@@ -8,6 +8,8 @@ import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/page_changes.dart';
 import 'package:icarus/collab/page_made_here.dart';
 import 'package:icarus/config/drive_build.dart';
+import 'package:icarus/library_store/cloud_sender.dart';
+import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
@@ -107,6 +109,14 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
     });
     ref.listen<bool>(cloudOfflineProvider, (previous, next) {
       _source?.offlineChanged(before: previous, now: next);
+    });
+    ref.listen<CloudSender?>(cloudSenderProvider, (previous, next) {
+      final source = _source;
+      if (next == null || identical(previous, next)) return;
+      if (source is! StoreDrawSource) return;
+      final store = next.store.store;
+      ref.read(storeOwnedProvider.notifier).rebind(store);
+      source.rebind(store);
     });
     return null;
   }

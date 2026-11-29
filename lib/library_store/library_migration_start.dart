@@ -44,6 +44,10 @@ final class LibraryNotServed extends LibraryOnStore {
 
 final libraryOnStoreProvider = StateProvider<LibraryOnStore?>((ref) => null);
 
+final tryStoreAgainProvider = Provider<Future<void> Function()>(
+  (ref) => () async => ref.read(libraryStoreProvider.notifier).tryAgain(),
+);
+
 Future<Future<LibraryStoreOpened>?> openLibraryOnStore(
   ProviderContainer container,
   LibraryStoreLaunch launch, {
@@ -75,9 +79,24 @@ Future<Future<LibraryStoreOpened>?> openLibraryOnStore(
     }
   }
 
-  tryAgain = () => trying ??= tryOnce().whenComplete(() => trying = null);
+  final notifier = container.read(libraryStoreProvider.notifier);
+  Future<void> reopen() async => notifier.tryAgain();
+  tryAgain = () => trying ??= switch (container.read(libraryStoreProvider)) {
+        LibraryStoreStopped() => reopen(),
+        _ => tryOnce(),
+      }
+          .whenComplete(() => trying = null);
   final opening = await move();
-  if (opening != null) await _serve(container, tryAgain, tries, firstFrame);
+  if (opening != null) {
+    notifier.attachAfterReopen((store) async {
+      if (await _serve(container, tryAgain, tries, firstFrame, from: store)
+          is LibraryServedFromStore) {
+        await bringUpToDate();
+        servedAgain();
+      }
+    });
+    await _serve(container, tryAgain, tries, firstFrame);
+  }
   return opening;
 }
 
@@ -85,37 +104,43 @@ Future<LibraryOnStore> _serve(
   ProviderContainer container,
   Future<void> Function() tryAgain,
   int tries,
-  Future<void> firstFrame,
-) async {
+  Future<void> firstFrame, {
+  LibraryStore? from,
+}) async {
   final atStart = container.read(libraryMigrationProvider)!;
   final String why;
   switch (atStart.migration) {
     case MigrationWasFinished() || MigrationFinishedNow():
-      switch (container.read(libraryStoreProvider)) {
-        case LibraryStoreReady(:final store):
-          final loading = Stopwatch()..start();
-          switch (await StoreLibrary.load(
-            store,
-            lost: (why) => _notServed(container, atStart, why, tryAgain, tries),
-          )) {
-            case StoreLibraryLoaded(:final library):
-              LocalLibrary.source = LibraryInStore(library);
-              unawaited(firstFrame.then(
-                (_) => library.writeBackRebuiltSummaries(
-                  stillServed: () => switch (LocalLibrary.source) {
-                    LibraryInStore(library: final served) =>
-                      identical(served, library),
-                    _ => false,
-                  },
-                ),
-              ));
-              return container.read(libraryOnStoreProvider.notifier).state =
-                  LibraryServedFromStore(loading.elapsed);
-            case StoreLibraryNotLoaded(why: final notLoaded):
-              why = notLoaded;
-          }
-        case final other:
-          why = 'the store is not open: $other';
+      final opened = container.read(libraryStoreProvider);
+      final serving = from ??
+          switch (opened) {
+            LibraryStoreReady(:final store) => store,
+            _ => null,
+          };
+      if (serving == null) {
+        why = 'the store is not open: $opened';
+      } else {
+        final loading = Stopwatch()..start();
+        switch (await StoreLibrary.load(
+          serving,
+          lost: (why) => _notServed(container, atStart, why, tryAgain, tries),
+        )) {
+          case StoreLibraryLoaded(:final library):
+            LocalLibrary.source = LibraryInStore(library);
+            unawaited(firstFrame.then(
+              (_) => library.writeBackRebuiltSummaries(
+                stillServed: () => switch (LocalLibrary.source) {
+                  LibraryInStore(library: final served) =>
+                    identical(served, library),
+                  _ => false,
+                },
+              ),
+            ));
+            return container.read(libraryOnStoreProvider.notifier).state =
+                LibraryServedFromStore(loading.elapsed);
+          case StoreLibraryNotLoaded(why: final notLoaded):
+            why = notLoaded;
+        }
       }
     case MigrationStopped(:final failure):
       why = 'the copy stopped: $failure';

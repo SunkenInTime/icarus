@@ -9,6 +9,8 @@ import 'package:icarus/collab/page_changes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/cloud_sync_error_text.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/library_store/library_migration_start.dart';
+import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
@@ -340,20 +342,24 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       CloudSyncStatus.attention => _SyncStatus.attention,
     };
 
+    final storeStopped = ref.watch(libraryStoreStoppedProvider) != null;
+    final storeRetrying = ref.watch(libraryStoreRetryingProvider);
     final shownCopy = ref.watch(editorShownCopyProvider);
     final waiting = ref.watch(openStrategyUnsentChangesProvider);
     final pageUnheard = ref.watch(
       shownPageListeningProvider.select((listening) => listening.onChip),
     );
-    final syncTooltip = status == _SyncStatus.offline && shownCopy != null
-        ? _copyTooltip(context, shownCopy.copiedAt, waiting: waiting)
-        : _tooltip(
-            context.l10n,
-            status,
-            saveState.lastPersistedAt,
-            waiting: waiting,
-            pageUnheard: pageUnheard,
-          );
+    final syncTooltip = storeStopped
+        ? context.l10n.storeSavingStoppedTooltip
+        : status == _SyncStatus.offline && shownCopy != null
+            ? _copyTooltip(context, shownCopy.copiedAt, waiting: waiting)
+            : _tooltip(
+                context.l10n,
+                status,
+                saveState.lastPersistedAt,
+                waiting: waiting,
+                pageUnheard: pageUnheard,
+              );
     // The editor carries no status chips, so a viewer learns here why their
     // edits do not stick.
     final tooltip = ref.watch(lastKnownCloudRoleProvider) == 'viewer'
@@ -376,6 +382,9 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       popover: (context) => _SyncStatusPopover(
         status: status,
         upgradeRequired: upgradeRequired,
+        storeStopped: storeStopped,
+        storeRetrying: storeRetrying,
+        onTryStoreAgain: ref.read(tryStoreAgainProvider),
         saveState: saveState,
         rejectedCount:
             opQueueState.attentionByEntityKey.length - heldDeletes.length,
@@ -521,6 +530,9 @@ class _SyncStatusPopover extends StatelessWidget {
   const _SyncStatusPopover({
     required this.status,
     required this.upgradeRequired,
+    required this.storeStopped,
+    required this.storeRetrying,
+    required this.onTryStoreAgain,
     required this.saveState,
     required this.rejectedCount,
     required this.heldPages,
@@ -543,6 +555,9 @@ class _SyncStatusPopover extends StatelessWidget {
   /// The server refuses this build. Nothing here can fix that, so the
   /// popover says so and offers only the reload or update that can.
   final bool upgradeRequired;
+  final bool storeStopped;
+  final bool storeRetrying;
+  final Future<void> Function() onTryStoreAgain;
   final StrategySaveState saveState;
 
   /// Refused work waiting for the user, page deletes held for review
@@ -627,6 +642,21 @@ class _SyncStatusPopover extends StatelessWidget {
       );
     }
     final l10n = context.l10n;
+    if (storeStopped) {
+      return _layout(
+        context,
+        explanation: l10n.storeSavingStoppedBody,
+        actions: Align(
+          alignment: Alignment.centerRight,
+          child: ShadButton(
+            size: ShadButtonSize.sm,
+            expands: false,
+            onPressed: storeRetrying ? null : onTryStoreAgain,
+            child: Text(l10n.commonTryAgain),
+          ),
+        ),
+      );
+    }
     final acts = status == _SyncStatus.attention &&
         (!hasOtherStrategyAttention || hasActiveStrategyAttention);
     final holds = acts && heldPages.isNotEmpty;
@@ -776,6 +806,7 @@ class _SyncStatusPopover extends StatelessWidget {
   }
 
   String _title(AppLocalizations l10n) {
+    if (storeStopped) return l10n.storeSavingStoppedTitle;
     switch (status) {
       case _SyncStatus.synced:
         return l10n.syncButtonSyncedTitle;

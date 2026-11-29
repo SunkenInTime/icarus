@@ -188,7 +188,24 @@ class StoreOwnership extends Notifier<StoreOwned?> {
     return state = StoreOwned(strategyId, sender.store.store, Account(subject));
   }
 
+  void rebind(LibraryStore store) {
+    final owned = state;
+    if (owned == null || identical(owned.store, store)) return;
+    unawaited(_aheadOfServer?.cancel());
+    _aheadOfServer = feedStoreAheadOfServer(
+      store,
+      owned.strategyId,
+      SignedInAs(owned.reader),
+      ref.read(strategySaveStateProvider.notifier).noteStoreAheadOfServer,
+    );
+    state = StoreOwned(owned.strategyId, store, owned.reader);
+  }
+
+  int get session => _session;
+  int _session = 0;
+
   void release() {
+    _session++;
     unawaited(_aheadOfServer?.cancel());
     _aheadOfServer = null;
     _told = null;
@@ -671,16 +688,18 @@ class StorePageSource extends CloudStrategyPageSource {
   Future<PageHandover> flushCurrentPage() =>
       ref.read(storeOwnedProvider.notifier).inTurn(() async {
         final owned = ref.read(storeOwnedProvider);
+        final session = ref.read(storeOwnedProvider.notifier).session;
         ref.read(storeOwnedProvider.notifier)._handoverStarted = DateTime.now();
         final saveState = ref.read(strategySaveStateProvider.notifier);
         final marksBefore = saveState.dirtyMarks;
         final dirtyBefore = ref.read(strategySaveStateProvider).isDirty;
-        final (handover, storeHoldsCanvas) = await _commitCanvas(owned);
+        final (handover, storeHoldsCanvas) =
+            await _commitCanvas(owned, session);
         final settled = _settled(
           handover,
           anythingUnsaved: dirtyBefore || _anythingUnsaved(ref),
         );
-        if (_stillOwned(owned)) {
+        if (_stillOwned(session)) {
           if (storeHoldsCanvas) {
             saveState.noteStoreHoldsCanvas(marksBefore: marksBefore);
           } else {
@@ -690,11 +709,14 @@ class StorePageSource extends CloudStrategyPageSource {
         return settled;
       });
 
-  bool _stillOwned(StoreOwned? owned) =>
-      identical(ref.read(storeOwnedProvider), owned) &&
+  bool _stillOwned(int session) =>
+      ref.read(storeOwnedProvider.notifier).session == session &&
       ref.read(strategyProvider).strategyId == strategyId;
 
-  Future<(PageHandover, bool)> _commitCanvas(StoreOwned? owned) async {
+  Future<(PageHandover, bool)> _commitCanvas(
+    StoreOwned? owned,
+    int session,
+  ) async {
     final pageId = activePageId();
     final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
     if (owned == null || owned.strategyId != strategyId) {
@@ -772,7 +794,7 @@ class StorePageSource extends CloudStrategyPageSource {
         ),
       );
     } catch (error, stackTrace) {
-      if (!_stillOwned(owned)) return dropped;
+      if (!_stillOwned(session)) return dropped;
       AppErrorReporter.reportError(
         'Committing the canvas of $strategyId to the store threw.',
         error: error,
@@ -782,7 +804,7 @@ class StorePageSource extends CloudStrategyPageSource {
       );
       return (_told(const SaveInDoubtFace(), HeldReason.saveInDoubt), false);
     }
-    if (!_stillOwned(owned)) return dropped;
+    if (!_stillOwned(session)) return dropped;
     switch (result) {
       case Saved(value: final answers):
         ref.read(storeOwnedProvider.notifier).storeHoldsCanvas();

@@ -595,6 +595,8 @@ final class RefusingLease implements StorageLease {
   var commits = 0;
   var readDelay = Duration.zero;
   var failReads = 0;
+  Future<void>? holdCommits;
+  var doubtNext = false;
 
   Future<T> _reading<T>(Future<T> Function() read, T failed) async {
     if (failReads > 0) {
@@ -660,7 +662,13 @@ final class RefusingLease implements StorageLease {
       }
       return const CommitRefused(DeviceFailure('the disk refused it'));
     }
-    return inner.commit(changes);
+    if (holdCommits case final held?) await held;
+    final committed = await inner.commit(changes);
+    if (doubtNext && committed is CommitApplied) {
+      doubtNext = false;
+      return const CommitUnknown(DeviceFailure('the disk stopped answering'));
+    }
+    return committed;
   }
 
   @override
