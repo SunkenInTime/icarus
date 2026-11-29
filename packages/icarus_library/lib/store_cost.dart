@@ -413,9 +413,12 @@ Future<void> measureStoreCosts() async {
       ..writeln(
         '| Items | Step | ms | SQLite wait | Result built by the bench | '
         'Results walk | Highest compare | Shown copies | Page take | Queue '
-        'step | Queue views | Base applied | Take marks | Rest |',
+        'step | Queue views | Base applied | Take marks | Result checks | '
+        'Rest |',
       )
-      ..writeln('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+      ..writeln(
+        '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|',
+      );
     stepTimesOn = true;
     try {
       for (final items in storeCostSizes) {

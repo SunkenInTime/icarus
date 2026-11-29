@@ -392,6 +392,14 @@ CopyStopped? _copyStop(StrategyRows rows, String source) {
 }
 
 CommitRefusal? _unfitResult(String strategyPublicId, List<QueueEvent> events) {
+  if (!stepTimesOn) return _unfitAmong(strategyPublicId, events);
+  stepTimes.enter(StepPart.resultChecks);
+  final unfit = _unfitAmong(strategyPublicId, events);
+  stepTimes.leave();
+  return unfit;
+}
+
+CommitRefusal? _unfitAmong(String strategyPublicId, List<QueueEvent> events) {
   for (final event in events) {
     if (event case BaseArrived(:final base)) {
       if (_outOfPlace(strategyPublicId, base) case final key?) {

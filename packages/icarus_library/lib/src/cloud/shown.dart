@@ -43,6 +43,7 @@ enum StepPart {
   derivation,
   baseApply,
   takeMarks,
+  resultChecks,
 }
 
 bool stepTimesOn = false;
