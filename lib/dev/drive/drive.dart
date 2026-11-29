@@ -290,6 +290,33 @@ void startDrive() {
 
 final _runFrames = RunFrames();
 
+var _stopsSeen = 0;
+
+void _recoverStops(ProviderContainer c) {
+  var recovering = false;
+  c.listen<LibraryStoreState>(libraryStoreProvider, (_, next) {
+    if (next is! LibraryStoreStopped || recovering) return;
+    recovering = true;
+    _stopsSeen++;
+    final stopped = DateTime.now();
+    _log('STORESTOP $_stopsSeen saving stopped: ${next.failure}');
+    unawaited(() async {
+      for (var press = 1; press <= 10; press++) {
+        await Future<void>.delayed(const Duration(seconds: 2));
+        await c.read(tryStoreAgainProvider)();
+        final after = c.read(libraryStoreProvider);
+        _log('STORE pressed Try again ($press): ${after.runtimeType}');
+        if (after is LibraryStoreReady) {
+          _log('STORERECOVERED $_stopsSeen after '
+              '${DateTime.now().difference(stopped).inMilliseconds} ms');
+          break;
+        }
+      }
+      recovering = false;
+    }());
+  });
+}
+
 late final DriveHost _host;
 String _runId = '';
 String _out = '.';
@@ -2209,6 +2236,11 @@ Future<void> _run(Map<String, dynamic> step) async {
             'the open store holds $held local strategies named "$named"');
       }
       _log('STORELOCAL "$named" is in the open store once');
+    case 'recoverStops':
+      _cloudStore.recoversStops = true;
+      _recoverStops(c);
+      _log('STORE a stop is recovered by pressing Try again, as a player '
+          'would');
     case 'storeTryAgain':
       await c.read(tryStoreAgainProvider)();
       _log('STORE tried again: ${c.read(libraryStoreProvider).runtimeType}');
@@ -3186,13 +3218,32 @@ Future<void> _run(Map<String, dynamic> step) async {
     case 'storeDiscardUnreadable':
       _log(await storeDiscardUnreadable(c));
     case 'waitStoreSent':
-      _log(
-        await waitStoreSent(
-          c,
-          Duration(seconds: (value as num).toInt()),
-          landedMayWait: step['landed'] == 'may wait',
-        ),
-      );
+      final within = Duration(seconds: (value as num).toInt());
+      final until = DateTime.now().add(within);
+      while (true) {
+        try {
+          _log(
+            await waitStoreSent(
+              c,
+              until.difference(DateTime.now()),
+              landedMayWait: step['landed'] == 'may wait',
+            ),
+          );
+          break;
+        } on StateError {
+          if (!_cloudStore.recoversStops ||
+              c.read(libraryStoreStoppedProvider) == null ||
+              DateTime.now().isAfter(until)) {
+            rethrow;
+          }
+          _log('STORE waiting for saving to be recovered before waiting for '
+              'the send');
+          await _waitFor(
+            () => c.read(libraryStoreStoppedProvider) == null,
+            until.difference(DateTime.now()).inSeconds,
+          );
+        }
+      }
     case 'expectStoreNeedsYou':
       (await storeNeedsYou(c)).forEach(_log);
     case 'storeRestorePage':

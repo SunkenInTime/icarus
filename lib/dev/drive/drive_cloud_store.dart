@@ -1450,8 +1450,10 @@ final class CloudStoreLog {
   StreamSubscription<SenderView>? _senderViews;
   CloudSender? _watched;
   var stopArmed = false;
+  var recoversStops = false;
 
-  bool get _stoppedByTheScript => stopArmed && SlowedEngine.doubtedACommit;
+  bool get _stoppedByTheScript =>
+      (stopArmed && SlowedEngine.doubtedACommit) || recoversStops;
   final _senderLines = <CloudStoreLine>[];
   int _senderReportsRead = 0;
   final expected = <ExpectedStrategy>[];
