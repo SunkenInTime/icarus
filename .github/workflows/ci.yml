@@ -395,6 +395,9 @@ jobs:
       - name: Prepare Web Fonts
         run: fvm dart run tool/prepare_web_fonts.dart build/web
 
+      - name: Open The Library Store In A Browser
+        run: fvm flutter test --platform chrome test/library_store/library_store_web_open_test.dart
+
   convex:
     needs: changes
     if: needs.changes.outputs.convex == 'true'
