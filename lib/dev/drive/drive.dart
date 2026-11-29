@@ -256,21 +256,20 @@ import 'package:url_launcher_platform_interface/url_launcher_platform_interface.
 import 'package:url_launcher_platform_interface/link.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 import 'package:window_manager/window_manager.dart';
+import 'package:icarus/dev/drive/drive_desktop_steps.dart';
+import 'package:icarus/dev/drive/drive_host.dart';
 
 /// Starts the script in ICARUS_DRIVE_SCRIPT, if there is one, once the app
 /// is up. Call it after runApp.
 void startDrive() {
-  final env = Platform.environment;
-  final script = env['ICARUS_DRIVE_SCRIPT'];
-  if (script == null) return;
+  final host = DriveHost.open();
+  if (host == null) return;
+  _host = host;
   _ignoreOsFocus();
   UrlLauncherPlatform.instance = _RecordingUrlLauncher();
-  _logPath = env['ICARUS_DRIVE_LOG'];
-  _runId = env['ICARUS_DRIVE_RUN'] ??
-      DateTime.now().microsecondsSinceEpoch.toRadixString(36);
-  _signals = env['ICARUS_DRIVE_SIGNALS'];
-  _out = env['ICARUS_DRIVE_OUT'] ?? File(script).parent.path;
-  _here = File(script).parent.path;
+  _runId = host.run;
+  _out = host.out;
+  _here = host.here;
   final previous = FlutterError.onError;
   FlutterError.onError = (details) {
     _flutterErrors++;
@@ -281,14 +280,13 @@ void startDrive() {
     previous?.call(details);
   };
   _runFrames.start();
-  unawaited(_play(script));
+  unawaited(_play(host));
 }
 
 final _runFrames = RunFrames();
 
-String? _logPath;
+late final DriveHost _host;
 String _runId = '';
-String? _signals;
 String _out = '.';
 String _here = '.';
 final _entries = <String>[];
@@ -317,16 +315,11 @@ final class _CloseAsked with WindowListener {
   @override
   void onWindowClose() {
     _log('WINDOW asked to close');
-    if (_logPath case final path?) {
-      File(path).writeAsStringSync('${_entries.join('\n')}\n');
-    }
+    _host.writeLogNow('${_entries.join('\n')}\n');
   }
 }
 
-Future<void> _flush() async {
-  final path = _logPath;
-  if (path != null) await File(path).writeAsString('${_entries.join('\n')}\n');
-}
+Future<void> _flush() => _host.writeLog('${_entries.join('\n')}\n');
 
 /// What went wrong, in full: a release build's FlutterError prints only its
 /// first line.
@@ -341,19 +334,20 @@ String _describe(Object error) {
 String _lines(String text, int count, String joiner) =>
     text.split('\n').take(count).join(joiner);
 
-Future<void> _play(String script) async {
+Future<void> _play(DriveHost host) async {
   await Future<void>.delayed(const Duration(seconds: 6));
   final List<Object?> steps;
   try {
-    steps = jsonDecode(await File(script).readAsString()) as List;
+    steps = jsonDecode(await host.readScript()) as List;
   } catch (error) {
-    _log('FAIL reading $script: $error');
+    _log('FAIL reading ${host.script}: $error');
     _log('SUMMARY steps=0 failed=1 flutterErrors=0 misplaced=0 PROBLEMS');
     await _flush();
-    exit(0);
+    host.quit(0);
+    return;
   }
-  _log('RUN $_runId $script');
-  windowManager.addListener(_CloseAsked());
+  _log('RUN $_runId ${host.script}');
+  if (DriveHost.desktop) windowManager.addListener(_CloseAsked());
   _countLibraryBoxEvents();
   _log(await firstFrameLine(appProviderContainer));
   if (_cloudStore.isOn(appProviderContainer)) {
@@ -430,7 +424,7 @@ Future<void> _play(String script) async {
     '${problems == 0 ? 'CLEAN' : 'PROBLEMS'}',
   );
   await _flush();
-  if (steps.any((step) => step is Map && step['exit'] != null)) exit(0);
+  if (steps.any((step) => step is Map && step['exit'] != null)) host.quit(0);
 }
 
 var _libraryLogged = <String>[];
@@ -508,7 +502,7 @@ Future<PageTransitionState> _shot(String path) async {
     Offset.zero & (view.size * view.flutterView.devicePixelRatio),
   );
   final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-  await File(path).writeAsBytes(bytes!.buffer.asUint8List());
+  await _host.writeBytes(path, bytes!.buffer.asUint8List());
   return transition;
 }
 
@@ -2113,10 +2107,16 @@ Future<List<String>> _storeLines(Future<List<String>> lines) async {
   }
 }
 
-File _signal(String name) {
-  final dir = _signals;
-  if (dir == null) throw StateError('ICARUS_DRIVE_SIGNALS is not set');
-  return File('$dir${Platform.pathSeparator}$name');
+Future<void> _waitUntil(Future<bool> Function() condition, num seconds) async {
+  final deadline = DateTime.now().add(
+    Duration(milliseconds: (seconds * 1000).round()),
+  );
+  while (!await condition()) {
+    if (DateTime.now().isAfter(deadline)) {
+      throw TimeoutException('waited $seconds s');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
 }
 
 Future<void> _run(Map<String, dynamic> step) async {
@@ -2124,6 +2124,9 @@ Future<void> _run(Map<String, dynamic> step) async {
   final name = step.keys.first;
   final value = step[name];
   final nth = (step['nth'] ?? 0) as int;
+  if (!DriveHost.desktop && desktopOnlySteps.contains(name)) {
+    throw StateError('$name runs only on desktop');
+  }
   switch (name) {
     case 'wait':
       await _seconds(value as num);
@@ -2188,15 +2191,16 @@ Future<void> _run(Map<String, dynamic> step) async {
         throw StateError('not settled: ${_probe()}');
       }
     case 'waitFile':
-      final file = File(value as String);
-      await _waitFor(file.existsSync, (step['seconds'] ?? 300) as num);
+      await _waitUntil(
+        () => _host.exists(value as String),
+        (step['seconds'] ?? 300) as num,
+      );
     case 'signal':
-      await _signal(value as String).writeAsString(_runId);
+      await _host.signal(value as String);
     case 'waitSignal':
       // Only this run's: a signal file left from another run doesn't count.
-      final file = _signal(value as String);
-      await _waitFor(
-        () => file.existsSync() && file.readAsStringSync() == _runId,
+      await _waitUntil(
+        () => _host.signalled(value as String),
         (step['seconds'] ?? 300) as num,
       );
     case 'tapText':
@@ -2650,7 +2654,7 @@ Future<void> _run(Map<String, dynamic> step) async {
       final strategy = c.read(strategyProvider);
       final images = c.read(placedImageProvider.notifier);
       await images.addImage(
-        imageBytes: await File(value as String).readAsBytes(),
+        imageBytes: await _host.readBytes(value as String),
         strategyId: strategy.strategyId,
         strategySource: strategy.source,
         fileExtension: '.png',
@@ -2736,9 +2740,7 @@ Future<void> _run(Map<String, dynamic> step) async {
       await _waitFor(() => c.read(authProvider).user == null, 60);
     case 'signIn':
       final second = value == 'second';
-      final email = second
-          ? Platform.environment['ICARUS_DRIVE_EMAIL_2']!
-          : Platform.environment['ICARUS_DRIVE_EMAIL']!;
+      final email = _host.email(second: second);
       final signedIn = Supabase.instance.client.auth.currentUser?.email;
       if (signedIn != null && signedIn != email) {
         throw StateError('signed in as $signedIn, not $email');
@@ -2747,9 +2749,7 @@ Future<void> _run(Map<String, dynamic> step) async {
         final error =
             await c.read(authProvider.notifier).signInWithEmailPassword(
                   email: email,
-                  password: second
-                      ? Platform.environment['ICARUS_DRIVE_PASSWORD_2']!
-                      : Platform.environment['ICARUS_DRIVE_PASSWORD']!,
+                  password: await _host.password(second: second),
                 );
         if (error != null) throw StateError(error);
       }
@@ -2799,7 +2799,7 @@ Future<void> _run(Map<String, dynamic> step) async {
             token: code,
             role: value as String,
           );
-      await File(step['file'] as String).writeAsString(code);
+      await _host.writeText(step['file'] as String, code);
     case 'mapThenOpen':
       await _mapThenOpen(step);
     case 'cloudOpenTime':
@@ -2989,7 +2989,8 @@ Future<void> _run(Map<String, dynamic> step) async {
     case 'waitPageWatchHeld':
       _log(await waitPageWatchHeld(c, value as num));
     case 'deleteCloudFolder':
-      _log(await deleteCloudFolder(c, value as String));
+      _logCloudStore(await _cloudStore.beforeDeleting(c, value as String));
+      _log(await deleteCloudFolder(c, value));
     case 'rememberScreenPage':
       _log(rememberScreenPage(c, value as String));
     case 'expectStrokeOn':
@@ -3118,7 +3119,7 @@ Future<void> _run(Map<String, dynamic> step) async {
     case 'killNow':
       _log('KILLED by the script');
       await _flush();
-      exit(9);
+      _host.quit(9);
     case 'logPageAssets':
       (await pageAssetLines(c, value as String)).forEach(_log);
     case 'expectPageListRefusedNaming':
@@ -3184,7 +3185,7 @@ Future<void> _run(Map<String, dynamic> step) async {
           await deliver();
       }
     case 'openShareLink':
-      final code = (await File(value as String).readAsString()).trim();
+      final code = (await _host.readText(value as String)).trim();
       await c.read(shareLinkControllerProvider.notifier).handleIncomingUri(
             Uri.parse(
               buildIcarusShareLink(code, origin: icarusProductionShareOrigin),
@@ -3457,13 +3458,14 @@ Future<void> _run(Map<String, dynamic> step) async {
         throw StateError('the page\'s items are not as they were at "$value"');
       }
     case 'writePositions':
-      File(value as String).writeAsStringSync(jsonEncode({
-        for (final agent in c.read(agentProvider))
-          agent.id: [agent.position.dx, agent.position.dy],
-      }));
+      await _host.writeText(
+          value as String,
+          jsonEncode({
+            for (final agent in c.read(agentProvider))
+              agent.id: [agent.position.dx, agent.position.dy],
+          }));
     case 'expectPositions':
-      final written =
-          jsonDecode(File(value as String).readAsStringSync()) as Map;
+      final written = jsonDecode(await _host.readText(value as String)) as Map;
       final onPage = {
         for (final agent in c.read(agentProvider)) agent.id: agent.position,
       };

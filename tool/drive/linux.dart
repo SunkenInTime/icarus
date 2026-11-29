@@ -387,7 +387,7 @@ Future<int> runScripts(Map<String, String> options) async {
     throw UsageError('Xvfb is missing: sudo apt-get install -y xvfb');
   }
 
-  final passwords = await _passwords(needsPassword, options);
+  final passwords = await readPasswords(needsPassword, options);
 
   final run = List.generate(8, (_) => Random.secure().nextInt(16))
       .map((digit) => digit.toRadixString(16))
@@ -526,7 +526,7 @@ bool _onPath(String program) =>
     Process.runSync('sh', ['-c', 'command -v "\$1"', 'sh', program]).exitCode ==
     0;
 
-Future<Map<String, String>> _passwords(
+Future<Map<String, String>> readPasswords(
   Set<String> emails,
   Map<String, String> options,
 ) async {
