@@ -15,7 +15,7 @@ import 'load_convex_bundle.dart';
 import 'socket_log_web.dart';
 
 const _deploymentUrl = String.fromEnvironment('CONVEX_URL');
-const _accessToken = String.fromEnvironment('GAUNTLET_ACCESS_TOKEN');
+const _tokenUrl = String.fromEnvironment('GAUNTLET_TOKEN_URL');
 const _bundleUrl = String.fromEnvironment('CONVEX_BUNDLE_URL');
 const _protocol = 6.0;
 const _patience = Duration(seconds: 30);
@@ -29,6 +29,18 @@ Future<void> _until(bool Function() done, String what) async {
     if (DateTime.now().isAfter(deadline)) fail('$what within $_patience');
     await Future<void>.delayed(const Duration(milliseconds: 5));
   }
+}
+
+@JS('fetch')
+external JSPromise<_JsResponse> _fetch(String url);
+
+extension type _JsResponse._(JSObject _) implements JSObject {
+  external JSPromise<JSString> text();
+}
+
+Future<String> _mintedToken(int seconds) async {
+  final response = await _fetch('$_tokenUrl?seconds=$seconds').toDart;
+  return (await response.text().toDart).toDart;
 }
 
 List<String> _names(Object? tree) => [
@@ -65,7 +77,10 @@ void main() {
       );
       final client = ConvexClient.instance;
       addTearDown(client.dispose);
-      await client.setAuthWithRefresh(fetchToken: () async => _accessToken);
+      var tokensFetched = 0;
+      await client.setAuthWithRefresh(
+        fetchToken: () => _mintedToken(++tokensFetched == 1 ? 20 : 7200),
+      );
       final transport = StampedPlatformTransport(client);
       final api = IcarusConvexApi(transport);
       await api.users.ensureCurrentUser(clientProtocolVersion: _protocol);
@@ -227,6 +242,39 @@ void main() {
         'folders:listTree',
         [for (final answer in held) answer.stamp],
         'the held watch',
+      );
+
+      await _until(
+        () =>
+            socketLog.entries
+                .where((entry) => entry['kind'] == 'send Authenticate')
+                .length >=
+            2,
+        'the client refreshed its token before the first one ran out',
+      );
+      expect(tokensFetched, greaterThanOrEqualTo(2));
+      final afterRefresh = await transport.mutationStamped(
+        'folders:create',
+        encodeFoldersCreateArgs(
+          clientProtocolVersion: _protocol,
+          name: 'After a refresh ${DateTime.now().microsecondsSinceEpoch}',
+          publicId: 'after-refresh-${DateTime.now().microsecondsSinceEpoch}',
+        ),
+      );
+      expect(afterRefresh, isA<StampedValue<ConvexValue>>());
+      final readAfterRefresh = await _within(
+        all.stampedOn(transport).fetch(),
+        'no read after the token refresh',
+      );
+      socketLog.expectMutationStampsMatch(
+        'folders:create',
+        [afterRefresh.stamp],
+        'the write after a token refresh',
+        sentBefore: 2,
+      );
+      socketLog.expectStampsMatch(
+        [afterRefresh.stamp, readAfterRefresh.stamp],
+        'a stamp after a token refresh',
       );
 
       final added = control['added']! as JSObject;

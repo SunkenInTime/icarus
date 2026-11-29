@@ -68,9 +68,6 @@ void main() {
       final answers = <String, Stamped<ConvexValue>>{};
 
       for (var write = 0; write < _writes; write++) {
-        if (write == 1) {
-          await client.setAuthWithRefresh(fetchToken: () async => _accessToken);
-        }
         final name =
             'Stamped transport $write ${DateTime.now().microsecondsSinceEpoch}';
         final answer = await transport.mutationStamped(

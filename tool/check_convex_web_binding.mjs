@@ -42,7 +42,10 @@ function readBinding(source) {
   return types;
 }
 
-/** A WebSocket that never connects, so constructing a client stays offline. */
+const sockets = [];
+let timers = [];
+
+/** A WebSocket the check drives by hand: it opens and answers only when told. */
 class StubWebSocket {
   static CONNECTING = 0;
   static OPEN = 1;
@@ -51,8 +54,12 @@ class StubWebSocket {
   constructor(url) {
     this.url = url;
     this.readyState = StubWebSocket.CONNECTING;
+    this.sent = [];
+    sockets.push(this);
   }
-  send() {}
+  send(text) {
+    this.sent.push(JSON.parse(text));
+  }
   close() {
     this.readyState = StubWebSocket.CLOSED;
   }
@@ -63,8 +70,14 @@ class StubWebSocket {
 function loadBundle() {
   const context = vm.createContext({
     console,
-    setTimeout,
-    clearTimeout,
+    setTimeout: (fn, ms) => {
+      const timer = { fn, ms };
+      timers.push(timer);
+      return timer;
+    },
+    clearTimeout: (timer) => {
+      timers = timers.filter((other) => other !== timer);
+    },
     setInterval,
     clearInterval,
     queueMicrotask,
@@ -94,11 +107,31 @@ const context = loadBundle();
 // the binding must be added here, so it cannot go unchecked.
 const client = new context.convex.ConvexClient('https://binding-check.convex.cloud');
 const browserBuiltins = new Set(['_JsUint8ArrayView', '_JsReadableUint8Array']);
+const bundleFacts = checkBundleFacts();
 const instances = {
   _JsConvexClient: client,
   _JsBaseConvexClient: client.client,
   _JsConnectionState: client.connectionState(),
+  ...bundleFacts.instances,
 };
+
+for (const [typeName, path] of [
+  ['_JsConvexClient', 'convex.ConvexClient'],
+  ['_JsBaseClient', 'convex.BaseConvexClient'],
+]) {
+  if (types.get(typeName)?.jsName !== path) {
+    failures.push(`${typeName} is bound to '${types.get(typeName)?.jsName}', expected '${path}'`);
+  }
+}
+const baseMutation = fs
+  .readFileSync(bindingPath, 'utf8')
+  .match(/extension type _JsBaseClient[\s\S]*?external JSPromise<JSAny\?> mutation\(([^)]*)\);/);
+if (!baseMutation || baseMutation[1].split(',').filter((p) => p.trim()).length !== 2) {
+  failures.push(
+    '_JsBaseClient.mutation must take only a name and args: an optimistic update ' +
+      'would call the transition handler with no server transition',
+  );
+}
 
 const constructorPath = types.get('_JsConvexClient')?.jsName;
 if (constructorPath !== 'convex.ConvexClient') {
@@ -110,6 +143,7 @@ if (constructorPath !== 'convex.ConvexClient') {
 for (const [typeName, { members }] of types) {
   if (browserBuiltins.has(typeName)) continue;
   const instance = instances[typeName];
+  const all = Array.isArray(instance) ? instance : [instance];
   if (instance === undefined) {
     failures.push(
       `${typeName}: no instance to check. Add it to the table in ` +
@@ -119,7 +153,7 @@ for (const [typeName, { members }] of types) {
   }
   for (const member of members) {
     if (member.startsWith('operator ')) continue;
-    if (!(member in instance)) {
+    if (!all.some((one) => one !== undefined && member in one)) {
       failures.push(`${typeName}.${member} does not exist in the Convex browser bundle`);
     } else {
       console.log(`ok  ${typeName}.${member}`);
@@ -129,6 +163,7 @@ for (const [typeName, { members }] of types) {
 
 // The stub socket never reports closing, so close() is not awaited.
 void client.close();
+void bundleFacts.base.close();
 
 if (failures.length > 0) {
   console.error('\nConvex web binding does not match web/convex.browser.bundle.js:');
@@ -136,3 +171,110 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log('\nConvex web binding matches the browser bundle.');
+
+function encodeTs(value) {
+  const bytes = new Uint8Array(8);
+  let rest = BigInt(value);
+  for (let i = 0; i < 8; i++) {
+    bytes[i] = Number(rest & 0xffn);
+    rest >>= 8n;
+  }
+  return Buffer.from(bytes).toString('base64');
+}
+
+function checkBundleFacts() {
+  const fact = (holds, what) => {
+    if (holds) console.log(`ok  ${what}`);
+    else failures.push(`the bundle no longer holds: ${what}`);
+  };
+  const calls = [];
+  const base = new context.convex.BaseConvexClient('https://facts.convex.cloud', () => {});
+  base.addOnTransitionHandler((transition) => calls.push(transition));
+  const socket = sockets[sockets.length - 1];
+  socket.onopen();
+  fact(base.connectionState().connectionCount === 1, 'an open counts connection 1');
+  const subscription = base.subscribe('facts:query', {});
+  const failingSubscription = base.subscribe('facts:failing', {});
+  const added = socket.sent
+    .filter((message) => message.type === 'ModifyQuerySet')
+    .flatMap((message) => message.modifications.map((change) => ({ ...change, newVersion: message.newVersion })));
+  const queryId = added.find((change) => change.udfPath === 'facts:query').queryId;
+  const failingId = added.find((change) => change.udfPath === 'facts:failing').queryId;
+  const querySet = Math.max(...added.map((change) => change.newVersion));
+  let version = { querySet: 0, identity: 0, ts: encodeTs(0) };
+  const deliver = (message) => socket.onmessage({ data: JSON.stringify(message) });
+  const transition = (ts, modifications) => {
+    const end = { querySet, identity: 0, ts: encodeTs(ts) };
+    deliver({ type: 'Transition', startVersion: version, endVersion: end, modifications });
+    version = end;
+  };
+
+  transition(1000, [
+    { type: 'QueryUpdated', queryId, value: 1, logLines: [] },
+    { type: 'QueryFailed', queryId: failingId, errorMessage: 'refused', errorData: { code: 'NOT_FOUND' }, logLines: [] },
+  ]);
+  const first = calls[0];
+  fact(calls.length === 1, 'a Transition calls the handler once');
+  fact(first?.reflectedMutations.length === 0, 'a Transition with no mutation reflects none');
+  fact(first?.timestamp?.high === 0 && first?.timestamp?.low === 1000, "the handler's timestamp is the Transition's end time");
+  const changed = new Map((first?.queries ?? []).map((query) => [query.token, query]));
+  const updated = changed.get(subscription.queryToken)?.modification.result;
+  const failed = changed.get(failingSubscription.queryToken)?.modification.result;
+  fact(updated?.success === true && updated?.value === 1, 'a value comes with its token and result');
+  fact(failed?.success === false && failed?.errorMessage === 'refused' && failed?.errorData?.code === 'NOT_FOUND',
+    'an error a query answers comes with its token, message and data');
+
+  const failing = base.mutation('facts:refuse', {});
+  failing.catch(() => {});
+  const refusedId = socket.sent.filter((message) => message.type === 'Mutation').at(-1).requestId;
+  deliver({ type: 'MutationResponse', requestId: refusedId, success: false, result: 'no', logLines: [] });
+  const refusal = calls[1];
+  fact(calls.length === 2 && refusal.queries.length === 0 &&
+    refusal.reflectedMutations.length === 1 && refusal.reflectedMutations[0].result.success === false,
+    'a failed mutation calls the handler once, with only its failure');
+
+  const order = [];
+  const succeeding = base.mutation('facts:write', {}).then(() => order.push('resolved'));
+  const writeId = socket.sent.filter((message) => message.type === 'Mutation').at(-1).requestId;
+  deliver({ type: 'MutationResponse', requestId: writeId, success: true, result: null, ts: encodeTs(2000), logLines: [] });
+  fact(calls.length === 2, 'a successful mutation response calls no handler');
+  base.addOnTransitionHandler(() => order.push('handler'));
+  transition(2000, [{ type: 'QueryUpdated', queryId, value: 2, logLines: [] }]);
+  const covering = calls[2];
+  fact(calls.length === 3 && covering.reflectedMutations.length === 1 && covering.reflectedMutations[0].result.success === true,
+    'the Transition that covers a successful mutation reflects it, in one handler call');
+
+  socket.onclose({ code: 1006, reason: 'facts' });
+  const reconnect = timers.find((timer) => timer.ms < 10_000);
+  reconnect?.fn();
+  const reopened = sockets[sockets.length - 1];
+  reopened.onopen();
+  fact(base.connectionState().connectionCount === 2, 'a reopen counts one more connection');
+  fact(calls.length === 3, 'a reopen calls no handler');
+  fact(base.localQueryResultByToken(subscription.queryToken) === 2, 'a reopen keeps the held result');
+
+  const transitionInstance = first;
+  return {
+    base,
+    succeeding,
+    order,
+    instances: {
+      _JsBaseClient: base,
+      _JsQuerySubscription: subscription,
+      _JsClientTransition: transitionInstance,
+      _JsQueryChange: first?.queries[0],
+      _JsQueryModification: first?.queries[0]?.modification,
+      _JsReflectedMutation: refusal?.reflectedMutations[0],
+      _JsFunctionResult: [updated, failed],
+      _JsTimestamp: first?.timestamp,
+      _JsBaseConnectionState: base.connectionState(),
+    },
+  };
+}
+
+await bundleFacts.succeeding;
+if (bundleFacts.order.join(' ') !== 'handler resolved') {
+  console.error(`a successful mutation resolved in the order ${bundleFacts.order.join(' ')}`);
+  process.exit(1);
+}
+console.log('ok  a successful mutation resolves after the handler of the Transition that covers it');

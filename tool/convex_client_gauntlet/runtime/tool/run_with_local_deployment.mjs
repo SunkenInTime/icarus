@@ -80,7 +80,7 @@ try {
   printSummary(report);
   if (adapter === "") {
     await runTimedResults(tokens[0]);
-    await runStampedTransport(tokens[0]);
+    await runStampedTransport(tokens[0], privateKey);
   }
 } catch (error) {
   console.error("--- local deployment log (last part) ---");
@@ -133,7 +133,7 @@ function makeProject(jwks) {
 
 // One account, the same claims a Supabase access token carries. Each token is
 // distinct, so the runner sees its refresh return a new one.
-function mintToken(privateKey) {
+function mintToken(privateKey, lifetimeSeconds = 2 * 60 * 60) {
   const now = Math.floor(Date.now() / 1000);
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const header = encode({ alg: "ES256", typ: "JWT", kid: "gauntlet" });
@@ -144,7 +144,7 @@ function mintToken(privateKey) {
     role: "authenticated",
     email: "gauntlet@icarus.invalid",
     iat: now,
-    exp: now + 2 * 60 * 60,
+    exp: now + lifetimeSeconds,
     jti: randomUUID(),
   });
   const signature = sign("sha256", Buffer.from(`${header}.${payload}`), {
@@ -308,14 +308,22 @@ async function runTimedResults(accessToken) {
   console.log(`Timed results check passed in ${((Date.now() - started) / 1000).toFixed(1)} s`);
 }
 
-async function runStampedTransport(accessToken) {
+async function runStampedTransport(accessToken, privateKey) {
   const bundle = fs.readFileSync(path.join(repoDir, "web", "convex.browser.bundle.js"));
   const server = http.createServer((request, response) => {
+    const url = new URL(request.url, "http://127.0.0.1");
+    if (url.pathname === "/token") {
+      const seconds = Number(url.searchParams.get("seconds") ?? 7200);
+      response.writeHead(200, { "content-type": "text/plain", "access-control-allow-origin": "*" });
+      response.end(mintToken(privateKey, seconds));
+      return;
+    }
     response.writeHead(200, { "content-type": "text/javascript", "access-control-allow-origin": "*" });
     response.end(bundle);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const bundleUrl = `http://127.0.0.1:${server.address().port}/convex.browser.bundle.js`;
+  const tokenUrl = `http://127.0.0.1:${server.address().port}/token`;
   try {
     for (const platform of ["tester", "chrome"]) {
       const started = Date.now();
@@ -353,7 +361,7 @@ async function runStampedTransport(accessToken) {
         "--platform",
         "chrome",
         `--dart-define=CONVEX_URL=${deploymentUrl}`,
-        `--dart-define=GAUNTLET_ACCESS_TOKEN=${accessToken}`,
+        `--dart-define=GAUNTLET_TOKEN_URL=${tokenUrl}`,
         `--dart-define=CONVEX_BUNDLE_URL=${bundleUrl}`,
         "--reporter",
         "expanded",
