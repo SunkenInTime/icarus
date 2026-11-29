@@ -803,10 +803,23 @@ class CloudMediaUploadQueueNotifier
             job.strategyPublicId == strategyPublicId)
         .toList(growable: false);
     try {
+      var keptForTheStore = false;
       for (final job in jobs) {
-        await _deleteJob(job, when: _unreferenced, unlessTheStoreHolds: true);
+        if (await _deleteJob(job,
+            when: _unreferenced, unlessTheStoreHolds: true)) {
+          continue;
+        }
+        final current =
+            _jobsByStorageKey[durableCloudMediaOutboxStorageKey(job)];
+        if (current != null &&
+            _unreferenced(current) &&
+            (await _storeHolds(strategyPublicId, [current]))
+                    .holds(current.assetPublicId) !=
+                false) {
+          keptForTheStore = true;
+        }
       }
-      return true;
+      return !keptForTheStore;
     } catch (_) {
       return false;
     } finally {
@@ -1210,6 +1223,8 @@ class CloudMediaUploadQueueNotifier
             'missing_source.removed_unreferenced job=${job.jobId} '
             'strategy=${job.strategyPublicId}',
           );
+        } else {
+          await _recordFailure(attempt, 'Local media file is missing.', null);
         }
       case _AlreadyServed():
         if (await _deleteJob(job, when: (_) => _owns(attempt))) {

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/material.dart' show MaterialApp, SizedBox;
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,6 +26,7 @@ import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+import 'package:toastification/toastification.dart';
 
 class _SignedOutAuthProvider extends AuthProvider {
   @override
@@ -108,6 +110,38 @@ class _FixedOpQueue extends StrategyOpQueueNotifier {
 
   @override
   StrategyOpQueueState build() => initialState;
+}
+
+class _UploadAskingRepository implements ConvexStrategyRepository {
+  final List<String> uploadsAsked = [];
+
+  @override
+  Future<CloudImageUploadIntent> generateImageUploadUrl({
+    required String strategyPublicId,
+    required String assetPublicId,
+    required String mimeType,
+    required String fileExtension,
+    int? byteSize,
+    int? width,
+    int? height,
+  }) async {
+    uploadsAsked.add(assetPublicId);
+    throw const SocketException('uploads are not served here');
+  }
+
+  @override
+  Future<String?> getImageAssetUrl({
+    required String strategyPublicId,
+    required String assetPublicId,
+    String? shareToken,
+  }) async =>
+      null;
+
+  @override
+  Future<bool> strategyIsDeleted(String strategyPublicId) async => false;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _GoneUploadRepository implements ConvexStrategyRepository {
@@ -1165,6 +1199,79 @@ void main() {
     }
 
     test(
+        'an upload whose bytes are gone and whose picture only the store '
+        'holds ends failed, and a newer upload still goes', () async {
+      final binding = TestWidgetsFlutterBinding.instance;
+      binding.attachRootWidget(binding.wrapWithDefaultView(
+        const ToastificationWrapper(
+          child: MaterialApp(home: SizedBox.shrink()),
+        ),
+      ));
+      final older = CloudMediaUploadJob(
+        jobId: 'gone-bytes-${DateTime.now().microsecondsSinceEpoch}',
+        accountId: 'account-a',
+        strategyPublicId: 'strategy-a',
+        assetPublicId: 'gone-bytes-${DateTime.now().microsecondsSinceEpoch}',
+        fileExtension: '.png',
+        mimeType: 'image/png',
+        updatedAt: DateTime.utc(2026, 11, 1),
+      );
+      const newerId = 'newer-image';
+      final newer = CloudMediaUploadJob(
+        jobId: newerId,
+        accountId: 'account-a',
+        strategyPublicId: 'strategy-a',
+        assetPublicId: newerId,
+        fileExtension: '.png',
+        mimeType: 'image/png',
+        updatedAt: DateTime.utc(2026, 11, 2),
+      );
+      final source = await PlacedImageProvider.getImageFile(
+        strategyID: 'strategy-a',
+        imageID: newerId,
+        fileExtension: '.png',
+      );
+      await source.create(recursive: true);
+      await source.writeAsBytes([1, 2, 3]);
+      addTearDown(() async {
+        if (await source.exists()) await source.delete();
+      });
+      final mediaStore = MemoryDurableCloudMediaOutboxStore();
+      await mediaStore.put(older);
+      await mediaStore.put(newer);
+      final repository = _UploadAskingRepository();
+      var olderChecked = 0;
+      final container = _container(
+        mediaStore,
+        strategyOpen: false,
+        cloudReady: true,
+        cloudEnabled: true,
+        repository: repository,
+        referenceLoader: (_, ids) async {
+          if (ids.contains(older.assetPublicId)) olderChecked++;
+          return {newerId}.intersection(ids.toSet());
+        },
+        storePictures: (_, pictures) async => PicturesHeld(
+          {older.assetPublicId}.intersection(pictures),
+          everyPageRead: true,
+        ),
+      );
+      addTearDown(container.dispose);
+      await container
+          .read(cloudMediaUploadQueueProvider.notifier)
+          .retryNow(ignoreBackoff: true);
+      await Future<void>.delayed(const Duration(seconds: 1));
+
+      expect(olderChecked, lessThanOrEqualTo(2));
+      expect(repository.uploadsAsked, contains(newerId));
+      final kept = mediaStore
+          .load()
+          .jobs
+          .firstWhere((job) => job.assetPublicId == older.assetPublicId);
+      expect(kept.isFailed, isTrue);
+    });
+
+    test(
         'discarding a lost strategy\'s uploads keeps one whose picture the '
         'store still holds', () async {
       final mediaStore = MemoryDurableCloudMediaOutboxStore();
@@ -1175,13 +1282,14 @@ void main() {
         storePictures: (_, __) async => held,
       );
       addTearDown(container.dispose);
-      await container
+      final discarded = await container
           .read(cloudMediaUploadQueueProvider.notifier)
           .discardUnreferencedJobs('strategy-a', accountId: 'account-a');
       expect(
         [for (final kept in mediaStore.load().jobs) kept.assetPublicId],
         ['store-image'],
       );
+      expect(discarded, isFalse);
     });
   });
 
