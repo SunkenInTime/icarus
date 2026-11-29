@@ -189,6 +189,7 @@ void main() {
     late ConvexStrategyRepository repository;
     late List<RemotePageSnapshot> pages;
     late List<Object> errors;
+    var ended = false;
     StreamSubscription<RemotePageSnapshot>? watching;
 
     setUp(() {
@@ -196,13 +197,14 @@ void main() {
       repository = ConvexStrategyRepository(IcarusConvexApi(server));
       pages = [];
       errors = [];
+      ended = false;
     });
     tearDown(() => watching?.cancel());
 
     Future<void> watch() async {
       watching = repository
           .watchPageSnapshot(strategyPublicId: 'strategy', pagePublicId: 'p')
-          .listen(pages.add, onError: errors.add);
+          .listen(pages.add, onError: errors.add, onDone: () => ended = true);
       await pumpEventQueue();
     }
 
@@ -437,6 +439,71 @@ void main() {
         2,
       );
       expect(errors, isEmpty);
+    });
+
+    test('a page watched whole whose watch ends ends the page\'s watch',
+        () async {
+      await watch();
+      server.publish(agents(20));
+      await pumpEventQueue();
+
+      await server.end('page:getSnapshot');
+      await pumpEventQueue();
+
+      expect(ended, isTrue);
+    });
+
+    test('a page watched in slices whose slice ends ends the page\'s watch',
+        () async {
+      await watchSlicedPage(20);
+
+      await server.end('page:getElementSlice from "8"');
+      await pumpEventQueue();
+
+      expect(ended, isTrue);
+    });
+
+    test(
+        'a page whose whole watch ends while its slices have not answered '
+        'yet goes on in the slices once they answer', () async {
+      await watch();
+      server.holdParts = true;
+      server.publish(agents(20));
+      server.publish(agents(20, moved: _id(1)));
+      await pumpEventQueue();
+      final shownBefore = pages.length;
+
+      await server.end('page:getSnapshot');
+      await pumpEventQueue();
+      expect(ended, isFalse);
+      server.releaseParts();
+      await pumpEventQueue();
+
+      expect(ended, isFalse);
+      expect(pages.length, greaterThan(shownBefore));
+      server.publish(agents(20, moved: _id(2)));
+      await pumpEventQueue();
+      expect(
+        pages.last.elements.singleWhere((e) => e.publicId == _id(2)).revision,
+        2,
+      );
+    });
+
+    test(
+        'a page whose whole watch ends while its slices have not answered '
+        'yet ends once the slices fail', () async {
+      await watch();
+      server.holdParts = true;
+      server.publish(agents(20));
+      server.publish(agents(20, moved: _id(1)));
+      await pumpEventQueue();
+
+      await server.end('page:getSnapshot');
+      await pumpEventQueue();
+      server.fail('page:getFrame', StateError('the frame could not be read'));
+      await pumpEventQueue();
+
+      expect(ended, isTrue);
     });
 
     test('a slice that fails fails the page', () async {
@@ -716,6 +783,7 @@ final class _Server with SubscribeTogetherFromEach implements ConvexTransport {
       assets: [assetRow('shot')],
     );
     for (final (name, args, controller) in _live.values) {
+      if (controller.isClosed) continue;
       if (holdParts && name != 'page:getSnapshot') continue;
       controller.add(_answer(name, args));
     }
@@ -730,6 +798,8 @@ final class _Server with SubscribeTogetherFromEach implements ConvexTransport {
   }
 
   void fail(String key, Object error) => _live[key]!.$3.addError(error);
+
+  Future<void> end(String key) => _live[key]!.$3.close();
 
   /// The live query [key] answers again with what the server holds now.
   void answerAgain(String key) {

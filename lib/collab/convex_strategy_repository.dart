@@ -597,6 +597,7 @@ class ConvexStrategyRepository {
     StreamSubscription<_Seen<PageGetSnapshotResult, S>>? sliced;
     var slicing = false;
     var registered = false;
+    var wholeEnded = false;
     String? firstVersion;
     _Seen<PageGetSnapshotResult, S>? lastWhole;
 
@@ -617,6 +618,7 @@ class ConvexStrategyRepository {
         firstVersion = _pageVersion(value);
         deliver(_pageSnapshot(value), stamp);
       }
+      if (wholeEnded) unawaited(controller.close());
     }
 
     void watchSlices(PageGetSnapshotResult page) {
@@ -660,7 +662,11 @@ class ConvexStrategyRepository {
           controller.addError(error, stackTrace);
         },
         onDone: () {
-          if (!registered) giveUpSlices();
+          if (!registered) {
+            giveUpSlices();
+          } else {
+            unawaited(controller.close());
+          }
         },
       );
     }
@@ -685,6 +691,10 @@ class ConvexStrategyRepository {
             if (version != firstVersion && sliced == null) watchSlices(page);
           },
           onError: controller.addError,
+          onDone: () {
+            wholeEnded = true;
+            if (!slicing) unawaited(controller.close());
+          },
         );
       },
       onPause: () {

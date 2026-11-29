@@ -27,6 +27,7 @@ import 'package:icarus/providers/share_link_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
+import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:hive_ce/hive.dart';
@@ -40,6 +41,43 @@ import 'opens_now_support.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+      'the end of the shown page\'s watch is reported, and changes nothing '
+      'else', () async {
+    final logs = await Directory.systemTemp.createTemp('page-watch-end');
+    final logPath = '${logs.path}/icarus_debug.log';
+    await AppErrorReporter.initializePersistedLog(logPath);
+    addTearDown(() async {
+      await AppErrorReporter.flushPersistedLog();
+      await logs.delete(recursive: true);
+    });
+    final repository = _Repository();
+    final container = ProviderContainer(overrides: [
+      convexStrategyRepositoryProvider.overrideWithValue(repository),
+      authProvider.overrideWith(_ReadyAuthProvider.new),
+      strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
+      cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
+      cloudMediaAccountIdProvider.overrideWithValue(null),
+    ]);
+    addTearDown(container.dispose);
+    final remote = container.read(remoteEditorSnapshotProvider.notifier);
+    await container.read(remoteEditorSnapshotProvider.future);
+    await remote.openStrategy('strategy', activePagePublicId: 'a');
+    final watches = repository.watchedPages.length;
+    final shown = container.read(remoteEditorSnapshotProvider);
+
+    await repository.pageStreams['a']!.close();
+    await _settle();
+    await AppErrorReporter.flushPersistedLog();
+
+    expect(
+      await File(logPath).readAsString(),
+      contains('The watch of the page shown ended'),
+    );
+    expect(repository.watchedPages, hasLength(watches));
+    expect(container.read(remoteEditorSnapshotProvider), same(shown));
+  });
 
   test('a refresh after a failed page selection resumes its live read',
       () async {
@@ -1765,7 +1803,7 @@ class _Repository extends ConvexStrategyRepository {
         }
       },
     );
-    forwarding = watched.listen(watch.add);
+    forwarding = watched.listen(watch.add, onDone: watch.close);
     return watch.stream;
   }
 
