@@ -1656,7 +1656,7 @@ final class CloudStoreLog {
         ),
       ];
     }
-    final left = await _workLeft(sender.store.store);
+    final left = await _workLeftOrHeld(sender.store.store);
     final asLeft = await _compareWithServer(
       c,
       sender.store.store,
@@ -1716,23 +1716,35 @@ final class CloudStoreLog {
   Future<List<CloudStoreLine>> _workLeft(LibraryStore store) async => [
         for (final (strategyId, cloud) in await _cloudQueues(store)) ...[
           for (final entry in cloud.queue.entries)
-            if (_heldForLostAccess.contains(strategyId) &&
-                standingOf(cloud.queue) == Standing.editAccessLost)
-              CloudStoreLine(
-                'CLOUDSTORE held for lost edit access in $strategyId, as '
-                'the script expects: ${entry.id} '
-                '${cloud.views[entry.id]?.state}',
-                problem: false,
-              )
-            else
-              CloudStoreLine(
-                'CLOUDSTORE work left in the queue of $strategyId: '
-                '${entry.id} ${cloud.views[entry.id]?.state}',
-                problem: true,
-              ),
+            CloudStoreLine(
+              'CLOUDSTORE work left in the queue of $strategyId: ${entry.id} '
+              '${cloud.views[entry.id]?.state}',
+              problem: true,
+            ),
           ..._landedLines(strategyId, cloud),
         ],
       ];
+
+  Future<List<CloudStoreLine>> _workLeftOrHeld(LibraryStore store) async {
+    final held = {
+      for (final (strategyId, cloud) in await _cloudQueues(store))
+        if (_heldForLostAccess.contains(strategyId) &&
+            standingOf(cloud.queue) == Standing.editAccessLost)
+          strategyId,
+    };
+    return [
+      for (final line in await _workLeft(store))
+        if (line.problem &&
+            held.any((strategyId) => line.text.startsWith(
+                'CLOUDSTORE work left in the queue of $strategyId:')))
+          CloudStoreLine(
+            '${line.text}, held for lost edit access as the script expects',
+            problem: false,
+          )
+        else
+          line,
+    ];
+  }
 
   static List<CloudStoreLine> _landedLines(
     String strategyId,
