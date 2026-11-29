@@ -1551,13 +1551,15 @@ this queue (`contentKnown`); a landed own page add stays in the queue until
 its page is read. Until its content is known, a put-back on the page (an item
 add naming the revision it had) is not drawn, a settings edit is refused as
 `SettingsNeedContent(page)` and a copy of it as `CopyNeedsContent(page)`.
-Work queued on a page waits behind a restore of that page, before or after
-it in the queue, unless a delete of the page sits between them. A restore the
+Work queued on a page after a restore of that page waits behind it, unless a
+later delete of the page sits between them; nothing queued before a restore
+waits for it. A restore the
 server refuses is not drawn; dropping it drops the work queued on that tab,
 each with its own `OpRemoved`. `RestoreNotTaken(page)` refuses at commit a
 restore of a page neither the drawn rows nor the page list's trash offers,
 and every restore of a local strategy. Keep Mine refuses a restore as a
-replacement. A stored queue row holding a restore reads as ordinary work.
+replacement, and is refused as `PageBeingRestored(page)` while a restore of
+its page waits in the queue: nothing is queued and the question stays up. A stored queue row holding a restore reads as ordinary work.
 
 The trashed pages a page list
 carries beside its live pages when it asks for them (`HeaderRead.trash`) are
