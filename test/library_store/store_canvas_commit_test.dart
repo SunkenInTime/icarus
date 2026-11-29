@@ -797,7 +797,8 @@ void main() {
         editor.container
             .read(agentProvider.notifier)
             .addAgent(_agent('c', const Offset(70, 80)));
-        expect(editor.nextSaveSends(), [EntitySyncKey.element(pageId, 'c')]);
+        expect(
+            editor.nextSaveSends(), [const EntitySyncKey.element(pageId, 'c')]);
         world.settle(const Duration(seconds: 5));
         unawaited(editor.container
             .read(strategyPageSessionProvider.notifier)
