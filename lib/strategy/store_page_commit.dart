@@ -85,26 +85,27 @@ NormalizedEntity? storedEntityOf(
 Map<RowKey, int> drawnLivesOf(
   String strategyPublicId,
   app.RemotePageSnapshot? page,
-  Iterable<EntitySyncKey> keys,
+  Map<EntitySyncKey, NormalizedEntity?> builtOn,
 ) {
   if (page == null) return const {};
   final elements = {
     for (final element in page.elements)
-      if (!element.deleted) element.publicId: element.createdAt,
+      element.publicId: (element.createdAt, element.deleted),
   };
   final lineups = {
     for (final lineup in page.lineups)
-      if (!lineup.deleted) lineup.publicId: lineup.createdAt,
+      lineup.publicId: (lineup.createdAt, lineup.deleted),
   };
   return {
-    for (final key in keys)
+    for (final MapEntry(:key, value: base) in builtOn.entries)
       if (key.entityId case final id?)
         if (switch (key.kind) {
           EntitySyncKeyKind.element => elements[id],
           EntitySyncKeyKind.lineup => lineups[id],
           _ => null,
         }
-            case final life?)
+            case (final DateTime life, final deleted)
+            when !deleted || base?.deleted == false)
           if (rowKeyOf(strategyPublicId, key) case final row?)
             row: life.millisecondsSinceEpoch,
   };

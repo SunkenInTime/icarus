@@ -549,11 +549,6 @@ void main() {
     )>[
       ('saved', (_) {}, null),
       (
-        'refused',
-        (world) => world.commitElementDelete('teammate-delete'),
-        const ItemGoneFace(),
-      ),
-      (
         'not saved',
         (world) => world.lease.refuseNext = 1,
         const NotSavedHereFace(),
@@ -821,6 +816,86 @@ void main() {
         expect(editor.agents, isNot(contains('a1')));
         expect(editor.storeElement('a1'), isA<DeletedElement>());
         editor.expectStoreHoldsCanvas();
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a redraw that resumes after a save reads the store first: a drag '
+        'answered while a teammate\'s change to another item waited to be '
+        'drawn stays where the player dropped it, and no later save carries '
+        'it back', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        editor.placeHeld(_agent('b', const Offset(50, 60)));
+        editor.letGo();
+        world.settle(const Duration(seconds: 30));
+        editor.pressOffCanvas();
+        editor.teammateSeen((world) => _teammateMovesTo(world, 'b', 222, 333));
+        final hold = Completer<void>();
+        world.lease.holdNext = hold;
+        editor.edit(
+            (agents) => agents.updatePosition(const Offset(300, 400), 'a1'));
+        editor.container.read(editorPointersProvider.notifier).release(2);
+        world.settle(const Duration(seconds: 5));
+        final drawnAfterTheDrop = <Offset?>[];
+        editor.container.listen(agentProvider, (_, agents) {
+          final at = [
+            for (final agent in agents)
+              if (agent.id == 'a1') agent.position,
+          ].firstOrNull;
+          drawnAfterTheDrop.add(at);
+          if (at == const Offset(10, 20) && !agents.any((a) => a.id == 'c')) {
+            scheduleMicrotask(() => editor.container
+                .read(agentProvider.notifier)
+                .addAgent(_agent('c', const Offset(70, 80))));
+          }
+        });
+        hold.complete();
+        world.settle(const Duration(seconds: 30));
+
+        expect(drawnAfterTheDrop, isNot(contains(const Offset(10, 20))));
+        expect(editor.agentAt('a1'), const Offset(300, 400));
+        expect(editor.agentAt('b'), const Offset(222, 333));
+        expect(editor.storePosition('a1'), const Offset(300, 400));
+        expect(
+          (editor.serverElement('a1')! as LiveElement)
+              .payload
+              .data
+              .toJson()['position'],
+          {'dx': 300.0, 'dy': 400.0},
+        );
+        editor.expectStoreHoldsCanvas();
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a drag of an item a teammate deleted while the player held it is '
+        'held for the player, not refused, and the page then shows it gone',
+        () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        editor.container.read(editorPointersProvider.notifier)
+          ..down(1)
+          ..holdEntity(1, 'a1');
+        world.settle();
+        editor.teammateSeen((world) => _teammateDeletes(world, 'a1'));
+        world.settle(const Duration(seconds: 5));
+        expect(editor.agents, contains('a1'));
+        editor.edit(
+            (agents) => agents.updatePosition(const Offset(300, 400), 'a1'));
+        editor.letGo();
+        world.settle(const Duration(seconds: 30));
+
+        expect(editor.toldOf(const HeldItemGoneFace()), isTrue);
+        expect(editor.toldOf(const ItemGoneFace()), isFalse);
+        expect(editor.heldForPlayer(world), hasLength(1));
+        expect(editor.agents, isNot(contains('a1')));
+        expect(editor.saveState.storeOwned?.canvasAheadOfStore, isFalse);
+        expect(editor.saveState.isDirty, isFalse);
         editor.dispose();
       }, addStrategy: false);
     });

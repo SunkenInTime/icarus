@@ -793,7 +793,7 @@ class StorePageSource extends CloudStrategyPageSource {
           drawnLives: drawnLivesOf(
             strategyId,
             batch.drawnFrom.activePage,
-            [for (final edit in batch.edits) edit.key],
+            batch.builtOn,
           ),
         ),
       );

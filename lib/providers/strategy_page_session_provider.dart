@@ -1895,6 +1895,10 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     _remoteReapplyInFlight = true;
     _pendingRemoteReapply = false;
     try {
+      if (ref.read(storeOwnedProvider)?.strategyId == strategyId) {
+        await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
+        if (_disposed || generation != _pageSessionGeneration) return;
+      }
       final source = _resolvePageSource(strategyId, StrategySource.cloud);
       final pageData = await source.loadPage(pageId);
       if (_disposed || generation != _pageSessionGeneration) return;

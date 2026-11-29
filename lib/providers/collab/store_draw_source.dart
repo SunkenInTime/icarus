@@ -112,7 +112,7 @@ final class StoreDrawSource implements EditorDrawSource {
   StreamSubscription<RemoteStrategyShell>? _shellWatch;
   Set<String>? _serverPages;
   Timer? _confirmAccess;
-  var _drawing = false;
+  Future<void>? _drawing;
   var _drawAgain = false;
   var _drew = false;
   var _lost = false;
@@ -415,26 +415,24 @@ final class StoreDrawSource implements EditorDrawSource {
 
   void _drawSoon() {
     if (_closed) return;
-    if (_drawing) {
-      _drawAgain = true;
-      return;
-    }
     unawaited(_draw());
   }
 
   Future<void> _draw() async {
-    if (_drawing) {
+    if (_drawing case final drawing?) {
       _drawAgain = true;
-      return;
+      return drawing;
     }
-    _drawing = true;
+    final drawn = Completer<void>();
+    _drawing = drawn.future;
     try {
       do {
         _drawAgain = false;
         await _drawOnce();
       } while (_drawAgain && !_closed);
     } finally {
-      _drawing = false;
+      _drawing = null;
+      drawn.complete();
     }
   }
 

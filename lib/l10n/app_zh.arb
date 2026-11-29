@@ -1443,7 +1443,7 @@
   "storeEditTooBig": "此更改太大，无法保存。请尝试更小的绘图或图片。",
   "storeEditNotSavedHere": "Icarus 无法在这台电脑上保存最新的更改。更改仍在你的屏幕上；重试期间请保持 Icarus 打开。",
   "storeEditSaveInDoubt": "Icarus 无法确定最新的更改是否已保存。更改仍在你的屏幕上；在同步按钮显示已保存之前请保持 Icarus 打开。",
-  "storeEditHeldItemGone": "你刚修改的内容已先被队友删除或替换，所以你看到的是队友的版本。你的更改没有丢失：它保存在同步按钮中。",
-  "storeEditHeldChangedMeanwhile": "队友先修改了同一内容，所以你看到的是队友的版本。你的更改没有丢失：它保存在同步按钮中。",
+  "storeEditHeldItemGone": "队友先删除或替换了这项内容，所以你的更改没有发送。它保存在同步按钮中，你最新的编辑保存后，页面会显示队友的版本。",
+  "storeEditHeldChangedMeanwhile": "队友先修改了同一内容，所以你的更改没有发送。它保存在同步按钮中，你最新的编辑保存后，页面会显示队友的版本。",
   "storeEditPicturesNotYet": "此战术暂时无法添加图片。你放置的其他内容都会保存。"
 }
