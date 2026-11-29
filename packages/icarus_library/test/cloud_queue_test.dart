@@ -653,11 +653,11 @@ void main() {
       expect(client.view('drop').sendable, isTrue);
     });
 
-    test('a page delete made without its page ever read needs the user once '
-        'its page list and page come round', () {
-      final client = Client(base: initialRows());
-      client.edit(pageDelete('drop', 'page-b'));
+    test('a page delete made without its page ever read is sent without '
+        'asking and without a read: it is sendable at once and the queue '
+        'needs no result for it', () {
       final base = initialRows();
+      final client = Client(base: base);
       client.queue = stepped(
         transition(
           CloudQueue.start(build: build),
@@ -675,13 +675,9 @@ void main() {
           now: now,
         ),
       ).queue;
-      expect(client.view('blind').sendable, isFalse);
-      client.arrive(headerReadOf(base));
-      client.arrive(pageReadOf(base, 'page-b'));
-      expect(
-        stateOf(client, 'blind'),
-        const NeedsUser(DeleteHeld(HeldDeleteCause.contentNeverRead)),
-      );
+      expect(client.view('blind').sendable, isTrue);
+      expect(client.view('blind').holds, isEmpty);
+      expect(resultsNeeded(client.queue, now), isEmpty);
     });
   });
 

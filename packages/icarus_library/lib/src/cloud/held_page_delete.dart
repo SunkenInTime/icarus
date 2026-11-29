@@ -27,9 +27,14 @@ final class PageHeld extends PageDeleteVerdict {
   final HeldDeleteCause cause;
 }
 
-enum HeldDeleteCause { pageChanged, contentNeverRead }
+enum HeldDeleteCause { pageChanged }
 
 PageDeleteVerdict pageDeleteVerdict(Shown shown, CheckedDelete work) {
+  final digests = switch (work.seen.content) {
+    ContentSeen(:final digests) => digests,
+    ContentNeverRead() => null,
+  };
+  if (digests == null) return const PageAsTheUserSawIt();
   final page = work.op.pagePublicId;
   final listFresh = shown.listCurrentFor(page);
   final pageFresh = shown.pageResultCurrent(page);
@@ -50,11 +55,6 @@ PageDeleteVerdict pageDeleteVerdict(Shown shown, CheckedDelete work) {
   }
   if (!listed) return const PageAlreadyGone();
   final seen = work.seen;
-  final digests = switch (seen.content) {
-    ContentSeen(:final digests) => digests,
-    ContentNeverRead() => null,
-  };
-  if (digests == null) return const PageHeld(HeldDeleteCause.contentNeverRead);
   final pageRow = shown.pages[page];
   final content = shown.content[page];
   if (pageRow == null || content == null) {

@@ -2046,7 +2046,15 @@ extension _CloudStore on LibraryStore {
         rows = value;
     }
     final madeAs = madeAsIn(queue.session.number, made);
-    final pagesAsSeen = made?.pagesAsSeen ?? const {};
+    final pagesAsSeen = {
+      for (final op in asked)
+        if (op case PageDeleteOp(
+          :final pagePublicId,
+        ) when !queue.shown.content.containsKey(pagePublicId))
+          if (rows.page(pagePublicId) case final page?)
+            pagePublicId: seenPageOf(page, const ContentNeverRead()),
+      ...?made?.pagesAsSeen,
+    };
     final applied = <(StrategyOp, OpApplied)>[];
     final edited = <String>{...pages};
     var heldForUser = false;
