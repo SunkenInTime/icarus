@@ -2211,6 +2211,7 @@ bool _settles(_Edit edit, LandedWork work) {
   final settles =
       _alreadyShown(edit.shown, work) ||
       edit.strategy.presence != Presence.gone &&
+          checkTargetOf(work.op) is! StrategyTarget &&
           (_goneSince(edit.shown, work) || leftWithItsRow);
   if (settles && leftWithItsRow) {
     edit.shown = edit.shown.leftAtVersion(targetOf(work.op), work.version);

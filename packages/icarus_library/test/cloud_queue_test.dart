@@ -3225,4 +3225,18 @@ void main() {
       expect(client.view('del').sendable, isTrue);
     });
   });
+
+  test('a landed page delete retired by its page\'s result, with the page '
+      'list read refused, keeps the strategy revision the server confirmed '
+      '(#947, model seed 106)', () {
+    final client = Client();
+    final server = Server()..rows = initialRows();
+    client.edit(pageDelete('drop', 'page-b'));
+    final attempt = client.claim(['drop']);
+    final op = client.queue.entries.whereType<PendingOp>().first.op;
+    client.must(OpAnswered(attempt, server.apply(clientId, op), point: tick()));
+    client.must(client.readRefused(null, 'the read could not be decoded'));
+    client.must(client.arrival(pageReadOf(server.rows, 'page-b')));
+    expect(client.visible.strategy.revision, server.rows.strategy.revision);
+  });
 }

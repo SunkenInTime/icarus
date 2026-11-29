@@ -197,6 +197,8 @@ final class Model {
   final heldAtCommit = <String>{};
   StrategyRowSet? lastDrawn;
   final strategyLifeSent = <String, int>{};
+  final strategyOpsSent = <String>{};
+  Version? confirmedStrategy;
   final setAsideIds = <String>{};
   final refusedStrategyLives = <int>{};
   bool adoptedReplacement = false;
@@ -507,6 +509,14 @@ final class Model {
       }
     }
     if (event is OpAnswered) leftByTheAnswer(result);
+    if (event case OpAnswered(
+      answer: AppliedAnswer(:final opId, :final revision, :final life),
+    ) when strategyOpsSent.contains(opId)) {
+      final confirmed = Version(revision, life: life);
+      final was = confirmedStrategy;
+      if (was == null || confirmed > was) confirmedStrategy = confirmed;
+    }
+    if (event is! BaseArrived) checkDrawnStrategyHolds(label);
     checkStates();
     checkJustified();
     checkNothingStalls();
@@ -593,6 +603,20 @@ final class Model {
         count('sends checked for item order');
       }
     }
+  }
+
+  void checkDrawnStrategyHolds(String label) {
+    final confirmed = confirmedStrategy;
+    final drawn = client.visible.strategy;
+    if (confirmed == null) return;
+    final drawnAt = Version(drawn.revision, life: createdAtOf(drawn));
+    if (drawnAt < confirmed) {
+      throw StateError(
+        '$label drew the strategy at $drawnAt, below $confirmed, which the '
+        'server confirmed to this client',
+      );
+    }
+    count('drawn strategy revisions checked against one the server confirmed');
   }
 
   void checkNoCircle() {
@@ -1220,6 +1244,7 @@ final class Model {
     final sent = result.effects.whereType<SendBatch>().single;
     livesSent.addAll(sent.lives);
     for (final op in sent.ops) {
+      if (checkTargetOf(op) is StrategyTarget) strategyOpsSent.add(op.opId);
       if (sent.strategyLife case final life?) strategyLifeSent[op.opId] = life;
       if (sent.strategyLife case final life?
           when refusedStrategyLives.contains(life)) {
@@ -1676,6 +1701,7 @@ final class Model {
       count('reads not taken on arrival: ${notTaken(result)}');
     }
     if (result case Stepped()) mirror(read.base, result);
+    checkDrawnStrategyHolds(label);
     checkTaken();
     final queueTook = result is Stepped && result.tookResult;
     if (!queueTook && !reliable && lateness.nextInt(3) == 0) {
