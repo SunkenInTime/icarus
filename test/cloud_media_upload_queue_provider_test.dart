@@ -1128,6 +1128,61 @@ void main() {
     test('a durable upload nothing holds is still removed', () async {
       expect(await afterRestart(job(referenceDurable: true), notHeld), isEmpty);
     });
+
+    for (final referenceDurable in [true, false]) {
+      test(
+          'a ${referenceDurable ? 'saved' : 'staged'} upload whose picture the '
+          'store comes to hold while the server is asked is kept', () async {
+        final mediaStore = MemoryDurableCloudMediaOutboxStore();
+        await mediaStore.put(job(referenceDurable: referenceDurable));
+        var store = notHeld;
+        final asked = Completer<void>();
+        final answer = Completer<Set<String>?>();
+        final container = _container(
+          mediaStore,
+          strategyOpen: false,
+          cloudReady: true,
+          referenceLoader: (_, __) {
+            if (!asked.isCompleted) asked.complete();
+            return answer.future;
+          },
+          storePictures: (_, __) async => store,
+        );
+        addTearDown(container.dispose);
+        final retry = container
+            .read(cloudMediaUploadQueueProvider.notifier)
+            .retryNow(ignoreBackoff: true);
+        await asked.future;
+        store = held;
+        answer.complete(<String>{});
+        await retry;
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        expect(
+          [for (final kept in mediaStore.load().jobs) kept.assetPublicId],
+          ['store-image'],
+        );
+      });
+    }
+
+    test(
+        'discarding a lost strategy\'s uploads keeps one whose picture the '
+        'store still holds', () async {
+      final mediaStore = MemoryDurableCloudMediaOutboxStore();
+      await mediaStore.put(job(referenceDurable: true));
+      final container = _container(
+        mediaStore,
+        strategyOpen: false,
+        storePictures: (_, __) async => held,
+      );
+      addTearDown(container.dispose);
+      await container
+          .read(cloudMediaUploadQueueProvider.notifier)
+          .discardUnreferencedJobs('strategy-a', accountId: 'account-a');
+      expect(
+        [for (final kept in mediaStore.load().jobs) kept.assetPublicId],
+        ['store-image'],
+      );
+    });
   });
 
   test('missing source job is removed after its reference is deleted',

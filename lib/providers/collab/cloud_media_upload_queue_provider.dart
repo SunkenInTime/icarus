@@ -525,6 +525,7 @@ class CloudMediaUploadQueueNotifier
         )
         .toList(growable: false);
     final inStore = await _storeHolds(strategyPublicId, unqueued);
+    if (_disposed) return;
     final missingReferences = unqueued
         .where((job) => inStore.holds(job.assetPublicId) != true)
         .toList(growable: false);
@@ -783,6 +784,7 @@ class CloudMediaUploadQueueNotifier
     await _deleteJob(
       job,
       when: (current) => identical(current, job) && _unreferenced(current),
+      unlessTheStoreHolds: true,
     );
   }
 
@@ -802,7 +804,7 @@ class CloudMediaUploadQueueNotifier
         .toList(growable: false);
     try {
       for (final job in jobs) {
-        await _deleteJob(job, when: _unreferenced);
+        await _deleteJob(job, when: _unreferenced, unlessTheStoreHolds: true);
       }
       return true;
     } catch (_) {
@@ -1201,6 +1203,7 @@ class CloudMediaUploadQueueNotifier
         final removed = await _deleteJob(
           job,
           when: (current) => _owns(attempt) && _unreferenced(current),
+          unlessTheStoreHolds: true,
         );
         if (removed) {
           _logMedia(
@@ -1281,14 +1284,6 @@ class CloudMediaUploadQueueNotifier
         !ref.read(convexConnectionSnapshotProvider)) {
       return null;
     }
-    switch ((await _storeHolds(job.strategyPublicId, [job]))
-        .holds(job.assetPublicId)) {
-      case true:
-        return false;
-      case null:
-        return null;
-      case false:
-    }
 
     final Set<String>? serverReferences;
     try {
@@ -1315,6 +1310,7 @@ class CloudMediaUploadQueueNotifier
     final deleted = await _deleteJob(
       job,
       when: (current) => identical(current, job) && _unreferenced(current),
+      unlessTheStoreHolds: true,
     );
     if (!deleted) return null;
     _refreshState();
@@ -1499,6 +1495,7 @@ class CloudMediaUploadQueueNotifier
         for (final job in notQueued)
           if (job.strategyPublicId == strategy) job,
       ]);
+      if (_disposed) return;
     }
     for (final job in notQueued) {
       if (ref.read(cloudMediaAccountIdProvider) != accountId) return;
@@ -1567,13 +1564,12 @@ class CloudMediaUploadQueueNotifier
             onlyIf: () => _isCurrent(job),
           );
         } else if (localReference == false &&
-            storeAnswers[job.strategyPublicId]?.holds(job.assetPublicId) ==
-                false &&
             _restoredStagedJobIds.contains(key)) {
           await _deleteJob(
             job,
             when: (current) =>
                 identical(current, job) && _unreferenced(current),
+            unlessTheStoreHolds: true,
           );
         }
       }
@@ -1782,10 +1778,12 @@ class CloudMediaUploadQueueNotifier
     CloudMediaUploadJob job, {
     required bool Function(CloudMediaUploadJob current) when,
     bool attached = false,
+    bool unlessTheStoreHolds = false,
   }) async {
     final removed = await _removeJobRecord(
       durableCloudMediaOutboxStorageKey(job),
       when,
+      unlessTheStoreHolds: unlessTheStoreHolds,
     );
     if (removed == null) return false;
     await _releaseMediaBytes(_bytesKey(removed), attached: attached);
@@ -1794,11 +1792,21 @@ class CloudMediaUploadQueueNotifier
 
   Future<CloudMediaUploadJob?> _removeJobRecord(
     String key,
-    bool Function(CloudMediaUploadJob current) when,
-  ) =>
+    bool Function(CloudMediaUploadJob current) when, {
+    required bool unlessTheStoreHolds,
+  }) =>
       _serializeWrite(() async {
         final current = _jobsByStorageKey[key];
         if (current == null || !when(current)) return null;
+        if (unlessTheStoreHolds) {
+          final store = await _storeHolds(current.strategyPublicId, [current]);
+          if (_disposed ||
+              store.holds(current.assetPublicId) != false ||
+              !identical(_jobsByStorageKey[key], current) ||
+              !when(current)) {
+            return null;
+          }
+        }
         try {
           await _store.remove(current);
           _jobsByStorageKey.remove(key);

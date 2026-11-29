@@ -13,6 +13,7 @@ import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
+import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/widgets/strategy_save_icon_button.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -74,6 +75,29 @@ void main() {
       expect(find.text('Saved'), findsOneWidget);
       await _finish(tester, container);
     });
+  });
+
+  testWidgets(
+      'a store-owned canvas the store has not taken is not called saved on '
+      'this device', (tester) async {
+    final container = ProviderContainer(overrides: [
+      strategyProvider.overrideWith(_StoreRefusesCanvas.new),
+      durableStrategyOutboxStoreProvider
+          .overrideWithValue(MemoryDurableStrategyOutboxStore()),
+      authProvider.overrideWith(_ReadyAuth.new),
+      convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
+      convexConnectionSnapshotProvider.overrideWith((ref) => true),
+      cloudMediaUploadQueueProvider.overrideWith(_EmptyMediaQueue.new),
+      activePageLiveSyncProvider.overrideWith(_IdleLiveSync.new),
+    ]);
+    container.read(strategySaveStateProvider.notifier)
+      ..beginStoreOwned()
+      ..noteStoreAheadOfServer(const StoreMatchesServer());
+    await _pressSave(tester, container);
+
+    expect(find.textContaining('Saved on this device'), findsNothing);
+    expect(find.text(saveFailedMessage), findsOneWidget);
+    await _finish(tester, container);
   });
 
   group('local', () {
@@ -207,6 +231,13 @@ class _CloudStrategy extends StrategyProvider {
       ),
     );
     await queue.flushNow();
+  }
+}
+
+class _StoreRefusesCanvas extends _CloudStrategy {
+  @override
+  Future<void> forceSaveNow(String id) async {
+    ref.read(strategySaveStateProvider.notifier).markDirty();
   }
 }
 

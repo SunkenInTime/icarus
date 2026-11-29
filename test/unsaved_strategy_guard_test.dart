@@ -1309,6 +1309,34 @@ void main() {
         await staysAfterAsking(tester, guard);
       });
 
+      testWidgets(
+          'an upload staged for a picture the canvas does not show can be '
+          'left, and is kept', (tester) async {
+        final staged = CloudMediaUploadJob(
+          jobId: 'image-a',
+          accountId: 'account-a',
+          strategyPublicId: 'cloud-strategy',
+          assetPublicId: 'image-a',
+          fileExtension: '.png',
+          mimeType: 'image/png',
+          referenceDurable: false,
+          updatedAt: DateTime.utc(2026, 9, 3),
+        );
+        final guard = await leaving(
+          tester,
+          ahead: const StoreMatchesServer(),
+          mediaState: CloudMediaUploadQueueState(
+            jobs: [staged],
+            isProcessing: false,
+          ),
+        );
+        expect(find.text('Leave anyway'), findsOneWidget);
+        await tester.tap(find.text('Leave anyway'));
+        await tester.pumpAndSettle();
+        expect(await guard, isTrue);
+        expect(container.read(cloudMediaUploadQueueProvider).jobs, [staged]);
+      });
+
       testWidgets('waits for media being sent before asking', (tester) async {
         final guard = await leaving(
           tester,

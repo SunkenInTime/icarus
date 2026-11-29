@@ -106,13 +106,12 @@ Future<PicturesHeld> picturesHeld(
   for (final page in pages) {
     if (held.length == pictureIds.length) break;
     switch (await store.readPage(strategyPublicId, page.publicId)) {
-      case Found(:final value):
-        switch (picturesOf(value)) {
-          case PicturesOnPage(:final referenced):
-            held.addAll(referenced.intersection(pictureIds));
-          case PicturesNotKnown():
-            everyPageRead = false;
-        }
+      case Found(value: PageContent(content: ContentShown()) && final shown):
+        final seen = _picturesShownBy(shown, pictureIds);
+        held.addAll(seen.held);
+        everyPageRead &= seen.everyRowRead;
+      case Found():
+        everyPageRead = false;
       case NotFound():
         break;
       case NotRead() || InUnreadableStrategy():
@@ -121,3 +120,46 @@ Future<PicturesHeld> picturesHeld(
   }
   return PicturesHeld(held, everyPageRead: everyPageRead);
 }
+
+({Set<String> held, bool everyRowRead}) _picturesShownBy(
+  PageContent page,
+  Set<String> pictureIds,
+) {
+  final held = <String>{};
+  var everyRowRead = page.unknownKinds.isEmpty && page.unplaced.isEmpty;
+  for (final element in page.elements) {
+    switch (element) {
+      case LiveElement(:final publicId, :final payload)
+          when payload.kind == ElementKind.image:
+        final picture = switch (payload.data[pictureIdField]) {
+          final String id when id.isNotEmpty => id,
+          _ => publicId,
+        };
+        if (pictureIds.contains(picture)) held.add(picture);
+      case UnreadableElement():
+        everyRowRead = false;
+      case _:
+        break;
+    }
+  }
+  for (final group in page.lineupGroups) {
+    switch (group) {
+      case LiveLineupGroup(:final payload):
+        held.addAll(pictureIds.where(
+          (id) => _mentions(payload.data.toJson(), id),
+        ));
+      case UnreadableLineupGroup():
+        everyRowRead = false;
+      case _:
+        break;
+    }
+  }
+  return (held: held, everyRowRead: everyRowRead);
+}
+
+bool _mentions(Object? json, String id) => switch (json) {
+      final String value => value == id,
+      final Map<String, Object?> map => map.values.any((v) => _mentions(v, id)),
+      final List<Object?> list => list.any((v) => _mentions(v, id)),
+      _ => false,
+    };
