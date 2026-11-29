@@ -156,6 +156,23 @@ String expectStoreEditable(ProviderContainer c) {
       'structure is off';
 }
 
+String expectStoreViewOnly(ProviderContainer c) {
+  final open = c.read(strategyProvider).strategyId;
+  final owner = c.read(storeOwnedProvider)?.strategyId;
+  final can = c.read(currentStrategyCapabilitiesProvider);
+  final viewOnly = c.read(isViewOnlyStrategyProvider);
+  if (open == null || owner != open) {
+    throw StateError('$open is not store-owned (the store owns $owner)');
+  }
+  if (can.canEditPages || !viewOnly) {
+    throw StateError('the store-owned $open '
+        '${can.canEditPages ? 'can' : 'cannot'} edit its page and is '
+        '${viewOnly ? '' : 'not '}view-only');
+  }
+  return 'CLOUDSTORE $open is store-owned, cannot edit its page and is '
+      'view-only';
+}
+
 List<String> _storeCommitReports(ProviderContainer c) =>
     c.read(storeOwnedProvider.notifier).handoverReports;
 
@@ -1459,6 +1476,29 @@ final class CloudStoreLog {
   final expected = <ExpectedStrategy>[];
   final lagging = <LaggingRow>[];
   final _comparedBeforeDeleting = <String>{};
+  final _heldForLostAccess = <String>{};
+
+  Future<CloudStoreLine> heldForLostAccess(ProviderContainer c) async {
+    final strategyId = storedCloudStrategy(c);
+    final cloud = switch (await _storeOf(c).readStrategy(strategyId)) {
+      Found(value: StrategyContent(sync: final CloudStrategy cloud)) => cloud,
+      final other => throw StateError('$strategyId could not be read: $other'),
+    };
+    final standing = standingOf(cloud.queue);
+    if (standing != Standing.editAccessLost || cloud.queue.entries.isEmpty) {
+      throw StateError(
+        '$strategyId is not held for lost edit access: standing '
+        '${standing.name}, ${cloud.queue.entries.length} entries',
+      );
+    }
+    _heldForLostAccess.add(strategyId);
+    return CloudStoreLine(
+      'CLOUDSTORE $strategyId is held for lost edit access with '
+      '${cloud.queue.entries.length} entries unsent; the run may end with '
+      'them held',
+      problem: false,
+    );
+  }
 
   Future<List<CloudStoreLine>> beforeDeleting(
     ProviderContainer c,
@@ -1633,15 +1673,15 @@ final class CloudStoreLog {
         ),
       ];
     }
-    final left = await _workLeft(sender.store.store);
-    final asLeft = await _compareWithServer(
+    final left = await _workLeftOrHeld(sender.store.store);
+    final asLeft = _heldAheadExcused(await _compareWithServer(
       c,
       sender.store.store,
       when: 'as the run left the store',
       expected: expected,
       lagging: lagging,
       comparedEarlier: _comparedBeforeDeleting.length,
-    );
+    ));
     final reads = <String, int>{};
     for (final report in sender.store.reports) {
       if (report case ReadRecorded(:final why)) {
@@ -1702,6 +1742,53 @@ final class CloudStoreLog {
         ],
       ];
 
+  Future<List<CloudStoreLine>> _workLeftOrHeld(LibraryStore store) async {
+    final held = {
+      for (final (strategyId, cloud) in await _cloudQueues(store))
+        if (_heldForLostAccess.contains(strategyId) &&
+            standingOf(cloud.queue) == Standing.editAccessLost)
+          strategyId,
+    };
+    return [
+      for (final line in await _workLeft(store))
+        if (line.problem &&
+            held.any((strategyId) => line.text.startsWith(
+                'CLOUDSTORE work left in the queue of $strategyId:')))
+          CloudStoreLine(
+            '${line.text}, held for lost edit access as the script expects',
+            problem: false,
+          )
+        else
+          line,
+    ];
+  }
+
+  List<CloudStoreLine> _heldAheadExcused(List<CloudStoreLine> lines) => [
+        for (final line in lines)
+          if (line.problem && _heldAhead(line.text))
+            CloudStoreLine(
+              '${line.text}, ahead with work held for lost edit access as '
+              'the script expects',
+              problem: false,
+            )
+          else
+            line,
+      ];
+
+  bool _heldAhead(String text) {
+    for (final strategyId in _heldForLostAccess) {
+      final prefix = RegExp(r'^CLOUDSTORE compared [^:]+: '
+          '${RegExp.escape(strategyId)}: ');
+      final match = prefix.firstMatch(text);
+      if (match == null) continue;
+      final ahead = _olderRevision.firstMatch(text.substring(match.end));
+      if (ahead != null && int.parse(ahead[2]!) > int.parse(ahead[3]!)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   static List<CloudStoreLine> _landedLines(
     String strategyId,
     CloudStrategy cloud,
@@ -1738,7 +1825,8 @@ final class CloudStoreLog {
 
   Future<List<CloudStoreLine>> readBack(ProviderContainer c) async {
     if (!isOn(c)) return const [];
-    return _namedReadBack(c, expected, lagging, _comparedBeforeDeleting.length);
+    return _heldAheadExcused(await _namedReadBack(
+        c, expected, lagging, _comparedBeforeDeleting.length));
   }
 }
 

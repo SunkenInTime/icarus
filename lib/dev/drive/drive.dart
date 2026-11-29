@@ -151,6 +151,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+import 'package:icarus/collab/cloud_strategy_copy_box.dart';
+import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
 import 'package:icarus/collab/cloud_results.dart' show DecodedRows;
 import 'package:icarus/collab/store_reads.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
@@ -3080,6 +3082,8 @@ Future<void> _run(Map<String, dynamic> step) async {
       _log(await waitPageWatchHeld(c, value as num));
     case 'storeCompareBeforeLosingAccess':
       _logCloudStore(await _cloudStore.beforeLosingAccess(c));
+    case 'storeHeldForLostAccess':
+      _logCloudStore([await _cloudStore.heldForLostAccess(c)]);
     case 'deleteCloudFolder':
       _logCloudStore(await _cloudStore.beforeDeleting(c, value as String));
       _log(await deleteCloudFolder(c, value));
@@ -3134,6 +3138,8 @@ Future<void> _run(Map<String, dynamic> step) async {
       _log(await expectCanvasIsTheStores(c));
     case 'expectStoreEditable':
       _log(expectStoreEditable(c));
+    case 'expectStoreViewOnly':
+      _log(expectStoreViewOnly(c));
     case 'waitCanvasInStore':
       _log(
         await waitCanvasInStore(c, Duration(seconds: (value as num).toInt())),
@@ -3464,6 +3470,13 @@ Future<void> _run(Map<String, dynamic> step) async {
       if (folder.listSync().isEmpty) {
         throw StateError('no pictures in ${folder.path}');
       }
+    case 'forgetStrategyCopy':
+      final strategyId = storedCloudStrategy(c);
+      final scope = c.read(cloudCopyScopeProvider)!;
+      final copy = c.read(cloudStrategyCopyStoreProvider);
+      await copy.deleteStrategy(scope, strategyId);
+      _log('COPY $strategyId kept on this computer: '
+          '${copy.keepsStrategy(scope, strategyId)}');
     case 'forgetPictureFiles':
       final strategyId = c.read(strategyProvider).strategyId!;
       final folder = await PlacedImageProvider.getImageFolder(strategyId);
