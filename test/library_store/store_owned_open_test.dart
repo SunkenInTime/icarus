@@ -7,6 +7,7 @@ import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/collab/generated/generated.dart';
+import 'package:icarus/collab/store_reads.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/library_store/cloud_sender.dart';
@@ -16,6 +17,7 @@ import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
@@ -365,6 +367,27 @@ void main() {
       expect(_tripwireReports(), hasLength(1));
       expect(editor.oldQueueHoldsWork, isFalse);
       expect(editor.oldQueue.sent, isEmpty);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a viewer\'s open stays on today\'s path: the store never owns what '
+      'the page list says this account can only view, and the chip is '
+      'today\'s', () {
+    inWorld((world) {
+      world.server.roles[strategyId] = StoreReadRole.viewer;
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      expect(editor.container.read(lastKnownCloudRoleProvider), 'viewer');
+      expect(editor.owned, isNull);
+      expect(editor.saveState.storeOwned, isNull);
+      world.settle(const Duration(seconds: 15));
+      expect(world.sender.adopting(strategyId), isFalse);
+      expect(
+        editor.container.read(cloudSyncStatusProvider),
+        CloudSyncStatus.synced,
+      );
       editor.dispose();
     }, addStrategy: false);
   });

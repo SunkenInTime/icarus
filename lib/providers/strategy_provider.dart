@@ -458,7 +458,7 @@ class StrategyProvider extends Notifier<StrategyState> {
     }
     cancelPendingSave();
     ref.read(strategySaveStateProvider.notifier).reset();
-    ref.read(storeOwnedProvider.notifier).decide(strategyID);
+    ref.read(storeOwnedProvider.notifier).release();
 
     return _open(strategyID, StrategySource.cloud, (opening) async {
       await opening.wait(
@@ -480,6 +480,9 @@ class StrategyProvider extends Notifier<StrategyState> {
           '${snapshotState.hasError ? ': ${snapshotState.error}' : ''}',
         );
       }
+      ref
+          .read(storeOwnedProvider.notifier)
+          .decide(strategyID, role: snapshot.header.role);
 
       final storageDirectory = kIsWeb
           ? null

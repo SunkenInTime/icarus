@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/collab/store_reads.dart' show StoreReadRole;
 import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/providers/auth_provider.dart';
@@ -111,7 +112,7 @@ class StoreOwnership extends Notifier<StoreOwned?> {
     return null;
   }
 
-  StoreOwned? decide(String strategyId) {
+  StoreOwned? decide(String strategyId, {required String? role}) {
     release();
     final sender = ref.read(cloudSenderProvider);
     final subject = ref.read(authProvider).user?.id;
@@ -124,6 +125,7 @@ class StoreOwnership extends Notifier<StoreOwned?> {
         ref.read(libraryStoreSwitchProvider) is! StoreSwitchStore ||
         sender == null ||
         subject == null ||
+        StoreReadRole.of(role)?.edits != true ||
         ref.read(shareLinkViewProvider)?.strategyPublicId == strategyId ||
         ref.read(strategyOpQueueProvider.notifier).holdsWorkFor(strategyId)) {
       return null;
