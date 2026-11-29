@@ -648,6 +648,27 @@ Future<String> storeDiscardUnreadable(ProviderContainer c) async {
   return 'CLOUDSTORE discarded the unreadable queue of $strategyId';
 }
 
+Future<String> removeMember(ProviderContainer c) async {
+  final strategyId =
+      c.read(remoteEditorSnapshotProvider).valueOrNull?.shell.header.publicId;
+  if (strategyId == null) throw StateError('no cloud strategy is open');
+  final repository = c.read(convexStrategyRepositoryProvider);
+  final members = (await repository.listShareMembers(
+    targetType: 'strategy',
+    targetPublicId: strategyId,
+  ))
+      .members;
+  if (members.length != 1) {
+    throw StateError('$strategyId has ${members.length} members, not one');
+  }
+  await repository.removeShareMember(
+    targetType: 'strategy',
+    targetPublicId: strategyId,
+    memberId: members.single.memberId,
+  );
+  return 'CLOUDSTORE removed the teammate from $strategyId';
+}
+
 Future<String> setMemberRole(ProviderContainer c, String role) async {
   final strategyId =
       c.read(remoteEditorSnapshotProvider).valueOrNull?.shell.header.publicId;
