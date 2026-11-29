@@ -279,6 +279,11 @@ final class DriveWebServer {
     return latin1.encode(text);
   }
 
+  Stream<List<int>> redactLines(Stream<List<int>> chunks) => chunks
+      .transform(latin1.decoder)
+      .transform(const LineSplitter())
+      .map((line) => redact(latin1.encode('$line\n')));
+
   Future<void> close() async {
     _unanswered.clear();
     _secrets.clear();
@@ -488,7 +493,7 @@ final class _Chrome {
     final console = File('${out.path}/$name-chrome.log').openWrite();
     final logged = Future.wait([
       for (final stream in [process.stdout, process.stderr])
-        stream.map(server.redact).forEach(console.add),
+        server.redactLines(stream).forEach(console.add),
     ]).then((_) => console.close());
     return _Chrome(name, process, profile, logged);
   }
@@ -582,7 +587,7 @@ Future<int> _run(Map<String, String> options) async {
     return 2;
   }
 
-  final passwords = await readPasswords(needsPassword, options);
+  final passwords = {...await readPasswords(needsPassword, options)};
   final run = _hex(8);
   final out = Directory(
     _absolute(options['out'] ?? '${build.parent.path}/drive-web-$run'),
@@ -599,21 +604,12 @@ Future<int> _run(Map<String, String> options) async {
   }
   Directory('${out.path}/signals').createSync();
 
-  final server = await DriveWebServer.start(
-    build: build,
-    out: out,
-    token: _hex(32),
-    instances: instances,
-    passwords: passwords,
-  );
-  passwords.clear();
-  stdout.writeln('serving ${build.path} (preview $deployment) on '
-      '${server.address.address}:${server.port}');
+  DriveWebServer? serving;
   final browsers = <_Chrome>[];
   Future<void> stopAll() async {
     await Future.wait([for (final browser in browsers) browser.stop()]);
     browsers.clear();
-    await server.close();
+    await serving?.close();
   }
 
   final stopping = [
@@ -625,6 +621,16 @@ Future<int> _run(Map<String, String> options) async {
       }),
   ];
   try {
+    final server = serving = await DriveWebServer.start(
+      build: build,
+      out: out,
+      token: _hex(32),
+      instances: instances,
+      passwords: passwords,
+    );
+    passwords.clear();
+    stdout.writeln('serving ${build.path} (preview $deployment) on '
+        '${server.address.address}:${server.port}');
     for (final instance in instances) {
       browsers.add(await _Chrome.launch(
         instance.name,
@@ -689,6 +695,7 @@ Future<int> _run(Map<String, String> options) async {
     stdout.writeln('logs and shots: ${out.path}');
     return clean ? 0 : 1;
   } finally {
+    passwords.clear();
     for (final subscription in stopping) {
       await subscription.cancel();
     }

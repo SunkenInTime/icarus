@@ -156,6 +156,41 @@ void main() {
       contains('CLEAN'),
     );
   });
+
+  test(
+      "a password split across two chunks of Chrome's output is redacted "
+      'whole, in each of its forms', () async {
+    final root = Directory.systemTemp.createTempSync('drive-web-test-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final build = Directory('${root.path}/build')..createSync();
+    final out = Directory('${root.path}/out')..createSync();
+    final server = await DriveWebServer.start(
+      build: build,
+      out: out,
+      token: 'token123',
+      instances: const [],
+      passwords: {_email: _fake},
+    );
+    addTearDown(server.close);
+    for (final form in [
+      _fake,
+      jsonEncode(_fake).substring(1, jsonEncode(_fake).length - 1),
+      Uri.encodeComponent(_fake),
+    ]) {
+      final said = utf8.encode('[CONSOLE] before $form after\nnext line\n');
+      final split = utf8.encode('[CONSOLE] before ').length + 3;
+      final redacted = <int>[
+        for (final chunk in await server
+            .redactLines(Stream.fromIterable(
+                [said.sublist(0, split), said.sublist(split)]))
+            .toList())
+          ...chunk,
+      ];
+      expect(_holds(redacted, form), isFalse, reason: form);
+      expect(_holds(redacted, '[password]'), isTrue, reason: form);
+      expect(_holds(redacted, 'next line'), isTrue);
+    }
+  });
 }
 
 String lastSummaryOf(File log) =>
