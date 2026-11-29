@@ -2566,18 +2566,12 @@ _Known? _knownRow(CloudQueue queue, Target row) {
     _ => result != null && shown.pageCurrent(result.page),
   };
   _Known? best = switch ((row, result)) {
-    (StrategyTarget(), _) => switch ((
-      shown.strategy,
-      shown.strategyRevisionShown,
-    )) {
-      (
-        ShownRow(revision: final revision?, :final digest, :final life),
-        final seen?,
-      ) =>
+    (StrategyTarget(), _) => switch (shown.strategy) {
+      ShownRow(revision: final revision?, :final digest, :final life) =>
         _KnownRow(
           null,
-          seen.revisionOnTheWire,
-          seen.revisionOnTheWire == revision ? digest : null,
+          revision,
+          digest,
           current: shown.listCurrent,
           life: life,
         ),
