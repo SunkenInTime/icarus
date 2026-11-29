@@ -29,6 +29,7 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
+import 'package:icarus_library/icarus_library.dart' show MemoryStorage;
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 import '../opens_now_support.dart';
@@ -178,6 +179,8 @@ class _Running extends CloudSenderNotifier {
 
   @override
   CloudSender? build() => sender;
+
+  void replace(CloudSender next) => state = next;
 }
 
 class _Owned extends StoreOwnership {
@@ -500,6 +503,58 @@ void main() {
       );
       editor.dispose();
     }, addStrategy: false);
+  });
+
+  test(
+      'a store that stops and is opened again is rebound, not decided again: '
+      'through the stop the strategy stays store-owned, keeps its drawing and '
+      'starts no calls of its own; with the new store it is owned by that '
+      'store and drawn from it, with no call to the server', () {
+    final storage = MemoryStorage();
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      world.commitMove(7);
+      world.settle();
+      final drawn = editor.agentAt('a1');
+      expect(drawn, isNotNull);
+
+      final gap = editor.callsDuring(() {
+        unawaited(world.store.close());
+        unawaited(
+          editor.container
+              .read(remoteEditorSnapshotProvider.notifier)
+              .refresh(),
+        );
+      });
+      expect(gap.editor, isEmpty);
+      expect(editor.owned?.strategyId, strategyId);
+      expect(editor.owned?.store, same(world.store));
+      expect(editor.agentAt('a1'), drawn);
+      expect(
+        editor.container.read(remoteEditorSnapshotProvider).hasError,
+        isFalse,
+      );
+
+      final next = World.open(
+        world.async,
+        storage: storage,
+        server: world.server,
+        clientId: 'client-2',
+      );
+      final rebound = editor.callsDuring(
+        () => (editor.container.read(cloudSenderProvider.notifier) as _Running)
+            .replace(next.sender),
+      );
+      expect(rebound.editor, isEmpty);
+      expect(editor.owned?.strategyId, strategyId);
+      expect(editor.owned?.store, same(next.store));
+
+      next.commitMove(9);
+      world.settle();
+      expect(editor.agentAt('a1'), isNot(drawn));
+      editor.dispose();
+    }, storage: storage, addStrategy: false);
   });
 
   group('the canvas of a store-owned strategy is the store\'s', () {

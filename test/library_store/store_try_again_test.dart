@@ -96,6 +96,7 @@ void main() {
   late ProviderContainer container;
   late _Counted counted;
   late Leasing? firstLease;
+  late Map<int, Leasing> refusedOpens;
   late FakeServer server;
 
   setUp(() async {
@@ -105,6 +106,7 @@ void main() {
     gate = CommitGate();
     final counts = counted = _Counted();
     firstLease = null;
+    final refused = refusedOpens = {};
     server = FakeServer()
       ..owners[strategyId] = servedAccount
       ..rows[strategyId] = serverRows()
@@ -118,6 +120,8 @@ void main() {
           () => LibraryStoreNotifier(
             wrapEngine: (engine) => switch ((++counts.opens, firstLease)) {
               (1, final refused?) => _NotLeased(refused),
+              (final open, _) when refused[open] != null =>
+                _NotLeased(refused[open]!),
               _ => GatedEngine(engine, gate),
             },
           ),
@@ -226,6 +230,53 @@ void main() {
     });
   }
 
+  test(
+      'a save whose answer is lost stops the store, and it stays stopped '
+      'through a reopen that is refused, until a reopen is ready', () async {
+    await open();
+    await loseASave();
+    expect(container.read(libraryStoreProvider), isA<LibraryStoreStopped>());
+    expect(container.read(libraryStoreStoppedProvider), isNotNull);
+    refusedOpens[2] = const LeaseFailed(DeviceFailure('the disk is busy'));
+
+    await notifier().tryAgain();
+
+    expect(
+      container.read(libraryStoreProvider),
+      isA<LibraryStoreStopped>().having(
+        (stopped) => stopped.failure,
+        'failure',
+        isA<DeviceFailure>(),
+      ),
+    );
+    expect(container.read(libraryStoreStoppedProvider), isNotNull);
+
+    await notifier().tryAgain();
+
+    expect(container.read(libraryStoreProvider), isA<LibraryStoreReady>());
+    expect(container.read(libraryStoreStoppedProvider), isNull);
+    expect(counted.opens, 3);
+  });
+
+  test(
+      'Try again on a stopped store serves the library again, and saving reads '
+      'as stopped without a break until the store is ready', () async {
+    await open();
+    await loseASave();
+    final stopped = <bool>[];
+    container.listen<LibraryStoreStopped?>(
+      libraryStoreStoppedProvider,
+      (_, next) => stopped.add(next != null),
+    );
+
+    await container.read(tryStoreAgainProvider)();
+
+    expect(onStore(), isA<LibraryServedFromStore>());
+    expect(container.read(libraryStoreProvider), isA<LibraryStoreReady>());
+    expect(stopped, [false]);
+    expect(shown(), ['a', 'lost']);
+  });
+
   test('Try again pressed twice at once opens the store once and serves once',
       () async {
     await open();
@@ -291,7 +342,8 @@ void main() {
     final (_, held, writing) = await closeHeldByAWrite();
     final states = statesFrom();
     final closing = notifier().close();
-    final opening = notifier().open(StoreFile(libraryStoreFile(directory.path)));
+    final opening =
+        notifier().open(StoreFile(libraryStoreFile(directory.path)));
     await Future<void>.delayed(const Duration(milliseconds: 20));
 
     expect(states, isEmpty);
@@ -382,7 +434,8 @@ void main() {
       final begun = sendersBegun();
       final opening = await openLibraryOnStore(
         container,
-        launch([LibraryStoreLaunch.storeFlag, LibraryStoreLaunch.cloudSendFlag]),
+        launch(
+            [LibraryStoreLaunch.storeFlag, LibraryStoreLaunch.cloudSendFlag]),
         hiveDirectory: directory.path,
         allowsLocalLibrary: true,
         build: 'b',
@@ -494,7 +547,7 @@ void main() {
     sender.adopt(strategyId);
     await _until('the sender to end', () => sender.ended != null);
 
-    expect(store().library, isA<LibraryShut>());
+    expect(container.read(libraryStoreProvider), isA<LibraryStoreStopped>());
     expect(LocalLibrary.source, isA<LibraryInHive>());
     expect(onStore(), isNull);
     expect(shown(), ['a']);

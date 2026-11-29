@@ -1403,6 +1403,8 @@ final class CloudStoreLog {
   final Duration finalWait;
 
   StreamSubscription<SenderView>? _senderViews;
+  CloudSender? _watched;
+  var stopExpected = false;
   final _senderLines = <CloudStoreLine>[];
   int _senderReportsRead = 0;
   final expected = <ExpectedStrategy>[];
@@ -1484,9 +1486,11 @@ final class CloudStoreLog {
   }
 
   void _watchSender(ProviderContainer c) {
-    if (_senderViews != null) return;
     final sender = _sending(c);
-    if (sender == null) return;
+    if (sender == null || identical(sender, _watched)) return;
+    unawaited(_senderViews?.cancel());
+    _watched = sender;
+    _senderReportsRead = 0;
     _senderLines.add(
       CloudStoreLine(
         'CLOUDSTORE sender: ${_viewWords(sender.view)}',
@@ -1498,7 +1502,7 @@ final class CloudStoreLog {
         CloudStoreLine(
           'CLOUDSTORE sender at ${_clockTime(DateTime.now())}: '
           '${_viewWords(next)}',
-          problem: next.run.startsWith('ended'),
+          problem: next.run.startsWith('ended') && !stopExpected,
         ),
       ),
     );
@@ -1525,7 +1529,13 @@ final class CloudStoreLog {
     final lines = [
       ..._senderLines,
       for (final report in senderReports)
-        if (_senderReportLine(report) case final line?) line,
+        if (_senderReportLine(report) case final line?)
+          stopExpected && report is WriteNotMade
+              ? CloudStoreLine(
+                  '${line.text} (the script stopped the store)',
+                  problem: false,
+                )
+              : line,
     ];
     _senderLines.clear();
     return lines;
@@ -2171,4 +2181,5 @@ String _opened(LibraryStoreOpened opened) => switch (opened) {
         '${storageFailureWords(failure, StoreStep.opening)} ($failure)',
       LibraryStoreTooSmall(:final maxKeyLength) =>
         'the engine holds keys of only $maxKeyLength characters',
+      LibraryStoreStopped(:final failure) => 'stopped: $failure',
     };

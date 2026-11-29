@@ -5,14 +5,22 @@ final class SlowedEngine implements StorageEngine {
 
   static var commitDelay = Duration.zero;
   static var waitedMicros = 0;
+  static String? doubtCommitOf;
+  static var refuseNextLease = false;
 
   final StorageEngine _inner;
 
   @override
-  Future<Leasing> lease() async => switch (await _inner.lease()) {
-        Leased(:final lease) => Leased(_SlowedLease(lease)),
-        final other => other,
-      };
+  Future<Leasing> lease() async {
+    if (refuseNextLease) {
+      refuseNextLease = false;
+      return const LeaseFailed(DeviceFailure('the driver refused this lease'));
+    }
+    return switch (await _inner.lease()) {
+      Leased(:final lease) => Leased(_SlowedLease(lease)),
+      final other => other,
+    };
+  }
 }
 
 final class _SlowedLease implements StorageLease {
@@ -54,7 +62,18 @@ final class _SlowedLease implements StorageLease {
   Future<Committing> commit(List<Change> changes) async {
     final delay = SlowedEngine.commitDelay;
     if (delay > Duration.zero) await Future<void>.delayed(delay);
-    return _waited(_inner.commit(changes));
+    final committed = await _waited(_inner.commit(changes));
+    final holding = SlowedEngine.doubtCommitOf;
+    if (holding == null ||
+        committed is! CommitApplied ||
+        !changes.any((change) =>
+            change is Put && change.value.contains(holding))) {
+      return committed;
+    }
+    SlowedEngine.doubtCommitOf = null;
+    return const CommitUnknown(
+      DeviceFailure('the driver doubted a commit that landed'),
+    );
   }
 
   @override

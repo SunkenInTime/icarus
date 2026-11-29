@@ -1429,6 +1429,9 @@
   "storeNoRoomTitle": "此浏览器无法保存你的资料库",
   "storeNoRoomBody": "你的内容安全保存在账号中。浏览器存储空间不足，或已阻止网站数据。请清理空间或允许 Icarus 保存网站数据，然后再试一次。也可以换用其他浏览器或桌面应用。",
   "storeNoRoomTryAgain": "再试一次",
+  "storeSavingStoppedTitle": "保存已停止",
+  "storeSavingStoppedBody": "你的内容仍在屏幕上，但更改目前不会保存。请保持 Icarus 打开并重试，否则未保存的更改可能会丢失。",
+  "storeSavingStoppedTooltip": "保存已停止",
   "storePageLoading": "正在加载此页面…",
   "storePageNeedsConnection": "首次打开此页面需要联网。"
 }

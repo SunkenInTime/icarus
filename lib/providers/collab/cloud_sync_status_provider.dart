@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
@@ -100,6 +101,9 @@ CloudSyncStatus _cloudSyncStatus(
   final isConnected = ref.watch(convexConnectionProvider).valueOrNull ?? true;
   final sessionStatus = ref.watch(_sessionStatusForSyncProvider);
 
+  if (ref.watch(libraryStoreStoppedProvider) != null) {
+    return CloudSyncStatus.attention;
+  }
   if (ref.watch(cloudWorkDurabilityUncertainProvider)) {
     return CloudSyncStatus.attention;
   }

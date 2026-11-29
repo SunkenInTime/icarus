@@ -44,6 +44,16 @@ final class LibraryNotServed extends LibraryOnStore {
 
 final libraryOnStoreProvider = StateProvider<LibraryOnStore?>((ref) => null);
 
+final tryStoreAgainProvider = Provider<Future<void> Function()>(
+  (ref) => () async {
+    if (ref.read(libraryOnStoreProvider)
+        case LibraryNotServed(:final tryAgain)) {
+      return tryAgain();
+    }
+    await ref.read(libraryStoreProvider.notifier).tryAgain();
+  },
+);
+
 Future<Future<LibraryStoreOpened>?> openLibraryOnStore(
   ProviderContainer container,
   LibraryStoreLaunch launch, {

@@ -1429,6 +1429,9 @@
   "storeNoRoomTitle": "このブラウザーにライブラリを保存できません",
   "storeNoRoomBody": "作成した内容はアカウントに安全に保存されています。ブラウザーの空き容量が足りないか、サイトデータがブロックされています。空き容量を増やすかIcarusのサイトデータを許可して、もう一度お試しください。別のブラウザーやデスクトップアプリでも開けます。",
   "storeNoRoomTryAgain": "もう一度試す",
+  "storeSavingStoppedTitle": "保存が停止しています",
+  "storeSavingStoppedBody": "作業内容は画面に残っていますが、変更は保存されていません。未保存の変更が失われないよう、Icarusを開いたままもう一度お試しください。",
+  "storeSavingStoppedTooltip": "保存が停止しています",
   "storePageLoading": "このページを読み込んでいます…",
   "storePageNeedsConnection": "このページを初めて開くにはインターネット接続が必要です。"
 }

@@ -94,6 +94,21 @@ final class LibraryStoreTooSmall extends LibraryStoreOpened {
   final int maxKeyLength;
 }
 
+final class LibraryStoreStopped extends LibraryStoreOpened {
+  const LibraryStoreStopped(super.place, this.failure, this.closeEngine);
+
+  final StorageFailure failure;
+  final Future<Releasing> Function() closeEngine;
+}
+
+final libraryStoreStoppedProvider = Provider<LibraryStoreStopped?>(
+  (ref) => switch (ref.watch(libraryStoreProvider)) {
+    final LibraryStoreStopped stopped => stopped,
+    LibraryStoreReady() => null,
+    _ => ref.read(libraryStoreProvider.notifier).stopNotSettled,
+  },
+);
+
 final appCanRead = CanRead(
   element: (payload) => canReadElementPayload(payload, MapValue.ascent),
   lineupGroup: appReadsLineup,
@@ -125,6 +140,9 @@ class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
 
   final StorageEngine Function(StorageEngine engine)? wrapEngine;
   final Duration heldRetryAfter;
+  LibraryStoreStopped? _stop;
+
+  LibraryStoreStopped? get stopNotSettled => _stop;
   Future<void> _turn = Future<void>.value();
   Future<void>? _closing;
   _OpenAsk? _asked;
@@ -145,7 +163,9 @@ class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
         (
           final asked?,
           final LibraryStoreOpened refused &&
-              (LibraryStoreRefused() || LibraryStoreTooSmall())
+              (LibraryStoreRefused() ||
+                  LibraryStoreTooSmall() ||
+                  LibraryStoreStopped())
         ) =>
           _open(_OpenAsk(asked.place, asked.build), retryingAfter: refused),
         _ => null,
@@ -159,12 +179,18 @@ class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
     _asked = ask;
     final opening = _inTurn(() async {
       state = LibraryStoreOpening(ask.place, retryingAfter: retryingAfter);
-      final opened = await openLibraryStore(
-        ask.place,
-        build: ask.build,
-        wrapEngine: wrapEngine,
+      if (retryingAfter case LibraryStoreStopped(:final closeEngine)) {
+        await closeEngine();
+      }
+      final opened = _stillStopped(
+        await openLibraryStore(
+          ask.place,
+          build: ask.build,
+          wrapEngine: wrapEngine,
+        ),
+        after: retryingAfter,
       );
-      state = opened;
+      _show(opened);
       return opened;
     });
     unawaited(opening.then((opened) {
@@ -180,12 +206,53 @@ class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
         if (!identical(_asked, ask) || state is! LibraryStoreHeldElsewhere) {
           return;
         }
-        state = await openLibraryStore(
-          ask.place,
-          build: ask.build,
-          wrapEngine: wrapEngine,
+        _show(
+          await openLibraryStore(
+            ask.place,
+            build: ask.build,
+            wrapEngine: wrapEngine,
+          ),
         );
       });
+    }
+  }
+
+  static LibraryStoreOpened _stillStopped(
+    LibraryStoreOpened opened, {
+    required LibraryStoreOpened? after,
+  }) {
+    if (after is! LibraryStoreStopped) return opened;
+    Future<Releasing> nothingToClose() async => const Released();
+    return switch (opened) {
+      LibraryStoreRefused(:final place, :final failure) =>
+        LibraryStoreStopped(place, failure, nothingToClose),
+      LibraryStoreTooSmall(:final place, :final maxKeyLength) =>
+        LibraryStoreStopped(
+          place,
+          DeviceFailure('the storage holds keys of only $maxKeyLength '
+              'characters'),
+          nothingToClose,
+        ),
+      _ => opened,
+    };
+  }
+
+  void _show(LibraryStoreOpened opened) {
+    if (opened case LibraryStoreReady() || LibraryStoreStopped()) {
+      _stop = opened is LibraryStoreStopped ? opened : null;
+    }
+    state = opened;
+    if (opened case LibraryStoreReady(:final store)) {
+      store.changes.listen(null, onDone: () => _stopped(opened));
+    }
+  }
+
+  void _stopped(LibraryStoreReady ready) {
+    if (!identical(state, ready) || _closing != null) return;
+    if (ready.store.library
+        case LibraryShut(failure: final StoreStopped failure)) {
+      state =
+          _stop = LibraryStoreStopped(ready.place, failure, ready.closeEngine);
     }
   }
 
@@ -200,6 +267,8 @@ class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
         final released = await store.close();
         await closeEngine();
         state = LibraryStoreClosed(released);
+      case LibraryStoreStopped(:final closeEngine):
+        state = LibraryStoreClosed(await closeEngine());
       case LibraryStoreOff() ||
             LibraryStoreOpening() ||
             LibraryStoreClosed() ||

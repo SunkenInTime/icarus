@@ -67,7 +67,8 @@ String storageFailureWords(StorageFailure failure, StoreStep step) =>
       EngineClosed() =>
         'Icarus stopped using this storage. Reopen your library to keep '
             'working.',
-      StoreStopped(:final cause) => storageFailureWords(cause, step),
+      StoreStopped(:final cause) =>
+        storageFailureWords(cause, StoreStep.saveInDoubt),
       KeyTooLong() ||
       NameNotAllowed() ||
       WouldNotReadBack() =>

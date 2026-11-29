@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/widgets/press_scale.dart';
 import 'package:icarus/widgets/store_waits_gate.dart';
-import 'package:icarus_library/icarus_library.dart' show OutOfRoom;
+import 'package:icarus_library/icarus_library.dart'
+    show NoAnswer, OutOfRoom, Released, StoreStopped;
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 final class _Fixed extends LibraryStoreNotifier {
@@ -29,10 +31,16 @@ void main() {
   });
   tearDown(() => under.dispose());
 
+  late int triedAgain;
+  setUp(() => triedAgain = 0);
+
   Future<void> show(WidgetTester tester, LibraryStoreState state) =>
       tester.pumpWidget(
         ProviderScope(
-          overrides: [libraryStoreProvider.overrideWith(() => _Fixed(state))],
+          overrides: [
+            libraryStoreProvider.overrideWith(() => _Fixed(state)),
+            tryStoreAgainProvider.overrideWithValue(() async => triedAgain++),
+          ],
           child: ShadApp(
             home: StoreWaitsGate(
               appliesHere: true,
@@ -110,5 +118,29 @@ void main() {
 
     expect(find.text("This browser can't store your library"), findsNothing);
     expect(find.text('Icarus is open in another tab'), findsNothing);
+  });
+
+  testWidgets(
+      'a stopped store shows the saving-stopped bar on every platform without '
+      'covering the app, and its Try again tries the store again',
+      (tester) async {
+    await show(
+      tester,
+      LibraryStoreStopped(
+        _place,
+        const StoreStopped(NoAnswer('committing', Duration(seconds: 10))),
+        () async => const Released(),
+      ),
+    );
+
+    expect(find.text('Saving stopped'), findsOneWidget);
+    under.requestFocus();
+    await tester.pump();
+    expect(under.hasFocus, isTrue);
+    await tester.tap(find.text('Under the card'));
+    expect(pressed, 1);
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    expect(triedAgain, 1);
   });
 }

@@ -65,17 +65,18 @@ final class _ShellLost extends _StoreShell {
 final class StoreDrawSource implements EditorDrawSource {
   StoreDrawSource(
     this._host, {
-    required this.store,
+    required LibraryStore store,
     required this.reader,
     required String strategyPublicId,
     required String? activePagePublicId,
-  })  : _strategyPublicId = strategyPublicId,
+  })  : _store = store,
+        _strategyPublicId = strategyPublicId,
         _pagePublicId = activePagePublicId;
 
   static const showsWithin = Duration(seconds: 30);
 
   final EditorDrawHost _host;
-  final LibraryStore store;
+  LibraryStore _store;
   final Account reader;
   final _rows = StoreRowsConverted();
   final Expando<bool> _notRead = Expando('notRead');
@@ -131,15 +132,28 @@ final class StoreDrawSource implements EditorDrawSource {
           .read(strategyCopyRefresherProvider.notifier)
           .keepOpenedStrategy(strategyPublicId);
     }
-    _changes = store.changes.listen((change) {
-      if (!_closed && _isOf(change, strategyPublicId)) _drawSoon();
-    });
+    _listenToStore(strategyPublicId);
     final bound = Timer(showsWithin, _settle);
     _drawSoon();
     await _settled.future;
     bound.cancel();
     if (_closed || _drew || _lost) return;
     _host.tell(this, NotKeptOffline(strategyPublicId, StackTrace.current));
+  }
+
+  void rebind(LibraryStore store) {
+    final strategyPublicId = _strategyPublicId;
+    if (_closed || strategyPublicId == null || identical(_store, store)) return;
+    _store = store;
+    _listenToStore(strategyPublicId);
+    _drawSoon();
+  }
+
+  void _listenToStore(String strategyPublicId) {
+    unawaited(_changes?.cancel());
+    _changes = _store.changes.listen((change) {
+      if (!_closed && _isOf(change, strategyPublicId)) _drawSoon();
+    });
   }
 
   @override
@@ -394,7 +408,7 @@ final class StoreDrawSource implements EditorDrawSource {
 
   Future<void> _drawOnce() async {
     final strategyPublicId = _strategyPublicId;
-    if (strategyPublicId == null) return;
+    if (strategyPublicId == null || _store.isClosing) return;
     final RemoteStrategyShell shell;
     switch (await _storeShell(strategyPublicId)) {
       case _ShellNotYet():
@@ -435,7 +449,7 @@ final class StoreDrawSource implements EditorDrawSource {
   }
 
   Future<_StoreShell> _storeShell(String strategyPublicId) async =>
-      switch (await store.readStrategy(strategyPublicId)) {
+      switch (await _store.readStrategy(strategyPublicId)) {
         Found(value: StrategyContent(sync: final CloudStrategy cloud))
             when standingOf(cloud.queue) == Standing.deletedOnServer =>
           _ShellLost((stackTrace) => AccessLost(strategyPublicId, stackTrace)),
@@ -493,9 +507,9 @@ final class StoreDrawSource implements EditorDrawSource {
       _ShellDrawn(:final shell) => shell,
       _ShellNotYet() || _ShellLost() => null,
     };
-    if (shell == null || _closed) return null;
+    if (shell == null || _closed || _store.isClosing) return null;
     final content =
-        switch (await store.readPage(strategyPublicId, pagePublicId)) {
+        switch (await _store.readPage(strategyPublicId, pagePublicId)) {
       Found(:final value) => value,
       NotFound() || NotRead() || InUnreadableStrategy() => null,
     };
