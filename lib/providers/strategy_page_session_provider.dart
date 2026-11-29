@@ -537,18 +537,24 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       _resumePendingRemoteReapplyIfPossible();
       Error.throwWithStackTrace(error, stackTrace);
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      final preliminaryNext = _snapshotAllPlaced();
-      final preliminaryEntries = _diffToTransitions(previous, preliminaryNext);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final currentTransition = ref.read(transitionProvider);
+      if (currentTransition.phase != PageTransitionPhase.preparing ||
+          currentTransition.sourcePageId != sourcePageId ||
+          currentTransition.targetPageId != pageId) {
+        return;
+      }
+
+      final entries = _diffToTransitions(previous, _snapshotAllPlaced());
       final doorsMove = !setEquals(previousDoors, _changedDoors());
-      if (preliminaryEntries.isEmpty && !fadeInDrawings && !doorsMove) {
+      if (entries.isEmpty && !fadeInDrawings && !doorsMove) {
         transitionNotifier.complete();
         state = state.copyWith(transitionState: PageTransitionState.idle);
         _resumePendingRemoteReapplyIfPossible();
         return;
       }
 
-      final needsAgentRouting = preliminaryEntries.any(
+      final needsAgentRouting = entries.any(
         (entry) =>
             entry.kind == TransitionKind.move &&
             entry.visualWidget is PlacedAgentNode,
@@ -561,22 +567,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
                   navigationGeometryProvider(ref.read(mapProvider).currentMap))
               .valueOrNull
           : null;
-
-      final currentTransition = ref.read(transitionProvider);
-      if (currentTransition.phase != PageTransitionPhase.preparing ||
-          currentTransition.sourcePageId != sourcePageId ||
-          currentTransition.targetPageId != pageId) {
-        return;
-      }
-
-      final next = _snapshotAllPlaced();
-      final entries = _diffToTransitions(previous, next);
-      if (entries.isEmpty && !fadeInDrawings && !doorsMove) {
-        transitionNotifier.complete();
-        state = state.copyWith(transitionState: PageTransitionState.idle);
-        _resumePendingRemoteReapplyIfPossible();
-        return;
-      }
 
       final endSettings = ref.read(strategySettingsProvider);
       final agentPaths = AgentTransitionPathPlanner.plan(
