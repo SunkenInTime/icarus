@@ -56,6 +56,10 @@ final class _ShellNotYet extends _StoreShell {
   const _ShellNotYet();
 }
 
+final class _ShellFromAStoppedStore extends _StoreShell {
+  const _ShellFromAStoppedStore();
+}
+
 final class _ShellLost extends _StoreShell {
   const _ShellLost(this.outcome);
 
@@ -411,7 +415,7 @@ final class StoreDrawSource implements EditorDrawSource {
     if (strategyPublicId == null || _store.isClosing) return;
     final RemoteStrategyShell shell;
     switch (await _storeShell(strategyPublicId)) {
-      case _ShellNotYet():
+      case _ShellNotYet() || _ShellFromAStoppedStore():
         return;
       case _ShellLost(:final outcome):
         if (_closed) return;
@@ -448,29 +452,36 @@ final class StoreDrawSource implements EditorDrawSource {
     _watchShownPage();
   }
 
-  Future<_StoreShell> _storeShell(String strategyPublicId) async =>
-      switch (await _store.readStrategy(strategyPublicId)) {
-        Found(value: StrategyContent(sync: final CloudStrategy cloud))
-            when standingOf(cloud.queue) == Standing.deletedOnServer =>
-          _ShellLost((stackTrace) => AccessLost(strategyPublicId, stackTrace)),
-        Found(:final value) => switch (storeShellOf(value, reader)) {
-            final shell? => _ShellDrawn(shell),
-            null => _ShellLost((stackTrace) => ReadFailed(
-                StateError('The store holds $strategyPublicId with no '
-                    'readable strategy row'),
-                stackTrace)),
-          },
-        NotFound() when !_drew => const _ShellNotYet(),
-        NotFound() =>
-          _ShellLost((stackTrace) => AccessLost(strategyPublicId, stackTrace)),
-        NotRead(:final failure) => _ShellLost((stackTrace) => ReadFailed(
-            StateError('The store could not read $strategyPublicId: $failure'),
-            stackTrace)),
-        InUnreadableStrategy() => _ShellLost((stackTrace) => ReadFailed(
-            StateError(
-                'The store cannot read the strategy row of $strategyPublicId'),
-            stackTrace)),
-      };
+  bool _stillOpen(LibraryStore readFrom) =>
+      identical(readFrom, _store) && !readFrom.isClosing;
+
+  Future<_StoreShell> _storeShell(String strategyPublicId) async {
+    final readFrom = _store;
+    final read = await readFrom.readStrategy(strategyPublicId);
+    if (!_stillOpen(readFrom)) return const _ShellFromAStoppedStore();
+    return switch (read) {
+      Found(value: StrategyContent(sync: final CloudStrategy cloud))
+          when standingOf(cloud.queue) == Standing.deletedOnServer =>
+        _ShellLost((stackTrace) => AccessLost(strategyPublicId, stackTrace)),
+      Found(:final value) => switch (storeShellOf(value, reader)) {
+          final shell? => _ShellDrawn(shell),
+          null => _ShellLost((stackTrace) => ReadFailed(
+              StateError('The store holds $strategyPublicId with no '
+                  'readable strategy row'),
+              stackTrace)),
+        },
+      NotFound() when !_drew => const _ShellNotYet(),
+      NotFound() =>
+        _ShellLost((stackTrace) => AccessLost(strategyPublicId, stackTrace)),
+      NotRead(:final failure) => _ShellLost((stackTrace) => ReadFailed(
+          StateError('The store could not read $strategyPublicId: $failure'),
+          stackTrace)),
+      InUnreadableStrategy() => _ShellLost((stackTrace) => ReadFailed(
+          StateError(
+              'The store cannot read the strategy row of $strategyPublicId'),
+          stackTrace)),
+    };
+  }
 
   void _lose(
     String strategyPublicId,
@@ -505,11 +516,13 @@ final class StoreDrawSource implements EditorDrawSource {
   }) async {
     shell ??= switch (await _storeShell(strategyPublicId)) {
       _ShellDrawn(:final shell) => shell,
-      _ShellNotYet() || _ShellLost() => null,
+      _ShellNotYet() || _ShellFromAStoppedStore() || _ShellLost() => null,
     };
     if (shell == null || _closed || _store.isClosing) return null;
-    final content =
-        switch (await _store.readPage(strategyPublicId, pagePublicId)) {
+    final readFrom = _store;
+    final read = await readFrom.readPage(strategyPublicId, pagePublicId);
+    if (!_stillOpen(readFrom)) return null;
+    final content = switch (read) {
       Found(:final value) => value,
       NotFound() || NotRead() || InUnreadableStrategy() => null,
     };

@@ -29,7 +29,8 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
-import 'package:icarus_library/icarus_library.dart' show MemoryStorage;
+import 'package:icarus_library/icarus_library.dart'
+    show CommitRefusal, Committed, MemoryStorage, SaveInDoubt, Saving;
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 import '../opens_now_support.dart';
@@ -555,6 +556,49 @@ void main() {
       expect(editor.agentAt('a1'), isNot(drawn));
       editor.dispose();
     }, storage: storage, addStrategy: false);
+  });
+
+  test(
+      'a draw queued behind a save that ends in doubt keeps the last drawing: '
+      'what the stopped store answers it is not drawn', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      world.commitMove(7);
+      world.settle();
+      final drawn = editor.agentAt('a1');
+      expect(drawn, isNotNull);
+
+      final release = Completer<void>();
+      world.lease
+        ..holdCommits = release.future
+        ..doubtNext = true;
+      Saving<List<Committed>, CommitRefusal>? saved;
+      world.store
+          .commitAllAs(
+            servedAccount,
+            strategyId,
+            [World.moveOf(world.firstElement(), 8, 'move-8')],
+            seen: world.seenNow(),
+          )
+          .then((value) => saved = value);
+      world.settle();
+      unawaited(
+        editor.container.read(remoteEditorSnapshotProvider.notifier).refresh(),
+      );
+      world.settle();
+      release.complete();
+      world.settle(const Duration(seconds: 30));
+
+      expect(saved, isA<SaveInDoubt<List<Committed>, CommitRefusal>>());
+      expect(world.store.isClosing, isTrue);
+      expect(
+        editor.container.read(remoteEditorSnapshotProvider).hasError,
+        isFalse,
+      );
+      expect(editor.agentAt('a1'), drawn);
+      editor.dispose();
+    }, addStrategy: false);
   });
 
   group('the canvas of a store-owned strategy is the store\'s', () {

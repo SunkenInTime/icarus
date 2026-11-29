@@ -345,8 +345,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     };
 
     final storeStopped = ref.watch(libraryStoreStoppedProvider) != null;
-    final storeRetrying =
-        storeStopped && ref.watch(libraryStoreProvider) is! LibraryStoreStopped;
+    final storeRetrying = ref.watch(libraryStoreRetryingProvider);
     final shownCopy = ref.watch(editorShownCopyProvider);
     final waiting = ref.watch(openStrategyUnsentChangesProvider);
     final pageUnheard = ref.watch(
@@ -810,6 +809,7 @@ class _SyncStatusPopover extends StatelessWidget {
   }
 
   String _title(AppLocalizations l10n) {
+    if (storeStopped) return l10n.storeSavingStoppedTitle;
     switch (status) {
       case _SyncStatus.synced:
         return l10n.syncButtonSyncedTitle;

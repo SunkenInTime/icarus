@@ -128,7 +128,7 @@ class _SavingStoppedBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = ShadTheme.of(context);
     final l10n = context.l10n;
-    final retrying = ref.watch(libraryStoreProvider) is! LibraryStoreStopped;
+    final retrying = ref.watch(libraryStoreRetryingProvider);
     return Material(
       type: MaterialType.transparency,
       child: Container(

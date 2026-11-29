@@ -104,8 +104,16 @@ final class LibraryStoreStopped extends LibraryStoreOpened {
 final libraryStoreStoppedProvider = Provider<LibraryStoreStopped?>(
   (ref) => switch (ref.watch(libraryStoreProvider)) {
     final LibraryStoreStopped stopped => stopped,
-    LibraryStoreReady() => null,
-    _ => ref.read(libraryStoreProvider.notifier).stopNotSettled,
+    LibraryStoreOpening(retryingAfter: final LibraryStoreStopped stopped) =>
+      stopped,
+    _ => null,
+  },
+);
+
+final libraryStoreRetryingProvider = Provider<bool>(
+  (ref) => switch (ref.watch(libraryStoreProvider)) {
+    LibraryStoreOpening(retryingAfter: LibraryStoreStopped()) => true,
+    _ => false,
   },
 );
 
@@ -140,9 +148,10 @@ class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
 
   final StorageEngine Function(StorageEngine engine)? wrapEngine;
   final Duration heldRetryAfter;
-  LibraryStoreStopped? _stop;
+  final _attachAfterReopen = <Future<void> Function(LibraryStore store)>[];
 
-  LibraryStoreStopped? get stopNotSettled => _stop;
+  void attachAfterReopen(Future<void> Function(LibraryStore store) attach) =>
+      _attachAfterReopen.add(attach);
   Future<void> _turn = Future<void>.value();
   Future<void>? _closing;
   _OpenAsk? _asked;
@@ -190,6 +199,11 @@ class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
         ),
         after: retryingAfter,
       );
+      if (retryingAfter is LibraryStoreStopped && opened is LibraryStoreReady) {
+        for (final attach in [..._attachAfterReopen]) {
+          await attach(opened.store);
+        }
+      }
       _show(opened);
       return opened;
     });
@@ -238,9 +252,6 @@ class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
   }
 
   void _show(LibraryStoreOpened opened) {
-    if (opened case LibraryStoreReady() || LibraryStoreStopped()) {
-      _stop = opened is LibraryStoreStopped ? opened : null;
-    }
     state = opened;
     if (opened case LibraryStoreReady(:final store)) {
       store.changes.listen(null, onDone: () => _stopped(opened));
@@ -251,8 +262,7 @@ class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
     if (!identical(state, ready) || _closing != null) return;
     if (ready.store.library
         case LibraryShut(failure: final StoreStopped failure)) {
-      state =
-          _stop = LibraryStoreStopped(ready.place, failure, ready.closeEngine);
+      state = LibraryStoreStopped(ready.place, failure, ready.closeEngine);
     }
   }
 
