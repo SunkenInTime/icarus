@@ -2246,8 +2246,9 @@ Future<String> waitStoreItemAhead(
   final key = EntitySyncKey.element(page, itemId);
   final until = DateTime.now().add(within);
   while (true) {
+    final read = await owner.store.readPage(owner.strategyId, page);
     final drawn = c.read(activePageLiveSyncProvider.notifier).hydratedBase(key);
-    final stored = switch (await owner.store.readPage(owner.strategyId, page)) {
+    final stored = switch (read) {
       Found(:final value) => [
           for (final row in value.elements)
             if (row case ReadableElementRow(:final revision)

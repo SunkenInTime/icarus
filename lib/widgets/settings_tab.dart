@@ -1756,6 +1756,7 @@ class _SettingsToggleTile extends StatelessWidget {
           const SizedBox(width: 12),
           ShadCheckbox(
             value: value,
+            enabled: onChanged != null,
             onChanged: onChanged,
           ),
         ],

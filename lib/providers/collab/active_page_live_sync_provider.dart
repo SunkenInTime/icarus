@@ -126,8 +126,6 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
 
   final Map<String, RemoteEditorSnapshot> _drawnFrom = {};
 
-  final Set<EntitySyncKey> _canvasBehindStore = {};
-
   void noteLineupGroups(String pageId, Map<String, String> groupOf) =>
       _lineupGroupMemories.noteLineupGroups(pageId, groupOf);
 
@@ -191,7 +189,6 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
     _projectedWork = null;
     _pageAnsweredOn.clear();
     _drawnFrom.clear();
-    _canvasBehindStore.clear();
     if (ref.exists(strategyOpQueueProvider)) {
       ref.read(strategyOpQueueProvider.notifier).forgetCanvasWork();
     }
@@ -260,9 +257,6 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
     } else {
       _drawnFrom.remove(pageId);
     }
-    _canvasBehindStore.removeWhere(
-      (key) => key.pageId == pageId && !keepBaseFor.contains(key),
-    );
     final remoteEntities = {
       if (matchesPage)
         ...normalizedRemoteEntities(snapshot, pageId, receivedOn: answeredOn),
@@ -1160,26 +1154,32 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
       heldDeletedKeys: _heldDeletedKeys,
       lineupGroupMemories: _lineupGroupMemories,
     );
+    final edits = storeEditsOf(
+      pageId: pageId,
+      local: local,
+      base: _hydratedBaseByEntityKey,
+    );
     return StoreBatch(
       strategyPublicId: strategyPublicId,
       pageId: pageId,
       drawnFrom: drawnFrom,
-      edits: [
-        for (final edit in storeEditsOf(
-          pageId: pageId,
-          local: local,
-          base: _hydratedBaseByEntityKey,
-        ))
-          if (!_canvasBehindStore.contains(edit.key)) edit,
-      ],
+      edits: edits,
+      builtOn: {
+        for (final edit in edits) edit.key: _hydratedBaseByEntityKey[edit.key],
+      },
     );
   }
 
-  void storeAnswered(StoreBatch batch, List<ChangeAnswer> answers) {
+  void storeAnswered(
+    StoreBatch batch,
+    List<ChangeAnswer> answers, {
+    required Set<EntitySyncKey> tookStoreRow,
+  }) {
     if (state.strategyPublicId != batch.strategyPublicId) return;
     final byOp = {for (final answer in answers) answer.opId: answer};
     for (final edit in batch.edits) {
       final before = _hydratedBaseByEntityKey[edit.key];
+      if (!identical(before, batch.builtOn[edit.key])) continue;
       NormalizedEntity? stored(Row? row) =>
           storedEntityOf(batch.strategyPublicId, edit.key, row);
       final base = switch (byOp[edit.op.opId]) {
@@ -1191,17 +1191,13 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
               rowKeyOf(batch.strategyPublicId, edit.key),
             )),
           ),
-        ChangeAlreadyStored(stored: final row) =>
-          _sentOver(edit, before, stored(row)),
-        ChangeHeldForUser(stored: final row) => stored(row),
-        null => null,
+        ChangeAlreadyStored(stored: final row) ||
+        ChangeHeldForUser(stored: final row)
+            when tookStoreRow.contains(edit.key) =>
+          stored(row),
+        _ => null,
       };
-      if (byOp[edit.op.opId] is ChangeHeldForUser) {
-        _canvasBehindStore.add(edit.key);
-      }
-      if (base == null) continue;
-      if (before != null && before.revision > base.revision) continue;
-      _hydratedBaseByEntityKey[edit.key] = base;
+      if (base != null) _hydratedBaseByEntityKey[edit.key] = base;
     }
   }
 

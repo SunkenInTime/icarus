@@ -6,6 +6,7 @@ import 'package:icarus/const/custom_icons.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/widgets/map_tile.dart';
@@ -91,6 +92,8 @@ class _MapSelectorState extends ConsumerState<MapSelector>
       if (opening != null && _isOpen) _closePortal();
     });
     final MapValue currentMap = ref.watch(mapProvider).currentMap;
+    final changesEveryPage = ref.watch(currentStrategyCapabilitiesProvider
+        .select((capabilities) => capabilities.canChangeEveryPage));
     final List<MapValue> availableMaps = Maps.mapNames.keys
         .where((mapValue) => Maps.availableMaps.contains(mapValue))
         .toList()
@@ -262,6 +265,7 @@ class _MapSelectorState extends ConsumerState<MapSelector>
                   name: Maps.mapNames[currentMap]!,
                   borderRadius: _innerRadius,
                   onTap: () {
+                    if (!changesEveryPage) return;
                     if (!_isOpen) {
                       _openPortal();
                     } else {
@@ -331,7 +335,10 @@ class _SideToggle extends ConsumerWidget {
             ),
             onPressed: () {
               ref.read(strategyProvider.notifier).switchSide(
-                    allPages: !HardwareKeyboard.instance.isShiftPressed,
+                    allPages: ref
+                            .read(currentStrategyCapabilitiesProvider)
+                            .canChangeEveryPage &&
+                        !HardwareKeyboard.instance.isShiftPressed,
                   );
             },
             child: SizedBox(

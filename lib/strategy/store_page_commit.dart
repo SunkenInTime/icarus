@@ -11,12 +11,15 @@ final class StoreBatch {
     required this.pageId,
     required this.drawnFrom,
     required List<StoreEdit> edits,
-  }) : edits = List.unmodifiable(edits);
+    required Map<EntitySyncKey, NormalizedEntity?> builtOn,
+  })  : edits = List.unmodifiable(edits),
+        builtOn = Map.unmodifiable(builtOn);
 
   final String strategyPublicId;
   final String pageId;
   final app.RemoteEditorSnapshot drawnFrom;
   final List<StoreEdit> edits;
+  final Map<EntitySyncKey, NormalizedEntity?> builtOn;
 }
 
 StrategyOp? storeOpOf(app.StrategyOp op) =>
@@ -43,16 +46,6 @@ Row? writtenRowOf(StrategyEdited edited, RowKey? key) {
   }
   return null;
 }
-
-int? revisionOf(Row? row) => switch (row) {
-      ReadableStrategy(:final revision) ||
-      ReadablePageRow(:final revision) ||
-      ReadablePageSettings(:final revision) ||
-      ReadableElementRow(:final revision) ||
-      ReadableLineupGroupRow(:final revision) =>
-        revision,
-      _ => null,
-    };
 
 NormalizedEntity? storedEntityOf(
   String strategyPublicId,

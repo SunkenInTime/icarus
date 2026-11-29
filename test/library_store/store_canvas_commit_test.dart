@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -34,16 +35,14 @@ import 'package:icarus_library/icarus_library.dart'
         NeedsUser,
         PageContent,
         ReadableStrategy,
-        Reading,
-        StrategyContent;
+        Reading;
 import 'package:icarus_library/icarus_library.dart' as store
-    show ElementDeleteOp, ElementPatchOp, PendingOp, StrategyPatchOp;
-import 'package:icarus/const/maps.dart';
-import 'package:icarus/providers/map_provider.dart';
-import 'package:icarus/providers/user_preferences_provider.dart';
+    show ElementDeleteOp, StrategyPatchOp;
 import 'package:icarus/services/cloud_work_sent.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
+import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
+import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
@@ -221,12 +220,13 @@ class _Strategies extends StrategyProvider {
 }
 
 final class _Editor {
-  _Editor._(this.world, this.server, this.oldQueue, this.container);
+  _Editor._(this.world, this.server, this.oldQueue, this.container, this.told);
 
   final World world;
   final _TwoStrategiesServer server;
   final _OldQueueServer oldQueue;
   final ProviderContainer container;
+  final List<Type> told;
 
   static _Editor over(World world) {
     const cloud = CloudStoreSend(ownsEditor: true);
@@ -234,7 +234,10 @@ final class _Editor {
     final server = _TwoStrategiesServer(world);
     final oldQueue = _OldQueueServer(IcarusConvexApi(server));
     final store = MemoryDurableStrategyOutboxStore();
+    final told = <Type>[];
     final container = ProviderContainer(overrides: [
+      storeEditNoticeProvider
+          .overrideWithValue((face) => told.add(face.runtimeType)),
       libraryStoreSwitchProvider.overrideWithValue(const StoreSwitchStore()),
       cloudStoreSwitchProvider.overrideWithValue(cloud),
       convexStrategyRepositoryProvider.overrideWithValue(oldQueue),
@@ -256,7 +259,7 @@ final class _Editor {
     container.read(strategyOpQueueProvider);
     container.read(remoteEditorSnapshotProvider);
     world.settle();
-    return _Editor._(world, server, oldQueue, container);
+    return _Editor._(world, server, oldQueue, container, told);
   }
 
   StrategyProvider get strategies => container.read(strategyProvider.notifier);
@@ -390,17 +393,6 @@ extension on _Editor {
   ElementRow? serverElement(String id) =>
       world.server.rows[strategyId]!.element(id);
 
-  String get storeMap {
-    Reading<StrategyContent>? read;
-    world.store.readStrategy(strategyId).then((value) => read = value);
-    world.async.flushMicrotasks();
-    return ((read! as Found<StrategyContent>).value.strategy
-            as ReadableStrategy)
-        .mapData;
-  }
-
-  String get serverMap => world.server.rows[strategyId]!.strategy.mapData;
-
   void teammateSeen(void Function(World world) change) {
     change(world);
     server.push(pageId);
@@ -427,8 +419,13 @@ extension on _Editor {
         _ => null,
       };
 
-  bool toldOf(StoreCommitFace face) =>
-      !container.read(storeOwnedProvider.notifier).firstTold(face);
+  bool toldOf(StoreCommitFace face) => told.contains(face.runtimeType);
+
+  void drawnDuringTheAwait() {
+    final save = container.read(strategySaveStateProvider.notifier);
+    save.noteStoreHoldsCanvas(marksBefore: save.dirtyMarks);
+    releaseOffCanvas();
+  }
 }
 
 OpAnswer _teammateDeletes(World world, String id) {
@@ -496,62 +493,6 @@ void main() {
       expect(editor.agentAt('x'), const Offset(300, 400));
       expect(editor.agents, isNot(contains('y')));
       expect(_storeReports(), isEmpty);
-      editor.dispose();
-    }, addStrategy: false);
-  });
-
-  test(
-      'a map changed and changed back while the first change is being saved '
-      'is saved as the player left it', () {
-    inWorld((world) {
-      final editor = _Editor.over(world);
-      expect(editor.open(), isTrue);
-      final maps = editor.container.read(mapProvider.notifier);
-      var changedBack = false;
-      final changes = world.store.changes.listen((_) {
-        if (changedBack) return;
-        changedBack = true;
-        maps.updateMap(MapValue.ascent);
-      });
-      maps.updateMap(MapValue.bind);
-      world.settle(const Duration(seconds: 30));
-      unawaited(changes.cancel());
-
-      expect(changedBack, isTrue);
-      expect(editor.container.read(mapProvider).currentMap, MapValue.ascent);
-      expect(editor.storeMap, 'ascent');
-      expect(editor.serverMap, 'ascent');
-      editor.expectStoreHoldsCanvas();
-      editor.dispose();
-    }, addStrategy: false);
-  });
-
-  test(
-      'a map change, then a theme change, then the map changed back, all '
-      'before the store redraws the header, is saved as the player left it',
-      () {
-    inWorld((world) {
-      final editor = _Editor.over(world);
-      expect(editor.open(), isTrue);
-      final maps = editor.container.read(mapProvider.notifier);
-      final themes = editor.container.read(strategyThemeProvider.notifier);
-      final changes = <void Function()>[
-        () => themes
-            .setProfile(MapThemeProfilesProvider.immutableDefaultProfileId),
-        () => maps.updateMap(MapValue.ascent),
-      ];
-      final listening = world.store.changes.listen((_) {
-        if (changes.isNotEmpty) changes.removeAt(0)();
-      });
-      maps.updateMap(MapValue.bind);
-      world.settle(const Duration(seconds: 30));
-      unawaited(listening.cancel());
-
-      expect(changes, isEmpty);
-      expect(editor.container.read(mapProvider).currentMap, MapValue.ascent);
-      expect(editor.storeMap, 'ascent');
-      expect(editor.serverMap, 'ascent');
-      editor.expectStoreHoldsCanvas();
       editor.dispose();
     }, addStrategy: false);
   });
@@ -657,10 +598,8 @@ void main() {
             expect(_storeReports(), isNotEmpty);
             expect(editor.owned, isNotNull);
             expect(
-              editor.container
-                  .read(storeOwnedProvider.notifier)
-                  .firstTold(face),
-              isFalse,
+              editor.told,
+              contains(face.runtimeType),
               reason: 'the player was not told ${face.runtimeType}',
             );
           }
@@ -674,25 +613,27 @@ void main() {
       'after the store answers, the editor holds for each change what the '
       'store did with it', () {
     test(
-        'held: a drag of an item a teammate moved first shows the teammate\'s '
-        'move, the player is told, the sync button needs them at once, and '
-        'later saves send the drag no second time', () {
+        'held: a drag of an item a teammate moved first takes the store\'s '
+        'row on the canvas at once, the player is told, the sync button needs '
+        'them, and a later drag of it is an ordinary edit, even when the page '
+        'was drawn again while the commit was awaited', () {
       inWorld((world) {
         final editor = _Editor.over(world);
         expect(editor.open(), isTrue);
-        editor.container.read(editorPointersProvider.notifier)
-          ..down(1)
-          ..holdEntity(1, 'a1');
-        world.settle();
+        editor.pressOffCanvas();
         editor.teammateSeen((world) => world.teammateMoves(1));
         final theirs = editor.storePosition('a1');
-        expect(theirs, isNot(const Offset(10, 20)));
         expect(editor.agentAt('a1'), const Offset(10, 20));
-
+        final hold = Completer<void>();
+        world.lease.holdNext = hold;
         editor.edit(
             (agents) => agents.updatePosition(const Offset(300, 400), 'a1'));
+        expect(world.lease.holdNext, isNull);
+        editor.drawnDuringTheAwait();
+        hold.complete();
         world.settle(const Duration(seconds: 5));
 
+        expect(editor.agentAt('a1'), theirs);
         expect(editor.toldOf(const HeldChangedMeanwhileFace()), isTrue);
         expect(
           editor.saveState.storeOwned?.storeAheadOfServer,
@@ -702,31 +643,51 @@ void main() {
           editor.container.read(cloudSyncStatusProvider),
           CloudSyncStatus.attention,
         );
-        editor.letGo();
-        world.settle(const Duration(seconds: 5));
-        expect(editor.agentAt('a1'), theirs);
-        expect(editor.storePosition('a1'), theirs);
 
-        editor.placeHeld(_agent('b', const Offset(50, 60)));
-        editor.letGo();
+        editor.edit(
+            (agents) => agents.updatePosition(const Offset(500, 500), 'a1'));
         world.settle(const Duration(seconds: 30));
-        expect(editor.agentAt('a1'), theirs);
+        expect(editor.agentAt('a1'), const Offset(500, 500));
+        expect(editor.storePosition('a1'), const Offset(500, 500));
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a draw during the await: a row the store drew again while the commit '
+        'was awaited keeps the drawn base, so the teammate\'s change it drew '
+        'is never sent back as the player\'s', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        editor.pressOffCanvas();
+        editor.teammateSeen((world) => world.teammateMoves(1));
+        final theirs = editor.storePosition('a1');
+        final hold = Completer<void>();
+        world.lease.holdNext = hold;
+        editor.edit((agents) => agents.setCaption('a1', 'smoke first'));
+        expect(world.lease.holdNext, isNull);
+        editor.drawnDuringTheAwait();
+        editor.pressOffCanvas();
+        hold.complete();
+        world.settle(const Duration(seconds: 5));
+        final drawn = editor.container
+            .read(activePageLiveSyncProvider.notifier)
+            .hydratedBase(const EntitySyncKey.element(pageId, 'a1'));
+        expect(jsonEncode(drawn!.payload), isNot(contains('smoke first')));
+
+        editor.edit(
+            (agents) => agents.addAgent(_agent('b', const Offset(50, 60))));
+        world.settle(const Duration(seconds: 5));
+        editor.releaseOffCanvas();
+
+        final onServer =
+            (editor.serverElement('a1')! as LiveElement).payload.data.toJson();
+        expect(jsonEncode(onServer), contains('smoke first'));
         expect(editor.storePosition('a1'), theirs);
-        expect(
-          [
-            for (final entry in world.cloud().queue.entries)
-              if (entry
-                  case store.PendingOp(
-                    op: store.ElementPatchOp(elementPublicId: 'a1'),
-                  ))
-                entry,
-          ],
-          hasLength(1),
-        );
-        expect(
-          editor.container.read(cloudSyncStatusProvider),
-          CloudSyncStatus.attention,
-        );
+        expect(world.cloud().queue.entries, isEmpty);
+        expect(editor.agentAt('a1'), theirs);
+        editor.expectStoreHoldsCanvas();
         editor.dispose();
       }, addStrategy: false);
     });
@@ -739,17 +700,19 @@ void main() {
       inWorld((world) {
         final editor = _Editor.over(world);
         expect(editor.open(), isTrue);
-        editor.pressOffCanvas();
-        editor.teammateSeen((world) => _teammateDeletes(world, 'a1'));
-        expect(editor.storeElement('a1'), isA<DeletedElement>());
-        expect(editor.agents, ['a1']);
-
+        world.lease.refuseNext = 1;
         editor.edit((agents) => agents.removeAgentAsAction('a1'));
         world.settle(const Duration(seconds: 5));
-        editor.expectStoreHoldsCanvas();
-        editor.container.read(actionProvider.notifier).undoAction();
+        expect(editor.saveState.storeOwned?.canvasAheadOfStore, isTrue);
+        expect(editor.storeElement('a1'), isA<LiveElement>());
+        appProviderContainer.read(inAppDebugProvider.notifier).clearLogs();
+        editor.teammateSeen((world) => _teammateDeletes(world, 'a1'));
         world.settle(const Duration(seconds: 5));
-        editor.releaseOffCanvas();
+        expect(editor.storeElement('a1'), isA<DeletedElement>());
+        editor.expectStoreHoldsCanvas();
+        expect(editor.agents, isEmpty);
+        editor.container.read(actionProvider.notifier).undoAction();
+        world.settle(const Duration(seconds: 30));
 
         expect(editor.agents, ['a1']);
         editor.expectStoreHoldsCanvas();
@@ -896,6 +859,74 @@ void main() {
           (row) => row.payload.data.toJson()['position'],
           'position',
           {'dx': 300.0, 'dy': 400.0},
+        ),
+      );
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'an export from the library of a strategy closed before the store sent '
+      'its move refuses at once and says why, online or not', () {
+    for (final online in [true, false]) {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        world.connection = null;
+        world.settle();
+        editor.edit(
+            (agents) => agents.updatePosition(const Offset(300, 400), 'a1'));
+        world.settle(const Duration(seconds: 5));
+        editor.expectStoreHoldsCanvas();
+        editor.close();
+        if (online) world.connection = 1;
+        Object? outcome;
+        sendCloudWork(editor.container.read, strategyId: strategyId).then<void>(
+          (_) => outcome = editor.serverElement('a1'),
+          onError: (Object error) => outcome = error,
+        );
+        world.settle(const Duration(seconds: 30));
+
+        expect(
+          outcome,
+          isA<CloudWorkNotSent>().having(
+            (error) => error.reason,
+            'reason',
+            CloudWorkNotSentReason.stillSending,
+          ),
+          reason: online ? 'online' : 'offline',
+        );
+        editor.dispose();
+      }, addStrategy: false);
+    }
+  });
+
+  test(
+      'a library backup refuses while the store is ahead on any strategy it '
+      'covers, not only the open one', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      world.addOtherStrategy();
+      expect(editor.open(), isTrue);
+      world.connection = null;
+      world.settle();
+      editor.edit(
+          (agents) => agents.updatePosition(const Offset(300, 400), 'a1'));
+      world.settle(const Duration(seconds: 5));
+      editor.close();
+      Object? outcome;
+      sendCloudWork(editor.container.read).then<void>(
+        (_) => outcome = 'sent',
+        onError: (Object error) => outcome = error,
+      );
+      world.settle(const Duration(seconds: 30));
+
+      expect(
+        outcome,
+        isA<CloudWorkNotSent>().having(
+          (error) => error.reason,
+          'reason',
+          CloudWorkNotSentReason.stillSending,
         ),
       );
       editor.dispose();

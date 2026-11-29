@@ -705,8 +705,9 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     ];
     if (refused.isNotEmpty) {
       AppErrorReporter.reportError(
-        'Changes to ${refused.length} page(s) of ${state.strategyPublicId} '
-        'were not queued (${refused.join(', ')}); nothing was saved.',
+        '${refused.length} of ${writes.length} writes for '
+        '${state.strategyPublicId} were not queued (${refused.join(', ')}); '
+        'the others were.',
         source: 'strategy_op_queue:enqueue_all',
       );
     }

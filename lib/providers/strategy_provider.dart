@@ -832,86 +832,6 @@ class StrategyProvider extends Notifier<StrategyState> {
     }
   }
 
-  int get metadataChanges => _partChanges;
-
-  final Map<_StrategyPart,
-          ({RemoteStrategyHeader over, CloudPayload payload, int revision})>
-      _storeLanded = {};
-
-  RemoteStrategyHeader _storeKnownHeader(RemoteStrategyHeader header) {
-    final landed = [
-      for (final part in _storeLanded.values)
-        if (part.over.publicId == header.publicId &&
-            part.over.createdAt == header.createdAt &&
-            part.revision > header.revision)
-          part,
-    ]..sort((a, b) => a.revision.compareTo(b.revision));
-    return landed.fold(
-      header,
-      (known, part) => known.withPatch(part.payload, revision: part.revision),
-    );
-  }
-
-  StrategyPatchOp? storeMetadataOp(CanvasOf canvas) {
-    final strategyId = state.strategyId;
-    final read = ref.read(remoteEditorSnapshotProvider).valueOrNull?.header;
-    final header = read == null ? null : _storeKnownHeader(read);
-    final mapData = Maps.mapNames[canvas.map];
-    if (strategyId == null ||
-        canvas.strategyId != strategyId ||
-        header == null ||
-        header.publicId != strategyId ||
-        mapData == null ||
-        _partsChangedIn != strategyId ||
-        _partsChanged.isEmpty) {
-      return null;
-    }
-    final themeOverridePalette = canvas.themeOverridePalette?.toJson();
-    if (header.shows(
-      mapData: mapData,
-      themeProfileId: canvas.themeProfileId,
-      themeOverridePalette: themeOverridePalette,
-    )) {
-      return null;
-    }
-    return StrategyPatchOp(
-      opId: const Uuid().v4(),
-      expectedStrategyRevision: header.revision,
-      payload: {
-        if (_partsChanged.contains(_StrategyPart.map)) 'mapData': mapData,
-        if (_partsChanged.contains(_StrategyPart.theme)) ...{
-          if (canvas.themeProfileId case final profile?)
-            'themeProfileId': profile
-          else
-            'clearThemeProfileId': true,
-          if (themeOverridePalette != null)
-            'themeOverridePalette': themeOverridePalette
-          else
-            'clearThemeOverridePalette': true,
-        },
-      },
-    );
-  }
-
-  void storeMetadataSaved(
-    int changes, [
-    ({RemoteStrategyHeader over, StrategyPatchOp op, int revision})? landed,
-  ]) {
-    if (landed case (:final over, :final op, :final revision)?) {
-      for (final part in _StrategyPart.values) {
-        final payload = {
-          for (final MapEntry(:key, :value) in op.payload.entries)
-            if ((key == 'mapData') == (part == _StrategyPart.map)) key: value,
-        };
-        if (payload.isNotEmpty) {
-          _storeLanded[part] =
-              (over: over, payload: payload, revision: revision);
-        }
-      }
-    }
-    if (changes == _partChanges) _partsChanged.clear();
-  }
-
   void setUnsaved() {
     if (!state.isOpen || state.strategyId == null || state.source == null) {
       return;
@@ -2539,14 +2459,23 @@ class StrategyProvider extends Notifier<StrategyState> {
   }
 
   void setThemeProfileForCurrentStrategy(String profileId) {
+    if (!ref.read(currentStrategyCapabilitiesProvider).canChangeEveryPage) {
+      return;
+    }
     ref.read(strategyThemeProvider.notifier).setProfile(profileId);
   }
 
   void setThemeOverrideForCurrentStrategy(MapThemePalette palette) {
+    if (!ref.read(currentStrategyCapabilitiesProvider).canChangeEveryPage) {
+      return;
+    }
     ref.read(strategyThemeProvider.notifier).setOverride(palette);
   }
 
   void clearThemeOverrideForCurrentStrategy() {
+    if (!ref.read(currentStrategyCapabilitiesProvider).canChangeEveryPage) {
+      return;
+    }
     ref.read(strategyThemeProvider.notifier).clearOverride();
   }
 
