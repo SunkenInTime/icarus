@@ -528,6 +528,7 @@ final class Model {
       checkRestoredContentWaitsForItsRead();
       checkItemsAgainstWhatIsKnown();
     }
+    checkPageAddsKeptForTheirRead();
     if (event is! BaseArrived && event is! ResultRefused) checkTaken();
     return result;
   }
@@ -678,6 +679,26 @@ final class Model {
     }
   }
 
+  void checkPageAddsKeptForTheirRead() {
+    final shown = client.queue.shown;
+    final strategyAt = shown.highest[const StrategyTarget()];
+    for (final work in client.queue.landed) {
+      if (work.op case PageAddOp(
+        :final pagePublicId,
+      ) when strategyAt != null && strategyAt >= work.version) {
+        if (!work.own ||
+            !shown.pages.containsKey(pagePublicId) ||
+            shown.content.containsKey(pagePublicId)) {
+          throw StateError(
+            'the landed add of $pagePublicId is kept, though the page is '
+            'read, gone, or not this device\'s',
+          );
+        }
+        count('a landed page add kept for its page\'s read');
+      }
+    }
+  }
+
   void checkItemsAgainstWhatIsKnown() {
     final queue = client.queue;
     final visible = client.visible;
@@ -715,6 +736,12 @@ final class Model {
               :final elementPublicId,
             ) when to == pageId)
               ElementTarget(elementPublicId),
+          for (final entry in queue.entries.whereType<PendingOp>())
+            if (entry.authored case AuthoredRow(
+              movedRow: ReadableElementRow(pagePublicId: final from) ||
+                  ReadableLineupGroupRow(pagePublicId: final from),
+            ) when from == pageId)
+              targetOf(entry.op),
           for (final op in held)
             if (op case LineupGroupPatchOp(
               pagePublicId: final to?,
@@ -2568,12 +2595,16 @@ final class Model {
       Read(:final value) => value,
       CouldNotRead(:final problem) => throw StateError(problem),
     };
-    if (apply(
-          UserKeptMine(id, replacement, authored: const AuthoredNoRow()),
-          'user keeps $id as ${replacement.opId}',
-        )
-        is Stepped) {
-      count('kept after bringing the page back');
+    switch (apply(
+      UserKeptMine(id, replacement, authored: const AuthoredNoRow()),
+      'user keeps $id as ${replacement.opId}',
+    )) {
+      case Stepped():
+        count('kept after bringing the page back');
+      case NotApplicable(why: PageBeingRestored()):
+        count('Keep Mine refused while its page is being restored');
+      case NotApplicable():
+        break;
     }
     return true;
   }

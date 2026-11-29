@@ -1068,6 +1068,15 @@ final class OtherEntity extends Inapplicable {
   String toString() => 'OtherEntity($opId)';
 }
 
+final class PageBeingRestored extends Inapplicable {
+  const PageBeingRestored(this.pagePublicId);
+
+  final String pagePublicId;
+
+  @override
+  String toString() => 'PageBeingRestored($pagePublicId)';
+}
+
 final class StartedInAnotherLife extends Inapplicable {
   const StartedInAnotherLife();
 
@@ -3209,22 +3218,19 @@ Step _keepMine(
   if (!isJson(replacement.toJson())) {
     return NotApplicable(queue, NotJson(replacement.opId));
   }
+  final pages = {...pagesNeeded(entry.op), ...pagesNeeded(replacement)};
+  for (final queued in queue.entries) {
+    if (queued case PendingOp(
+      op: PageRestoreOp(:final pagePublicId),
+    ) when pages.contains(pagePublicId)) {
+      return NotApplicable(queue, PageBeingRestored(pagePublicId));
+    }
+  }
   if (edit.indexOf(replacement.opId) != -1) {
     return NotApplicable(queue, OpIdTaken(replacement.opId));
   }
-  final afterRestore = edit.entries.any(
-    (later) =>
-        later is PendingOp &&
-        later.place > entry.place &&
-        switch (later.op) {
-          PageRestoreOp(:final pagePublicId) => pagesNeeded(
-            replacement,
-          ).contains(pagePublicId),
-          _ => false,
-        },
-  );
   final kept = PendingOp(
-    place: afterRestore ? edit.nextPlace : entry.place,
+    place: entry.place,
     work: switch (entry.work) {
       CheckedDelete(:final seen) when replacement is PageDeleteOp =>
         CheckedDelete(replacement, seen),
@@ -3255,13 +3261,8 @@ Step _keepMine(
     UserRemoval.replacedByKeepMine,
     landingOf(queue, entry),
   );
-  if (afterRestore) {
-    edit.remove(opId, cause);
-    edit.append(kept);
-  } else {
-    edit.replaceAt(edit.indexOf(opId), kept);
-    edit.effects.add(OpRemoved(opId, cause));
-  }
+  edit.replaceAt(edit.indexOf(opId), kept);
+  edit.effects.add(OpRemoved(opId, cause));
   return edit.done();
 }
 
