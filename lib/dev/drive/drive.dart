@@ -151,6 +151,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+import 'package:icarus/collab/cloud_strategy_copy_box.dart';
+import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
 import 'package:icarus/collab/cloud_results.dart' show DecodedRows;
 import 'package:icarus/collab/store_reads.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
@@ -3466,6 +3468,13 @@ Future<void> _run(Map<String, dynamic> step) async {
       if (folder.listSync().isEmpty) {
         throw StateError('no pictures in ${folder.path}');
       }
+    case 'forgetStrategyCopy':
+      final strategyId = storedCloudStrategy(c);
+      final scope = c.read(cloudCopyScopeProvider)!;
+      final copy = c.read(cloudStrategyCopyStoreProvider);
+      await copy.deleteStrategy(scope, strategyId);
+      _log('COPY $strategyId kept on this computer: '
+          '${copy.keepsStrategy(scope, strategyId)}');
     case 'forgetPictureFiles':
       final strategyId = c.read(strategyProvider).strategyId!;
       final folder = await PlacedImageProvider.getImageFolder(strategyId);

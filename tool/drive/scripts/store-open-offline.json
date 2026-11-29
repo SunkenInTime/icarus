@@ -23,6 +23,7 @@
   {"signal": "ready"},
   {"waitSignal": "cut", "seconds": 60},
   {"reconnect": true},
+  {"forgetStrategyCopy": true},
   {"wait": 5},
   {"tapText": "Opened offline {run}"},
   {"wait": 8},
