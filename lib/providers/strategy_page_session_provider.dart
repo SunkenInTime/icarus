@@ -21,7 +21,6 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/const/sort_index_order.dart';
 import 'package:icarus/page_transition/agent_path.dart';
-import 'package:icarus/page_transition/navigation_geometry_map.dart';
 import 'package:icarus/page_transition/transition_planner.dart';
 import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
@@ -260,6 +259,20 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         }
       },
     );
+
+    if (meshDecodesOffTheMainThread) {
+      listenSelf((previous, next) {
+        if (next.availablePageIds.length >= 2 &&
+            (previous?.availablePageIds.length ?? 0) < 2) {
+          _loadMovementMeshAfterThisFrame();
+        }
+      });
+      ref.listen(mapProvider.select((map) => map.currentMap), (_, __) {
+        if (state.availablePageIds.length >= 2) {
+          _loadMovementMeshAfterThisFrame();
+        }
+      });
+    }
 
     ref.listen<StrategySaveState>(strategySaveStateProvider, (_, __) {
       _resumePendingRemoteReapplyIfPossible();
@@ -526,35 +539,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       _resumePendingRemoteReapplyIfPossible();
       Error.throwWithStackTrace(error, stackTrace);
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      final preliminaryNext = _snapshotAllPlaced();
-      final preliminaryEntries = _diffToTransitions(previous, preliminaryNext);
-      final doorsMove = !setEquals(previousDoors, _changedDoors());
-      if (preliminaryEntries.isEmpty && !fadeInDrawings && !doorsMove) {
-        transitionNotifier.complete();
-        state = state.copyWith(transitionState: PageTransitionState.idle);
-        _resumePendingRemoteReapplyIfPossible();
-        return;
-      }
-
-      final needsAgentRouting = preliminaryEntries.any(
-        (entry) =>
-            entry.kind == TransitionKind.move &&
-            entry.visualWidget is PlacedAgentNode,
-      );
-      // Agent routes load the small movement mesh independently of sightlines.
-      // Unchanged agents, abilities and drawings need no route initialization.
-      NavigationGeometryMap? transitionNavigation;
-      final map = ref.read(mapProvider).currentMap;
-      if (needsAgentRouting) {
-        try {
-          transitionNavigation =
-              await ref.read(navigationGeometryProvider(map).future);
-        } on Object {
-          // The provider reports the failure. Agents then move straight.
-        }
-      }
-
+    WidgetsBinding.instance.addPostFrameCallback((_) {
       final currentTransition = ref.read(transitionProvider);
       if (currentTransition.phase != PageTransitionPhase.preparing ||
           currentTransition.sourcePageId != sourcePageId ||
@@ -562,14 +547,28 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         return;
       }
 
-      final next = _snapshotAllPlaced();
-      final entries = _diffToTransitions(previous, next);
+      final entries = _diffToTransitions(previous, _snapshotAllPlaced());
+      final doorsMove = !setEquals(previousDoors, _changedDoors());
       if (entries.isEmpty && !fadeInDrawings && !doorsMove) {
         transitionNotifier.complete();
         state = state.copyWith(transitionState: PageTransitionState.idle);
         _resumePendingRemoteReapplyIfPossible();
         return;
       }
+
+      final needsAgentRouting = entries.any(
+        (entry) =>
+            entry.kind == TransitionKind.move &&
+            entry.visualWidget is PlacedAgentNode,
+      );
+      // Agent routes load the small movement mesh independently of sightlines.
+      // Unchanged agents, abilities and drawings need no route initialization.
+      final transitionNavigation = needsAgentRouting
+          ? ref
+              .read(
+                  navigationGeometryProvider(ref.read(mapProvider).currentMap))
+              .valueOrNull
+          : null;
 
       final endSettings = ref.read(strategySettingsProvider);
       final agentPaths = AgentTransitionPathPlanner.plan(
@@ -592,6 +591,18 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       );
       state = state.copyWith(transitionState: PageTransitionState.idle);
       _resumePendingRemoteReapplyIfPossible();
+    });
+  }
+
+  var _movementMeshAsked = false;
+
+  void _loadMovementMeshAfterThisFrame() {
+    if (_movementMeshAsked) return;
+    _movementMeshAsked = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _movementMeshAsked = false;
+      if (_disposed || state.availablePageIds.length < 2) return;
+      ref.read(navigationGeometryProvider(ref.read(mapProvider).currentMap));
     });
   }
 
