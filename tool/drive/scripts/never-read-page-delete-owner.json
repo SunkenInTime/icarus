@@ -30,10 +30,14 @@
   {"storeSyncState": true},
   {"logPagesBar": "after the delete"},
   {"shot": "{out}/o2-after-the-delete.png"},
+  {"tapAt": [206, 857]},
+  {"wait": 2},
+  {"logPagesBar": "the pages bar open after the delete"},
+  {"shot": "{out}/o3-pages-bar-open.png"},
   {"tapIcon": "archiveRestore"},
   {"waitText": "Recently deleted", "seconds": 30},
   {"wait": 4},
-  {"shot": "{out}/o3-recently-deleted.png"},
+  {"shot": "{out}/o4-recently-deleted.png"},
   {"signal": "owner-done"},
   {"exit": 1}
 ]
