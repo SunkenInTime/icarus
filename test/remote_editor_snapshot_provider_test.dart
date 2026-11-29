@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/cloud_media_models.dart';
 import 'package:icarus/collab/collab_models.dart';
@@ -45,12 +46,16 @@ void main() {
   test(
       'the end of the shown page\'s watch is reported, and changes nothing '
       'else', () async {
-    final logs = await Directory.systemTemp.createTemp('page-watch-end');
-    final logPath = '${logs.path}/icarus_debug.log';
-    await AppErrorReporter.initializePersistedLog(logPath);
-    addTearDown(() async {
-      await AppErrorReporter.flushPersistedLog();
-      await logs.delete(recursive: true);
+    final printed = <String>[];
+    final printBefore = debugPrint;
+    final echoBefore = AppErrorReporter.echoToConsole;
+    debugPrint = (message, {wrapWidth}) {
+      if (message != null) printed.add(message);
+    };
+    AppErrorReporter.echoToConsole = true;
+    addTearDown(() {
+      debugPrint = printBefore;
+      AppErrorReporter.echoToConsole = echoBefore;
     });
     final repository = _Repository();
     final container = ProviderContainer(overrides: [
@@ -69,11 +74,10 @@ void main() {
 
     await repository.pageStreams['a']!.close();
     await _settle();
-    await AppErrorReporter.flushPersistedLog();
 
     expect(
-      await File(logPath).readAsString(),
-      contains('The watch of the page shown ended'),
+      printed,
+      contains(contains('The watch of the page shown ended')),
     );
     expect(repository.watchedPages, hasLength(watches));
     expect(container.read(remoteEditorSnapshotProvider), same(shown));
