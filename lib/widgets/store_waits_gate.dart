@@ -63,44 +63,23 @@ class _StoreWaitFace extends ConsumerWidget {
     return ColoredBox(
       color: theme.colorScheme.background,
       child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.card,
-              border: Border.all(color: theme.colorScheme.border),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: theme.colorScheme.foreground,
-                  ),
+        child: ShadDialog(
+          closeIcon: const SizedBox.shrink(),
+          title: Text(title),
+          description: Text(body),
+          actions: [
+            switch (wait) {
+              StoreWait.heldInAnotherTab => const SizedBox.square(
+                  dimension: 16,
+                  child: LoadingSpinner(strokeWidth: 2),
                 ),
-                const SizedBox(height: 8),
-                Text(body, style: theme.textTheme.muted),
-                const SizedBox(height: 16),
-                switch (wait) {
-                  StoreWait.heldInAnotherTab => const SizedBox.square(
-                      dimension: 16,
-                      child: LoadingSpinner(strokeWidth: 2),
-                    ),
-                  StoreWait.noRoomInThisBrowser => ShadButton(
-                      onPressed: () =>
-                          ref.read(libraryStoreProvider.notifier).tryAgain(),
-                      child: Text(l10n.storeNoRoomTryAgain),
-                    ),
-                },
-              ],
-            ),
-          ),
+              StoreWait.noRoomInThisBrowser => ShadButton(
+                  onPressed: () =>
+                      ref.read(libraryStoreProvider.notifier).tryAgain(),
+                  child: Text(l10n.storeNoRoomTryAgain),
+                ),
+            },
+          ],
         ),
       ),
     );
