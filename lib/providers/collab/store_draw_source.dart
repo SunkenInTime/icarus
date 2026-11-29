@@ -245,7 +245,7 @@ final class StoreDrawSource implements EditorDrawSource {
     final pageId = _pagePublicId;
     final listed = _serverPages;
     _pageWatch.show(pageId == null ||
-            _strategyPublicId == null ||
+            _closed ||
             (listed != null && !listed.contains(pageId))
         ? null
         : pageId);
@@ -257,10 +257,7 @@ final class StoreDrawSource implements EditorDrawSource {
         _ref.read(editorSubscriptionsProvider).shell(strategyPublicId).listen(
       (shell) {
         _keepShell(shell, scope: scope);
-        if (_strategyPublicId != strategyPublicId ||
-            _ref.read(authProvider).hasActiveAuthIncident) {
-          return;
-        }
+        if (_closed || _ref.read(authProvider).hasActiveAuthIncident) return;
         _serverPages = {for (final page in shell.pages) page.publicId};
         _watchShownPage();
       },
@@ -347,7 +344,7 @@ final class StoreDrawSource implements EditorDrawSource {
     try {
       await _ref.read(editorSubscriptionsProvider).readShell(strategyPublicId);
     } catch (error) {
-      if (_strategyPublicId != strategyPublicId ||
+      if (_closed ||
           !(isTypedConvexForbiddenError(error) ||
               isTypedConvexNotFoundError(error)) ||
           !_ref.read(authProvider).isAuthenticated) {
@@ -403,11 +400,11 @@ final class StoreDrawSource implements EditorDrawSource {
       case _ShellNotYet():
         return;
       case _ShellLost(:final outcome):
-        if (_strategyPublicId != strategyPublicId) return;
+        if (_closed) return;
         _lose(strategyPublicId, outcome);
         return;
       case _ShellDrawn(shell: final drawn):
-        if (_strategyPublicId != strategyPublicId) return;
+        if (_closed) return;
         shell = drawn;
     }
     var pagePublicId = _pagePublicId;
@@ -422,10 +419,7 @@ final class StoreDrawSource implements EditorDrawSource {
     final page = pagePublicId == null
         ? null
         : await _storePage(strategyPublicId, pagePublicId, shell: shell);
-    if (strategyPublicId != _strategyPublicId ||
-        pagePublicId != _pagePublicId) {
-      return;
-    }
+    if (_closed || pagePublicId != _pagePublicId) return;
     final shown = page == null ? null : _upgraded(page, shell.header.mapData);
     final current = _host.drawn.valueOrNull?.activePage;
     _host.draw(this, RemoteEditorSnapshot(shell: shell, activePage: shown));
@@ -499,7 +493,7 @@ final class StoreDrawSource implements EditorDrawSource {
       _ShellDrawn(:final shell) => shell,
       _ShellNotYet() || _ShellLost() => null,
     };
-    if (shell == null) return null;
+    if (shell == null || _closed) return null;
     final content =
         switch (await store.readPage(strategyPublicId, pagePublicId)) {
       Found(:final value) => value,

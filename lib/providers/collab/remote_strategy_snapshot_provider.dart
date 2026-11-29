@@ -339,6 +339,7 @@ final class ServerDrawSource implements EditorDrawSource {
 
   String? _activeStrategyPublicId;
   String? _activePagePublicId;
+  var _closed = false;
 
   @override
   String? get strategyPublicId => _activeStrategyPublicId;
@@ -439,13 +440,10 @@ final class ServerDrawSource implements EditorDrawSource {
   Future<void> watch() async {
     final strategyPublicId = _activeStrategyPublicId;
     if (strategyPublicId == null) return;
-    await _startShellSubscription(strategyPublicId);
+    _startShellSubscription(strategyPublicId);
     _watchShownPage();
     final opened = state.valueOrNull;
-    if (opened != null &&
-        !opened.shell.fromCopy &&
-        _copyScope != null &&
-        _activeStrategyPublicId == strategyPublicId) {
+    if (opened != null && !opened.shell.fromCopy && _copyScope != null) {
       ref
           .read(strategyCopyRefresherProvider.notifier)
           .keepOpenedStrategy(strategyPublicId);
@@ -547,7 +545,7 @@ final class ServerDrawSource implements EditorDrawSource {
     final strategyPublicId = _activeStrategyPublicId;
     if (strategyPublicId == null) return;
     await _refreshFromServer();
-    if (strategyPublicId == _activeStrategyPublicId) _watchShownPage();
+    if (!_closed) _watchShownPage();
   }
 
   /// Shows [pagePublicId], which the server has just restored from its
@@ -656,6 +654,7 @@ final class ServerDrawSource implements EditorDrawSource {
 
   @override
   void close() {
+    _closed = true;
     _readEpoch += 1;
     _activeStrategyPublicId = null;
     _showPage(null);
@@ -759,8 +758,8 @@ final class ServerDrawSource implements EditorDrawSource {
         shell.header.revision < current.header.revision;
   }
 
-  Future<void> _startShellSubscription(String strategyPublicId) async {
-    await _shellSubscription?.cancel();
+  void _startShellSubscription(String strategyPublicId) {
+    unawaited(_shellSubscription?.cancel());
     final scope = _copyScope;
     _shellSubscription = ref
         .read(editorSubscriptionsProvider)
@@ -768,8 +767,7 @@ final class ServerDrawSource implements EditorDrawSource {
         .listen(
       (shell) {
         _keepShell(shell, askedAt: DateTime.now(), scope: scope);
-        if (_activeStrategyPublicId != strategyPublicId ||
-            ref.read(authProvider).hasActiveAuthIncident) return;
+        if (_closed || ref.read(authProvider).hasActiveAuthIncident) return;
         final current = state.valueOrNull;
         if (_holdsNewerShell(shell)) return;
         _host.draw(
@@ -806,7 +804,7 @@ final class ServerDrawSource implements EditorDrawSource {
     final snapshot = state.valueOrNull;
     final shown = snapshot?.activePage;
     final nothingToWatch = pageId == null ||
-        _activeStrategyPublicId == null ||
+        _closed ||
         shown == null ||
         shown.page.publicId != pageId ||
         (shown.madeHere &&

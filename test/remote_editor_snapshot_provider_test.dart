@@ -160,6 +160,34 @@ void main() {
     expect(repository.watchedPages, isEmpty);
   });
 
+  test('a server source closed while its watch is starting watches nothing',
+      () async {
+    final repository = _Repository();
+    final container = ProviderContainer(overrides: [
+      convexStrategyRepositoryProvider.overrideWithValue(repository),
+      authProvider.overrideWith(_ReadyAuthProvider.new),
+      strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
+      cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
+      cloudMediaAccountIdProvider.overrideWithValue(null),
+    ]);
+    addTearDown(container.dispose);
+    final remote = container.read(remoteEditorSnapshotProvider.notifier);
+    await container.read(remoteEditorSnapshotProvider.future);
+    final source = ServerDrawSource(
+      remote,
+      strategyPublicId: 'strategy',
+      activePagePublicId: 'a',
+    );
+
+    final watching = source.watch();
+    source.close();
+    await watching;
+    await _settle();
+
+    expect(repository.shells.hasListener, isFalse);
+    expect(repository.watchedPages, isEmpty);
+  });
+
   test(
       'a strategy whose page list has arrived and whose shown page has not is '
       'still opening: the editor shows its loading face, not a page', () async {
