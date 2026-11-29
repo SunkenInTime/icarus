@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
@@ -12,6 +13,7 @@ import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/transition_provider.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
+import 'package:icarus/widgets/editor_toolbar.dart';
 
 String holdPageWatch() {
   HeldPageWatch.hold();
@@ -205,6 +207,83 @@ Future<String> expectStrokeOn(ProviderContainer c, String tag) async {
       '${queued.length} element ops still queued';
   if (strokes.length != 1 || strokes.single.$2 != onScreen) {
     throw StateError('$words; expected one stroke, on the page on screen');
+  }
+  return words;
+}
+
+String endPageWatch() {
+  final open =
+      HeldPageWatch.open ?? (throw StateError('no page watch is open to end'));
+  open.end();
+  return 'PAGEWATCH ended the watch of page ${open.page} as the transport '
+      'closes one';
+}
+
+String failPageWatch() {
+  final open =
+      HeldPageWatch.open ?? (throw StateError('no page watch is open to fail'));
+  open.fail(StateError('an error the driver added to the page watch'));
+  return 'PAGEWATCH the watch of page ${open.page} answered with an error '
+      'and is still open';
+}
+
+String pageWatchDown(bool down) {
+  HeldPageWatch.down = down;
+  return down
+      ? 'PAGEWATCH down: every page watch that starts now fails with an '
+          'error and ends'
+      : 'PAGEWATCH up: page watches start again';
+}
+
+final _pageWatchCounts = <String, int>{};
+
+String countPageWatches(String tag) {
+  _pageWatchCounts[tag] = HeldPageWatch.started;
+  return 'PAGEWATCHES $tag: ${HeldPageWatch.started} page watches started '
+      'so far';
+}
+
+String expectNoNewPageWatch(String tag) {
+  final before = _pageWatchCounts[tag] ??
+      (throw StateError('no page watch count was kept as $tag'));
+  final words = 'PAGEWATCHES ${HeldPageWatch.started} page watches started '
+      'so far, $before at $tag';
+  if (HeldPageWatch.started != before) {
+    throw StateError('$words; expected none started since');
+  }
+  return words;
+}
+
+String? _syncTooltip() {
+  String? tooltip;
+  void visit(Element element) {
+    if (element.widget
+        case EditorToolbarButton(
+          key: ValueKey<String>(:final value),
+          tooltip: final shown,
+        ) when value.startsWith('cloud-sync-button-')) {
+      tooltip = shown;
+      return;
+    }
+    element.visitChildElements(visit);
+  }
+
+  WidgetsBinding.instance.rootElement?.visitChildElements(visit);
+  return tooltip;
+}
+
+Future<String> expectSyncTooltip(String text, num seconds) async {
+  final until = DateTime.now().add(
+    Duration(milliseconds: (seconds * 1000).round()),
+  );
+  while (!(_syncTooltip()?.startsWith(text) ?? false) &&
+      DateTime.now().isBefore(until)) {
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+  final shown = _syncTooltip();
+  final words = 'SYNCTOOLTIP "${shown ?? 'no sync chip'}"';
+  if (!(shown?.startsWith(text) ?? false)) {
+    throw StateError('$words; expected it to start with "$text"');
   }
   return words;
 }
