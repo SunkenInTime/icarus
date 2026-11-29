@@ -281,6 +281,7 @@ void startDrive() {
     previous?.call(details);
   };
   _runFrames.start();
+  host.saveLogWhenAsked(_flush);
   unawaited(_play(host));
 }
 

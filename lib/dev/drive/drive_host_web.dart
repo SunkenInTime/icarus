@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -64,6 +66,10 @@ final class DriveHost {
   }
 
   void writeLogNow(String text) => unawaited(writeLog(text));
+
+  void saveLogWhenAsked(Future<void> Function() save) {
+    globalContext['icarusDriveSaveLog'] = (() => save().toJS).toJS;
+  }
 
   Future<void> signal(String name) async {
     await _answered(

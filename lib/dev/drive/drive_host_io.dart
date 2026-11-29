@@ -36,6 +36,8 @@ final class DriveHost {
     if (_logPath case final path?) File(path).writeAsStringSync(text);
   }
 
+  void saveLogWhenAsked(Future<void> Function() save) {}
+
   File _signal(String name) {
     final dir = _signals;
     if (dir == null) throw StateError('ICARUS_DRIVE_SIGNALS is not set');

@@ -649,11 +649,26 @@ final class _DevTools {
   Future<void> closeTab(String target) =>
       call('Target.closeTarget', {'targetId': target});
 
+  Future<String> _attach(String target) async => (await call(
+        'Target.attachToTarget',
+        {'targetId': target, 'flatten': true},
+      ))['sessionId'] as String;
+
+  Future<void> saveLog(String target) async {
+    final answer = await call(
+      'Runtime.evaluate',
+      {'expression': 'globalThis.icarusDriveSaveLog()', 'awaitPromise': true},
+      await _attach(target),
+    );
+    if (answer['exceptionDetails'] case final Map<String, dynamic> thrown) {
+      throw StateError(
+        '${(thrown['exception'] as Map?)?['description'] ?? thrown['text']}',
+      );
+    }
+  }
+
   Future<void> reload(String target) async {
-    final session = (await call(
-      'Target.attachToTarget',
-      {'targetId': target, 'flatten': true},
-    ))['sessionId'] as String;
+    final session = await _attach(target);
     await call('Page.enable', const {}, session);
     final loaded = _events.stream
         .where((event) =>
@@ -731,15 +746,24 @@ final class _NetworkCut {
     }
   }
 
+  String get removal => 'sudo nft delete table inet $table';
+
   Future<void> lift() async {
     if (!_on) return;
-    _on = false;
-    await _nft(['delete', 'table', 'inet', table]);
+    try {
+      await _nft(['delete', 'table', 'inet', table]);
+    } finally {
+      _on = await left();
+    }
   }
 
   Future<bool> left() async {
     final result = await Process.run('sudo', ['-n', 'nft', 'list', 'tables']);
-    return '${result.stdout}'.contains(table);
+    if (result.exitCode != 0) {
+      throw StateError('nft list tables failed: ${result.stderr}');
+    }
+    return RegExp('^table inet $table\$', multiLine: true)
+        .hasMatch('${result.stdout}');
   }
 }
 
@@ -900,9 +924,20 @@ Future<int> _run(Map<String, String> options) async {
     await Future.wait([for (final browser in browsers) browser.stop()]);
     browsers.clear();
     if (cut != null) {
-      await cut.lift();
-      if (await cut.left())
-        problems.add('the nftables table ${cut.table} is left');
+      for (var attempt = 1; attempt <= 3; attempt++) {
+        try {
+          await cut.lift();
+          if (!await cut.left()) break;
+        } on StateError catch (error) {
+          say('lifting the network cut, try $attempt: ${error.message}');
+        }
+        if (attempt == 3) {
+          final left = 'the nftables table ${cut.table} may be left, and it '
+              'drops traffic on this machine; remove it with: ${cut.removal}';
+          problems.add(left);
+          stderr.writeln(left);
+        }
+      }
     }
     await serving?.close();
   }
@@ -927,6 +962,16 @@ Future<int> _run(Map<String, String> options) async {
     passwords.clear();
     say('serving ${build.path} (preview $deployment) on '
         '${server.address.address}:${server.port}');
+    Future<void> saveLogOf(String tab, String before) async {
+      try {
+        await devTools!.saveLog(tab);
+        say('the main tab saved its log before $before');
+      } on Object catch (error) {
+        problems.add('the main tab did not save its log before $before, so '
+            'what it logged since its last step is lost: $error');
+      }
+    }
+
     server.onSignal = (signal) {
       Future<void> act() async {
         switch (signal) {
@@ -944,13 +989,17 @@ Future<int> _run(Map<String, String> options) async {
                 .open(server.pageFor('second-tab', run: run, send: send));
             say('opened the second tab in the main Chrome');
           case 'close-first-tab' when secondTab != null:
-            await devTools!.closeTab(await devTools!.pageOf('main'));
+            final first = await devTools!.pageOf('main');
+            await saveLogOf(first, 'it was closed');
+            await devTools!.closeTab(first);
             closed.add('main');
             server.end('main');
             say('closed the main tab');
             server.signal('first-tab-closed', run);
           case 'reload' when instances.first.afterReload != null:
-            await devTools!.reload(await devTools!.pageOf('main'));
+            final first = await devTools!.pageOf('main');
+            await saveLogOf(first, 'it was reloaded');
+            await devTools!.reload(first);
             reloaded.add('main');
             say('reloaded the main tab, and its new page has loaded');
             server.signal('reloaded', run);
