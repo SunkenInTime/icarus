@@ -23,6 +23,11 @@ import 'package:icarus/library_store/sender_store.dart';
 import 'package:icarus/library_store/storage_failure_words.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
+import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/providers/strategy_save_state_provider.dart';
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show storeOwnedProvider;
 import 'package:icarus_library/icarus_library.dart' hide ElementDeleteOp;
 import 'package:icarus_library/icarus_library.dart' as queue
     show ElementDeleteOp;
@@ -50,6 +55,33 @@ Account _signedIn(ProviderContainer c) =>
       final String id when id.isNotEmpty => Account(id),
       _ => throw StateError('nobody is signed in'),
     };
+
+String expectStoreOwned(ProviderContainer c, {required bool owned}) {
+  final open = c.read(strategyProvider).strategyId;
+  final owner = c.read(storeOwnedProvider)?.strategyId;
+  final facts = c.read(strategySaveStateProvider).storeOwned;
+  final editable = c.read(currentStrategyCapabilitiesProvider).canEditPages;
+  final viewOnly = c.read(isViewOnlyStrategyProvider);
+  final role = c.read(remoteEditorSnapshotProvider).valueOrNull?.header.role;
+  final isOwned = open != null && owner == open;
+  if (isOwned != owned) {
+    throw StateError(
+        '$open is ${isOwned ? '' : 'not '}store-owned (the store owns $owner)');
+  }
+  if (owned && (facts == null || editable || !viewOnly)) {
+    throw StateError('the store-owned $open has save facts $facts, '
+        '${editable ? 'can' : 'cannot'} be edited and is '
+        '${viewOnly ? '' : 'not '}view-only');
+  }
+  if (!owned && facts != null) {
+    throw StateError('$open is not store-owned but has save facts $facts');
+  }
+  return owned
+      ? 'CLOUDSTORE $open is store-owned, not editable, view-only, role $role; '
+          'the store is ${facts!.storeAheadOfServer.runtimeType}'
+      : 'CLOUDSTORE $open is not store-owned; role $role, '
+          '${editable ? 'editable' : 'not editable'}';
+}
 
 Future<String> breakConvexSignIn() async {
   await ConvexClient.instance.setAuthWithRefresh(
