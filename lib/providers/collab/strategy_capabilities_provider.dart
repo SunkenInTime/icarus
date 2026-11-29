@@ -5,6 +5,8 @@ import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show notEditableUntilStoreTakesEditsProvider;
 
 export 'package:icarus/collab/strategy_capabilities.dart';
 
@@ -17,7 +19,8 @@ final currentStrategyCapabilitiesProvider =
     return StrategyCapabilities.fullAccess();
   }
   // The role last read is stale once access is confirmed gone.
-  if (ref.watch(strategyAccessLostProvider)) {
+  if (ref.watch(strategyAccessLostProvider) ||
+      ref.watch(notEditableUntilStoreTakesEditsProvider)) {
     return StrategyCapabilities.fromCloudRole(null);
   }
   final header = ref.watch(remoteEditorSnapshotProvider).valueOrNull?.header;
@@ -64,7 +67,8 @@ final isViewOnlyStrategyProvider = Provider<bool>((ref) {
   final source = ref.watch(strategyProvider.select((value) => value.source));
   return source == StrategySource.cloud &&
       (ref.watch(lastKnownCloudRoleProvider) == 'viewer' ||
-          ref.watch(strategyAccessLostProvider));
+          ref.watch(strategyAccessLostProvider) ||
+          ref.watch(notEditableUntilStoreTakesEditsProvider));
 });
 
 /// Last non-null cloud role reported for the currently open strategy.

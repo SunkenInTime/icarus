@@ -141,7 +141,7 @@ Each run logs where the change landed, how long after the tap its patch was queu
 
 ## The cloud store
 
-`--cloud-store send` on Linux, `-CloudStore send` on Windows, starts the app with the cloud store sending from its queue (below). It uses the same SQLite file as the library store, and either flag works without the other. `send` is the only value; any other is a usage error.
+`--cloud-store send` on Linux, `-CloudStore send` on Windows, starts the app with the cloud store sending from its queue (below). It uses the same SQLite file as the library store, and either flag works without the other. `own` (`-CloudStore own`) sends the same way, and a cloud strategy whose old outbox holds nothing for it when it opens is owned by the store: it opens not editable until the store takes the editor's edits, and the sender takes up only such strategies. Any other value is a usage error.
 
 Steps that check the server's refusals and open what the store holds:
 
@@ -172,6 +172,8 @@ Steps that check the server's refusals and open what the store holds:
 
 Its steps:
 
+- `{"expectStoreOwned": true}` fails unless the open strategy is store-owned (`--cloud-store own` with `--library-store store`), has the store's save facts, cannot be edited and is view-only; `false` fails unless it is on today's path with no store save facts. It logs the role the editor shows. `cloud-store-own-open.json` runs it after the open, after an item added through the store reaches the canvas, after a drag, which must move nothing, and after a move through the store. Between those it presses every control the view-only screen still shows that would write (add page, the side toggle, delete, undo, redo, copy and paste on the agent, and the page menu's duplicate, rename and delete when they are there) and requires that nothing was written.
+- `{"expectNothingWritten": name}` fails if the old cloud queue holds or refused any work for the open strategy. The first call with a name remembers the server's rows of that strategy (each page's name, place, side and revision, each page's content revision and settings, each element's revision and payload, each lineup group's revision) and where the canvas draws each agent; a later call with the same name fails unless both are exactly as remembered. `cloud-store-own-open.json` compares against the baseline it took before the controls once after them and again after the drag, before its deliberate move through the store.
 - `{"storeExpect": true}` waits until the store holds the open strategy (60 s, or `"within": seconds`) and names it as one the end-of-run comparisons must judge; `{"storeExpect": "held"}` names the one cloud strategy the store holds, for a run that opens no editor.
 - `{"storeAdd": id, "kind": "agent", "at": [x, y]}` commits an add of an agent (or `"kind": "smoke"`, a Brimstone smoke) at map position `(x, y)` to the first page of the store's one cloud strategy, as the account signed in. In send mode the editor still writes to the server itself, and the sender reads nothing the queue does not ask for, so an item placed in the editor never reaches the store; a script that moves items through the store makes them this way.
 - `{"storeAddPage": true}` commits an add of a page to the store's one cloud strategy, as the account signed in, with no editor involved.

@@ -3036,6 +3036,10 @@ Future<void> _run(Map<String, dynamic> step) async {
         'CLOUDSTORE the store holds ${expected.id} "${expected.name}", and '
         'must still hold it, equal to the server\'s copy, at the end',
       );
+    case 'expectNothingWritten':
+      _log(await expectNothingWritten(c, value as String));
+    case 'expectStoreOwned':
+      _log(expectStoreOwned(c, owned: value as bool));
     case 'storeAdd':
       final at = step['at'] as List;
       _log(

@@ -1,0 +1,543 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/collab/collab_models.dart';
+import 'package:icarus/collab/convex_strategy_repository.dart';
+import 'package:icarus/collab/durable_strategy_outbox.dart';
+import 'package:icarus/collab/generated/generated.dart';
+import 'package:icarus/collab/store_reads.dart';
+import 'package:icarus/collab/transport/convex_transport.dart';
+import 'package:icarus/const/app_provider_container.dart';
+import 'package:icarus/library_store/cloud_sender.dart';
+import 'package:icarus/library_store/cloud_sender_provider.dart';
+import 'package:icarus/library_store/library_store_switch.dart';
+import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
+import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
+import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
+import 'package:icarus/providers/collab/convex_connection_provider.dart';
+import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
+import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
+import 'package:icarus/providers/in_app_debug_provider.dart';
+import 'package:icarus/providers/strategy_page_session_provider.dart';
+import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/providers/strategy_save_state_provider.dart';
+import 'package:icarus/strategy/store_save_facts.dart';
+import 'package:icarus/strategy/strategy_page_source.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show User;
+
+import '../opens_now_support.dart';
+import 'cloud_sender_live_test.dart' show LivePageServer, theList;
+import 'sender_world.dart';
+import 'server_fixtures.dart' show pageId, servedAccount, strategyId;
+
+final class _TwoStrategiesServer extends LivePageServer {
+  _TwoStrategiesServer(super.world);
+
+  static Object? _renamed(Object? value, String strategy) => switch (value) {
+        strategyId => strategy,
+        final Map<Object?, Object?> map => {
+            for (final MapEntry(:key, :value) in map.entries)
+              key: _renamed(value, strategy),
+          },
+        final List<Object?> list => [
+            for (final item in list) _renamed(item, strategy),
+          ],
+        _ => value,
+      };
+
+  static String _subjectOf(String name, ConvexObject args) =>
+      name == 'strategy:getPageList'
+          ? theList
+          : args.value['pagePublicId']!.toDart()! as String;
+
+  Stamped<ConvexValue> _answerFor(String subject, ConvexObject args) {
+    final strategy = args.value['strategyPublicId']!.toDart()! as String;
+    return switch (answerOf(subject)) {
+      StampedValue(:final value, :final stamp) when strategy != strategyId =>
+        StampedValue(
+          ConvexValue.fromDart(_renamed(value.toDart(), strategy)),
+          stamp,
+        ),
+      final answer => answer,
+    };
+  }
+
+  @override
+  Future<ConvexValue> query(String name, ConvexObject args) async {
+    calls.add('query $name');
+    return switch (_answerFor(_subjectOf(name, args), args)) {
+      StampedValue(:final value) => value,
+      StampedError(:final error) => throw error,
+    };
+  }
+
+  @override
+  Future<Stamped<ConvexValue>> queryStamped(
+    String name,
+    ConvexObject args,
+  ) async {
+    calls.add('queryStamped $name');
+    return _answerFor(_subjectOf(name, args), args);
+  }
+
+  @override
+  Stream<Stamped<ConvexValue>> subscribeStamped(
+    String name,
+    ConvexObject args,
+  ) {
+    calls.add('subscribeStamped $name');
+    final subject = _subjectOf(name, args);
+    late final StreamController<Stamped<ConvexValue>> controller;
+    controller = StreamController<Stamped<ConvexValue>>(
+      onListen: () => controller.add(_answerFor(subject, args)),
+    );
+    return controller.stream;
+  }
+}
+
+final class _OldQueueServer extends ConvexStrategyRepository {
+  _OldQueueServer(super.api);
+
+  var accepts = false;
+  final sent = <String>[];
+
+  @override
+  Future<List<OpAck>> applyBatch({
+    required String strategyPublicId,
+    required String clientId,
+    required List<StrategyOp> ops,
+    String? accountSubject,
+  }) async {
+    sent.add(strategyPublicId);
+    if (!accepts) throw const SocketException('the old queue is offline');
+    return [for (final op in ops) AppliedOpAck(opId: op.opId, revision: 9)];
+  }
+}
+
+class _SignedIn extends AuthProvider {
+  @override
+  AppAuthState build() => AppAuthState(
+        isLoading: false,
+        isAuthenticated: true,
+        isConvexUserReady: true,
+        convexAuthStatus: ConvexAuthStatus.ready,
+        user: User(
+          id: servedAccount.subject,
+          appMetadata: const <String, dynamic>{},
+          userMetadata: const <String, dynamic>{},
+          aud: 'authenticated',
+          createdAt: '2026-01-01T00:00:00.000Z',
+        ),
+      );
+}
+
+class _Running extends CloudSenderNotifier {
+  _Running(this.sender);
+
+  final CloudSender sender;
+
+  @override
+  CloudSender? build() => sender;
+}
+
+class _Owned extends StoreOwnership {
+  _Owned(this.owner);
+
+  final StateProvider<StoreOwned?> owner;
+
+  @override
+  StoreOwned? build() => ref.watch(owner);
+}
+
+class _IdleMediaQueue extends CloudMediaUploadQueueNotifier {
+  @override
+  CloudMediaUploadQueueState build() =>
+      const CloudMediaUploadQueueState(jobs: [], isProcessing: false);
+}
+
+class _Strategies extends StrategyProvider {
+  @override
+  Future<Directory> setStorageDirectory(String strategyID) async =>
+      Directory.systemTemp;
+}
+
+DurableOutboxRecord _oldOutboxRecord({
+  String strategy = strategyId,
+  DurableOutboxStatus status = DurableOutboxStatus.queued,
+}) {
+  final at = DateTime.utc(2026, 11, 20);
+  final op = ElementPatchOp(
+    opId: 'old-$strategy-${status.name}',
+    elementPublicId: 'a1',
+    pagePublicId: pageId,
+    payload: const {'value': 'kept'},
+    expectedElementRevision: 1,
+  );
+  return DurableOutboxRecord(
+    accountId: servedAccount.subject,
+    strategyPublicId: strategy,
+    entityKey: const EntitySyncKey.element(pageId, 'a1'),
+    pending: PendingOp(op: op, clientId: 'old-client'),
+    status: status,
+    createdAt: at,
+    updatedAt: at,
+    lastError: status == DurableOutboxStatus.attention ? 'needs you' : null,
+  );
+}
+
+final class _Editor {
+  _Editor._(this.world, this.server, this.oldQueue, this.container);
+
+  final World world;
+  final _TwoStrategiesServer server;
+  final _OldQueueServer oldQueue;
+  final ProviderContainer container;
+
+  static _Editor over(
+    World world, {
+    List<DurableOutboxRecord> outbox = const [],
+    CloudStoreSwitch cloud = const CloudStoreSend(ownsEditor: true),
+  }) {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final server = _TwoStrategiesServer(world);
+    final oldQueue = _OldQueueServer(IcarusConvexApi(server));
+    final store = MemoryDurableStrategyOutboxStore();
+    for (final record in outbox) {
+      unawaited(store.put(record));
+    }
+    world.async.flushMicrotasks();
+    final container = ProviderContainer(overrides: [
+      libraryStoreSwitchProvider.overrideWithValue(const StoreSwitchStore()),
+      cloudStoreSwitchProvider.overrideWithValue(cloud),
+      convexStrategyRepositoryProvider.overrideWithValue(oldQueue),
+      storeRepositoryProvider.overrideWithValue(
+        ConvexStrategyRepository.stamped(server),
+      ),
+      durableStrategyOutboxStoreProvider.overrideWithValue(store),
+      authProvider.overrideWith(_SignedIn.new),
+      cloudSenderProvider.overrideWith(() => _Running(world.sender)),
+      cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
+      cloudMediaAccountIdProvider.overrideWithValue(null),
+      cloudCopyScopeProvider.overrideWithValue(null),
+      convexConnectionSnapshotProvider.overrideWithValue(true),
+      convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
+      cloudOfflineProvider.overrideWithValue(false),
+      strategyProvider.overrideWith(_Strategies.new),
+    ]);
+    container.read(storeLiveResultsProvider).attach(world.sender);
+    container.read(strategyOpQueueProvider);
+    container.read(remoteEditorSnapshotProvider);
+    world.settle();
+    return _Editor._(world, server, oldQueue, container);
+  }
+
+  StrategyProvider get strategies => container.read(strategyProvider.notifier);
+
+  bool open([String id = strategyId]) {
+    world.openInEditor(id);
+    bool? opened;
+    Object? threw;
+    strategies.openCloudStrategy(id).then(
+      (value) => opened = value,
+      onError: (Object error) {
+        threw = error;
+        return false;
+      },
+    );
+    world.settle(const Duration(seconds: 2));
+    if (threw != null) throw threw!;
+    return opened ?? (throw StateError('the open did not finish'));
+  }
+
+  void close() {
+    unawaited(strategies.clearCurrentStrategy());
+    world.openInEditor(null);
+    world.settle();
+  }
+
+  StoreOwned? get owned => container.read(storeOwnedProvider);
+
+  StrategySaveState get saveState => container.read(strategySaveStateProvider);
+
+  bool get oldQueueHoldsWork =>
+      container.read(strategyOpQueueProvider.notifier).holdsWorkFor(strategyId);
+
+  List<String> get senderCalls => [
+        for (final call in world.server.readCalls)
+          if (call.strategyId == strategyId) 'read $call (${call.why})',
+        for (final call in world.server.calls)
+          if (call.strategyId == strategyId) 'send ${call.opIds}',
+      ];
+
+  void dispose() {
+    container.dispose();
+    world.settle();
+  }
+}
+
+List<String> _tripwireReports() => [
+      for (final entry in appProviderContainer.read(inAppDebugProvider))
+        if (entry.source == 'strategy_op_queue:store_owned') entry.message,
+    ];
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => appProviderContainer = ProviderContainer());
+  setUp(
+      () => appProviderContainer.read(inAppDebugProvider.notifier).clearLogs());
+
+  test(
+      'opened under own with nothing in the old outbox, a cloud strategy is '
+      'store-owned and taken up by the sender, its save facts begun, and not '
+      'editable, with the face a viewer gets, while its role stays the '
+      'server\'s', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      expect(editor.owned?.strategyId, strategyId);
+      expect(world.holds(), isTrue);
+      expect(editor.saveState.storeOwned, isNotNull);
+      expect(editor.saveState.storeOwned!.canvasAheadOfStore, isFalse);
+      final capabilities =
+          editor.container.read(currentStrategyCapabilitiesProvider);
+      expect(capabilities.canEditPages, isFalse);
+      expect(capabilities.canAddPage, isFalse);
+      expect(editor.container.read(isViewOnlyStrategyProvider), isTrue);
+      expect(editor.container.read(lastKnownCloudRoleProvider), 'owner');
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'closing a store-owned strategy and opening one the old queue owns '
+      'clears its save facts, and so does opening that one with no close '
+      'between', () {
+    inWorld((world) {
+      final editor = _Editor.over(
+        world,
+        outbox: [_oldOutboxRecord(strategy: 'hand-2')],
+      );
+      editor.open();
+      expect(editor.saveState.storeOwned, isNotNull);
+      editor.close();
+      expect(editor.saveState.storeOwned, isNull);
+      editor.open('hand-2');
+      expect(editor.owned, isNull);
+      expect(editor.saveState.storeOwned, isNull);
+
+      editor.open();
+      expect(editor.saveState.storeOwned, isNotNull);
+      editor.open('hand-2');
+      expect(editor.owned, isNull);
+      expect(editor.saveState.storeOwned, isNull);
+      expect(editor.container.read(isViewOnlyStrategyProvider), isFalse);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a write to the old queue for the store-owned strategy is refused and '
+      'reported, and nothing is kept or sent; the page on screen is handed to '
+      'nothing', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      editor.open();
+      PageHandover? handover;
+      editor.container
+          .read(strategyPageSessionProvider.notifier)
+          .flushCurrentPage()
+          .then((value) => handover = value);
+      world.settle();
+      expect(handover, isA<NothingToHandOver>());
+      expect(_tripwireReports(), isEmpty);
+
+      OutboxWrite? write;
+      editor.container
+          .read(strategyOpQueueProvider.notifier)
+          .syncDesiredOpsForPage(pageId: pageId, desiredOpsByEntityKey: {
+        const EntitySyncKey.element(pageId, 'a1'):
+            _oldOutboxRecord().pending.op,
+      }).then((value) => write = value);
+      world.settle();
+      expect(write, OutboxWrite.failed);
+      expect(_tripwireReports(), hasLength(1));
+      expect(editor.oldQueueHoldsWork, isFalse);
+      expect(editor.oldQueue.sent, isEmpty);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a viewer\'s open stays on today\'s path: the store never owns what '
+      'the page list says this account can only view, and the chip is '
+      'today\'s', () {
+    inWorld((world) {
+      world.server.roles[strategyId] = StoreReadRole.viewer;
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      expect(editor.container.read(lastKnownCloudRoleProvider), 'viewer');
+      expect(editor.owned, isNull);
+      expect(editor.saveState.storeOwned, isNull);
+      world.settle(const Duration(seconds: 15));
+      expect(world.sender.adopting(strategyId), isFalse);
+      expect(
+        editor.container.read(cloudSyncStatusProvider),
+        CloudSyncStatus.synced,
+      );
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a refused edit waiting in another strategy\'s old outbox keeps the '
+      'chip on attention while a store-owned strategy that matches the '
+      'server is open', () {
+    inWorld((world) {
+      final editor = _Editor.over(
+        world,
+        outbox: [
+          _oldOutboxRecord(
+            strategy: 'hand-2',
+            status: DurableOutboxStatus.attention,
+          ),
+        ],
+      );
+      editor.open();
+      world.settle(const Duration(seconds: 15));
+      expect(editor.owned?.strategyId, strategyId);
+      expect(
+        editor.saveState.storeOwned?.storeAheadOfServer,
+        isA<StoreMatchesServer>(),
+      );
+      expect(
+        editor.container
+            .read(strategyOpQueueProvider)
+            .accountOutbox
+            .needsAttention,
+        isTrue,
+      );
+      expect(
+        editor.container.read(cloudSyncStatusProvider),
+        CloudSyncStatus.attention,
+      );
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  group('which path a cloud strategy opens on', () {
+    test(
+        'an old outbox record for it keeps today\'s path, and the store\'s '
+        'sender neither takes it up nor calls for it', () {
+      inWorld((world) {
+        final editor = _Editor.over(world, outbox: [_oldOutboxRecord()]);
+        expect(editor.open(), isTrue);
+        expect(editor.owned, isNull);
+        expect(editor.saveState.storeOwned, isNull);
+        expect(editor.container.read(isViewOnlyStrategyProvider), isFalse);
+        world.settle(const Duration(minutes: 2));
+        expect(world.sender.adopting(strategyId), isFalse);
+        expect(world.holds(), isFalse);
+        expect(editor.senderCalls, isEmpty);
+        expect(editor.oldQueue.sent, contains(strategyId));
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test('once that record drains, the next open is store-owned', () {
+      inWorld((world) {
+        final editor = _Editor.over(world, outbox: [_oldOutboxRecord()]);
+        editor.open();
+        expect(editor.owned, isNull);
+        editor.oldQueue.accepts = true;
+        world.settle(const Duration(minutes: 2));
+        expect(editor.oldQueueHoldsWork, isFalse);
+        editor.close();
+        editor.open();
+        expect(editor.owned?.strategyId, strategyId);
+        expect(world.holds(), isTrue);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test('a record stuck for the user keeps today\'s path', () {
+      inWorld((world) {
+        final editor = _Editor.over(
+          world,
+          outbox: [_oldOutboxRecord(status: DurableOutboxStatus.attention)],
+        );
+        editor.oldQueue.accepts = true;
+        editor.open();
+        world.settle(const Duration(minutes: 2));
+        expect(editor.owned, isNull);
+        editor.close();
+        editor.open();
+        expect(editor.owned, isNull);
+        expect(world.sender.adopting(strategyId), isFalse);
+        expect(editor.senderCalls, isEmpty);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test('under send the store never owns it', () {
+      inWorld((world) {
+        final editor = _Editor.over(world, cloud: const CloudStoreSend());
+        editor.open();
+        expect(editor.owned, isNull);
+        expect(editor.saveState.storeOwned, isNull);
+        expect(editor.container.read(isViewOnlyStrategyProvider), isFalse);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+  });
+
+  test(
+      'under own the app\'s sender takes up the strategy the store owns, and '
+      'not one the editor opens on today\'s path', () {
+    inWorld((world) {
+      world.sender.dispose();
+      final open = StateProvider<String?>((ref) => null);
+      final owner = StateProvider<StoreOwned?>((ref) => null);
+      final container = ProviderContainer(overrides: [
+        cloudStoreSwitchProvider
+            .overrideWithValue(const CloudStoreSend(ownsEditor: true)),
+        storeBatchSendProvider.overrideWithValue(world.server.send),
+        convexSignInsProvider.overrideWithValue(const Stream.empty()),
+        storeReadsProvider.overrideWithValue(world.server.reads),
+        storeGenerationProvider.overrideWithValue(world.server.generation),
+        senderEditorProvider.overrideWithValue(open),
+        senderSignInWatchProvider
+            .overrideWithValue(Provider<Object?>((ref) => null)),
+        senderConnectionProvider.overrideWithValue(() => 1),
+        convexConnectionSnapshotProvider.overrideWith((ref) => true),
+        authChangesProvider.overrideWithValue(
+          () => (changes: 1, authenticated: true, subject: 'account-a'),
+        ),
+        cloudSenderClockProvider.overrideWithValue(
+          () => start.add(world.async.elapsed),
+        ),
+        storeOwnedProvider.overrideWith(() => _Owned(owner)),
+      ]);
+      final sender = container
+          .read(cloudSenderProvider.notifier)
+          .begin(world.store, build: 'test-build');
+      container.read(open.notifier).state = strategyId;
+      world.settle();
+      expect(sender.adopting(strategyId), isFalse);
+      expect(world.server.readCalls, isEmpty);
+
+      container.read(owner.notifier).state =
+          StoreOwned(strategyId, world.store);
+      container.read(open.notifier).state = null;
+      container.read(open.notifier).state = strategyId;
+      world.settle(const Duration(seconds: 15));
+      expect(world.holds(), isTrue);
+      container.dispose();
+      world.settle();
+    }, addStrategy: false);
+  });
+}

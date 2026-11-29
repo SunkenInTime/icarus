@@ -14,7 +14,7 @@ Windows with tool/drive/build.ps1 and run.ps1. tool/drive/README.md says more.
       [--companion FILE] [--companion-account EMAIL] [--exe DIR] [--out DIR]
       [--accounts-file FILE] [--accounts-host HOST] [--timeout-seconds N]
       [--hive-store DIR] [--library-store off|store]
-      [--cloud-store send] [--second-account EMAIL]
+      [--cloud-store send|own] [--second-account EMAIL]
       [--kill-after-seconds S] [--main-scope UNIT] [--companion-scope UNIT]
       [--ends-by close]
 
@@ -39,7 +39,9 @@ run     Runs --script, and --companion beside it when given, against the
         they were when it started, or were absent then and exist after.
         --cloud-store send passes --cloud-store=send to every instance: the
         store reads the open cloud strategy and sends its queue to the
-        server.
+        server. --cloud-store own does that too, and a cloud strategy
+        with nothing in the old outbox opens owned by the store, not
+        editable until the store takes its edits.
         --second-account gives the main instance a second account, which a
         {"signIn": "second"} step signs in to.
         --kill-after-seconds kills the main instance with SIGKILL S seconds
@@ -294,8 +296,8 @@ List<String> storeArgs(Map<String, String> options) {
     );
   }
   final cloudStore = options['cloud-store'];
-  if (cloudStore != null && cloudStore != 'send') {
-    throw UsageError('--cloud-store is send, not "$cloudStore"');
+  if (cloudStore != null && !const {'send', 'own'}.contains(cloudStore)) {
+    throw UsageError('--cloud-store is send or own, not "$cloudStore"');
   }
   return [
     if (libraryStore != null) '--library-store=$libraryStore',

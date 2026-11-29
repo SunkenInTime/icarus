@@ -19,6 +19,8 @@ import 'package:icarus/providers/collab/cloud_collab_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/strategy_conflict_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show storeOwnedProvider;
 import 'package:uuid/uuid.dart';
 import 'package:icarus/services/cloud_usage_meter.dart';
 import 'package:icarus/services/product_metrics.dart';
@@ -1172,6 +1174,13 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
         ));
   }
 
+  bool holdsWorkFor(String strategyPublicId) =>
+      !state.outboxIsReliable ||
+      _recordsByStorageKey.values
+          .any((record) => record.strategyPublicId == strategyPublicId) ||
+      _uncertainDurableIntents.values
+          .any((record) => record.strategyPublicId == strategyPublicId);
+
   Future<OutboxWrite> syncDesiredOpsForPage({
     required String pageId,
     required Map<EntitySyncKey, StrategyOp> desiredOpsByEntityKey,
@@ -1179,6 +1188,16 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     bool flushImmediately = false,
     int? madeLive = _judgeLiveNow,
   }) {
+    final storeOwned = ref.read(storeOwnedProvider)?.strategyId;
+    if (storeOwned != null && storeOwned == state.strategyPublicId) {
+      AppErrorReporter.reportError(
+        'A page of $storeOwned, which the store owns, was written to the old '
+        'cloud queue; nothing was queued.',
+        source: 'strategy_op_queue:store_owned',
+        promptUser: false,
+      );
+      return Future.value(OutboxWrite.failed);
+    }
     final canvasSession = _canvasSession;
     // Whether this work is made live is judged now, as it is made, not when
     // its turn to be written comes, unless the caller judged it earlier

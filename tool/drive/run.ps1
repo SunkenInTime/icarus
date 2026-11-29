@@ -31,7 +31,7 @@ param(
   [int]$TimeoutSeconds = 900,
   [string]$HiveStore,
   [ValidateSet('off', 'store')] [string]$LibraryStore,
-  [ValidateSet('send')] [string]$CloudStore,
+  [ValidateSet('send', 'own')] [string]$CloudStore,
   [string]$SecondAccount,
   [ValidateSet('close')] [string]$EndsBy,
   [string]$ExitNotJudged

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/painting.dart' show Offset;
@@ -21,8 +22,17 @@ import 'package:icarus/library_store/server_rows.dart';
 import 'package:icarus/library_store/stall_exits.dart';
 import 'package:icarus/library_store/sender_store.dart';
 import 'package:icarus/library_store/storage_failure_words.dart';
+import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
+import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
+import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
+import 'package:icarus/providers/in_app_debug_provider.dart';
+import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/providers/strategy_save_state_provider.dart';
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show storeOwnedProvider;
 import 'package:icarus_library/icarus_library.dart' hide ElementDeleteOp;
 import 'package:icarus_library/icarus_library.dart' as queue
     show ElementDeleteOp;
@@ -50,6 +60,96 @@ Account _signedIn(ProviderContainer c) =>
       final String id when id.isNotEmpty => Account(id),
       _ => throw StateError('nobody is signed in'),
     };
+
+String expectStoreOwned(ProviderContainer c, {required bool owned}) {
+  final open = c.read(strategyProvider).strategyId;
+  final owner = c.read(storeOwnedProvider)?.strategyId;
+  final facts = c.read(strategySaveStateProvider).storeOwned;
+  final editable = c.read(currentStrategyCapabilitiesProvider).canEditPages;
+  final viewOnly = c.read(isViewOnlyStrategyProvider);
+  final role = c.read(remoteEditorSnapshotProvider).valueOrNull?.header.role;
+  final isOwned = open != null && owner == open;
+  if (isOwned != owned) {
+    throw StateError(
+        '$open is ${isOwned ? '' : 'not '}store-owned (the store owns $owner)');
+  }
+  if (owned && (facts == null || editable || !viewOnly)) {
+    throw StateError('the store-owned $open has save facts $facts, '
+        '${editable ? 'can' : 'cannot'} be edited and is '
+        '${viewOnly ? '' : 'not '}view-only');
+  }
+  if (!owned && facts != null) {
+    throw StateError('$open is not store-owned but has save facts $facts');
+  }
+  return owned
+      ? 'CLOUDSTORE $open is store-owned, not editable, view-only, role $role; '
+          'the store is ${facts!.storeAheadOfServer.runtimeType}'
+      : 'CLOUDSTORE $open is not store-owned; role $role, '
+          '${editable ? 'editable' : 'not editable'}';
+}
+
+final _serverAsRemembered = <String, String>{};
+
+Future<String> expectNothingWritten(ProviderContainer c, String name) async {
+  final open = c.read(strategyProvider).strategyId;
+  if (open == null) throw StateError('no strategy is open');
+  final queue = c.read(strategyOpQueueProvider);
+  final holds = c.read(strategyOpQueueProvider.notifier).holdsWorkFor(open);
+  final refused = [
+    for (final entry in c.read(inAppDebugProvider))
+      if (entry.source == 'strategy_op_queue:store_owned') entry.message,
+  ];
+  if (holds || queue.pending.isNotEmpty || refused.isNotEmpty) {
+    throw StateError('the old queue was written for $open: holds work $holds, '
+        '${queue.pending.length} pending, refused writes $refused');
+  }
+  final subscriptions = c.read(editorSubscriptionsProvider);
+  final shell = await subscriptions.readShell(open);
+  final pages = [...shell.pages]
+    ..sort((a, b) => a.sortIndex.compareTo(b.sortIndex));
+  final lines = [
+    'strategy ${shell.header.name} r${shell.header.revision} '
+        '${shell.header.mapData}',
+    for (final page in pages) ...[
+      'page ${page.publicId} "${page.name}" at ${page.sortIndex} '
+          '${page.isAttack ? 'attack' : 'defend'} r${page.revision}',
+      ...switch (await subscriptions.readPage(
+        strategyPublicId: open,
+        pagePublicId: page.publicId,
+      )) {
+        final read => [
+            '  content r${read.content.revision} '
+                'settings ${jsonEncode(read.content.settings)}',
+            for (final element in read.elements)
+              '  ${element.publicId} r${element.revision}'
+                  '${element.deleted ? ' deleted' : ''} '
+                  '${jsonEncode(element.payload)}',
+            for (final lineup in read.lineups)
+              '  lineup ${lineup.publicId} r${lineup.revision}'
+                  '${lineup.deleted ? ' deleted' : ''}',
+          ],
+      },
+    ],
+    'canvas ${[
+      for (final agent in c.read(agentProvider))
+        '${agent.id} at ${agent.position.dx.toStringAsFixed(1)},'
+            '${agent.position.dy.toStringAsFixed(1)}',
+    ].join(' ')}',
+  ];
+  final server = lines.join('; ');
+  final remembered = _serverAsRemembered[name];
+  if (remembered == null) {
+    _serverAsRemembered[name] = server;
+    return 'CLOUDSTORE nothing in the old queue for $open; the server holds '
+        '$server';
+  }
+  if (remembered != server) {
+    throw StateError(
+        'the server changed since "$name": was $remembered, is $server');
+  }
+  return 'CLOUDSTORE nothing in the old queue for $open, and the server is '
+      'as it was at "$name": $server';
+}
 
 Future<String> breakConvexSignIn() async {
   await ConvexClient.instance.setAuthWithRefresh(
