@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/dev/drive/drive_desktop_steps.dart';
+import 'package:path/path.dart' as p;
 
 import '../tool/drive/linux.dart' show UsageError;
 import '../tool/drive/web.dart';
@@ -132,8 +133,13 @@ void main() {
     await server.close();
 
     final written = out.listSync(recursive: true).whereType<File>().toList();
-    expect(written.map((f) => f.path.substring(out.path.length)).toSet(),
-        {'/main.log', '/shots/a.png', '/signals/ready'});
+    expect(
+      {
+        for (final file in written)
+          p.posix.joinAll(p.split(p.relative(file.path, from: out.path))),
+      },
+      {'main.log', 'shots/a.png', 'signals/ready'},
+    );
     for (final file in written) {
       final bytes = file.readAsBytesSync();
       for (final form in [

@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:icarus/dev/drive/drive_desktop_steps.dart';
+import 'package:path/path.dart' as p;
 
 import 'linux.dart'
     show
@@ -422,8 +423,8 @@ File? _inside(Directory root, List<String> segments) {
           s.contains('\\'))) {
     return null;
   }
-  final file = File([root.absolute.path, ...segments].join('/'));
-  return file.absolute.path.startsWith('${root.absolute.path}/') ? file : null;
+  final file = File(p.joinAll([root.absolute.path, ...segments]));
+  return p.isWithin(root.absolute.path, file.absolute.path) ? file : null;
 }
 
 ContentType _typeOf(String path) => switch (path.split('.').last) {
@@ -556,7 +557,7 @@ Future<int> _run(Map<String, String> options) async {
     } catch (error) {
       throw UsageError('${instance.script} is not a list of steps: $error');
     }
-    final name = instance.script.split('/').last;
+    final name = p.basename(instance.script);
     refusals.addAll(webRefusalsFor(name, steps));
     if (signsIn(steps)) {
       needsPassword.add(instance.email ??
