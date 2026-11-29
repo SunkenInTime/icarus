@@ -6,6 +6,7 @@ import 'package:icarus_library/src/store/layout.dart'
     show AttemptName, PendingName;
 import 'package:test/test.dart';
 
+import 'cloud_server.dart';
 import 'cloud_store_support.dart';
 import 'cloud_support.dart';
 import 'store_support.dart';
@@ -14,6 +15,37 @@ import 'support.dart';
 String area = strategyArea(strategyId);
 
 void main() {
+  test('a page delete answered at the strategy revision it raised keeps that '
+      'revision drawn after the page list read is refused and the page\'s '
+      'own result shows it gone (#947)', () async {
+    final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+    await addCloud(store, initialRows());
+    final server = Server()..rows = initialRows();
+    await recordAll(store, [await arrivalIn(store, headerReadOf(server.rows))]);
+    savedValue(
+      await store.commitAs(
+        testAccount,
+        strategyId,
+        pageDelete('drop', 'page-b'),
+        seen: await seenIn(store),
+      ),
+    );
+    final sent = await claimAll(store);
+    await recordAll(store, [
+      for (final op in sent.ops)
+        OpAnswered(sent.attempt, server.apply(clientId, op), point: tick()),
+    ]);
+    await recordAll(store, [
+      await readRefusedIn(store, null, 'the page list could not be read'),
+    ]);
+    await recordAll(store, [
+      await arrivalIn(store, pageReadOf(server.rows, 'page-b')),
+    ]);
+    final drawn = await rowsIn(store, strategyId);
+    expect(drawn.page('page-b'), isNot(isA<LivePage>()));
+    expect(drawn.strategy.revision, server.rows.strategy.revision);
+  });
+
   test('a cloud strategy round-trips: its edits, attempts, answers, reads '
       'and counters survive a reopen', () async {
     final storage = MemoryStorage();

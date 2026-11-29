@@ -915,6 +915,7 @@ final class Shown {
     this.trashListed = const TrashNotKnown(),
     this.trashAt,
     this.fence,
+    this.confirmedStrategy,
   }) : marks = marks ?? Marks.none,
        leftAt = _copied(leftAt),
        pagesSeen = _copied(pagesSeen),
@@ -1039,6 +1040,7 @@ final class Shown {
   };
 
   Shown fencedAt(ResultOrder fence) => Shown(
+    confirmedStrategy: confirmedStrategy,
     strategy: strategy,
     pages: pages,
     trashed: trashed,
@@ -1085,6 +1087,7 @@ final class Shown {
         digest: strategyDigest(row, pages),
       );
   final Set<String> goneThisSession;
+  final Version? confirmedStrategy;
   final Map<Target, Version> highest;
   final Map<String, ShownRow> pages;
   final Map<String, ShownRow> trashed;
@@ -1151,7 +1154,9 @@ final class Shown {
     TrashListed? trashListed,
     ResultOrder? trashAt,
     ShownRow? strategy,
+    Version? confirmedStrategy,
   }) => Shown(
+    confirmedStrategy: confirmedStrategy ?? this.confirmedStrategy,
     listTaken: listTaken ?? this.listTaken,
     pagesTaken: pagesTaken ?? this.pagesTaken,
     listRefusedAt: listRefusedAt ?? this.listRefusedAt,
@@ -1358,6 +1363,10 @@ final class Shown {
     final live = nextPages.keys.toSet();
     return Taken(
       Shown(
+        confirmedStrategy: _confirmedAfterList(
+          confirmedStrategy,
+          versionOfRow(strategyRow),
+        ),
         fence: fence,
         trashListed: trashListed,
         trashAt: trashAt,
@@ -1465,6 +1474,21 @@ final class Shown {
 
   Shown withGone(String page) =>
       _with(goneThisSession: {...goneThisSession, page});
+
+  Version? get strategyRevisionShown => switch ((
+    strategy?.version,
+    confirmedStrategy,
+  )) {
+    (final header?, final floor?)
+        when header.lifeOnTheWire == floor.lifeOnTheWire && floor > header =>
+      floor,
+    (final header, _) => header,
+  };
+
+  Shown confirming(Version answered) => switch (confirmedStrategy) {
+    final floor? when floor >= answered => this,
+    _ => _with(confirmedStrategy: answered),
+  };
 
   Shown leftAtVersion(Target target, Version version) =>
       switch (tombstones[target]) {
@@ -1790,6 +1814,7 @@ final class Shown {
   Shown withoutMarks() => _with(marks: Marks.none);
 
   Shown inNewSession() => Shown(
+    confirmedStrategy: confirmedStrategy,
     marks: marks,
     list: list.inNewSession,
     pageReads: {
@@ -1961,12 +1986,22 @@ final class Shown {
       sameMap(other.settings, settings) &&
       const DeepCollectionEquality().equals(other.content, content) &&
       sameMap(other.rows, rows) &&
-      sameMap(other.highest, highest);
+      sameMap(other.highest, highest) &&
+      other.confirmedStrategy == confirmedStrategy;
 
   @override
   int get hashCode =>
       Object.hash(strategy, pages.length, content.length, rows.length);
 }
+
+Version? _confirmedAfterList(Version? floor, Version? listed) =>
+    switch ((floor, listed)) {
+      (final floor?, final listed?)
+          when floor.lifeOnTheWire != listed.lifeOnTheWire =>
+        listed > floor ? null : floor,
+      (final floor?, final listed?) when listed > floor => listed,
+      _ => floor,
+    };
 
 bool _outranks(Version? a, Version? b) => switch ((a, b)) {
   (final a?, final b?) => a > b,

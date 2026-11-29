@@ -2211,7 +2211,6 @@ bool _settles(_Edit edit, LandedWork work) {
   final settles =
       _alreadyShown(edit.shown, work) ||
       edit.strategy.presence != Presence.gone &&
-          checkTargetOf(work.op) is! StrategyTarget &&
           (_goneSince(edit.shown, work) || leftWithItsRow);
   if (settles && leftWithItsRow) {
     edit.shown = edit.shown.leftAtVersion(targetOf(work.op), work.version);
@@ -2544,12 +2543,18 @@ _Known? _knownRow(CloudQueue queue, Target row) {
     _ => result != null && shown.pageCurrent(result.page),
   };
   _Known? best = switch ((row, result)) {
-    (StrategyTarget(), _) => switch (shown.strategy) {
-      ShownRow(revision: final revision?, :final digest, :final life) =>
+    (StrategyTarget(), _) => switch ((
+      shown.strategy,
+      shown.strategyRevisionShown,
+    )) {
+      (
+        ShownRow(revision: final revision?, :final digest, :final life),
+        final seen?,
+      ) =>
         _KnownRow(
           null,
-          revision,
-          digest,
+          seen.revisionOnTheWire,
+          seen.revisionOnTheWire == revision ? digest : null,
           current: shown.listCurrent,
           life: life,
         ),
@@ -2956,6 +2961,9 @@ Step _answered(_Edit edit, int attempt, OpAnswer answer, ResultPoint point) {
       );
   switch (answer) {
     case AppliedAnswer(:final revision, :final life):
+      if (checkTargetOf(sent.op) is StrategyTarget) {
+        edit.shown = edit.shown.confirming(Version(revision, life: life));
+      }
       landed(revision, life: life, ours: true);
       edit.remove(entry.id, const Delivered(Delivery.applied));
     case NoopAnswer(

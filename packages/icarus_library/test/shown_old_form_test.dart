@@ -4,6 +4,7 @@ import 'package:icarus_library/icarus_library.dart';
 import 'package:icarus_library/src/cloud/codec.dart';
 import 'package:test/test.dart';
 
+import 'cloud_server.dart';
 import 'cloud_store_support.dart';
 import 'cloud_support.dart';
 import 'cloud_take_store_model_test.dart' show differences;
@@ -81,6 +82,52 @@ Future<void> sessionAndResult(LibraryStore store) async {
 }
 
 void main() {
+  test('a header record written before confirmedStrategy existed reads with '
+      'no floor, and otherwise as the same results', () async {
+    final storage = MemoryStorage();
+    final store = await openCloudStore(MemoryEngine(storage));
+    savedValue(
+      await store.addCloudStrategy(
+        testAccount,
+        stamped(headerReadOf(initialRows(), asked: false)),
+        stampedPages(pageReadsOf(initialRows())),
+      ),
+    );
+    savedValue(
+      await store.commitAs(
+        testAccount,
+        strategyId,
+        pageDelete('drop', 'page-b'),
+        seen: await seenIn(store),
+      ),
+    );
+    final server = Server()..rows = initialRows();
+    final sent = await claimAll(store);
+    await recordAll(store, [
+      for (final op in sent.ops)
+        OpAnswered(sent.attempt, server.apply(clientId, op), point: tick()),
+    ]);
+    await store.close();
+    final keys = storage.contents[area]!;
+    final header = jsonDecode(keys['read/header']!) as Map<String, Object?>;
+    expect(header, contains('confirmedStrategy'));
+    final before = {
+      ...keys,
+      'read/header': jsonEncode({...header}..remove('confirmedStrategy')),
+    };
+    final read = shownIn(before);
+    expect(read.confirmedStrategy, isNull);
+    expect(
+      shownToGroups(read)[const ListPiece()],
+      {...header}..remove('confirmedStrategy'),
+    );
+    final reopened = await openCloudStore(
+      MemoryEngine(MemoryStorage({...storage.contents, area: before})),
+    );
+    expect((await syncOf(reopened)).queue.shown.confirmedStrategy, isNull);
+    await reopened.close();
+  });
+
   test('results stored in the form of 347826100 open as the same results, '
       'and the first write moves them whole to the pieced form, the same as '
       'a store that never held the old form', () async {

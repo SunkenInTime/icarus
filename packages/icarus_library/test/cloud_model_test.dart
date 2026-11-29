@@ -458,6 +458,14 @@ final class Model {
       ) when now > was) {
         reference = server.rows;
         adoptedReplacement = true;
+        if (after.shown.confirmedStrategy case final floor?
+            when floor.lifeOnTheWire != now) {
+          throw StateError(
+            '$label adopted strategy life $now still holding the floor '
+            '$floor of an earlier life',
+          );
+        }
+        count('replaced strategies that start with no earlier floor');
       }
       checkRemovals(before, after, effects, event);
       client.queue = after;
@@ -610,6 +618,17 @@ final class Model {
     final drawn = client.visible.strategy;
     if (confirmed == null) return;
     final drawnAt = Version(drawn.revision, life: createdAtOf(drawn));
+    final listed = Version(
+      client.base.strategy.revision,
+      life: createdAtOf(client.base.strategy),
+    );
+    if (listed.lifeOnTheWire == confirmed.lifeOnTheWire &&
+        listed < confirmed &&
+        client.queue.landed.every(
+          (work) => checkTargetOf(work.op) is! StrategyTarget,
+        )) {
+      count('lists below the confirmed revision, nothing landed to raise it');
+    }
     if (drawnAt < confirmed) {
       throw StateError(
         '$label drew the strategy at $drawnAt, below $confirmed, which the '
