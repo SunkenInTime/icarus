@@ -3044,6 +3044,14 @@ Future<void> _run(Map<String, dynamic> step) async {
       _log(await expectCanvasIsTheStores(c));
     case 'expectStoreOwned':
       _log(expectStoreOwned(c, owned: value as bool));
+    case 'expectStoreEditable':
+      _log(expectStoreEditable(c));
+    case 'waitCanvasInStore':
+      _log(
+        await waitCanvasInStore(c, Duration(seconds: (value as num).toInt())),
+      );
+    case 'expectCanvasHeld':
+      _log(expectCanvasHeld(c));
     case 'storeAdd':
       final at = step['at'] as List;
       _log(

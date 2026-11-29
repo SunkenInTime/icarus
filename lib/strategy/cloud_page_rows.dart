@@ -95,8 +95,8 @@ bool drawable(NormalizedEntity drawn) {
       case ActivePageOverlayEntityType.pageDescriptor:
         return true;
       case ActivePageOverlayEntityType.pageContent:
-        final settings =
-            cloudObjectPayloadOrNull(decodeObject(drawn.payload)['settings']);
+        final settings = cloudObjectPayloadOrNull(
+            decodeObject(drawn.payload)['settings']);
         if (settings != null && settings.isNotEmpty) {
           StrategySettings.fromJson(settings);
         }
@@ -180,8 +180,8 @@ Map<EntitySyncKey, NormalizedEntity> normalizedRemoteEntities(
     ),
   };
 
-  for (final element
-      in (snapshot.elementsByPage[page.publicId] ?? const <RemoteElement>[])) {
+  for (final element in (snapshot.elementsByPage[page.publicId] ??
+      const <RemoteElement>[])) {
     final key = EntitySyncKey.element(page.publicId, element.publicId);
     entities[key] = NormalizedEntity(
       key: key,
@@ -259,7 +259,8 @@ Map<EntitySyncKey, NormalizedEntity> normalizedLocalEntities(
   // teammate) then rewrites no row after it, which would collide with a
   // teammate editing one of them; the server never renumbers either.
   int Function() freshSortIndexes(EntitySyncKeyKind kind) {
-    bool onPage(EntitySyncKey key) => key.pageId == pageId && key.kind == kind;
+    bool onPage(EntitySyncKey key) =>
+        key.pageId == pageId && key.kind == kind;
     var next = 1 +
         [
           for (final key in hydratedBaseKeys)
@@ -304,8 +305,8 @@ Map<EntitySyncKey, NormalizedEntity> normalizedLocalEntities(
     entities[key] = NormalizedEntity(
       key: key,
       overlayEntityType: ActivePageOverlayEntityType.element,
-      payload:
-          cloudElementPayload(kind: envelope.kind.name, data: envelope.payload),
+      payload: cloudElementPayload(
+          kind: envelope.kind.name, data: envelope.payload),
       sortIndex: stackedSortIndex(key, envelope.kind),
       revision: 0,
       deleted: false,
@@ -386,7 +387,8 @@ List<CollabElementEnvelope> collectLocalElementEnvelopes(CanvasOf canvas) {
   }
 
   for (final drawing in canvas.drawings) {
-    final encoded = jsonDecode(DrawingProvider.objectToJson([drawing])) as List;
+    final encoded =
+        jsonDecode(DrawingProvider.objectToJson([drawing])) as List;
     final payload = Map<String, dynamic>.from(
       (encoded.isEmpty ? <String, dynamic>{} : encoded.first) as Map,
     )..putIfAbsent('elementType', () => CollabElementKind.drawing.name);
@@ -452,7 +454,8 @@ ActivePageOverlayEntry overlayFromDesiredEntity({
     desiredSortIndex: desired.sortIndex,
     deletion: desired.deleted,
     baseRevision: existingOverlay?.baseRevision ?? hydratedBase?.revision,
-    baseDeleted: existingOverlay?.baseDeleted ?? hydratedBase?.deleted ?? false,
+    baseDeleted:
+        existingOverlay?.baseDeleted ?? hydratedBase?.deleted ?? false,
     dirtyAt: DateTime.now(),
   );
 }
@@ -502,7 +505,8 @@ StrategyOp? strategyOpFromOverlay({
               overlay, baseRevision, hydratedBaseByEntityKey),
         );
       }
-      final payload = Map<String, dynamic>.from(overlay.desiredPayload as Map);
+      final payload =
+          Map<String, dynamic>.from(overlay.desiredPayload as Map);
       return overlay.baseRevision == null || overlay.baseDeleted
           ? ElementAddOp(
               opId: const Uuid().v4(),
@@ -541,7 +545,8 @@ StrategyOp? strategyOpFromOverlay({
               overlay, baseRevision, hydratedBaseByEntityKey),
         );
       }
-      final payload = Map<String, dynamic>.from(overlay.desiredPayload as Map);
+      final payload =
+          Map<String, dynamic>.from(overlay.desiredPayload as Map);
       return overlay.baseRevision == null || overlay.baseDeleted
           ? LineupAddOp(
               opId: const Uuid().v4(),
