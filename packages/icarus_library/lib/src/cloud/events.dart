@@ -3,7 +3,6 @@ import 'package:collection/collection.dart';
 import '../ops.dart';
 import '../outcome.dart';
 import '../rows.dart';
-import 'op_facts.dart' show restoreNotTaken;
 import 'pending.dart';
 import 'pictures.dart';
 
@@ -125,7 +124,6 @@ EditMaking editOf(
   required Authored authored,
   String? rowPage,
 }) => switch ((op, rowPage)) {
-  (final PageRestoreOp restore, _) => restoreNotTaken(restore),
   (
     ElementPatchOp(merge: FieldMerge(base: null)) ||
         LineupGroupPatchOp(merge: FieldMerge(base: null)),
@@ -142,6 +140,7 @@ EditMaking editOf(
     PageAddOp(:final pagePublicId) ||
         PagePatchOp(:final pagePublicId) ||
         PageReorderOp(:final pagePublicId) ||
+        PageRestoreOp(:final pagePublicId) ||
         PageSettingsPatchOp(:final pagePublicId) ||
         ElementAddOp(:final pagePublicId) ||
         ElementDeleteOp(:final pagePublicId) ||
@@ -168,13 +167,13 @@ EditMaking editOf(
 };
 
 Edit editOfAnotherLife(StrategyOp op) => PlainEdit._(op, switch (op) {
-  final PageRestoreOp restore => restoreNotTaken(restore),
   StrategyPatchOp() => const StrategyWide(),
   PageAddOp(:final pagePublicId) ||
   PagePatchOp(:final pagePublicId) ||
   PageReorderOp(:final pagePublicId) ||
   PageSettingsPatchOp(:final pagePublicId) ||
   PageDeleteOp(:final pagePublicId) ||
+  PageRestoreOp(:final pagePublicId) ||
   ElementAddOp(:final pagePublicId) ||
   ElementDeleteOp(:final pagePublicId) ||
   ElementReorderOp(:final pagePublicId) ||

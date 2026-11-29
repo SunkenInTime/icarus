@@ -239,7 +239,7 @@ Decoded<QueueEntry> decodeEntry(
         stored: plainJson(stored),
       );
     case 'op':
-      final op = fields.decoded('op', _queuedOp);
+      final op = fields.decoded('op', StrategyOp.decode);
       final scope = fields.decoded('scope', _scope);
       final authored = fields.decoded('authored', _authored);
       final authoredIn = fields.whole('authoredIn');
@@ -616,7 +616,7 @@ CloudRowReading<AttemptFact> attemptFromText(int number, String text) =>
         if (fields.json['ops'] case final List<Object?> list
             when list.isNotEmpty) {
           for (final raw in list) {
-            switch (_queuedOp(adoptJson(raw))) {
+            switch (StrategyOp.decode(adoptJson(raw))) {
               case Read(:final value) when ids.add(value.opId):
                 ops.add(value);
               case Read():
@@ -929,7 +929,7 @@ CloudRowReading<LandedWork> landedFromText(
   (json) => JsonFields.read(json, 'landed work', (fields) {
     _versioned(fields, 'landed work');
     if (attempt < 1 || position < 0) fields.reject('an impossible landing');
-    final op = fields.decoded('op', _queuedOp);
+    final op = fields.decoded('op', StrategyOp.decode);
     final revision = fields.whole('revision');
     if (revision < 1) fields.reject('revisions start at 1');
     final life = _lifeOf(fields);
@@ -1899,16 +1899,6 @@ ShownReading shownFromGroups(
     ),
   );
 }
-
-const restoreNotTakenProblem =
-    'a page restore, which this version does not take';
-
-Decoded<StrategyOp> _queuedOp(Object? json) => switch (StrategyOp.decode(
-  json,
-)) {
-  Read(value: PageRestoreOp()) => CouldNotRead(json, restoreNotTakenProblem),
-  final read => read,
-};
 
 TrashListed _trashFrom(Object? raw, Object? unreadable) {
   if (unreadable case final String problem) return TrashUnreadable(problem);

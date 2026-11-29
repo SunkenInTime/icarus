@@ -2045,6 +2045,21 @@ extension _CloudStore on LibraryStore {
       case Done(:final value):
         rows = value;
     }
+    for (final op in asked) {
+      rows = restoringFrom(rows, op, queue.shown);
+      switch (op) {
+        case PageRestoreOp(:final pagePublicId)
+            when rows.page(pagePublicId) == null:
+          return Refused(RestoreNotTaken(pagePublicId));
+        case PageSettingsPatchOp(:final pagePublicId)
+            when rows.page(pagePublicId) is LivePage &&
+                rows.settingsOf(pagePublicId) == null &&
+                !contentKnown(queue, pagePublicId):
+          return Refused(SettingsNeedContent(pagePublicId));
+        case _:
+          break;
+      }
+    }
     final madeAs = madeAsIn(queue.session.number, made);
     final pagesAsSeen = {
       for (final op in asked)
@@ -2111,7 +2126,7 @@ extension _CloudStore on LibraryStore {
       final List<(StrategyOp, StrategyOp)> ops;
       switch (op) {
         case PageAddOp(copyContentFromPagePublicId: final source?)
-            when !queue.shown.content.containsKey(source):
+            when !contentKnown(queue, source):
           return Refused(CopyNeedsContent(source));
         case PageAddOp(copyContentFromPagePublicId: final source?):
           if (_copyStop(rows, source) case final stop?) return Refused(stop);
