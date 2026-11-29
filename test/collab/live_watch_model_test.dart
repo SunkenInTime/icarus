@@ -13,6 +13,7 @@ const _steps = 400;
 const _startsInAMinute = 7;
 const _failuresAtTheSlowestStep = 7;
 const _minute = Duration(seconds: 60);
+const _backoffMs = [500, 1000, 2000, 4000, 8000, 16000, 30000];
 
 final class _Watched {
   _Watched(this.key, this.generation, this.at);
@@ -52,16 +53,32 @@ final class _Model {
       },
       onValue: (key, value) {
         final applied = random.nextDouble() < 0.9;
+        lastApplied = applied;
         if (applied) {
           appliedSinceShow = true;
           goneToldThisStretch = false;
         }
+        if (random.nextInt(30) == 0) _showFromInsideAnAnswer();
         return applied;
+      },
+      onError: (key, error) {
+        errorsHeard++;
+        if (random.nextInt(30) == 0) _showFromInsideAnAnswer();
       },
       isGoneOrRefused: (error) => error == 'gone',
       onGoneOrRefused: (key, error) => toldGone++,
       report: (_, __) {},
-      timer: (after, then) => Timer(after, then),
+      timer: (after, then) {
+        timersMade++;
+        if (watch.state case NotListening(:final failed)
+            when after != LiveWatch.onChipAfter) {
+          final step = failed < _backoffMs.length ? failed : _backoffMs.length;
+          _check(after == Duration(milliseconds: _backoffMs[step - 1]),
+              'a retry after ${after.inMilliseconds} ms at $failed failed');
+          count('a retry checked against the table');
+        }
+        return Timer(after, then);
+      },
     );
   }
 
@@ -75,6 +92,10 @@ final class _Model {
   var appliedSinceShow = false;
   var toldGone = 0;
   var goneToldThisStretch = false;
+  var errorsHeard = 0;
+  var timersMade = 0;
+  bool? lastApplied;
+  var shownFromInside = false;
   var attemptsSinceShow = 0;
   var attemptsBefore = 0;
   var settledSinceLastFailed = false;
@@ -103,6 +124,18 @@ final class _Model {
     slowestStepAt = null;
   }
 
+  void _showFromInsideAnAnswer() {
+    final key = random.nextInt(5) == 0
+        ? null
+        : _keys.where((k) => k != shown).elementAt(random.nextInt(2));
+    log.add('show $key from inside an answer');
+    _pageChanged(key);
+    shown = key;
+    shownFromInside = true;
+    count('a page shown from inside an answer');
+    watch.show(key);
+  }
+
   void step() {
     final before = watch.state;
     final liveBefore = current;
@@ -116,6 +149,7 @@ final class _Model {
       final key = random.nextInt(5) == 0 ? null : _keys[random.nextInt(3)];
       log.add('show $key');
       final retryBefore = watch.retryPending;
+      final timersBefore = timersMade;
       if (key != shown) {
         _pageChanged(key);
         count('a page change');
@@ -128,7 +162,7 @@ final class _Model {
       if (!changed) {
         _check(identical(watch.state, before),
             'a show of the same page changed the state');
-        _check(watch.retryPending == retryBefore,
+        _check(watch.retryPending == retryBefore && timersMade == timersBefore,
             'a show of the same page moved the retry');
       }
     } else if (roll < 14) {
@@ -159,7 +193,10 @@ final class _Model {
       final retryBefore = watch.retryPending;
       final chipBefore = watch.chipTimerPending;
       final toldBefore = toldGone;
+      final errorsBefore = errorsHeard;
       var told = 0;
+      shownFromInside = false;
+      lastApplied = null;
       final event = random.nextInt(10);
       if (event < 6) {
         log.add('value on ${target.key}#${target.generation}');
@@ -182,6 +219,9 @@ final class _Model {
           log.add('$error on ${target.key}#${target.generation}');
           target.controller.addError(error);
           count(isStale ? 'an error from an old watch' : 'an error');
+          if (!isStale && before is AnswersWithAnError<String>) {
+            count('an error while already answering with an error');
+          }
         } else {
           log.add('end of ${target.key}#${target.generation}');
           unawaited(target.controller.close());
@@ -189,8 +229,24 @@ final class _Model {
         }
       }
       async.flushMicrotasks();
-      _check(toldGone == toldBefore + told,
+      final applied = lastApplied;
+      if (!isStale && event < 6 && !shownFromInside && applied != null) {
+        _check(
+            applied
+                ? watch.state is Listening<String>
+                : watch.state is AnswersWithAnError<String>,
+            'an answer ${applied ? '' : 'not '}applied left the state '
+            '${watch.state.runtimeType}');
+        if (!applied && before is WaitingForAnswer<String>) {
+          count('a first answer not applied');
+        }
+      }
+      _check(toldGone == toldBefore + (shownFromInside ? 0 : told),
           'gone or refused not told exactly once a stretch');
+      _check(
+          errorsHeard ==
+              errorsBefore + (!isStale && event >= 6 && event < 8 ? 1 : 0),
+          'an error answer did not reach the user exactly once');
       if (isStale) {
         _check(
             identical(watch.state, stateBefore) || watch.state == stateBefore,
@@ -262,6 +318,7 @@ final class _Model {
   }
 
   void checkInvariants() {
+    if (violations.isNotEmpty) fail(violations.first);
     final state = watch.state;
     final live = watches.where((w) => w.controller.hasListener).toList();
     _check(live.length <= 1, 'more than one live watch');
@@ -320,10 +377,14 @@ final class _Model {
         '$starts starts in a minute with the count never reset');
   }
 
+  final violations = <String>[];
+
   void _check(bool holds, String what) {
-    if (!holds) {
-      fail('$what after: ${log.skip(max(0, log.length - 30)).join(' | ')}');
-    }
+    if (holds) return;
+    final broken =
+        '$what after: ${log.skip(max(0, log.length - 30)).join(' | ')}';
+    violations.add(broken);
+    fail(broken);
   }
 }
 
@@ -350,23 +411,27 @@ void main() {
     printOnFailure('$totals');
     if (_from == 0 && _seeds >= 300) {
       for (final MapEntry(key: shape, value: least) in const {
-        'a page change': 5200,
+        'a page change': 5280,
         'show of the same page': 1700,
-        'close': 1080,
-        'a value': 11500,
-        'a value from an old watch': 1900,
-        'an error': 3900,
-        'an error from an old watch': 620,
-        'an end': 3900,
-        'the end of an old watch': 650,
-        'online while not listening': 700,
-        'two or more failures in a row': 12500,
-        'a watch heard and failing before it settled': 3300,
-        'a watch settled': 340,
-        'the end of a settled watch': 200,
-        'a start at the slowest step': 400,
-        'a first gone in a stretch': 1700,
-        'time passing': 29000,
+        'close': 1140,
+        'a value': 11370,
+        'a value from an old watch': 2230,
+        'an error': 3790,
+        'an error from an old watch': 690,
+        'an error while already answering with an error': 760,
+        'an end': 3730,
+        'the end of an old watch': 730,
+        'online while not listening': 640,
+        'two or more failures in a row': 11140,
+        'a watch heard and failing before it settled': 3120,
+        'a watch settled': 320,
+        'the end of a settled watch': 170,
+        'a start at the slowest step': 270,
+        'a first gone in a stretch': 1650,
+        'a page shown from inside an answer': 480,
+        'a retry checked against the table': 5750,
+        'a first answer not applied': 360,
+        'time passing': 29090,
       }.entries) {
         expect(totals[shape] ?? 0, greaterThan(least), reason: shape);
       }

@@ -67,6 +67,7 @@ final class LiveWatch<K, V> {
   LiveWatch({
     required Stream<V> Function(K key) start,
     required bool Function(K key, V value) onValue,
+    required void Function(K key, Object error) onError,
     required bool Function(Object error) isGoneOrRefused,
     required void Function(K key, Object error) onGoneOrRefused,
     required void Function(String what, Object? error) report,
@@ -74,6 +75,7 @@ final class LiveWatch<K, V> {
     LiveWatchTimer? timer,
   })  : _start = start,
         _onValue = onValue,
+        _onError = onError,
         _isGoneOrRefused = isGoneOrRefused,
         _onGoneOrRefused = onGoneOrRefused,
         _report = report,
@@ -89,6 +91,7 @@ final class LiveWatch<K, V> {
 
   final Stream<V> Function(K key) _start;
   final bool Function(K key, V value) _onValue;
+  final void Function(K key, Object error) _onError;
   final bool Function(Object error) _isGoneOrRefused;
   final void Function(K key, Object error) _onGoneOrRefused;
   final void Function(String what, Object? error) _report;
@@ -137,38 +140,37 @@ final class LiveWatch<K, V> {
     final generation = ++_generation;
     _become(WaitingForAnswer(key, failed: _failed, onChip: onChip));
     _armChip(key);
-    final Stream<V> stream;
     try {
-      stream = _start(key);
+      _handle = _start(key).listen(
+        (value) {
+          if (generation != _generation) return;
+          _heard(key, value, generation);
+        },
+        onError: (Object error) {
+          if (generation != _generation) return;
+          _answeredWithAnError(key, error, generation);
+        },
+        onDone: () {
+          if (generation != _generation) return;
+          _handle = null;
+          _report('The watch of $key ended.', null);
+          _unheard(key, UnheardBecause.ended);
+        },
+      );
     } catch (error) {
       _report('Watching $key could not start.', error);
       _unheard(key, UnheardBecause.startFailed);
-      return;
     }
-    _handle = stream.listen(
-      (value) {
-        if (generation != _generation) return;
-        _heard(key, value);
-      },
-      onError: (Object error) {
-        if (generation != _generation) return;
-        _answeredWithAnError(key, error);
-      },
-      onDone: () {
-        if (generation != _generation) return;
-        _handle = null;
-        _report('The watch of $key ended.', null);
-        _unheard(key, UnheardBecause.ended);
-      },
-    );
   }
 
-  void _heard(K key, V value) {
+  void _heard(K key, V value, int generation) {
     final applied = _onValue(key, value);
+    if (generation != _generation) return;
     if (!applied) {
-      if (_state is Listening<K>) {
+      if (_state is! AnswersWithAnError<K>) {
         _cancelSettle();
-        _become(AnswersWithAnError(key, failed: _failed, onChip: false));
+        _become(
+            AnswersWithAnError(key, failed: _failed, onChip: _state.onChip));
         _armChip(key);
       }
       return;
@@ -183,10 +185,13 @@ final class LiveWatch<K, V> {
     });
   }
 
-  void _answeredWithAnError(K key, Object error) {
+  void _answeredWithAnError(K key, Object error, int generation) {
+    _onError(key, error);
+    if (generation != _generation) return;
     if (_isGoneOrRefused(error) && !_toldGoneOrRefused) {
       _toldGoneOrRefused = true;
       _onGoneOrRefused(key, error);
+      if (generation != _generation) return;
     }
     _cancelSettle();
     if (_state is AnswersWithAnError<K>) return;

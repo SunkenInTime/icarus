@@ -1,5 +1,13 @@
 import 'dart:async';
 
+final class OpenPageWatch {
+  OpenPageWatch(this.page, this.end, this.fail);
+
+  final String page;
+  final void Function() end;
+  final void Function(Object error) fail;
+}
+
 abstract final class HeldPageWatch {
   static Completer<void>? _hold;
   static final List<String> waiting = [];
@@ -7,7 +15,7 @@ abstract final class HeldPageWatch {
   static void Function(String what, String pagePublicId)? told;
   static var down = false;
   static var started = 0;
-  static ({String page, void Function() end, void Function(Object) fail})? open;
+  static OpenPageWatch? open;
 
   static void hold() => _hold ??= Completer<void>();
 
@@ -27,23 +35,19 @@ abstract final class HeldPageWatch {
     }
     StreamSubscription<T>? inner;
     late final StreamController<T> held;
-    late final ({
-      String page,
-      void Function() end,
-      void Function(Object) fail
-    }) handle;
+    late final OpenPageWatch handle;
     void forget() {
       if (identical(open, handle)) open = null;
     }
 
-    handle = (
-      page: pagePublicId,
-      end: () {
+    handle = OpenPageWatch(
+      pagePublicId,
+      () {
         forget();
         unawaited(inner?.cancel());
         unawaited(held.close());
       },
-      fail: (error) => held.addError(error),
+      (error) => held.addError(error),
     );
     held = StreamController<T>(
       sync: true,

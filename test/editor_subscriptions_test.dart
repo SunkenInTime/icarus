@@ -287,7 +287,7 @@ void main() {
       (
         'UNAUTHENTICATED',
         'page',
-        (recoveries: 1, rereads: '', upgradeAsked: false)
+        (recoveries: 3, rereads: '', upgradeAsked: false)
       ),
       (
         'FORBIDDEN',

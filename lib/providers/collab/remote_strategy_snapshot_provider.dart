@@ -81,6 +81,7 @@ class RemoteEditorSnapshotNotifier
   late final _pageWatch = LiveWatch<String, RemotePageSnapshot>(
     start: _watchPage,
     onValue: _heardPage,
+    onError: _pageWatchAnswered,
     isGoneOrRefused: (error) =>
         isTypedConvexNotFoundError(error) ||
         isTypedConvexForbiddenError(error) ||
@@ -144,13 +145,14 @@ class RemoteEditorSnapshotNotifier
     ref.listen<bool>(clientUpgradeRequiredProvider, (previous, next) {
       if (previous == true && !next) unawaited(refresh());
     });
+    ref.listen<bool>(authProvider.select((auth) => auth.hasActiveAuthIncident),
+        (previous, next) {
+      if (previous == true && !next) unawaited(refresh());
+    });
     ref.listen<bool>(cloudOfflineProvider, (previous, next) {
       if (previous != true || next) return;
-      if (_showsCopy) {
-        unawaited(refresh());
-      } else {
-        _pageWatch.online();
-      }
+      _pageWatch.online();
+      if (_showsCopy) unawaited(refresh());
     });
     return null;
   }
@@ -565,12 +567,14 @@ class RemoteEditorSnapshotNotifier
 
   void _watchShownPage() {
     final pageId = _activePagePublicId;
-    final shown = state.valueOrNull?.activePage;
+    final snapshot = state.valueOrNull;
+    final shown = snapshot?.activePage;
     final nothingToWatch = pageId == null ||
         _activeStrategyPublicId == null ||
         shown == null ||
         shown.page.publicId != pageId ||
-        shown.madeHere;
+        (shown.madeHere &&
+            !snapshot!.shell.pages.any((page) => page.publicId == pageId));
     _pageWatch.show(nothingToWatch ? null : pageId);
   }
 
@@ -614,6 +618,11 @@ class RemoteEditorSnapshotNotifier
           source: 'remote_editor:page_subscription');
       return;
     }
+    _reportWarning(what,
+        source: 'remote_editor:page_subscription', error: error);
+  }
+
+  void _pageWatchAnswered(String pagePublicId, Object error) {
     if (_readsAsSignedIn && isConvexUnauthenticatedError(error)) {
       unawaited(ref.read(authProvider.notifier).reportConvexUnauthenticated(
             source: 'remote_editor:page_subscription',
@@ -623,8 +632,6 @@ class RemoteEditorSnapshotNotifier
       return;
     }
     ref.read(clientUpgradeRequiredProvider.notifier).noteError(error);
-    _reportWarning(what,
-        source: 'remote_editor:page_subscription', error: error);
   }
 
   /// Whether reads would go unanswered right now, so the copy is read
