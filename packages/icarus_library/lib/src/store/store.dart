@@ -1874,9 +1874,7 @@ final class LibraryStore {
         _unsaved.remove(digest);
         return List<ChangeAnswer>.unmodifiable([
           for (final op in asked)
-            if (writtenAnswers[op.opId] ?? alreadyStored[op.opId]
-                case final answer?)
-              answer,
+            ?(writtenAnswers[op.opId] ?? alreadyStored[op.opId]),
         ]);
       });
       if (result case Saved()) {
