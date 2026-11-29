@@ -22,6 +22,8 @@ class StorePageLoading extends ConsumerWidget {
     return Center(
       child: Container(
         key: const ValueKey('store-page-loading'),
+        constraints: const BoxConstraints(maxWidth: 360),
+        margin: const EdgeInsets.all(16),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
           color: theme.card,
@@ -38,13 +40,16 @@ class StorePageLoading extends ConsumerWidget {
               ),
               const SizedBox(width: 10),
             ],
-            Text(
-              notRead.needsConnection
-                  ? context.l10n.storePageNeedsConnection
-                  : context.l10n.storePageLoading,
-              style: TextStyle(
-                fontSize: 14,
-                color: theme.mutedForeground,
+            Flexible(
+              child: Text(
+                notRead.needsConnection
+                    ? context.l10n.storePageNeedsConnection
+                    : context.l10n.storePageLoading,
+                softWrap: true,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: theme.mutedForeground,
+                ),
               ),
             ),
           ],
