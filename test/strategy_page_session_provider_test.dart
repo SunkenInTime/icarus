@@ -170,12 +170,11 @@ class _FakeRemoteEditorNotifier extends RemoteEditorSnapshotNotifier {
   }
 
   @override
-  Future<ShownPageWatch> watchShownPage() async {
+  Future<void> watchShownPage() async {
     final shown = state.valueOrNull?.activePage?.page.publicId;
-    if (shown == null) return const ShownPageWatched();
+    if (shown == null) return;
     watchedPageIds.add(shown);
     await holdSelectingAPage?.call(shown);
-    return const ShownPageWatched();
   }
 
   /// While set, a refresh reads nothing, as a read refused or cut off.

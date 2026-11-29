@@ -335,6 +335,7 @@
   "syncButtonSyncingTitle": "正在同步更改",
   "syncButtonOfflineTitle": "离线工作中",
   "syncButtonSyncedExplanation": "你的战术已安全保存在云端。",
+  "syncButtonPageUnheardTooltip": "已保存 · 此页面可能不是最新",
   "syncButtonEditingExplanation": "完成编辑或切换页面，即可将此更改发送到云端。",
   "syncButtonSyncingOtherExplanation": "云端资料库中已保存的更改正在后台发送。",
   "syncButtonSyncingExplanation": "你的编辑正在发送到云端。可以继续工作，这会在后台完成。",

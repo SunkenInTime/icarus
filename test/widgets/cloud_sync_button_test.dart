@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/strategy_view.dart';
 import 'package:icarus/strategy/autosave_before_exit.dart';
 import 'package:icarus/providers/auth_provider.dart';
@@ -721,6 +722,49 @@ void main() {
       "Offline. Showing this computer's copy from $time · 1 change saved on "
       'this computer',
     );
+  });
+
+  testWidgets(
+      'synced work on a page not getting live updates says so only once it '
+      'has lasted, and says Synced again when the page is heard', (tester) async {
+    final container = _createContainer(sessionStatus: ConvexAuthStatus.ready);
+    addTearDown(container.dispose);
+    await container.read(convexConnectionProvider.future);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const ShadApp(
+          home:
+              Scaffold(body: CloudSyncButton(style: kEditorToolbarButtonStyle)),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(_syncTooltip(tester), 'Synced');
+
+    final listening = container.read(shownPageListeningProvider.notifier);
+    listening.state = const NotListeningToShownPage(
+      'page-1',
+      because: ShownPageUnheardBecause.ended,
+      attempt: 1,
+      showsOnChip: false,
+    );
+    await tester.pump();
+    expect(_syncTooltip(tester), 'Synced');
+
+    listening.state = const NotListeningToShownPage(
+      'page-1',
+      because: ShownPageUnheardBecause.ended,
+      attempt: 2,
+      showsOnChip: true,
+    );
+    await tester.pump();
+    expect(_syncButton('synced'), findsOneWidget);
+    expect(_syncTooltip(tester), 'Saved · this page may be out of date');
+
+    listening.state = const ListeningToShownPage('page-1');
+    await tester.pump();
+    expect(_syncTooltip(tester), 'Synced');
   });
 
   testWidgets('an active text draft can never appear synced', (tester) async {

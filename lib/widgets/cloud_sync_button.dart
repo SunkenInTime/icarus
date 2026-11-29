@@ -18,6 +18,7 @@ import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/strategy_conflict_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
+import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/lineup_group_changes.dart';
@@ -341,6 +342,9 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
 
     final shownCopy = ref.watch(editorShownCopyProvider);
     final waiting = ref.watch(openStrategyUnsentChangesProvider);
+    final pageUnheard = ref.watch(
+      shownPageListeningProvider.select((listening) => listening.showsOnChip),
+    );
     final syncTooltip = status == _SyncStatus.offline && shownCopy != null
         ? _copyTooltip(context, shownCopy.copiedAt, waiting: waiting)
         : _tooltip(
@@ -348,6 +352,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
             status,
             saveState.lastPersistedAt,
             waiting: waiting,
+            pageUnheard: pageUnheard,
           );
     // The editor carries no status chips, so a viewer learns here why their
     // edits do not stick.
@@ -489,8 +494,11 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     _SyncStatus status,
     DateTime? lastSynced, {
     required int waiting,
+    required bool pageUnheard,
   }) {
     switch (status) {
+      case _SyncStatus.synced when pageUnheard:
+        return l10n.syncButtonPageUnheardTooltip;
       case _SyncStatus.synced:
         return lastSynced == null
             ? l10n.syncButtonSyncedTooltip

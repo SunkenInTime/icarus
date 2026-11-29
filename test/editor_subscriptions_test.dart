@@ -277,7 +277,6 @@ void main() {
     }
 
     const shell = 'the shell';
-    const both = 'the shell, the page';
     for (final (code, watch, expected) in <(String, String, Outcome)>[
       (
         'UNAUTHENTICATED',
@@ -297,7 +296,7 @@ void main() {
       (
         'FORBIDDEN',
         'page',
-        (recoveries: 0, rereads: both, upgradeAsked: false)
+        (recoveries: 0, rereads: '', upgradeAsked: false)
       ),
       (
         'CLIENT_UPGRADE_REQUIRED',
@@ -317,7 +316,7 @@ void main() {
       (
         'NOT_FOUND',
         'page',
-        (recoveries: 0, rereads: both, upgradeAsked: false)
+        (recoveries: 0, rereads: '', upgradeAsked: false)
       ),
       (
         'A_CODE_THIS_CLIENT_DOES_NOT_KNOW',
@@ -327,7 +326,7 @@ void main() {
       (
         'A_CODE_THIS_CLIENT_DOES_NOT_KNOW',
         'page',
-        (recoveries: 0, rereads: both, upgradeAsked: false)
+        (recoveries: 0, rereads: '', upgradeAsked: false)
       ),
     ]) {
       test('$code on the $watch watch, the page watched in slices', () async {

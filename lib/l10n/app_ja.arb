@@ -335,6 +335,7 @@
   "syncButtonSyncingTitle": "変更を同期中",
   "syncButtonOfflineTitle": "オフラインで作業中",
   "syncButtonSyncedExplanation": "作戦はクラウドに安全に保存されています。",
+  "syncButtonPageUnheardTooltip": "保存済み · このページは最新でない可能性",
   "syncButtonEditingExplanation": "編集を終えるかページを切り替えると、この変更がクラウドに送信されます。",
   "syncButtonSyncingOtherExplanation": "クラウドライブラリの保存済みの変更をバックグラウンドで送信しています。",
   "syncButtonSyncingExplanation": "編集内容をクラウドに送信しています。バックグラウンドで行われるので、そのまま作業を続けられます。",

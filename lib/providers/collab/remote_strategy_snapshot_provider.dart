@@ -57,19 +57,54 @@ class StrategyNotKeptOffline implements Exception {
   String toString() => 'StrategyNotKeptOffline($strategyPublicId)';
 }
 
-sealed class ShownPageWatch {
-  const ShownPageWatch();
+sealed class ShownPageListening {
+  const ShownPageListening();
+
+  bool get showsOnChip => false;
 }
 
-final class ShownPageWatched extends ShownPageWatch {
-  const ShownPageWatched();
+final class NoShownPageToListenTo extends ShownPageListening {
+  const NoShownPageToListenTo();
 }
 
-final class ShownPageNotWatched extends ShownPageWatch {
-  const ShownPageNotWatched(this.error);
+final class ListeningToShownPage extends ShownPageListening {
+  const ListeningToShownPage(this.pagePublicId);
 
-  final Object error;
+  final String pagePublicId;
 }
+
+final class ShownPageAnswersWithAnError extends ShownPageListening {
+  const ShownPageAnswersWithAnError(
+    this.pagePublicId, {
+    required this.showsOnChip,
+  });
+
+  final String pagePublicId;
+
+  @override
+  final bool showsOnChip;
+}
+
+enum ShownPageUnheardBecause { startFailed, ended }
+
+final class NotListeningToShownPage extends ShownPageListening {
+  const NotListeningToShownPage(
+    this.pagePublicId, {
+    required this.because,
+    required this.attempt,
+    required this.showsOnChip,
+  });
+
+  final String pagePublicId;
+  final ShownPageUnheardBecause because;
+  final int attempt;
+
+  @override
+  final bool showsOnChip;
+}
+
+final shownPageListeningProvider =
+    StateProvider<ShownPageListening>((ref) => const NoShownPageToListenTo());
 
 /// Owns the editor's bounded live read set: one shell and one active page.
 ///
@@ -88,7 +123,10 @@ class RemoteEditorSnapshotNotifier
   String? _shareToken;
   StreamSubscription<RemoteStrategyShell>? _shellSubscription;
   StreamSubscription<RemotePageSnapshot>? _pageSubscription;
-  String? _subscribedPagePublicId;
+  ShownPageListening _listening = const NoShownPageToListenTo();
+  Timer? _listenAgain;
+  Timer? _unheardLongEnough;
+  var _disposed = false;
   Timer? _refreshDebounce;
   int _pageEpoch = 0;
 
@@ -133,12 +171,20 @@ class RemoteEditorSnapshotNotifier
 
   @override
   Future<RemoteEditorSnapshot?> build() async {
-    ref.onDispose(_disposeSubscriptions);
+    ref.onDispose(() {
+      _disposed = true;
+      _disposeSubscriptions();
+    });
     ref.listen<bool>(clientUpgradeRequiredProvider, (previous, next) {
       if (previous == true && !next) unawaited(refresh());
     });
     ref.listen<bool>(cloudOfflineProvider, (previous, next) {
-      if (previous == true && !next && _showsCopy) unawaited(refresh());
+      if (previous != true || next) return;
+      if (_showsCopy) {
+        unawaited(refresh());
+      } else {
+        _listenAgainNow();
+      }
     });
     return null;
   }
@@ -250,7 +296,7 @@ class RemoteEditorSnapshotNotifier
     final epoch = ++_pageEpoch;
     await _pageSubscription?.cancel();
     _pageSubscription = null;
-    _subscribedPagePublicId = null;
+    _stopListening();
 
     final current = state.valueOrNull;
     if (current != null) {
@@ -286,41 +332,19 @@ class RemoteEditorSnapshotNotifier
     _activePagePublicId = fetched.page.publicId;
     _readEpoch += 1;
     _pageEpoch += 1;
-    _subscribedPagePublicId = null;
+    _stopListening();
     _replacePage(fetched);
   }
 
-  Future<ShownPageWatch> watchShownPage() async {
+  Future<void> watchShownPage() async {
     final strategyPublicId = _activeStrategyPublicId;
     final pagePublicId = _activePagePublicId;
     if (strategyPublicId == null ||
         pagePublicId == null ||
-        pagePublicId == _subscribedPagePublicId) {
-      return const ShownPageWatched();
+        _listensTo(pagePublicId)) {
+      return;
     }
-    try {
-      await _startPageSubscription(strategyPublicId, pagePublicId);
-      return const ShownPageWatched();
-    } catch (error, stackTrace) {
-      _reportWarning(
-        'Watching the page shown after a page switch failed; trying again.',
-        source: 'remote_editor:page_watch_after_switch',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      _refreshDebounce?.cancel();
-      _refreshDebounce = Timer(
-        const Duration(milliseconds: 120),
-        () => unawaited(refresh().then((_) {},
-            onError: (Object error, StackTrace stackTrace) => _reportWarning(
-                  'Watching the page shown after a page switch failed again.',
-                  source: 'remote_editor:page_watch_after_switch',
-                  error: error,
-                  stackTrace: stackTrace,
-                ))),
-      );
-      return ShownPageNotWatched(error);
-    }
+    await _startPageSubscription(strategyPublicId, pagePublicId);
   }
 
   Future<void> refresh() async {
@@ -331,7 +355,7 @@ class RemoteEditorSnapshotNotifier
     // live read yet: a read that worked starts one.
     final pageId = _activePagePublicId;
     if (pageId != null &&
-        pageId != _subscribedPagePublicId &&
+        !_listensTo(pageId) &&
         strategyPublicId == _activeStrategyPublicId &&
         state.valueOrNull?.activePage?.page.publicId == pageId) {
       await _startPageSubscription(strategyPublicId, pageId);
@@ -606,10 +630,16 @@ class RemoteEditorSnapshotNotifier
     final left = _pageSubscription;
     try {
       await left?.cancel();
+    } catch (error, stackTrace) {
+      _reportWarning(
+        'Ending the watch of the page shown before failed.',
+        source: 'remote_editor:page_watch_end',
+        error: error,
+        stackTrace: stackTrace,
+      );
     } finally {
       if (epoch == _pageEpoch && _pageSubscription == left) {
         _pageSubscription = null;
-        _subscribedPagePublicId = null;
       }
     }
     if (!ownsTheWatch()) return;
@@ -618,9 +648,13 @@ class RemoteEditorSnapshotNotifier
     if (shown != null &&
         shown.madeHere &&
         shown.page.publicId == pagePublicId) {
+      _stopListening();
       return;
     }
-    _subscribedPagePublicId = pagePublicId;
+    bool current() =>
+        epoch == _pageEpoch &&
+        _activeStrategyPublicId == strategyPublicId &&
+        _activePagePublicId == pagePublicId;
     try {
       CloudUsageMeter.instance.pageWatched(
         shown != null && shown.page.publicId == pagePublicId
@@ -633,26 +667,176 @@ class RemoteEditorSnapshotNotifier
             pagePublicId: pagePublicId,
             shareToken: _shareToken,
           );
+      _listenAgain?.cancel();
+      _listen(ListeningToShownPage(pagePublicId));
       _pageSubscription =
           (driveBuild ? HeldPageWatch.of(watch, pagePublicId) : watch).listen(
         (page) {
           _keepPage(page, askedAt: DateTime.now(), scope: scope);
-          if (epoch != _pageEpoch ||
-              _activeStrategyPublicId != strategyPublicId ||
-              _activePagePublicId != pagePublicId ||
-              ref.read(authProvider).hasActiveAuthIncident) return;
+          if (!current() || ref.read(authProvider).hasActiveAuthIncident) {
+            return;
+          }
+          _heard(pagePublicId);
           _replacePage(_received(page));
         },
-        onError: (Object error, StackTrace stackTrace) =>
-            _handleSubscriptionError(
-          source: 'remote_editor:page_subscription',
-          error: error,
-          stackTrace: stackTrace,
-        ),
+        onError: (Object error, StackTrace stackTrace) {
+          if (!current()) return;
+          _answeredWithAnError(pagePublicId, error, stackTrace);
+        },
+        onDone: () {
+          if (!current()) return;
+          _pageSubscription = null;
+          AppErrorReporter.reportWarning(
+            'The watch of the page shown ended; watching it again.',
+            source: 'remote_editor:page_subscription',
+          );
+          _unheard(
+              strategyPublicId, pagePublicId, ShownPageUnheardBecause.ended);
+        },
       );
-    } catch (_) {
-      if (epoch == _pageEpoch) _subscribedPagePublicId = null;
-      rethrow;
+    } catch (error, stackTrace) {
+      if (!current()) return;
+      _pageSubscription = null;
+      _reportWarning(
+        'Watching the page shown could not start; trying again.',
+        source: 'remote_editor:page_subscription',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _unheard(
+          strategyPublicId, pagePublicId, ShownPageUnheardBecause.startFailed);
+    }
+  }
+
+  void _listen(ShownPageListening next) {
+    _listening = next;
+    if (_disposed) return;
+    ref.read(shownPageListeningProvider.notifier).state = next;
+  }
+
+  bool _listensTo(String pagePublicId) => switch (_listening) {
+        ListeningToShownPage(pagePublicId: final listened) ||
+        ShownPageAnswersWithAnError(pagePublicId: final listened) =>
+          listened == pagePublicId,
+        NoShownPageToListenTo() || NotListeningToShownPage() => false,
+      };
+
+  void _stopListening() {
+    _listenAgain?.cancel();
+    _listenAgain = null;
+    _unheardLongEnough?.cancel();
+    _unheardLongEnough = null;
+    if (_listening is! NoShownPageToListenTo) {
+      _listen(const NoShownPageToListenTo());
+    }
+  }
+
+  void _heard(String pagePublicId) {
+    if (_listening case ShownPageAnswersWithAnError(pagePublicId: final page)
+        when page == pagePublicId) {
+      _unheardLongEnough?.cancel();
+      _unheardLongEnough = null;
+      _listen(ListeningToShownPage(pagePublicId));
+    }
+  }
+
+  void _answeredWithAnError(
+    String pagePublicId,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    if (_readsAsSignedIn && isConvexUnauthenticatedError(error)) {
+      unawaited(ref.read(authProvider.notifier).reportConvexUnauthenticated(
+            source: 'remote_editor:page_subscription',
+            error: error,
+            stackTrace: stackTrace,
+          ));
+    } else {
+      _reportWarning(
+        'The page shown answered with an error; it is still watched.',
+        source: 'remote_editor:page_subscription',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      ref.read(clientUpgradeRequiredProvider.notifier).noteError(error);
+    }
+    if (_listening is ShownPageAnswersWithAnError) return;
+    _listen(ShownPageAnswersWithAnError(pagePublicId, showsOnChip: false));
+    _showOnChipIfStillUnheard(pagePublicId);
+  }
+
+  void _unheard(
+    String strategyPublicId,
+    String pagePublicId,
+    ShownPageUnheardBecause because,
+  ) {
+    final attempt = switch (_listening) {
+      NotListeningToShownPage(pagePublicId: final page, :final attempt)
+          when page == pagePublicId =>
+        attempt + 1,
+      _ => 1,
+    };
+    final shownAlready = _listening.showsOnChip;
+    _listen(NotListeningToShownPage(
+      pagePublicId,
+      because: because,
+      attempt: attempt,
+      showsOnChip: shownAlready || attempt >= 2,
+    ));
+    if (attempt == 1) _showOnChipIfStillUnheard(pagePublicId);
+    _listenAgain?.cancel();
+    _listenAgain = Timer(_listenAgainAfter(attempt), () {
+      _listenAgain = null;
+      if (_listening is! NotListeningToShownPage ||
+          _activeStrategyPublicId != strategyPublicId ||
+          _activePagePublicId != pagePublicId) {
+        return;
+      }
+      unawaited(_startPageSubscription(strategyPublicId, pagePublicId));
+    });
+  }
+
+  static Duration _listenAgainAfter(int attempt) => attempt <= 6
+      ? Duration(milliseconds: 500 << (attempt - 1))
+      : const Duration(seconds: 30);
+
+  void _showOnChipIfStillUnheard(String pagePublicId) {
+    _unheardLongEnough?.cancel();
+    _unheardLongEnough = Timer(const Duration(seconds: 3), () {
+      _unheardLongEnough = null;
+      switch (_listening) {
+        case ShownPageAnswersWithAnError(
+              pagePublicId: final page,
+              showsOnChip: false
+            )
+            when page == pagePublicId:
+          _listen(ShownPageAnswersWithAnError(page, showsOnChip: true));
+        case NotListeningToShownPage(
+              pagePublicId: final page,
+              :final because,
+              :final attempt,
+              showsOnChip: false,
+            )
+            when page == pagePublicId:
+          _listen(NotListeningToShownPage(
+            page,
+            because: because,
+            attempt: attempt,
+            showsOnChip: true,
+          ));
+        case _:
+          break;
+      }
+    });
+  }
+
+  void _listenAgainNow() {
+    final strategyPublicId = _activeStrategyPublicId;
+    if (_listening case NotListeningToShownPage(pagePublicId: final page)
+        when strategyPublicId != null && page == _activePagePublicId) {
+      _listenAgain?.cancel();
+      _listenAgain = null;
+      unawaited(_startPageSubscription(strategyPublicId, page));
     }
   }
 
@@ -973,6 +1157,6 @@ class RemoteEditorSnapshotNotifier
     unawaited(_pageSubscription?.cancel());
     _shellSubscription = null;
     _pageSubscription = null;
-    _subscribedPagePublicId = null;
+    _stopListening();
   }
 }
