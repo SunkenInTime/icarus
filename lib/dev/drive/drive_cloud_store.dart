@@ -2302,6 +2302,39 @@ Future<String> exportCloudIca(ProviderContainer c) async {
       '${watch.elapsedMilliseconds} ms';
 }
 
+Future<String> waitPositions(
+  ProviderContainer c,
+  String positionsJson,
+  Duration within,
+) async {
+  final written = (jsonDecode(positionsJson) as Map).cast<String, Object?>();
+  final watch = Stopwatch()..start();
+  List<String> wrong() {
+    final onPage = {
+      for (final agent in c.read(agentProvider)) agent.id: agent.position,
+    };
+    return [
+      for (final MapEntry(key: id, value: at) in written.entries)
+        switch ((at, onPage[id])) {
+          ([final num dx, final num dy], final now?)
+              when (now - Offset(dx.toDouble(), dy.toDouble())).distance <
+                  0.5 =>
+            null,
+          ([final num dx, final num dy], final now) =>
+            '$id: written at ($dx, $dy), now ${now ?? 'not on the page'}',
+          _ => '$id: $at is not a position',
+        },
+    ].nonNulls.toList();
+  }
+
+  while (wrong().isNotEmpty) {
+    if (watch.elapsed > within) throw StateError(wrong().join('; '));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+  return 'CLOUDSTORE every agent written is where it was written after '
+      '${watch.elapsedMilliseconds} ms';
+}
+
 Future<String> expectIcaPositions(String icaPath, String positionsJson) async {
   final written = (jsonDecode(positionsJson) as Map).cast<String, Object?>();
   final archive = ZipDecoder().decodeBytes(await File(icaPath).readAsBytes());

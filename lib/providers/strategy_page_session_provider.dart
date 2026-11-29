@@ -2271,6 +2271,11 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     return done.isCompleted;
   }
 
+  void redrawFromStore() {
+    _pendingRemoteReapply = true;
+    _resumePendingRemoteReapplyIfPossible();
+  }
+
   void _resumePendingRemoteReapplyIfPossible() {
     if (_disposed || _remoteReapplyInFlight || !_pendingRemoteReapply) {
       return;

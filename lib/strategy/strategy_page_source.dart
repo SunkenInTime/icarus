@@ -12,6 +12,7 @@ import 'package:icarus_library/icarus_library.dart' as store
     show
         ChangeAlreadyStored,
         ChangeHeldForUser,
+        ChangeWritten,
         LeaseEnded,
         MadeChecked,
         StoreClosed,
@@ -47,6 +48,7 @@ import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_cache_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
+import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
@@ -813,6 +815,9 @@ class StorePageSource extends CloudStrategyPageSource {
         ref
             .read(activePageLiveSyncProvider.notifier)
             .storeAnswered(batch, answers);
+        if (answers.any((answer) => answer is! store.ChangeWritten)) {
+          ref.read(strategyPageSessionProvider.notifier).redrawFromStore();
+        }
         final held = [
           for (final answer in answers)
             if (answer case store.ChangeHeldForUser(:final reason)) reason,

@@ -40,6 +40,8 @@ import 'package:icarus_library/icarus_library.dart' as store
     show ElementDeleteOp, ElementPatchOp, ElementPayload, StrategyPatchOp;
 import 'package:icarus/services/cloud_work_sent.dart';
 import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
+import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
@@ -51,6 +53,7 @@ import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
+import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/store_page_commit.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
@@ -342,6 +345,8 @@ final class _Editor {
   }
 }
 
+final _refOf = Provider<Ref>((ref) => ref);
+
 PlacedAgent _agent(String id, Offset at) =>
     PlacedAgent(id: id, type: AgentType.jett, position: at, isAlly: true);
 
@@ -430,6 +435,17 @@ extension on _Editor {
         LiveElement(:final payload) => payload.data.toJson()['caption'],
         _ => null,
       };
+
+  List<EntitySyncKey> nextSaveSends() {
+    final canvas = readCanvas(container.read(_refOf), strategyId, pageId);
+    final batch =
+        container.read(activePageLiveSyncProvider.notifier).storeBatch(
+              strategyPublicId: strategyId,
+              pageId: pageId,
+              canvas: canvas as CanvasOf,
+            );
+    return [for (final edit in batch!.edits) edit.key];
+  }
 
   List<Object> heldForPlayer(World world) => [
         for (final view in world.views())
@@ -741,8 +757,10 @@ void main() {
         expect(editor.heldForPlayer(world), hasLength(1));
         appProviderContainer.read(inAppDebugProvider.notifier).clearLogs();
 
-        editor.edit(
-            (agents) => agents.addAgent(_agent('c', const Offset(70, 80))));
+        editor.container
+            .read(agentProvider.notifier)
+            .addAgent(_agent('c', const Offset(70, 80)));
+        expect(editor.nextSaveSends(), [EntitySyncKey.element(pageId, 'c')]);
         world.settle(const Duration(seconds: 5));
         unawaited(editor.container
             .read(strategyPageSessionProvider.notifier)

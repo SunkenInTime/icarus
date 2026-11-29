@@ -3164,6 +3164,12 @@ Future<void> _run(Map<String, dynamic> step) async {
       _log(expectStoreHeldForPlayer(c));
     case 'exportCloudIca':
       _log(await exportCloudIca(c));
+    case 'waitPositions':
+      _log(await waitPositions(
+        c,
+        await _host.readText(value as String),
+        Duration(seconds: ((step['seconds'] ?? 20) as num).toInt()),
+      ));
     case 'expectIcaPositions':
       _log(await expectIcaPositions(
         value as String,
