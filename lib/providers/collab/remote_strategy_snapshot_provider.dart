@@ -649,6 +649,18 @@ class RemoteEditorSnapshotNotifier
           error: error,
           stackTrace: stackTrace,
         ),
+        onDone: () {
+          if (epoch != _pageEpoch ||
+              _activeStrategyPublicId != strategyPublicId ||
+              _activePagePublicId != pagePublicId) {
+            return;
+          }
+          AppErrorReporter.reportWarning(
+            'The watch of the page shown ended: changes made to it elsewhere '
+            'will not show until the page is opened again.',
+            source: 'remote_editor:page_subscription',
+          );
+        },
       );
     } catch (_) {
       if (epoch == _pageEpoch) _subscribedPagePublicId = null;
