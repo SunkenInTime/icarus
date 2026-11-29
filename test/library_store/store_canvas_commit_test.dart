@@ -1,12 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:flutter/material.dart' show MaterialApp, SizedBox;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/collab/cloud_media_models.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
+import 'package:icarus/collab/durable_cloud_media_outbox.dart';
 import 'package:icarus/collab/durable_strategy_outbox.dart';
+import 'package:icarus/collab/pending_media_bytes_store.dart';
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
 import 'package:icarus/const/app_provider_container.dart';
@@ -59,7 +64,10 @@ import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
+import 'package:icarus/providers/collab/cloud_collab_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
+import 'package:icarus/providers/collab/media_bytes_source.dart';
+import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
@@ -70,8 +78,10 @@ import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/store_page_commit.dart';
+import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
+import 'package:toastification/toastification.dart';
 
 import '../opens_now_support.dart';
 import 'cloud_sender_live_test.dart' show LivePageServer, stampOf, theList;
@@ -182,6 +192,21 @@ final class _OldQueueServer extends ConvexStrategyRepository {
 
   var accepts = false;
   final sent = <String>[];
+  final uploadsAsked = <String>[];
+
+  @override
+  Future<CloudImageUploadIntent> generateImageUploadUrl({
+    required String strategyPublicId,
+    required String assetPublicId,
+    required String mimeType,
+    required String fileExtension,
+    int? byteSize,
+    int? width,
+    int? height,
+  }) async {
+    uploadsAsked.add(assetPublicId);
+    throw const SocketException('uploads are not served here');
+  }
 
   @override
   Future<List<OpAck>> applyBatch({
@@ -230,6 +255,43 @@ class _IdleMediaQueue extends CloudMediaUploadQueueNotifier {
       const CloudMediaUploadQueueState(jobs: [], isProcessing: false);
 }
 
+class _CloudMode extends CloudCollabModeNotifier {
+  @override
+  CloudCollabModeState build() => const CloudCollabModeState(
+        featureFlagEnabled: true,
+        forceLocalFallback: false,
+      );
+}
+
+final _online = StateProvider<bool>((ref) => true);
+
+void _mountToastOverlay() {
+  final binding = TestWidgetsFlutterBinding.instance;
+  binding.attachRootWidget(binding.wrapWithDefaultView(
+    const ToastificationWrapper(
+      child: MaterialApp(home: SizedBox.shrink()),
+    ),
+  ));
+}
+
+class _PendingBytesImages extends PlacedImageProvider {
+  @override
+  Future<void> saveSecureImage(
+    Uint8List imageBytes,
+    String imageID,
+    String fileExtenstion, {
+    required String? strategyId,
+  }) =>
+      ref.read(pendingMediaBytesProvider.notifier).put(
+        (
+          accountId: ref.read(cloudMediaAccountIdProvider)!,
+          strategyPublicId: strategyId!,
+          assetPublicId: imageID,
+        ),
+        imageBytes,
+      );
+}
+
 class _Strategies extends StrategyProvider {
   @override
   Future<Directory> setStorageDirectory(String strategyID) async =>
@@ -245,7 +307,7 @@ final class _Editor {
   final ProviderContainer container;
   final List<Type> told;
 
-  static _Editor over(World world) {
+  static _Editor over(World world, {bool pictures = false}) {
     const cloud = CloudStoreSend(ownsEditor: true);
     TestWidgetsFlutterBinding.ensureInitialized();
     final server = _TwoStrategiesServer(world);
@@ -264,10 +326,35 @@ final class _Editor {
       durableStrategyOutboxStoreProvider.overrideWithValue(store),
       authProvider.overrideWith(_SignedIn.new),
       cloudSenderProvider.overrideWith(() => _Running(world.sender)),
-      cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
-      cloudMediaAccountIdProvider.overrideWithValue(null),
+      if (pictures) ...[
+        cloudMediaAccountIdProvider.overrideWithValue(servedAccount.subject),
+        durableCloudMediaOutboxStoreProvider
+            .overrideWithValue(MemoryDurableCloudMediaOutboxStore()),
+        imageFilesOnDeviceProvider.overrideWithValue(false),
+        pendingMediaBytesStoreProvider
+            .overrideWithValue(MemoryPendingMediaBytesStore()),
+        cloudCollabModeProvider.overrideWith(_CloudMode.new),
+        placedImageProvider.overrideWith(_PendingBytesImages.new),
+        cloudMediaReferenceLoaderProvider.overrideWithValue(
+          (strategy, assets) async {
+            if (world.connection == null) {
+              throw const SocketException('offline');
+            }
+            return {
+              for (final asset in assets)
+                if (world.server.rows[strategy]?.element(asset) is LiveElement)
+                  asset,
+            };
+          },
+        ),
+        convexConnectionSnapshotProvider
+            .overrideWith((ref) => ref.watch(_online)),
+      ] else ...[
+        cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
+        cloudMediaAccountIdProvider.overrideWithValue(null),
+        convexConnectionSnapshotProvider.overrideWithValue(true),
+      ],
       cloudCopyScopeProvider.overrideWithValue(null),
-      convexConnectionSnapshotProvider.overrideWithValue(true),
       convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
       cloudOfflineProvider.overrideWithValue(false),
       strategyProvider.overrideWith(_Strategies.new),
@@ -2070,5 +2157,59 @@ void main() {
       reopened.store.close();
       editor.dispose();
     }, addStrategy: false, storage: storage);
+  });
+
+  group('a picture placed on a store-owned strategy', () {
+    for (final online in [true, false]) {
+      test(
+          '${online ? 'online' : 'offline'}: its reference is durable once '
+          'the store holds its row, and it uploads', () {
+        _mountToastOverlay();
+        inWorld((world) {
+          final editor = _Editor.over(world, pictures: true);
+          expect(editor.open(), isTrue);
+          final c = editor.container;
+          if (!online) {
+            world.connection = null;
+            c.read(_online.notifier).state = false;
+            world.settle();
+          }
+          List<(String, bool)> jobs() => [
+                for (final job in c.read(cloudMediaUploadQueueProvider).jobs)
+                  (job.assetPublicId, job.referenceDurable),
+              ];
+
+          Object? threw;
+          c
+              .read(placedImageProvider.notifier)
+              .addImage(
+                imageBytes: Uint8List.fromList([137, 80, 78, 71, 1, 2, 3]),
+                strategyId: strategyId,
+                strategySource: StrategySource.cloud,
+                fileExtension: '.png',
+                aspectRatio: 1,
+              )
+              .catchError((Object error) => threw = error);
+          world.settle(const Duration(seconds: 5));
+          final image = c.read(placedImageProvider).images.single.id;
+          expect(editor.storeElement(image), isA<LiveElement>());
+
+          if (!online) {
+            world.settle(const Duration(minutes: 5));
+            expect(jobs(), [(image, true)]);
+            expect(editor.oldQueue.uploadsAsked, isEmpty);
+            world.connection = 1;
+            c.read(_online.notifier).state = true;
+          }
+          world.settle(const Duration(seconds: 90));
+          expect(editor.serverElement(image), isA<LiveElement>());
+          expect(jobs(), [(image, true)]);
+          expect(editor.oldQueue.uploadsAsked, contains(image));
+          expect(threw, isNull);
+          expect(editor.oldQueueHoldsWork, isFalse);
+          editor.dispose();
+        }, addStrategy: false);
+      });
+    }
   });
 }
