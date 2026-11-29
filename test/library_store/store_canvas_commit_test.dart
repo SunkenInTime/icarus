@@ -1780,6 +1780,42 @@ void main() {
   });
 
   test(
+      'a text dragged and made too big in one change, refused twice, goes '
+      'back to its place in the stack, and the next save sends nothing for '
+      'it', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      final texts = editor.container.read(textProvider.notifier);
+      texts
+        ..addText(PlacedText(id: 'under', position: const Offset(50, 60)))
+        ..addText(PlacedText(id: 'over', position: const Offset(55, 65)));
+      world.settle(const Duration(seconds: 30));
+      final under = editor.storeElement('under')! as LiveElement;
+      final over = editor.storeElement('over')! as LiveElement;
+      expect(under.sortIndex, lessThan(over.sortIndex));
+
+      texts
+        ..commitText('under', 'x' * (950 * 1024))
+        ..updatePosition(const Offset(300, 400), 'under');
+      world.settle(const Duration(seconds: 30));
+
+      expect(_undoneReports(), hasLength(1));
+      editor.expectSaved();
+      expect(
+        (editor.storeElement('under')! as LiveElement).sortIndex,
+        under.sortIndex,
+      );
+      expect(world.queueLength(), 0);
+      expect(
+        [for (final text in editor.container.read(textProvider)) text.id],
+        ['under', 'over'],
+      );
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
       'after a commit lands but is reported in doubt, a reopen re-takes the '
       'base, and the held canvas saves with each item once and nothing '
       'undone', () {
