@@ -39,6 +39,13 @@
   {"storeHeldForLostAccess": true},
   {"expectStoreViewOnly": true},
   {"shot": "{out}/mate-told.png"},
+  {"logPage": "downgraded"},
+  {"hoverAt": [29, 142]},
+  {"wait": 2},
+  {"shot": "{out}/mate-chip.png"},
+  {"tapIcon": "house300"},
+  {"wait": 3},
+  {"shot": "{out}/mate-leave.png"},
   {"signal": "mate-told"},
   {"exit": 1}
 ]
