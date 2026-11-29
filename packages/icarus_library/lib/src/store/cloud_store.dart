@@ -1978,7 +1978,7 @@ extension _CloudStore on LibraryStore {
         ...pagesOf(entry),
   };
 
-  Future<BatchResult> _commitOfAnotherLife(
+  Future<AnsweredBatch> _commitOfAnotherLife(
     _CloudReady cloud,
     CloudQueue start,
     List<StrategyOp> asked,
@@ -2003,7 +2003,7 @@ extension _CloudStore on LibraryStore {
       queue,
       const [],
       const {},
-      (summary) => const <Committed>[],
+      (summary) => const <ChangeAnswer>[],
     )) {
       Saved() => Refused(
         EditOfAReplacedStrategy(cloud.header.publicId, [
@@ -2017,7 +2017,7 @@ extension _CloudStore on LibraryStore {
     };
   }
 
-  Future<BatchResult> _commitCloud(
+  Future<AnsweredBatch> _commitCloud(
     _CloudReady cloud,
     List<StrategyOp> asked, {
     required int? madeOn,
@@ -2071,8 +2071,8 @@ extension _CloudStore on LibraryStore {
       ...?made?.pagesAsSeen,
     };
     final applied = <(StrategyOp, OpApplied)>[];
+    final notWritten = <String, ChangeAnswer>{};
     final edited = <String>{...pages};
-    var heldForUser = false;
     CommitRefusal? queued(Edit edit, RejectionReason? conflict) {
       switch (transition(
         queue,
@@ -2102,7 +2102,11 @@ extension _CloudStore on LibraryStore {
           }
           if (queued(edit, reason) case final refusal?) return Refused(refusal);
           edited.addAll(pagesNeeded(op));
-          heldForUser = true;
+          notWritten[op.opId] = ChangeHeldForUser(
+            op.opId,
+            reason,
+            rowAt(rows, targetOf(op)),
+          );
           continue;
         case AppliedAs(op: final applying):
           form = applying;
@@ -2110,6 +2114,10 @@ extension _CloudStore on LibraryStore {
       final OpApplied result;
       switch (applyOp(rows, form)) {
         case OpUnchanged():
+          notWritten[op.opId] = ChangeAlreadyStored(
+            op.opId,
+            rowAt(rows, targetOf(op)),
+          );
           continue;
         case OpRefused(:final refusal):
           final stop = switch (op) {
@@ -2156,29 +2164,47 @@ extension _CloudStore on LibraryStore {
       rows = rows.withRows(result.rows);
       applied.add((op, result));
     }
-    if (applied.isEmpty && !heldForUser) return const NothingToSave();
-    final result = await _finishCloud(
-      cloud,
-      queue,
-      const [],
-      edited,
-      (summary) => List<Committed>.unmodifiable([
-        for (final (op, done) in applied)
-          Committed(
-            change: StrategyEdited(
-              strategyPublicId: cloud.header.publicId,
-              opId: op.opId,
-              writes: done.writes,
-              removed: const [],
-              summary: summary,
-            ),
-            undo: done.undo,
+    final heldForUser = notWritten.values.whereType<ChangeHeldForUser>();
+    if (applied.isEmpty && heldForUser.isEmpty) {
+      return Saved([for (final op in asked) ?notWritten[op.opId]]);
+    }
+    StrategySummary? summaryAfter;
+    final written = <String, Committed>{};
+    final result = await _finishCloud(cloud, queue, const [], edited, (
+      summary,
+    ) {
+      summaryAfter = summary;
+      for (final (op, done) in applied) {
+        written[op.opId] = Committed(
+          change: StrategyEdited(
+            strategyPublicId: cloud.header.publicId,
+            opId: op.opId,
+            writes: done.writes,
+            removed: const [],
+            summary: summary,
           ),
-      ]),
-    );
-    if (result case Saved(:final value)) {
-      for (final each in value) {
+          undo: done.undo,
+        );
+      }
+      return List<ChangeAnswer>.unmodifiable([
+        for (final op in asked)
+          if (written[op.opId] case final committed?)
+            ChangeWritten(committed)
+          else
+            ?notWritten[op.opId],
+      ]);
+    });
+    if (result case Saved()) {
+      for (final each in written.values) {
         _emit(each.change);
+      }
+      if (summaryAfter case final summary? when heldForUser.isNotEmpty) {
+        _emit(
+          StrategyRefreshed(
+            strategyPublicId: cloud.header.publicId,
+            summary: summary,
+          ),
+        );
       }
     }
     return result;
@@ -2278,7 +2304,7 @@ extension _CloudStore on LibraryStore {
     }
   }
 
-  Future<BatchResult> _commitRefusingOnDisagreement(
+  Future<AnsweredBatch> _commitRefusingOnDisagreement(
     _CloudReady cloud,
     List<StrategyOp> asked, {
     required int? madeOn,

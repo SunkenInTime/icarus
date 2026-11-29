@@ -13,6 +13,7 @@ class StrategyCapabilities {
     required this.canEditFolder,
     required this.canDeleteFolder,
     required this.canMoveFolder,
+    this.canChangeEveryPage = true,
   });
 
   final bool canRenameStrategy;
@@ -28,6 +29,7 @@ class StrategyCapabilities {
   final bool canEditFolder;
   final bool canDeleteFolder;
   final bool canMoveFolder;
+  final bool canChangeEveryPage;
 
   factory StrategyCapabilities.fullAccess() {
     return const StrategyCapabilities(
@@ -62,6 +64,7 @@ class StrategyCapabilities {
         canEditFolder: canEditFolder,
         canDeleteFolder: canDeleteFolder,
         canMoveFolder: canMoveFolder,
+        canChangeEveryPage: false,
       );
 
   factory StrategyCapabilities.fromCloudRole(String? role) {
@@ -82,6 +85,7 @@ class StrategyCapabilities {
       canEditFolder: isOwner,
       canDeleteFolder: isOwner,
       canMoveFolder: isOwner,
+      canChangeEveryPage: canEdit,
     );
   }
 }

@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
+
+import 'package:archive/archive.dart';
 
 import 'package:flutter/painting.dart' show Offset;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,6 +27,9 @@ import 'package:icarus/library_store/sender_store.dart';
 import 'package:icarus/library_store/storage_failure_words.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
+import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
@@ -32,6 +38,9 @@ import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
+import 'package:icarus/strategy/store_save_facts.dart';
+import 'package:icarus/strategy/strategy_import_export.dart'
+    show cloudStrategyExporterProvider;
 import 'package:icarus/strategy/strategy_page_source.dart'
     show storeOwnedProvider;
 import 'package:icarus_library/icarus_library.dart' hide ElementDeleteOp;
@@ -122,6 +131,7 @@ String expectStoreEditable(ProviderContainer c) {
   final can = c.read(currentStrategyCapabilitiesProvider);
   final viewOnly = c.read(isViewOnlyStrategyProvider);
   final structure = {
+    'change every page': can.canChangeEveryPage,
     'add a page': can.canAddPage,
     'rename a page': can.canRenamePage,
     'delete a page': can.canDeletePage,
@@ -2214,3 +2224,106 @@ String _opened(LibraryStoreOpened opened) => switch (opened) {
       LibraryStoreTooSmall(:final maxKeyLength) =>
         'the engine holds keys of only $maxKeyLength characters',
     };
+
+Future<String> waitStoreItemAhead(
+  ProviderContainer c,
+  String itemId,
+  Duration within,
+) async {
+  final owner = c.read(storeOwnedProvider);
+  final page = c.read(strategyPageSessionProvider).activePageId;
+  if (owner == null || page == null) {
+    throw StateError('no store-owned page is shown');
+  }
+  final key = EntitySyncKey.element(page, itemId);
+  final until = DateTime.now().add(within);
+  while (true) {
+    final drawn = c.read(activePageLiveSyncProvider.notifier).hydratedBase(key);
+    final stored = switch (await owner.store.readPage(owner.strategyId, page)) {
+      Found(:final value) => [
+          for (final row in value.elements)
+            if (row case ReadableElementRow(:final revision)
+                when row.publicId == itemId)
+              revision,
+        ].firstOrNull,
+      _ => null,
+    };
+    if (drawn != null && stored != null && stored > drawn.revision) {
+      return 'CLOUDSTORE the store holds $itemId at revision $stored; the '
+          'canvas drew it at ${drawn.revision}';
+    }
+    if (DateTime.now().isAfter(until)) {
+      throw StateError('the store did not move past the canvas\'s $itemId '
+          'within ${within.inSeconds} s: canvas ${drawn?.revision}, store '
+          '$stored');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+  }
+}
+
+String expectStoreHeldForPlayer(ProviderContainer c) {
+  final facts = c.read(strategySaveStateProvider).storeOwned;
+  final held = [
+    for (final report in _storeCommitReports(c))
+      if (report.contains('for the player')) report,
+  ];
+  final chip = c.read(cloudSyncStatusProvider);
+  if (facts == null ||
+      held.isEmpty ||
+      facts.canvasAheadOfStore ||
+      facts.storeAheadOfServer is! StoreNeedsUser ||
+      chip != CloudSyncStatus.attention) {
+    throw StateError('the store does not hold the change for the player: '
+        'held $held, canvas ahead ${facts?.canvasAheadOfStore}, store '
+        '${facts?.storeAheadOfServer.runtimeType}, sync button $chip');
+  }
+  return 'CLOUDSTORE ${held.last} The sync button needs the player.';
+}
+
+Future<String> exportCloudIca(ProviderContainer c) async {
+  final open = c.read(strategyProvider).strategyId;
+  if (open == null) throw StateError('no strategy is open');
+  final watch = Stopwatch()..start();
+  if (!await c.read(cloudStrategyExporterProvider)(open)) {
+    throw StateError('the export of $open wrote no file');
+  }
+  return 'CLOUDSTORE exported $open as .ica after '
+      '${watch.elapsedMilliseconds} ms';
+}
+
+Future<String> expectIcaPositions(String icaPath, String positionsJson) async {
+  final written = (jsonDecode(positionsJson) as Map).cast<String, Object?>();
+  final archive = ZipDecoder().decodeBytes(await File(icaPath).readAsBytes());
+  final strategy = archive.files.firstWhere(
+    (file) => file.isFile && file.name.endsWith('.json'),
+    orElse: () => throw StateError('$icaPath holds no strategy'),
+  );
+  final found = <String, Offset>{};
+  void walk(Object? node) {
+    switch (node) {
+      case {
+            'id': final String id,
+            'position': {'dx': final num dx, 'dy': final num dy}
+          }
+          when written.containsKey(id):
+        found[id] = Offset(dx.toDouble(), dy.toDouble());
+      case final Map<String, Object?> map:
+        map.values.forEach(walk);
+      case final List<Object?> list:
+        list.forEach(walk);
+    }
+  }
+
+  walk(jsonDecode(utf8.decode(strategy.content as List<int>)));
+  final wrong = [
+    for (final MapEntry(key: id, value: at) in written.entries)
+      if (at case [final num dx, final num dy])
+        if (found[id] case final inFile
+            when inFile == null ||
+                (inFile - Offset(dx.toDouble(), dy.toDouble())).distance >= 0.5)
+          '$id: on the canvas at ($dx, $dy), in the file at $inFile',
+  ];
+  if (wrong.isNotEmpty) throw StateError(wrong.join('; '));
+  return 'CLOUDSTORE $icaPath holds ${found.length} item(s) where the canvas '
+      'had them';
+}

@@ -22,22 +22,30 @@ import 'package:icarus/providers/editor_operation_provider.dart';
 import 'package:icarus_library/icarus_library.dart'
     show
         BaseArrived,
+        ChangedUnseen,
         DeletedElement,
+        OpAnswer,
         DeletedLineupGroup,
         LiveLineupGroup,
         ElementRow,
         Found,
         LiveElement,
+        LivePage,
+        NeedsUser,
         PageContent,
         ReadableStrategy,
         Reading,
         StrategyContent;
 import 'package:icarus_library/icarus_library.dart' as store
-    show StrategyPatchOp;
+    show ElementDeleteOp, ElementPatchOp, PendingOp, StrategyPatchOp;
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/providers/map_provider.dart';
+import 'package:icarus/providers/user_preferences_provider.dart';
+import 'package:icarus/services/cloud_work_sent.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
@@ -392,6 +400,48 @@ extension on _Editor {
   }
 
   String get serverMap => world.server.rows[strategyId]!.strategy.mapData;
+
+  void teammateSeen(void Function(World world) change) {
+    change(world);
+    server.push(pageId);
+    world.settle();
+  }
+
+  void pressOffCanvas() {
+    container.read(editorPointersProvider.notifier).down(2);
+    world.settle();
+  }
+
+  void releaseOffCanvas() {
+    container.read(editorPointersProvider.notifier).release(2);
+    world.settle(const Duration(seconds: 30));
+  }
+
+  Offset? storePosition(String id) => switch (storeElement(id)) {
+        LiveElement(:final payload) => switch (
+              payload.data.toJson()['position']) {
+            {'dx': final num dx, 'dy': final num dy} =>
+              Offset(dx.toDouble(), dy.toDouble()),
+            _ => null,
+          },
+        _ => null,
+      };
+
+  bool toldOf(StoreCommitFace face) =>
+      !container.read(storeOwnedProvider.notifier).firstTold(face);
+}
+
+OpAnswer _teammateDeletes(World world, String id) {
+  final onServer = world.server.rows[strategyId]!.element(id)! as LiveElement;
+  return world.server.teammate(
+    strategyId,
+    store.ElementDeleteOp(
+      opId: 'teammate-deletes-$id',
+      elementPublicId: id,
+      pagePublicId: onServer.pagePublicId,
+      expectedElementRevision: onServer.revision,
+    ),
+  );
 }
 
 void main() {
@@ -468,6 +518,36 @@ void main() {
       unawaited(changes.cancel());
 
       expect(changedBack, isTrue);
+      expect(editor.container.read(mapProvider).currentMap, MapValue.ascent);
+      expect(editor.storeMap, 'ascent');
+      expect(editor.serverMap, 'ascent');
+      editor.expectStoreHoldsCanvas();
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a map change, then a theme change, then the map changed back, all '
+      'before the store redraws the header, is saved as the player left it',
+      () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      final maps = editor.container.read(mapProvider.notifier);
+      final themes = editor.container.read(strategyThemeProvider.notifier);
+      final changes = <void Function()>[
+        () => themes
+            .setProfile(MapThemeProfilesProvider.immutableDefaultProfileId),
+        () => maps.updateMap(MapValue.ascent),
+      ];
+      final listening = world.store.changes.listen((_) {
+        if (changes.isNotEmpty) changes.removeAt(0)();
+      });
+      maps.updateMap(MapValue.bind);
+      world.settle(const Duration(seconds: 30));
+      unawaited(listening.cancel());
+
+      expect(changes, isEmpty);
       expect(editor.container.read(mapProvider).currentMap, MapValue.ascent);
       expect(editor.storeMap, 'ascent');
       expect(editor.serverMap, 'ascent');
@@ -588,6 +668,308 @@ void main() {
         }, addStrategy: false);
       });
     }
+  });
+
+  group(
+      'after the store answers, the editor holds for each change what the '
+      'store did with it', () {
+    test(
+        'held: a drag of an item a teammate moved first shows the teammate\'s '
+        'move, the player is told, the sync button needs them at once, and '
+        'later saves send the drag no second time', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        editor.container.read(editorPointersProvider.notifier)
+          ..down(1)
+          ..holdEntity(1, 'a1');
+        world.settle();
+        editor.teammateSeen((world) => world.teammateMoves(1));
+        final theirs = editor.storePosition('a1');
+        expect(theirs, isNot(const Offset(10, 20)));
+        expect(editor.agentAt('a1'), const Offset(10, 20));
+
+        editor.edit(
+            (agents) => agents.updatePosition(const Offset(300, 400), 'a1'));
+        world.settle(const Duration(seconds: 5));
+
+        expect(editor.toldOf(const HeldChangedMeanwhileFace()), isTrue);
+        expect(
+          editor.saveState.storeOwned?.storeAheadOfServer,
+          isA<StoreNeedsUser>(),
+        );
+        expect(
+          editor.container.read(cloudSyncStatusProvider),
+          CloudSyncStatus.attention,
+        );
+        editor.letGo();
+        world.settle(const Duration(seconds: 5));
+        expect(editor.agentAt('a1'), theirs);
+        expect(editor.storePosition('a1'), theirs);
+
+        editor.placeHeld(_agent('b', const Offset(50, 60)));
+        editor.letGo();
+        world.settle(const Duration(seconds: 30));
+        expect(editor.agentAt('a1'), theirs);
+        expect(editor.storePosition('a1'), theirs);
+        expect(
+          [
+            for (final entry in world.cloud().queue.entries)
+              if (entry
+                  case store.PendingOp(
+                    op: store.ElementPatchOp(elementPublicId: 'a1'),
+                  ))
+                entry,
+          ],
+          hasLength(1),
+        );
+        expect(
+          editor.container.read(cloudSyncStatusProvider),
+          CloudSyncStatus.attention,
+        );
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'nothing to do: an item deleted that a teammate already deleted, then '
+        'brought back with undo, stays on the canvas and is put back in the '
+        'store, where it waits for the player because a teammate deleted it',
+        () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        editor.pressOffCanvas();
+        editor.teammateSeen((world) => _teammateDeletes(world, 'a1'));
+        expect(editor.storeElement('a1'), isA<DeletedElement>());
+        expect(editor.agents, ['a1']);
+
+        editor.edit((agents) => agents.removeAgentAsAction('a1'));
+        world.settle(const Duration(seconds: 5));
+        editor.expectStoreHoldsCanvas();
+        editor.container.read(actionProvider.notifier).undoAction();
+        world.settle(const Duration(seconds: 5));
+        editor.releaseOffCanvas();
+
+        expect(editor.agents, ['a1']);
+        editor.expectStoreHoldsCanvas();
+        expect(editor.storeElement('a1'), isA<LiveElement>());
+        expect(
+          [
+            for (final view in world.views())
+              if (view.state == const NeedsUser(ChangedUnseen())) view,
+          ],
+          hasLength(1),
+        );
+        expect(
+          editor.container.read(cloudSyncStatusProvider),
+          CloudSyncStatus.attention,
+        );
+        expect(editor.serverElement('a1'), isA<DeletedElement>());
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'applied as sent: an item moved, then deleted before the store '
+        'redraws it, is deleted in the store and on the server', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        editor.pressOffCanvas();
+        editor.edit(
+            (agents) => agents.updatePosition(const Offset(300, 400), 'a1'));
+        world.settle(const Duration(seconds: 5));
+        editor.expectStoreHoldsCanvas();
+        expect(editor.storePosition('a1'), const Offset(300, 400));
+
+        editor.edit((agents) => agents.removeAgent('a1'));
+        world.settle(const Duration(seconds: 5));
+        editor.releaseOffCanvas();
+
+        expect(editor.agents, isEmpty);
+        editor.expectStoreHoldsCanvas();
+        expect(editor.storeElement('a1'), isA<DeletedElement>());
+        expect(editor.serverElement('a1'), isA<DeletedElement>());
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'applied as a merge with a teammate\'s change the canvas never drew: '
+        'the item deleted before the store redraws it is refused, and the '
+        'teammate\'s change stays', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        editor.pressOffCanvas();
+        editor.teammateSeen((world) => world.teammateRotates(7));
+        editor.edit(
+            (agents) => agents.updatePosition(const Offset(300, 400), 'a1'));
+        world.settle(const Duration(seconds: 5));
+        editor.expectStoreHoldsCanvas();
+        final merged = editor.storeElement('a1')! as LiveElement;
+        expect(merged.payload.data.toJson()['rotation'], 7.0);
+        expect(editor.storePosition('a1'), const Offset(300, 400));
+
+        editor.edit((agents) => agents.removeAgent('a1'));
+        world.settle(const Duration(seconds: 5));
+
+        expect(editor.toldOf(const ChangedMeanwhileFace()), isTrue);
+        expect(editor.saveState.storeOwned?.canvasAheadOfStore, isTrue);
+        expect(editor.storeElement('a1'), isA<LiveElement>());
+        world.settle(const Duration(seconds: 30));
+        expect(editor.serverElement('a1'), isA<LiveElement>());
+        expect(
+          (editor.serverElement('a1')! as LiveElement)
+              .payload
+              .data
+              .toJson()['rotation'],
+          7.0,
+        );
+        editor.dispose();
+      }, addStrategy: false);
+    });
+  });
+
+  test(
+      'the controls that change every page are off for a store-owned '
+      'strategy, and one that runs anyway tells the player nothing was saved',
+      () {
+    inWorld((world) {
+      world.secondPageOnServer();
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      final otherPage = [
+        for (final page in world.server.rows[strategyId]!.pages)
+          if (page case LivePage(publicId: final id) when id != pageId) page,
+      ].single;
+      expect(
+        editor.container
+            .read(currentStrategyCapabilitiesProvider)
+            .canChangeEveryPage,
+        isFalse,
+      );
+
+      for (var flip = 0; flip < 2; flip++) {
+        editor.strategies.switchSide(allPages: true);
+        world.settle(const Duration(seconds: 30));
+      }
+
+      expect(
+        [
+          for (final entry in appProviderContainer.read(inAppDebugProvider))
+            if (entry.source == 'strategy:switch_side_all_pages') entry.message,
+        ],
+        isNotEmpty,
+      );
+      expect(
+        world.server.rows[strategyId]!.page(otherPage.publicId),
+        isA<LivePage>()
+            .having((page) => page.revision, 'revision', otherPage.revision)
+            .having((page) => page.isAttack, 'isAttack', otherPage.isAttack),
+      );
+      expect(editor.oldQueueHoldsWork, isFalse);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a copy read from the server right after a move waits until the server '
+      'holds the move', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      editor.container
+          .read(agentProvider.notifier)
+          .updatePosition(const Offset(300, 400), 'a1');
+      Object? onServerWhenDone;
+      sendCloudWork(editor.container.read, strategyId: strategyId).then<void>(
+        (_) => onServerWhenDone = editor.serverElement('a1'),
+        onError: (Object error) => onServerWhenDone = error,
+      );
+      world.settle(const Duration(seconds: 30));
+
+      expect(
+        onServerWhenDone,
+        isA<LiveElement>().having(
+          (row) => row.payload.data.toJson()['position'],
+          'position',
+          {'dx': 300.0, 'dy': 400.0},
+        ),
+      );
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test('a copy waits on the player for a change the store holds for them', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      editor.container.read(editorPointersProvider.notifier)
+        ..down(1)
+        ..holdEntity(1, 'a1');
+      world.settle();
+      editor.teammateSeen((world) => world.teammateMoves(1));
+      editor.edit(
+          (agents) => agents.updatePosition(const Offset(300, 400), 'a1'));
+      editor.letGo();
+      world.settle(const Duration(seconds: 5));
+      Object? outcome;
+      sendCloudWork(editor.container.read, strategyId: strategyId).then<void>(
+        (_) => outcome = 'sent',
+        onError: (Object error) => outcome = error,
+      );
+      world.settle(const Duration(seconds: 30));
+
+      expect(
+        outcome,
+        isA<CloudWorkNotSent>().having(
+          (error) => error.reason,
+          'reason',
+          CloudWorkNotSentReason.needsReview,
+        ),
+      );
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a handover answered after the strategy was closed and opened again '
+      'changes nothing in the new session and tells it nothing', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      final hold = Completer<void>();
+      world.lease
+        ..holdNext = hold
+        ..refuseNext = 1;
+      editor.edit(
+          (agents) => agents.updatePosition(const Offset(300, 400), 'a1'));
+      world.settle();
+      expect(world.lease.holdNext, isNull);
+
+      editor.close();
+      world.openInEditor(strategyId);
+      bool? opened;
+      editor.strategies.openCloudStrategy(strategyId).then((value) {
+        opened = value;
+      });
+      world.settle();
+      hold.complete();
+      world.settle(const Duration(seconds: 5));
+      expect(opened, isTrue);
+
+      expect(editor.agentAt('a1'), const Offset(10, 20));
+      expect(editor.saveState.storeOwned?.canvasAheadOfStore, isFalse);
+      expect(editor.saveState.isDirty, isFalse);
+      expect(
+        editor.container.read(strategySaveStateProvider.notifier).canvasHeld,
+        isFalse,
+      );
+      expect(editor.toldOf(const NotSavedHereFace()), isFalse);
+      editor.dispose();
+    }, addStrategy: false);
   });
 
   test(

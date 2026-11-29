@@ -1449,7 +1449,8 @@ and commits nothing.
 `changes` is a stream of `StrategyEdited` (the strategy, the op id, the
 `RowWrite`s with their changed fields and data fields, the rows removed, the
 new summary) and `LibraryEdited`. It fires after the save, once per `Saved`,
-and once per applied op, in order, after a `commitAll`.
+and once per applied op, in order, after a `commitAll`. A cloud commit that
+holds a change for the user sends `StrategyRefreshed` after those.
 A local commit never removes a row; `removed` is there for cloud strategies,
 where the server rejecting a pending op can take a row away.
 
@@ -2239,6 +2240,22 @@ rows (`atCommit`):
 The rest of the batch commits; an edit held this way has no `Committed`, and
 its page shows the held row until the user keeps theirs, uses the cloud's, or
 discards it. A live entry draws without its base until a server refuses it.
+
+**What the store did with each change.** `commitEachAs` commits as
+`commitAllAs` does and answers `Saved` with one `ChangeAnswer` per op, in the
+order asked: `ChangeWritten` with its `Committed`; `ChangeAlreadyStored` when
+the op changes nothing (the item was already deleted, or already holds those
+values); or `ChangeHeldForUser` with the conflict it was held for. The last
+two carry `stored`, the row the store shows for the op's target, so an editor
+can hold what the store holds: a held change's page shows that row, and a
+change already stored leaves that row as the base for the next edit. A batch
+where every op is already stored answers `Saved` too, with nothing written;
+`commitAllAs` and `commitAll` give the same commit as `NothingToSave`, and
+an all-held batch as `Saved` with no `Committed`. A commit that holds any
+change for the user also sends `StrategyRefreshed` on `changes`, with the
+summary that counts it, after the `StrategyEdited` of the ops it applied, so
+the sync state needs the user the moment the change is held.
+`test/cloud_store_edit_made_test.dart` holds both.
 
 **Where revisions still meet as numbers.** Every place two rows' versions are
 ordered uses `Version`: the highest version shown, which of two shown rows is

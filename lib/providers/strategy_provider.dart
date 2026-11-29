@@ -541,11 +541,14 @@ class StrategyProvider extends Notifier<StrategyState> {
       return;
     }
 
-    ref.read(strategyOpQueueProvider.notifier).enqueueAll(
+    unawaited(ref
+        .read(strategyOpQueueProvider.notifier)
+        .enqueueAll(
           ops,
           flushImmediately: flushImmediately,
           seenPage: seenPage,
-        );
+        )
+        .then((write) => _toldIfNotQueued(write, 'strategy:enqueue_ops')));
     if (ref.read(strategyPageSessionProvider).isApplyingPage) {
       return;
     }
@@ -832,23 +835,34 @@ class StrategyProvider extends Notifier<StrategyState> {
     }
   }
 
+  void _toldIfNotQueued(OutboxWrite write, String source) {
+    if (write == OutboxWrite.written) return;
+    AppErrorReporter.reportError(
+      'Changes to the pages of ${state.strategyId} were not queued '
+      '(${write.name}); nothing was saved.',
+      source: source,
+    );
+  }
+
   int get metadataChanges => _partChanges;
 
-  ({
-    RemoteStrategyHeader over,
-    CloudPayload payload,
-    int revision
-  })? _storeLanded;
+  final Map<_StrategyPart,
+          ({RemoteStrategyHeader over, CloudPayload payload, int revision})>
+      _storeLanded = {};
 
-  RemoteStrategyHeader _storeKnownHeader(RemoteStrategyHeader header) =>
-      switch (_storeLanded) {
-        (:final over, :final payload, :final revision)
-            when over.publicId == header.publicId &&
-                over.createdAt == header.createdAt &&
-                revision > header.revision =>
-          header.withPatch(payload, revision: revision),
-        _ => header,
-      };
+  RemoteStrategyHeader _storeKnownHeader(RemoteStrategyHeader header) {
+    final landed = [
+      for (final part in _storeLanded.values)
+        if (part.over.publicId == header.publicId &&
+            part.over.createdAt == header.createdAt &&
+            part.revision > header.revision)
+          part,
+    ]..sort((a, b) => a.revision.compareTo(b.revision));
+    return landed.fold(
+      header,
+      (known, part) => known.withPatch(part.payload, revision: part.revision),
+    );
+  }
 
   StrategyPatchOp? storeMetadataOp(CanvasOf canvas) {
     final strategyId = state.strategyId;
@@ -896,7 +910,16 @@ class StrategyProvider extends Notifier<StrategyState> {
     ({RemoteStrategyHeader over, StrategyPatchOp op, int revision})? landed,
   ]) {
     if (landed case (:final over, :final op, :final revision)?) {
-      _storeLanded = (over: over, payload: op.payload, revision: revision);
+      for (final part in _StrategyPart.values) {
+        final payload = {
+          for (final MapEntry(:key, :value) in op.payload.entries)
+            if ((key == 'mapData') == (part == _StrategyPart.map)) key: value,
+        };
+        if (payload.isNotEmpty) {
+          _storeLanded[part] =
+              (over: over, payload: payload, revision: revision);
+        }
+      }
     }
     if (changes == _partChanges) _partsChanged.clear();
   }
@@ -2962,9 +2985,12 @@ class StrategyProvider extends Notifier<StrategyState> {
             (request: request, isAttack: isAttack);
       }
       try {
-        await ref
-            .read(strategyOpQueueProvider.notifier)
-            .enqueueAll(ops, flushImmediately: true);
+        _toldIfNotQueued(
+          await ref
+              .read(strategyOpQueueProvider.notifier)
+              .enqueueAll(ops, flushImmediately: true),
+          'strategy:switch_side_all_pages',
+        );
       } catch (error, stackTrace) {
         final handled = await _reportCloudUnauthenticated(
           source: 'strategy:switch_side_all_pages',
@@ -3064,9 +3090,12 @@ class StrategyProvider extends Notifier<StrategyState> {
       ];
 
       try {
-        await ref
-            .read(strategyOpQueueProvider.notifier)
-            .enqueueAll(ops, flushImmediately: true);
+        _toldIfNotQueued(
+          await ref
+              .read(strategyOpQueueProvider.notifier)
+              .enqueueAll(ops, flushImmediately: true),
+          'strategy:apply_settings_to_all_pages',
+        );
       } catch (error, stackTrace) {
         final handled = await _reportCloudUnauthenticated(
           source: 'strategy:apply_settings_to_all_pages',

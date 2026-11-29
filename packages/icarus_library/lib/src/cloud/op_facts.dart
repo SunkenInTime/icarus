@@ -541,7 +541,7 @@ ProducedRow? producedBy(StrategyRows rows, StrategyOp op) {
   final target = targetOf(op);
   final List<Row>? after = switch (applyOp(rows, op)) {
     final OpApplied done => done.rows.toList(),
-    OpUnchanged() => [?_rowAt(rows, target)],
+    OpUnchanged() => [?rowAt(rows, target)],
     _ => null,
   };
   if (after == null) return null;
@@ -589,7 +589,7 @@ ProducedRow? producedBy(StrategyRows rows, StrategyOp op) {
   return null;
 }
 
-Row? _rowAt(StrategyRows rows, Target target) => switch (target) {
+Row? rowAt(StrategyRows rows, Target target) => switch (target) {
   StrategyTarget() => rows.strategy,
   PageTarget(:final pagePublicId) => rows.page(pagePublicId),
   SettingsTarget(:final pagePublicId) => rows.settingsOf(pagePublicId),
@@ -690,7 +690,7 @@ AtCommit atCommit(
   required MadeAs madeAs,
   required Map<RowKey, int> drawnLives,
 }) {
-  if (_rowAt(rows, targetOf(op)) case final row?
+  if (rowAt(rows, targetOf(op)) case final row?
       when drawnLives.containsKey(row.key)) {
     if (drawnLives[row.key] != createdAtOf(row)) {
       return const HeldForUser(RejectionReason.rowReplaced);

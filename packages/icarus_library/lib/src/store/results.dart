@@ -49,6 +49,8 @@ typedef CommitResult = Saving<Committed, CommitRefusal>;
 
 typedef BatchResult = Saving<List<Committed>, CommitRefusal>;
 
+typedef AnsweredBatch = Saving<List<ChangeAnswer>, CommitRefusal>;
+
 typedef LibraryEditResult = Saving<LibraryEdited, LibraryRefusal>;
 
 typedef RebuildResult = Saving<StrategySummary, CommitRefusal>;
@@ -60,6 +62,38 @@ final class Committed {
 
   final StrategyEdited change;
   final Undo undo;
+}
+
+sealed class ChangeAnswer {
+  const ChangeAnswer();
+
+  String get opId;
+}
+
+final class ChangeWritten extends ChangeAnswer {
+  const ChangeWritten(this.committed);
+
+  final Committed committed;
+
+  @override
+  String get opId => committed.change.opId;
+}
+
+final class ChangeAlreadyStored extends ChangeAnswer {
+  const ChangeAlreadyStored(this.opId, this.stored);
+
+  @override
+  final String opId;
+  final Row? stored;
+}
+
+final class ChangeHeldForUser extends ChangeAnswer {
+  const ChangeHeldForUser(this.opId, this.reason, this.stored);
+
+  @override
+  final String opId;
+  final RejectionReason reason;
+  final Row? stored;
 }
 
 sealed class CommitRefusal {

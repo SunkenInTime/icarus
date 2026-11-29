@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:fake_async/fake_async.dart';
@@ -588,6 +589,7 @@ final class RefusingLease implements StorageLease {
   var refuseNext = 0;
   var inDoubtNext = 0;
   var throwNext = 0;
+  Completer<void>? holdNext;
   final refusedAreas = <String>{};
   final refusedFor = <String, int>{};
   var commits = 0;
@@ -632,6 +634,10 @@ final class RefusingLease implements StorageLease {
   @override
   Future<Committing> commit(List<Change> changes) async {
     commits++;
+    if (holdNext case final hold?) {
+      holdNext = null;
+      await hold.future;
+    }
     if (throwNext > 0) {
       throwNext--;
       throw StateError('the engine broke mid-commit');

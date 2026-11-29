@@ -158,24 +158,16 @@ Map<EntitySyncKey, NormalizedEntity> normalizedRemoteEntities(
   }
 
   final entities = <EntitySyncKey, NormalizedEntity>{
-    EntitySyncKey.pageDescriptor(page.publicId): NormalizedEntity(
-      key: EntitySyncKey.pageDescriptor(page.publicId),
-      overlayEntityType: ActivePageOverlayEntityType.pageDescriptor,
-      payload: <String, dynamic>{'isAttack': page.isAttack},
-      sortIndex: null,
+    EntitySyncKey.pageDescriptor(page.publicId): pageSideEntity(
+      page.publicId,
+      isAttack: page.isAttack,
       revision: page.revision,
-      deleted: false,
       receivedOn: receivedOn,
     ),
-    EntitySyncKey.pageContent(page.publicId): NormalizedEntity(
-      key: EntitySyncKey.pageContent(page.publicId),
-      overlayEntityType: ActivePageOverlayEntityType.pageContent,
-      payload: <String, dynamic>{
-        'settings': pageSnapshot.content.settings,
-      },
-      sortIndex: null,
+    EntitySyncKey.pageContent(page.publicId): pageSettingsEntity(
+      page.publicId,
+      settings: pageSnapshot.content.settings,
       revision: pageSnapshot.content.revision,
-      deleted: false,
       receivedOn: receivedOn,
     ),
   };
@@ -183,7 +175,56 @@ Map<EntitySyncKey, NormalizedEntity> normalizedRemoteEntities(
   for (final element in (snapshot.elementsByPage[page.publicId] ??
       const <RemoteElement>[])) {
     final key = EntitySyncKey.element(page.publicId, element.publicId);
-    entities[key] = NormalizedEntity(
+    entities[key] = elementEntity(key, element, receivedOn: receivedOn);
+  }
+
+  for (final lineup
+      in (snapshot.lineupsByPage[page.publicId] ?? const <RemoteLineup>[])) {
+    final key = EntitySyncKey.lineup(page.publicId, lineup.publicId);
+    entities[key] = lineupEntity(key, lineup, receivedOn: receivedOn);
+  }
+
+  return entities;
+}
+
+NormalizedEntity pageSideEntity(
+  String pageId, {
+  required bool isAttack,
+  required int revision,
+  int? receivedOn,
+}) =>
+    NormalizedEntity(
+      key: EntitySyncKey.pageDescriptor(pageId),
+      overlayEntityType: ActivePageOverlayEntityType.pageDescriptor,
+      payload: <String, dynamic>{'isAttack': isAttack},
+      sortIndex: null,
+      revision: revision,
+      deleted: false,
+      receivedOn: receivedOn,
+    );
+
+NormalizedEntity pageSettingsEntity(
+  String pageId, {
+  required Map<String, dynamic>? settings,
+  required int revision,
+  int? receivedOn,
+}) =>
+    NormalizedEntity(
+      key: EntitySyncKey.pageContent(pageId),
+      overlayEntityType: ActivePageOverlayEntityType.pageContent,
+      payload: <String, dynamic>{'settings': settings},
+      sortIndex: null,
+      revision: revision,
+      deleted: false,
+      receivedOn: receivedOn,
+    );
+
+NormalizedEntity elementEntity(
+  EntitySyncKey key,
+  RemoteElement element, {
+  int? receivedOn,
+}) =>
+    NormalizedEntity(
       key: key,
       overlayEntityType: ActivePageOverlayEntityType.element,
       payload: element.payload,
@@ -192,12 +233,13 @@ Map<EntitySyncKey, NormalizedEntity> normalizedRemoteEntities(
       deleted: element.deleted,
       receivedOn: receivedOn,
     );
-  }
 
-  for (final lineup
-      in (snapshot.lineupsByPage[page.publicId] ?? const <RemoteLineup>[])) {
-    final key = EntitySyncKey.lineup(page.publicId, lineup.publicId);
-    entities[key] = NormalizedEntity(
+NormalizedEntity lineupEntity(
+  EntitySyncKey key,
+  RemoteLineup lineup, {
+  int? receivedOn,
+}) =>
+    NormalizedEntity(
       key: key,
       overlayEntityType: ActivePageOverlayEntityType.lineup,
       payload: lineup.payload,
@@ -206,10 +248,6 @@ Map<EntitySyncKey, NormalizedEntity> normalizedRemoteEntities(
       deleted: lineup.deleted,
       receivedOn: receivedOn,
     );
-  }
-
-  return entities;
-}
 
 Map<EntitySyncKey, NormalizedEntity> normalizedLocalEntities(
   String pageId,

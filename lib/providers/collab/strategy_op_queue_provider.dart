@@ -668,11 +668,12 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
 
   /// Queues [ops]. [seenPage] goes with a page delete among them (see
   /// [enqueuePageChange]).
-  Future<void> enqueueAll(
+  Future<OutboxWrite> enqueueAll(
     Iterable<StrategyOp> ops, {
     bool flushImmediately = false,
     SeenPage? seenPage,
   }) async {
+    final writes = <OutboxWrite>[];
     final byPage = <String, Map<EntitySyncKey, StrategyOp>>{};
     for (final op in ops) {
       if (isPageChangeOp(op)) {
@@ -685,19 +686,23 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
       final key = EntitySyncKey.forStrategyOp(op);
       if (key == null) continue;
       if (key.pageId == null) {
-        await syncDesiredGenericOp(entityKey: key, desiredOp: op);
+        writes.add(await syncDesiredGenericOp(entityKey: key, desiredOp: op));
       } else {
         (byPage[key.pageId!] ??= <EntitySyncKey, StrategyOp>{})[key] = op;
       }
     }
     for (final entry in byPage.entries) {
-      await syncDesiredOpsForPage(
+      writes.add(await syncDesiredOpsForPage(
         pageId: entry.key,
         desiredOpsByEntityKey: entry.value,
         clearMissing: false,
-      );
+      ));
     }
     _scheduleFlush(flushImmediately: flushImmediately);
+    return writes.firstWhere(
+      (write) => write != OutboxWrite.written,
+      orElse: () => OutboxWrite.written,
+    );
   }
 
   /// Adds [op], a page change (see isPageChangeOp), to the end of the
@@ -1158,7 +1163,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
         state.lastAckBatch.any((acked) => acked.entityKey == key);
   }
 
-  Future<void> syncDesiredGenericOp({
+  Future<OutboxWrite> syncDesiredGenericOp({
     required EntitySyncKey entityKey,
     required StrategyOp? desiredOp,
     bool flushImmediately = false,

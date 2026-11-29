@@ -1,4 +1,5 @@
 import 'package:icarus/collab/collab_models.dart' as app;
+import 'package:icarus/collab/store_editor_snapshot.dart';
 import 'package:icarus/l10n/generated/app_localizations.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/strategy/cloud_page_rows.dart';
@@ -35,11 +36,15 @@ RowKey? rowKeyOf(String strategyPublicId, EntitySyncKey key) =>
       _ => null,
     };
 
-int? writtenRevision(StrategyEdited edited, RowKey? key) {
+Row? writtenRowOf(StrategyEdited edited, RowKey? key) {
   if (key == null) return null;
   for (final write in edited.writes) {
-    if (write.after.key != key) continue;
-    return switch (write.after) {
+    if (write.after.key == key) return write.after;
+  }
+  return null;
+}
+
+int? revisionOf(Row? row) => switch (row) {
       ReadableStrategy(:final revision) ||
       ReadablePageRow(:final revision) ||
       ReadablePageSettings(:final revision) ||
@@ -48,9 +53,41 @@ int? writtenRevision(StrategyEdited edited, RowKey? key) {
         revision,
       _ => null,
     };
-  }
-  return null;
-}
+
+NormalizedEntity? storedEntityOf(
+  String strategyPublicId,
+  EntitySyncKey key,
+  Row? row,
+) =>
+    switch ((key.kind, key.pageId, row)) {
+      (EntitySyncKeyKind.element, _, final ElementRow row) => switch (
+            StoreRowsConverted().element(row, strategyPublicId)) {
+          final element? => elementEntity(key, element),
+          null => null,
+        },
+      (EntitySyncKeyKind.lineup, _, final LineupGroupRow row) => switch (
+            StoreRowsConverted().lineup(row)) {
+          final lineup? => lineupEntity(key, lineup),
+          null => null,
+        },
+      (
+        EntitySyncKeyKind.pageDescriptor,
+        final page?,
+        LivePage(:final isAttack, :final revision)
+      ) =>
+        pageSideEntity(page, isAttack: isAttack, revision: revision),
+      (
+        EntitySyncKeyKind.pageContent,
+        final page?,
+        ReadablePageSettings(:final settings, :final revision)
+      ) =>
+        pageSettingsEntity(
+          page,
+          settings: settings?.toJson(),
+          revision: revision,
+        ),
+      _ => null,
+    };
 
 Map<RowKey, int> drawnLivesOf(
   String strategyPublicId,
@@ -99,6 +136,28 @@ final class ChangedMeanwhileFace extends StoreCommitFace {
   @override
   String words(AppLocalizations l10n) => l10n.storeEditChangedMeanwhile;
 }
+
+final class HeldItemGoneFace extends StoreCommitFace {
+  const HeldItemGoneFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeEditHeldItemGone;
+}
+
+final class HeldChangedMeanwhileFace extends StoreCommitFace {
+  const HeldChangedMeanwhileFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeEditHeldChangedMeanwhile;
+}
+
+StoreCommitFace faceOfHeld(RejectionReason reason) => switch (reason) {
+      RejectionReason.deleted ||
+      RejectionReason.notFound ||
+      RejectionReason.rowReplaced =>
+        const HeldItemGoneFace(),
+      _ => const HeldChangedMeanwhileFace(),
+    };
 
 final class PageGoneFace extends StoreCommitFace {
   const PageGoneFace();

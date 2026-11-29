@@ -1650,9 +1650,23 @@ final class LibraryStore {
   Future<BatchResult> commitAll(
     String strategyPublicId,
     List<StrategyOp> ops,
-  ) => _commitAll(null, strategyPublicId, ops);
+  ) => _commitAll(null, strategyPublicId, ops).then(_writtenOnly);
 
   Future<BatchResult> commitAllAs(
+    Account account,
+    String strategyPublicId,
+    List<StrategyOp> ops, {
+    required StrategyRead seen,
+    HowMade? made,
+  }) => commitEachAs(
+    account,
+    strategyPublicId,
+    ops,
+    seen: seen,
+    made: made,
+  ).then(_writtenOnly);
+
+  Future<AnsweredBatch> commitEachAs(
     Account account,
     String strategyPublicId,
     List<StrategyOp> ops, {
@@ -1666,7 +1680,23 @@ final class LibraryStore {
     made: made,
   );
 
-  Future<BatchResult> _commitAll(
+  static BatchResult _writtenOnly(AnsweredBatch answered) => switch (answered) {
+    Saved(:final value)
+        when value.every((each) => each is ChangeAlreadyStored) =>
+      const NothingToSave(),
+    Saved(:final value) => Saved(
+      List<Committed>.unmodifiable([
+        for (final each in value)
+          if (each case ChangeWritten(:final committed)) committed,
+      ]),
+    ),
+    NothingToSave() => const NothingToSave(),
+    Refused(:final reason) => Refused(reason),
+    NotSaved(:final failure) => NotSaved(failure),
+    SaveInDoubt(:final failure) => SaveInDoubt(failure),
+  };
+
+  Future<AnsweredBatch> _commitAll(
     Account? account,
     String strategyPublicId,
     List<StrategyOp> ops, {
@@ -1750,6 +1780,7 @@ final class LibraryStore {
       final pending = PendingRows(strategy, header);
       final applied =
           <(StrategyOp, List<RowWrite>, Undo, Map<String, PageTally>)>[];
+      final alreadyStored = <String, ChangeAlreadyStored>{};
       final now = _storedPrecision(_clock());
       for (final op in asked) {
         if (_blocked(strategy, op) case final refusal?) {
@@ -1757,6 +1788,10 @@ final class LibraryStore {
         }
         switch (applyOp(pending, op)) {
           case OpUnchanged():
+            alreadyStored[op.opId] = ChangeAlreadyStored(
+              op.opId,
+              rowAt(pending, targetOf(op)),
+            );
             continue;
           case OpRefused(:final refusal):
             return Refused(OpRefusal(refusal));
@@ -1774,7 +1809,7 @@ final class LibraryStore {
             ));
         }
       }
-      if (applied.isEmpty) return const NothingToSave();
+      if (applied.isEmpty) return Saved([...alreadyStored.values]);
       final area = strategy.area;
       final changes = <_Write>[];
       final written = <RowWrite>[];
@@ -1830,14 +1865,22 @@ final class LibraryStore {
       }
       final summaryAfter = summary;
       changes.add(_PutSummary(digest, summaryAfter));
-      final BatchResult result = await _commit(changes, () {
+      final writtenAnswers = {
+        for (final each in committed) each.change.opId: ChangeWritten(each),
+      };
+      final AnsweredBatch result = await _commit(changes, () {
         strategy.take(written);
         _summaries[digest] = summaryAfter;
         _unsaved.remove(digest);
-        return List<Committed>.unmodifiable(committed);
+        return List<ChangeAnswer>.unmodifiable([
+          for (final op in asked)
+            if (writtenAnswers[op.opId] ?? alreadyStored[op.opId]
+                case final answer?)
+              answer,
+        ]);
       });
-      if (result case Saved(:final value)) {
-        for (final each in value) {
+      if (result case Saved()) {
+        for (final each in committed) {
           _emit(each.change);
         }
       }
