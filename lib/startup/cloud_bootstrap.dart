@@ -113,8 +113,9 @@ FlutterAuthClientOptions authOptionsFor(
 }) =>
     FlutterAuthClientOptions(
       detectSessionInUri: false,
-      localStorage:
-          driveBuild ? DriveSessionStorage() : sessionStorageOf(instance),
+      localStorage: driveBuild && !kIsWeb
+          ? DriveSessionStorage()
+          : sessionStorageOf(instance),
       pkceAsyncStorage: authFlowStorageOf(instance),
     );
 
