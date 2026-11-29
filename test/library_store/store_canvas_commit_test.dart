@@ -1700,6 +1700,36 @@ void main() {
   });
 
   test(
+      'an add undone after two refusals has left the canvas by the time its '
+      'toast shows, so no later edit is built on a row the store does not '
+      'hold', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      final shownAtTheToast = <List<String>>[];
+      final listening = appProviderContainer.listen(
+        inAppDebugProvider,
+        (_, __) {
+          if (_undoneReports().length != shownAtTheToast.length + 1) return;
+          shownAtTheToast.add([
+            for (final text in editor.container.read(textProvider)) text.id,
+          ]);
+        },
+      );
+      editor.container.read(textProvider.notifier).addText(
+            PlacedText(id: 't', position: const Offset(50, 60))
+              ..text = 'x' * (950 * 1024),
+          );
+      world.settle(const Duration(seconds: 30));
+      listening.close();
+
+      expect(shownAtTheToast, [<String>[]]);
+      editor.expectSaved();
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
       'after a commit lands but is reported in doubt, a reopen re-takes the '
       'base, and the held canvas saves with each item once and nothing '
       'undone', () {
