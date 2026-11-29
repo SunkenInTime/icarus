@@ -185,6 +185,7 @@ import 'package:icarus/dev/drive/drive_library_timings.dart';
 import 'package:icarus/dev/drive/drive_load_copy_cost.dart';
 import 'package:icarus/dev/drive/drive_page_assets.dart';
 import 'package:icarus/dev/drive/drive_page_take.dart';
+import 'package:icarus/dev/drive/drive_page_listening.dart';
 import 'package:icarus/dev/drive/drive_page_watch.dart';
 import 'package:icarus/dev/drive/drive_screens.dart';
 import 'package:icarus/dev/drive/clickable.dart';
@@ -2961,6 +2962,26 @@ Future<void> _run(Map<String, dynamic> step) async {
       _log(holdSender(c));
     case 'releaseSender':
       _log(releaseSender(c));
+    case 'endPageWatch':
+      _log(endPageWatch());
+    case 'failPageWatch':
+      _log(failPageWatch());
+    case 'pageWatchDown':
+      _log(pageWatchDown(value as bool));
+    case 'countPageWatches':
+      _log(countPageWatches(value as String));
+    case 'expectNoNewPageWatch':
+      _log(expectNoNewPageWatch(value as String));
+    case 'expectPageListening':
+      _log(await expectPageListening(
+        c,
+        value as String,
+        showsOnChip: step['showsOnChip'] as bool?,
+        seconds: (step['seconds'] ?? 0) as num,
+      ));
+    case 'expectSyncTooltip':
+      _log(await expectSyncTooltip(
+          value as String, (step['seconds'] ?? 0) as num));
     case 'holdPageWatch':
       _log(holdPageWatch());
     case 'releasePageWatch':
