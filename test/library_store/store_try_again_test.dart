@@ -96,6 +96,8 @@ void main() {
   late ProviderContainer container;
   late _Counted counted;
   late Leasing? firstLease;
+  late Map<int, Leasing> refusedOpens;
+  late int upToDateThrows;
   late FakeServer server;
 
   setUp(() async {
@@ -105,6 +107,8 @@ void main() {
     gate = CommitGate();
     final counts = counted = _Counted();
     firstLease = null;
+    final refused = refusedOpens = {};
+    upToDateThrows = 0;
     server = FakeServer()
       ..owners[strategyId] = servedAccount
       ..rows[strategyId] = serverRows()
@@ -118,6 +122,8 @@ void main() {
           () => LibraryStoreNotifier(
             wrapEngine: (engine) => switch ((++counts.opens, firstLease)) {
               (1, final refused?) => _NotLeased(refused),
+              (final open, _) when refused[open] != null =>
+                _NotLeased(refused[open]!),
               _ => GatedEngine(engine, gate),
             },
           ),
@@ -160,7 +166,12 @@ void main() {
       hiveDirectory: directory.path,
       allowsLocalLibrary: true,
       build: 'b',
-      bringUpToDate: () async {},
+      bringUpToDate: () async {
+        if (upToDateThrows > 0) {
+          upToDateThrows--;
+          throw StateError('the library could not be brought up to date');
+        }
+      },
       servedAgain: counted.serve,
       firstFrame: Future.value(),
     );
@@ -225,6 +236,107 @@ void main() {
       expect(shown(), ['a', 'c']);
     });
   }
+
+  test(
+      'Try again on a stopped store serves the library again, and saving reads '
+      'as stopped without a break until the store is ready', () async {
+    await open();
+    await loseASave();
+    final stopped = <bool>[];
+    container.listen<LibraryStoreStopped?>(
+      libraryStoreStoppedProvider,
+      (_, next) => stopped.add(next != null),
+    );
+
+    await container.read(tryStoreAgainProvider)();
+
+    expect(onStore(), isA<LibraryServedFromStore>());
+    expect(container.read(libraryStoreProvider), isA<LibraryStoreReady>());
+    expect(container.read(libraryStoreStoppedProvider), isNull);
+    expect(stopped, [false]);
+    expect(shown(), ['a', 'lost']);
+  });
+
+  test(
+      'a refused reopen through the local library\'s own Try again ends '
+      'stopped with a live Try again, and the next press reopens the store '
+      'and serves the library', () async {
+    await open();
+    final notServed = await loseASave();
+    refusedOpens[2] = const LeaseFailed(DeviceFailure('the disk is busy'));
+
+    await notServed.tryAgain();
+
+    expect(container.read(libraryStoreProvider), isA<LibraryStoreStopped>());
+    expect(container.read(libraryStoreRetryingProvider), isFalse);
+
+    await container.read(tryStoreAgainProvider)();
+
+    expect(container.read(libraryStoreProvider), isA<LibraryStoreReady>());
+    expect(onStore(), isA<LibraryServedFromStore>());
+    expect(shown(), ['a', 'lost']);
+  });
+
+  group(
+      'a reopen after a cloud write stopped the store the local library is '
+      'served from ends in a state with a face, and from there in Ready with '
+      'every holder on the new store', () {
+    final rows = <String, (void Function(), Matcher)>{
+      'opened': (() {}, isA<LibraryStoreReady>()),
+      'refused': (
+        () => refusedOpens[2] =
+            const LeaseFailed(DeviceFailure('the disk is busy')),
+        isA<LibraryStoreStopped>(),
+      ),
+      'the local library cannot be brought up to date on the new store': (
+        () => upToDateThrows = 1,
+        isA<LibraryStoreStopped>(),
+      ),
+      'held by another writer, then let go': (
+        () => refusedOpens[2] = const HeldByAnotherWriter(),
+        anyOf(isA<LibraryStoreHeldElsewhere>(), isA<LibraryStoreReady>()),
+      ),
+    };
+    for (final MapEntry(key: row, value: (arrange, afterFirst))
+        in rows.entries) {
+      test(row, () async {
+        await open(cloud: true);
+        final sender = container.read(cloudSenderProvider)!;
+        gate.doubtNext = true;
+        sender.adopt(strategyId);
+        await _until(
+          'the store to stop',
+          () => container.read(libraryStoreProvider) is LibraryStoreStopped,
+        );
+        arrange();
+
+        await container.read(tryStoreAgainProvider)();
+
+        final first = container.read(libraryStoreProvider);
+        expect(first, afterFirst, reason: row);
+        if (first is! LibraryStoreReady) {
+          expect(container.read(libraryStoreStoppedProvider), isNotNull);
+        }
+        if (first is LibraryStoreStopped) {
+          expect(container.read(libraryStoreRetryingProvider), isFalse);
+          await container.read(tryStoreAgainProvider)();
+        }
+        await _until(
+          'the store to be ready',
+          () => container.read(libraryStoreProvider) is LibraryStoreReady,
+        );
+        expect(container.read(libraryStoreStoppedProvider), isNull);
+        final reopened = store();
+        expect(
+          await const LocalLibrary().addStrategy(_strategy('after')),
+          isA<LibraryWritten>(),
+          reason: row,
+        );
+        expect(reopened.summaryOf('after'), isNotNull, reason: row);
+        expect(shown(), containsAll(['a', 'after']), reason: row);
+      });
+    }
+  });
 
   test('Try again pressed twice at once opens the store once and serves once',
       () async {
@@ -291,7 +403,8 @@ void main() {
     final (_, held, writing) = await closeHeldByAWrite();
     final states = statesFrom();
     final closing = notifier().close();
-    final opening = notifier().open(StoreFile(libraryStoreFile(directory.path)));
+    final opening =
+        notifier().open(StoreFile(libraryStoreFile(directory.path)));
     await Future<void>.delayed(const Duration(milliseconds: 20));
 
     expect(states, isEmpty);
@@ -382,7 +495,8 @@ void main() {
       final begun = sendersBegun();
       final opening = await openLibraryOnStore(
         container,
-        launch([LibraryStoreLaunch.storeFlag, LibraryStoreLaunch.cloudSendFlag]),
+        launch(
+            [LibraryStoreLaunch.storeFlag, LibraryStoreLaunch.cloudSendFlag]),
         hiveDirectory: directory.path,
         allowsLocalLibrary: true,
         build: 'b',
@@ -494,7 +608,7 @@ void main() {
     sender.adopt(strategyId);
     await _until('the sender to end', () => sender.ended != null);
 
-    expect(store().library, isA<LibraryShut>());
+    expect(container.read(libraryStoreProvider), isA<LibraryStoreStopped>());
     expect(LocalLibrary.source, isA<LibraryInHive>());
     expect(onStore(), isNull);
     expect(shown(), ['a']);

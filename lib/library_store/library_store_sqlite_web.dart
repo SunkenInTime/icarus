@@ -1,4 +1,6 @@
+import 'package:icarus/config/drive_build.dart';
 import 'package:icarus/library_store/library_store_open.dart';
+import 'package:icarus/library_store/slowed_engine.dart';
 import 'package:icarus_library/icarus_library.dart';
 import 'package:icarus_library/indexed_db_storage.dart';
 
@@ -18,7 +20,8 @@ Future<LibraryStoreOpened> openLibraryStore(
       );
   }
   final engine = IndexedDbEngine(name);
-  final opened = wrapEngine?.call(engine) ?? engine;
+  final StorageEngine slowed = driveBuild ? SlowedEngine(engine) : engine;
+  final opened = wrapEngine?.call(slowed) ?? slowed;
   switch (await LibraryStore.open(opened, canRead: appCanRead, build: build)) {
     case StoreOpened(:final store, :final origin, :final foreignNames):
       return LibraryStoreReady(place, store, origin, foreignNames, engine.close);

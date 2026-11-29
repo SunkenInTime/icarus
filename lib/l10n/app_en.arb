@@ -6723,6 +6723,18 @@
   "@storeNoRoomTryAgain": {
     "description": "Draft for Dara. Button on the no-room face that checks the browser's storage again without a reload."
   },
+  "storeSavingStoppedTitle": "Saving stopped",
+  "@storeSavingStoppedTitle": {
+    "description": "Draft for Dara, from Gemini 4 Neon. Title of the small floating card when saving on this device has stopped; the player's work is still on screen."
+  },
+  "storeSavingStoppedBody": "Your work is still on screen, but changes aren't being saved. Keep Icarus open and try again, or you may lose unsaved changes.",
+  "@storeSavingStoppedBody": {
+    "description": "Draft for Dara, from Gemini 4 Neon. Body of the saving-stopped card, and of the sync button's popover while saving is stopped. Its Try again restarts saving in place."
+  },
+  "storeSavingStoppedTooltip": "Saving stopped",
+  "@storeSavingStoppedTooltip": {
+    "description": "Draft for Dara, from Gemini 4 Neon. Tooltip on the cloud sync button while saving on this device is stopped."
+  },
   "storePageLoading": "Loading this page…",
   "@storePageLoading": {
     "description": "Draft for Dara. Shown over the canvas of a cloud strategy page whose content has not arrived yet: a page just brought back from the trash, or one opened for the first time."

@@ -143,6 +143,19 @@ class StoreOwnership extends Notifier<StoreOwned?> {
     return state = StoreOwned(strategyId, sender.store.store, Account(subject));
   }
 
+  void rebind(LibraryStore store) {
+    final owned = state;
+    if (owned == null || identical(owned.store, store)) return;
+    unawaited(_aheadOfServer?.cancel());
+    _aheadOfServer = feedStoreAheadOfServer(
+      store,
+      owned.strategyId,
+      SignedInAs(owned.reader),
+      ref.read(strategySaveStateProvider.notifier).noteStoreAheadOfServer,
+    );
+    state = StoreOwned(owned.strategyId, store, owned.reader);
+  }
+
   void release() {
     unawaited(_aheadOfServer?.cancel());
     _aheadOfServer = null;
