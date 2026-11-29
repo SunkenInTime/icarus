@@ -72,3 +72,52 @@ PagePictures picturesOf(PageContent page) {
   }
   return PicturesOnPage(referenced, shown.pictures);
 }
+
+final class PicturesHeld {
+  PicturesHeld(Set<String> held, {required this.everyPageRead})
+      : held = Set.unmodifiable(held);
+
+  static final nothing = PicturesHeld(const {}, everyPageRead: true);
+  static final unknown = PicturesHeld(const {}, everyPageRead: false);
+
+  final Set<String> held;
+  final bool everyPageRead;
+
+  bool? holds(String pictureId) =>
+      held.contains(pictureId) ? true : (everyPageRead ? false : null);
+}
+
+Future<PicturesHeld> picturesHeld(
+  LibraryStore store,
+  String strategyPublicId,
+  Set<String> pictureIds,
+) async {
+  final List<PageRow> pages;
+  switch (await store.readStrategy(strategyPublicId)) {
+    case Found(:final value):
+      pages = value.pages;
+    case NotFound():
+      return PicturesHeld.nothing;
+    case NotRead() || InUnreadableStrategy():
+      return PicturesHeld.unknown;
+  }
+  final held = <String>{};
+  var everyPageRead = true;
+  for (final page in pages) {
+    if (held.length == pictureIds.length) break;
+    switch (await store.readPage(strategyPublicId, page.publicId)) {
+      case Found(:final value):
+        switch (picturesOf(value)) {
+          case PicturesOnPage(:final referenced):
+            held.addAll(referenced.intersection(pictureIds));
+          case PicturesNotKnown():
+            everyPageRead = false;
+        }
+      case NotFound():
+        break;
+      case NotRead() || InUnreadableStrategy():
+        everyPageRead = false;
+    }
+  }
+  return PicturesHeld(held, everyPageRead: everyPageRead);
+}

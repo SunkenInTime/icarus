@@ -13,6 +13,7 @@ import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/collab/generated/convex_error_codes.dart';
 import 'package:icarus/collab/pending_media_bytes_store.dart';
 import 'package:icarus/const/line_provider.dart';
+import 'package:icarus/library_store/store_pictures.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/cloud_collab_provider.dart';
@@ -211,6 +212,7 @@ ProviderContainer _container(
   String? accountId = 'account-a',
   CloudMediaReferenceLoader? referenceLoader,
   ConvexStrategyRepository? repository,
+  StorePicturesReader? storePictures,
 }) {
   final resolvedOpQueueState = opQueueState ??
       (strategyOpen
@@ -252,6 +254,8 @@ ProviderContainer _container(
         cloudMediaReferenceLoaderProvider.overrideWithValue(
           referenceLoader,
         ),
+      if (storePictures != null)
+        storePicturesHeldProvider.overrideWithValue(storePictures),
     ],
   );
 }
@@ -1044,6 +1048,86 @@ void main() {
     expect(container.read(cloudMediaUploadQueueProvider).jobs, isEmpty);
     expect(mediaStore.values, isEmpty);
     expect(await source.exists(), isTrue);
+  });
+
+  group('a picture whose row only the library store holds', () {
+    CloudMediaUploadJob job({required bool referenceDurable}) =>
+        CloudMediaUploadJob(
+          jobId: 'store-image',
+          accountId: 'account-a',
+          strategyPublicId: 'strategy-a',
+          assetPublicId: 'store-image',
+          fileExtension: '.png',
+          mimeType: 'image/png',
+          referenceDurable: referenceDurable,
+          updatedAt: DateTime.utc(2026, 11, 29),
+        );
+
+    Future<List<(String, bool)>> afterRestart(
+      CloudMediaUploadJob saved,
+      PicturesHeld store,
+    ) async {
+      final mediaStore = MemoryDurableCloudMediaOutboxStore();
+      await mediaStore.put(saved);
+      final asked = <Set<String>>[];
+      final container = _container(
+        mediaStore,
+        strategyOpen: false,
+        cloudReady: true,
+        referenceLoader: (_, __) async => <String>{},
+        storePictures: (strategy, pictures) async {
+          asked.add(pictures);
+          return store;
+        },
+      );
+      addTearDown(container.dispose);
+      await container
+          .read(cloudMediaUploadQueueProvider.notifier)
+          .retryNow(ignoreBackoff: true);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(asked, isNotEmpty);
+      return [
+        for (final kept in mediaStore.load().jobs)
+          (kept.assetPublicId, kept.referenceDurable),
+      ];
+    }
+
+    final held = PicturesHeld({'store-image'}, everyPageRead: false);
+    final notHeld = PicturesHeld(const {}, everyPageRead: true);
+
+    test('a staged upload is promoted after a restart, not removed', () async {
+      expect(
+        await afterRestart(job(referenceDurable: false), held),
+        [('store-image', true)],
+      );
+    });
+
+    test('a staged upload stays while the store cannot tell', () async {
+      expect(
+        await afterRestart(job(referenceDurable: false), PicturesHeld.unknown),
+        [('store-image', false)],
+      );
+    });
+
+    test('a staged upload nothing holds is still removed', () async {
+      expect(
+          await afterRestart(job(referenceDurable: false), notHeld), isEmpty);
+    });
+
+    test('a durable upload is kept by its reference check', () async {
+      expect(
+        await afterRestart(job(referenceDurable: true), held),
+        [('store-image', true)],
+      );
+      expect(
+        await afterRestart(job(referenceDurable: true), PicturesHeld.unknown),
+        [('store-image', true)],
+      );
+    });
+
+    test('a durable upload nothing holds is still removed', () async {
+      expect(await afterRestart(job(referenceDurable: true), notHeld), isEmpty);
+    });
   });
 
   test('missing source job is removed after its reference is deleted',

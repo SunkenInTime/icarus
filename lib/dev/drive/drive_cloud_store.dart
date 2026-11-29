@@ -13,6 +13,7 @@ import 'package:icarus/collab/collab_models.dart'
 import 'package:icarus/collab/convex_client.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/const/agents.dart';
+import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/library_rows/page_items.dart';
 import 'package:icarus/library_store/call_governor.dart' show WordFrom;
@@ -31,15 +32,18 @@ import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
+import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
+import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/providers/strategy_image_source.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_import_export.dart'
@@ -693,8 +697,7 @@ String storeExpectNoReadOfDeletedPage(ProviderContainer c) {
   final deleted = _deletedThroughTheStore ??
       (throw StateError('no page was deleted through the store in this run'));
   final reads = [
-    for (final report
-        in _sender(c).store.reports.skip(deleted.readsBefore))
+    for (final report in _sender(c).store.reports.skip(deleted.readsBefore))
       if (report case ReadRecorded(:final read, :final why)
           when read.contains(deleted.page))
         '$read ($why)',
@@ -2581,4 +2584,74 @@ Future<String> expectIcaPositions(String icaPath, String positionsJson) async {
   if (wrong.isNotEmpty) throw StateError(wrong.join('; '));
   return 'CLOUDSTORE $icaPath holds ${found.length} item(s) where the canvas '
       'had them';
+}
+
+final _pictureRef = Provider<Ref>((ref) => ref);
+
+List<StrategyImageKey> _picturesShown(ProviderContainer c) => [
+      for (final image in c.read(placedImageProvider).images)
+        (id: image.pictureId, fileExtension: image.fileExtension),
+      for (final link in c.read(lineUpProvider).links)
+        for (final image in link.images)
+          (id: image.id, fileExtension: image.fileExtension),
+    ];
+
+Future<String> expectPictureUploadsQueued(ProviderContainer c) async {
+  final open = c.read(strategyProvider).strategyId;
+  final pictures = {for (final picture in _picturesShown(c)) picture.id};
+  if (pictures.isEmpty) throw StateError('no picture is on the page');
+  final jobs = c.read(cloudMediaUploadQueueProvider).jobsForStrategy(open);
+  final queued = {
+    for (final job in jobs)
+      if (job.referenceDurable && !job.isFailed) job.assetPublicId,
+  };
+  final notQueued = pictures.difference(queued);
+  if (notQueued.isNotEmpty) {
+    throw StateError('not queued with a saved reference: $notQueued; jobs '
+        '${[
+      for (final job in jobs)
+        '${job.assetPublicId} '
+            'saved=${job.referenceDurable} failed=${job.isFailed}'
+    ]}');
+  }
+  return 'CLOUDSTORE every picture on the page waits to upload with its '
+      'reference saved: $pictures';
+}
+
+Future<String> expectPicturesServed(
+  ProviderContainer c, {
+  required bool drawnFromCloud,
+  required Duration within,
+}) async {
+  final open = c.read(strategyProvider).strategyId;
+  if (open == null) throw StateError('no strategy is open');
+  final repository = c.read(convexStrategyRepositoryProvider);
+  final watch = Stopwatch()..start();
+  while (true) {
+    final pictures = _picturesShown(c);
+    final missing = <String>[];
+    for (final picture in pictures) {
+      final url = await repository.getImageAssetUrl(
+        strategyPublicId: open,
+        assetPublicId: picture.id,
+      );
+      final drawn = readStrategyImageSourceOf(c.read(_pictureRef), picture);
+      if (url == null || url.isEmpty) {
+        missing.add('${picture.id}: the server serves no picture');
+      } else if (drawnFromCloud && drawn is! RemoteImageUrl) {
+        missing.add('${picture.id}: drawn from ${drawn.runtimeType}');
+      }
+    }
+    if (pictures.isNotEmpty && missing.isEmpty) {
+      return 'CLOUDSTORE the server serves every picture on the page'
+          '${drawnFromCloud ? ', drawn from its cloud URL' : ''}: '
+          '${[for (final picture in pictures) picture.id]} after '
+          '${watch.elapsedMilliseconds} ms';
+    }
+    if (watch.elapsed > within) {
+      throw StateError(
+          pictures.isEmpty ? 'no picture is on the page' : missing.join('; '));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+  }
 }

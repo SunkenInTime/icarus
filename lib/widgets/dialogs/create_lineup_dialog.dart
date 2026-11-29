@@ -4,8 +4,6 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:icarus/config/platform_policy.dart';
-import 'package:icarus/widgets/platform_feature_toast.dart';
 import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
@@ -127,7 +125,6 @@ class _CreateLineupDialogState extends ConsumerState<CreateLineupDialog> {
 
   void _startPaste() {
     if (_saving) return;
-    if (!ensureFeatureAvailable(ref, PlatformFeature.addImages)) return;
     final l10n = context.l10n;
     late final Future<void> paste;
     paste = _pasteImage().catchError((Object error, StackTrace stackTrace) {
@@ -451,9 +448,6 @@ class _CreateLineupDialogState extends ConsumerState<CreateLineupDialog> {
             images: _imagePaths,
             pasting: _pastes.isNotEmpty,
             onAddImage: () async {
-              if (!ensureFeatureAvailable(ref, PlatformFeature.addImages)) {
-                return;
-              }
               FilePickerResult? result = await FilePicker.platform.pickFiles(
                 allowMultiple: false,
                 type: FileType.custom,

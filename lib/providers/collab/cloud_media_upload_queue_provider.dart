@@ -14,6 +14,9 @@ import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/library_store/cloud_sender_provider.dart';
+import 'package:icarus/library_store/library_store_switch.dart';
+import 'package:icarus/library_store/store_pictures.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
 import 'package:icarus/providers/collab/cloud_collab_provider.dart';
@@ -111,6 +114,22 @@ typedef CloudMediaReferenceLoader = Future<Set<String>?> Function(
 
 final cloudMediaReferenceLoaderProvider = Provider<CloudMediaReferenceLoader>(
   (ref) => ref.watch(convexStrategyRepositoryProvider).fetchReferencedAssetIds,
+);
+
+typedef StorePicturesReader = Future<PicturesHeld> Function(
+  String strategyPublicId,
+  Set<String> pictureIds,
+);
+
+final storePicturesHeldProvider = Provider<StorePicturesReader>(
+  (ref) => (strategyPublicId, pictureIds) async {
+    if (ref.read(cloudSenderProvider) case final sender?) {
+      return picturesHeld(sender.store.store, strategyPublicId, pictureIds);
+    }
+    return ref.read(libraryStoreSwitchProvider) is StoreSwitchStore
+        ? PicturesHeld.unknown
+        : PicturesHeld.nothing;
+  },
 );
 
 final cloudMediaAccountIdProvider = Provider<String?>(
@@ -498,12 +517,16 @@ class CloudMediaUploadQueueNotifier
           if (record.successorPending case final successor?) successor.op,
         ],
     ];
-    final missingReferences = staged
+    final unqueued = staged
         .where(
           (job) => !pendingOps.any(
             (op) => _opReferencesAsset(op, job.assetPublicId),
           ),
         )
+        .toList(growable: false);
+    final inStore = await _storeHolds(strategyPublicId, unqueued);
+    final missingReferences = unqueued
+        .where((job) => inStore.holds(job.assetPublicId) != true)
         .toList(growable: false);
     if (missingReferences.isNotEmpty) {
       Set<String>? serverReferences;
@@ -1258,6 +1281,14 @@ class CloudMediaUploadQueueNotifier
         !ref.read(convexConnectionSnapshotProvider)) {
       return null;
     }
+    switch ((await _storeHolds(job.strategyPublicId, [job]))
+        .holds(job.assetPublicId)) {
+      case true:
+        return false;
+      case null:
+        return null;
+      case false:
+    }
 
     final Set<String>? serverReferences;
     try {
@@ -1455,6 +1486,37 @@ class CloudMediaUploadQueueNotifier
       );
     }
 
+    final storeAnswers = <String, PicturesHeld>{};
+    final notQueued = _readJobs()
+        .where(
+          (job) => job.accountId == accountId && !job.referenceDurable,
+        )
+        .toList(growable: false);
+    for (final strategy in {
+      for (final job in notQueued) job.strategyPublicId
+    }) {
+      storeAnswers[strategy] = await _storeHolds(strategy, [
+        for (final job in notQueued)
+          if (job.strategyPublicId == strategy) job,
+      ]);
+    }
+    for (final job in notQueued) {
+      if (ref.read(cloudMediaAccountIdProvider) != accountId) return;
+      if (storeAnswers[job.strategyPublicId]?.holds(job.assetPublicId) !=
+          true) {
+        continue;
+      }
+      final promoted = job.copyWith(
+        referenceDurable: true,
+        updatedAt: DateTime.now(),
+      );
+      await _writeJobs(
+        [promoted],
+        () => _store.put(promoted),
+        onlyIf: () => _isCurrent(job),
+      );
+    }
+
     if (durableOps.issues.isNotEmpty) return;
     final unresolved = _readJobs()
         .where((job) => !job.referenceDurable)
@@ -1505,6 +1567,8 @@ class CloudMediaUploadQueueNotifier
             onlyIf: () => _isCurrent(job),
           );
         } else if (localReference == false &&
+            storeAnswers[job.strategyPublicId]?.holds(job.assetPublicId) ==
+                false &&
             _restoredStagedJobIds.contains(key)) {
           await _deleteJob(
             job,
@@ -1514,6 +1578,23 @@ class CloudMediaUploadQueueNotifier
         }
       }
       _refreshState();
+    }
+  }
+
+  Future<PicturesHeld> _storeHolds(
+    String strategyPublicId,
+    List<CloudMediaUploadJob> jobs,
+  ) async {
+    if (jobs.isEmpty) return PicturesHeld.nothing;
+    try {
+      return await ref.read(storePicturesHeldProvider)(
+        strategyPublicId,
+        {for (final job in jobs) job.assetPublicId},
+      );
+    } catch (error) {
+      _logMedia('store_reference.unknown strategy=$strategyPublicId '
+          'error=$error');
+      return PicturesHeld.unknown;
     }
   }
 
