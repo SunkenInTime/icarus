@@ -1490,13 +1490,16 @@ void main() {
       expect(container.read(strategyAccessLostProvider), isFalse);
     });
 
-    test('is not lost access when the network fails', () async {
+    test('is not lost access when the network fails, and the page shown stays',
+        () async {
       final (container, remote, repository) = await openStrategy();
 
       repository.shellError = StateError('offline');
       await remote.refresh();
 
-      expect(container.read(remoteEditorSnapshotProvider).hasError, isTrue);
+      final shown = container.read(remoteEditorSnapshotProvider);
+      expect(shown.hasError, isFalse);
+      expect(shown.valueOrNull?.activePage?.page.publicId, 'a');
       expect(container.read(strategyAccessLostProvider), isFalse);
     });
 
