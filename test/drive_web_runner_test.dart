@@ -52,6 +52,46 @@ void main() {
     }
   });
 
+  test('a reloaded page plays the after-reload script and logs apart',
+      () async {
+    final root = Directory.systemTemp.createTempSync('drive-web-test-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final out = Directory('${root.path}/out')..createSync();
+    final before = File('${root.path}/before.json')..writeAsStringSync('[]');
+    final after = File('${root.path}/after.json')..writeAsStringSync('[{}]');
+    final server = await DriveWebServer.start(
+      build: Directory(root.path),
+      out: out,
+      token: 't',
+      instances: [WebInstance('main', before.path, afterReload: after.path)],
+      passwords: const {},
+    );
+    addTearDown(server.close);
+    final client = HttpClient();
+    addTearDown(client.close);
+    Future<(int, String)> call(String method, String path,
+        [String? body]) async {
+      final request = await client.openUrl(
+        method,
+        Uri.parse('http://127.0.0.1:${server.port}/drive/t/main/$path'),
+      );
+      if (body != null) request.write(body);
+      final response = await request.close();
+      return (response.statusCode, await utf8.decodeStream(response));
+    }
+
+    final first = jsonDecode((await call('GET', 'script')).$2) as Map;
+    expect((first['name'], first['load']), (before.path, 1));
+    final second = jsonDecode((await call('GET', 'script')).$2) as Map;
+    expect((second['name'], second['load']), (after.path, 2));
+    expect((await call('GET', 'script')).$1, 410);
+    expect((await call('PUT', 'log/1', 'one')).$1, 200);
+    expect((await call('PUT', 'log/2', 'two')).$1, 200);
+    expect((await call('PUT', 'log/3', 'three')).$1, 404);
+    expect(File('${out.path}/main.log').readAsStringSync(), 'one');
+    expect(File('${out.path}/main-reloaded.log').readAsStringSync(), 'two');
+  });
+
   test('a run hands out the password once and never writes it', () async {
     final root = Directory.systemTemp.createTempSync('drive-web-test-');
     addTearDown(() => root.deleteSync(recursive: true));
@@ -65,7 +105,11 @@ void main() {
       build: build,
       out: out,
       token: 'token123',
-      instances: [WebInstance('main', script.path, email: _email)],
+      instances: [
+        WebInstance('main', script.path, email: _email),
+        WebInstance('second-tab', script.path,
+            email: _email, getsPasswords: false),
+      ],
       passwords: {_email: _fake},
     );
     final client = HttpClient();
@@ -107,6 +151,10 @@ void main() {
     expect(first, 200);
     expect(utf8.decode(answer), _fake);
     expect((await call('POST', '/drive/token123/main/password/first')).$1, 410);
+    expect(
+      (await call('POST', '/drive/token123/second-tab/password/first')).$1,
+      410,
+    );
 
     final leaked = utf8.encode(
       '00:00:00.000 ok ${jsonEncode({'typed': _fake})} $_fake '
@@ -114,8 +162,8 @@ void main() {
       '00:00:01.000 SUMMARY steps=1 failed=0 flutterErrors=0 misplaced=0 '
       'CLEAN\n',
     );
-    expect(
-        (await call('PUT', '/drive/token123/main/log', body: leaked)).$1, 200);
+    expect((await call('PUT', '/drive/token123/main/log/1', body: leaked)).$1,
+        200);
     await server.finished('main').timeout(const Duration(seconds: 5));
     expect(
       (await call('PUT', '/drive/token123/out/shots/a.png', body: leaked)).$1,

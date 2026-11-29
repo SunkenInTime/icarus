@@ -155,6 +155,7 @@ import 'package:icarus/collab/cloud_results.dart' show DecodedRows;
 import 'package:icarus/collab/store_reads.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/library_store_open.dart';
+import 'package:icarus/widgets/store_waits_gate.dart';
 import 'package:icarus_library/icarus_library.dart' show ResultPoint;
 import 'package:icarus/collab/cloud_media_models.dart';
 import 'package:icarus/collab/collab_models.dart';
@@ -280,6 +281,7 @@ void startDrive() {
     previous?.call(details);
   };
   _runFrames.start();
+  host.saveLogWhenAsked(_flush);
   unawaited(_play(host));
 }
 
@@ -3101,6 +3103,8 @@ Future<void> _run(Map<String, dynamic> step) async {
       _log(storeResultsDropped(c));
     case 'storeAnswerLostAndResent':
       storeAnswerLostAndResent(c).forEach(_log);
+    case 'storeResentAsApplied':
+      _log(storeResentAsApplied(c));
     case 'storeSessionOpenings':
       storeSessionOpenings(
         c,
@@ -3120,6 +3124,23 @@ Future<void> _run(Map<String, dynamic> step) async {
       _log(
         await waitStoreReading(c, Duration(seconds: (value as num).toInt())),
       );
+    case 'waitStoreSending':
+      _log(
+        await waitStoreSending(c, Duration(seconds: (value as num).toInt())),
+      );
+    case 'expectStoreWait':
+      final wanted = value as String;
+      String shown() =>
+          storeCoverOf(c.read(libraryStoreProvider))?.wait.name ?? 'none';
+      try {
+        await _waitFor(
+          () => shown() == wanted,
+          (step['seconds'] ?? 0) as num,
+        );
+      } on TimeoutException {
+        throw StateError('the store shows ${shown()}, not $wanted');
+      }
+      _log('STOREWAIT $wanted');
     case 'killNow':
       _log('KILLED by the script');
       await _flush();

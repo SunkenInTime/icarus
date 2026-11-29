@@ -765,6 +765,26 @@ Future<String> waitStoreReading(ProviderContainer c, Duration within) async {
   }
 }
 
+Future<String> waitStoreSending(ProviderContainer c, Duration within) async {
+  final sender = _sender(c);
+  final until = DateTime.now().add(within);
+  while (true) {
+    if (sender.callOf(storedCloudStrategy(c))
+        case SendOut(:final batch, :final session)) {
+      return 'CLOUDSTORE the sender had a send in flight when this step '
+          'looked: ${batch.ops.length} ops in session $session; sender '
+          '${_senderWords(c)}';
+    }
+    if (DateTime.now().isAfter(until)) {
+      throw StateError(
+        'the sender had no send in flight within ${within.inSeconds} s; '
+        'sender ${_senderWords(c)}',
+      );
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+}
+
 List<String> storeSessionOpenings(
   ProviderContainer c, {
   required bool stampExpected,
@@ -859,6 +879,40 @@ String storeResultsDropped(ProviderContainer c) {
 List<String> storeAnswerLostAndResent(ProviderContainer c) => [
       lostAnswerResent(_sender(c).store.reports, storedCloudStrategy(c)),
     ];
+
+String storeResentAsApplied(ProviderContainer c) {
+  final strategyId = storedCloudStrategy(c);
+  final answers = [
+    for (final report in _sender(c).store.reports)
+      if (report case EventsWritten(strategyId: final id) when id == strategyId)
+        for (final event in report.events)
+          if (event case OpAnswered(:final attempt, :final answer)
+              when report.effects
+                  .contains(AnswerAdmitted(attempt, opId: answer.opId)))
+            (attempt: attempt, answer: answer),
+  ];
+  for (final (:attempt, :answer) in answers) {
+    if (answer case NoopAnswer(replay: NoopReplay.appliedWhenFirstReceived)) {
+      return 'CLOUDSTORE ${answer.opId} was sent again in attempt $attempt, '
+          'and the server answered it as applied when first received';
+    }
+  }
+  throw StateError(
+    'did not reach the case: no op this page sent was answered as applied '
+    'when first received; answers admitted: '
+    '${answers.isEmpty ? 'none' : answers.map((a) => '${a.answer.opId} '
+        '${_answerWords(a.answer)} in attempt ${a.attempt}').join(', ')}',
+  );
+}
+
+String _answerWords(OpAnswer answer) => switch (answer) {
+      AppliedAnswer(:final revision) => 'applied at revision $revision',
+      NoopAnswer(:final replay) => 'changed nothing (${replay.name})',
+      NoopWithoutRevision() => 'changed nothing, with no revision',
+      RejectedAnswer(:final reason) => 'rejected (${reason.name})',
+      FailedAnswer(:final message) => 'failed ($message)',
+      AnswerWithoutLife() => 'answered with no life',
+    };
 
 sealed class _Resend {
   const _Resend(this.words);
