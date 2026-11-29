@@ -190,6 +190,7 @@ class StrategySaveStateNotifier extends Notifier<StrategySaveState> {
   void noteStoreHoldsCanvas({required int marksBefore}) {
     final owned = state.storeOwned;
     if (owned == null) return;
+    _canvasHeld = false;
     final editedSince = _dirtyMarks != marksBefore;
     state = state.copyWith(
       isDirty: editedSince,

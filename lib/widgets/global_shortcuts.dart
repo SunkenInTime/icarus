@@ -151,6 +151,7 @@ class _GlobalShortcutsState extends ConsumerState<GlobalShortcuts>
           ),
           SwitchSideIntent: CallbackAction<SwitchSideIntent>(
             onInvoke: (intent) async {
+              if (!capabilities.canChangeEveryPage) return null;
               _dismissDeleteMenu();
               await ref
                   .read(strategyProvider.notifier)

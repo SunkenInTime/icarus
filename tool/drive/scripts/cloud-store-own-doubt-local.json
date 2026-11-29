@@ -13,7 +13,7 @@
   {"tapIcon": "x", "optional": true},
   {"waitSettled": 60},
   {"storeExpect": true},
-  {"expectStoreOwned": true},
+  {"expectStoreEditable": true},
   {"storeDoubtCommitOf": "a1-{run}"},
   {"storeAdd": "a1-{run}", "kind": "agent", "at": [600, 400], "optional": true},
   {"expectStoreStopped": true, "seconds": 10},

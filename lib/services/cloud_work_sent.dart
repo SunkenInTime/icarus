@@ -7,8 +7,12 @@ import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
+import 'package:icarus/library_store/cloud_sender_provider.dart';
+import 'package:icarus_library/icarus_library.dart'
+    show Account, KeptInCloud, LibraryOpen, OwnedBy, SignedInAs;
 
 /// `ref.read` of a widget, a provider or a container.
 typedef ProviderReader = T Function<T>(ProviderListenable<T> provider);
@@ -133,6 +137,24 @@ Future<SameAccountCheck> sendCloudWork(
   var canvasQueued = !editorCovered;
   var sent = false;
 
+  final ownedOpen = read(storeOwnedProvider)?.strategyId;
+  final inStoreElsewhere = [
+    if ((accountId, read(cloudSenderProvider)?.store.store.library)
+        case (final String account, LibraryOpen(:final list)))
+      for (final summary in list.strategies)
+        if (summary.sync case KeptInCloud(owner: OwnedBy(account: final owner))
+            when owner.subject == account &&
+                summary.publicId != ownedOpen &&
+                covers(summary.publicId))
+          storeAheadOfServerOf(summary.sync, SignedInAs(Account(account))),
+  ];
+  if (inStoreElsewhere.any((ahead) => ahead is StoreNeedsUser)) {
+    throw const CloudWorkNotSent(CloudWorkNotSentReason.needsReview);
+  }
+  if (inStoreElsewhere.any((ahead) => ahead is StoreSending)) {
+    throw const CloudWorkNotSent(CloudWorkNotSentReason.stillSending);
+  }
+
   const step = Duration(milliseconds: 100);
   var waited = Duration.zero;
   // Read from the queues at each check: a save with nothing to send
@@ -180,7 +202,16 @@ Future<SameAccountCheck> sendCloudWork(
       for (final job in media.jobs)
         if (covers(job.strategyPublicId)) job,
     ];
+    final inStore = switch (read(storeOwnedProvider)) {
+      final owned? when covers(owned.strategyId) => storeAheadOfServerIn(
+          owned.store,
+          owned.strategyId,
+          SignedInAs(owned.reader),
+        ),
+      _ => const StoreMatchesServer(),
+    };
     if (canvasQueued &&
+        inStore is StoreMatchesServer &&
         unsent.isEmpty &&
         !orphaned &&
         uploads.isEmpty &&
@@ -191,6 +222,7 @@ Future<SameAccountCheck> sendCloudWork(
     }
     final needsReview = unsent.any((strategy) => strategy.needsAttention) ||
         orphaned ||
+        inStore is StoreNeedsUser ||
         (queueCovered &&
             (ops.pausedByEntityKey.isNotEmpty ||
                 ops.attentionByEntityKey.isNotEmpty));

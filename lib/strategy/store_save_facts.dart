@@ -76,19 +76,28 @@ StoreAheadOfServer storeAheadOfServerOf(SummarySync sync, SignedIn signedIn) =>
       CloudUnverified() || KeptHere() => const StoreUnverified(),
     };
 
+StoreAheadOfServer storeAheadOfServerIn(
+  LibraryStore store,
+  String strategyPublicId,
+  SignedIn signedIn,
+) {
+  if (store.library case LibraryOpen(:final list)) {
+    for (final summary in list.strategies) {
+      if (summary.publicId == strategyPublicId) {
+        return storeAheadOfServerOf(summary.sync, signedIn);
+      }
+    }
+  }
+  return const StoreUnverified();
+}
+
 StreamSubscription<StoreChange> feedStoreAheadOfServer(
   LibraryStore store,
   String strategyPublicId,
   SignedIn signedIn,
   void Function(StoreAheadOfServer ahead) note,
 ) {
-  if (store.library case LibraryOpen(:final list)) {
-    for (final summary in list.strategies) {
-      if (summary.publicId == strategyPublicId) {
-        note(storeAheadOfServerOf(summary.sync, signedIn));
-      }
-    }
-  }
+  note(storeAheadOfServerIn(store, strategyPublicId, signedIn));
   return store.changes.listen((change) {
     switch (change) {
       case StrategyEdited(:final summary) || StrategyRefreshed(:final summary)

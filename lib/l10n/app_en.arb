@@ -6742,5 +6742,53 @@
   "storePageNeedsConnection": "This page needs a connection the first time you open it.",
   "@storePageNeedsConnection": {
     "description": "Draft for Dara. Shown over the canvas of a cloud strategy page whose content has not arrived yet, while offline. It loads by itself once the connection is back."
+  },
+  "storeEditItemGone": "A teammate removed something you just changed, so your latest changes aren't saved. They're still on your screen.",
+  "@storeEditItemGone": {
+    "description": "Draft for Dara. Toast when the editor could not save the canvas because an item the player changed was deleted or replaced by a teammate."
+  },
+  "storeEditChangedMeanwhile": "A teammate changed the same thing at the same time, so your latest changes aren't saved. They're still on your screen.",
+  "@storeEditChangedMeanwhile": {
+    "description": "Draft for Dara. Toast when the editor could not save the canvas because an item the player changed was changed by a teammate in a way that cannot be combined."
+  },
+  "storeEditPageGone": "This page was deleted, so your latest changes on it aren't saved. They're still on your screen.",
+  "@storeEditPageGone": {
+    "description": "Draft for Dara. Toast when the editor could not save the canvas because its page was deleted."
+  },
+  "storeEditStrategyReplaced": "This strategy was replaced in the cloud, so your latest changes were set aside. The sync button shows them.",
+  "@storeEditStrategyReplaced": {
+    "description": "Draft for Dara. Toast when the player's changes were set aside because the strategy was replaced on the server."
+  },
+  "storeEditOtherAccount": "These changes belong to another account. Sign in with that account to save them.",
+  "@storeEditOtherAccount": {
+    "description": "Draft for Dara. Toast when the canvas could not be saved because the strategy's saved work belongs to another signed-in account."
+  },
+  "storeEditStrategyGone": "This strategy is no longer on this computer, so your latest changes aren't saved.",
+  "@storeEditStrategyGone": {
+    "description": "Draft for Dara. Toast when the canvas could not be saved because the strategy is no longer stored on this computer."
+  },
+  "storeEditTooBig": "That change is too big to save. Try a smaller drawing or image.",
+  "@storeEditTooBig": {
+    "description": "Draft for Dara. Toast when the canvas could not be saved because one item is larger than the cloud allows."
+  },
+  "storeEditNotSavedHere": "Icarus couldn't save your latest changes on this computer. They're still on your screen; keep Icarus open while it tries again.",
+  "@storeEditNotSavedHere": {
+    "description": "Draft for Dara. Toast when the canvas could not be saved because of a problem with this computer's copy of the library."
+  },
+  "storeEditSaveInDoubt": "Icarus isn't sure your latest changes were saved. They're still on your screen; keep Icarus open until the sync button says they're saved.",
+  "@storeEditSaveInDoubt": {
+    "description": "Draft for Dara. Toast when saving the canvas stopped without an answer, so it may or may not have been saved."
+  },
+  "storeEditHeldItemGone": "A teammate removed or replaced this first, so your change wasn't sent. The sync button holds it, and the page shows their version once your latest edits are saved.",
+  "@storeEditHeldItemGone": {
+    "description": "Draft for Dara. Toast when the store kept the player's change aside because a teammate deleted or replaced the item first. The page shows the teammate's version once the player's latest edits are saved."
+  },
+  "storeEditHeldChangedMeanwhile": "A teammate changed the same thing first, so your change wasn't sent. The sync button holds it, and the page shows their version once your latest edits are saved.",
+  "@storeEditHeldChangedMeanwhile": {
+    "description": "Draft for Dara. Toast when the store kept the player's change aside because a teammate changed the same thing first in a way that cannot be combined. The page shows the teammate's version once the player's latest edits are saved."
+  },
+  "storeEditPicturesNotYet": "Pictures can't be added to this strategy yet. Everything else you place is saved.",
+  "@storeEditPicturesNotYet": {
+    "description": "Draft for Dara. Toast when the player tries to add a picture (on the map or in a lineup) to a cloud strategy whose edits are saved through the new library store, which can't upload pictures yet."
   }
 }

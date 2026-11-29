@@ -1,8 +1,22 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/live_watch.dart';
-import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart'
-    show StorePageNotRead;
+
+final class StorePageNotRead {
+  const StorePageNotRead(this.pagePublicId, {required this.needsConnection});
+
+  final String pagePublicId;
+  final bool needsConnection;
+
+  @override
+  bool operator ==(Object other) =>
+      other is StorePageNotRead &&
+      other.pagePublicId == pagePublicId &&
+      other.needsConnection == needsConnection;
+
+  @override
+  int get hashCode => Object.hash(pagePublicId, needsConnection);
+}
 
 sealed class EditorOutcome {
   const EditorOutcome(this.stackTrace);

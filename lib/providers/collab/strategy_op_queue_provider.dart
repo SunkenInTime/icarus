@@ -673,6 +673,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     bool flushImmediately = false,
     SeenPage? seenPage,
   }) async {
+    final writes = <OutboxWrite>[];
     final byPage = <String, Map<EntitySyncKey, StrategyOp>>{};
     for (final op in ops) {
       if (isPageChangeOp(op)) {
@@ -685,19 +686,31 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
       final key = EntitySyncKey.forStrategyOp(op);
       if (key == null) continue;
       if (key.pageId == null) {
-        await syncDesiredGenericOp(entityKey: key, desiredOp: op);
+        writes.add(await _syncGenericOp(entityKey: key, desiredOp: op));
       } else {
         (byPage[key.pageId!] ??= <EntitySyncKey, StrategyOp>{})[key] = op;
       }
     }
     for (final entry in byPage.entries) {
-      await syncDesiredOpsForPage(
+      writes.add(await syncDesiredOpsForPage(
         pageId: entry.key,
         desiredOpsByEntityKey: entry.value,
         clearMissing: false,
-      );
+      ));
     }
     _scheduleFlush(flushImmediately: flushImmediately);
+    final refused = [
+      for (final write in writes)
+        if (write != OutboxWrite.written) write.name,
+    ];
+    if (refused.isNotEmpty) {
+      AppErrorReporter.reportError(
+        '${refused.length} of ${writes.length} writes for '
+        '${state.strategyPublicId} were not queued (${refused.join(', ')}); '
+        'the others were.',
+        source: 'strategy_op_queue:enqueue_all',
+      );
+    }
   }
 
   /// Adds [op], a page change (see isPageChangeOp), to the end of the
@@ -1159,6 +1172,17 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
   }
 
   Future<void> syncDesiredGenericOp({
+    required EntitySyncKey entityKey,
+    required StrategyOp? desiredOp,
+    bool flushImmediately = false,
+  }) =>
+      _syncGenericOp(
+        entityKey: entityKey,
+        desiredOp: desiredOp,
+        flushImmediately: flushImmediately,
+      );
+
+  Future<OutboxWrite> _syncGenericOp({
     required EntitySyncKey entityKey,
     required StrategyOp? desiredOp,
     bool flushImmediately = false,

@@ -17,6 +17,15 @@ import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/strategy_conflict_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/strategy/cloud_page_rows.dart';
+import 'package:icarus/strategy/store_page_commit.dart';
+import 'package:icarus_library/icarus_library.dart'
+    show
+        ChangeAlreadyStored,
+        ChangeAnswer,
+        ChangeHeldForUser,
+        ChangeWritten,
+        Committed,
+        Row;
 
 class ActivePageLiveSyncState {
   const ActivePageLiveSyncState({
@@ -115,6 +124,8 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
   /// connection's stamp then, or null.
   final Map<String, int?> _pageAnsweredOn = {};
 
+  final Map<String, RemoteEditorSnapshot> _drawnFrom = {};
+
   void noteLineupGroups(String pageId, Map<String, String> groupOf) =>
       _lineupGroupMemories.noteLineupGroups(pageId, groupOf);
 
@@ -177,6 +188,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
     _sentLineupOps.clear();
     _projectedWork = null;
     _pageAnsweredOn.clear();
+    _drawnFrom.clear();
     if (ref.exists(strategyOpQueueProvider)) {
       ref.read(strategyOpQueueProvider.notifier).forgetCanvasWork();
     }
@@ -240,6 +252,11 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
         ? ref.read(strategyOpQueueProvider.notifier).liveStamp
         : null;
     _pageAnsweredOn[pageId] = answeredOn;
+    if (matchesPage) {
+      _drawnFrom[pageId] = snapshot;
+    } else {
+      _drawnFrom.remove(pageId);
+    }
     final remoteEntities = {
       if (matchesPage)
         ...normalizedRemoteEntities(snapshot, pageId, receivedOn: answeredOn),
@@ -1109,6 +1126,110 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
     );
 
     return desiredOpsByEntityKey;
+  }
+
+  StoreBatch? storeBatch({
+    required String strategyPublicId,
+    required String pageId,
+    required CanvasOf canvas,
+  }) {
+    if (canvas.strategyId != strategyPublicId || canvas.pageId != pageId) {
+      return null;
+    }
+    setContext(strategyPublicId: strategyPublicId, activePageId: pageId);
+    final drawnFrom = _drawnFrom[pageId];
+    if (state.hydratedPageId != pageId ||
+        drawnFrom == null ||
+        drawnFrom.header.publicId != strategyPublicId) {
+      return null;
+    }
+    final local = normalizedLocalEntities(
+      pageId,
+      canvas,
+      hydratedBaseKeys: _hydratedBaseByEntityKey.keys,
+      overlayKeys: () => const [],
+      drawnWorkKeys: const [],
+      knownSortIndex: (key) => _hydratedBaseByEntityKey[key]?.sortIndex,
+      hydratedPositionByKey: _hydratedPositionByKey,
+      heldDeletedKeys: _heldDeletedKeys,
+      lineupGroupMemories: _lineupGroupMemories,
+    );
+    final edits = storeEditsOf(
+      pageId: pageId,
+      local: local,
+      base: _hydratedBaseByEntityKey,
+    );
+    return StoreBatch(
+      strategyPublicId: strategyPublicId,
+      pageId: pageId,
+      drawnFrom: drawnFrom,
+      edits: edits,
+      builtOn: {
+        for (final edit in edits) edit.key: _hydratedBaseByEntityKey[edit.key],
+      },
+    );
+  }
+
+  void storeAnswered(StoreBatch batch, List<ChangeAnswer> answers) {
+    if (state.strategyPublicId != batch.strategyPublicId) return;
+    final byOp = {for (final answer in answers) answer.opId: answer};
+    for (final edit in batch.edits) {
+      final before = _hydratedBaseByEntityKey[edit.key];
+      if (!identical(before, batch.builtOn[edit.key])) continue;
+      NormalizedEntity? stored(Row? row) =>
+          storedEntityOf(batch.strategyPublicId, edit.key, row);
+      final base = switch (byOp[edit.op.opId]) {
+        ChangeWritten(committed: Committed(:final change)) => _sentOver(
+            edit,
+            before,
+            stored(writtenRowOf(
+              change,
+              rowKeyOf(batch.strategyPublicId, edit.key),
+            )),
+          ),
+        ChangeAlreadyStored(stored: final row) => switch (stored(row)) {
+            final store? when entitiesEquivalent(edit.after, store) => store,
+            _ => _sent(edit, before),
+          },
+        ChangeHeldForUser() => _sent(edit, before),
+        null => null,
+      };
+      if (base != null) _hydratedBaseByEntityKey[edit.key] = base;
+    }
+  }
+
+  static NormalizedEntity? _sent(StoreEdit edit, NormalizedEntity? before) =>
+      switch ((edit.after, before)) {
+        (final after?, final drawn?) => drawn.copyWith(
+            payload: after.payload,
+            sortIndex: after.sortIndex,
+            deleted: false,
+          ),
+        (final after?, null) => after,
+        (null, final drawn?) => drawn.copyWith(deleted: true),
+        (null, null) => null,
+      };
+
+  static NormalizedEntity? _sentOver(
+    StoreEdit edit,
+    NormalizedEntity? before,
+    NormalizedEntity? stored,
+  ) {
+    final sent = edit.after ?? before?.copyWith(deleted: true);
+    if (stored == null || sent == null) return null;
+    final base = NormalizedEntity(
+      key: edit.key,
+      overlayEntityType: sent.overlayEntityType,
+      payload: sent.payload,
+      sortIndex: sent.sortIndex,
+      revision: stored.revision,
+      deleted: sent.deleted,
+    );
+    return entitiesEquivalent(edit.after, stored)
+        ? base
+        : base.withClaimableRevision(
+            before?.claimableRevision ?? stored.revision - 1,
+          );
   }
 
   ActivePageProjectedState? projectPageState({

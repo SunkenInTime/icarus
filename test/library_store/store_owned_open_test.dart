@@ -370,8 +370,8 @@ void main() {
 
   test(
       'opened under own with nothing in the old outbox, a cloud strategy is '
-      'store-owned and taken up by the sender, its save facts begun, and not '
-      'editable, with the face a viewer gets, while its role stays the '
+      'store-owned and taken up by the sender, its save facts begun, its page '
+      'editable with page structure off, not view-only, and its role the '
       'server\'s', () {
     inWorld((world) {
       final editor = _Editor.over(world);
@@ -382,9 +382,13 @@ void main() {
       expect(editor.saveState.storeOwned!.canvasAheadOfStore, isFalse);
       final capabilities =
           editor.container.read(currentStrategyCapabilitiesProvider);
-      expect(capabilities.canEditPages, isFalse);
+      expect(capabilities.canEditPages, isTrue);
       expect(capabilities.canAddPage, isFalse);
-      expect(editor.container.read(isViewOnlyStrategyProvider), isTrue);
+      expect(capabilities.canRenamePage, isFalse);
+      expect(capabilities.canDeletePage, isFalse);
+      expect(capabilities.canReorderPages, isFalse);
+      expect(capabilities.canRenameStrategy, isFalse);
+      expect(editor.container.read(isViewOnlyStrategyProvider), isFalse);
       expect(editor.container.read(lastKnownCloudRoleProvider), 'owner');
       editor.dispose();
     }, addStrategy: false);

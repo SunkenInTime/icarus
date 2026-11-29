@@ -1931,6 +1931,7 @@ const _icons = {
   'square': LucideIcons.square,
   'type': LucideIcons.type,
   'camera': LucideIcons.camera,
+  'settings200': LucideIcons.settings200,
   'play': LucideIcons.play,
   'pause': LucideIcons.pause,
   'image': LucideIcons.image,
@@ -2805,6 +2806,12 @@ Future<void> _run(Map<String, dynamic> step) async {
         ],
         stepsPerLeg: ((step['steps'] ?? 30) as num).toInt(),
         shotWhileHeld: step['held'] as String?,
+        stepsAt: {
+          1: [
+            for (final held in (step['whileHeld'] ?? const []) as List)
+              (held as Map).cast<String, Object?>(),
+          ],
+        },
       );
     case 'hoverAgent' || 'tapAgent':
       final id = value as String;
@@ -3119,12 +3126,55 @@ Future<void> _run(Map<String, dynamic> step) async {
         'CLOUDSTORE the store holds ${expected.id} "${expected.name}", and '
         'must still hold it, equal to the server\'s copy, at the end',
       );
-    case 'expectNothingWritten':
-      _log(await expectNothingWritten(c, value as String));
+    case 'expectOldQueueEmpty':
+      _log(expectOldQueueEmpty(c));
+    case 'expectServerUnchanged':
+      _log(await expectServerUnchanged(c, value as String));
     case 'expectCanvasIsTheStores':
       _log(await expectCanvasIsTheStores(c));
-    case 'expectStoreOwned':
-      _log(expectStoreOwned(c, owned: value as bool));
+    case 'expectStoreEditable':
+      _log(expectStoreEditable(c));
+    case 'waitCanvasInStore':
+      _log(
+        await waitCanvasInStore(c, Duration(seconds: (value as num).toInt())),
+      );
+    case 'expectCanvasHeld':
+      _log(expectCanvasHeld(c));
+    case 'tapCheckboxBeside':
+      final title = _centerOf((w) => _isText(w, value as String));
+      final boxes = <Offset>[];
+      for (var nth = 0;; nth++) {
+        try {
+          boxes.add(_centerOf((w) => w is ShadCheckbox, nth: nth));
+        } on StateError {
+          break;
+        }
+      }
+      if (boxes.isEmpty) throw StateError('no checkbox is shown');
+      boxes.sort(
+          (a, b) => (a.dy - title.dy).abs().compareTo((b.dy - title.dy).abs()));
+      await _tap(boxes.first);
+    case 'waitStoreItemAhead':
+      _log(await waitStoreItemAhead(
+        c,
+        _itemId(value as String),
+        Duration(seconds: ((step['seconds'] ?? 60) as num).toInt()),
+      ));
+    case 'expectStoreHeldForPlayer':
+      _log(expectStoreHeldForPlayer(c));
+    case 'exportCloudIca':
+      _log(await exportCloudIca(c));
+    case 'waitPositions':
+      _log(await waitPositions(
+        c,
+        await _host.readText(value as String),
+        Duration(seconds: ((step['seconds'] ?? 20) as num).toInt()),
+      ));
+    case 'expectIcaPositions':
+      _log(await expectIcaPositions(
+        value as String,
+        await _host.readText(step['positions'] as String),
+      ));
     case 'storeAdd':
       final at = step['at'] as List;
       _log(

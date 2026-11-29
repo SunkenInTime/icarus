@@ -62,6 +62,7 @@ import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/collab/cloud_strategy_copy_box.dart';
 import 'package:icarus/collab/page_changes.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
+import 'package:icarus/providers/collab/cloud_writes.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
@@ -655,10 +656,9 @@ class StrategyProvider extends Notifier<StrategyState> {
       ..setPendingCloudSync(true)
       ..setCloudSyncError(null);
 
-    unawaited(syncStrategyMetadata(flushImmediately: flushImmediately));
-    if (flushImmediately) {
-      await ref.read(strategyOpQueueProvider.notifier).flushNow();
-    }
+    await ref.container
+        .read(cloudWritesProvider)
+        .metadataChanged(flushImmediately: flushImmediately);
   }
 
   void _scheduleCloudMutationSync() {
@@ -2459,14 +2459,17 @@ class StrategyProvider extends Notifier<StrategyState> {
   }
 
   void setThemeProfileForCurrentStrategy(String profileId) {
+    if (ref.read(storeOwnedOpenProvider)) return;
     ref.read(strategyThemeProvider.notifier).setProfile(profileId);
   }
 
   void setThemeOverrideForCurrentStrategy(MapThemePalette palette) {
+    if (ref.read(storeOwnedOpenProvider)) return;
     ref.read(strategyThemeProvider.notifier).setOverride(palette);
   }
 
   void clearThemeOverrideForCurrentStrategy() {
+    if (ref.read(storeOwnedOpenProvider)) return;
     ref.read(strategyThemeProvider.notifier).clearOverride();
   }
 

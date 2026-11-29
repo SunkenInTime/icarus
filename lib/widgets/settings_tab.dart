@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/config/platform_policy.dart';
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
 import 'package:icarus/widgets/client_upgrade_button.dart';
 import 'package:icarus/const/settings.dart';
@@ -202,6 +203,10 @@ class _StrategySettingsSections extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
+    final changesEveryPage = ref.watch(
+      currentStrategyCapabilitiesProvider
+          .select((capabilities) => capabilities.canChangeEveryPage),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -270,17 +275,19 @@ class _StrategySettingsSections extends ConsumerWidget {
                 title: l10n.settingsNeutralTeamColorsTitle,
                 description: l10n.settingsNeutralTeamColorsDescription,
                 value: strategySettings.useNeutralTeamColors,
-                onChanged: (value) {
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (!context.mounted) return;
-                    ref
-                        .read(strategySettingsProvider.notifier)
-                        .updateNeutralTeamColors(value);
-                    ref
-                        .read(strategyProvider.notifier)
-                        .applyNeutralTeamColorsToAllPages(value);
-                  });
-                },
+                onChanged: changesEveryPage
+                    ? (value) {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (!context.mounted) return;
+                          ref
+                              .read(strategySettingsProvider.notifier)
+                              .updateNeutralTeamColors(value);
+                          ref
+                              .read(strategyProvider.notifier)
+                              .applyNeutralTeamColorsToAllPages(value);
+                        });
+                      }
+                    : null,
               ),
               const _PageMarkerSizesSyncBanner(),
             ],
@@ -1710,7 +1717,7 @@ class _SettingsToggleTile extends StatelessWidget {
   final String title;
   final String description;
   final bool value;
-  final ValueChanged<bool> onChanged;
+  final ValueChanged<bool>? onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -1749,6 +1756,7 @@ class _SettingsToggleTile extends StatelessWidget {
           const SizedBox(width: 12),
           ShadCheckbox(
             value: value,
+            enabled: onChanged != null,
             onChanged: onChanged,
           ),
         ],

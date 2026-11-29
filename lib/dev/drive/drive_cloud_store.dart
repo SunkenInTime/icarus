@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
+
+import 'package:archive/archive.dart';
 
 import 'package:flutter/painting.dart' show Offset;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,6 +28,9 @@ import 'package:icarus/library_store/slowed_engine.dart';
 import 'package:icarus/library_store/storage_failure_words.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
+import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
@@ -33,6 +39,9 @@ import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
+import 'package:icarus/strategy/store_save_facts.dart';
+import 'package:icarus/strategy/strategy_import_export.dart'
+    show cloudStrategyExporterProvider;
 import 'package:icarus/strategy/strategy_page_source.dart'
     show storeOwnedProvider;
 import 'package:icarus_library/icarus_library.dart' hide ElementDeleteOp;
@@ -116,36 +125,74 @@ Future<String> expectCanvasIsTheStores(ProviderContainer c) async {
       '${loading ? 'is loading, ${notRead.needsConnection ? 'needing a connection, ' : ''}with nothing drawn' : 'draws the store\'s ${stored.length} agents'}';
 }
 
-String expectStoreOwned(ProviderContainer c, {required bool owned}) {
+String expectStoreEditable(ProviderContainer c) {
   final open = c.read(strategyProvider).strategyId;
   final owner = c.read(storeOwnedProvider)?.strategyId;
   final facts = c.read(strategySaveStateProvider).storeOwned;
-  final editable = c.read(currentStrategyCapabilitiesProvider).canEditPages;
+  final can = c.read(currentStrategyCapabilitiesProvider);
   final viewOnly = c.read(isViewOnlyStrategyProvider);
-  final role = c.read(remoteEditorSnapshotProvider).valueOrNull?.header.role;
-  final isOwned = open != null && owner == open;
-  if (isOwned != owned) {
-    throw StateError(
-        '$open is ${isOwned ? '' : 'not '}store-owned (the store owns $owner)');
+  final structure = {
+    'change every page': can.canChangeEveryPage,
+    'add a page': can.canAddPage,
+    'rename a page': can.canRenamePage,
+    'delete a page': can.canDeletePage,
+    'reorder pages': can.canReorderPages,
+    'rename the strategy': can.canRenameStrategy,
+  };
+  if (open == null || owner != open || facts == null) {
+    throw StateError('$open is not store-owned with save facts (the store '
+        'owns $owner, facts $facts)');
   }
-  if (owned && (facts == null || editable || !viewOnly)) {
-    throw StateError('the store-owned $open has save facts $facts, '
-        '${editable ? 'can' : 'cannot'} be edited and is '
-        '${viewOnly ? '' : 'not '}view-only');
+  final allowed = [
+    for (final MapEntry(:key, :value) in structure.entries)
+      if (value) key,
+  ];
+  if (!can.canEditPages || viewOnly || allowed.isNotEmpty) {
+    throw StateError('the store-owned $open '
+        '${can.canEditPages ? 'can' : 'cannot'} edit its page, is '
+        '${viewOnly ? '' : 'not '}view-only, and can $allowed');
   }
-  if (!owned && facts != null) {
-    throw StateError('$open is not store-owned but has save facts $facts');
+  return 'CLOUDSTORE $open is store-owned and its page is editable; page '
+      'structure is off';
+}
+
+List<String> _storeCommitReports(ProviderContainer c) =>
+    c.read(storeOwnedProvider.notifier).handoverReports;
+
+Future<String> waitCanvasInStore(ProviderContainer c, Duration within) async {
+  final until = DateTime.now().add(within);
+  while (true) {
+    final save = c.read(strategySaveStateProvider);
+    final reports = _storeCommitReports(c);
+    if (reports.isNotEmpty) {
+      throw StateError('the canvas was not saved by the store: $reports');
+    }
+    final facts = save.storeOwned;
+    if (facts == null) throw StateError('the open strategy is not store-owned');
+    if (!facts.canvasAheadOfStore && !save.isDirty) {
+      return 'CLOUDSTORE the store holds the canvas; the store is '
+          '${facts.storeAheadOfServer.runtimeType}';
+    }
+    if (DateTime.now().isAfter(until)) {
+      throw StateError('the canvas was still ahead of the store after '
+          '${within.inSeconds} s');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 200));
   }
-  return owned
-      ? 'CLOUDSTORE $open is store-owned, not editable, view-only, role $role; '
-          'the store is ${facts!.storeAheadOfServer.runtimeType}'
-      : 'CLOUDSTORE $open is not store-owned; role $role, '
-          '${editable ? 'editable' : 'not editable'}';
+}
+
+String expectCanvasHeld(ProviderContainer c) {
+  final facts = c.read(strategySaveStateProvider).storeOwned;
+  final reports = _storeCommitReports(c);
+  if (facts == null || !facts.canvasAheadOfStore || reports.isEmpty) {
+    throw StateError('the canvas is not held: facts $facts, reports $reports');
+  }
+  return 'CLOUDSTORE the canvas is held, unsaved: ${reports.last}';
 }
 
 final _serverAsRemembered = <String, String>{};
 
-Future<String> expectNothingWritten(ProviderContainer c, String name) async {
+String expectOldQueueEmpty(ProviderContainer c) {
   final open = c.read(strategyProvider).strategyId;
   if (open == null) throw StateError('no strategy is open');
   final queue = c.read(strategyOpQueueProvider);
@@ -158,6 +205,12 @@ Future<String> expectNothingWritten(ProviderContainer c, String name) async {
     throw StateError('the old queue was written for $open: holds work $holds, '
         '${queue.pending.length} pending, refused writes $refused');
   }
+  return 'CLOUDSTORE nothing in the old queue for $open';
+}
+
+Future<String> expectServerUnchanged(ProviderContainer c, String name) async {
+  final open = c.read(strategyProvider).strategyId;
+  if (open == null) throw StateError('no strategy is open');
   final subscriptions = c.read(editorSubscriptionsProvider);
   final shell = await subscriptions.readShell(open);
   final pages = [...shell.pages]
@@ -185,25 +238,18 @@ Future<String> expectNothingWritten(ProviderContainer c, String name) async {
           ],
       },
     ],
-    'canvas ${[
-      for (final agent in c.read(agentProvider))
-        '${agent.id} at ${agent.position.dx.toStringAsFixed(1)},'
-            '${agent.position.dy.toStringAsFixed(1)}',
-    ].join(' ')}',
   ];
   final server = lines.join('; ');
   final remembered = _serverAsRemembered[name];
   if (remembered == null) {
     _serverAsRemembered[name] = server;
-    return 'CLOUDSTORE nothing in the old queue for $open; the server holds '
-        '$server';
+    return 'CLOUDSTORE the server holds $server';
   }
   if (remembered != server) {
     throw StateError(
         'the server changed since "$name": was $remembered, is $server');
   }
-  return 'CLOUDSTORE nothing in the old queue for $open, and the server is '
-      'as it was at "$name": $server';
+  return 'CLOUDSTORE the server is as it was at "$name": $server';
 }
 
 Future<String> breakConvexSignIn() async {
@@ -828,9 +874,7 @@ Future<String> _strategyHolding(LibraryStore store, String itemId) async {
     for (final page in read.value.pages) {
       final content = await store.readPage(strategyId, page.publicId);
       if (content is! Found<PageContent>) continue;
-      if (content.value.elements.any(
-        (element) => element is LiveElement && element.publicId == itemId,
-      )) {
+      if (content.value.elements.any((element) => element.publicId == itemId)) {
         return strategyId;
       }
     }
@@ -2190,3 +2234,147 @@ String _opened(LibraryStoreOpened opened) => switch (opened) {
         'the engine holds keys of only $maxKeyLength characters',
       LibraryStoreStopped(:final failure) => 'stopped: $failure',
     };
+
+Future<String> waitStoreItemAhead(
+  ProviderContainer c,
+  String itemId,
+  Duration within,
+) async {
+  final owner = c.read(storeOwnedProvider);
+  final page = c.read(strategyPageSessionProvider).activePageId;
+  if (owner == null || page == null) {
+    throw StateError('no store-owned page is shown');
+  }
+  final key = EntitySyncKey.element(page, itemId);
+  final until = DateTime.now().add(within);
+  while (true) {
+    final read = await owner.store.readPage(owner.strategyId, page);
+    final drawn = c.read(activePageLiveSyncProvider.notifier).hydratedBase(key);
+    final stored = switch (read) {
+      Found(:final value) => [
+          for (final row in value.elements)
+            if (row case ReadableElementRow(:final revision)
+                when row.publicId == itemId)
+              revision,
+        ].firstOrNull,
+      _ => null,
+    };
+    if (drawn != null && stored != null && stored > drawn.revision) {
+      return 'CLOUDSTORE the store holds $itemId at revision $stored; the '
+          'canvas drew it at ${drawn.revision}';
+    }
+    if (DateTime.now().isAfter(until)) {
+      throw StateError('the store did not move past the canvas\'s $itemId '
+          'within ${within.inSeconds} s: canvas ${drawn?.revision}, store '
+          '$stored');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+  }
+}
+
+String expectStoreHeldForPlayer(ProviderContainer c) {
+  final facts = c.read(strategySaveStateProvider).storeOwned;
+  final held = [
+    for (final report in _storeCommitReports(c))
+      if (report.contains('for the player')) report,
+  ];
+  final chip = c.read(cloudSyncStatusProvider);
+  if (facts == null ||
+      held.isEmpty ||
+      facts.canvasAheadOfStore ||
+      facts.storeAheadOfServer is! StoreNeedsUser ||
+      chip != CloudSyncStatus.attention) {
+    throw StateError('the store does not hold the change for the player: '
+        'held $held, canvas ahead ${facts?.canvasAheadOfStore}, store '
+        '${facts?.storeAheadOfServer.runtimeType}, sync button $chip');
+  }
+  return 'CLOUDSTORE ${held.last} The sync button needs the player.';
+}
+
+Future<String> exportCloudIca(ProviderContainer c) async {
+  final open = c.read(strategyProvider).strategyId;
+  if (open == null) throw StateError('no strategy is open');
+  final watch = Stopwatch()..start();
+  if (!await c.read(cloudStrategyExporterProvider)(open)) {
+    throw StateError('the export of $open wrote no file');
+  }
+  return 'CLOUDSTORE exported $open as .ica after '
+      '${watch.elapsedMilliseconds} ms';
+}
+
+Future<String> waitPositions(
+  ProviderContainer c,
+  String positionsJson,
+  Duration within,
+) async {
+  final written = (jsonDecode(positionsJson) as Map).cast<String, Object?>();
+  final watch = Stopwatch()..start();
+  List<String> wrong() {
+    final onPage = {
+      for (final agent in c.read(agentProvider)) agent.id: agent.position,
+    };
+    return [
+      for (final MapEntry(key: id, value: at) in written.entries)
+        switch ((at, onPage[id])) {
+          ([final num dx, final num dy], final now?)
+              when (now - Offset(dx.toDouble(), dy.toDouble())).distance <
+                  0.5 =>
+            null,
+          ([final num dx, final num dy], final now) =>
+            '$id: written at ($dx, $dy), now ${now ?? 'not on the page'}',
+          _ => '$id: $at is not a position',
+        },
+    ].nonNulls.toList();
+  }
+
+  while (wrong().isNotEmpty) {
+    if (watch.elapsed > within) throw StateError(wrong().join('; '));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+  return 'CLOUDSTORE every agent written is where it was written after '
+      '${watch.elapsedMilliseconds} ms';
+}
+
+Future<String> expectIcaPositions(String icaPath, String positionsJson) async {
+  final written = (jsonDecode(positionsJson) as Map).cast<String, Object?>();
+  final archive = ZipDecoder().decodeBytes(await File(icaPath).readAsBytes());
+  final strategy = archive.files.firstWhere(
+    (file) => file.isFile && file.name.endsWith('.json'),
+    orElse: () => throw StateError('$icaPath holds no strategy'),
+  );
+  final found = <String, Offset>{};
+  void walk(Object? node) {
+    switch (node) {
+      case {
+            'id': final String id,
+            'position': {'dx': final num dx, 'dy': final num dy}
+          }
+          when written.containsKey(id):
+        found[id] = Offset(dx.toDouble(), dy.toDouble());
+      case final Map<String, Object?> map:
+        map.values.forEach(walk);
+      case final List<Object?> list:
+        list.forEach(walk);
+    }
+  }
+
+  walk(jsonDecode(utf8.decode(strategy.content as List<int>)));
+  String? wrongAt(String id, Object? at) => switch (at) {
+        [final num dx, final num dy] => switch (found[id]) {
+            final inFile?
+                when (inFile - Offset(dx.toDouble(), dy.toDouble())).distance <
+                    0.5 =>
+              null,
+            final inFile =>
+              '$id: on the canvas at ($dx, $dy), in the file at $inFile',
+          },
+        _ => '$id: $at is not a position',
+      };
+  final wrong = [
+    for (final MapEntry(key: id, value: at) in written.entries)
+      if (wrongAt(id, at) case final why?) why,
+  ];
+  if (wrong.isNotEmpty) throw StateError(wrong.join('; '));
+  return 'CLOUDSTORE $icaPath holds ${found.length} item(s) where the canvas '
+      'had them';
+}

@@ -248,6 +248,105 @@ void main() {
       expect(await stateOf(store, 'other'), const Waiting());
     });
 
+    test('the answer names each change in order: written, or already stored '
+        'with the row the store holds', () async {
+      final store = await drawnThenDeleted();
+      final answers = savedValue(
+        await store.commitEachAs(
+          testAccount,
+          strategyId,
+          [
+            elementDelete('again'),
+            movePatch(
+              'other',
+              elementId: 'e2',
+              merge: FieldMerge(fields: const ['position']),
+            ),
+          ],
+          seen: await seenIn(store),
+          made: MadeChecked(drawnLives: drawn),
+        ),
+      );
+      expect([for (final each in answers) each.opId], ['again', 'other']);
+      expect(
+        answers.first,
+        isA<ChangeAlreadyStored>().having(
+          (answer) => answer.stored,
+          'stored',
+          isA<DeletedElement>().having((row) => row.revision, 'revision', 2),
+        ),
+      );
+      expect(answers.last, isA<ChangeWritten>());
+
+      final alone = await store.commitEachAs(
+        testAccount,
+        strategyId,
+        [elementDelete('alone')],
+        seen: await seenIn(store),
+        made: MadeChecked(drawnLives: drawn),
+      );
+      expect(savedValue(alone).single, isA<ChangeAlreadyStored>());
+      expect(
+        await store.commitAllAs(
+          testAccount,
+          strategyId,
+          [elementDelete('alone again')],
+          seen: await seenIn(store),
+          made: MadeChecked(drawnLives: drawn),
+        ),
+        isA<NothingToSave<List<Committed>, CommitRefusal>>(),
+      );
+    });
+
+    test(
+      'a change held for the user is named with the row the store shows, '
+      'and the store tells its changes that the strategy needs the user',
+      () async {
+        final store = await drawnThen(movedByTeammate());
+        final told = <StoreChange>[];
+        final listening = store.changes.listen(told.add);
+        final answers = savedValue(
+          await store.commitEachAs(
+            testAccount,
+            strategyId,
+            [moveFromDrawn('mine')],
+            seen: await seenIn(store),
+            made: MadeChecked(),
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        await listening.cancel();
+        expect(
+          answers.single,
+          isA<ChangeHeldForUser>()
+              .having((answer) => answer.opId, 'opId', 'mine')
+              .having(
+                (answer) => answer.reason,
+                'reason',
+                RejectionReason.fieldConflict,
+              )
+              .having(
+                (answer) =>
+                    ((answer.stored! as LiveElement).payload.data['position']!
+                            as JsonObject)
+                        .toJson(),
+                'stored position',
+                movedTo,
+              ),
+        );
+        expect(told, [
+          isA<StrategyRefreshed>().having(
+            (change) => switch (change.summary.sync) {
+              KeptInCloud(:final tally) => tally.attention,
+              _ => null,
+            },
+            'attention',
+            {Attention.rejectedByServer: 1},
+          ),
+        ]);
+      },
+    );
+
     test('a merge whose base holds is never sent live, where an unmarked one '
         'is', () async {
       for (final (made, base) in [

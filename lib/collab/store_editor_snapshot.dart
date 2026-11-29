@@ -16,7 +16,7 @@ final class StoreRowsConverted {
 
   RemoteLineup? lineup(LineupGroupRow row) {
     if (_lineups[row] case final done?) return done;
-    if (row is! LiveLineupGroup) return null;
+    if (row is! ReadableLineupGroupRow) return null;
     converted++;
     return _lineups[row] = RemoteLineup(
       publicId: row.publicId,
@@ -25,14 +25,14 @@ final class StoreRowsConverted {
       payload: row.payload.toJson(),
       sortIndex: row.sortIndex,
       revision: row.revision,
-      deleted: false,
+      deleted: row is DeletedLineupGroup,
       createdAt: _lifeOf(row),
     );
   }
 
   static RemoteElement? _elementOf(ElementRow row, String strategyPublicId) =>
       switch (row) {
-        LiveElement(:final payload) => RemoteElement(
+        ReadableElementRow(:final payload) => RemoteElement(
             publicId: row.publicId,
             strategyPublicId: strategyPublicId,
             pagePublicId: row.pagePublicId,
@@ -40,7 +40,7 @@ final class StoreRowsConverted {
             payload: payload.toJson(),
             sortIndex: row.sortIndex,
             revision: row.revision,
-            deleted: false,
+            deleted: row is DeletedElement,
             createdAt: _lifeOf(row),
           ),
         UnreadableElement(:final deleted) when deleted != true => switch (
@@ -66,7 +66,7 @@ final class StoreRowsConverted {
               ),
             _ => null,
           },
-        DeletedElement() || UnreadableElement() => null,
+        UnreadableElement() => null,
       };
 }
 
