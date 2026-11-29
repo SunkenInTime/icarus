@@ -4,8 +4,12 @@ import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
 import 'package:icarus/collab/transport/convex_transport_adapter.dart';
 
+import 'load_convex_bundle.dart';
+import 'socket_log.dart';
+
 const _deploymentUrl = String.fromEnvironment('CONVEX_URL');
 const _accessToken = String.fromEnvironment('GAUNTLET_ACCESS_TOKEN');
+const _bundleUrl = String.fromEnvironment('CONVEX_BUNDLE_URL');
 const _protocol = 6.0;
 const _writes = 3;
 const _patience = Duration(seconds: 30);
@@ -30,11 +34,15 @@ void main() {
     'read after a batch refused op by op is at or after its snapshot',
     () async {
       TestWidgetsFlutterBinding.ensureInitialized();
+      final socketLog = SocketLog.install();
+      addTearDown(socketLog.uninstall);
+      await loadConvexBundle(_bundleUrl);
       await ConvexClient.initialize(
         const ConvexConfig(
           deploymentUrl: _deploymentUrl,
           clientId: 'icarus-stamped-transport-live',
           operationTimeout: _patience,
+          stamped: true,
         ),
       );
       final client = ConvexClient.instance;
@@ -60,6 +68,9 @@ void main() {
       final answers = <String, Stamped<ConvexValue>>{};
 
       for (var write = 0; write < _writes; write++) {
+        if (write == 1) {
+          await client.setAuthWithRefresh(fetchToken: () async => _accessToken);
+        }
         final name =
             'Stamped transport $write ${DateTime.now().microsecondsSinceEpoch}';
         final answer = await transport.mutationStamped(
@@ -229,17 +240,48 @@ void main() {
       );
       expect(revisionIn(readAfter), created);
 
+      socketLog.expectStampsMatch([
+        ...stamps,
+        refused.stamp,
+        everyOpRefused.stamp,
+        readAfter.stamp,
+      ], 'a stamp');
+      socketLog.expectWatchStampsMatch(
+        'folders:listTree',
+        [for (final result in live) result.stamp],
+        'the folder tree watch',
+      );
+      socketLog.expectMutationStampsMatch(
+        'folders:create',
+        [for (final answer in answers.values) answer.stamp, refused.stamp],
+        'a folder create',
+      );
+      socketLog.expectMutationStampsMatch(
+        'ops:applyBatch',
+        [everyOpRefused.stamp],
+        'the refused batch',
+      );
+
       final unconvertible = ConvexObject({
         r'$reserved': const ConvexString('not a field name'),
       });
-      expect(
-        await transport.mutationStamped('folders:create', unconvertible),
-        isA<StampedError<ConvexValue>>()
-            .having((it) => it.error.rawCode, 'code', 'CONVEX_ERROR')
-            .having(
-                (it) => it.error.message, 'message', contains(r'$reserved')),
-        reason: 'the native client sends them, and the server refuses them',
-      );
+      if (SocketLog.checks) {
+        await expectLater(
+          transport.mutationStamped('folders:create', unconvertible),
+          throwsA(anything),
+          reason: 'the browser client refuses them before sending, which is '
+              'not an answer',
+        );
+      } else {
+        expect(
+          await transport.mutationStamped('folders:create', unconvertible),
+          isA<StampedError<ConvexValue>>()
+              .having((it) => it.error.rawCode, 'code', 'CONVEX_ERROR')
+              .having(
+                  (it) => it.error.message, 'message', contains(r'$reserved')),
+          reason: 'the native client sends them, and the server refuses them',
+        );
+      }
     },
     timeout: const Timeout(Duration(minutes: 3)),
     skip: _deploymentUrl.isEmpty
