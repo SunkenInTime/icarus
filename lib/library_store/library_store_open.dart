@@ -45,9 +45,10 @@ final class LibraryStoreOff extends LibraryStoreState {
 }
 
 final class LibraryStoreOpening extends LibraryStoreState {
-  const LibraryStoreOpening(this.place);
+  const LibraryStoreOpening(this.place, {this.retryingAfter});
 
   final StorePlace place;
+  final LibraryStoreOpened? retryingAfter;
 }
 
 final class LibraryStoreClosed extends LibraryStoreState {
@@ -126,7 +127,7 @@ class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
   final Duration heldRetryAfter;
   Future<void> _turn = Future<void>.value();
   Future<void>? _closing;
-  ({StorePlace place, String build})? _asked;
+  _OpenAsk? _asked;
 
   @override
   LibraryStoreState build() => const LibraryStoreOff();
@@ -137,39 +138,51 @@ class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
     return run;
   }
 
-  Future<LibraryStoreOpened> open(StorePlace place, {String build = ''}) {
+  Future<LibraryStoreOpened> open(StorePlace place, {String build = ''}) =>
+      _open(_OpenAsk(place, build));
+
+  Future<LibraryStoreOpened>? tryAgain() => switch ((_asked, state)) {
+        (
+          final asked?,
+          final LibraryStoreOpened refused &&
+              (LibraryStoreRefused() || LibraryStoreTooSmall())
+        ) =>
+          _open(_OpenAsk(asked.place, asked.build), retryingAfter: refused),
+        _ => null,
+      };
+
+  Future<LibraryStoreOpened> _open(
+    _OpenAsk ask, {
+    LibraryStoreOpened? retryingAfter,
+  }) {
     _closing = null;
-    final asked = (place: place, build: build);
-    _asked = asked;
+    _asked = ask;
     final opening = _inTurn(() async {
-      state = LibraryStoreOpening(place);
-      final opened =
-          await openLibraryStore(place, build: build, wrapEngine: wrapEngine);
+      state = LibraryStoreOpening(ask.place, retryingAfter: retryingAfter);
+      final opened = await openLibraryStore(
+        ask.place,
+        build: ask.build,
+        wrapEngine: wrapEngine,
+      );
       state = opened;
       return opened;
     });
     unawaited(opening.then((opened) {
-      if (opened is LibraryStoreHeldElsewhere) _openWhenLetGo(asked);
+      if (opened is LibraryStoreHeldElsewhere) _openWhenLetGo(ask);
     }));
     return opening;
   }
 
-  Future<LibraryStoreOpened>? tryAgain() => switch ((_asked, state)) {
-        (final asked?, LibraryStoreRefused() || LibraryStoreTooSmall()) =>
-          open(asked.place, build: asked.build),
-        _ => null,
-      };
-
-  Future<void> _openWhenLetGo(({StorePlace place, String build}) asked) async {
-    while (identical(_asked, asked) && state is LibraryStoreHeldElsewhere) {
+  Future<void> _openWhenLetGo(_OpenAsk ask) async {
+    while (identical(_asked, ask) && state is LibraryStoreHeldElsewhere) {
       await Future<void>.delayed(heldRetryAfter);
       await _inTurn(() async {
-        if (!identical(_asked, asked) || state is! LibraryStoreHeldElsewhere) {
+        if (!identical(_asked, ask) || state is! LibraryStoreHeldElsewhere) {
           return;
         }
         state = await openLibraryStore(
-          asked.place,
-          build: asked.build,
+          ask.place,
+          build: ask.build,
           wrapEngine: wrapEngine,
         );
       });
@@ -196,4 +209,11 @@ class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
         break;
     }
   }
+}
+
+final class _OpenAsk {
+  _OpenAsk(this.place, this.build);
+
+  final StorePlace place;
+  final String build;
 }

@@ -10,11 +10,21 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 
 enum StoreWait { heldInAnotherTab, noRoomInThisBrowser }
 
-StoreWait? storeWaitOf(LibraryStoreState state) => switch (state) {
-      LibraryStoreHeldElsewhere() => StoreWait.heldInAnotherTab,
+typedef StoreCover = ({StoreWait wait, bool retrying});
+
+StoreCover? storeCoverOf(LibraryStoreState state) => switch (state) {
+      LibraryStoreHeldElsewhere() => (
+          wait: StoreWait.heldInAnotherTab,
+          retrying: false,
+        ),
       LibraryStoreTooSmall() ||
       LibraryStoreRefused(failure: StorageFull() || BrowserLacks()) =>
-        StoreWait.noRoomInThisBrowser,
+        (wait: StoreWait.noRoomInThisBrowser, retrying: false),
+      LibraryStoreOpening(retryingAfter: final refused?) => switch (
+            storeCoverOf(refused)) {
+          (:final wait, retrying: _) => (wait: wait, retrying: true),
+          null => null,
+        },
       _ => null,
     };
 
@@ -30,26 +40,34 @@ class StoreWaitsGate extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final wait =
-        appliesHere ? storeWaitOf(ref.watch(libraryStoreProvider)) : null;
+    final cover =
+        appliesHere ? storeCoverOf(ref.watch(libraryStoreProvider)) : null;
+    final covered = cover != null;
     return Stack(
       children: [
-        child,
-        if (wait != null) Positioned.fill(child: _StoreWaitFace(wait)),
+        ExcludeFocus(
+          excluding: covered,
+          child: IgnorePointer(
+            ignoring: covered,
+            child: ExcludeSemantics(excluding: covered, child: child),
+          ),
+        ),
+        if (cover != null) Positioned.fill(child: _StoreWaitFace(cover)),
       ],
     );
   }
 }
 
 class _StoreWaitFace extends ConsumerWidget {
-  const _StoreWaitFace(this.wait);
+  const _StoreWaitFace(this.cover);
 
-  final StoreWait wait;
+  final StoreCover cover;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = ShadTheme.of(context);
     final l10n = context.l10n;
+    final (:wait, :retrying) = cover;
     final (title, body) = switch (wait) {
       StoreWait.heldInAnotherTab => (
           l10n.storeHeldInAnotherTabTitle,
@@ -74,6 +92,7 @@ class _StoreWaitFace extends ConsumerWidget {
                   child: LoadingSpinner(strokeWidth: 2),
                 ),
               StoreWait.noRoomInThisBrowser => ShadButton(
+                  enabled: !retrying,
                   onPressed: () =>
                       ref.read(libraryStoreProvider.notifier).tryAgain(),
                   child: Text(l10n.storeNoRoomTryAgain),
