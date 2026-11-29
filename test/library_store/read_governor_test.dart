@@ -326,6 +326,7 @@ void main() {
         world.pagesOnServer(['p2']);
         world.sender.adopt(strategyId);
         world.settle(const Duration(minutes: 1));
+        world.show('p2');
         world.server.overrideRead = (call) => call.page == 'p2'
             ? const StoreReadAnswered(PageGone('nowhere'),
                 point: stampedWhenAnswered)

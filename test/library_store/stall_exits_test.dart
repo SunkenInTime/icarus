@@ -179,6 +179,7 @@ final stalls = <StallExit, Stall>{
   ),
   StallExit.unsettledResult: Stall(
     adopts: true,
+    prepare: (world) => world.show('p2'),
     start: (world) {
       world.server.overrideRead = (call) => call.page == 'p2'
           ? const StoreReadAnswered(PageGone('nowhere'),
@@ -196,6 +197,7 @@ final stalls = <StallExit, Stall>{
   ),
   StallExit.answerAhead: Stall(
     adopts: true,
+    prepare: (world) => world.show('p2'),
     start: (world) {
       final strategy = world.rowOf((content) => content.strategy);
       world.commit([
@@ -255,6 +257,7 @@ final stalls = <StallExit, Stall>{
   ),
   StallExit.lostRead: Stall(
     adopts: true,
+    prepare: (world) => world.show('p2'),
     start: (world) {
       world.server.overrideRead = (call) => call.page == 'p2'
           ? const StoreReadLost(TransportFailure.network, 'the read was lost')
@@ -274,6 +277,7 @@ final stalls = <StallExit, Stall>{
   ),
   StallExit.unreadableRead: Stall(
     adopts: true,
+    prepare: (world) => world.show('p2'),
     start: (world) {
       world.server.overrideRead = (call) => call.page == 'p2'
           ? const StoreReadUnreadable('rows this build cannot read',

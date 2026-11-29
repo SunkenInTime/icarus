@@ -133,8 +133,8 @@ void main() {
       expect((await viewOf(store, 'drop')).sendable, isTrue);
     });
 
-    test('a page whose content the editor never read holds the delete as '
-        'never read', () async {
+    test('a page the editor never read is deleted without asking and '
+        'without a read', () async {
       final store = await openCloudStore(MemoryEngine(MemoryStorage()));
       await addCloud(store, initialRows());
       final drawn = pageOf(await store.readPage(strategyId, 'page-a'));
@@ -143,10 +143,9 @@ void main() {
         'page-a',
         seenPageOf(drawn.page, const ContentNeverRead()),
       );
-      expect(
-        (await viewOf(store, 'drop')).state,
-        const NeedsUser(DeleteHeld(HeldDeleteCause.contentNeverRead)),
-      );
+      final view = await viewOf(store, 'drop');
+      expect(view.sendable, isTrue, reason: '$view');
+      expect(view.holds, isEmpty);
     });
 
     test('the page as drawn survives a reopen, read or never read', () async {

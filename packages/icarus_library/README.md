@@ -1768,7 +1768,9 @@ results also stop sending: one saying the strategy is gone stops every claim
 for that strategy, and the page delete, until
 [#670](https://github.com/SunkenInTime/icarus/issues/670): the server guards a
 page delete by the strategy's revision only, so one rule decides a page
-delete, with no partial cases. It is decided only when the device holds a
+delete, with no partial cases. A delete of a page whose content the user
+never saw goes at once, asking nothing and reading nothing. Any other is
+decided only when the device holds a
 page list and a result of that page, both from the current session and both
 received after this device's last answered op that touches that page or the
 page list; until then it waits, and `resultsNeeded` asks for whichever of
@@ -2190,10 +2192,14 @@ the caller as `EditOfAReplacedStrategy`. The store cannot tell whether `seen` is
 the read the edit was really built from; the editor, when it moves onto the
 store, must make the edit and keep the read it came from together, so that a
 caller cannot pair one read's edit with another read's `seen`. A page delete
-records the page as the store holds it at commit, unless `pagesAsSeen` names
-the page: then it records that `SeenPage`, which the editor builds with
-`seenPageOf` and `contentSeenOf` from the rows it drew, or with
-`ContentNeverRead` when it drew none. `pagesAsSeen` is part of `made:`.
+records the page as the store holds it at commit, or as `ContentNeverRead` when
+no result has shown the page's content, unless `pagesAsSeen` names the page:
+then it records that `SeenPage`, which the editor builds with `seenPageOf` and
+`contentSeenOf` from the rows it drew, or with `ContentNeverRead` when it drew
+none. `pagesAsSeen` is part of `made:`. A delete recorded as never read is
+sent without asking and without a read (#930): the player saw no content, so
+there is nothing to compare, and content that arrives after the delete was
+recorded does not turn it into a question.
 
 **How an edit was made.** `commitAllAs` takes `made:`, a `HowMade`: `MadeLive`
 names the queue session the editor read (`queue.session.number` of the
