@@ -10,6 +10,7 @@ import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/page_changes.dart';
 import 'package:icarus/collab/page_made_here.dart';
+import 'package:icarus/collab/read_failure.dart';
 import 'package:icarus/config/drive_build.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/providers/auth_provider.dart';
@@ -90,6 +91,7 @@ class RemoteEditorSnapshotNotifier
   StreamSubscription<RemotePageSnapshot>? _pageSubscription;
   String? _subscribedPagePublicId;
   Timer? _refreshDebounce;
+  var _readsFailing = false;
   int _pageEpoch = 0;
 
   /// Bumped by every read of the shell and page, and by a page selection:
@@ -494,6 +496,7 @@ class RemoteEditorSnapshotNotifier
       if (read != null) _keepPage(read, askedAt: pageAskedAt, scope: scope);
       final page = read == null ? null : _upgraded(read, shell.header.mapData);
       if (epoch != _readEpoch || _holdsNewerShell(shell)) return;
+      _readsFailing = false;
       state = AsyncData(RemoteEditorSnapshot(shell: shell, activePage: page));
       if (page != null) _reconcilePageMedia(page);
     } catch (error, stackTrace) {
@@ -895,13 +898,27 @@ class RemoteEditorSnapshotNotifier
     required Object error,
     required StackTrace stackTrace,
   }) {
-    if (_readsAsSignedIn && isConvexUnauthenticatedError(error)) {
+    final failure = readFailureOf(error, readsAsSignedIn: _readsAsSignedIn);
+    if (failure == ReadFailure.sessionBroke) {
       unawaited(ref.read(authProvider.notifier).reportConvexUnauthenticated(
             source: source,
             error: error,
             stackTrace: stackTrace,
           ));
       state = const AsyncData(null);
+      return;
+    }
+    if (failure == ReadFailure.inconclusive && _showsTheActivePage) {
+      if (!_readsFailing) {
+        _readsFailing = true;
+        _reportWarning(
+          'Reading the open cloud strategy failed; the page shown stays as '
+          'it was read last.',
+          source: 'remote_editor:$source',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
       return;
     }
     ref.read(clientUpgradeRequiredProvider.notifier).noteError(error);
@@ -971,6 +988,12 @@ class RemoteEditorSnapshotNotifier
     );
   }
 
+  bool get _showsTheActivePage {
+    final pageId = _activePagePublicId;
+    return pageId != null &&
+        state.valueOrNull?.activePage?.page.publicId == pageId;
+  }
+
   /// Whether a refused read means the session broke. A signed-out reader on
   /// a share link has no session to repair: their refusals are the link's
   /// (disabled, or never theirs), and the editor shows those itself.
@@ -980,6 +1003,7 @@ class RemoteEditorSnapshotNotifier
   void _disposeSubscriptions() {
     _refreshDebounce?.cancel();
     _refreshDebounce = null;
+    _readsFailing = false;
     _pageEpoch += 1;
     unawaited(_shellSubscription?.cancel());
     unawaited(_pageSubscription?.cancel());

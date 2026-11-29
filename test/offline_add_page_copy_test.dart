@@ -5,6 +5,7 @@ import 'dart:ui' show Locale;
 import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/cloud_library_copy.dart';
 import 'package:icarus/collab/cloud_strategy_copy_box.dart';
@@ -34,6 +35,7 @@ import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+import 'package:icarus/services/app_error_reporter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 import 'collab/strategy_copy_fixtures.dart';
@@ -660,6 +662,71 @@ void main() {
     });
   });
 
+  test(
+      'a read that fails for no settled reason while a page is shown keeps '
+      'the page, and an edit made then is sent and lands on the server',
+      () async {
+    final app = await start(online: true);
+    final printed = <String>[];
+    final printBefore = debugPrint;
+    final echoBefore = AppErrorReporter.echoToConsole;
+    debugPrint = (message, {wrapWidth}) {
+      if (message != null) printed.add(message);
+    };
+    AppErrorReporter.echoToConsole = true;
+    addTearDown(() {
+      debugPrint = printBefore;
+      AppErrorReporter.echoToConsole = echoBefore;
+    });
+    final remote = app.read(remoteEditorSnapshotProvider.notifier);
+    server.readsFailWith = const ConvexTransportError(
+      rawCode: 'INTERNAL_ERROR',
+      message: 'the read broke',
+    );
+
+    await remote.refresh();
+    await remote.refresh();
+    await _settle();
+
+    final shown = app.read(remoteEditorSnapshotProvider);
+    expect(shown.hasError, isFalse);
+    expect(shown.valueOrNull?.activePage?.page.publicId, 'p1');
+    expect(
+      printed.where((line) => line.contains('the page shown stays')),
+      hasLength(1),
+      reason: 'reported once for the stretch of failed reads',
+    );
+
+    app.read(agentProvider.notifier).addAgent(PlacedAgent(
+          id: 'made-while-reads-fail',
+          type: AgentType.sova,
+          position: const Offset(300, 300),
+        ));
+    await app
+        .read(strategyProvider.notifier)
+        .notifyCloudMutation(flushImmediately: true);
+    await _drain(app);
+
+    expect(
+      server.landed.whereType<ElementAddOp>().map((op) => op.elementPublicId),
+      contains('made-while-reads-fail'),
+    );
+    expect(server.elementsOn('p1').keys, contains('made-while-reads-fail'));
+
+    server.readsFailWith = null;
+    await remote.refresh();
+    await _settle();
+    expect(
+      app
+          .read(remoteEditorSnapshotProvider)
+          .valueOrNull
+          ?.activePage
+          ?.elements
+          .map((element) => element.publicId),
+      contains('made-while-reads-fail'),
+    );
+  });
+
   test('a server copy still on its way does not open as an empty page',
       () async {
     final app = await start(online: true);
@@ -737,6 +804,8 @@ final class _Server with SubscribeTogetherFromEach implements ConvexTransport {
   final lineups = <String, Map<String, Object?>>{};
   int revision = 1;
   bool reachable = true;
+
+  Object? readsFailWith;
 
   /// While set, a batch waits for it before the server takes it.
   Completer<void>? hold;
@@ -825,6 +894,7 @@ final class _Server with SubscribeTogetherFromEach implements ConvexTransport {
   @override
   Future<ConvexValue> query(String name, ConvexObject args) async {
     if (!reachable) throw TimeoutException('no answer');
+    if (readsFailWith case final error?) throw error;
     return switch (name) {
       'strategy:getShell' => _shell(),
       'page:getSnapshot' =>
