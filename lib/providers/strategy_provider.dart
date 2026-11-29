@@ -2459,23 +2459,17 @@ class StrategyProvider extends Notifier<StrategyState> {
   }
 
   void setThemeProfileForCurrentStrategy(String profileId) {
-    if (!ref.read(currentStrategyCapabilitiesProvider).canChangeEveryPage) {
-      return;
-    }
+    if (ref.read(storeOwnedOpenProvider)) return;
     ref.read(strategyThemeProvider.notifier).setProfile(profileId);
   }
 
   void setThemeOverrideForCurrentStrategy(MapThemePalette palette) {
-    if (!ref.read(currentStrategyCapabilitiesProvider).canChangeEveryPage) {
-      return;
-    }
+    if (ref.read(storeOwnedOpenProvider)) return;
     ref.read(strategyThemeProvider.notifier).setOverride(palette);
   }
 
   void clearThemeOverrideForCurrentStrategy() {
-    if (!ref.read(currentStrategyCapabilitiesProvider).canChangeEveryPage) {
-      return;
-    }
+    if (ref.read(storeOwnedOpenProvider)) return;
     ref.read(strategyThemeProvider.notifier).clearOverride();
   }
 
