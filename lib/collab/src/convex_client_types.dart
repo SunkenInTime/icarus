@@ -8,12 +8,15 @@ class ConvexConfig {
     required this.clientId,
     this.operationTimeout = const Duration(seconds: 30),
     this.healthCheckQuery,
+    this.stamped = false,
   });
 
   final String deploymentUrl;
   final String clientId;
   final Duration operationTimeout;
   final String? healthCheckQuery;
+
+  final bool stamped;
 }
 
 enum WebSocketConnectionState {
