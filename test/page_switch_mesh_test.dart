@@ -20,6 +20,7 @@ import 'package:icarus/providers/strategy_page_session_provider.dart'
     hide PageTransitionState;
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/transition_provider.dart';
+import 'package:icarus/services/app_error_reporter.dart';
 
 import 'library_rows/generated_strategies.dart';
 import 'library_store/unit_harness.dart';
@@ -34,6 +35,7 @@ final class _SignedOut extends AuthProvider {
 final class _HeldMesh extends CachingAssetBundle {
   final meshReads = <String>[];
   var held = Completer<void>();
+  var failNextMeshRead = false;
 
   @override
   Future<ByteData> load(String key) async {
@@ -64,6 +66,10 @@ final class _HeldMesh extends CachingAssetBundle {
       }))));
     }
     meshReads.add(key);
+    if (failNextMeshRead) {
+      failNextMeshRead = false;
+      throw StateError('Unable to load asset: "$key".');
+    }
     await held.future;
     return ByteData.sublistView(bytes);
   }
@@ -116,6 +122,7 @@ void main() {
   Future<void> open(WidgetTester tester, {required int pages}) async {
     mesh.meshReads.clear();
     mesh.held = Completer<void>();
+    mesh.failNextMeshRead = false;
     await tester.runAsync(() async {
       await openUnitHive();
       final strategy = written(pages: pages);
@@ -142,6 +149,7 @@ void main() {
       await closeUnitHive();
     });
     container.invalidate(navigationGeometryProvider);
+    await tester.pump();
   }
 
   Future<void> switchTo(WidgetTester tester, int page) async {
@@ -195,6 +203,72 @@ void main() {
     expect(mesh.meshReads, hasLength(1));
 
     await close(tester);
+  });
+
+  testWidgets(
+      'a movement mesh whose load fails is loaded again by the next switch, '
+      'which still starts on the first frame; the switch after the load has '
+      'the mesh, and the failure is reported once', (tester) async {
+    final printed = <String>[];
+    final printBefore = debugPrint;
+    final echoBefore = AppErrorReporter.echoToConsole;
+    debugPrint = (message, {wrapWidth}) {
+      if (message != null) printed.add(message);
+    };
+    AppErrorReporter.echoToConsole = true;
+    try {
+      await open(tester, pages: 3);
+      mesh.failNextMeshRead = true;
+      await firstFrame(tester);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(mesh.meshReads, hasLength(1));
+      expect(
+        container.exists(navigationGeometryProvider(MapValue.lotus)),
+        isFalse,
+        reason: 'a failed load is let go of, so the next read loads again',
+      );
+
+      await switchTo(tester, 1);
+      await tester.pump();
+      expect(phase(), PageTransitionPhase.animating);
+      expect(
+        container.read(transitionProvider).agentPaths['the-agent']?.points,
+        hasLength(2),
+      );
+      expect(mesh.meshReads, hasLength(2), reason: 'the switch loads it again');
+      await tester.pump(const Duration(seconds: 1));
+
+      mesh.held.complete();
+      for (var tries = 0;
+          tries < 100 &&
+              !container
+                  .read(navigationGeometryProvider(MapValue.lotus))
+                  .hasValue;
+          tries++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
+      expect(
+        container.read(navigationGeometryProvider(MapValue.lotus)).hasValue,
+        isTrue,
+      );
+
+      await switchTo(tester, 2);
+      await tester.pump();
+      expect(phase(), PageTransitionPhase.animating);
+      expect(mesh.meshReads, hasLength(2));
+      expect(
+        printed.where((line) => line.contains('Could not load movement paths')),
+        hasLength(1),
+      );
+      await tester.pump(const Duration(seconds: 1));
+
+      await close(tester);
+    } finally {
+      debugPrint = printBefore;
+      AppErrorReporter.echoToConsole = echoBefore;
+    }
   });
 
   testWidgets(
