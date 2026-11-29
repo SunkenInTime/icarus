@@ -38,7 +38,6 @@ import 'package:icarus/collab/community_repository.dart';
 import 'package:icarus/widgets/mouse_navigation.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/collab/community_models.dart';
-import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
@@ -250,30 +249,51 @@ final class _ReadsItsHeader extends RemoteEditorSnapshotNotifier {
 Finder _leaveButton() => find.byWidgetPredicate(
     (widget) => widget.runtimeType.toString() == '_LeaveButton');
 
+void testOnScreen(String description, WidgetTesterCallback body) =>
+    testWidgets(description, (tester) async {
+      try {
+        await body(tester);
+      } finally {
+        appNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final strategies = _HeldSaves();
-  final posts = _HeldPost();
-  final pages = _HeldPages();
-  final captures = _LandingCaptures();
-  final container = ProviderContainer(overrides: [
-    replayCaptureStoreProvider.overrideWithValue(_CloudCaptures.new),
-    replayCaptureQueueProvider.overrideWith(() => captures),
-    strategyPageSessionProvider.overrideWith(() => pages),
-    remoteEditorSnapshotProvider.overrideWith(_ReadsItsHeader.new),
-    communityRepositoryProvider.overrideWithValue(posts),
-    authProvider.overrideWith(_SignedOut.new),
-    strategyProvider.overrideWith(() => strategies),
-    cloudWorkspaceOutcomeProvider.overrideWith((ref) => ref.watch(_cloudReady)),
-  ]);
-  appProviderContainer = container;
-  container.read(strategyProvider);
+  late _HeldSaves strategies;
+  late _HeldPost posts;
+  late _HeldPages pages;
+  late _LandingCaptures captures;
+  late ProviderContainer container;
   late Directory disk;
-  setUpAll(() async => disk = await openUnitHive());
-  tearDown(() => strategies.held = null);
-  tearDownAll(closeUnitHive);
+  setUp(() async {
+    disk = await openUnitHive();
+    strategies = _HeldSaves();
+    posts = _HeldPost();
+    pages = _HeldPages();
+    captures = _LandingCaptures();
+    container = ProviderContainer(overrides: [
+      replayCaptureStoreProvider.overrideWithValue(_CloudCaptures.new),
+      replayCaptureQueueProvider.overrideWith(() => captures),
+      strategyPageSessionProvider.overrideWith(() => pages),
+      remoteEditorSnapshotProvider.overrideWith(_ReadsItsHeader.new),
+      communityRepositoryProvider.overrideWithValue(posts),
+      authProvider.overrideWith(_SignedOut.new),
+      strategyProvider.overrideWith(() => strategies),
+      cloudWorkspaceOutcomeProvider
+          .overrideWith((ref) => ref.watch(_cloudReady)),
+    ]);
+    container.read(strategyProvider);
+  });
+  tearDown(() async {
+    container.dispose();
+    _ReadsItsHeader.held.clear();
+    _ReadsItsHeader.notKept.clear();
+    await closeUnitHive();
+  });
 
-  testWidgets(
+  testOnScreen(
       'the window keeps asking before it closes while an editor is on '
       'screen, also after an editor that gave way left', (tester) async {
     await tester.runAsync(() async {
@@ -304,7 +324,7 @@ void main() {
     expect(_preventClose(windowCalls), [true, false]);
   });
 
-  testWidgets(
+  testOnScreen(
       'a window close whose Save ends after another strategy opened asks '
       'again instead of closing over it', (tester) async {
     await tester.runAsync(() async {
@@ -349,7 +369,7 @@ void main() {
     await leaveEditors(tester, container);
   });
 
-  testWidgets(
+  testOnScreen(
       'a late editor push gives way whether it arrives while the wanted '
       'editor waits for its first frame or after it opened, and the wanted '
       'one opens', (tester) async {
@@ -397,7 +417,7 @@ void main() {
   });
 
   for (final staleBeforeItsFirstFrame in [true, false]) {
-    testWidgets(
+    testOnScreen(
         staleBeforeItsFirstFrame
             ? 'a cloud editor whose answer went stale before its first frame '
                 'leaves at once, while the cloud is not ready yet'
@@ -433,7 +453,7 @@ void main() {
     });
   }
 
-  testWidgets(
+  testOnScreen(
       'a quick switch whose Save ends after another strategy opened leaves '
       'that strategy open, with its tool and its edit, and the edit saves',
       (tester) async {
@@ -452,7 +472,7 @@ void main() {
       ),
       isA<Pushed>(),
     );
-    await settleWithDisk(tester);
+    await settleUntilOpen(tester, container, 'asked-about');
     container.read(strategySaveStateProvider.notifier).markDirty();
     final held = strategies.held = Completer<void>();
 
@@ -501,7 +521,7 @@ void main() {
     await leaveEditors(tester, container);
   });
 
-  testWidgets(
+  testOnScreen(
       'a Community post push moves the count at once, and a second post '
       'asked about what was open before it is refused and adds no route',
       (tester) async {
@@ -560,7 +580,7 @@ void main() {
     );
   }
 
-  testWidgets(
+  testOnScreen(
       'a share link that joined the Home prompt, whose Save is still running '
       'when another strategy opens, leaves that strategy open with its edit, '
       'and the edit saves', (tester) async {
@@ -592,7 +612,7 @@ void main() {
     await leaveEditors(tester, container);
   });
 
-  testWidgets(
+  testOnScreen(
       'a post whose card was tapped before another strategy opened does not '
       'open over that strategy when its read comes back, and the strategy '
       'keeps its edit, which saves', (tester) async {
@@ -616,7 +636,7 @@ void main() {
     await leaveEditors(tester, container);
   });
 
-  testWidgets(
+  testOnScreen(
       "a tile's Export whose open gives way to a strategy opened meanwhile "
       'exports nothing and leaves that strategy with its edit, which saves',
       (tester) async {
@@ -684,7 +704,7 @@ void main() {
   }
 
   for (final inPlace in [true, false]) {
-    testWidgets(
+    testOnScreen(
         inPlace
             ? 'an editor whose first load gives way to an open in its place '
                 'stays and shows that open'
@@ -703,10 +723,6 @@ void main() {
       } else {
         pages.held[b] = heldB;
       }
-      addTearDown(() {
-        pages.held.clear();
-        _ReadsItsHeader.held.clear();
-      });
       expect(
         StrategyView.open(
           appNavigatorKey.currentState!,
@@ -751,7 +767,7 @@ void main() {
     });
   }
 
-  testWidgets(
+  testOnScreen(
       'a window close sends its release and its close together, so the '
       'window is never left released while it waits, and a second close '
       'meanwhile is no new question', (tester) async {
@@ -790,7 +806,7 @@ void main() {
     await leaveEditors(tester, container);
   });
 
-  testWidgets(
+  testOnScreen(
       'an editor for a local strategy that is not stored leaves and says it '
       'could not load', (tester) async {
     await pumpLibraryWithEditors(tester, container);
@@ -811,15 +827,11 @@ void main() {
     await leaveEditors(tester, container);
   });
 
-  testWidgets(
+  testOnScreen(
       'a cloud editor whose open fails after it put the strategy on screen '
       'closes it, leaves and says it could not load', (tester) async {
     container.read(_cloudReady.notifier).state = true;
     pages.fails.add('broken-cloud');
-    addTearDown(() {
-      pages.fails.clear();
-      container.read(_cloudReady.notifier).state = null;
-    });
     await pumpLibraryWithEditors(tester, container);
     expect(
       StrategyView.open(
@@ -839,7 +851,7 @@ void main() {
     await leaveEditors(tester, container);
   });
 
-  testWidgets(
+  testOnScreen(
       "a replay card's Open whose captured page lands after another strategy "
       'opened gives way to it: that strategy keeps its edit, which saves, and '
       'the replay keeps playing', (tester) async {
@@ -886,7 +898,7 @@ void main() {
     await leaveEditors(tester, container);
   });
 
-  testWidgets(
+  testOnScreen(
       "an editor that leaves while the close question's Save writes ends "
       'with the window closed once, with no second press', (tester) async {
     await tester.runAsync(() => _stored('leaves-during-close'));
@@ -912,7 +924,8 @@ void main() {
     await leaveEditors(tester, container);
   });
 
-  testWidgets('one close with two editors on screen asks once', (tester) async {
+  testOnScreen('one close with two editors on screen asks once',
+      (tester) async {
     await tester.runAsync(() async {
       await _stored('under');
       await _stored('over');
@@ -931,7 +944,7 @@ void main() {
     await leaveEditors(tester, container);
   });
 
-  testWidgets(
+  testOnScreen(
       'a second close while the close question is up is no new question, and '
       'Cancel closes nothing', (tester) async {
     await tester.runAsync(() => _stored('closed-twice'));
@@ -952,16 +965,12 @@ void main() {
     await leaveEditors(tester, container);
   });
 
-  testWidgets(
+  testOnScreen(
       'a share link that arrives while a cloud open with no editor holds its '
       'first page opens in an editor of its own', (tester) async {
     await pumpLibraryWithEditors(tester, container);
     container.read(_cloudReady.notifier).state = true;
     final firstPage = pages.held['header-shown'] = Completer<void>();
-    addTearDown(() {
-      pages.held.clear();
-      container.read(_cloudReady.notifier).state = null;
-    });
     OpenChange? headerOpened;
     unawaited(strategies
         .openCloud('header-shown', asked: strategies.askedByTheUserNow())
@@ -984,7 +993,7 @@ void main() {
     await leaveEditors(tester, container);
   });
 
-  testWidgets(
+  testOnScreen(
       'an editor whose first load throws after a newer open took it in place '
       'shows that open, not its loading screen', (tester) async {
     await tester.runAsync(() => _stored('throws-a'));
@@ -992,11 +1001,6 @@ void main() {
     final readA = pages.held['throws-a'] = Completer<void>();
     pages.fails.add('throws-a');
     final readB = _ReadsItsHeader.held['cloud-b'] = Completer<void>();
-    addTearDown(() {
-      pages.held.clear();
-      pages.fails.clear();
-      _ReadsItsHeader.held.clear();
-    });
     expect(
       StrategyView.open(
         appNavigatorKey.currentState!,
@@ -1025,8 +1029,6 @@ void main() {
   void viewThroughALink(String strategyId) {
     container.read(shareLinkViewProvider.notifier).state =
         (strategyPublicId: strategyId, token: '$strategyId-token');
-    addTearDown(
-        () => container.read(shareLinkViewProvider.notifier).state = null);
   }
 
   Future<void> expectOpenInItsOwnEditor(
@@ -1046,7 +1048,7 @@ void main() {
     expect(notIn.isActive, isFalse);
   }
 
-  testWidgets(
+  testOnScreen(
       'a share link that arrives before a pushed editor drew its first frame '
       'opens in an editor of its own, and the pushed one leaves',
       (tester) async {
@@ -1070,12 +1072,11 @@ void main() {
     await leaveEditors(tester, container);
   });
 
-  testWidgets(
+  testOnScreen(
       'a share link that arrives while a cloud editor waits for the cloud '
       'opens in an editor of its own, which stays when that wait ends '
       'without the cloud', (tester) async {
     container.read(_cloudReady.notifier).state = null;
-    addTearDown(() => container.read(_cloudReady.notifier).state = null);
     await pumpLibraryWithEditors(tester, container);
     viewThroughALink('linked-cloud');
     expect(
@@ -1099,16 +1100,12 @@ void main() {
     await leaveEditors(tester, container);
   });
 
-  testWidgets(
+  testOnScreen(
       "a share link that arrives while a Community post's header is still "
       'being read opens in a plain editor, never in the post', (tester) async {
     container.read(_cloudReady.notifier).state = true;
     final header =
         _ReadsItsHeader.held['held-post-strategy'] = Completer<void>();
-    addTearDown(() {
-      _ReadsItsHeader.held.clear();
-      container.read(_cloudReady.notifier).state = null;
-    });
     await pumpLibraryWithEditors(tester, container);
     viewThroughALink('linked-cloud');
     expect(
@@ -1131,7 +1128,7 @@ void main() {
     await leaveEditors(tester, container);
   });
 
-  testWidgets('a route with no editor claim is never claimed in place',
+  testOnScreen('a route with no editor claim is never claimed in place',
       (tester) async {
     await pumpLibraryWithEditors(tester, container);
     final asked = strategies.askedByTheUserNow();
@@ -1144,7 +1141,7 @@ void main() {
     expect(asked.isNow(strategies.askedByTheUserNow()), isTrue);
   });
 
-  testWidgets(
+  testOnScreen(
       'a window close sent while the app stays open leaves the next close '
       'free to ask, once an editor is on screen again', (tester) async {
     await tester.runAsync(() async {
@@ -1174,15 +1171,11 @@ void main() {
     await leaveEditors(tester, container);
   });
 
-  testWidgets(
+  testOnScreen(
       'a cloud editor whose strategy is not kept on this device says it needs '
       'a connection, not that it failed to load', (tester) async {
     container.read(_cloudReady.notifier).state = true;
     _ReadsItsHeader.notKept.add('not-kept');
-    addTearDown(() {
-      _ReadsItsHeader.notKept.clear();
-      container.read(_cloudReady.notifier).state = null;
-    });
     await pumpLibraryWithEditors(tester, container);
     expect(
       StrategyView.open(
@@ -1210,7 +1203,7 @@ void main() {
     ('a close, then a link', 'close', 'link'),
     ('a link, then a close', 'link', 'close'),
   ]) {
-    testWidgets(
+    testOnScreen(
         "$name answered Don't save close the window once, and open no link",
         (tester) async {
       await tester.runAsync(() => _stored('closing'));
@@ -1243,7 +1236,7 @@ void main() {
     });
   }
 
-  testWidgets(
+  testOnScreen(
       'an exit question whose editor leaves the screen while its prompt is '
       'up ends, and everyone waiting on it stays', (tester) async {
     await tester.runAsync(() => _stored('leaves-the-screen'));
@@ -1285,7 +1278,7 @@ void main() {
     return held;
   }
 
-  testWidgets(
+  testOnScreen(
       'a window close asked while a quick switch is still opening its '
       'strategy, whose prompt is answered after that strategy opened, saves '
       'nothing for the strategy left and asks about the one open now',
@@ -1338,7 +1331,7 @@ void main() {
     await leaveEditors(tester, container);
   });
 
-  testWidgets(
+  testOnScreen(
       'a window close that joined a question another strategy then took over '
       'is asked again once, about that strategy, and Cancel closes nothing',
       (tester) async {
@@ -1381,7 +1374,7 @@ void main() {
     await leaveEditors(tester, container);
   });
 
-  testWidgets(
+  testOnScreen(
       'a window close whose Save ends after a quick switch opened another '
       'strategy and the user went Home closes the window once, with no second '
       'press', (tester) async {
@@ -1430,7 +1423,7 @@ void main() {
     await leaveEditors(tester, container);
   });
 
-  testWidgets(
+  testOnScreen(
       'a window close whose prompt is up when the last editor leaves closes '
       'the window once, with no second press', (tester) async {
     await tester.runAsync(() => _stored('last-editor-leaves'));
@@ -1450,7 +1443,7 @@ void main() {
     await leaveEditors(tester, container);
   });
 
-  testWidgets(
+  testOnScreen(
       "a Community link whose question another strategy took over gives way: "
       "the link's post is not read or opened", (tester) async {
     await tester.runAsync(() async {
@@ -1481,11 +1474,10 @@ void main() {
     await leaveEditors(tester, container);
   });
 
-  testWidgets(
+  testOnScreen(
       'a cloud editor that opened its strategy is claimed by the next open in '
       'its place, and no second editor is pushed', (tester) async {
     container.read(_cloudReady.notifier).state = true;
-    addTearDown(() => container.read(_cloudReady.notifier).state = null);
     await pumpLibraryWithEditors(tester, container);
     expect(
       StrategyView.open(
