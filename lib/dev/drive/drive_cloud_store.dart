@@ -29,6 +29,7 @@ import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/in_app_debug_provider.dart';
+import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
@@ -60,6 +61,59 @@ Account _signedIn(ProviderContainer c) =>
       final String id when id.isNotEmpty => Account(id),
       _ => throw StateError('nobody is signed in'),
     };
+
+Future<String> expectCanvasIsTheStores(ProviderContainer c) async {
+  final owner = c.read(storeOwnedProvider);
+  final open = c.read(strategyProvider).strategyId;
+  if (owner == null || owner.strategyId != open) {
+    throw StateError('$open is not store-owned');
+  }
+  final page = c.read(strategyPageSessionProvider).activePageId;
+  if (page == null) throw StateError('no page of $open is shown');
+  final read = await owner.store.readPage(open!, page);
+  final content = switch (read) {
+    Found(:final value) => value,
+    final other => throw StateError('the store cannot read $page: $other'),
+  };
+  final notRead = c.read(storePageNotReadProvider);
+  final loading = notRead != null && notRead.pagePublicId == page;
+  if ((content.content is ContentNotRead) != loading) {
+    throw StateError('page $page is '
+        '${content.content is ContentNotRead ? 'not read' : 'read'} in the '
+        'store, and the loading face is ${loading ? 'up' : 'down'}');
+  }
+  final stored = {
+    for (final row in content.elements)
+      if (row case LiveElement(:final payload)
+          when payload.kind == ElementKind.agent)
+        row.publicId: switch (payload.data['position']) {
+          final JsonObject at => Offset(
+              (at['dx']! as num).toDouble(),
+              (at['dy']! as num).toDouble(),
+            ),
+          _ => null,
+        },
+  };
+  final drawn = {
+    for (final agent in c.read(agentProvider)) agent.id: agent.position,
+  };
+  final apart = [
+    for (final id in {...stored.keys, ...drawn.keys})
+      if (stored[id] == null ||
+          drawn[id] == null ||
+          (stored[id]! - drawn[id]!).distance >= 0.5)
+        '$id: store ${stored[id]}, canvas ${drawn[id]}',
+  ];
+  if (!loading && apart.isNotEmpty) {
+    throw StateError(
+        'the canvas is not the store\'s page: ${apart.join('; ')}');
+  }
+  if (loading && drawn.isNotEmpty) {
+    throw StateError('page $page is loading, and the canvas draws $drawn');
+  }
+  return 'CLOUDSTORE page $page of $open '
+      '${loading ? 'is loading, ${notRead.needsConnection ? 'needing a connection, ' : ''}with nothing drawn' : 'draws the store\'s ${stored.length} agents'}';
+}
 
 String expectStoreOwned(ProviderContainer c, {required bool owned}) {
   final open = c.read(strategyProvider).strategyId;
@@ -164,14 +218,17 @@ Future<String> storeAdd(
   String itemId, {
   required String kind,
   required (double, double) at,
+  int page = 0,
 }) async {
   final store = _storeOf(c);
   final strategyId = storedCloudStrategy(c);
   final read = await store.readStrategy(strategyId);
-  if (read is! Found<StrategyContent> || _livePages(read.value).isEmpty) {
-    throw StateError('the store holds no live page of $strategyId: $read');
+  if (read is! Found<StrategyContent> ||
+      _livePages(read.value).length <= page) {
+    throw StateError('the store holds no live page $page of $strategyId: '
+        '$read');
   }
-  final page = _livePages(read.value).first.publicId;
+  final pagePublicId = _livePages(read.value)[page].publicId;
   final position = Offset(at.$1, at.$2);
   final PageItem item = switch (kind) {
     'agent' => AgentItem(
@@ -194,14 +251,14 @@ Future<String> storeAdd(
   final op = ElementAddOp(
     opId: const Uuid().v4(),
     elementPublicId: itemId,
-    pagePublicId: page,
+    pagePublicId: pagePublicId,
     payload: payload,
     sortIndex: 1000 + Random().nextInt(1000),
   );
   final saved =
       await store.commitAllAs(_signedIn(c), strategyId, [op], seen: read.value);
   if (saved is! Saved) throw StateError('the store did not take it: $saved');
-  return 'CLOUDSTORE committed ${op.opId}: add $kind $itemId to page $page of '
+  return 'CLOUDSTORE committed ${op.opId}: add $kind $itemId to page $pagePublicId of '
       '$strategyId at (${at.$1}, ${at.$2})';
 }
 

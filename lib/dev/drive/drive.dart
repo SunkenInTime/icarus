@@ -3036,6 +3036,8 @@ Future<void> _run(Map<String, dynamic> step) async {
       );
     case 'expectNothingWritten':
       _log(await expectNothingWritten(c, value as String));
+    case 'expectCanvasIsTheStores':
+      _log(await expectCanvasIsTheStores(c));
     case 'expectStoreOwned':
       _log(expectStoreOwned(c, owned: value as bool));
     case 'storeAdd':
@@ -3046,6 +3048,7 @@ Future<void> _run(Map<String, dynamic> step) async {
           value as String,
           kind: step['kind'] as String,
           at: ((at[0] as num).toDouble(), (at[1] as num).toDouble()),
+          page: ((step['page'] ?? 0) as num).toInt(),
         ),
       );
     case 'storeDelete':
@@ -3712,6 +3715,12 @@ Future<void> _run(Map<String, dynamic> step) async {
       _log('ITEM $value $at');
       if (items.isEmpty != gone) {
         throw StateError('$value is $at');
+      }
+      if (step['at'] case [final num x, final num y]
+          when (items.first.position - Offset(x.toDouble(), y.toDouble()))
+                  .distance >=
+              0.5) {
+        throw StateError('$value is $at, expected ($x, $y)');
       }
     case 'expectTag':
       final id = _itemId(value as String);
