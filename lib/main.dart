@@ -196,6 +196,7 @@ Future<void> main(List<String> args) async {
         storeLaunch = LibraryStoreLaunch.parse(
           introSwitch.otherArgs,
           mayShadow: shadowReachable,
+          page: Uri.base,
         );
       } on ArgumentError catch (refused) {
         await _initializePersistedDebugLog();

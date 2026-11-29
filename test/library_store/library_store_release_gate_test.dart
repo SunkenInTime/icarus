@@ -5,6 +5,7 @@ import 'package:analyzer/dart/analysis/results.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:path/path.dart' as p;
 
 String get _dartSdk {
@@ -70,7 +71,8 @@ List<String> _imports(ParsedUnitResult unit) => [
 void main() {
   test(
       'the release entry point can reach the library store and the cloud '
-      'sender only through a compile-time define or a debug build',
+      'sender only through a compile-time define or a debug build, on '
+      'desktop and on the web, from the command line or the page address',
       () async {
     final collection = AnalysisContextCollection(
       includedPaths: [p.join(Directory.current.path, 'lib')],
@@ -104,17 +106,28 @@ void main() {
     );
     expect(
       _initializerOf(gate, 'shadowReachable'),
-      '!kIsWeb && (driveBuild || kDebugMode)',
+      'driveBuild || kDebugMode',
     );
     expect(
         _imports(gate),
         containsAll([
-          "package:flutter/foundation.dart show kDebugMode, kIsWeb",
+          "package:flutter/foundation.dart show kDebugMode",
           'package:icarus/config/drive_build.dart',
         ]));
-    for (final name in ['kDebugMode', 'kIsWeb', 'driveBuild']) {
+    for (final name in ['kDebugMode', 'driveBuild']) {
       expect(_declares(gate, name), isFalse, reason: name);
     }
+    final asked = Uri.parse('https://beta.example/?cloud-store=send');
+    final release = LibraryStoreLaunch.parse(
+      const ['--cloud-store=send', '--library-store=store'],
+      mayShadow: false,
+      page: asked,
+    );
+    expect(release.cloud, isA<CloudStoreOff>(),
+        reason: 'a release build, desktop or web, ignores the flag and the '
+            'page address alike');
+    expect(release.choice, isA<StoreSwitchOff>());
+
     final drive = await _parse(collection, 'lib/config/drive_build.dart');
     expect(
       _initializerOf(drive, 'driveBuild'),

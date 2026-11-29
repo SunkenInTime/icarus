@@ -1,8 +1,8 @@
-import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/config/drive_build.dart';
 
-const shadowReachable = !kIsWeb && (driveBuild || kDebugMode);
+const shadowReachable = driveBuild || kDebugMode;
 
 sealed class LibraryStoreSwitch {
   const LibraryStoreSwitch();
@@ -38,6 +38,7 @@ final class LibraryStoreLaunch {
   static const storeFlag = '--library-store=store';
   static const offFlag = '--library-store=off';
   static const cloudStoreFlag = '--cloud-store=';
+  static const cloudStoreQueryParameter = 'cloud-store';
   static const cloudSendFlag = '${cloudStoreFlag}send';
   static const cloudShadowFlag = '${cloudStoreFlag}shadow';
 
@@ -48,7 +49,10 @@ final class LibraryStoreLaunch {
   static LibraryStoreLaunch parse(
     List<String> args, {
     required bool mayShadow,
+    Uri? page,
   }) {
+    final fromPage = page?.queryParameters[cloudStoreQueryParameter];
+    if (fromPage != null) args = ['$cloudStoreFlag$fromPage', ...args];
     final others = <String>[];
     LibraryStoreSwitch choice = const StoreSwitchOff();
     CloudStoreSwitch cloud = const CloudStoreOff();

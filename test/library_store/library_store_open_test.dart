@@ -39,7 +39,7 @@ void main() {
   tearDown(() => directory.delete(recursive: true));
 
   Future<void> refused(Matcher failure) async {
-    final opened = await openLibraryStore(file);
+    final opened = await openLibraryStore(StoreFile(file));
     expect(
       opened,
       isA<LibraryStoreRefused>().having((r) => r.failure, 'failure', failure),
@@ -105,7 +105,7 @@ void main() {
   test(
       'a new library opens as created, and as existed once the store has saved',
       () async {
-    final first = await openLibraryStore(file);
+    final first = await openLibraryStore(StoreFile(file));
     expect(
         first,
         isA<LibraryStoreReady>()
@@ -118,7 +118,7 @@ void main() {
     );
     await ready.store.close();
     await ready.closeEngine();
-    final second = await openLibraryStore(file);
+    final second = await openLibraryStore(StoreFile(file));
     expect(
         second,
         isA<LibraryStoreReady>()
