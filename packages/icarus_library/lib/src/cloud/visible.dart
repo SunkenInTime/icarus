@@ -169,6 +169,7 @@ StrategyRowSet visibleOver(StrategyRowSet base, CloudQueue queue, Pages pages) {
       );
     }
   }
+  rows = _strategyAsShown(rows, queue.shown.strategyRevisionShown);
   final entries = switch (pages) {
     AllPages() => picked,
     SomePages(:final pages) => {
@@ -219,6 +220,17 @@ bool _leaves(StrategyRows rows, StrategyOp op, Pages pages) =>
       (SomePages(:final pages), LineupTarget(:final lineupPublicId)) =>
         pages.contains(rows.lineupGroup(lineupPublicId)?.pagePublicId),
       _ => false,
+    };
+
+StrategyRowSet _strategyAsShown(StrategyRowSet rows, Version? shown) =>
+    switch (shown) {
+      final shown?
+          when shown.lifeOnTheWire == createdAtOf(rows.strategy) &&
+              rows.strategy.revision < shown.revisionOnTheWire =>
+        rows.withRows([
+          rows.strategy.rewritten(revision: shown.revisionOnTheWire),
+        ]),
+      _ => rows,
     };
 
 StrategyRowSet _strategyAtLeast(StrategyRowSet rows, LandedWork work) =>

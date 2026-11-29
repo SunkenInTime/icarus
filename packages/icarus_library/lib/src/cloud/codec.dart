@@ -1284,7 +1284,8 @@ bool _sameHeader(Shown before, Shown after) =>
     _sameInOrder(before.settings, after.settings) &&
     (identical(before.highest, after.highest) ||
         _sameListHighest(before, after)) &&
-    before.trashListed == after.trashListed;
+    before.trashListed == after.trashListed &&
+    before.confirmedStrategy == after.confirmedStrategy;
 
 bool _sameListHighest(Shown before, Shown after) {
   shownWork.highestCompared += before.highest.length + after.highest.length;
@@ -1322,6 +1323,8 @@ Map<String, Object?> _headerGroup(Shown shown, Iterable<ItemsPiece> items) => {
     },
   }),
   'read': ?_readToJson(shown.list),
+  if (shown.confirmedStrategy case final floor?)
+    'confirmedStrategy': [floor.revisionOnTheWire, floor.lifeOnTheWire],
   'items': [for (final piece in items) piece.piece]..sort(),
   ...switch (shown.trashListed) {
     TrashNotKnown() => const {},
@@ -1685,6 +1688,7 @@ ShownReading shownFromGroups(
   ReadState list = const NotReadThisSession();
   final pageReads = <String, ReadState>{};
   TrashListed trash = const TrashNotKnown();
+  Version? confirmedStrategy;
   for (final MapEntry(key: group, value: text) in texts.entries) {
     final reading = _fromText<void>(
       text,
@@ -1734,12 +1738,17 @@ ShownReading shownFromGroups(
           if (!old && (tops?.keys.any(_isItem) ?? false)) {
             fields.reject('an item kept with the page list');
           }
+          final confirmed = _confirmedFrom(fields.json['confirmedStrategy']);
+          if (confirmed == null) {
+            fields.reject('an unreadable confirmed strategy revision');
+          }
           final pieceNames = old
               ? const <String>[]
               : _namesFrom(fields.json['items']);
           if (pieceNames == null) fields.reject('unreadable item piece names');
           return () {
             form = version;
+            confirmedStrategy = confirmed!.floor;
             named = {...?pieceNames};
             list = owed!;
             trash = listedTrash;
@@ -1896,9 +1905,18 @@ ShownReading shownFromGroups(
       list: list,
       pageReads: pageReads,
       trashListed: trash,
+      confirmedStrategy: confirmedStrategy,
     ),
   );
 }
+
+({Version? floor})? _confirmedFrom(Object? raw) => switch (raw) {
+  null => (floor: null),
+  [final int revision, final int life] when revision >= 0 && life >= 0 => (
+    floor: Version(revision, life: life),
+  ),
+  _ => null,
+};
 
 TrashListed _trashFrom(Object? raw, Object? unreadable) {
   if (unreadable case final String problem) return TrashUnreadable(problem);

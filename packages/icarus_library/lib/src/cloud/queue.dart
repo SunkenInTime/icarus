@@ -2966,16 +2966,21 @@ Step _answered(_Edit edit, int attempt, OpAnswer answer, ResultPoint point) {
     serverTime: point.serverTime,
   );
   _resultsStale(edit, entry, sent.op, point, answer);
-  void landed(int revision, {required int? life, required bool ours}) =>
-      _landed(
-        edit,
-        entry,
-        sent,
-        revision,
-        life: life,
-        ours: ours,
-        answeredAt: answeredAt,
-      );
+  void landed(int revision, {required int? life, required bool ours}) {
+    if (ours && checkTargetOf(sent.op) is StrategyTarget) {
+      edit.shown = edit.shown.confirming(Version(revision, life: life));
+    }
+    _landed(
+      edit,
+      entry,
+      sent,
+      revision,
+      life: life,
+      ours: ours,
+      answeredAt: answeredAt,
+    );
+  }
+
   switch (answer) {
     case AppliedAnswer(:final revision, :final life):
       landed(revision, life: life, ours: true);

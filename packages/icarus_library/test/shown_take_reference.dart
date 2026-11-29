@@ -113,6 +113,7 @@ ReferenceTake referencePageTake(
   return (
     shown: Shown(
       strategy: shown.strategy,
+      confirmedStrategy: shown.confirmedStrategy,
       listTaken: shown.listTaken,
       pagesTaken: {...shown.pagesTaken, page: ?arrival?.order},
       listRefusedAt: shown.listRefusedAt,
