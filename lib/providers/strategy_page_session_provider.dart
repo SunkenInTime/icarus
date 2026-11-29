@@ -1662,6 +1662,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         _lastHydratedRemotePageKey?.pageId != pageId) {
       return false;
     }
+    if (ref.read(strategySaveStateProvider).storeOwned != null) return false;
     // The user deleted it here: their delete landed, or is still on its way.
     // Work on it the server paused or refused stays in the sync status.
     if (_deletedOnThisDevice(pageId)) return false;
