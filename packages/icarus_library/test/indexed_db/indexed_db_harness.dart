@@ -53,6 +53,7 @@ const _patch = '''
     return request.apply(this, args);
   };
   const transaction = IDBDatabase.prototype.transaction;
+  const unpatchedTransaction = transaction;
   IDBDatabase.prototype.transaction = function (...args) {
     const cut = faults.cut;
     let number = 0;
@@ -60,20 +61,19 @@ const _patch = '''
       faults.writes++;
       number = faults.writes;
     }
-    if (cut && cut.kind === 'start' && cut.write === number) {
-      faults.cut = null;
+    const hit = cut && (cut.onward ? number >= cut.write : cut.write === number);
+    if (hit && !cut.onward) faults.cut = null;
+    if (hit && cut.kind === 'start') {
       throw new TypeError('the transaction could not start');
     }
     const made = transaction.apply(this, faults.dropOptions ? args.slice(0, 2) : args);
     if (faults.swallowComplete && args[1] === 'readwrite') {
       Object.defineProperty(made, 'oncomplete', { set() {}, get() { return null; } });
     }
-    if (cut && cut.kind === 'silence' && cut.write === number) {
-      faults.cut = null;
+    if (hit && cut.kind === 'silence') {
       Object.defineProperty(made, 'oncomplete', { set() {}, get() { return null; } });
     }
-    if (cut && (cut.kind === 'quota' || cut.kind === 'abort') && cut.write === number) {
-      faults.cut = null;
+    if (hit && (cut.kind === 'quota' || cut.kind === 'abort')) {
       made.icarusCut = cut;
       made.icarusOps = [];
     }
@@ -244,7 +244,7 @@ const _patch = '''
             transaction.abort();
             const kept = { none: [], first: ops.slice(0, 1), last: ops.slice(-1) }[cutting.keep];
             if (kept.length > 0) {
-              const leak = transaction.db.transaction([...new Set(kept.map((op) => op.store))], 'readwrite');
+              const leak = unpatchedTransaction.call(transaction.db, [...new Set(kept.map((op) => op.store))], 'readwrite');
               for (const op of kept) originals[op.name].apply(leak.objectStore(op.store), op.args);
             }
           });
@@ -341,11 +341,17 @@ void storeCreationThrows(bool throws) =>
 void deleteOnVersionError(bool delete) =>
     _faults['deleteOnVersionError'] = delete.toJS;
 
-void cutWrite(String kind, int write, {String keep = 'none'}) {
+void cutWrite(
+  String kind,
+  int write, {
+  String keep = 'none',
+  bool onward = false,
+}) {
   final cut = JSObject()
     ..['kind'] = kind.toJS
     ..['write'] = write.toJS
-    ..['keep'] = keep.toJS;
+    ..['keep'] = keep.toJS
+    ..['onward'] = onward.toJS;
   _faults['writes'] = 0.toJS;
   _faults['cut'] = cut;
 }

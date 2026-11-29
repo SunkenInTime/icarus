@@ -156,28 +156,29 @@ void main() {
     },
   );
 
-  test('a quota error leaves the save in doubt, since a browser can keep part '
-      'of an aborted transaction; the store shuts, and a store opened after it '
-      'saves again', () async {
-    final engine = IndexedDbEngine(name);
-    final store = await openStore(engine);
-    savedValue(await store.editLibrary([AddStrategy(sampleStrategy())]));
-    exceedQuotaNext();
-    final op = everyOpType()['element.patch']!;
-    expect(
-      await store.commit(strategyId, op),
-      isA<SaveInDoubt<Committed, CommitRefusal>>().having(
-        (result) => result.failure,
-        'failure',
-        isA<AbortedForQuota>(),
-      ),
-    );
-    await store.close();
-    final reopened = await openStore(engine);
-    savedValue(await reopened.commit(strategyId, op));
-    await reopened.close();
-    await engine.close();
-  });
+  test(
+    'a quota error on the record of a commit, read back as not kept, is a '
+    'save refused, not one in doubt: the store stays open and saves again',
+    () async {
+      final engine = IndexedDbEngine(name);
+      final store = await openStore(engine);
+      savedValue(await store.editLibrary([AddStrategy(sampleStrategy())]));
+      exceedQuotaNext();
+      final op = everyOpType()['element.patch']!;
+      expect(
+        await store.commit(strategyId, op),
+        isA<NotSaved<Committed, CommitRefusal>>().having(
+          (result) => result.failure,
+          'failure',
+          isA<AbortedForQuota>(),
+        ),
+      );
+      expect(store.library, isA<LibraryOpen>());
+      savedValue(await store.commit(strategyId, op));
+      await store.close();
+      await engine.close();
+    },
+  );
 
   test('a put that throws while the changes are being queued leaves the '
       'commit in doubt, and the next lease finds it whole', () async {
@@ -555,8 +556,9 @@ void main() {
     await lease.release();
   });
 
-  test('a delete-only commit whose record the browser aborts for room is in '
-      'doubt, and the next lease shows it whole or absent', () async {
+  test('a delete-only commit whose record the browser aborts for room is '
+      'applied when the record was kept and refused when it was not, and the '
+      'next lease agrees', () async {
     for (final (keep, deleted) in [('last', true), ('none', false)]) {
       final engine = IndexedDbEngine('$name-$keep');
       final seeding = await leaseOf(engine);
@@ -569,7 +571,7 @@ void main() {
       cutWrite('quota', 1, keep: keep);
       expect(
         await lease.commit(const [Delete('a', 'k')]),
-        isA<CommitUnknown>(),
+        deleted ? isA<CommitApplied>() : isA<CommitRefused>(),
         reason: keep,
       );
       clearCut();
@@ -816,8 +818,9 @@ void main() {
     await engine.close();
   });
 
-  test('a commit whose completion never comes is in doubt once the engine\'s '
-      'patience runs out, and release still lets go of the lock', () async {
+  test('a commit whose completion never comes is read back once the '
+      'engine\'s patience runs out, and applied since it landed; the lease '
+      'goes on', () async {
     final engine = IndexedDbEngine(
       name,
       patience: const Duration(milliseconds: 500),
@@ -828,6 +831,27 @@ void main() {
         .commit(const [Put('a', 'k', 'v')])
         .timeout(const Duration(seconds: 5));
     swallowCompletions(false);
+    expect(outcome, isA<CommitApplied>());
+    expect(lease.status, isA<Holding>());
+    expect(valueOf(await lease.read('a', 'k')), 'v');
+    committed(await lease.commit(const [Put('a', 'k', 'w')]));
+    await engine.close();
+  });
+
+  test('a commit whose completion never comes and whose read-back never '
+      'answers is in doubt, and release still lets go of the lock', () async {
+    final engine = IndexedDbEngine(
+      name,
+      patience: const Duration(milliseconds: 500),
+    );
+    final lease = await leaseOf(engine);
+    swallowCompletions(true);
+    swallowReads(true);
+    final outcome = await lease
+        .commit(const [Put('a', 'k', 'v')])
+        .timeout(const Duration(seconds: 5));
+    swallowCompletions(false);
+    swallowReads(false);
     expect(
       outcome,
       isA<CommitUnknown>().having(
@@ -915,47 +939,64 @@ void main() {
       ),
       'the record aborted for room, kept': (
         () => cutWrite('quota', 1, keep: 'last'),
-        isA<CommitUnknown>(),
+        isA<CommitApplied>(),
         after,
       ),
       'the record aborted for room, lost': (
         () => cutWrite('quota', 1),
-        isA<CommitUnknown>(),
+        isA<CommitRefused>(),
         before,
       ),
       'the record with no answer': (
         () => cutWrite('silence', 1),
-        isA<CommitUnknown>(),
+        isA<CommitApplied>(),
         after,
       ),
       'the changes failing to start': (
         () => cutWrite('start', 2),
-        isA<CommitUnknown>(),
+        isA<CommitApplied>(),
         after,
       ),
       'the changes aborted after their first request': (
         () => cutWrite('abort', 2),
-        isA<CommitUnknown>(),
+        isA<CommitApplied>(),
         after,
       ),
       'the changes aborted for room, nothing kept': (
         () => cutWrite('quota', 2),
-        isA<CommitUnknown>(),
+        isA<CommitApplied>(),
         after,
       ),
       'the changes aborted for room, the first request kept': (
         () => cutWrite('quota', 2, keep: 'first'),
-        isA<CommitUnknown>(),
+        isA<CommitApplied>(),
         after,
       ),
       'the changes aborted for room, only the last request kept, as in '
           'Firefox bug 2080749': (
         () => cutWrite('quota', 2, keep: 'last'),
-        isA<CommitUnknown>(),
+        isA<CommitApplied>(),
         after,
       ),
       'the changes with no answer': (
         () => cutWrite('silence', 2),
+        isA<CommitApplied>(),
+        after,
+      ),
+      'the changes and their finishing aborted for room, the first request '
+          'kept each time': (
+        () => cutWrite('quota', 2, keep: 'first', onward: true),
+        isA<CommitUnknown>(),
+        after,
+      ),
+      'the changes and their finishing aborted for room, only the last '
+          'request kept each time': (
+        () => cutWrite('quota', 2, keep: 'last', onward: true),
+        isA<CommitUnknown>(),
+        after,
+      ),
+      'the changes and their finishing failing to start': (
+        () => cutWrite('start', 2, onward: true),
         isA<CommitUnknown>(),
         after,
       ),
@@ -997,6 +1038,28 @@ void main() {
     }
   });
 
+  test('a commit queued behind one that is being finished from its record '
+      'waits for it, then lands after it, on a lease that goes on', () async {
+    final engine = IndexedDbEngine(
+      name,
+      patience: const Duration(milliseconds: 500),
+    );
+    final lease = await leaseOf(engine);
+    cutWrite('quota', 2, keep: 'first');
+    final first = lease.commit(const [
+      Put('a', 'x', 'new'),
+      Put('a', 'y', 'new'),
+    ]);
+    final queued = lease.commit(const [Put('a', 'x', 'later')]);
+    expect(await first, isA<CommitApplied>());
+    expect(await queued, isA<CommitApplied>());
+    clearCut();
+    expect(lease.status, isA<Holding>());
+    expect(valueOf(await lease.read('a', 'x')), 'later');
+    expect(valueOf(await lease.read('a', 'y')), 'new');
+    await engine.close();
+  });
+
   group('a commit queued behind one whose changes land in part', () {
     Future<Map<String, Map<String, String>>> contents(
       StorageLease lease,
@@ -1009,13 +1072,19 @@ void main() {
     };
 
     final faults = <String, void Function()>{
-      'aborted for room, only the last request kept': () =>
-          cutWrite('quota', 2, keep: 'last'),
-      'aborted for room, the first request kept': () =>
-          cutWrite('quota', 2, keep: 'first'),
-      'aborted': () => cutWrite('abort', 2),
-      'given no answer': () => cutWrite('silence', 2),
-      'failing to start': () => cutWrite('start', 2),
+      'aborted for room, only the last request kept, and so is finishing '
+          'them': () =>
+          cutWrite('quota', 2, keep: 'last', onward: true),
+      'aborted for room, the first request kept, and so is finishing them':
+          () => cutWrite('quota', 2, keep: 'first', onward: true),
+      'aborted, and so is finishing them': () =>
+          cutWrite('abort', 2, onward: true),
+      'given no answer, and not read back': () {
+        cutWrite('silence', 2);
+        swallowRowReads(true);
+      },
+      'failing to start, and so is finishing them': () =>
+          cutWrite('start', 2, onward: true),
     };
     for (final MapEntry(key: fault, value: arm) in faults.entries) {
       for (final (label, second) in [
@@ -1038,6 +1107,7 @@ void main() {
           final queued = lease.commit(second);
           final (a, b) = (await first, await queued);
           clearCut();
+          swallowRowReads(false);
           expect(a, isA<CommitUnknown>(), reason: fault);
           expect(
             b,
@@ -1083,7 +1153,7 @@ void main() {
     storageFull(false);
 
     final writer = await openIndexedDb(name);
-    cutWrite('quota', 2);
+    cutWrite('quota', 2, onward: true);
     expect(
       await writer.commit(const [Put('a', 'k', 'w'), Put('b', 'k', 'w')]),
       isA<CommitUnknown>(),
@@ -1281,7 +1351,7 @@ void main() {
       'refused, leaves no prefix, and keeps the record', () async {
     final writer = await openIndexedDb(name);
     committed(await writer.commit(const [Put('a', 'k', 'old')]));
-    cutWrite('quota', 2);
+    cutWrite('quota', 2, onward: true);
     expect(
       await writer.commit(const [Put('a', 'k', 'new'), Put('b', 'k', 'boom')]),
       isA<CommitUnknown>(),
