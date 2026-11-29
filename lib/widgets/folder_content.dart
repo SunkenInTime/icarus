@@ -19,6 +19,7 @@ import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/services/cloud_needs_connection.dart';
 import 'package:icarus/providers/pinned_items_provider.dart';
 import 'package:icarus/providers/strategy_filter_provider.dart';
+import 'package:icarus/widgets/store_waits_gate.dart';
 import 'package:icarus/widgets/client_upgrade_button.dart';
 import 'package:icarus/widgets/community/community_tab.dart';
 import 'package:icarus/widgets/custom_search_field.dart';
@@ -1169,21 +1170,23 @@ class _LocalNotOpenedBannerState extends State<_LocalNotOpenedBanner> {
 
   @override
   Widget build(BuildContext context) {
-    return _CloudBanner(
-      key: const ValueKey('library-not-opened-banner'),
-      leading: Icon(
-        LucideIcons.hardDrive,
-        size: 16,
-        color: Settings.tacticalVioletTheme.destructive,
-      ),
-      message: context.l10n.libraryNotOpenedBanner,
-      action: ShadButton.ghost(
-        key: const ValueKey('library-not-opened-banner-try-again'),
-        height: 28,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        leading: const Icon(LucideIcons.refreshCw, size: 14),
-        onPressed: _trying ? null : _tryAgain,
-        child: Text(context.l10n.commonTryAgain),
+    return StoppedFaceOnScreen(
+      child: _CloudBanner(
+        key: const ValueKey('library-not-opened-banner'),
+        leading: Icon(
+          LucideIcons.hardDrive,
+          size: 16,
+          color: Settings.tacticalVioletTheme.destructive,
+        ),
+        message: context.l10n.libraryNotOpenedBanner,
+        action: ShadButton.ghost(
+          key: const ValueKey('library-not-opened-banner-try-again'),
+          height: 28,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          leading: const Icon(LucideIcons.refreshCw, size: 14),
+          onPressed: _trying ? null : _tryAgain,
+          child: Text(context.l10n.commonTryAgain),
+        ),
       ),
     );
   }
@@ -1213,20 +1216,22 @@ class _LibraryNotOpenedState extends State<_LibraryNotOpened> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return _LibraryMessageState(
-      key: const ValueKey('library-not-opened'),
-      icon: LucideIcons.hardDrive,
-      iconColor: Settings.tacticalVioletTheme.destructive,
-      title: l10n.libraryNotOpenedTitle,
-      subtitle: l10n.libraryNotOpenedBody(widget.notServed.oldLibraryFolder),
-      actions: [
-        ShadButton(
-          key: const ValueKey('library-not-opened-try-again'),
-          leading: const Icon(LucideIcons.refreshCw, size: 14),
-          onPressed: _trying ? null : _tryAgain,
-          child: Text(l10n.commonTryAgain),
-        ),
-      ],
+    return StoppedFaceOnScreen(
+      child: _LibraryMessageState(
+        key: const ValueKey('library-not-opened'),
+        icon: LucideIcons.hardDrive,
+        iconColor: Settings.tacticalVioletTheme.destructive,
+        title: l10n.libraryNotOpenedTitle,
+        subtitle: l10n.libraryNotOpenedBody(widget.notServed.oldLibraryFolder),
+        actions: [
+          ShadButton(
+            key: const ValueKey('library-not-opened-try-again'),
+            leading: const Icon(LucideIcons.refreshCw, size: 14),
+            onPressed: _trying ? null : _tryAgain,
+            child: Text(l10n.commonTryAgain),
+          ),
+        ],
+      ),
     );
   }
 }

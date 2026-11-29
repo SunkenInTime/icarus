@@ -13,6 +13,45 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 
 enum StoreWait { heldInAnotherTab, noRoomInThisBrowser }
 
+final stoppedFacesOnScreenProvider = StateProvider<int>((ref) => 0);
+
+class StoppedFaceOnScreen extends ConsumerStatefulWidget {
+  const StoppedFaceOnScreen({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  ConsumerState<StoppedFaceOnScreen> createState() =>
+      _StoppedFaceOnScreenState();
+}
+
+class _StoppedFaceOnScreenState extends ConsumerState<StoppedFaceOnScreen> {
+  late final StateController<int> _onScreen =
+      ref.read(stoppedFacesOnScreenProvider.notifier);
+  var _counted = false;
+
+  void _count(bool onScreen) {
+    if (onScreen == _counted) return;
+    _counted = onScreen;
+    final change = onScreen ? 1 : -1;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_onScreen.mounted) _onScreen.state += change;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _count(ModalRoute.of(context)?.isCurrent ?? true);
+    return widget.child;
+  }
+
+  @override
+  void dispose() {
+    _count(false);
+    super.dispose();
+  }
+}
+
 typedef StoreCover = ({StoreWait wait, bool retrying});
 
 StoreCover? storeCoverOf(LibraryStoreState state) => switch (state) {
@@ -46,7 +85,9 @@ class StoreWaitsGate extends ConsumerWidget {
     final cover =
         appliesHere ? storeCoverOf(ref.watch(libraryStoreProvider)) : null;
     final covered = cover != null;
-    final stopped = !covered && ref.watch(libraryStoreStoppedProvider) != null;
+    final stopped = !covered &&
+        ref.watch(libraryStoreStoppedProvider) != null &&
+        ref.watch(stoppedFacesOnScreenProvider) == 0;
     return Stack(
       children: [
         ExcludeFocus(

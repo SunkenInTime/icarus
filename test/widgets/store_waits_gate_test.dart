@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -142,5 +144,47 @@ void main() {
     await tester.tap(find.text('Try again'));
     await tester.pump();
     expect(triedAgain, 1);
+  });
+
+  testWidgets(
+      'the bar steps aside while the local library\'s could-not-open face is '
+      'on screen, and shows again when another screen covers that face',
+      (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          libraryStoreProvider.overrideWith(
+            () => _Fixed(
+              LibraryStoreStopped(
+                _place,
+                const StoreStopped(
+                  NoAnswer('committing', Duration(seconds: 10)),
+                ),
+                () async => const Released(),
+              ),
+            ),
+          ),
+          tryStoreAgainProvider.overrideWithValue(() async => triedAgain++),
+        ],
+        child: ShadApp(
+          builder: (context, child) =>
+              StoreWaitsGate(appliesHere: true, child: child!),
+          home: const StoppedFaceOnScreen(child: Text('Library not opened')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Library not opened'), findsOneWidget);
+    expect(find.text('Saving stopped'), findsNothing);
+
+    unawaited(
+      tester
+          .state<NavigatorState>(find.byType(Navigator))
+          .push(MaterialPageRoute<void>(builder: (_) => const Text('Editor'))),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Saving stopped'), findsOneWidget);
   });
 }
