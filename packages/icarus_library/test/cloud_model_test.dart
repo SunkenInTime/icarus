@@ -2907,7 +2907,11 @@ const minimums = {
   'teammate page.restore': 2,
   'distinct restores checked on a live unread page': 30,
   'restores made from the page list\'s trash': 5,
-  'own unsent page deletes sent with their undo': 0,
+  'own unsent page deletes sent with their undo': 300,
+  'a landed page add kept for its page\'s read': 6000,
+  'Keep Mine refused while its page is being restored': 12,
+  'items held on pages made here, checked drawn': 20000,
+  'pages whose content is not known, their items checked': 4000,
 };
 
 void main() {
