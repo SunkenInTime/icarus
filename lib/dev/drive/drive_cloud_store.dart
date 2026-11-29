@@ -1459,6 +1459,29 @@ final class CloudStoreLog {
   final expected = <ExpectedStrategy>[];
   final lagging = <LaggingRow>[];
   final _comparedBeforeDeleting = <String>{};
+  final _heldForLostAccess = <String>{};
+
+  Future<CloudStoreLine> heldForLostAccess(ProviderContainer c) async {
+    final strategyId = storedCloudStrategy(c);
+    final cloud = switch (await _storeOf(c).readStrategy(strategyId)) {
+      Found(value: StrategyContent(sync: final CloudStrategy cloud)) => cloud,
+      final other => throw StateError('$strategyId could not be read: $other'),
+    };
+    final standing = standingOf(cloud.queue);
+    if (standing != Standing.editAccessLost || cloud.queue.entries.isEmpty) {
+      throw StateError(
+        '$strategyId is not held for lost edit access: standing '
+        '${standing.name}, ${cloud.queue.entries.length} entries',
+      );
+    }
+    _heldForLostAccess.add(strategyId);
+    return CloudStoreLine(
+      'CLOUDSTORE $strategyId is held for lost edit access with '
+      '${cloud.queue.entries.length} entries unsent; the run may end with '
+      'them held',
+      problem: false,
+    );
+  }
 
   Future<List<CloudStoreLine>> beforeDeleting(
     ProviderContainer c,
@@ -1693,11 +1716,20 @@ final class CloudStoreLog {
   Future<List<CloudStoreLine>> _workLeft(LibraryStore store) async => [
         for (final (strategyId, cloud) in await _cloudQueues(store)) ...[
           for (final entry in cloud.queue.entries)
-            CloudStoreLine(
-              'CLOUDSTORE work left in the queue of $strategyId: ${entry.id} '
-              '${cloud.views[entry.id]?.state}',
-              problem: true,
-            ),
+            if (_heldForLostAccess.contains(strategyId) &&
+                standingOf(cloud.queue) == Standing.editAccessLost)
+              CloudStoreLine(
+                'CLOUDSTORE held for lost edit access in $strategyId, as '
+                'the script expects: ${entry.id} '
+                '${cloud.views[entry.id]?.state}',
+                problem: false,
+              )
+            else
+              CloudStoreLine(
+                'CLOUDSTORE work left in the queue of $strategyId: '
+                '${entry.id} ${cloud.views[entry.id]?.state}',
+                problem: true,
+              ),
           ..._landedLines(strategyId, cloud),
         ],
       ];

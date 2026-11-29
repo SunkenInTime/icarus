@@ -22,14 +22,19 @@ import 'package:icarus_library/icarus_library.dart'
     show
         Account,
         AnsweredBatch,
+        CloudStrategy,
+        Found,
         LibraryStore,
         NotSaved,
         NothingToSave,
         Refused,
+        RoleKnown,
+        RoleUnknown,
         SaveInDoubt,
         Saved,
         SignedInAs,
-        StoreChange;
+        StoreChange,
+        StrategyContent;
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/strategy/store_page_commit.dart';
@@ -166,6 +171,22 @@ class StoreOwnership extends Notifier<StoreOwned?> {
   StoreOwned? build() {
     ref.onDispose(() => _aheadOfServer?.cancel());
     return null;
+  }
+
+  Future<String?> savedRoleOf(String strategyId) async {
+    final sender = ref.read(cloudSenderProvider);
+    final subject = ref.read(authProvider).user?.id;
+    if (sender == null || subject == null) return null;
+    final reader = Account(subject);
+    return switch (await sender.store.store.readStrategy(strategyId)) {
+      Found(value: StrategyContent(sync: final CloudStrategy cloud))
+          when cloud.editsAs(reader) =>
+        switch (cloud.roleOf(reader)) {
+          RoleKnown(:final role) => role.name,
+          RoleUnknown() => null,
+        },
+      _ => null,
+    };
   }
 
   StoreOwned? decide(String strategyId, {required String? role}) {

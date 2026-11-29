@@ -3080,6 +3080,8 @@ Future<void> _run(Map<String, dynamic> step) async {
       _log(await waitPageWatchHeld(c, value as num));
     case 'storeCompareBeforeLosingAccess':
       _logCloudStore(await _cloudStore.beforeLosingAccess(c));
+    case 'storeHeldForLostAccess':
+      _logCloudStore([await _cloudStore.heldForLostAccess(c)]);
     case 'deleteCloudFolder':
       _logCloudStore(await _cloudStore.beforeDeleting(c, value as String));
       _log(await deleteCloudFolder(c, value));

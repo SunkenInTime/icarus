@@ -30,7 +30,7 @@ import 'package:icarus/providers/collab/editor_draw_source.dart';
 import 'package:icarus/providers/collab/store_draw_source.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
-    show storeOwnedProvider;
+    show StoreOwned, storeOwnedProvider;
 import 'package:icarus_library/icarus_library.dart' show StrategyRead;
 
 export 'package:icarus/providers/collab/editor_draw_source.dart'
@@ -148,18 +148,27 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
       activePagePublicId: activePagePublicId,
     );
     _source = server;
-    await server.read();
-    if (!identical(_source, server) ||
-        server.strategyPublicId != strategyPublicId) {
-      return;
+    final offline = server.serverCannotAnswer;
+    if (offline) {
+      loading(server);
+    } else {
+      await server.read();
     }
-    final header = state.valueOrNull?.header;
-    final owned = header == null || header.publicId != strategyPublicId
-        ? null
-        : ref
-            .read(storeOwnedProvider.notifier)
-            .decide(strategyPublicId, role: header.role);
+    if (!_stillOpening(server, strategyPublicId)) return;
+    final ownership = ref.read(storeOwnedProvider.notifier);
+    final heard = offline ? null : state.valueOrNull?.shell;
+    final StoreOwned? owned;
+    if (offline || (heard?.fromCopy ?? false)) {
+      final saved = await ownership.savedRoleOf(strategyPublicId);
+      if (!_stillOpening(server, strategyPublicId)) return;
+      owned = ownership.decide(strategyPublicId, role: saved);
+    } else {
+      owned = heard == null || heard.header.publicId != strategyPublicId
+          ? null
+          : ownership.decide(strategyPublicId, role: heard.header.role);
+    }
     if (owned == null) {
+      if (offline) await server.read();
       await server.watch();
       return;
     }
@@ -174,6 +183,9 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
     _source = store;
     await store.watch();
   }
+
+  bool _stillOpening(ServerDrawSource server, String strategyPublicId) =>
+      identical(_source, server) && server.strategyPublicId == strategyPublicId;
 
   Future<RemotePageSnapshot> fetchPage(String pagePublicId) =>
       (_source ?? (throw StateError('No cloud strategy is open.')))
@@ -419,6 +431,8 @@ final class ServerDrawSource implements EditorDrawSource {
     if (_showsCopy) unawaited(refresh());
   }
 
+  bool get serverCannotAnswer => _keepsCopy && _serverCannotAnswer;
+
   bool get _showsCopy {
     final current = state.valueOrNull;
     return current != null &&
@@ -430,7 +444,7 @@ final class ServerDrawSource implements EditorDrawSource {
     if (strategyPublicId == null) return;
     _host.loading(this);
 
-    if (_keepsCopy && _serverCannotAnswer) {
+    if (serverCannotAnswer) {
       if (!_showCopy(strategyPublicId)) {
         _host.tell(this, NotKeptOffline(strategyPublicId, StackTrace.current));
       }
