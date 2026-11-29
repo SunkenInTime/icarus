@@ -115,33 +115,6 @@ Future<String> expectCanvasIsTheStores(ProviderContainer c) async {
       '${loading ? 'is loading, ${notRead.needsConnection ? 'needing a connection, ' : ''}with nothing drawn' : 'draws the store\'s ${stored.length} agents'}';
 }
 
-String expectStoreOwned(ProviderContainer c, {required bool owned}) {
-  final open = c.read(strategyProvider).strategyId;
-  final owner = c.read(storeOwnedProvider)?.strategyId;
-  final facts = c.read(strategySaveStateProvider).storeOwned;
-  final editable = c.read(currentStrategyCapabilitiesProvider).canEditPages;
-  final viewOnly = c.read(isViewOnlyStrategyProvider);
-  final role = c.read(remoteEditorSnapshotProvider).valueOrNull?.header.role;
-  final isOwned = open != null && owner == open;
-  if (isOwned != owned) {
-    throw StateError(
-        '$open is ${isOwned ? '' : 'not '}store-owned (the store owns $owner)');
-  }
-  if (owned && (facts == null || editable || !viewOnly)) {
-    throw StateError('the store-owned $open has save facts $facts, '
-        '${editable ? 'can' : 'cannot'} be edited and is '
-        '${viewOnly ? '' : 'not '}view-only');
-  }
-  if (!owned && facts != null) {
-    throw StateError('$open is not store-owned but has save facts $facts');
-  }
-  return owned
-      ? 'CLOUDSTORE $open is store-owned, not editable, view-only, role $role; '
-          'the store is ${facts!.storeAheadOfServer.runtimeType}'
-      : 'CLOUDSTORE $open is not store-owned; role $role, '
-          '${editable ? 'editable' : 'not editable'}';
-}
-
 String expectStoreEditable(ProviderContainer c) {
   final open = c.read(strategyProvider).strategyId;
   final owner = c.read(storeOwnedProvider)?.strategyId;
@@ -172,10 +145,16 @@ String expectStoreEditable(ProviderContainer c) {
       'structure is off';
 }
 
+DateTime? _storeCommitReportsRead;
+
 List<String> _storeCommitReports(ProviderContainer c) => [
       for (final entry in c.read(inAppDebugProvider))
-        if (entry.source == 'strategy_page_source:store') entry.message,
+        if (entry.source == 'strategy_page_source:store' &&
+            !(_storeCommitReportsRead?.isAfter(entry.lastOccurredAt) ?? false))
+          entry.message,
     ];
+
+void _storeCommitReportsAllRead() => _storeCommitReportsRead = DateTime.now();
 
 Future<String> waitCanvasInStore(ProviderContainer c, Duration within) async {
   final until = DateTime.now().add(within);
@@ -188,6 +167,7 @@ Future<String> waitCanvasInStore(ProviderContainer c, Duration within) async {
     final facts = save.storeOwned;
     if (facts == null) throw StateError('the open strategy is not store-owned');
     if (!facts.canvasAheadOfStore && !save.isDirty) {
+      _storeCommitReportsAllRead();
       return 'CLOUDSTORE the store holds the canvas; the store is '
           '${facts.storeAheadOfServer.runtimeType}';
     }
@@ -205,12 +185,13 @@ String expectCanvasHeld(ProviderContainer c) {
   if (facts == null || !facts.canvasAheadOfStore || reports.isEmpty) {
     throw StateError('the canvas is not held: facts $facts, reports $reports');
   }
+  _storeCommitReportsAllRead();
   return 'CLOUDSTORE the canvas is held, unsaved: ${reports.last}';
 }
 
 final _serverAsRemembered = <String, String>{};
 
-Future<String> expectNothingWritten(ProviderContainer c, String name) async {
+String expectOldQueueEmpty(ProviderContainer c) {
   final open = c.read(strategyProvider).strategyId;
   if (open == null) throw StateError('no strategy is open');
   final queue = c.read(strategyOpQueueProvider);
@@ -223,6 +204,12 @@ Future<String> expectNothingWritten(ProviderContainer c, String name) async {
     throw StateError('the old queue was written for $open: holds work $holds, '
         '${queue.pending.length} pending, refused writes $refused');
   }
+  return 'CLOUDSTORE nothing in the old queue for $open';
+}
+
+Future<String> expectServerUnchanged(ProviderContainer c, String name) async {
+  final open = c.read(strategyProvider).strategyId;
+  if (open == null) throw StateError('no strategy is open');
   final subscriptions = c.read(editorSubscriptionsProvider);
   final shell = await subscriptions.readShell(open);
   final pages = [...shell.pages]
@@ -250,25 +237,18 @@ Future<String> expectNothingWritten(ProviderContainer c, String name) async {
           ],
       },
     ],
-    'canvas ${[
-      for (final agent in c.read(agentProvider))
-        '${agent.id} at ${agent.position.dx.toStringAsFixed(1)},'
-            '${agent.position.dy.toStringAsFixed(1)}',
-    ].join(' ')}',
   ];
   final server = lines.join('; ');
   final remembered = _serverAsRemembered[name];
   if (remembered == null) {
     _serverAsRemembered[name] = server;
-    return 'CLOUDSTORE nothing in the old queue for $open; the server holds '
-        '$server';
+    return 'CLOUDSTORE the server holds $server';
   }
   if (remembered != server) {
     throw StateError(
         'the server changed since "$name": was $remembered, is $server');
   }
-  return 'CLOUDSTORE nothing in the old queue for $open, and the server is '
-      'as it was at "$name": $server';
+  return 'CLOUDSTORE the server is as it was at "$name": $server';
 }
 
 Future<String> breakConvexSignIn() async {

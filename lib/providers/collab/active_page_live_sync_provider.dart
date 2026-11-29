@@ -1170,6 +1170,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
       if (revision == null) continue;
       final after = edit.after;
       final before = _hydratedBaseByEntityKey[edit.key];
+      if (before != null && before.revision > revision) continue;
       if (after == null) {
         if (before != null) {
           _hydratedBaseByEntityKey[edit.key] =
@@ -1177,7 +1178,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
         }
         continue;
       }
-      _hydratedBaseByEntityKey[edit.key] = NormalizedEntity(
+      final committed = NormalizedEntity(
         key: edit.key,
         overlayEntityType: after.overlayEntityType,
         payload: after.payload,
@@ -1185,6 +1186,11 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
         revision: revision,
         deleted: false,
       );
+      _hydratedBaseByEntityKey[edit.key] = edit.op.merge == null
+          ? committed
+          : committed.withClaimableRevision(
+              before?.claimableRevision ?? revision - 1,
+            );
     }
   }
 

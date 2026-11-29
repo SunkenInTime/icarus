@@ -17,7 +17,20 @@ import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/editor_operation_provider.dart';
 import 'package:icarus_library/icarus_library.dart'
-    show DeletedElement, ElementRow, Found, LiveElement, PageContent, Reading;
+    show
+        BaseArrived,
+        DeletedElement,
+        ElementRow,
+        Found,
+        LiveElement,
+        PageContent,
+        ReadableStrategy,
+        Reading,
+        StrategyContent;
+import 'package:icarus_library/icarus_library.dart' as store
+    show StrategyPatchOp;
+import 'package:icarus/const/maps.dart';
+import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
@@ -29,6 +42,7 @@ import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
+import 'package:icarus/strategy/store_page_commit.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
@@ -362,6 +376,17 @@ extension on _Editor {
 
   ElementRow? serverElement(String id) =>
       world.server.rows[strategyId]!.element(id);
+
+  String get storeMap {
+    Reading<StrategyContent>? read;
+    world.store.readStrategy(strategyId).then((value) => read = value);
+    world.async.flushMicrotasks();
+    return ((read! as Found<StrategyContent>).value.strategy
+            as ReadableStrategy)
+        .mapData;
+  }
+
+  String get serverMap => world.server.rows[strategyId]!.strategy.mapData;
 }
 
 void main() {
@@ -418,5 +443,145 @@ void main() {
       expect(_storeReports(), isEmpty);
       editor.dispose();
     }, addStrategy: false);
+  });
+
+  test(
+      'a map changed and changed back while the first change is being saved '
+      'is saved as the player left it', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      final maps = editor.container.read(mapProvider.notifier);
+      var changedBack = false;
+      final changes = world.store.changes.listen((_) {
+        if (changedBack) return;
+        changedBack = true;
+        maps.updateMap(MapValue.ascent);
+      });
+      maps.updateMap(MapValue.bind);
+      world.settle(const Duration(seconds: 30));
+      unawaited(changes.cancel());
+
+      expect(changedBack, isTrue);
+      expect(editor.container.read(mapProvider).currentMap, MapValue.ascent);
+      expect(editor.storeMap, 'ascent');
+      expect(editor.serverMap, 'ascent');
+      editor.expectStoreHoldsCanvas();
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  group(
+      'a drag is saved only when the store saves it; every other way the '
+      'handover ends leaves the canvas unsaved and tells the player', () {
+    final outcomes = <(
+      String,
+      void Function(World world),
+      StoreCommitFace?,
+    )>[
+      ('saved', (_) {}, null),
+      (
+        'refused',
+        (world) => world.commitElementDelete('teammate-delete'),
+        const ItemGoneFace(),
+      ),
+      (
+        'not saved',
+        (world) => world.lease.refuseNext = 1,
+        const NotSavedHereFace(),
+      ),
+      (
+        'in doubt',
+        (world) => world.lease.inDoubtNext = 1,
+        const SaveInDoubtFace(),
+      ),
+      (
+        'thrown',
+        (world) => world.lease.throwNext = 1,
+        const SaveInDoubtFace(),
+      ),
+      (
+        'store stopped',
+        (world) {
+          world.lease.inDoubtNext = 1;
+          world.store.commitAllAs(
+            servedAccount,
+            strategyId,
+            [
+              store.StrategyPatchOp(
+                opId: 'rename-in-doubt',
+                expectedStrategyRevision: world
+                    .rowOf(
+                      (content) => content.strategy as ReadableStrategy,
+                    )
+                    .revision,
+                name: 'Renamed',
+              ),
+            ],
+            seen: world.seenNow(),
+          );
+        },
+        const SaveInDoubtFace(),
+      ),
+      (
+        'strategy replaced mid-commit',
+        (world) {
+          world.replaceStrategyOnServer();
+          world.store.record(servedAccount, strategyId, [
+            BaseArrived(
+              world.server.headerOf(strategyId),
+              session: world.cloud().queue.session.number,
+              point: world.server.stamp(),
+            ),
+          ]);
+        },
+        const StrategyReplacedFace(),
+      ),
+    ];
+    for (final (name, arrange, face) in outcomes) {
+      test(name, () {
+        inWorld((world) {
+          final editor = _Editor.over(world);
+          expect(editor.open(), isTrue);
+          world.connection = null;
+          world.settle();
+          editor.container.read(editorPointersProvider.notifier)
+            ..down(1)
+            ..holdEntity(1, 'a1');
+          world.settle();
+
+          editor.edit((agents) {
+            arrange(world);
+            agents.updatePosition(const Offset(300, 400), 'a1');
+          });
+          world.settle(const Duration(seconds: 5));
+
+          expect(editor.agentAt('a1'), const Offset(300, 400));
+          if (face == null) {
+            editor.expectStoreHoldsCanvas();
+            expect(
+              (editor.storeElement('a1')! as LiveElement)
+                  .payload
+                  .data
+                  .toJson()['position'],
+              {'dx': 300.0, 'dy': 400.0},
+            );
+          } else {
+            expect(editor.saveState.storeOwned?.canvasAheadOfStore, isTrue);
+            expect(editor.saveState.isDirty, isTrue);
+            expect(_storeReports(), isNotEmpty);
+            expect(editor.owned, isNotNull);
+            expect(
+              editor.container
+                  .read(storeOwnedProvider.notifier)
+                  .firstTold(face),
+              isFalse,
+              reason: 'the player was not told ${face.runtimeType}',
+            );
+          }
+          editor.dispose();
+        }, addStrategy: false);
+      });
+    }
   });
 }

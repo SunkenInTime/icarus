@@ -14,7 +14,7 @@
   {"tapIcon": "x", "optional": true},
   {"waitSettled": 60},
   {"storeExpect": true},
-  {"expectStoreOwned": true},
+  {"expectStoreEditable": true},
   {"storeAdd": "a1-{run}", "kind": "agent", "at": [600, 400]},
   {"storeAddPage": "Second {run}"},
   {"waitStoreSent": 60, "landed": "may wait"},

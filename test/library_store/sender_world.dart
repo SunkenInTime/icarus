@@ -586,6 +586,8 @@ final class RefusingLease implements StorageLease {
 
   final StorageLease inner;
   var refuseNext = 0;
+  var inDoubtNext = 0;
+  var throwNext = 0;
   final refusedAreas = <String>{};
   final refusedFor = <String, int>{};
   var commits = 0;
@@ -630,6 +632,14 @@ final class RefusingLease implements StorageLease {
   @override
   Future<Committing> commit(List<Change> changes) async {
     commits++;
+    if (throwNext > 0) {
+      throwNext--;
+      throw StateError('the engine broke mid-commit');
+    }
+    if (inDoubtNext > 0) {
+      inDoubtNext--;
+      return const CommitUnknown(DeviceFailure('the disk did not answer'));
+    }
     final refusedHere = changes.any(
       (change) => refusedAreas.any(
         (id) => change.area.contains(digestOf(id)),

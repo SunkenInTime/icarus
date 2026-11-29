@@ -9,7 +9,13 @@ import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/share_link_provider.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus_library/icarus_library.dart' as store
-    show LeaseEnded, MadeChecked, StoreClosed, StoreStopped, StrategyOp;
+    show
+        LeaseEnded,
+        MadeChecked,
+        StoreClosed,
+        StoreStopped,
+        StrategyKey,
+        StrategyOp;
 import 'package:icarus_library/icarus_library.dart'
     show
         Account,
@@ -764,9 +770,27 @@ class StorePageSource extends CloudStrategyPageSource {
     }
     switch (result) {
       case Saved(:final value):
-        ref.read(activePageLiveSyncProvider.notifier).storeCommitted(
-            batch, [for (final committed in value) committed.change]);
-        if (metadata != null) strategies.storeMetadataSaved(metadataChanges);
+        final committed = [for (final each in value) each.change];
+        ref
+            .read(activePageLiveSyncProvider.notifier)
+            .storeCommitted(batch, committed);
+        if (metadata != null) {
+          final landedAt = [
+            for (final edited in committed)
+              if (edited.opId == metadata.opId)
+                writtenRevision(edited, store.StrategyKey(strategyId)),
+          ].firstOrNull;
+          strategies.storeMetadataSaved(
+            metadataChanges,
+            landedAt == null
+                ? null
+                : (
+                    over: snapshot.header,
+                    op: metadata,
+                    revision: landedAt,
+                  ),
+          );
+        }
         return (const QueuedForServer(), true);
       case NothingToSave():
         if (metadata != null) strategies.storeMetadataSaved(metadataChanges);

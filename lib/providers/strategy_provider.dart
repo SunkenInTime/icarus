@@ -656,7 +656,7 @@ class StrategyProvider extends Notifier<StrategyState> {
       ..setPendingCloudSync(true)
       ..setCloudSyncError(null);
 
-    await ref
+    await ref.container
         .read(cloudWritesProvider)
         .metadataChanged(flushImmediately: flushImmediately);
   }
@@ -834,9 +834,26 @@ class StrategyProvider extends Notifier<StrategyState> {
 
   int get metadataChanges => _partChanges;
 
-  StrategyOp? storeMetadataOp(CanvasOf canvas) {
+  ({
+    RemoteStrategyHeader over,
+    CloudPayload payload,
+    int revision
+  })? _storeLanded;
+
+  RemoteStrategyHeader _storeKnownHeader(RemoteStrategyHeader header) =>
+      switch (_storeLanded) {
+        (:final over, :final payload, :final revision)
+            when over.publicId == header.publicId &&
+                over.createdAt == header.createdAt &&
+                revision > header.revision =>
+          header.withPatch(payload, revision: revision),
+        _ => header,
+      };
+
+  StrategyPatchOp? storeMetadataOp(CanvasOf canvas) {
     final strategyId = state.strategyId;
-    final header = ref.read(remoteEditorSnapshotProvider).valueOrNull?.header;
+    final read = ref.read(remoteEditorSnapshotProvider).valueOrNull?.header;
+    final header = read == null ? null : _storeKnownHeader(read);
     final mapData = Maps.mapNames[canvas.map];
     if (strategyId == null ||
         canvas.strategyId != strategyId ||
@@ -874,7 +891,13 @@ class StrategyProvider extends Notifier<StrategyState> {
     );
   }
 
-  void storeMetadataSaved(int changes) {
+  void storeMetadataSaved(
+    int changes, [
+    ({RemoteStrategyHeader over, StrategyPatchOp op, int revision})? landed,
+  ]) {
+    if (landed case (:final over, :final op, :final revision)?) {
+      _storeLanded = (over: over, payload: op.payload, revision: revision);
+    }
     if (changes == _partChanges) _partsChanged.clear();
   }
 
