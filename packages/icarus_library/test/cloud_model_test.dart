@@ -2574,6 +2574,7 @@ const minimums = {
   'read refusals not taken: older than the last refusal taken': 1,
   'read refusals not taken: from an ended connection': 12,
   'teammate page.restore': 2,
+  'drawn strategy revisions checked against one the server confirmed': 20000,
 };
 
 void main() {
