@@ -107,4 +107,46 @@ void main() {
     final view = (await syncOf(store)).views['drop']!;
     expect(view.sendable, isTrue, reason: '$view');
   });
+
+  test('a never-read delete behind my landed reorder, the page deleted and '
+      'another added by a teammate before my next list: the list shows the '
+      'page gone, so the delete is already gone, sent and settled as a '
+      'no-op with no read and no question', () async {
+    final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+    await addCloud(store, initialRows());
+    final server = Server()
+      ..rows = withOp(
+        withOp(initialRows(), pageAdd('their-page', 'page-c')),
+        elementAdd('their-item', elementId: 'e9', pageId: 'page-c'),
+      );
+    await recordAll(store, [await arrivalIn(store, headerReadOf(server.rows))]);
+    final revision = server.rows.strategy.revision;
+    await commit(
+      store,
+      PageReorderOp(
+        opId: 'reorder',
+        pagePublicId: 'page-a',
+        sortIndex: 1,
+        expectedStrategyRevision: revision,
+      ),
+    );
+    await commit(store, pageDelete('drop', 'page-c', expected: revision + 1));
+    expect(await sendTo(store, server), ['reorder AppliedAnswer']);
+    server
+      ..apply(
+        'teammate',
+        pageDelete('their-drop', 'page-c', expected: revision + 1),
+      )
+      ..apply(
+        'teammate',
+        pageAdd('their-add', 'page-d', expected: revision + 2, sortIndex: 3),
+      );
+    await recordAll(store, [await arrivalIn(store, headerReadOf(server.rows))]);
+    final view = (await syncOf(store)).views['drop']!;
+    expect(view.sendable, isTrue, reason: '$view');
+    expect(await readsAsked(store), isEmpty);
+    expect(await sendTo(store, server), ['drop NoopAnswer']);
+    expect((await syncOf(store)).queue.entries, isEmpty);
+    expect((await syncOf(store)).tally.attention, isEmpty);
+  });
 }
