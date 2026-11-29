@@ -93,15 +93,33 @@ Future<PicturesHeld> picturesHeld(
   Set<String> pictureIds,
 ) async {
   final List<PageRow> pages;
+  final held = <String>{};
   switch (await store.readStrategy(strategyPublicId)) {
     case Found(:final value):
       pages = value.pages;
+      switch (value.sync) {
+        case CloudStrategy(:final queue):
+          for (final entry in [
+            ...queue.entries,
+            if (queue.strategy.setAside case SetAside(:final entries))
+              ...entries,
+          ]) {
+            final json = switch (entry) {
+              PendingOp(:final op) => op.toJson(),
+              RetiredOp(:final stored) => stored,
+            };
+            held.addAll(pictureIds.where((id) => _mentions(json, id)));
+          }
+        case CloudHeld():
+          return PicturesHeld.unknown;
+        case _:
+          break;
+      }
     case NotFound():
       return PicturesHeld.nothing;
     case NotRead() || InUnreadableStrategy():
       return PicturesHeld.unknown;
   }
-  final held = <String>{};
   var everyPageRead = true;
   for (final page in pages) {
     if (held.length == pictureIds.length) break;

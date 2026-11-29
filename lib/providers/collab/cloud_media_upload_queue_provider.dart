@@ -126,9 +126,10 @@ final storePicturesHeldProvider = Provider<StorePicturesReader>(
     if (ref.read(cloudSenderProvider) case final sender?) {
       return picturesHeld(sender.store.store, strategyPublicId, pictureIds);
     }
-    return ref.read(libraryStoreSwitchProvider) is StoreSwitchStore
-        ? PicturesHeld.unknown
-        : PicturesHeld.nothing;
+    return switch (ref.read(cloudStoreSwitchProvider)) {
+      CloudStoreOff() => PicturesHeld.nothing,
+      CloudStoreSend() => PicturesHeld.unknown,
+    };
   },
 );
 

@@ -30,10 +30,11 @@ void main() {
       deliver(world);
 
       PicturesHeld? answer;
-      picturesHeld(world.store, strategyId, {'pic-1'})
+      picturesHeld(world.store, strategyId, {'pic-1', 'pic-absent'})
           .then((value) => answer = value);
       world.async.flushMicrotasks();
       expect(answer?.holds('pic-1'), isTrue);
+      expect(answer?.holds('pic-absent'), isNull);
     });
   });
 }

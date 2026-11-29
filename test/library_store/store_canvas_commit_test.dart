@@ -18,6 +18,7 @@ import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/library_store_switch.dart';
+import 'package:icarus/library_store/store_pictures.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/providers/agent_provider.dart';
@@ -2163,7 +2164,7 @@ void main() {
     for (final online in [true, false]) {
       test(
           '${online ? 'online' : 'offline'}: its reference is durable once '
-          'the store holds its row, and it uploads', () {
+          'the store holds its row, and its upload is asked for', () {
         _mountToastOverlay();
         inWorld((world) {
           final editor = _Editor.over(world, pictures: true);
@@ -2211,5 +2212,43 @@ void main() {
         }, addStrategy: false);
       });
     }
+  });
+
+  test(
+      'a change the store holds for the player that names a picture counts '
+      'as the store referring to it, though no row it shows does', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      editor.pressOffCanvas();
+      editor.teammateSeen((world) {
+        final onServer =
+            world.server.rows[strategyId]!.element('a1')! as LiveElement;
+        world.server.teammate(
+          strategyId,
+          store.ElementPatchOp(
+            opId: 'teammate-captions-a1',
+            elementPublicId: 'a1',
+            expectedElementRevision: onServer.revision,
+            payload: store.ElementPayload(
+              kind: onServer.payload.kind,
+              payloadVersion: onServer.payload.payloadVersion,
+              data: {...onServer.payload.data.toJson(), 'caption': 'theirs'},
+            ),
+          ),
+        );
+      });
+      editor.edit((agents) => agents.setCaption('a1', 'pic-held'));
+      editor.releaseOffCanvas();
+      expect(editor.heldForPlayer(world), hasLength(1));
+      expect(editor.storeCaption('a1'), 'theirs');
+
+      PicturesHeld? answer;
+      picturesHeld(world.store, strategyId, {'pic-held'})
+          .then((value) => answer = value);
+      world.async.flushMicrotasks();
+      expect(answer?.holds('pic-held'), isTrue);
+      editor.dispose();
+    }, addStrategy: false);
   });
 }

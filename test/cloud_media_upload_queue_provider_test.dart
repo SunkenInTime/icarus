@@ -14,6 +14,7 @@ import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/collab/generated/convex_error_codes.dart';
 import 'package:icarus/collab/pending_media_bytes_store.dart';
 import 'package:icarus/const/line_provider.dart';
+import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/library_store/store_pictures.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
@@ -1269,6 +1270,33 @@ void main() {
           .jobs
           .firstWhere((job) => job.assetPublicId == older.assetPublicId);
       expect(kept.isFailed, isTrue);
+    });
+
+    test(
+        'with the library store on and the cloud store off, an interrupted '
+        'placement nothing refers to is removed, as on main', () async {
+      final mediaStore = MemoryDurableCloudMediaOutboxStore();
+      await mediaStore.put(job(referenceDurable: false));
+      final container = ProviderContainer(
+        parent: _container(
+          mediaStore,
+          strategyOpen: false,
+          cloudReady: true,
+          referenceLoader: (_, __) async => <String>{},
+        ),
+        overrides: [
+          cloudMediaUploadQueueProvider,
+          storePicturesHeldProvider,
+          libraryStoreSwitchProvider.overrideWithValue(const StoreSwitchStore()),
+          cloudStoreSwitchProvider.overrideWithValue(const CloudStoreOff()),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container
+          .read(cloudMediaUploadQueueProvider.notifier)
+          .retryNow(ignoreBackoff: true);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(mediaStore.load().jobs, isEmpty);
     });
 
     test(
