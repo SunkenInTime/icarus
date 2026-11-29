@@ -141,8 +141,8 @@ class StoreOwnership extends Notifier<StoreOwned?> {
     return run;
   }
 
-  DateTime? get handoverStarted => _handoverStarted;
-  DateTime? _handoverStarted;
+  List<String> get handoverReports => List.unmodifiable(_handoverReports);
+  final List<String> _handoverReports = [];
 
   bool firstTold(StoreCommitFace face) {
     if (_told == face.runtimeType) return false;
@@ -209,7 +209,7 @@ class StoreOwnership extends Notifier<StoreOwned?> {
     unawaited(_aheadOfServer?.cancel());
     _aheadOfServer = null;
     _told = null;
-    _handoverStarted = null;
+    _handoverReports.clear();
     state = null;
   }
 }
@@ -689,7 +689,7 @@ class StorePageSource extends CloudStrategyPageSource {
       ref.read(storeOwnedProvider.notifier).inTurn(() async {
         final owned = ref.read(storeOwnedProvider);
         final session = ref.read(storeOwnedProvider.notifier).session;
-        ref.read(storeOwnedProvider.notifier)._handoverStarted = DateTime.now();
+        ref.read(storeOwnedProvider.notifier)._handoverReports.clear();
         final saveState = ref.read(strategySaveStateProvider.notifier);
         final marksBefore = saveState.dirtyMarks;
         final dirtyBefore = ref.read(strategySaveStateProvider).isDirty;
@@ -764,11 +764,9 @@ class StorePageSource extends CloudStrategyPageSource {
     for (final op in made) {
       final converted = storeOpOf(op);
       if (converted == null) {
-        AppErrorReporter.reportError(
+        _reportError(
           'A ${op.kind} the canvas made for $strategyId did not read back as '
           'an op the store takes; nothing was saved.',
-          source: 'strategy_page_source:store',
-          promptUser: false,
         );
         return (
           _told(const NotSavedHereFace(), HeldReason.storeRefused),
@@ -795,12 +793,10 @@ class StorePageSource extends CloudStrategyPageSource {
       );
     } catch (error, stackTrace) {
       if (!_stillOwned(session)) return dropped;
-      AppErrorReporter.reportError(
+      _reportError(
         'Committing the canvas of $strategyId to the store threw.',
         error: error,
         stackTrace: stackTrace,
-        source: 'strategy_page_source:store',
-        promptUser: false,
       );
       return (_told(const SaveInDoubtFace(), HeldReason.saveInDoubt), false);
     }
@@ -837,10 +833,9 @@ class StorePageSource extends CloudStrategyPageSource {
             if (answer case store.ChangeHeldForUser(:final reason)) reason,
         ];
         if (held.isNotEmpty) {
-          AppErrorReporter.reportWarning(
+          _reportWarning(
             'The store held ${held.length} change(s) to $strategyId for the '
             'player: ${held.map((reason) => reason.wireName).join(', ')}.',
-            source: 'strategy_page_source:store',
           );
           _tell(faceOfHeld(held.first));
         }
@@ -855,16 +850,11 @@ class StorePageSource extends CloudStrategyPageSource {
         if (metadata != null) strategies.storeMetadataSaved(metadataChanges);
         return (const NothingToHandOver(), true);
       case Refused(:final reason):
-        AppErrorReporter.reportWarning(
-          'The store refused the canvas of $strategyId: $reason.',
-          source: 'strategy_page_source:store',
-        );
+        _reportWarning('The store refused the canvas of $strategyId: $reason.');
         return (_told(faceOfRefusal(reason), HeldReason.storeRefused), false);
       case NotSaved(:final failure):
-        AppErrorReporter.reportWarning(
-          'The store did not save the canvas of $strategyId: $failure.',
-          source: 'strategy_page_source:store',
-        );
+        _reportWarning(
+            'The store did not save the canvas of $strategyId: $failure.');
         return (
           switch (failure) {
             store.StoreStopped() ||
@@ -876,12 +866,27 @@ class StorePageSource extends CloudStrategyPageSource {
           false
         );
       case SaveInDoubt(:final failure):
-        AppErrorReporter.reportWarning(
-          'The store lost the answer to the canvas of $strategyId: $failure.',
-          source: 'strategy_page_source:store',
-        );
+        _reportWarning(
+            'The store lost the answer to the canvas of $strategyId: $failure.');
         return (_told(const SaveInDoubtFace(), HeldReason.saveInDoubt), false);
     }
+  }
+
+  void _reportWarning(String message) {
+    ref.read(storeOwnedProvider.notifier)._handoverReports.add(message);
+    AppErrorReporter.reportWarning(message,
+        source: 'strategy_page_source:store');
+  }
+
+  void _reportError(String message, {Object? error, StackTrace? stackTrace}) {
+    ref.read(storeOwnedProvider.notifier)._handoverReports.add(message);
+    AppErrorReporter.reportError(
+      message,
+      error: error,
+      stackTrace: stackTrace,
+      source: 'strategy_page_source:store',
+      promptUser: false,
+    );
   }
 
   HeldOnCanvas _told(StoreCommitFace face, HeldReason reason) {

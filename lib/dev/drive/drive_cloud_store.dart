@@ -156,16 +156,8 @@ String expectStoreEditable(ProviderContainer c) {
       'structure is off';
 }
 
-List<String> _storeCommitReports(ProviderContainer c) {
-  final since = c.read(storeOwnedProvider.notifier).handoverStarted;
-  return [
-    for (final entry in c.read(inAppDebugProvider))
-      if (entry.source == 'strategy_page_source:store' &&
-          since != null &&
-          !entry.lastOccurredAt.isBefore(since))
-        entry.message,
-  ];
-}
+List<String> _storeCommitReports(ProviderContainer c) =>
+    c.read(storeOwnedProvider.notifier).handoverReports;
 
 Future<String> waitCanvasInStore(ProviderContainer c, Duration within) async {
   final until = DateTime.now().add(within);

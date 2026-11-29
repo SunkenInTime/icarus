@@ -1056,6 +1056,45 @@ void main() {
   });
 
   test(
+      'the driver judges a refused handover by its own reports, even when a '
+      'clock gives the refusal and the next handover the same instant', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      world.lease.refuseNext = 1;
+      editor.edit(
+          (agents) => agents.updatePosition(const Offset(300, 400), 'a1'));
+      world.settle();
+      expect(editor.saveState.storeOwned?.canvasAheadOfStore, isTrue);
+      editor.edit(
+          (agents) => agents.updatePosition(const Offset(310, 410), 'a1'));
+      world.settle();
+
+      final log = editor.container.read(inAppDebugProvider.notifier)
+        ..clearLogs();
+      final oneTick = DateTime.now().add(const Duration(days: 1));
+      for (final entry in appProviderContainer.read(inAppDebugProvider)) {
+        log.addEntry(DebugLogEntry(
+          timestamp: oneTick,
+          level: entry.level,
+          message: entry.message,
+          source: entry.source,
+        ));
+      }
+      Object? outcome;
+      waitCanvasInStore(editor.container, const Duration(seconds: 5))
+          .then<void>(
+        (value) => outcome = value,
+        onError: (Object error) => outcome = error,
+      );
+      world.settle(const Duration(seconds: 10));
+
+      expect(outcome, startsWith('CLOUDSTORE the store holds'));
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
       'the driver waits for the store by the handover that started last: a '
       'refused handover followed by one that saves passes, and a refused '
       'last one fails', () {
