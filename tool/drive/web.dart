@@ -29,6 +29,7 @@ Convex preview only, and is only ever served from the runner's own server on
       [--companion FILE] [--companion-account EMAIL] [--second-account EMAIL]
       [--build DIR] [--out DIR] [--accounts-file FILE] [--accounts-host HOST]
       [--timeout-seconds N] [--cloud-store send] [--chrome FILE]
+      [--cut-network both|in] [--second-tab FILE] [--after-reload FILE]
 
 build   Builds this checkout for the web into --out (default
         build/drive-web), talking to the preview at --convex with client
@@ -47,6 +48,24 @@ run     Serves the build in --build (default build/drive-web) on 127.0.0.1
         page writes before writing it.
         --cloud-store send opens the page with cloud-store=send, so the
         store reads the open cloud strategy and sends its queue.
+        --cut-network starts the main Chrome in a systemd user scope of its
+        own and, when the script signals ready, drops what that scope sends
+        and receives (both) or only what it receives (in) with an nftables
+        rule on its cgroup, leaving 127.0.0.1 open so the page still reaches
+        the runner; it then signals cut. On restore it lifts the rule and
+        signals restored. It needs passwordless sudo for nft, and removes
+        its rule when the run ends.
+        --second-tab opens FILE in a second tab of the main Chrome, in the
+        same profile, when the main script signals open-second-tab. When
+        a script signals close-first-tab the runner closes the main tab
+        and signals first-tab-closed. The second tab starts signed in as
+        --account through the shared profile; no password is served to it.
+        --after-reload reloads the main tab when its script signals reload,
+        waits for the new page's load event, and signals reloaded; the
+        reloaded page plays FILE, and logs to main-reloaded.log. When the
+        network is cut at that point, the runner lifts the cut once the new
+        page has loaded, so the old page can never hear an answer and the
+        reloaded app starts online, and signals restored.
 
 run exits 0 when every page finished its script with SUMMARY ... CLEAN
 before the timeout (default 900 s), 1 when anything else happened, and 2
@@ -124,6 +143,9 @@ Future<void> main(List<String> args) async {
           'timeout-seconds',
           'cloud-store',
           'chrome',
+          'cut-network',
+          'second-tab',
+          'after-reload',
         })));
       default:
         throw UsageError('no command called "${args.first}"; see --help');
@@ -142,11 +164,11 @@ Future<int> _build(Map<String, String> options) async {
   previewDeployment(url);
   final repo = _repo;
   final out = Directory(
-    _absolute(options['out'] ?? '${repo.path}/build/drive-web'),
+    _absolute(options['out'] ?? p.join(repo.path, 'build', 'drive-web')),
   );
   if (out.existsSync() &&
       out.listSync().isNotEmpty &&
-      !File('${out.path}/$_buildRecord').existsSync()) {
+      !File(p.join(out.path, _buildRecord)).existsSync()) {
     throw UsageError(
       '${out.path} holds something other than a web driver build; '
       'give --out a new folder.',
@@ -180,7 +202,7 @@ Future<int> _build(Map<String, String> options) async {
   );
   final prepared = await fonts.exitCode;
   if (prepared != 0) return prepared;
-  File('${out.path}/$_buildRecord').writeAsStringSync(jsonEncode({
+  File(p.join(out.path, _buildRecord)).writeAsStringSync(jsonEncode({
     'convex': url,
     'clientId': clientId,
   }));
@@ -189,12 +211,23 @@ Future<int> _build(Map<String, String> options) async {
 }
 
 final class WebInstance {
-  WebInstance(this.name, this.script, {this.email, this.second});
+  WebInstance(
+    this.name,
+    this.script, {
+    this.email,
+    this.second,
+    this.afterReload,
+    this.getsPasswords = true,
+  });
 
   final String name;
   final String script;
   final String? email;
   final String? second;
+  final String? afterReload;
+  final bool getsPasswords;
+
+  List<String> get scripts => [script, if (afterReload case final String a) a];
 }
 
 final class DriveWebServer {
@@ -225,12 +258,13 @@ final class DriveWebServer {
       token,
       {for (final instance in instances) instance.name: instance},
       {
-        for (final instance in instances) ...{
-          if (passwords[instance.email] case final String password)
-            '${instance.name}/first': password,
-          if (passwords[instance.second] case final String password)
-            '${instance.name}/second': password,
-        },
+        for (final instance in instances)
+          if (instance.getsPasswords) ...{
+            if (passwords[instance.email] case final String password)
+              '${instance.name}/first': password,
+            if (passwords[instance.second] case final String password)
+              '${instance.name}/second': password,
+          },
       },
       passwords.values.toSet(),
     );
@@ -244,6 +278,19 @@ final class DriveWebServer {
   final Map<String, String> _unanswered;
   final Set<String> _secrets;
   final _finished = <String, Completer<void>>{};
+  final _loads = <String, int>{};
+  void Function(String signal)? onSignal;
+
+  static String logFileOf(String instance, int load) =>
+      load == 1 ? '$instance.log' : '$instance-reloaded.log';
+
+  void signal(String name, String run) =>
+      _write(_inside(_out, ['signals', name]), utf8.encode(run));
+
+  void end(String instance) {
+    final done = _finished.putIfAbsent(instance, Completer.new);
+    if (!done.isCompleted) done.complete();
+  }
 
   InternetAddress get address => _server.address;
   int get port => _server.port;
@@ -348,6 +395,7 @@ final class DriveWebServer {
     switch (path) {
       case ['signal', final name] when method == 'PUT':
         _write(_inside(_out, ['signals', name]), await body());
+        onSignal?.call(name);
       case ['signal', final name] when method == 'GET':
         await _send(response, _inside(_out, ['signals', name]));
       case ['out', ...final rest] when method == 'PUT':
@@ -360,10 +408,18 @@ final class DriveWebServer {
           response.statusCode = HttpStatus.notFound;
           return;
         }
+        final load = _loads[name] = (_loads[name] ?? 0) + 1;
+        if (load > instance.scripts.length) {
+          response.statusCode = HttpStatus.gone;
+          response.write('$name has no script for load $load');
+          return;
+        }
+        final script = instance.scripts[load - 1];
         response.headers.contentType = ContentType.json;
         response.write(jsonEncode({
-          'name': instance.script,
-          'steps': File(instance.script).readAsStringSync(),
+          'name': script,
+          'load': load,
+          'steps': File(script).readAsStringSync(),
           if (instance.email != null) 'email': instance.email,
           if (instance.second != null) 'email2': instance.second,
         }));
@@ -373,18 +429,18 @@ final class DriveWebServer {
           response,
           instance == null ? null : _inside(File(instance.script).parent, rest),
         );
-      case [final name, 'log'] when method == 'PUT':
-        if (!_instances.containsKey(name)) {
+      case [final name, 'log', final loadText] when method == 'PUT':
+        final load = int.tryParse(loadText) ?? 0;
+        if (!_instances.containsKey(name) ||
+            load < 1 ||
+            load > _instances[name]!.scripts.length) {
           response.statusCode = HttpStatus.notFound;
           return;
         }
         final text = await body();
-        _write(File('${_out.path}/$name.log'), text);
+        _write(File(p.join(_out.path, logFileOf(name, load))), text);
         final lines = const LineSplitter().convert(utf8.decode(text));
-        if (lastSummary(lines) != null) {
-          final done = _finished.putIfAbsent(name, Completer.new);
-          if (!done.isCompleted) done.complete();
-        }
+        if (lastSummary(lines) != null) end(name);
       case [final name, 'password', final which]
           when method == 'POST' && (which == 'first' || which == 'second'):
         final password = _unanswered.remove('$name/$which');
@@ -455,11 +511,12 @@ String _hex(int digits) =>
         .join();
 
 final class _Chrome {
-  _Chrome(this.name, this.process, this.profile, this._logged);
+  _Chrome(this.name, this.process, this.profile, this.tmp, this._logged);
 
   final String name;
   final Process process;
   final Directory profile;
+  final Directory tmp;
   final Future<void> _logged;
 
   static Future<_Chrome> launch(
@@ -467,35 +524,42 @@ final class _Chrome {
     String chrome,
     Uri page,
     Directory out,
-    DriveWebServer server,
-  ) async {
-    final profile = Directory('${out.path}/chrome-$name')..createSync();
-    final tmp = Directory('${out.path}/tmp-$name')..createSync();
-    final process = await Process.start(
+    DriveWebServer server, {
+    String? scope,
+    bool devTools = false,
+  }) async {
+    final profile = Directory(p.join(out.path, 'chrome-$name'))..createSync();
+    final tmp = Directory.systemTemp.createTempSync('icw');
+    final command = [
       'setsid',
-      [
-        chrome,
-        '--headless=new',
-        '--user-data-dir=${profile.path}',
-        '--window-size=1600,900',
-        '--no-first-run',
-        '--no-default-browser-check',
-        '--disable-extensions',
-        '--disable-background-timer-throttling',
-        '--disable-renderer-backgrounding',
-        '--disable-backgrounding-occluded-windows',
-        '--enable-logging=stderr',
-        '--v=0',
-        '$page',
-      ],
+      chrome,
+      '--headless=new',
+      '--user-data-dir=${profile.path}',
+      '--window-size=1600,900',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-extensions',
+      '--disable-background-timer-throttling',
+      '--disable-renderer-backgrounding',
+      '--disable-backgrounding-occluded-windows',
+      '--enable-logging=stderr',
+      '--v=0',
+      if (devTools) '--remote-debugging-port=0',
+      '$page',
+    ];
+    final process = await Process.start(
+      scope == null ? command.first : 'systemd-run',
+      scope == null
+          ? command.skip(1).toList()
+          : ['--user', '--scope', '--quiet', '--unit=$scope', ...command],
       environment: {'TMPDIR': tmp.path},
     );
-    final console = File('${out.path}/$name-chrome.log').openWrite();
+    final console = File(p.join(out.path, '$name-chrome.log')).openWrite();
     final logged = Future.wait([
       for (final stream in [process.stdout, process.stderr])
         server.redactLines(stream).forEach(console.add),
     ]).then((_) => console.close());
-    return _Chrome(name, process, profile, logged);
+    return _Chrome(name, process, profile, tmp, logged);
   }
 
   Future<void> stop() async {
@@ -508,10 +572,188 @@ final class _Chrome {
     }
     await _logged.timeout(const Duration(seconds: 5), onTimeout: () {});
     if (profile.existsSync()) profile.deleteSync(recursive: true);
-    final tmp = Directory('${profile.parent.path}/tmp-$name');
     if (tmp.existsSync()) tmp.deleteSync(recursive: true);
   }
 }
+
+final class _DevTools {
+  _DevTools._(this._socket) {
+    _socket.listen((message) {
+      final answer = jsonDecode(message as String) as Map<String, dynamic>;
+      if (answer['id'] case final int id) {
+        _waiting.remove(id)?.complete(answer);
+      } else {
+        _events.add(answer);
+      }
+    });
+  }
+
+  final _events = StreamController<Map<String, dynamic>>.broadcast();
+
+  static Future<_DevTools> connect(Directory profile) async {
+    final file = File(p.join(profile.path, 'DevToolsActivePort'));
+    final until = DateTime.now().add(const Duration(seconds: 30));
+    while (!file.existsSync() || file.readAsLinesSync().length < 2) {
+      if (DateTime.now().isAfter(until)) {
+        throw StateError('Chrome never wrote ${file.path}');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    final [port, path, ...] = file.readAsLinesSync();
+    return _DevTools._(await WebSocket.connect('ws://127.0.0.1:$port$path'));
+  }
+
+  final WebSocket _socket;
+  final _waiting = <int, Completer<Map<String, dynamic>>>{};
+  var _next = 0;
+
+  Future<Map<String, dynamic>> call(
+    String method, [
+    Map<String, Object?> params = const {},
+    String? session,
+  ]) async {
+    final id = ++_next;
+    final answer = _waiting[id] = Completer();
+    _socket.add(jsonEncode({
+      'id': id,
+      'method': method,
+      'params': params,
+      if (session != null) 'sessionId': session,
+    }));
+    final reply = await answer.future.timeout(const Duration(seconds: 30));
+    if (reply['error'] case final Object error) {
+      throw StateError('$method failed: $error');
+    }
+    return (reply['result'] as Map<String, dynamic>?) ?? const {};
+  }
+
+  Future<String> pageOf(String instance) async {
+    final targets = (await call('Target.getTargets'))['targetInfos'] as List;
+    for (final target in targets.cast<Map<String, dynamic>>()) {
+      final url = Uri.tryParse(target['url'] as String);
+      if (target['type'] == 'page' &&
+          url?.queryParameters['drive-as'] == instance) {
+        return target['targetId'] as String;
+      }
+    }
+    throw StateError('no tab plays $instance');
+  }
+
+  Future<String> open(Uri page) async {
+    final id = (await call('Target.createTarget', {'url': '$page'}))['targetId']
+        as String;
+    await call('Target.activateTarget', {'targetId': id});
+    return id;
+  }
+
+  Future<void> closeTab(String target) =>
+      call('Target.closeTarget', {'targetId': target});
+
+  Future<void> reload(String target) async {
+    final session = (await call(
+      'Target.attachToTarget',
+      {'targetId': target, 'flatten': true},
+    ))['sessionId'] as String;
+    await call('Page.enable', const {}, session);
+    final loaded = _events.stream
+        .where((event) =>
+            event['sessionId'] == session &&
+            event['method'] == 'Page.loadEventFired')
+        .first
+        .timeout(const Duration(seconds: 60));
+    await call('Page.reload', const {}, session);
+    await loaded;
+  }
+
+  Future<void> close() async {
+    await _socket.close();
+    await _events.close();
+  }
+}
+
+final class _NetworkCut {
+  _NetworkCut(this.scope, {required this.inboundOnly});
+
+  final String scope;
+  final bool inboundOnly;
+  final table = 'icarus_web_cut_$pid';
+  var _on = false;
+
+  bool get on => _on;
+
+  Future<void> _nft(List<String> args) async {
+    final result = await Process.run('sudo', ['-n', 'nft', ...args]);
+    if (result.exitCode != 0) {
+      throw StateError('nft ${args.join(' ')} failed: ${result.stderr}');
+    }
+  }
+
+  Future<void> apply() async {
+    final shown = await Process.run('systemctl', [
+      '--user',
+      'show',
+      '-p',
+      'ControlGroup',
+      '--value',
+      '$scope.scope',
+    ]);
+    final group = '${shown.stdout}'.trim().replaceFirst(RegExp('^/'), '');
+    if (group.isEmpty) throw StateError('$scope.scope has no cgroup');
+    final level = '/'.allMatches(group).length + 1;
+    _on = true;
+    await _nft(['add', 'table', 'inet', table]);
+    for (final (hook, device) in [
+      ('input', 'iifname'),
+      if (!inboundOnly) ('output', 'oifname'),
+    ]) {
+      await _nft([
+        'add',
+        'chain',
+        'inet',
+        table,
+        hook,
+        '{ type filter hook $hook priority -10; policy accept; }',
+      ]);
+      await _nft(['add', 'rule', 'inet', table, hook, device, 'lo', 'accept']);
+      await _nft([
+        'add',
+        'rule',
+        'inet',
+        table,
+        hook,
+        'socket',
+        'cgroupv2',
+        'level',
+        '$level',
+        '"$group"',
+        'drop',
+      ]);
+    }
+  }
+
+  Future<void> lift() async {
+    if (!_on) return;
+    _on = false;
+    await _nft(['delete', 'table', 'inet', table]);
+  }
+
+  Future<bool> left() async {
+    final result = await Process.run('sudo', ['-n', 'nft', 'list', 'tables']);
+    return '${result.stdout}'.contains(table);
+  }
+}
+
+List<Object?> _stepsOf(String script) {
+  if (!File(script).existsSync()) throw UsageError('No script at $script');
+  try {
+    return jsonDecode(File(script).readAsStringSync()) as List<Object?>;
+  } catch (error) {
+    throw UsageError('$script is not a list of steps: $error');
+  }
+}
+
+bool _failed(String line) =>
+    RegExp(r' (FAIL|FLUTTER-ERROR|MISPLACED) ').hasMatch(line);
 
 Future<int> _run(Map<String, String> options) async {
   final send = switch (options['cloud-store']) {
@@ -519,13 +761,18 @@ Future<int> _run(Map<String, String> options) async {
     'send' => true,
     final other => throw UsageError('--cloud-store is send, not "$other"'),
   };
+  final cutDirection = switch (options['cut-network']) {
+    null || 'both' || 'in' => options['cut-network'],
+    final other =>
+      throw UsageError('--cut-network is both or in, not "$other"'),
+  };
   final scriptPath =
       options['script'] ?? (throw UsageError('run needs --script; see --help'));
   final timeout = int.tryParse(options['timeout-seconds'] ?? '900') ??
       (throw UsageError('--timeout-seconds takes a whole number'));
-  final build =
-      Directory(_absolute(options['build'] ?? '${_repo.path}/build/drive-web'));
-  final record = File('${build.path}/$_buildRecord');
+  final build = Directory(
+      _absolute(options['build'] ?? p.join(_repo.path, 'build', 'drive-web')));
+  final record = File(p.join(build.path, _buildRecord));
   if (!record.existsSync()) {
     throw UsageError(
       'No web driver build at ${build.path}; make one with: '
@@ -536,13 +783,37 @@ Future<int> _run(Map<String, String> options) async {
   final deployment = previewDeployment(built['convex'] as String);
   final chrome = options['chrome'] ?? '/usr/bin/google-chrome';
   if (!File(chrome).existsSync()) throw UsageError('No Chrome at $chrome');
+  final socket = p.join(
+    Directory.systemTemp.path,
+    'icwXXXXXX',
+    'com.google.Chrome.XXXXXX',
+    'SingletonSocket',
+  );
+  if (socket.length > 107) {
+    throw UsageError(
+      'Chrome puts a socket under TMPDIR, and ${Directory.systemTemp.path} '
+      'is too long for one (${socket.length} of 107 bytes); give a shorter '
+      'TMPDIR.',
+    );
+  }
+  if (cutDirection != null) {
+    final sudo = await Process.run('sudo', ['-n', 'nft', 'list', 'tables']);
+    if (sudo.exitCode != 0) {
+      throw UsageError('--cut-network needs passwordless sudo for nft');
+    }
+  }
 
+  final secondTab = options['second-tab'];
   final instances = [
     WebInstance(
       'main',
       _absolute(scriptPath),
       email: options['account'],
       second: options['second-account'],
+      afterReload: switch (options['after-reload']) {
+        final String path => _absolute(path),
+        null => null,
+      },
     ),
     if (options['companion'] case final String companion)
       WebInstance(
@@ -550,33 +821,36 @@ Future<int> _run(Map<String, String> options) async {
         _absolute(companion),
         email: options['companion-account'] ?? options['account'],
       ),
+    if (secondTab != null)
+      WebInstance(
+        'second-tab',
+        _absolute(secondTab),
+        email: options['account'],
+        getsPasswords: false,
+      ),
   ];
   final refusals = <String>[];
   final needsPassword = <String>{};
   for (final instance in instances) {
-    final file = File(instance.script);
-    if (!file.existsSync()) throw UsageError('No script at ${instance.script}');
-    final List<Object?> steps;
-    try {
-      steps = jsonDecode(file.readAsStringSync()) as List<Object?>;
-    } catch (error) {
-      throw UsageError('${instance.script} is not a list of steps: $error');
-    }
-    final name = p.basename(instance.script);
-    refusals.addAll(webRefusalsFor(name, steps));
-    if (signsIn(steps)) {
-      needsPassword.add(instance.email ??
-          (throw UsageError(
-            '$name signs in; give the account with --account '
-            '(or --companion-account for the companion).',
-          )));
-    }
-    if (signsInAsSecond(steps)) {
-      needsPassword.add(instance.second ??
-          (throw UsageError(
-            '$name signs in to a second account; give it with '
-            '--second-account.',
-          )));
+    for (final (index, script) in instance.scripts.indexed) {
+      final steps = _stepsOf(script);
+      final name = p.basename(script);
+      refusals.addAll(webRefusalsFor(name, steps));
+      if (!instance.getsPasswords || index > 0) continue;
+      if (signsIn(steps)) {
+        needsPassword.add(instance.email ??
+            (throw UsageError(
+              '$name signs in; give the account with --account '
+              '(or --companion-account for the companion).',
+            )));
+      }
+      if (signsInAsSecond(steps)) {
+        needsPassword.add(instance.second ??
+            (throw UsageError(
+              '$name signs in to a second account; give it with '
+              '--second-account.',
+            )));
+      }
     }
   }
   if (refusals.isNotEmpty) {
@@ -590,25 +864,46 @@ Future<int> _run(Map<String, String> options) async {
   final passwords = {...await readPasswords(needsPassword, options)};
   final run = _hex(8);
   final out = Directory(
-    _absolute(options['out'] ?? '${build.parent.path}/drive-web-$run'),
+    _absolute(options['out'] ?? p.join(build.parent.path, 'drive-web-$run')),
   );
   out.createSync(recursive: true);
   try {
-    File('${out.path}/run-id').createSync(exclusive: true);
+    File(p.join(out.path, 'run-id')).createSync(exclusive: true);
   } on FileSystemException {
     throw UsageError('${out.path} is not empty; give each run a new --out');
   }
-  File('${out.path}/run-id').writeAsStringSync(run);
+  File(p.join(out.path, 'run-id')).writeAsStringSync(run);
   if (out.listSync().length != 1) {
     throw UsageError('${out.path} is not empty; give each run a new --out');
   }
-  Directory('${out.path}/signals').createSync();
+  Directory(p.join(out.path, 'signals')).createSync();
+  final harness = File(p.join(out.path, 'harness.log')).openWrite();
+  void say(String line) {
+    final stamped = '${DateTime.now().toIso8601String().substring(11, 23)} '
+        '$line';
+    stdout.writeln(stamped);
+    harness.writeln(stamped);
+  }
 
   DriveWebServer? serving;
+  final cut = cutDirection == null
+      ? null
+      : _NetworkCut('icarus-web-cut-$run', inboundOnly: cutDirection == 'in');
   final browsers = <_Chrome>[];
+  _DevTools? devTools;
+  final problems = <String>[];
+  final closed = <String>{};
+  final reloaded = <String>{};
   Future<void> stopAll() async {
+    await devTools?.close();
+    devTools = null;
     await Future.wait([for (final browser in browsers) browser.stop()]);
     browsers.clear();
+    if (cut != null) {
+      await cut.lift();
+      if (await cut.left())
+        problems.add('the nftables table ${cut.table} is left');
+    }
     await serving?.close();
   }
 
@@ -620,6 +915,7 @@ Future<int> _run(Map<String, String> options) async {
         exit(1);
       }),
   ];
+  var acting = Future<void>.value();
   try {
     final server = serving = await DriveWebServer.start(
       build: build,
@@ -629,68 +925,147 @@ Future<int> _run(Map<String, String> options) async {
       passwords: passwords,
     );
     passwords.clear();
-    stdout.writeln('serving ${build.path} (preview $deployment) on '
+    say('serving ${build.path} (preview $deployment) on '
         '${server.address.address}:${server.port}');
-    for (final instance in instances) {
-      browsers.add(await _Chrome.launch(
-        instance.name,
-        chrome,
-        server.pageFor(instance.name, run: run, send: send),
-        out,
-        server,
-      ));
+    server.onSignal = (signal) {
+      Future<void> act() async {
+        switch (signal) {
+          case 'ready' when cut != null:
+            await cut.apply();
+            say('cut: ${cut.inboundOnly ? 'nothing reaches' : 'nothing leaves or reaches'} '
+                'the main Chrome (${cut.scope}) but 127.0.0.1');
+            server.signal('cut', run);
+          case 'restore' when cut != null:
+            await cut.lift();
+            say('restored');
+            server.signal('restored', run);
+          case 'open-second-tab' when secondTab != null:
+            await devTools!
+                .open(server.pageFor('second-tab', run: run, send: send));
+            say('opened the second tab in the main Chrome');
+          case 'close-first-tab' when secondTab != null:
+            await devTools!.closeTab(await devTools!.pageOf('main'));
+            closed.add('main');
+            server.end('main');
+            say('closed the main tab');
+            server.signal('first-tab-closed', run);
+          case 'reload' when instances.first.afterReload != null:
+            await devTools!.reload(await devTools!.pageOf('main'));
+            reloaded.add('main');
+            say('reloaded the main tab, and its new page has loaded');
+            server.signal('reloaded', run);
+            if (cut != null && cut.on) {
+              await cut.lift();
+              say('restored, once the old page was gone');
+              server.signal('restored', run);
+            }
+        }
+      }
+
+      acting = acting.then((_) => act()).catchError((Object error) {
+        problems.add('acting on $signal: $error');
+        say('could not act on $signal: $error');
+      });
+    };
+    try {
+      for (final instance in instances) {
+        if (instance.name == 'second-tab') continue;
+        final main = instance.name == 'main';
+        final drives = secondTab != null || instance.afterReload != null;
+        browsers.add(await _Chrome.launch(
+          instance.name,
+          chrome,
+          server.pageFor(instance.name, run: run, send: send),
+          out,
+          server,
+          scope: main ? cut?.scope : null,
+          devTools: main && drives,
+        ));
+        if (main && drives) {
+          devTools = await _DevTools.connect(browsers.last.profile);
+        }
+      }
+    } on StateError catch (error) {
+      problems.add('Chrome did not start as asked: ${error.message}');
     }
     final timedOut = <String>{};
     final exitedEarly = <String, int>{};
-    await Future.wait([
-      for (final browser in browsers)
-        Future.any([
-          server.finished(browser.name),
-          browser.process.exitCode.then((code) {
-            exitedEarly[browser.name] = code;
-          }),
-        ]).timeout(
-          Duration(seconds: timeout),
-          onTimeout: () => timedOut.add(browser.name),
-        ),
-    ]);
+    if (problems.isEmpty) {
+      await Future.wait([
+        for (final instance in instances)
+          Future.any([
+            server.finished(instance.name),
+            browsers
+                .firstWhere((browser) =>
+                    browser.name ==
+                    (instance.name == 'second-tab' ? 'main' : instance.name))
+                .process
+                .exitCode
+                .then((code) {
+              exitedEarly[instance.name] = code;
+            }),
+          ]).timeout(
+            Duration(seconds: timeout),
+            onTimeout: () => timedOut.add(instance.name),
+          ),
+      ]);
+    }
+    await acting;
     await stopAll();
-    var clean = true;
+    var clean = problems.isEmpty;
+    for (final problem in problems) {
+      stdout.writeln('runner: $problem');
+    }
     for (final instance in instances) {
       final name = instance.name;
-      final log = File('${out.path}/$name.log');
-      final lines = log.existsSync() ? log.readAsLinesSync() : const <String>[];
-      for (final line in lines) {
-        if (RegExp(r' (FAIL|FLUTTER-ERROR|MISPLACED) ').hasMatch(line)) {
-          stdout.writeln('$name: $line');
-        }
-      }
-      final summary = lastSummary(lines);
-      stdout.writeln(
-        '$name: ${summary ?? 'no SUMMARY (the script never finished)'}',
-      );
       if (timedOut.contains(name)) {
         stdout.writeln('$name: timed out after $timeout s');
+        clean = false;
       }
-      if (exitedEarly[name] case final int code when summary == null) {
-        stdout.writeln('$name: Chrome quit before the script ended ($code)');
-      }
-      if (summary == null) {
-        final console = File('${out.path}/$name-chrome.log');
-        if (console.existsSync()) {
-          for (final line in console
-              .readAsLinesSync()
-              .where((line) =>
-                  line.contains(':CONSOLE') || line.contains('Uncaught'))
-              .take(10)) {
-            stdout.writeln('$name: the page said $line');
+      for (var load = 1; load <= instance.scripts.length; load++) {
+        final file = DriveWebServer.logFileOf(name, load);
+        final log = File(p.join(out.path, file));
+        final lines =
+            log.existsSync() ? log.readAsLinesSync() : const <String>[];
+        lines.where(_failed).forEach((line) => stdout.writeln('$file: $line'));
+        final summary = lastSummary(lines);
+        final last = load == instance.scripts.length;
+        final ended =
+            switch ((closed.contains(name), reloaded.contains(name))) {
+          (true, _) when last => 'closed by its script before SUMMARY',
+          (_, true) when !last => 'reloaded by its script before SUMMARY',
+          _ => null,
+        };
+        final ok = lines.isNotEmpty &&
+            !lines.any(_failed) &&
+            (ended != null
+                ? summary == null
+                : summary != null && isCleanSummary(summary));
+        stdout.writeln(
+          '$file: ${ended ?? summary ?? 'no SUMMARY (the script never finished)'}'
+          '${ok ? '' : ' - not clean'}',
+        );
+        if (summary == null && ended == null) {
+          if (exitedEarly[name] case final int code) {
+            stdout
+                .writeln('$name: Chrome quit before the script ended ($code)');
+          }
+          final console = File(p.join(
+              out.path, '${name == 'second-tab' ? 'main' : name}-chrome.log'));
+          if (console.existsSync()) {
+            for (final line in console
+                .readAsLinesSync()
+                .where((line) =>
+                    line.contains(':CONSOLE') ||
+                    line.contains(':FATAL:') ||
+                    line.contains('Uncaught'))
+                .take(10)) {
+              stdout.writeln('$name: the page said $line');
+            }
           }
         }
+        clean = ok && clean;
       }
-      clean = summary != null &&
-          isCleanSummary(summary) &&
-          !timedOut.contains(name) &&
-          clean;
     }
     stdout.writeln('logs and shots: ${out.path}');
     return clean ? 0 : 1;
@@ -700,5 +1075,6 @@ Future<int> _run(Map<String, String> options) async {
       await subscription.cancel();
     }
     await stopAll();
+    await harness.close();
   }
 }

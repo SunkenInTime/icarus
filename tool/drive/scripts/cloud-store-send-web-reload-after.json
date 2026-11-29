@@ -1,0 +1,18 @@
+[
+  {"wait": 10},
+  {"tapIcon": "x", "optional": true},
+  {"waitSignal": "restored", "seconds": 60},
+  {"openStoredCloudStrategy": true},
+  {"wait": 12},
+  {"tapIcon": "x", "optional": true},
+  {"storeExpect": true},
+  {"waitStoreSent": 180},
+  {"expectServerPages": "r1-{run}", "pages": 1},
+  {"storeResentAsApplied": true},
+  {"storeSyncState": true},
+  {"shot": "{out}/after-reload.png"},
+  {"tapIcon": "house300"},
+  {"wait": 4},
+  {"deleteCloudFolder": "Web reload folder {run}"},
+  {"exit": 1}
+]

@@ -33,6 +33,7 @@ final class DriveHost {
   final String run;
   String script = 'the runner\'s script';
   final _emails = <bool, String>{};
+  var _load = 1;
 
   Uri _at(String path) => _root.resolve(path);
 
@@ -52,13 +53,14 @@ final class DriveHost {
       (await _answered(http.get(_at('$_instance/script')))).body,
     ) as Map<String, dynamic>;
     script = answer['name'] as String;
+    _load = answer['load'] as int;
     if (answer['email'] case final String email) _emails[false] = email;
     if (answer['email2'] case final String email) _emails[true] = email;
     return answer['steps'] as String;
   }
 
   Future<void> writeLog(String text) async {
-    await _answered(http.put(_at('$_instance/log'), body: text));
+    await _answered(http.put(_at('$_instance/log/$_load'), body: text));
   }
 
   void writeLogNow(String text) => unawaited(writeLog(text));
