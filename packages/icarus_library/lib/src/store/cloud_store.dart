@@ -2032,13 +2032,22 @@ extension _CloudStore on LibraryStore {
         ]),
       };
     }
-    return switch (await _finishCloud(
-      cloud,
-      queue,
-      const [],
-      const {},
-      (summary) => const <ChangeAnswer>[],
-    )) {
+    StrategySummary? summaryAfter;
+    final result = await _finishCloud(cloud, queue, const [], const {}, (
+      summary,
+    ) {
+      summaryAfter = summary;
+      return const <ChangeAnswer>[];
+    });
+    if ((result, summaryAfter) case (Saved(), final summary?)) {
+      _emit(
+        StrategyRefreshed(
+          strategyPublicId: cloud.header.publicId,
+          summary: summary,
+        ),
+      );
+    }
+    return switch (result) {
       Saved() => Refused(
         EditOfAReplacedStrategy(cloud.header.publicId, [
           for (final op in asked) op.opId,

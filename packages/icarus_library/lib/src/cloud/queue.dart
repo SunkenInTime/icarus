@@ -2322,10 +2322,14 @@ Step _setAsideEdit(
         generation.writtenIn == madeOn && generation.replacedBy == recordLife,
   );
   if (joins != -1) {
-    for (final held in kept[joins].entries) {
-      if (held case PendingOp(op: final aside) when sameChange(aside, op)) {
-        return NotApplicable(queue, AlreadyHeld(op.opId, held.id));
-      }
+    final aside = [
+      for (final each in kept[joins].entries)
+        if (each case final PendingOp held
+            when targetOf(held.op) == targetOf(op))
+          held,
+    ].lastOrNull;
+    if (aside != null && sameChange(aside.op, op)) {
+      return NotApplicable(queue, AlreadyHeld(op.opId, aside.id));
     }
   }
   edit.strategy = edit.strategy.copyWith(
@@ -2373,11 +2377,14 @@ Step _userEdited(
   final target = targetOf(op);
   final onRow = queue._index.under[target] ?? const <_Slot>[];
   if (conflict != null) {
-    for (final (_, id) in onRow) {
-      if (queue.entry(id) case final PendingOp held
-          when held.refusal is ConflictedAtCommit && sameChange(held.op, op)) {
-        return NotApplicable(queue, AlreadyHeld(op.opId, held.id));
-      }
+    final held = [
+      for (final (_, id) in onRow)
+        if (queue.entry(id) case final PendingOp entry
+            when entry.refusal is ConflictedAtCommit)
+          entry,
+    ].lastOrNull;
+    if (held != null && sameChange(held.op, op)) {
+      return NotApplicable(queue, AlreadyHeld(op.opId, held.id));
     }
   }
   if ((change, queue.entry(onRow.lastOrNull?.$2 ?? '')) case (
