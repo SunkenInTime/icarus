@@ -1512,8 +1512,8 @@ void main() {
   });
 
   test(
-      'an item a teammate deleted while it was dragged is refused twice, '
-      'undone once and told when the player lets go, and the page saves', () {
+      'an item deleted while a teammate moved it is refused twice, undone '
+      'once and told when the player lets go, and the page saves', () {
     inWorld((world) {
       final editor = _Editor.over(world);
       expect(editor.open(), isTrue);
@@ -1521,32 +1521,32 @@ void main() {
       editor.letGo();
       world.settle(const Duration(seconds: 5));
       expect(editor.storeElement('b'), isA<LiveElement>());
-      editor.container.read(editorPointersProvider.notifier)
-        ..down(1)
-        ..holdEntity(1, 'a1');
-      world.settle();
-      editor.edit((agents) {
-        world.commitElementDelete('teammate-delete');
-        agents.updatePosition(const Offset(300, 400), 'a1');
-        agents.removeAgent('b');
-      });
+      final drawn = editor.storeElement('a1')! as LiveElement;
+      editor.pressOffCanvas();
+      final seen = world.seenNow();
+      editor.container.read(agentProvider.notifier)
+        ..removeAgent('a1')
+        ..removeAgent('b');
+      editor.storeTakesBeforeTheCanvas(
+        seen,
+        [World.moveOf(drawn, 1, 'teammate-move')],
+      );
       world.settle(const Duration(seconds: 5));
-      expect(_storeReports(), contains(contains('Rejected(deleted)')));
-      expect(editor.agentAt('a1'), const Offset(300, 400));
+      expect(_storeReports(), contains(contains('revision_mismatch')));
+      expect(editor.agents, isNot(contains('a1')));
       expect(editor.storeElement('b'), isA<LiveElement>());
       expect(_undoneReports(), isEmpty);
 
-      editor.letGo();
-      world.settle(const Duration(seconds: 30));
+      editor.releaseOffCanvas();
 
-      expect(editor.agents, isNot(contains('a1')));
-      expect(editor.storeElement('a1'), isA<DeletedElement>());
+      expect(editor.agents, contains('a1'));
+      expect(editor.storePosition('a1'), editor.agentAt('a1'));
       expect(editor.agents, isNot(contains('b')));
       expect(editor.storeElement('b'), isA<DeletedElement>());
       expect(_undoneReports(), hasLength(1));
       editor.expectSaved();
 
-      editor.placeHeld(_agent('x', const Offset(50, 60)));
+      editor.placeHeld(_agent('x', const Offset(70, 80)));
       editor.letGo();
       world.settle(const Duration(seconds: 30));
       expect(editor.storeElement('x'), isA<LiveElement>());
