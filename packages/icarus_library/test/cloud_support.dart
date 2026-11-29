@@ -294,7 +294,11 @@ final class Client {
     );
     if (op is PageDeleteOp) {
       return edited(
-        PageDeleteEdit(op, seenPageIn(rows, op.pagePublicId), authored),
+        PageDeleteEdit(op, switch (rows.page(op.pagePublicId)) {
+          final page? when !queue.shown.content.containsKey(op.pagePublicId) =>
+            seenPageOf(page, const ContentNeverRead()),
+          _ => seenPageIn(rows, op.pagePublicId),
+        }, authored),
       );
     }
     final rowPage = switch (op) {

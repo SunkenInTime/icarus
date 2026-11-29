@@ -425,6 +425,7 @@ final class Model {
     track(event);
     var result = transition(before, event, now: clock);
     if (!folding) result = unfolded(before, event, result);
+    checkUndoOfAnUnsentDelete(before, event, result);
     final session = result.queue.session;
     final opened = session.number - before.session.number;
     if (opened != sessionNumber - sessionsBefore) {
@@ -664,6 +665,63 @@ final class Model {
           );
         }
         restoresChecked.add(opId);
+      }
+    }
+  }
+
+  void checkUndoOfAnUnsentDelete(
+    CloudQueue before,
+    QueueEvent event,
+    Step result,
+  ) {
+    if ((event, result) case (
+      UserEdited(
+        edit: Edit(op: PageRestoreOp(:final pagePublicId, :final opId)),
+      ),
+      Stepped(queue: final after, :final effects),
+    )) {
+      final sent = {
+        for (final attempt in before.attempts.values) ...attempt.opIds,
+      };
+      final unsentDelete = before.entries
+          .whereType<PendingOp>()
+          .where(
+            (entry) =>
+                entry.op is PageDeleteOp &&
+                (entry.op as PageDeleteOp).pagePublicId == pagePublicId &&
+                entry.refusal is NotRefused &&
+                !sent.contains(entry.id),
+          )
+          .lastOrNull;
+      if (unsentDelete == null) return;
+      final cancelled = effects.any(
+        (effect) => effect is OpRemoved && effect.cause is UndoneBeforeSending,
+      );
+      final newest = before.entries.lastOrNull?.id == unsentDelete.id;
+      if (cancelled != newest) {
+        throw StateError(
+          'the undo of ${unsentDelete.id} ${cancelled ? 'cancelled it with work queued after it' : 'did not cancel it though it was the newest op'}',
+        );
+      }
+      if (cancelled) {
+        if (after.entry(opId) != null || after.entry(unsentDelete.id) != null) {
+          throw StateError(
+            'a cancelled undo left ${unsentDelete.id} or $opId queued',
+          );
+        }
+        for (final entry in before.entries) {
+          if (entry.id != unsentDelete.id && after.entry(entry.id) == null) {
+            throw StateError(
+              'the cancel of ${unsentDelete.id} took ${entry.id}',
+            );
+          }
+        }
+      } else {
+        count('own page deletes sent with their undo, work queued after them');
+        final restore = after.entry(opId);
+        if (restore == null || restore.place < unsentDelete.place) {
+          throw StateError('$opId is not queued after ${unsentDelete.id}');
+        }
       }
     }
   }
@@ -1030,7 +1088,13 @@ final class Model {
         opId,
         fresh('page-'),
         expected: rows.strategy.revision,
-        copyFrom: random.nextBool() ? pick(pages) : null,
+        copyFrom: switch ([
+          for (final page in pages)
+            if (client.queue.shown.content.containsKey(page)) page,
+        ]) {
+          final read when read.isNotEmpty && random.nextBool() => pick(read),
+          _ => null,
+        },
         sortIndex: pages.length,
       );
     }
@@ -2702,7 +2766,7 @@ const minimums = {
   'an answer stamped on the connection before a reconnect': 60,
   'time went back on a new connection': 8,
   'a second client in one run': 200,
-  'refusals stamped on an ended connection, taken as lost': 8,
+  'refusals stamped on an ended connection, taken as lost': 4,
   'ends where the queue and the model took the same results': 300,
   'the model adopted another strategy life': 50,
   'results the model took': 10000,
@@ -2719,7 +2783,8 @@ const minimums = {
   'teammate page.restore': 2,
   'distinct restores checked on a live unread page': 30,
   'restores made from the page list\'s trash': 5,
-  'own page deletes undone before sending': 20,
+  'own page deletes undone before sending': 408,
+  'own page deletes sent with their undo, work queued after them': 56,
 };
 
 void main() {

@@ -2333,30 +2333,15 @@ Step _setAsideEdit(
 
 PendingOp? _deleteUndoneBeforeSending(CloudQueue queue, StrategyOp op) {
   if (op is! PageRestoreOp) return null;
-  final deletes = [
-    for (final entry in queue.entries)
-      if (entry case PendingOp(
-        op: PageDeleteOp(:final pagePublicId),
-      ) when pagePublicId == op.pagePublicId)
-        entry,
-  ];
-  final delete = deletes.lastOrNull;
-  if (delete == null ||
-      delete.refusal is! NotRefused ||
-      (queue._index.attemptsByOp[delete.id] ?? const []).isNotEmpty ||
-      delete.strategyLife != queue.shown.strategy?.life) {
-    return null;
-  }
-  final movedAfter = queue.entries.any(
-    (entry) =>
-        entry.place > delete.place &&
-        entry is PendingOp &&
-        switch (checkTargetOf(entry.op)) {
-          StrategyTarget() || PageTarget() => true,
-          _ => false,
-        },
-  );
-  return movedAfter ? null : delete;
+  final newest = queue.entries.lastOrNull;
+  return switch (newest) {
+    PendingOp(op: PageDeleteOp(:final pagePublicId), refusal: NotRefused())
+        when pagePublicId == op.pagePublicId &&
+            (queue._index.attemptsByOp[newest.id] ?? const []).isEmpty &&
+            newest.strategyLife == queue.shown.strategy?.life =>
+      newest,
+    _ => null,
+  };
 }
 
 bool _opIdTaken(_Edit edit, String opId) =>
