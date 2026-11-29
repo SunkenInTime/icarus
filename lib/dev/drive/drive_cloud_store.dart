@@ -578,8 +578,7 @@ String storeExpectNoReadOfDeletedPage(ProviderContainer c) {
   final deleted = _deletedThroughTheStore ??
       (throw StateError('no page was deleted through the store in this run'));
   final reads = [
-    for (final report
-        in _sender(c).store.reports.skip(deleted.readsBefore))
+    for (final report in _sender(c).store.reports.skip(deleted.readsBefore))
       if (report case ReadRecorded(:final read, :final why)
           when read.contains(deleted.page))
         '$read ($why)',
@@ -2326,13 +2325,20 @@ Future<String> expectIcaPositions(String icaPath, String positionsJson) async {
   }
 
   walk(jsonDecode(utf8.decode(strategy.content as List<int>)));
+  String? wrongAt(String id, Object? at) => switch (at) {
+        [final num dx, final num dy] => switch (found[id]) {
+            final inFile?
+                when (inFile - Offset(dx.toDouble(), dy.toDouble())).distance <
+                    0.5 =>
+              null,
+            final inFile =>
+              '$id: on the canvas at ($dx, $dy), in the file at $inFile',
+          },
+        _ => '$id: $at is not a position',
+      };
   final wrong = [
     for (final MapEntry(key: id, value: at) in written.entries)
-      if (at case [final num dx, final num dy])
-        if (found[id] case final inFile
-            when inFile == null ||
-                (inFile - Offset(dx.toDouble(), dy.toDouble())).distance >= 0.5)
-          '$id: on the canvas at ($dx, $dy), in the file at $inFile',
+      if (wrongAt(id, at) case final why?) why,
   ];
   if (wrong.isNotEmpty) throw StateError(wrong.join('; '));
   return 'CLOUDSTORE $icaPath holds ${found.length} item(s) where the canvas '

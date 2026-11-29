@@ -22,6 +22,7 @@ import 'package:icarus_library/icarus_library.dart'
     show
         ChangeAlreadyStored,
         ChangeAnswer,
+        ChangeHeldForUser,
         ChangeWritten,
         Committed,
         Row;
@@ -1131,7 +1132,6 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
     required String strategyPublicId,
     required String pageId,
     required CanvasOf canvas,
-    required Set<EntitySyncKey> heldForPlayer,
   }) {
     if (canvas.strategyId != strategyPublicId || canvas.pageId != pageId) {
       return null;
@@ -1154,14 +1154,11 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
       heldDeletedKeys: _heldDeletedKeys,
       lineupGroupMemories: _lineupGroupMemories,
     );
-    final edits = [
-      for (final edit in storeEditsOf(
-        pageId: pageId,
-        local: local,
-        base: _hydratedBaseByEntityKey,
-      ))
-        if (!heldForPlayer.contains(edit.key)) edit,
-    ];
+    final edits = storeEditsOf(
+      pageId: pageId,
+      local: local,
+      base: _hydratedBaseByEntityKey,
+    );
     return StoreBatch(
       strategyPublicId: strategyPublicId,
       pageId: pageId,
@@ -1192,13 +1189,26 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
           ),
         ChangeAlreadyStored(stored: final row) => switch (stored(row)) {
             final store? when entitiesEquivalent(edit.after, store) => store,
-            _ => null,
+            _ => _sent(edit, before),
           },
-        _ => null,
+        ChangeHeldForUser() => _sent(edit, before),
+        null => null,
       };
       if (base != null) _hydratedBaseByEntityKey[edit.key] = base;
     }
   }
+
+  static NormalizedEntity? _sent(StoreEdit edit, NormalizedEntity? before) =>
+      switch ((edit.after, before)) {
+        (final after?, final drawn?) => drawn.copyWith(
+            payload: after.payload,
+            sortIndex: after.sortIndex,
+            deleted: false,
+          ),
+        (final after?, null) => after,
+        (null, final drawn?) => drawn.copyWith(deleted: true),
+        (null, null) => null,
+      };
 
   static NormalizedEntity? _sentOver(
     StoreEdit edit,
@@ -1284,8 +1294,8 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
           final isAttack = decodeObject(drawn.payload)['isAttack'];
           if (isAttack is bool) projectedIsAttack = isAttack;
         case ActivePageOverlayEntityType.pageContent:
-          projectedSettingsPayload = cloudObjectPayloadOrNull(
-              decodeObject(drawn.payload)['settings']);
+          projectedSettingsPayload =
+              cloudObjectPayloadOrNull(decodeObject(drawn.payload)['settings']);
         case ActivePageOverlayEntityType.element:
           final elementType = elementTypeOf(drawn.payload);
           if (drawn.deleted || elementType == null) {
@@ -1736,8 +1746,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
         map == null || key.kind != EntitySyncKeyKind.element
             ? payload
             : upgradeCloudPayload(payload, map);
-    NormalizedEntity entity(Object payload, int? sortIndex) =>
-        NormalizedEntity(
+    NormalizedEntity entity(Object payload, int? sortIndex) => NormalizedEntity(
           key: key,
           overlayEntityType: type,
           payload: payload,

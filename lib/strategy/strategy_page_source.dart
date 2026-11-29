@@ -21,8 +21,6 @@ import 'package:icarus_library/icarus_library.dart'
     show
         Account,
         AnsweredBatch,
-        CloudStrategy,
-        Found,
         LibraryStore,
         NotSaved,
         NothingToSave,
@@ -30,8 +28,7 @@ import 'package:icarus_library/icarus_library.dart'
         SaveInDoubt,
         Saved,
         SignedInAs,
-        StoreChange,
-        StrategyContent;
+        StoreChange;
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/strategy/store_page_commit.dart';
@@ -749,13 +746,6 @@ class StorePageSource extends CloudStrategyPageSource {
     if (ref.read(storePageNotReadProvider)?.pagePublicId == pageId) {
       return (const HeldOnCanvas(HeldReason.noServerRead), false);
     }
-    const dropped = (HeldOnCanvas(HeldReason.strategyMissing), false);
-    final heldForPlayer = switch (await owned.store.readStrategy(strategyId)) {
-      Found(value: StrategyContent(sync: final CloudStrategy cloud)) =>
-        heldForPlayerOn(pageId, cloud),
-      _ => const <EntitySyncKey>{},
-    };
-    if (!_stillOwned(session)) return dropped;
     final canvas = switch (readCanvas(ref, strategyId, pageId)) {
       final CanvasOf shown => shown,
       CanvasNotShown() => null,
@@ -765,7 +755,6 @@ class StorePageSource extends CloudStrategyPageSource {
           strategyPublicId: strategyId,
           pageId: pageId,
           canvas: canvas,
-          heldForPlayer: heldForPlayer,
         );
     final seen = batch == null
         ? null
@@ -792,6 +781,7 @@ class StorePageSource extends CloudStrategyPageSource {
       }
       ops.add(converted);
     }
+    const dropped = (HeldOnCanvas(HeldReason.strategyMissing), false);
     final AnsweredBatch result;
     try {
       result = await owned.store.commitEachAs(

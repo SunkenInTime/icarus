@@ -82,25 +82,6 @@ NormalizedEntity? storedEntityOf(
       _ => null,
     };
 
-Set<EntitySyncKey> heldForPlayerOn(String pageId, CloudStrategy cloud) => {
-      for (final entry in cloud.queue.entries)
-        if ((entry, cloud.views[entry.id]?.state)
-            case (PendingOp(:final op), NeedsUser()))
-          if (switch (targetOf(op)) {
-            ElementTarget(:final elementPublicId) =>
-              EntitySyncKey.element(pageId, elementPublicId),
-            LineupTarget(:final lineupPublicId) =>
-              EntitySyncKey.lineup(pageId, lineupPublicId),
-            SettingsTarget(:final pagePublicId) when pagePublicId == pageId =>
-              EntitySyncKey.pageContent(pageId),
-            PageTarget(:final pagePublicId) when pagePublicId == pageId =>
-              EntitySyncKey.pageDescriptor(pageId),
-            _ => null,
-          }
-              case final key?)
-            key,
-    };
-
 Map<RowKey, int> drawnLivesOf(
   String strategyPublicId,
   app.RemotePageSnapshot? page,
