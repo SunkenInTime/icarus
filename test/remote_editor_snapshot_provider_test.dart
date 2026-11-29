@@ -962,7 +962,11 @@ void main() {
     Future<(ProviderContainer, _Repository)> listeningOnPageA({
       AuthProvider Function()? auth,
     }) async {
-      final repository = _Repository()..pageIds = ['a', 'b'];
+      final repository = _Repository()
+        ..pageIds = ['a', 'b']
+        ..replaysOnWatch = true;
+      repository.pageSnapshots['a'] = _page('a');
+      repository.pageSnapshots['b'] = _page('b');
       final (container, _) = await desktop(
         repository,
         queue: _RecordingOpQueue.new,
@@ -998,6 +1002,101 @@ void main() {
 
     Iterable<String> pictures(ProviderContainer container) =>
         container.read(placedImageProvider).images.map((image) => image.id);
+
+    test(
+        'a page whose watch keeps failing to start, the way a real failure '
+        'arrives, is watched again later each time, and the chip says so',
+        () async {
+      final (container, repository) = await listeningOnPageA();
+      repository.failsThroughTheStream.add('b');
+      final watchesBefore = repository.watchedAt.length;
+
+      await container
+          .read(strategyPageSessionProvider.notifier)
+          .setActivePage('b');
+      await Future<void>.delayed(const Duration(milliseconds: 3300));
+      expect(container.read(shownPageListeningProvider).showsOnChip, isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 4900));
+
+      final starts = [
+        for (final (page, at) in repository.watchedAt.skip(watchesBefore))
+          if (page == 'b') at,
+      ];
+      expect(starts, hasLength(5),
+          reason: 'started at once, then after 0.5, 1, 2 and 4 s');
+      final gaps = [
+        for (var index = 1; index < starts.length; index++)
+          starts[index].difference(starts[index - 1]).inMilliseconds,
+      ];
+      for (final (index, wanted) in [500, 1000, 2000, 4000].indexed) {
+        expect(gaps[index], inInclusiveRange(wanted - 50, wanted + 300),
+            reason: 'gap ${index + 1} of $gaps');
+      }
+      expect(
+        container.read(shownPageListeningProvider),
+        isA<NotListeningToShownPage>()
+            .having(
+                (unheard) => unheard.failedAttempts, 'failedAttempts', 5)
+            .having((unheard) => unheard.showsOnChip, 'showsOnChip', isTrue),
+      );
+    });
+
+    test(
+        'a page whose watch starts and stays silent counts for the chip after '
+        'three seconds, and its first answer clears it', () async {
+      final (container, repository) = await listeningOnPageA();
+      repository.replaysOnWatch = false;
+
+      await container
+          .read(strategyPageSessionProvider.notifier)
+          .setActivePage('b');
+      await pumpEventQueue();
+      expect(
+        container.read(shownPageListeningProvider),
+        isA<WaitingForShownPage>()
+            .having((waiting) => waiting.showsOnChip, 'showsOnChip', isFalse),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 3200));
+      expect(container.read(shownPageListeningProvider).showsOnChip, isTrue);
+
+      await teammateAddsAPictureTo(repository, 'b', 'added-by-a-teammate');
+      expect(
+        container.read(shownPageListeningProvider),
+        isA<ListeningToShownPage>(),
+      );
+      expect(pictures(container), contains('added-by-a-teammate'));
+    });
+
+    test(
+        'a shell error whose read moves the editor off a page deleted '
+        'elsewhere ends with the page moved to listened to, and nothing left '
+        'for the page left', () async {
+      final (container, repository) = await listeningOnPageA();
+      final remote = container.read(remoteEditorSnapshotProvider.notifier);
+      repository.pageIds = ['b'];
+
+      repository.shells.addError(StateError('the shell query failed'));
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+
+      expect(remote.activePagePublicId, 'b');
+      expect(
+        container
+            .read(remoteEditorSnapshotProvider)
+            .valueOrNull
+            ?.activePage
+            ?.page
+            .publicId,
+        'b',
+      );
+      expect(repository.pageStreams['b']!.hasListener, isTrue);
+      expect(repository.pageStreams['a']!.hasListener, isFalse);
+      expect(
+        container.read(shownPageListeningProvider),
+        isA<ListeningToShownPage>()
+            .having((listening) => listening.pagePublicId, 'page', 'b'),
+      );
+      expect(remote.listensAgainLater, isFalse);
+    });
 
     test(
         'a page that answers with an error is still watched, with no restart '
@@ -1046,7 +1145,7 @@ void main() {
         isA<NotListeningToShownPage>()
             .having((unheard) => unheard.because, 'because',
                 ShownPageUnheardBecause.ended)
-            .having((unheard) => unheard.attempt, 'attempt', 1),
+            .having((unheard) => unheard.failedAttempts, 'failedAttempts', 1),
       );
 
       await Future<void>.delayed(const Duration(milliseconds: 700));
@@ -1118,12 +1217,15 @@ void main() {
       test(
           'no retry of a page whose watch ended survives $leaving', () async {
         final (container, repository) = await listeningOnPageA();
+        final remote = container.read(remoteEditorSnapshotProvider.notifier);
         await repository.pageStreams['a']!.close();
         await pumpEventQueue();
+        expect(remote.listensAgainLater, isTrue);
         final watchesOfA =
             repository.watchedPages.where((page) => page == 'a').length;
 
         await leave(container);
+        expect(remote.listensAgainLater, isFalse);
         await Future<void>.delayed(const Duration(milliseconds: 1500));
 
         expect(repository.watchedPages.where((page) => page == 'a'),
@@ -1135,7 +1237,10 @@ void main() {
         'when the page switched to cannot start being watched, twice, it is '
         'watched again on its own, with no read, the chip saying so in '
         'between, and a teammate\'s change then reaches the canvas', () async {
-      final repository = _Repository()..pageIds = ['a', 'b'];
+      final repository = _Repository()
+        ..pageIds = ['a', 'b']
+        ..replaysOnWatch = true;
+      repository.pageSnapshots['b'] = _page('b');
       repository.failingWatches['b'] = 2;
       final (container, _) =
           await desktop(repository, queue: _RecordingOpQueue.new);
@@ -1151,7 +1256,7 @@ void main() {
       expect(
         container.read(shownPageListeningProvider),
         isA<NotListeningToShownPage>()
-            .having((unheard) => unheard.attempt, 'attempt', 2)
+            .having((unheard) => unheard.failedAttempts, 'failedAttempts', 2)
             .having((unheard) => unheard.showsOnChip, 'showsOnChip', isTrue),
       );
       expect(repository.pageStreams['b']?.hasListener ?? false, isFalse);
@@ -1933,6 +2038,15 @@ class _Repository extends ConvexStrategyRepository {
   }) {
     readTokens.add(shareToken);
     watchedPages.add(pagePublicId);
+    watchedAt.add((pagePublicId, DateTime.now()));
+    if (failsThroughTheStream.contains(pagePublicId)) {
+      final refused = StreamController<RemotePageSnapshot>();
+      scheduleMicrotask(() {
+        refused.addError(StateError('the server did not watch $pagePublicId'));
+        refused.close();
+      });
+      return refused.stream;
+    }
     final failures = failingWatches[pagePublicId] ?? 0;
     if (failures > 0) {
       failingWatches[pagePublicId] = failures - 1;
@@ -1976,6 +2090,10 @@ class _Repository extends ConvexStrategyRepository {
   bool replaysOnWatch = false;
 
   final Map<String, int> failingWatches = {};
+
+  final Set<String> failsThroughTheStream = {};
+
+  final List<(String, DateTime)> watchedAt = [];
 
   final unwatchHeld = Completer<void>();
 }

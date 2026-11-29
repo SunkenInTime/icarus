@@ -746,7 +746,7 @@ void main() {
     listening.state = const NotListeningToShownPage(
       'page-1',
       because: ShownPageUnheardBecause.ended,
-      attempt: 1,
+      failedAttempts: 1,
       showsOnChip: false,
     );
     await tester.pump();
@@ -755,7 +755,7 @@ void main() {
     listening.state = const NotListeningToShownPage(
       'page-1',
       because: ShownPageUnheardBecause.ended,
-      attempt: 2,
+      failedAttempts: 2,
       showsOnChip: true,
     );
     await tester.pump();

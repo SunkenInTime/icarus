@@ -463,6 +463,23 @@ void main() {
       expect(ended, isTrue);
     });
 
+    test(
+        'a page whose whole watch ends while its slices have not answered '
+        'yet ends the page\'s watch', () async {
+      await watch();
+      server.holdParts = true;
+      server.publish(agents(20));
+      server.publish(agents(20, moved: _id(1)));
+      await pumpEventQueue();
+      expect(server.watched, contains('page:getFrame'));
+
+      await server.end('page:getSnapshot');
+      await pumpEventQueue();
+
+      expect(ended, isTrue);
+      expect(server.cancelled, contains('page:getFrame'));
+    });
+
     test('a slice that fails fails the page', () async {
       await watchSlicedPage(20);
 

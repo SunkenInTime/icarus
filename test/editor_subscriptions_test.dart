@@ -277,6 +277,7 @@ void main() {
     }
 
     const shell = 'the shell';
+    const both = 'the shell, the page';
     for (final (code, watch, expected) in <(String, String, Outcome)>[
       (
         'UNAUTHENTICATED',
@@ -296,7 +297,7 @@ void main() {
       (
         'FORBIDDEN',
         'page',
-        (recoveries: 0, rereads: '', upgradeAsked: false)
+        (recoveries: 0, rereads: both, upgradeAsked: false)
       ),
       (
         'CLIENT_UPGRADE_REQUIRED',
@@ -316,7 +317,7 @@ void main() {
       (
         'NOT_FOUND',
         'page',
-        (recoveries: 0, rereads: '', upgradeAsked: false)
+        (recoveries: 0, rereads: both, upgradeAsked: false)
       ),
       (
         'A_CODE_THIS_CLIENT_DOES_NOT_KNOW',

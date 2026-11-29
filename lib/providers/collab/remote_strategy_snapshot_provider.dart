@@ -67,6 +67,20 @@ final class NoShownPageToListenTo extends ShownPageListening {
   const NoShownPageToListenTo();
 }
 
+final class WaitingForShownPage extends ShownPageListening {
+  const WaitingForShownPage(
+    this.pagePublicId, {
+    required this.failedAttempts,
+    required this.showsOnChip,
+  });
+
+  final String pagePublicId;
+  final int failedAttempts;
+
+  @override
+  final bool showsOnChip;
+}
+
 final class ListeningToShownPage extends ShownPageListening {
   const ListeningToShownPage(this.pagePublicId);
 
@@ -76,10 +90,12 @@ final class ListeningToShownPage extends ShownPageListening {
 final class ShownPageAnswersWithAnError extends ShownPageListening {
   const ShownPageAnswersWithAnError(
     this.pagePublicId, {
+    required this.failedAttempts,
     required this.showsOnChip,
   });
 
   final String pagePublicId;
+  final int failedAttempts;
 
   @override
   final bool showsOnChip;
@@ -91,13 +107,13 @@ final class NotListeningToShownPage extends ShownPageListening {
   const NotListeningToShownPage(
     this.pagePublicId, {
     required this.because,
-    required this.attempt,
+    required this.failedAttempts,
     required this.showsOnChip,
   });
 
   final String pagePublicId;
   final ShownPageUnheardBecause because;
-  final int attempt;
+  final int failedAttempts;
 
   @override
   final bool showsOnChip;
@@ -204,7 +220,7 @@ class RemoteEditorSnapshotNotifier
   }) async {
     _disposeSubscriptions();
     _activeStrategyPublicId = strategyPublicId;
-    _activePagePublicId = activePagePublicId;
+    _showPage(activePagePublicId);
     final linkView = ref.read(shareLinkViewProvider);
     _shareToken =
         linkView?.strategyPublicId == strategyPublicId ? linkView!.token : null;
@@ -291,12 +307,17 @@ class RemoteEditorSnapshotNotifier
       return state.valueOrNull?.activePage;
     }
 
-    _activePagePublicId = pagePublicId;
+    _showPage(pagePublicId);
     _readEpoch += 1;
     final epoch = ++_pageEpoch;
-    await _pageSubscription?.cancel();
-    _pageSubscription = null;
-    _stopListening();
+    final left = _pageSubscription;
+    try {
+      await left?.cancel();
+    } finally {
+      if (epoch == _pageEpoch && _pageSubscription == left) {
+        _pageSubscription = null;
+      }
+    }
 
     final current = state.valueOrNull;
     if (current != null) {
@@ -329,10 +350,9 @@ class RemoteEditorSnapshotNotifier
   }
 
   void showFetchedPage(RemotePageSnapshot fetched) {
-    _activePagePublicId = fetched.page.publicId;
+    _showPage(fetched.page.publicId);
     _readEpoch += 1;
     _pageEpoch += 1;
-    _stopListening();
     _replacePage(fetched);
   }
 
@@ -367,7 +387,7 @@ class RemoteEditorSnapshotNotifier
   /// last watched may not list it yet.
   Future<void> showRestoredPage(String pagePublicId) async {
     if (_activeStrategyPublicId == null) return;
-    _activePagePublicId = pagePublicId;
+    _showPage(pagePublicId);
     await refresh();
   }
 
@@ -469,7 +489,7 @@ class RemoteEditorSnapshotNotifier
     // A read still on its way must not bring the strategy back.
     _readEpoch += 1;
     _activeStrategyPublicId = null;
-    _activePagePublicId = null;
+    _showPage(null);
     _shareToken = null;
     _lastReconciled = null;
     _disposeSubscriptions();
@@ -504,7 +524,7 @@ class RemoteEditorSnapshotNotifier
       var pageId = _activePagePublicId;
       if (pageId == null || !_opens(shell, pageId)) {
         pageId = _firstPageToOpen(shell);
-        _activePagePublicId = pageId;
+        _showPage(pageId);
       }
       final pageAskedAt = DateTime.now();
       final read = pageId == null
@@ -668,7 +688,13 @@ class RemoteEditorSnapshotNotifier
             shareToken: _shareToken,
           );
       _listenAgain?.cancel();
-      _listen(ListeningToShownPage(pagePublicId));
+      final (:failedAttempts, :showsOnChip) = _unheardSoFar(pagePublicId);
+      _listen(WaitingForShownPage(
+        pagePublicId,
+        failedAttempts: failedAttempts,
+        showsOnChip: showsOnChip,
+      ));
+      _showOnChipIfStillUnheard(pagePublicId);
       _pageSubscription =
           (driveBuild ? HeldPageWatch.of(watch, pagePublicId) : watch).listen(
         (page) {
@@ -714,11 +740,45 @@ class RemoteEditorSnapshotNotifier
     ref.read(shownPageListeningProvider.notifier).state = next;
   }
 
+  void _showPage(String? pagePublicId) {
+    if (pagePublicId == _activePagePublicId) return;
+    _activePagePublicId = pagePublicId;
+    _stopListening();
+  }
+
+  bool get listensAgainLater =>
+      _listenAgain != null || _unheardLongEnough != null;
+
   bool _listensTo(String pagePublicId) => switch (_listening) {
+        WaitingForShownPage(pagePublicId: final listened) ||
         ListeningToShownPage(pagePublicId: final listened) ||
         ShownPageAnswersWithAnError(pagePublicId: final listened) =>
           listened == pagePublicId,
         NoShownPageToListenTo() || NotListeningToShownPage() => false,
+      };
+
+  ({int failedAttempts, bool showsOnChip}) _unheardSoFar(
+    String pagePublicId,
+  ) =>
+      switch (_listening) {
+        WaitingForShownPage(
+          pagePublicId: final page,
+          :final failedAttempts,
+          :final showsOnChip,
+        ) ||
+        ShownPageAnswersWithAnError(
+          pagePublicId: final page,
+          :final failedAttempts,
+          :final showsOnChip,
+        ) ||
+        NotListeningToShownPage(
+          pagePublicId: final page,
+          :final failedAttempts,
+          :final showsOnChip,
+        )
+            when page == pagePublicId =>
+          (failedAttempts: failedAttempts, showsOnChip: showsOnChip),
+        _ => (failedAttempts: 0, showsOnChip: false),
       };
 
   void _stopListening() {
@@ -732,12 +792,13 @@ class RemoteEditorSnapshotNotifier
   }
 
   void _heard(String pagePublicId) {
-    if (_listening case ShownPageAnswersWithAnError(pagePublicId: final page)
+    if (_listening case ListeningToShownPage(pagePublicId: final page)
         when page == pagePublicId) {
-      _unheardLongEnough?.cancel();
-      _unheardLongEnough = null;
-      _listen(ListeningToShownPage(pagePublicId));
+      return;
     }
+    _unheardLongEnough?.cancel();
+    _unheardLongEnough = null;
+    _listen(ListeningToShownPage(pagePublicId));
   }
 
   void _answeredWithAnError(
@@ -759,9 +820,19 @@ class RemoteEditorSnapshotNotifier
         stackTrace: stackTrace,
       );
       ref.read(clientUpgradeRequiredProvider.notifier).noteError(error);
+      if (isTypedConvexNotFoundError(error) ||
+          isTypedConvexForbiddenError(error) ||
+          isShareLinkRevokedError(error)) {
+        _askTheShell();
+      }
     }
     if (_listening is ShownPageAnswersWithAnError) return;
-    _listen(ShownPageAnswersWithAnError(pagePublicId, showsOnChip: false));
+    final (:failedAttempts, :showsOnChip) = _unheardSoFar(pagePublicId);
+    _listen(ShownPageAnswersWithAnError(
+      pagePublicId,
+      failedAttempts: failedAttempts,
+      showsOnChip: showsOnChip,
+    ));
     _showOnChipIfStillUnheard(pagePublicId);
   }
 
@@ -770,20 +841,15 @@ class RemoteEditorSnapshotNotifier
     String pagePublicId,
     ShownPageUnheardBecause because,
   ) {
-    final attempt = switch (_listening) {
-      NotListeningToShownPage(pagePublicId: final page, :final attempt)
-          when page == pagePublicId =>
-        attempt + 1,
-      _ => 1,
-    };
-    final shownAlready = _listening.showsOnChip;
+    final (:failedAttempts, :showsOnChip) = _unheardSoFar(pagePublicId);
+    final attempt = failedAttempts + 1;
     _listen(NotListeningToShownPage(
       pagePublicId,
       because: because,
-      attempt: attempt,
-      showsOnChip: shownAlready || attempt >= 2,
+      failedAttempts: attempt,
+      showsOnChip: showsOnChip || attempt >= 2,
     ));
-    if (attempt == 1) _showOnChipIfStillUnheard(pagePublicId);
+    _showOnChipIfStillUnheard(pagePublicId);
     _listenAgain?.cancel();
     _listenAgain = Timer(_listenAgainAfter(attempt), () {
       _listenAgain = null;
@@ -801,32 +867,48 @@ class RemoteEditorSnapshotNotifier
       : const Duration(seconds: 30);
 
   void _showOnChipIfStillUnheard(String pagePublicId) {
-    _unheardLongEnough?.cancel();
+    if (_unheardLongEnough != null) return;
     _unheardLongEnough = Timer(const Duration(seconds: 3), () {
       _unheardLongEnough = null;
-      switch (_listening) {
-        case ShownPageAnswersWithAnError(
-              pagePublicId: final page,
-              showsOnChip: false
-            )
-            when page == pagePublicId:
-          _listen(ShownPageAnswersWithAnError(page, showsOnChip: true));
-        case NotListeningToShownPage(
-              pagePublicId: final page,
-              :final because,
-              :final attempt,
-              showsOnChip: false,
-            )
-            when page == pagePublicId:
-          _listen(NotListeningToShownPage(
+      final shown = switch (_listening) {
+        WaitingForShownPage(
+          pagePublicId: final page,
+          :final failedAttempts,
+          showsOnChip: false,
+        )
+            when page == pagePublicId =>
+          WaitingForShownPage(
+            page,
+            failedAttempts: failedAttempts,
+            showsOnChip: true,
+          ),
+        ShownPageAnswersWithAnError(
+          pagePublicId: final page,
+          :final failedAttempts,
+          showsOnChip: false,
+        )
+            when page == pagePublicId =>
+          ShownPageAnswersWithAnError(
+            page,
+            failedAttempts: failedAttempts,
+            showsOnChip: true,
+          ),
+        NotListeningToShownPage(
+          pagePublicId: final page,
+          :final because,
+          :final failedAttempts,
+          showsOnChip: false,
+        )
+            when page == pagePublicId =>
+          NotListeningToShownPage(
             page,
             because: because,
-            attempt: attempt,
+            failedAttempts: failedAttempts,
             showsOnChip: true,
-          ));
-        case _:
-          break;
-      }
+          ),
+        _ => null,
+      };
+      if (shown != null) _listen(shown);
     });
   }
 
@@ -928,7 +1010,7 @@ class RemoteEditorSnapshotNotifier
           _keptPage(strategyPublicId, candidate);
     }
     if (page == null) return false;
-    _activePagePublicId = page.page.publicId;
+    _showPage(page.page.publicId);
     final shown = upgradeRemotePageSnapshot(page, shell.header.mapData);
     state = AsyncData(RemoteEditorSnapshot(shell: shell, activePage: shown));
     _reconcilePageMedia(shown);
@@ -1136,10 +1218,14 @@ class RemoteEditorSnapshotNotifier
     }
     // Offline on the copy: coming back online reads again.
     if (_serverCannotAnswer && _showsCopy) return;
+    _askTheShell();
+  }
+
+  void _askTheShell() {
     _refreshDebounce?.cancel();
     _refreshDebounce = Timer(
       const Duration(milliseconds: 120),
-      () => unawaited(_refreshFromServer()),
+      () => unawaited(refresh()),
     );
   }
 
