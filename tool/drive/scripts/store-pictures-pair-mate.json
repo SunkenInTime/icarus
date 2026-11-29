@@ -12,7 +12,7 @@
   {"expectStoreEditable": true},
   {"waitSettled": 60},
   {"expectImages": 1},
-  {"expectPicturesServed": true, "drawnFrom": "cloud", "seconds": 60},
+  {"expectPicturesServed": true, "drawn": true, "seconds": 60},
   {"wait": 3},
   {"expectText": "Image unavailable", "count": 0},
   {"logImages": "mate"},

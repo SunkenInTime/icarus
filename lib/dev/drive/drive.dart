@@ -3178,7 +3178,7 @@ Future<void> _run(Map<String, dynamic> step) async {
     case 'expectPicturesServed':
       _log(await expectPicturesServed(
         c,
-        drawnFromCloud: step['drawnFrom'] == 'cloud',
+        drawn: step['drawn'] == true,
         within: Duration(seconds: ((step['seconds'] ?? 120) as num).toInt()),
       ));
     case 'waitPositions':

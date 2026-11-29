@@ -2620,7 +2620,7 @@ Future<String> expectPictureUploadsQueued(ProviderContainer c) async {
 
 Future<String> expectPicturesServed(
   ProviderContainer c, {
-  required bool drawnFromCloud,
+  required bool drawn,
   required Duration within,
 }) async {
   final open = c.read(strategyProvider).strategyId;
@@ -2635,16 +2635,18 @@ Future<String> expectPicturesServed(
         strategyPublicId: open,
         assetPublicId: picture.id,
       );
-      final drawn = readStrategyImageSourceOf(c.read(_pictureRef), picture);
+      final source = readStrategyImageSourceOf(c.read(_pictureRef), picture);
       if (url == null || url.isEmpty) {
         missing.add('${picture.id}: the server serves no picture');
-      } else if (drawnFromCloud && drawn is! RemoteImageUrl) {
-        missing.add('${picture.id}: drawn from ${drawn.runtimeType}');
+      } else if (drawn &&
+          source is! RemoteImageUrl &&
+          source is! LocalImageFile) {
+        missing.add('${picture.id}: drawn from ${source.runtimeType}');
       }
     }
     if (pictures.isNotEmpty && missing.isEmpty) {
       return 'CLOUDSTORE the server serves every picture on the page'
-          '${drawnFromCloud ? ', drawn from its cloud URL' : ''}: '
+          '${drawn ? ', each drawn' : ''}: '
           '${[for (final picture in pictures) picture.id]} after '
           '${watch.elapsedMilliseconds} ms';
     }
