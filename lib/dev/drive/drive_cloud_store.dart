@@ -388,6 +388,95 @@ String storeExpectNoReadOfDeletedPage(ProviderContainer c) {
   return 'CLOUDSTORE no read of page ${deleted.page} since it was deleted';
 }
 
+Future<String> storeRestorePage(ProviderContainer c) async {
+  final store = _storeOf(c);
+  final strategyId = storedCloudStrategy(c);
+  final read = await store.readStrategy(strategyId);
+  if (read
+      case Found(
+        value: StrategyContent(:final pages, sync: final CloudStrategy cloud),
+      )) {
+    final drawn = [
+      for (final page in pages)
+        if (page is TrashedPage) page.publicId,
+    ];
+    final listed = [
+      for (final page in trashOffered(cloud.queue.shown, pages, DateTime.now()))
+        page.publicId,
+    ];
+    final candidates = {...drawn, ...listed};
+    if (candidates.length != 1) {
+      throw StateError(
+        '$strategyId offers ${candidates.length} pages to restore, not one: '
+        'drawn trashed $drawn, the page list\'s trash $listed',
+      );
+    }
+    final page = candidates.single;
+    final op = PageRestoreOp(opId: const Uuid().v4(), pagePublicId: page);
+    final saved = await store.commitAllAs(
+      _signedIn(c),
+      strategyId,
+      [op],
+      seen: read.value,
+    );
+    if (saved is! Saved) throw StateError('the store did not take it: $saved');
+    return 'CLOUDSTORE committed ${op.opId}: restore page $page of '
+        '$strategyId, drawn from '
+        '${drawn.contains(page) ? 'the row its delete left' : 'the page list\'s trash'}';
+  }
+  throw StateError('the store could not read $strategyId: $read');
+}
+
+Future<List<String>> storeKeepMine(ProviderContainer c) async {
+  final store = _storeOf(c);
+  final strategyId = storedCloudStrategy(c);
+  final CloudStrategy cloud;
+  switch (await store.readStrategy(strategyId)) {
+    case Found(value: StrategyContent(sync: final CloudStrategy found)):
+      cloud = found;
+    case final other:
+      throw StateError('the queue of $strategyId could not be read: $other');
+  }
+  final kept = <String>[];
+  for (final entry in cloud.queue.entries) {
+    if ((entry, cloud.views[entry.id]?.state)
+        case (
+          final PendingOp pending,
+          NeedsUser(reason: RefusedAsPageDeleted()),
+        )) {
+      final replacement = switch (StrategyOp.decode({
+        ...pending.op.toJson(),
+        'opId': const Uuid().v4(),
+      })) {
+        Read(:final value) => value,
+        CouldNotRead(:final problem) => throw StateError(problem),
+      };
+      final recorded = await store.record(_signedIn(c), strategyId, [
+        UserKeptMine(
+          pending.id,
+          replacement,
+          authored: const AuthoredNoRow(),
+        ),
+      ]);
+      if (recorded case Saved(:final value)) {
+        for (final outcome in value.outcomes) {
+          if (outcome case ReportNotApplicable(:final why)) {
+            throw StateError(
+                'keep mine for ${pending.id} was not applied: $why');
+          }
+        }
+      } else {
+        throw StateError('keep mine for ${pending.id} was refused: $recorded');
+      }
+      kept.add('${pending.id} as ${replacement.opId}');
+    }
+  }
+  if (kept.isEmpty) throw StateError('no entry was refused as page deleted');
+  return [
+    for (final each in kept) 'CLOUDSTORE kept mine for $each of $strategyId',
+  ];
+}
+
 Future<String> storeDiscardUnreadable(ProviderContainer c) async {
   final strategyId = storedCloudStrategy(c);
   final discarded = await _storeOf(c).discardUnreadableQueue(
