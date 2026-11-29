@@ -11,6 +11,13 @@ final class SocketLog {
 
   void expectStampsMatch(Iterable<ResultStamp> stamps, String what) {}
 
+  void expectValuesMatch(
+    String udfPath,
+    Map<String, Object?> args,
+    Iterable<({ResultStamp stamp, Object? value})> answers,
+    String what,
+  ) {}
+
   void expectWatchStampsMatch(
     String udfPath,
     Iterable<ResultStamp> stamps,

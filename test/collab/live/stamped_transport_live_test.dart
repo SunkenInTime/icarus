@@ -64,6 +64,20 @@ void main() {
         [tree, api.users.me()],
       ).listen(grouped.add);
       addTearDown(groupWatching.cancel);
+      const ownedArgs = {'scope': 'owned'};
+      final unheld = await transport.queryStamped(
+        'folders:listTree',
+        ConvexObject({'scope': const ConvexString('owned')}),
+      );
+      const rawArgs = {'scope': 'shared'};
+      final raw = <Stamped<ConvexValue>>[];
+      final rawWatching = transport
+          .subscribeStamped(
+            'folders:listTree',
+            ConvexObject({'scope': const ConvexString('shared')}),
+          )
+          .listen(raw.add);
+      addTearDown(rawWatching.cancel);
       final reads = [await tree.stampedOn(transport).fetch()];
       final answers = <String, Stamped<ConvexValue>>{};
 
@@ -243,6 +257,30 @@ void main() {
         everyOpRefused.stamp,
         readAfter.stamp,
       ], 'a stamp');
+      Object? valueOf(Stamped<ConvexValue> answer) => switch (answer) {
+            StampedValue(:final value) => value.toDart(),
+            StampedError(:final error) => fail('$error'),
+          };
+      socketLog.expectValuesMatch(
+        'folders:listTree',
+        ownedArgs,
+        [(stamp: unheld.stamp, value: valueOf(unheld))],
+        'a read of a query nothing held',
+      );
+      await _until(() => raw.isNotEmpty, 'no raw watch answer');
+      socketLog.expectValuesMatch(
+        'folders:listTree',
+        rawArgs,
+        [
+          for (final answer in raw)
+            (stamp: answer.stamp, value: valueOf(answer))
+        ],
+        'a raw watch',
+      );
+      socketLog.expectStampsMatch(
+        [unheld.stamp, for (final answer in raw) answer.stamp],
+        'a raw stamp',
+      );
       socketLog.expectWatchStampsMatch(
         'folders:listTree',
         [for (final result in live) result.stamp],

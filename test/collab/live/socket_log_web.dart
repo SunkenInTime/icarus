@@ -10,23 +10,32 @@ const _harness = r'''
   const Real = globalThis.WebSocket;
   const control = {
     Real, sockets: [], opened: 0, hold: false, held: [], dropOwned: false,
-    owned: new Set(), added: {}, removed: new Set(), sawChunk: false, log: [],
+    heldKinds: [], owned: new Set(), added: {}, addedArgs: {}, removed: new Set(), sawChunk: false, log: [],
   };
   globalThis.icarusSocketControl = control;
-  const time = (ts) => {
-    if (typeof ts === 'number') return ts;
+  const exact = (ts) => {
+    if (typeof ts === 'number') return BigInt(ts);
     if (typeof ts !== 'string') return null;
     const bytes = atob(ts);
     let value = 0n;
     for (let i = bytes.length - 1; i >= 0; i--) {
       value = (value << 8n) | BigInt(bytes.charCodeAt(i));
     }
-    return Number(value);
+    return value;
+  };
+  const time = (ts) => {
+    const value = exact(ts);
+    return value === null ? null : Number(value);
+  };
+  const exactText = (ts) => {
+    const value = exact(ts);
+    return value === null ? null : value.toString();
   };
   control.release = () => {
     control.hold = false;
     const held = control.held;
     control.held = [];
+    control.heldKinds = [];
     held.forEach((deliver) => deliver());
   };
   control.closeAll = () => control.sockets.forEach((socket) => socket.inner.close());
@@ -59,18 +68,29 @@ const _harness = r'''
           const entry = { kind: message.type };
           if (message.type === 'Transition') {
             entry.ts = time(message.endVersion.ts);
+            entry.exactTs = exactText(message.endVersion.ts);
+            entry.identity = message.endVersion.identity;
             entry.queries = message.modifications.map((change) => change.queryId);
+            entry.changes = message.modifications.map((change) => ({
+              queryId: change.queryId,
+              type: change.type,
+              value: change.value === undefined ? null : change.value,
+            }));
           }
           if (message.type === 'MutationResponse') {
             entry.requestId = message.requestId;
             entry.success = message.success;
-            entry.ts = message.success ? time(message.ts) : null;
+            entry.exactTs = message.success ? exactText(message.ts) : null;
           }
           control.log.push(entry);
           if (this.onmessage) this.onmessage({ data });
         };
-        if (control.hold) control.held.push(deliver);
-        else deliver();
+        if (control.hold) {
+          control.held.push(deliver);
+          control.heldKinds.push(message.type);
+        } else {
+          deliver();
+        }
       };
       control.sockets.push(this);
     }
@@ -81,6 +101,7 @@ const _harness = r'''
         for (const change of message.modifications) {
           if (change.type === 'Add') {
             control.added[change.queryId] = change.udfPath;
+            control.addedArgs[change.queryId] = JSON.stringify(change.args);
             if (JSON.stringify(change.args).includes('"owned"')) {
               control.owned.add(change.queryId);
             }
@@ -128,6 +149,11 @@ final class SocketLog {
 
   int get opened => (control['opened']! as JSNumber).toDartInt;
 
+  List<String> get heldKinds => [
+        for (final kind in (control['heldKinds']! as JSArray<JSString>).toDart)
+          kind.toDart,
+      ];
+
   List<Map<String, Object?>> get entries => [
         for (final entry in jsonDecode(
           (control.callMethod<JSString>('logJson'.toJS)).toDart,
@@ -158,10 +184,8 @@ final class SocketLog {
   void expectStampsMatch(Iterable<ResultStamp> stamps, String what) {
     final (:transitions, :opensBefore) = _replay();
     for (final stamp in stamps) {
-      if (stamp.snapshot == 0) {
-        expect(stamp.serverTime, isNull, reason: '$what at snapshot 0');
-        continue;
-      }
+      expect(stamp.snapshot, greaterThan(0),
+          reason: '$what: no answer comes before the first transition');
       expect(stamp.snapshot, lessThanOrEqualTo(transitions.length),
           reason: '$what: snapshot ${stamp.snapshot} of '
               '${transitions.length} transitions');
@@ -170,6 +194,38 @@ final class SocketLog {
           reason: '$what: the server time of transition ${stamp.snapshot}');
       expect(stamp.connection, opensBefore[stamp.snapshot - 1],
           reason: '$what: the socket transition ${stamp.snapshot} came on');
+    }
+  }
+
+  void expectValuesMatch(
+    String udfPath,
+    Map<String, Object?> args,
+    Iterable<({ResultStamp stamp, Object? value})> answers,
+    String what,
+  ) {
+    final (:transitions, opensBefore: _) = _replay();
+    final added = control['added']! as JSObject;
+    final addedArgs = control['addedArgs']! as JSObject;
+    final wanted = _canonical(args);
+    final ids = <int>{
+      for (final id in _jsObjectKeys(added))
+        if ((added[id] as JSString?)?.toDart == udfPath &&
+            _canonical((jsonDecode((addedArgs[id]! as JSString).toDart) as List)
+                    .single) ==
+                wanted)
+          int.parse(id),
+    };
+    expect(ids, isNotEmpty, reason: '$what: no subscription to $udfPath $args');
+    for (final (:stamp, :value) in answers) {
+      final changes = [
+        for (final change
+            in transitions[stamp.snapshot - 1]['changes']! as List)
+          if (ids.contains((change as Map)['queryId'])) change,
+      ];
+      expect(changes, hasLength(1),
+          reason: '$what: transition ${stamp.snapshot} carries the query once');
+      expect(_canonical(value), _canonical(changes.single['value']),
+          reason: '$what: the value transition ${stamp.snapshot} carried');
     }
   }
 
@@ -206,7 +262,7 @@ final class SocketLog {
           entry['kind'] == 'MutationResponse' &&
           entry['requestId'] == sent[index]);
       expect(responseAt, isNonNegative, reason: '$what $index: no response');
-      final committed = log[responseAt]['ts'] as num?;
+      final committed = _exact(log[responseAt]['exactTs']);
       var transitionsBefore = 0;
       for (final entry in log.take(responseAt)) {
         if (entry['kind'] == 'Transition') transitionsBefore++;
@@ -222,7 +278,7 @@ final class SocketLog {
       for (final entry in log.skip(responseAt + 1)) {
         if (entry['kind'] != 'Transition') continue;
         snapshot++;
-        if ((entry['ts']! as num) >= committed) {
+        if (_exact(entry['exactTs'])! >= committed) {
           resolvedAt = snapshot;
           break;
         }
@@ -235,3 +291,24 @@ final class SocketLog {
 
   bool get sawChunk => (control['sawChunk']! as JSBoolean).toDart;
 }
+
+BigInt? _exact(Object? text) =>
+    text == null ? null : BigInt.parse(text as String);
+
+@JS('Object.keys')
+external JSArray<JSString> _keysOf(JSObject value);
+
+List<String> _jsObjectKeys(JSObject value) =>
+    [for (final key in _keysOf(value).toDart) key.toDart];
+
+String _canonical(Object? value) => jsonEncode(_normal(value));
+
+Object? _normal(Object? value) => switch (value) {
+      final Map<Object?, Object?> map => {
+          for (final key in (map.keys.map((key) => '$key').toList()..sort()))
+            key: _normal(map[key]),
+        },
+      final List<Object?> list => [for (final item in list) _normal(item)],
+      final num number when number == number.roundToDouble() => number.toInt(),
+      _ => value,
+    };

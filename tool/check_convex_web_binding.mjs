@@ -123,14 +123,16 @@ for (const [typeName, path] of [
     failures.push(`${typeName} is bound to '${types.get(typeName)?.jsName}', expected '${path}'`);
   }
 }
-const baseMutation = fs
-  .readFileSync(bindingPath, 'utf8')
-  .match(/extension type _JsBaseClient[\s\S]*?external JSPromise<JSAny\?> mutation\(([^)]*)\);/);
-if (!baseMutation || baseMutation[1].split(',').filter((p) => p.trim()).length !== 2) {
-  failures.push(
-    '_JsBaseClient.mutation must take only a name and args: an optimistic update ' +
-      'would call the transition handler with no server transition',
-  );
+const baseClientBinding =
+  fs.readFileSync(bindingPath, 'utf8').match(/extension type _JsBaseClient[\s\S]*?\n\}/)?.[0] ?? '';
+for (const call of ['mutation', 'enqueueMutation']) {
+  const declared = baseClientBinding.match(new RegExp(`external [^\\n]* ${call}\\(([^)]*)\\);`));
+  if (!declared || declared[1].split(',').filter((p) => p.trim()).length !== 2) {
+    failures.push(
+      `_JsBaseClient.${call} must take only a name and args: an optimistic update ` +
+        'would call the transition handler with no server transition',
+    );
+  }
 }
 
 const constructorPath = types.get('_JsConvexClient')?.jsName;
@@ -224,25 +226,48 @@ function checkBundleFacts() {
   fact(failed?.success === false && failed?.errorMessage === 'refused' && failed?.errorData?.code === 'NOT_FOUND',
     'an error a query answers comes with its token, message and data');
 
-  const failing = base.mutation('facts:refuse', {});
-  failing.catch(() => {});
-  const refusedId = socket.sent.filter((message) => message.type === 'Mutation').at(-1).requestId;
+  const refusing = base.enqueueMutation('facts:refuse', {});
+  const refusedId = refusing.requestId;
+  fact(socket.sent.filter((message) => message.type === 'Mutation').at(-1).requestId === refusedId,
+    'an enqueued mutation names the request it sends');
   deliver({ type: 'MutationResponse', requestId: refusedId, success: false, result: 'no', logLines: [] });
   const refusal = calls[1];
   fact(calls.length === 2 && refusal.queries.length === 0 &&
-    refusal.reflectedMutations.length === 1 && refusal.reflectedMutations[0].result.success === false,
-    'a failed mutation calls the handler once, with only its failure');
+    refusal.reflectedMutations.length === 1 && refusal.reflectedMutations[0].result.success === false &&
+    refusal.reflectedMutations[0].requestId === refusedId,
+    'a failed mutation calls the handler once, with only its failure, by its request');
 
   const order = [];
-  const succeeding = base.mutation('facts:write', {}).then(() => order.push('resolved'));
-  const writeId = socket.sent.filter((message) => message.type === 'Mutation').at(-1).requestId;
+  const enqueued = base.enqueueMutation('facts:write', {});
+  const succeeding = enqueued.mutationPromise.then((result) => order.push(result.success ? 'resolved' : 'refused'));
+  const writeId = enqueued.requestId;
   deliver({ type: 'MutationResponse', requestId: writeId, success: true, result: null, ts: encodeTs(2000), logLines: [] });
   fact(calls.length === 2, 'a successful mutation response calls no handler');
-  base.addOnTransitionHandler(() => order.push('handler'));
+  const stopOrdering = base.addOnTransitionHandler(() => {
+    order.push('handler');
+    stopOrdering();
+  });
   transition(2000, [{ type: 'QueryUpdated', queryId, value: 2, logLines: [] }]);
   const covering = calls[2];
-  fact(calls.length === 3 && covering.reflectedMutations.length === 1 && covering.reflectedMutations[0].result.success === true,
-    'the Transition that covers a successful mutation reflects it, in one handler call');
+  fact(calls.length === 3 && covering.reflectedMutations.length === 1 && covering.reflectedMutations[0].result.success === true &&
+    covering.reflectedMutations[0].requestId === writeId,
+    'the Transition that covers a successful mutation reflects it by its request, in one handler call');
+
+  const refusedOnOneStack = base.enqueueMutation('facts:refuse-again', {}).requestId;
+  deliver({ type: 'MutationResponse', requestId: refusedOnOneStack, success: false, result: 'no', logLines: [] });
+  transition(2200, [{ type: 'QueryUpdated', queryId, value: 3, logLines: [] }]);
+  const [alone, changes] = calls.slice(3, 5);
+  fact(calls.length === 5 &&
+    alone.queries.length === 0 && alone.reflectedMutations.length === 1 && alone.reflectedMutations[0].result.success === false &&
+    changes.queries.length === 1 && changes.reflectedMutations.length === 0,
+    'a failed mutation and a Transition delivered on one stack are two handler calls: the failure alone, then the changes');
+
+  transition(2500, [{ type: 'QueryRemoved', queryId: failingId }]);
+  const removal = calls[5];
+  fact(calls.length === 6 && !removal.queries.some((query) => query.token === failingSubscription.queryToken),
+    'a query the server removes is not among the changed queries');
+  fact(!base.hasLocalQueryResultByToken(failingSubscription.queryToken),
+    'a query the server removes no longer has a held result');
 
   socket.onclose({ code: 1006, reason: 'facts' });
   const reconnect = timers.find((timer) => timer.ms < 10_000);
@@ -250,8 +275,8 @@ function checkBundleFacts() {
   const reopened = sockets[sockets.length - 1];
   reopened.onopen();
   fact(base.connectionState().connectionCount === 2, 'a reopen counts one more connection');
-  fact(calls.length === 3, 'a reopen calls no handler');
-  fact(base.localQueryResultByToken(subscription.queryToken) === 2, 'a reopen keeps the held result');
+  fact(calls.length === 6, 'a reopen calls no handler');
+  fact(base.localQueryResultByToken(subscription.queryToken) === 3, 'a reopen keeps the held result');
 
   const transitionInstance = first;
   return {
@@ -265,6 +290,7 @@ function checkBundleFacts() {
       _JsQueryChange: first?.queries[0],
       _JsQueryModification: first?.queries[0]?.modification,
       _JsReflectedMutation: refusal?.reflectedMutations[0],
+      _JsEnqueuedMutation: enqueued,
       _JsFunctionResult: [updated, failed],
       _JsTimestamp: first?.timestamp,
       _JsBaseConnectionState: base.connectionState(),

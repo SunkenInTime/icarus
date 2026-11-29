@@ -654,12 +654,20 @@ extension type _JsBaseClient._(JSObject _) implements JSObject {
   external JSFunction addOnTransitionHandler(JSFunction handler);
   external _JsQuerySubscription subscribe(String name, JSAny? args);
   external JSPromise<JSAny?> mutation(String name, JSAny? args);
+  external _JsEnqueuedMutation enqueueMutation(String name, JSAny? args);
   external JSPromise<JSAny?> action(String name, JSAny? args);
+  external bool hasLocalQueryResultByToken(String token);
   external void setAuth(JSFunction fetchToken, [JSFunction? onChange]);
   external void clearAuth();
   external _JsConnectionState connectionState();
   external JSFunction subscribeToConnectionState(JSFunction callback);
   external JSPromise<JSAny?> close();
+}
+
+@JS()
+extension type _JsEnqueuedMutation._(JSObject _) implements JSObject {
+  external int get requestId;
+  external JSPromise<_JsFunctionResult> get mutationPromise;
 }
 
 @JS()
@@ -688,6 +696,7 @@ extension type _JsQueryModification._(JSObject _) implements JSObject {
 
 @JS()
 extension type _JsReflectedMutation._(JSObject _) implements JSObject {
+  external int get requestId;
   external _JsFunctionResult get result;
 }
 
@@ -731,21 +740,29 @@ final class _OneWatcher extends _Watcher {
   final _Held held;
   final void Function(_JsFunctionResult result, ResultStamp stamp) deliver;
   var active = true;
+  ResultStamp? _delivered;
+
+  void deliverOnce(_JsFunctionResult result, ResultStamp stamp) {
+    if (!active || stamp == _delivered) return;
+    _delivered = stamp;
+    deliver(result, stamp);
+  }
 
   @override
   void changed() {
     final result = held.result;
     final stamp = held.stamp;
-    if (!active || result == null || stamp == null) return;
-    deliver(result, stamp);
+    if (result == null || stamp == null) return;
+    deliverOnce(result, stamp);
   }
 }
 
 final class _GroupWatcher extends _Watcher {
-  _GroupWatcher(this.members, this.current, this.deliver);
+  _GroupWatcher(this.members, this.current, this.liveConnection, this.deliver);
 
   final List<_Held> members;
   final ResultStamp Function() current;
+  final int Function() liveConnection;
   final void Function(List<_JsFunctionResult> results, ResultStamp stamp)
       deliver;
   var active = true;
@@ -754,13 +771,12 @@ final class _GroupWatcher extends _Watcher {
   void changed() {
     if (!active) return;
     final stamp = current();
+    final live = liveConnection();
     final results = <_JsFunctionResult>[];
     for (final member in members) {
       final result = member.result;
       final answered = member.stamp;
-      if (result == null ||
-          answered == null ||
-          answered.connection != stamp.connection) {
+      if (result == null || answered == null || answered.connection != live) {
         return;
       }
       results.add(result);
@@ -806,6 +822,8 @@ final class _StampingWebClient extends ConvexClient {
   JSFunction? _connectionUnsubscribe;
   late ResultStamp _applied;
   final _held = <String, _Held>{};
+  final _awaitedMutations = <int>{};
+  final _mutationStamps = <int, ResultStamp>{};
   final _connectionStates =
       StreamController<WebSocketConnectionState>.broadcast();
   final _authStates = StreamController<bool>.broadcast();
@@ -818,8 +836,17 @@ final class _StampingWebClient extends ConvexClient {
       _JsBaseConnectionState._(_base.connectionState()).connectionCount;
 
   void _applyTransition(_JsClientTransition transition) {
-    for (final reflected in transition.reflectedMutations.toDart) {
-      if (!reflected.result.success) return;
+    final reflected = transition.reflectedMutations.toDart;
+    if (reflected.any((mutation) => !mutation.result.success)) {
+      if (transition.queries.toDart.isNotEmpty) {
+        throw StateError(
+          'The Convex bundle handed over a failed mutation together with '
+          'changed queries, which breaks the rule web stamps rest on: a '
+          'failure comes alone, outside any server transition.',
+        );
+      }
+      _stampMutations(reflected);
+      return;
     }
     final time = transition.timestamp;
     final nanos =
@@ -830,6 +857,7 @@ final class _StampingWebClient extends ConvexClient {
       snapshot: _applied.snapshot + 1,
       serverTime: nanos == 0 ? null : nanos,
     );
+    _stampMutations(reflected);
     final watchers = <_Watcher>{};
     for (final change in transition.queries.toDart) {
       final held = _held[change.token];
@@ -838,8 +866,23 @@ final class _StampingWebClient extends ConvexClient {
       held.stamp = _applied;
       watchers.addAll(held.watchers);
     }
+    for (final held in _held.values) {
+      if (held.result != null &&
+          !_base.hasLocalQueryResultByToken(held.token)) {
+        held.result = null;
+        held.stamp = _applied;
+      }
+    }
     for (final watcher in watchers) {
       watcher.zone.runGuarded(watcher.changed);
+    }
+  }
+
+  void _stampMutations(List<_JsReflectedMutation> reflected) {
+    for (final mutation in reflected) {
+      if (_awaitedMutations.remove(mutation.requestId)) {
+        _mutationStamps[mutation.requestId] = _applied;
+      }
     }
   }
 
@@ -882,8 +925,8 @@ final class _StampingWebClient extends ConvexClient {
     if (held.result != null) {
       scheduleMicrotask(() {
         final result = held.result;
-        if (!watcher.active || result == null || held.stamp == null) return;
-        deliver(result, _heldStamp(held));
+        if (result == null || held.stamp == null) return;
+        watcher.deliverOnce(result, _heldStamp(held));
       });
     }
     return (
@@ -900,7 +943,8 @@ final class _StampingWebClient extends ConvexClient {
   ) {
     final members = <_Held>[];
     final leaves = <void Function()>[];
-    final group = _GroupWatcher(members, () => _applied, deliver);
+    final group =
+        _GroupWatcher(members, () => _applied, () => _connectionCount, deliver);
     try {
       for (final query in queries) {
         final joined = _join(query, (_) => group);
@@ -944,13 +988,19 @@ final class _StampingWebClient extends ConvexClient {
         TimeoutException('Query $name timed out', config.operationTimeout),
       );
     });
-    watch = _watchOne((name: name, args: args), (result, stamp) {
-      if (done) return;
+    try {
+      watch = _watchOne((name: name, args: args), (result, stamp) {
+        if (done) return;
+        done = true;
+        deadline.cancel();
+        scheduleMicrotask(watch.cancel);
+        answered.complete((result: result, stamp: stamp));
+      });
+    } catch (_) {
       done = true;
       deadline.cancel();
-      scheduleMicrotask(watch.cancel);
-      answered.complete((result: result, stamp: stamp));
-    });
+      rethrow;
+    }
     return answered.future;
   }
 
@@ -968,20 +1018,25 @@ final class _StampingWebClient extends ConvexClient {
     required String name,
     required Map<String, Object?> args,
   }) async {
-    final JSAny? result;
+    final enqueued = _base.enqueueMutation(name, _toJsConvex(args));
+    final request = enqueued.requestId;
+    _awaitedMutations.add(request);
+    final _JsFunctionResult result;
     try {
-      result = await _base
-          .mutation(name, _toJsConvex(args))
-          .toDart
+      result = await enqueued.mutationPromise.toDart
           .timeout(config.operationTimeout);
     } on TimeoutException {
+      _awaitedMutations.remove(request);
+      _mutationStamps.remove(request);
       throw TimeoutException(
           'Mutation $name timed out', config.operationTimeout);
-    } catch (error) {
-      if (!_isServerFailure(name, error)) rethrow;
-      return StampedFunctionError(_jsFunctionError(error), _applied);
     }
-    return StampedAnswer(_fromJsConvex(result), _applied);
+    final stamp = _mutationStamps.remove(request) ??
+        (throw StateError(
+          'Mutation $name was answered with no transition naming it, so its '
+          'state is unknown.',
+        ));
+    return _outcome(result, stamp);
   }
 
   @override
@@ -1057,14 +1112,6 @@ final class _StampingWebClient extends ConvexClient {
       ]),
       stamp,
     );
-  }
-
-  bool _isServerFailure(String name, Object? error) {
-    try {
-      return _jsErrorMessage(error as JSAny?).startsWith('[CONVEX M($name)] ');
-    } catch (_) {
-      return false;
-    }
   }
 
   @override
@@ -1212,11 +1259,14 @@ final class _StampingWebClient extends ConvexClient {
     final tokenCallback = ((JSAny? _) {
       return fetchToken().then<JSAny?>((token) => token?.toJS).toJS;
     }).toJS;
+    final zone = Zone.current;
     final authCallback = ((JSBoolean authenticated) {
       if (generation != _authGeneration) return;
       final value = authenticated.toDart;
-      _setAuthenticated(value);
-      onAuthChange?.call(value);
+      zone.runGuarded(() {
+        _setAuthenticated(value);
+        onAuthChange?.call(value);
+      });
     }).toJS;
     _base.setAuth(tokenCallback, authCallback);
     return _WebAuthHandleWrapper(

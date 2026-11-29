@@ -78,8 +78,12 @@ void main() {
       final client = ConvexClient.instance;
       addTearDown(client.dispose);
       var tokensFetched = 0;
+      int? refreshFetchedAt;
       await client.setAuthWithRefresh(
-        fetchToken: () => _mintedToken(++tokensFetched == 1 ? 20 : 7200),
+        fetchToken: () {
+          if (++tokensFetched == 3) refreshFetchedAt = socketLog.entries.length;
+          return _mintedToken(tokensFetched <= 2 ? 20 : 7200);
+        },
       );
       final transport = StampedPlatformTransport(client);
       final api = IcarusConvexApi(transport);
@@ -159,6 +163,15 @@ void main() {
       final cachedWatch =
           await _within(secondListener.future, 'no cached watch answer');
       expect(cachedWatch.stamp.connection, before);
+      final lateGrouped = <Stamped<List<Object?>>>[];
+      subscriptions.add(
+        StampedConvexQuery.watchTogether(transport, [all, owned])
+            .listen(lateGrouped.add),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(lateGrouped, isEmpty,
+          reason: 'a group started after a reopen waits for every member on '
+              'the new connection, though both are held from the old one');
 
       final groupedBeforeRelease = grouped.length;
       control.callMethod<JSAny?>('release'.toJS);
@@ -187,6 +200,9 @@ void main() {
       );
       final after = grouped.skip(groupedBeforeRelease).first;
       expect(after.stamp.connection, greaterThan(before));
+      await _until(
+          () => lateGrouped.isNotEmpty, 'the late group never published');
+      expect(lateGrouped.first.stamp.connection, greaterThan(before));
       final values = (after as StampedValue<List<Object?>>).value;
       expect(_names(values[0]), contains(name));
       expect(_names(values[1]), contains(name));
@@ -229,8 +245,52 @@ void main() {
         'the write after a listener threw',
         sentBefore: 1,
       );
+      int heldAfterResponse(String kind) {
+        final kinds = socketLog.heldKinds;
+        final response = kinds.indexOf('MutationResponse');
+        return response < 0
+            ? 0
+            : kinds.skip(response + 1).where((held) => held == kind).length;
+      }
+
+      control['hold'] = true.toJS;
+      final inFlight = transport.mutationStamped(
+        'folders:create',
+        encodeFoldersCreateArgs(
+          clientProtocolVersion: _protocol,
+          name: 'In flight ${DateTime.now().microsecondsSinceEpoch}',
+          publicId: 'in-flight-${DateTime.now().microsecondsSinceEpoch}',
+        ),
+      );
+      await _until(
+        () => socketLog.heldKinds.contains('MutationResponse'),
+        'the in-flight write was not answered',
+      );
+      unawaited(api.folders.create(
+        clientProtocolVersion: _protocol,
+        name: 'Behind it ${DateTime.now().microsecondsSinceEpoch}',
+        publicId: 'behind-it-${DateTime.now().microsecondsSinceEpoch}',
+      ));
+      await _until(
+        () =>
+            heldAfterResponse('MutationResponse') >= 1 &&
+            heldAfterResponse('Transition') >= 2,
+        'two transitions after the in-flight write were not held',
+      );
+      control.callMethod<JSAny?>('release'.toJS);
+      final landed = await _within(inFlight, 'the in-flight write');
+      expect(landed, isA<StampedValue<ConvexValue>>());
+      socketLog.expectMutationStampsMatch(
+        'folders:create',
+        [landed.stamp],
+        'a write answered in a batch with a later transition',
+        sentBefore: 2,
+      );
+
       socketLog.expectStampsMatch([
         firstStamped.stamp,
+        landed.stamp,
+        for (final update in lateGrouped) update.stamp,
         for (final answer in held) answer.stamp,
         for (final update in grouped) update.stamp,
         cached.stamp,
@@ -244,15 +304,34 @@ void main() {
         'the held watch',
       );
 
+      bool refreshConfirmed() {
+        final fetchedAt = refreshFetchedAt;
+        if (fetchedAt == null) return false;
+        final log = socketLog.entries;
+        final sentAt = [
+          for (final (index, entry) in log.indexed)
+            if (index >= fetchedAt && entry['kind'] == 'send Authenticate')
+              index,
+        ].firstOrNull;
+        if (sentAt == null) return false;
+        final identityBefore = log.take(sentAt).lastWhere(
+            (entry) => entry['kind'] == 'Transition')['identity']! as num;
+        for (final entry in log.skip(sentAt + 1)) {
+          if (entry['kind'] == 'open') return false;
+          if (entry['kind'] == 'Transition' &&
+              (entry['identity']! as num) > identityBefore) {
+            return true;
+          }
+        }
+        return false;
+      }
+
       await _until(
-        () =>
-            socketLog.entries
-                .where((entry) => entry['kind'] == 'send Authenticate')
-                .length >=
-            2,
-        'the client refreshed its token before the first one ran out',
+        refreshConfirmed,
+        'the scheduled token refresh was not confirmed on the same socket',
       );
-      expect(tokensFetched, greaterThanOrEqualTo(2));
+      expect(tokensFetched, greaterThanOrEqualTo(3),
+          reason: 'two short-lived tokens, then the scheduled refresh');
       final afterRefresh = await transport.mutationStamped(
         'folders:create',
         encodeFoldersCreateArgs(
@@ -270,7 +349,7 @@ void main() {
         'folders:create',
         [afterRefresh.stamp],
         'the write after a token refresh',
-        sentBefore: 2,
+        sentBefore: 4,
       );
       socketLog.expectStampsMatch(
         [afterRefresh.stamp, readAfterRefresh.stamp],
