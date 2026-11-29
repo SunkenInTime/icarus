@@ -886,6 +886,30 @@ void main() {
     await lease.release().timeout(const Duration(seconds: 5));
   });
 
+  test(
+    'a write that runs out on time has its read-back wait for what is left '
+    'of the save\'s budget, not a fresh slice: storage answering the '
+    'read-back after more than a slice still settles the save as applied',
+    () async {
+      final engine = IndexedDbEngine(
+        name,
+        patience: const Duration(milliseconds: 500),
+        settleWithin: const Duration(seconds: 5),
+      );
+      final lease = await leaseOf(engine);
+      swallowCompletions(true);
+      answerReadsLate(const Duration(milliseconds: 1200));
+      final outcome = await lease
+          .commit(const [Put('a', 'k', 'v')])
+          .timeout(const Duration(seconds: 10));
+      swallowCompletions(false);
+      answerReadsLate(Duration.zero);
+      expect(outcome, isA<CommitApplied>());
+      expect(valueOf(await lease.read('a', 'k')), 'v');
+      await engine.close();
+    },
+  );
+
   test('a commit whose completion never comes and whose read-back never '
       'answers is in doubt, and release still lets go of the lock', () async {
     final engine = IndexedDbEngine(
