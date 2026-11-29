@@ -317,6 +317,41 @@ RowKey? _outOfPlace(String strategyPublicId, ArrivedBase base) =>
       PageGone() || StrategyGone() => null,
     };
 
+String? _trashOutOfPlace(String strategyPublicId, HeaderRead header) {
+  for (final page in header.trash.entries) {
+    if (page.strategyPublicId != strategyPublicId) {
+      return 'page ${page.publicId} in the trash belongs to another strategy';
+    }
+    if (header.pages.any((live) => live.publicId == page.publicId)) {
+      return 'page ${page.publicId} is in the trash and listed live';
+    }
+  }
+  return null;
+}
+
+QueueEvent _trashInPlace(String strategyPublicId, QueueEvent event) {
+  if (event case BaseArrived(
+    base: final HeaderRead header,
+    :final session,
+    :final point,
+  )) {
+    if (_trashOutOfPlace(strategyPublicId, header) case final problem?) {
+      return BaseArrived(
+        HeaderRead(
+          strategy: header.strategy,
+          pages: header.pages,
+          settings: header.settings,
+          role: header.role,
+          trash: TrashUnreadable(problem),
+        ),
+        session: session,
+        point: point,
+      );
+    }
+  }
+  return event;
+}
+
 List<Row> _rowsOf(ArrivedBase base) => switch (base) {
   HeaderRead(:final strategy, :final pages, :final settings) => [
     strategy,
@@ -784,6 +819,17 @@ extension _CloudStore on LibraryStore {
       HeaderPlaced(row: final ReadableStrategy header) => header,
       _ => null,
     };
+    if ((storedHeader, shown.trashListed) case (
+      final header?,
+      TrashUnreadable(:final problem),
+    )) {
+      _emit(
+        StoredTrashUnreadable(
+          strategyPublicId: header.publicId,
+          problem: problem,
+        ),
+      );
+    }
     if (resultsUnread.isNotEmpty &&
         (unreadable.isNotEmpty || storedHeader == null)) {
       unreadable.insertAll(heldBeforeEntries, resultsUnread);
@@ -2264,7 +2310,10 @@ extension _CloudStore on LibraryStore {
       ),
       now,
     );
-    for (final event in events.map(_atStoredPrecision)) {
+    for (final event
+        in events
+            .map(_atStoredPrecision)
+            .map((event) => _trashInPlace(strategyPublicId, event))) {
       if (event is UserEdited) {
         outcomes.add(const EditsGoThroughCommit());
         continue;

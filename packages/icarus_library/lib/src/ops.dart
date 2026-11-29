@@ -77,6 +77,7 @@ enum OpType {
   pagePatch('page.patch'),
   pageDelete('page.delete'),
   pageReorder('page.reorder'),
+  pageRestore('page.restore'),
   pageSettingsPatch('pageContent.patch'),
   elementAdd('element.add'),
   elementPatch('element.patch'),
@@ -114,6 +115,7 @@ sealed class StrategyOp {
           OpType.pagePatch => _pagePatch(opId, op),
           OpType.pageDelete => _pageDelete(opId, op),
           OpType.pageReorder => _pageReorder(opId, op),
+          OpType.pageRestore => _pageRestore(opId, op),
           OpType.pageSettingsPatch => _pageSettingsPatch(opId, op),
           OpType.elementAdd => _elementAdd(opId, op),
           OpType.elementPatch => _elementPatch(opId, op),
@@ -292,6 +294,11 @@ _Build _pageReorder(String opId, JsonFields op) {
     sortIndex: sortIndex,
     expectedStrategyRevision: expected,
   );
+}
+
+_Build _pageRestore(String opId, JsonFields op) {
+  final pagePublicId = op.string('pagePublicId');
+  return () => PageRestoreOp(opId: opId, pagePublicId: pagePublicId);
 }
 
 _Build _pageSettingsPatch(String opId, JsonFields op) {
@@ -625,6 +632,18 @@ final class PageReorderOp extends StrategyOp {
     'sortIndex': sortIndex,
     'expectedStrategyRevision': expectedStrategyRevision,
   };
+}
+
+final class PageRestoreOp extends StrategyOp {
+  const PageRestoreOp({required super.opId, required this.pagePublicId});
+
+  final String pagePublicId;
+
+  @override
+  OpType get type => OpType.pageRestore;
+
+  @override
+  Map<String, Object?> _fieldsJson() => {'pagePublicId': pagePublicId};
 }
 
 final class PageSettingsPatchOp extends StrategyOp {

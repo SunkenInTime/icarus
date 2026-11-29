@@ -6,6 +6,7 @@ import '../strategy_rows.dart';
 import 'op_facts.dart';
 import 'pending.dart';
 import 'queue.dart';
+import 'shown.dart';
 import 'version.dart';
 
 sealed class Pages {
@@ -74,6 +75,21 @@ StrategyOp _drawnForm(PendingOp entry) =>
       (MadeAs.live, NotRefused()) => withoutFieldBase(entry.op),
       _ => entry.op,
     };
+
+List<ConfirmedTrashedPage> trashOffered(
+  Shown shown,
+  Iterable<PageRow> drawn,
+  DateTime now,
+) {
+  final live = {
+    for (final page in drawn)
+      if (page is LivePage) page.publicId,
+  };
+  return [
+    for (final page in shown.trashListed.entries)
+      if (page.restorableAt(now) && !live.contains(page.publicId)) page,
+  ];
+}
 
 StrategyRowSet visibleOver(StrategyRowSet base, CloudQueue queue, Pages pages) {
   var rows = base;

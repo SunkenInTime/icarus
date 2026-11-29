@@ -239,7 +239,7 @@ Decoded<QueueEntry> decodeEntry(
         stored: plainJson(stored),
       );
     case 'op':
-      final op = fields.decoded('op', StrategyOp.decode);
+      final op = fields.decoded('op', _queuedOp);
       final scope = fields.decoded('scope', _scope);
       final authored = fields.decoded('authored', _authored);
       final authoredIn = fields.whole('authoredIn');
@@ -616,7 +616,7 @@ CloudRowReading<AttemptFact> attemptFromText(int number, String text) =>
         if (fields.json['ops'] case final List<Object?> list
             when list.isNotEmpty) {
           for (final raw in list) {
-            switch (StrategyOp.decode(adoptJson(raw))) {
+            switch (_queuedOp(adoptJson(raw))) {
               case Read(:final value) when ids.add(value.opId):
                 ops.add(value);
               case Read():
@@ -929,7 +929,7 @@ CloudRowReading<LandedWork> landedFromText(
   (json) => JsonFields.read(json, 'landed work', (fields) {
     _versioned(fields, 'landed work');
     if (attempt < 1 || position < 0) fields.reject('an impossible landing');
-    final op = fields.decoded('op', StrategyOp.decode);
+    final op = fields.decoded('op', _queuedOp);
     final revision = fields.whole('revision');
     if (revision < 1) fields.reject('revisions start at 1');
     final life = _lifeOf(fields);
@@ -1283,7 +1283,8 @@ bool _sameHeader(Shown before, Shown after) =>
     _sameInOrder(before.pages, after.pages) &&
     _sameInOrder(before.settings, after.settings) &&
     (identical(before.highest, after.highest) ||
-        _sameListHighest(before, after));
+        _sameListHighest(before, after)) &&
+    before.trashListed == after.trashListed;
 
 bool _sameListHighest(Shown before, Shown after) {
   shownWork.highestCompared += before.highest.length + after.highest.length;
@@ -1322,6 +1323,13 @@ Map<String, Object?> _headerGroup(Shown shown, Iterable<ItemsPiece> items) => {
   }),
   'read': ?_readToJson(shown.list),
   'items': [for (final piece in items) piece.piece]..sort(),
+  ...switch (shown.trashListed) {
+    TrashNotKnown() => const {},
+    TrashKnown(:final pages) => {
+      'trash': [for (final page in pages) page.toJson()],
+    },
+    TrashUnreadable(:final problem) => {'trashUnreadable': problem},
+  },
 };
 
 Map<String, Object?> _pageGroup(Shown shown, String page) => {
@@ -1676,6 +1684,7 @@ ShownReading shownFromGroups(
   final rows = <Target, ShownRow>{};
   ReadState list = const NotReadThisSession();
   final pageReads = <String, ReadState>{};
+  TrashListed trash = const TrashNotKnown();
   for (final MapEntry(key: group, value: text) in texts.entries) {
     final reading = _fromText<void>(
       text,
@@ -1715,6 +1724,10 @@ ShownReading shownFromGroups(
           final pageRows = _shownRows(fields.json['pages']);
           final settingsRows = _shownRows(fields.json['settings']);
           final tops = _highest(fields.json['highest']);
+          final listedTrash = _trashFrom(
+            fields.json['trash'],
+            fields.json['trashUnreadable'],
+          );
           if (pageRows == null || settingsRows == null || tops == null) {
             fields.reject('unreadable shown rows');
           }
@@ -1729,6 +1742,7 @@ ShownReading shownFromGroups(
             form = version;
             named = {...?pieceNames};
             list = owed!;
+            trash = listedTrash;
             strategy = _withLives(strategyRows!, strategyLives!)['strategy'];
             pages.addAll(_withLives(pageRows!, pageLives!));
             settings.addAll(_withLives(settingsRows!, settingsLives!));
@@ -1881,8 +1895,42 @@ ShownReading shownFromGroups(
       highest: highest,
       list: list,
       pageReads: pageReads,
+      trashListed: trash,
     ),
   );
+}
+
+const restoreNotTakenProblem =
+    'a page restore, which this version does not take';
+
+Decoded<StrategyOp> _queuedOp(Object? json) => switch (StrategyOp.decode(
+  json,
+)) {
+  Read(value: PageRestoreOp()) => CouldNotRead(json, restoreNotTakenProblem),
+  final read => read,
+};
+
+TrashListed _trashFrom(Object? raw, Object? unreadable) {
+  if (unreadable case final String problem) return TrashUnreadable(problem);
+  if (unreadable != null) {
+    return const TrashUnreadable('the stored trash marker is not text');
+  }
+  if (raw == null) return const TrashNotKnown();
+  if (raw is! List<Object?>) {
+    return const TrashUnreadable('the stored trash is not a list');
+  }
+  final found = <ConfirmedTrashedPage>[];
+  for (final each in raw) {
+    switch (PageRow.decode(each)) {
+      case Read(value: final ConfirmedTrashedPage page):
+        found.add(page);
+      case Read():
+        return const TrashUnreadable('a stored trash entry is not trashed');
+      case CouldNotRead(:final problem):
+        return TrashUnreadable('a stored trash entry: $problem');
+    }
+  }
+  return TrashKnown(found);
 }
 
 List<String>? _namesFrom(Object? raw) {

@@ -242,6 +242,22 @@ final class NumbersUnreadable implements CommitRefusal, LibraryRefusal {
   String toString() => 'NumbersUnreadable';
 }
 
+final class RestoreNotTaken implements CommitRefusal {
+  const RestoreNotTaken(this.pagePublicId);
+
+  final String pagePublicId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RestoreNotTaken && other.pagePublicId == pagePublicId;
+
+  @override
+  int get hashCode => Object.hash(RestoreNotTaken, pagePublicId);
+
+  @override
+  String toString() => 'RestoreNotTaken($pagePublicId)';
+}
+
 sealed class CopyStopped implements CommitRefusal {
   const CopyStopped(this.pagePublicId);
 
@@ -569,6 +585,30 @@ final class StoredResultsDropped extends StoreChange {
   String toString() =>
       'StoredResultsDropped($strategyPublicId: $group could not be read: '
       '$problem)';
+}
+
+final class StoredTrashUnreadable extends StoreChange {
+  const StoredTrashUnreadable({
+    required this.strategyPublicId,
+    required this.problem,
+  });
+
+  final String strategyPublicId;
+  final String problem;
+
+  @override
+  bool operator ==(Object other) =>
+      other is StoredTrashUnreadable &&
+      other.strategyPublicId == strategyPublicId &&
+      other.problem == problem;
+
+  @override
+  int get hashCode => Object.hash(strategyPublicId, problem);
+
+  @override
+  String toString() =>
+      'StoredTrashUnreadable($strategyPublicId: the stored trash could not be '
+      'read: $problem)';
 }
 
 final class LibraryEdited extends StoreChange {

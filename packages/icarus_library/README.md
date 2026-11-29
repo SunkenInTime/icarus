@@ -15,7 +15,10 @@ the words it uses (Row, Element, Store, Base, Op, Pending op) are the ones in
   `ReadablePageSettings` or `UnreadablePageSettings`; `PageRow` a
   `LivePage`, a `TrashedPage` (`PendingTrashedPage`, deleted by an op the
   server has not confirmed, or `ConfirmedTrashedPage` with the time and who
-  deleted it: `DeletedByYou`, `DeletedByName` or `DeleterUnknown`) or an
+  deleted it: `DeletedByYou`, `DeletedByName` or `DeleterUnknown`, and, as
+  the page list lists it, `restorableUntil`; `restorableAt(now)` is true only
+  before that, so a row the server lists until its daily purge is not offered)
+  or an
   `UnreadablePage`; `ElementRow` a `LiveElement`, `DeletedElement` or
   `UnreadableElement`; `LineupGroupRow` a `LiveLineupGroup`,
   `DeletedLineupGroup` or `UnreadableLineupGroup`. A `ReadableStrategy` has
@@ -23,7 +26,7 @@ the words it uses (Row, Element, Store, Base, Op, Pending op) are the ones in
 - **Payloads**: an element or lineup group payload stays canonical JSON
   (`{kind, payloadVersion, data}`). The app turns it into a drawn item at the
   edge of the editor.
-- **Ops**: the fourteen the server takes, as the sealed `StrategyOp`, sent
+- **Ops**: the fifteen the server takes, as the sealed `StrategyOp`, sent
   exactly as the app sends them today (`toJson`).
 - **`applyOp`**: given a strategy's rows and an op, the rows the server would
   hold after accepting it, what an undo puts back, and which rows and fields
@@ -157,8 +160,9 @@ the words it uses (Row, Element, Store, Base, Op, Pending op) are the ones in
   turns it into an op against the rows as they are when the user presses
   undo, with their current revisions, so a run of undos works for every
   row kind. It answers `UndoReady(op)`; `RestoreFromTrash(page)` for a
-  deleted page, since restoring from the trash is a call of its own and
-  not an op; `NothingToUndo` when every field is already back; or
+  deleted page, which the app still restores with a call of its own (the
+  store refuses a `PageRestoreOp` until #931); `NothingToUndo` when every
+  field is already back; or
   `UndoBlocked` with `TargetGone`, `TargetUnreadable`, `ChangedSince` (a
   field the edit wrote now holds something else, so the undo would
   overwrite a change not in the history being undone) or `CannotClear`.
@@ -1535,7 +1539,41 @@ refused (`NumbersUnreadable`), and local strategies are untouched. Getting out o
 
 **Reads never commit.** `readStrategy` and `readPage` return the drawn rows
 (the cached rows with landed work and then the queue applied) and the queue's
-views and tally, as recorded. Finding a held queue changes the summary in
+views and tally, as recorded. The store takes no page restore yet (#931): a
+`PageRestoreOp` given to `commitAs` or `commitAllAs`, alone or in a batch, for
+a cloud or a local strategy, is refused at commit as `RestoreNotTaken(page)`,
+with nothing stored, queued or drawn, and Keep Mine refuses one as a
+replacement. The queue takes no restore entry at all: a restore cannot be made
+into an edit, and a stored queue row that holds one (pending, in an attempt,
+landed, or set aside) does not decode, so that strategy's queue is held like
+any stored row this build cannot take, with the problem "a page restore,
+which this version does not take". No build that reaches a player writes such
+a row. The trashed pages a page list
+carries beside its live pages when it asks for them (`HeaderRead.trash`) are
+kept as `Shown.trashListed` and stored with the list. It is known (its
+entries), not known, or unreadable, and it keeps the stamp of the reply that
+carried it (`Shown.trashAt`, held in memory only). A reply that did not ask
+changes neither. A reply that carried the trash (one that asked and got none
+makes it known and empty, which is also what a viewer's list is) replaces it
+when its stamp is newer than the side list's own, whether or not the reply's
+pages were taken or turned away as older; two replies at one stamp that differ
+are reported (`ReportSameOrderDiffers`); no other result touches it. Across a
+strategy being replaced, a trash list carried by a reply older than the one
+that adopted the new life is not taken (the reply is behind the fence), so the
+list stays not known until the next read that asks for it. A trash
+entry that belongs to another strategy, or whose page the same reply lists
+live, makes that reply's trash unreadable when it is taken, with the live list
+taken as usual; the saved list is not checked again, since it passed this when
+it was taken. A trash
+entry that cannot be read costs only the trash: the side list becomes
+unreadable and is reported where it is set (`ReportTrashUnreadable`), and the
+live list is taken as normal. A stored side list that cannot be read, or a
+stored mark of it that is not text, loads as unreadable and is reported as the
+copy loads (`StoredTrashUnreadable`); a store written before it was kept reads
+it as not known. Nothing draws, counts or acts on a page from it: it is read
+only by `trashOffered` (the entries still restorable now that the drawn rows do
+not hold live), and by storing, loading, copying and equality.
+Finding a held queue changes the summary in
 memory to the counts of the cached rows the held pages draw, saved with the
 next commit. Drawing a page loads the pages that hold
 the rows its queued and landed work act on, so a page draws the same in a

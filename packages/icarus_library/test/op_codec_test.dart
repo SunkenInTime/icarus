@@ -73,6 +73,7 @@ void main() {
       sortIndex: 3,
       expectedStrategyRevision: 2,
     ),
+    const PageRestoreOp(opId: 'h2', pagePublicId: 'p'),
     const PageSettingsPatchOp(
       opId: 'i',
       pagePublicId: 'p',

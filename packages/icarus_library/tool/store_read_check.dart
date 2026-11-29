@@ -144,6 +144,7 @@ Map<String, Object?> _shown(Shown shown) => {
     for (final MapEntry(:key, :value) in shown.pageReads.entries)
       key: _debt(value),
   },
+  'trash': '${shown.trashListed}',
 };
 
 Object? _sync(StrategySync sync) => switch (sync) {

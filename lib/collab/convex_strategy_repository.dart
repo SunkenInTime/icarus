@@ -273,6 +273,7 @@ class ConvexStrategyRepository {
                 strategyPublicId: strategyPublicId,
                 shareToken: _optional(shareToken),
                 accountSubject: _optional(accountSubject),
+                includeTrashed: const ConvexOptional.present(true),
               )
               .fetch(),
         ),
@@ -289,6 +290,7 @@ class ConvexStrategyRepository {
             strategyPublicId: strategyPublicId,
             shareToken: _optional(shareToken),
             accountSubject: _optional(accountSubject),
+            includeTrashed: const ConvexOptional.present(true),
           )
           .stampedOn(_stampedTransport)
           .watch()
@@ -330,17 +332,41 @@ class ConvexStrategyRepository {
 
   ConvexQuery<StrategyGetPageListResult> _pageListQuery(
     String strategyPublicId,
-    String accountSubject,
-  ) =>
+    String accountSubject, {
+    bool withTrash = false,
+  }) =>
       _api.strategy.getPageList(
         clientProtocolVersion: currentCloudProtocolVersion.toDouble(),
         strategyPublicId: strategyPublicId,
         accountSubject: ConvexOptional.present(accountSubject),
+        includeTrashed: withTrash
+            ? const ConvexOptional.present(true)
+            : const ConvexOptional.absent(),
       );
 
   RemotePageList _pageList(StrategyGetPageListResult result) => RemotePageList(
         header: _strategyHeader(result.header),
         pages: result.pages.map(_fullPage).toList(growable: false),
+        trashedPages: result.trashedPages.isPresent
+            ? [for (final page in result.trashedPages.value) _trashedPage(page)]
+            : null,
+      );
+
+  RemoteTrashedPage _trashedPage(
+    StrategyGetPageListResultTrashedPagesItem page,
+  ) =>
+      RemoteTrashedPage(
+        publicId: page.publicId,
+        strategyPublicId: page.strategyPublicId,
+        name: page.name,
+        isAutoNamed: page.isAutoNamed.isPresent ? page.isAutoNamed.value : null,
+        sortIndex: page.sortIndex,
+        isAttack: page.isAttack,
+        revision: page.revision,
+        createdAt: page.createdAt,
+        deletedAt: page.deletedAt,
+        deletedBy: page.deletedBy.toDart(),
+        restorableUntil: page.restorableUntil,
       );
 
   ConvexQuery<PageGetSnapshotResult> _pageQuery(
@@ -380,7 +406,7 @@ class ConvexStrategyRepository {
     required String accountSubject,
   }) async =>
       _mapStamped(
-        await _pageListQuery(strategyPublicId, accountSubject)
+        await _pageListQuery(strategyPublicId, accountSubject, withTrash: true)
             .stampedOn(_stampedTransport)
             .fetch(),
         _pageList,

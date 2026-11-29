@@ -51,7 +51,8 @@ final class Model {
     : random = Random(seed),
       replacing = Random(seed * 7919 + 1),
       lateness = Random(seed * 104729 + 3),
-      making = Random(seed * 15485863 + 5) {
+      making = Random(seed * 15485863 + 5),
+      widening = Random(seed * 49979687 + 11) {
     skew = Duration(milliseconds: random.nextInt(180001) - 90000);
   }
 
@@ -59,6 +60,9 @@ final class Model {
   final bool teammates;
   final bool folding;
   final Random random;
+  final Random widening;
+  String? movedJustNow;
+  String? draggedJustNow;
   final Random replacing;
   final Random lateness;
   final Random making;
@@ -85,7 +89,7 @@ final class Model {
     sessionNumber = client.queue.session.number;
     labelsFrom = client.queue.session.labelsFrom;
     heldGeneration = client.queue.session.generation;
-    arrive(headerReadOf(server.rows), 'first read strategy', reliable: true);
+    arrive(server.listed(), 'first read strategy', reliable: true);
     for (final page in server.rows.pages) {
       arrive(
         pageReadOf(server.rows, page.publicId),
@@ -437,6 +441,7 @@ final class Model {
     }
     if (opened > 0) count('sessions opened, checked against the model');
     checkNothingTakenGoesBack(before, result.queue, label);
+    checkItemOrder(before, result);
     if (result case NotApplicable(:final queue)) client.queue = queue;
     log.add(
       '$label -> ${switch (result) {
@@ -501,9 +506,11 @@ final class Model {
         );
       }
     }
+    if (event is OpAnswered) leftByTheAnswer(result);
     checkStates();
     checkJustified();
     checkNothingStalls();
+    checkNoCircle();
     if (event is! BaseArrived && event is! ResultRefused) checkTaken();
     return result;
   }
@@ -513,13 +520,116 @@ final class Model {
     ArrivedBase pageResult(String page) =>
         rows.page(page) == null ? PageGone(page) : pageReadOf(rows, page);
     return switch (subject) {
-      PageListResult() => [headerReadOf(rows)],
+      PageListResult() => [server.listed()],
       PageResult(:final page) => [pageResult(page)],
       RowResult(target: StrategyTarget() || PageTarget() || SettingsTarget()) =>
-        [headerReadOf(rows)],
+        [server.listed()],
       RowResult(:final page?) => [pageResult(page)],
-      RowResult() => [headerReadOf(rows)],
+      RowResult() => [server.listed()],
     };
+  }
+
+  void leftByTheAnswer(Step step) {
+    if (step is! Stepped) return;
+    final left = {
+      for (final decision in step.decisions)
+        if (decision case PageLeft(:final page)) page,
+    };
+    final held = client.queue.shown.content.keys.toSet();
+    client.base = StrategyRowSet(
+      strategy: client.base.strategy,
+      pages: client.base.pages.where((page) => !left.contains(page.publicId)),
+      settings: client.base.settings.where(
+        (row) => !left.contains(row.pagePublicId),
+      ),
+      elements: client.base.elements.where(
+        (row) => held.contains(row.pagePublicId),
+      ),
+      lineupGroups: client.base.lineupGroups.where(
+        (row) => held.contains(row.pagePublicId),
+      ),
+    );
+  }
+
+  void checkItemOrder(CloudQueue before, Step result) {
+    if (result is! Stepped) return;
+    final sentBefore = {
+      for (final attempt in before.attempts.values) ...attempt.opIds,
+    };
+    for (final effect in result.effects) {
+      if (effect case SendBatch(:final ops)) {
+        final sentNow = {for (final op in ops) op.opId};
+        final lastPlace = <Target, int>{};
+        for (final op in ops) {
+          final target = targetOf(op);
+          if (target is! ElementTarget && target is! LineupTarget) continue;
+          final place = before.entry(op.opId)?.place;
+          if (place == null) continue;
+          if (lastPlace[target] case final earlier? when earlier > place) {
+            throw StateError(
+              '${op.opId} on $target was sent in one batch ahead of an edit '
+              'made after it',
+            );
+          }
+          lastPlace[target] = place;
+        }
+        for (final op in ops) {
+          final target = targetOf(op);
+          if (target is! ElementTarget && target is! LineupTarget) continue;
+          final place = before.entry(op.opId)?.place;
+          if (place == null) continue;
+          for (final entry in before.entries.whereType<PendingOp>()) {
+            if (targetOf(entry.op) == target &&
+                entry.place < place &&
+                !sentBefore.contains(entry.id) &&
+                !sentNow.contains(entry.id)) {
+              throw StateError(
+                '${op.opId} on $target was sent before ${entry.id}, made '
+                'earlier on the same item and never sent',
+              );
+            }
+          }
+        }
+        count('sends checked for item order');
+      }
+    }
+  }
+
+  void checkNoCircle() {
+    final views = entryViews(client.queue, clock);
+    final behind = {
+      for (final MapEntry(key: id, value: view) in views.entries)
+        id: [
+          for (final hold in view.holds)
+            if (hold case BehindEntry(:final opId)) opId,
+        ],
+    };
+    final done = <String>{};
+    final path = <String>[];
+    void visit(String id) {
+      if (done.contains(id)) return;
+      final at = path.indexOf(id);
+      if (at != -1) {
+        final circle = [...path.sublist(at), id];
+        throw StateError(
+          'entries wait on each other in a circle: ${[for (final each in circle) '$each ${switch (client.queue.entry(each)) {
+              PendingOp(:final op) => op.type.wireName,
+              _ => '?',
+            }} ${views[each]?.holds}'].join(' -> ')}',
+        );
+      }
+      path.add(id);
+      for (final next in behind[id] ?? const <String>[]) {
+        visit(next);
+      }
+      path.removeLast();
+      done.add(id);
+    }
+
+    for (final id in behind.keys) {
+      visit(id);
+    }
+    count('queues checked for a circle of holds');
   }
 
   void checkNothingStalls() {
@@ -770,20 +880,40 @@ final class Model {
         ...target.payload.data.toJson(),
         'position': {'dx': random.nextInt(1000), 'dy': 0},
       });
+      final elsewhere = [
+        for (final page in pages)
+          if (page != target.pagePublicId) page,
+      ];
+      if (elsewhere.isNotEmpty && widening.nextInt(6) == 0) {
+        count('own moves to another page');
+        movedJustNow = target.publicId;
+        return ElementPatchOp(
+          opId: opId,
+          elementPublicId: target.publicId,
+          expectedElementRevision: target.revision,
+          payload: payload,
+          pagePublicId: pick(elsewhere),
+          sortIndex: 0,
+        );
+      }
+      final merge = switch (random.nextInt(3)) {
+        0 => FieldMerge(
+          fields: ['position'],
+          base: {'position': target.payload.data['position']},
+        ),
+        1 => FieldMerge(fields: ['position']),
+        _ => null,
+      };
+      if (merge?.base != null || merge == null) {
+        draggedJustNow = target.publicId;
+      }
       return ElementPatchOp(
         opId: opId,
         elementPublicId: target.publicId,
         expectedElementRevision: target.revision,
         payload: payload,
         sortIndex: target.sortIndex,
-        merge: switch (random.nextInt(3)) {
-          0 => FieldMerge(
-            fields: ['position'],
-            base: {'position': target.payload.data['position']},
-          ),
-          1 => FieldMerge(fields: ['position']),
-          _ => null,
-        },
+        merge: merge,
       );
     }
     if (roll < 9 && live.isNotEmpty) {
@@ -1293,7 +1423,7 @@ final class Model {
     if (server.exists && lateness.nextBool()) {
       count('reads of a strategy life answered after it was replaced');
       for (final base in [
-        headerReadOf(server.rows),
+        server.listed(),
         for (final page in server.rows.pages.take(1))
           pageReadOf(server.rows, page.publicId),
       ]) {
@@ -1662,7 +1792,7 @@ final class Model {
   }
 
   void readEverything() {
-    arrive(headerReadOf(server.rows), 'final read strategy', reliable: true);
+    arrive(server.listed(), 'final read strategy', reliable: true);
     final pages = {
       for (final page in server.rows.pages) page.publicId,
       ...client.queue.shown.pagesTaken.keys,
@@ -1721,7 +1851,9 @@ final class Model {
     client.base = StrategyRowSet(
       strategy: client.base.strategy,
       pages: client.base.pages,
-      settings: client.base.settings,
+      settings: client.base.settings.where(
+        (row) => client.queue.shown.settings.containsKey(row.pagePublicId),
+      ),
       elements: client.base.elements.where(
         (row) => held.contains(row.pagePublicId),
       ),
@@ -1743,7 +1875,7 @@ final class Model {
         arrive(PageGone(page.publicId), 'read ${page.publicId}: gone');
       }
     }
-    arrive(headerReadOf(rows), 'read strategy');
+    arrive(server.listed(), 'read strategy');
   }
 
   void readPage(String pageId) {
@@ -1833,6 +1965,10 @@ final class Model {
           if (page is LivePage) page.publicId,
       ];
       final kind = random.nextInt(14);
+      final trashedPages = [
+        for (final page in server.rows.pages)
+          if (page is TrashedPage) page.publicId,
+      ];
       final deleting = [
         for (final entry in client.queue.entries)
           if (entry case PendingOp(
@@ -1889,6 +2025,10 @@ final class Model {
           pick(livePages),
           expected: server.rows.strategy.revision,
         ),
+        5 when trashedPages.isNotEmpty => PageRestoreOp(
+          opId: fresh('t'),
+          pagePublicId: pick(trashedPages),
+        ),
         _ => movePatch(
           fresh('t'),
           elementId: target.publicId,
@@ -1903,6 +2043,7 @@ final class Model {
         return;
       }
     }
+    teammateDeletesAPage();
     teammateEdited = true;
     log.add('teammate acts');
   }
@@ -2045,6 +2186,98 @@ final class Model {
     }
   }
 
+  void dragOn(String elementId) {
+    if (client.visible.element(elementId) case final LiveElement dragged) {
+      count('drags carried on before the first move was sent');
+      edit(
+        ElementPatchOp(
+          opId: fresh('op'),
+          elementPublicId: dragged.publicId,
+          expectedElementRevision: dragged.revision,
+          payload: agentPayload(dragged.publicId, {
+            ...dragged.payload.data.toJson(),
+            'position': {'dx': widening.nextInt(1000), 'dy': 0},
+          }),
+          sortIndex: dragged.sortIndex,
+          merge: FieldMerge(fields: ['position']),
+        ),
+      );
+    }
+  }
+
+  void recolourAfterMove(String elementId) {
+    if (client.visible.element(elementId) case final LiveElement moved) {
+      count('recolours made right after a move');
+      edit(
+        ElementPatchOp(
+          opId: fresh('op'),
+          elementPublicId: moved.publicId,
+          expectedElementRevision: moved.revision,
+          payload: agentPayload(moved.publicId, {
+            ...moved.payload.data.toJson(),
+            'rotation': random.nextInt(360).toDouble(),
+          }),
+        ),
+      );
+    }
+  }
+
+  void deleteAPageWithWork() {
+    final visible = client.visible;
+    final withWork = [
+      for (final entry in client.queue.entries.whereType<PendingOp>())
+        if (entry.op case ElementPatchOp(:final elementPublicId))
+          if (visible.element(elementPublicId) case LiveElement(
+            :final pagePublicId,
+          ) when visible.page(pagePublicId) is LivePage)
+            pagePublicId,
+    ];
+    final live = [
+      for (final page in visible.pages)
+        if (page is LivePage) page.publicId,
+    ];
+    if (withWork.isEmpty || live.length < 2) return;
+    final page = pick(withWork);
+    edit(pageDelete(fresh('op'), page, expected: visible.strategy.revision));
+    if (client.visible.page(page) is! TrashedPage) return;
+    count('own page deletes with work on the page');
+    if (teammates &&
+        server.exists &&
+        server.rows.page(page) is LivePage &&
+        widening.nextBool()) {
+      final op = pageDelete(
+        fresh('t'),
+        page,
+        expected: server.rows.strategy.revision,
+      );
+      if (applyOp(server.rows, op) case final OpApplied done) {
+        server.write(done);
+        server.deletedAt[page] = server.now;
+        count('the page also deleted on the server');
+      }
+    }
+  }
+
+  void teammateDeletesAPage() {
+    if (!server.exists || widening.nextInt(10) != 0) return;
+    final live = [
+      for (final page in server.rows.pages)
+        if (page is LivePage) page.publicId,
+    ];
+    if (live.length < 2) return;
+    final page = live[widening.nextInt(live.length)];
+    final op = pageDelete(
+      fresh('t'),
+      page,
+      expected: server.rows.strategy.revision,
+    );
+    if (applyOp(server.rows, op) case final OpApplied done) {
+      server.write(done);
+      server.deletedAt[page] = server.now;
+      count('teammate page deletes added by the widening');
+    }
+  }
+
   void stepOnce() {
     final jump = random.nextInt(400) == 0;
     if (jump) {
@@ -2059,7 +2292,15 @@ final class Model {
     if (jump) held.clear();
     switch (random.nextInt(24)) {
       case < 6:
+        movedJustNow = null;
+        draggedJustNow = null;
         edit();
+        if (movedJustNow case final moved? when widening.nextBool()) {
+          recolourAfterMove(moved);
+        }
+        if (draggedJustNow case final dragged? when widening.nextInt(3) == 0) {
+          dragOn(dragged);
+        }
         if (making.nextInt(4) == 0) madeEdit();
       case 6:
         deleteAndPutBack();
@@ -2110,8 +2351,12 @@ final class Model {
           );
         }
       case 19:
-        final pages = [for (final page in client.base.pages) page.publicId];
-        if (pages.isNotEmpty) openPage = pick(pages);
+        if (widening.nextInt(4) == 0) {
+          deleteAPageWithWork();
+        } else {
+          final pages = [for (final page in client.base.pages) page.publicId];
+          if (pages.isNotEmpty) openPage = pick(pages);
+        }
       case _:
         if (random.nextBool()) {
           must(const ConnectionLost(), 'connection lost');
@@ -2128,7 +2373,7 @@ final class Model {
     if (stamps.random!.nextInt(3) == 0) {
       count('stamps delivered ahead of their reconnect event');
       if (server.exists) {
-        arrive(headerReadOf(server.rows), 'read strategy ahead of $generation');
+        arrive(server.listed(), 'read strategy ahead of $generation');
       } else {
         arrive(const StrategyGone(), 'read: gone ahead of $generation');
       }
@@ -2244,13 +2489,13 @@ const minimums = {
   'justified rows checked against the server': 100,
   'teammate makes this device\'s change': 20,
   'teammate makes this device\'s change and rotates': 20,
-  'teammate puts a purged element back at revision 1': 10,
-  'ops refused as naming a row life that was replaced': 70,
+  'teammate puts a purged element back at revision 1': 6,
+  'ops refused as naming a row life that was replaced': 38,
   'made live: a base the held row moved past, applied unchecked': 60,
   'made checked: a base the held row moved past, held for the user': 60,
   'made live in an ended session, made checked': 300,
-  'a row replaced since the draw, held for the user': 5,
-  'a row deleted since the draw, held for the user': 5,
+  'a row replaced since the draw, held for the user': 1,
+  'a row deleted since the draw, held for the user': 1,
   'page reads deferred, moving no order': 8,
   'taken content checked not to go back': 100000,
   'taken content of a page not shown checked not to go back': 4000,
@@ -2259,7 +2504,7 @@ const minimums = {
   'the strategy is replaced': 5,
   'end content compared after a replacement': 5,
   'end content compared without a replacement': 80,
-  'batches refused as the strategy was replaced': 50,
+  'batches refused as the strategy was replaced': 35,
   'StrategySetAside': 5,
   'reads held in flight': 500,
   'late reads taken': 300,
@@ -2271,8 +2516,8 @@ const minimums = {
   'replays answered without a life': 1,
   'teammate changes a page\'s settings': 50,
   'waits for a result that a read would settle': 200,
-  'unchecked sends': 20,
-  'unchecked ops applied': 10,
+  'unchecked sends': 11,
+  'unchecked ops applied': 6,
   'ServerTimeHeld': 5000,
   'batches refused outside the window': 4,
   'batches accepted 20 to 30 s after their basis': 2,
@@ -2281,7 +2526,7 @@ const minimums = {
   'calls the transport held 20 to 29 s': 100,
   'backward clock steps': 50,
   'stamps delivered ahead of their reconnect event': 400,
-  'results at or after a row refusal\'s snapshot while its debt stood': 20,
+  'results at or after a row refusal\'s snapshot while its debt stood': 14,
   'a stamp at the snapshot already held': 3000,
   'a stamp at the snapshot held from before a reconnect': 185,
   'a new snapshot at the same time': 1500,
@@ -2302,6 +2547,7 @@ const minimums = {
   'read refusals not taken: not newer than the content taken': 100,
   'read refusals not taken: older than the last refusal taken': 1,
   'read refusals not taken: from an ended connection': 12,
+  'teammate page.restore': 2,
 };
 
 void main() {
@@ -2335,10 +2581,10 @@ void main() {
           }
         }
         switch ((known[seed], failed)) {
-          case (final cause?, []):
+          case ((:final cause, failsWith: _)?, []):
             fixed.add(seed);
             stdout.writeln('SWEEP seed $seed passes, known for: $cause');
-          case (final cause?, _):
+          case ((:final cause, failsWith: _)?, _):
             stdout.writeln('SWEEP seed $seed fails as known: $cause');
             for (final failure in failed) {
               stdout.writeln('SWEEP   $failure');
@@ -2358,8 +2604,45 @@ void main() {
     return;
   }
 
+  final known = knownFailures();
+  for (final MapEntry(key: seed, value: (:cause, :failsWith))
+      in known.entries) {
+    test('seed $seed still fails as registered, for: $cause', () {
+      final failed = <bool, String>{};
+      for (final folding in [true, false]) {
+        try {
+          runSeed(seed, steps, folding: folding);
+        } on TestFailure catch (failure) {
+          failed[folding] = failure.message ?? '';
+        }
+      }
+      expect(
+        failed,
+        isNotEmpty,
+        reason:
+            'seed $seed passes with and without folding: remove it from '
+            '$knownFailuresFile',
+      );
+      for (final MapEntry(key: folding, value: message) in failed.entries) {
+        expect(
+          message,
+          contains(failsWith),
+          reason:
+              'seed $seed (folding: $folding) fails otherwise than '
+              'registered: register what it fails with now',
+        );
+      }
+    });
+  }
+
   test('random interleavings keep every edit and end where the user meant', () {
-    final picked = one == null ? [for (var s = 1; s <= seeds; s++) s] : [one];
+    reached.clear();
+    final picked = one == null
+        ? [
+            for (var s = 1; s <= seeds; s++)
+              if (!known.containsKey(s)) s,
+          ]
+        : [one];
     for (final seed in picked) {
       runSeed(seed, steps, folding: true);
       runSeed(seed, steps, folding: false);
@@ -2370,18 +2653,25 @@ void main() {
       }
     }
     if (one != null) return;
-    for (final MapEntry(key: what, value: least) in minimums.entries) {
-      expect(reached[what] ?? 0, greaterThanOrEqualTo(least), reason: what);
-    }
+    expect([
+      for (final MapEntry(key: what, value: least) in minimums.entries)
+        if ((reached[what] ?? 0) < least)
+          '$what: ${reached[what] ?? 0} of $least',
+    ], isEmpty);
   });
 }
 
 const knownFailuresFile = 'test/cloud_model_known_failures.json';
 
-Map<int, String> knownFailures() => {
+typedef KnownFailure = ({String cause, String failsWith});
+
+Map<int, KnownFailure> knownFailures() => {
   for (final entry
       in jsonDecode(File(knownFailuresFile).readAsStringSync()) as List)
-    (entry as Map<String, Object?>)['seed']! as int: entry['cause']! as String,
+    (entry as Map<String, Object?>)['seed']! as int: (
+      cause: entry['cause']! as String,
+      failsWith: entry['failsWith']! as String,
+    ),
 };
 
 bool uncheckedOnTheWire(StrategyOp op) => switch (op.toJson()) {

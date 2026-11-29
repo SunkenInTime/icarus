@@ -54,6 +54,20 @@ final class Server {
   int sends = 0;
   int nextLife = addedLife;
   final heldIds = <String>{};
+  final deletedAt = <String, DateTime>{};
+  DateTime now = listedDeletedAt;
+
+  HeaderRead listed({bool asked = true, bool viewer = false}) =>
+      headerReadOf(rows, deletedAtOf: deletedAt, asked: asked, viewer: viewer);
+
+  bool _restorable(String pagePublicId) => switch (rows.page(pagePublicId)) {
+    final TrashedPage page =>
+      page.strategyPublicId == rows.strategy.publicId &&
+          (deletedAt[pagePublicId] ?? listedDeletedAt).isAfter(
+            now.subtract(trashRetention),
+          ),
+    _ => true,
+  };
 
   Server copy() => Server()
     ..rows = rows
@@ -64,6 +78,8 @@ final class Server {
     ..sends = sends
     ..nextLife = nextLife
     ..heldIds.addAll(heldIds)
+    ..deletedAt.addAll(deletedAt)
+    ..now = now
     ..appliedBeforePurge.addAll(appliedBeforePurge);
 
   final appliedBeforePurge = <String>{};
@@ -260,6 +276,8 @@ final class Server {
       LineupGroupAddOp(:final lineupPublicId, expectedLineupRevision: _?)
           when rows.lineupGroup(lineupPublicId) == null =>
         RejectionReason.notFound,
+      PageRestoreOp(:final pagePublicId) when !_restorable(pagePublicId) =>
+        RejectionReason.notFound,
       _ => null,
     };
     if (heldBy != null) {
@@ -285,6 +303,14 @@ final class Server {
       case final OpApplied done:
         write(done);
         applied = true;
+        switch (op) {
+          case PageDeleteOp(:final pagePublicId):
+            deletedAt[pagePublicId] = now;
+          case PageRestoreOp(:final pagePublicId):
+            deletedAt.remove(pagePublicId);
+          case _:
+            break;
+        }
         answer = AppliedAnswer(
           op.opId,
           revision: visibleRevision(rows, op)!,

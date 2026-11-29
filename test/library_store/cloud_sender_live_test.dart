@@ -845,6 +845,10 @@ void main() {
           live.arguments['strategy:getPageList']!.single['accountSubject'],
           servedAccount.subject,
         );
+        expect(
+          live.arguments['strategy:getPageList']!.single['includeTrashed'],
+          isTrue,
+        );
 
         unawaited(watch.cancel());
         container.dispose();

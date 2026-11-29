@@ -25,6 +25,7 @@ ApplyResult applyOp(StrategyRows rows, StrategyOp op) {
     PagePatchOp() => apply.pagePatch(op),
     PageDeleteOp() => apply.pageDelete(op),
     PageReorderOp() => apply.pageReorder(op),
+    PageRestoreOp() => apply.pageRestore(op),
     PageSettingsPatchOp() => apply.pageSettingsPatch(op),
     ElementAddOp() => apply.elementAdd(op),
     ElementPatchOp() => apply.elementPatch(op),
@@ -278,6 +279,44 @@ final class _Apply {
         strategyRaised(),
       ],
       undo: RestoreTrashedPage(existing.publicId),
+    );
+  }
+
+  ApplyResult pageRestore(PageRestoreOp op) {
+    final TrashedPage existing;
+    switch (rows.page(op.pagePublicId)) {
+      case null:
+        return _rejected(RejectionReason.notFound);
+      case UnreadablePage(:final RowKey key):
+        return OpRefused(UnreadableTarget(key));
+      case LivePage():
+        return const OpUnchanged();
+      case final TrashedPage page:
+        existing = page;
+    }
+    final List<_Slot> live;
+    switch (placedPages) {
+      case _Refused(:final refusal):
+        return refusal;
+      case _Found(:final row):
+        live = row;
+    }
+    final at = _clamp(existing.sortIndex, live.length);
+    final List<RowWrite> moved;
+    switch (placed([...live.take(at), _NewSlot(), ...live.skip(at)])) {
+      case _Refused(:final refusal):
+        return refusal;
+      case _Found(:final row):
+        moved = row;
+    }
+    final back = existing.restored();
+    return OpApplied(
+      writes: [
+        _changed(existing, _placed(back, at)?.after ?? back),
+        ...moved,
+        strategyRaised(),
+      ],
+      undo: RemoveAddedPage(existing.publicId),
     );
   }
 

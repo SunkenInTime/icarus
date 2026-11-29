@@ -94,7 +94,11 @@ final class LineupTarget extends Target {
   String toString() => 'LineupTarget($lineupPublicId)';
 }
 
+Never restoreNotTaken(PageRestoreOp op) =>
+    throw StateError('the queue takes no page restore: ${op.opId}');
+
 Target targetOf(StrategyOp op) => switch (op) {
+  final PageRestoreOp restore => restoreNotTaken(restore),
   StrategyPatchOp() ||
   PageAddOp() ||
   PageDeleteOp() ||
@@ -116,6 +120,7 @@ bool renumbersPages(StrategyOp op) =>
 
 Iterable<String> pagesNeeded(StrategyOp op) => switch (op) {
   StrategyPatchOp() => const [],
+  final PageRestoreOp restore => restoreNotTaken(restore),
   PageAddOp(:final copyContentFromPagePublicId) => [
     ?copyContentFromPagePublicId,
   ],
@@ -134,6 +139,7 @@ Iterable<String> pagesNeeded(StrategyOp op) => switch (op) {
 };
 
 StrategyOp _rewritten(StrategyOp op, String opId, int? to) => switch (op) {
+  final PageRestoreOp restore => restoreNotTaken(restore),
   StrategyPatchOp() => StrategyPatchOp(
     opId: opId,
     expectedStrategyRevision: to ?? op.expectedStrategyRevision,
@@ -250,6 +256,7 @@ StrategyOp rebased(StrategyOp op, int revision) => switch (expectedOf(op)) {
 StrategyOp renamed(StrategyOp op, String opId) => _rewritten(op, opId, null);
 
 int? expectedOf(StrategyOp op) => switch (op) {
+  final PageRestoreOp restore => restoreNotTaken(restore),
   StrategyPatchOp(:final expectedStrategyRevision) ||
   PageAddOp(:final expectedStrategyRevision) ||
   PageDeleteOp(:final expectedStrategyRevision) ||

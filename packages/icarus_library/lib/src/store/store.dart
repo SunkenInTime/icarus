@@ -1505,6 +1505,7 @@ final class LibraryStore {
         PageDeleteOp() ||
         PageReorderOp() ||
         PageSettingsPatchOp() => const [],
+        final PageRestoreOp restore => restoreNotTaken(restore),
         PageAddOp(copyContentFromPagePublicId: null, :final pagePublicId) => [
           digestOf(pagePublicId),
         ],
@@ -1676,6 +1677,11 @@ final class LibraryStore {
     return _inTurn(() async {
       if (_settle() case StorageFailed(:final failure)) {
         return NotSaved(failure);
+      }
+      for (final op in asked) {
+        if (op case PageRestoreOp(:final pagePublicId)) {
+          return Refused(RestoreNotTaken(pagePublicId));
+        }
       }
       final LoadedStrategy strategy;
       switch (await _strategy(strategyPublicId)) {
