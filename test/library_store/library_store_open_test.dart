@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:io';
 import 'dart:math';
 
@@ -126,5 +127,39 @@ void main() {
     final again = second as LibraryStoreReady;
     await again.store.close();
     await again.closeEngine();
+  });
+
+  test(
+      'a store held by another opener is opened by itself once that one lets '
+      'go, with no second ask', () async {
+    final holder = ProviderContainer();
+    addTearDown(holder.dispose);
+    final waiter = ProviderContainer(overrides: [
+      libraryStoreProvider.overrideWith(
+        () => LibraryStoreNotifier(
+          heldRetryAfter: const Duration(milliseconds: 20),
+        ),
+      ),
+    ]);
+    addTearDown(waiter.dispose);
+    final place = StoreFile(file);
+
+    expect(
+      await holder.read(libraryStoreProvider.notifier).open(place),
+      isA<LibraryStoreReady>(),
+    );
+    expect(
+      await waiter.read(libraryStoreProvider.notifier).open(place),
+      isA<LibraryStoreHeldElsewhere>(),
+    );
+
+    await holder.read(libraryStoreProvider.notifier).close();
+    final deadline = DateTime.now().add(const Duration(seconds: 10));
+    while (waiter.read(libraryStoreProvider) is! LibraryStoreReady &&
+        DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(waiter.read(libraryStoreProvider), isA<LibraryStoreReady>());
+    await waiter.read(libraryStoreProvider.notifier).close();
   });
 }
