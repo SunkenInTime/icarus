@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/library_store/library_store_open.dart';
+import 'package:icarus/widgets/press_scale.dart';
 import 'package:icarus/widgets/store_waits_gate.dart';
 import 'package:icarus_library/icarus_library.dart' show OutOfRoom;
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -92,6 +93,12 @@ void main() {
       ),
     );
     expect(tryAgain.enabled, isFalse);
+    expect(
+      find.ancestor(
+          of: find.text('Try again'), matching: find.byType(PressScale)),
+      findsOneWidget,
+      reason: 'the card\'s button presses like every other Shad button',
+    );
     under.requestFocus();
     await tester.pump();
     expect(under.hasFocus, isFalse);

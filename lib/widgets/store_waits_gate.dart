@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/widgets/loading_spinner.dart';
+import 'package:icarus/widgets/press_scale.dart';
 import 'package:icarus_library/icarus_library.dart'
     show BrowserLacks, StorageFull;
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -52,7 +53,13 @@ class StoreWaitsGate extends ConsumerWidget {
             child: ExcludeSemantics(excluding: covered, child: child),
           ),
         ),
-        if (cover != null) Positioned.fill(child: _StoreWaitFace(cover)),
+        if (cover != null)
+          Positioned.fill(
+            child: ShadButtonWrapper(
+              wrap: pressScaleButton,
+              child: _StoreWaitFace(cover),
+            ),
+          ),
       ],
     );
   }

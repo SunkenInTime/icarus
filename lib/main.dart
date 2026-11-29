@@ -1114,7 +1114,7 @@ class _MyAppState extends ConsumerState<MyApp> {
                     child: ReplayWindowDropTarget(
                       // Every Shad button presses (DESIGN.md, Motion).
                       child: ShadButtonWrapper(
-                        wrap: _pressScaleButton,
+                        wrap: pressScaleButton,
                         child: LaunchIntroHost(
                           child: child ?? const SizedBox.shrink(),
                         ),
@@ -1130,13 +1130,6 @@ class _MyAppState extends ConsumerState<MyApp> {
     );
   }
 }
-
-Widget _pressScaleButton(
-  BuildContext context, {
-  required bool pressable,
-  required Widget child,
-}) =>
-    PressScale(enabled: pressable, child: child);
 
 class MyHomePage extends ConsumerWidget {
   const MyHomePage({super.key});
