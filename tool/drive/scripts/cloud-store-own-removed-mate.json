@@ -10,6 +10,8 @@
   {"tapIcon": "x", "optional": true},
   {"expectStoreOwned": true},
   {"expectItem": "a1-{run}", "at": [600, 400], "seconds": 30},
+  {"storeExpect": true},
+  {"storeCompareBeforeLosingAccess": true},
   {"signal": "mate-open"},
   {"waitSignal": "removed", "seconds": 300},
   {"waitText": "You no longer have access", "seconds": 60},

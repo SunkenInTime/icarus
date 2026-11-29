@@ -1453,6 +1453,36 @@ final class CloudStoreLog {
     );
   }
 
+  Future<List<CloudStoreLine>> beforeLosingAccess(ProviderContainer c) async {
+    final sender = _sending(c);
+    if (!isOn(c) || sender == null || expected.isEmpty) return const [];
+    final named = [...expected];
+    final names = named.map((wanted) => '"${wanted.name}"').join(', ');
+    final deadline = DateTime.now().add(finalWait);
+    while (sender.busy && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    if (sender.busy) {
+      return [
+        CloudStoreLine(
+          'CLOUDSTORE $names was not compared with the server before the '
+          'account lost access: the sender was still in a step or had a call '
+          'out',
+          problem: true,
+        ),
+      ];
+    }
+    expected.clear();
+    _comparedBeforeDeleting.addAll(named.map((wanted) => wanted.id));
+    return _compareWithServer(
+      c,
+      sender.store.store,
+      when: 'before the account lost access to $names',
+      expected: named,
+      lagging: lagging,
+    );
+  }
+
   void _watchSender(ProviderContainer c) {
     if (_senderViews != null) return;
     final sender = _sending(c);
