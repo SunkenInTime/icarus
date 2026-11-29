@@ -97,6 +97,7 @@ void main() {
   late _Counted counted;
   late Leasing? firstLease;
   late Map<int, Leasing> refusedOpens;
+  late int upToDateThrows;
   late FakeServer server;
 
   setUp(() async {
@@ -107,6 +108,7 @@ void main() {
     final counts = counted = _Counted();
     firstLease = null;
     final refused = refusedOpens = {};
+    upToDateThrows = 0;
     server = FakeServer()
       ..owners[strategyId] = servedAccount
       ..rows[strategyId] = serverRows()
@@ -164,7 +166,12 @@ void main() {
       hiveDirectory: directory.path,
       allowsLocalLibrary: true,
       build: 'b',
-      bringUpToDate: () async {},
+      bringUpToDate: () async {
+        if (upToDateThrows > 0) {
+          upToDateThrows--;
+          throw StateError('the library could not be brought up to date');
+        }
+      },
       servedAgain: counted.serve,
       firstFrame: Future.value(),
     );
@@ -231,34 +238,6 @@ void main() {
   }
 
   test(
-      'a save whose answer is lost stops the store, and it stays stopped '
-      'through a reopen that is refused, until a reopen is ready', () async {
-    await open();
-    await loseASave();
-    expect(container.read(libraryStoreProvider), isA<LibraryStoreStopped>());
-    expect(container.read(libraryStoreStoppedProvider), isNotNull);
-    refusedOpens[2] = const LeaseFailed(DeviceFailure('the disk is busy'));
-
-    await notifier().tryAgain();
-
-    expect(
-      container.read(libraryStoreProvider),
-      isA<LibraryStoreStopped>().having(
-        (stopped) => stopped.failure,
-        'failure',
-        isA<DeviceFailure>(),
-      ),
-    );
-    expect(container.read(libraryStoreStoppedProvider), isNotNull);
-
-    await notifier().tryAgain();
-
-    expect(container.read(libraryStoreProvider), isA<LibraryStoreReady>());
-    expect(container.read(libraryStoreStoppedProvider), isNull);
-    expect(counted.opens, 3);
-  });
-
-  test(
       'Try again on a stopped store serves the library again, and saving reads '
       'as stopped without a break until the store is ready', () async {
     await open();
@@ -298,30 +277,65 @@ void main() {
     expect(shown(), ['a', 'lost']);
   });
 
-  test(
-      'a cloud write that stops the store the local library is served from: '
-      'Try again serves the library from the new store before it is ready, '
-      'and a local save lands there and reads back', () async {
-    await open(cloud: true);
-    final sender = container.read(cloudSenderProvider)!;
-    gate.doubtNext = true;
+  group(
+      'a reopen after a cloud write stopped the store the local library is '
+      'served from ends in a state with a face, and from there in Ready with '
+      'every holder on the new store', () {
+    final rows = <String, (void Function(), Matcher)>{
+      'opened': (() {}, isA<LibraryStoreReady>()),
+      'refused': (
+        () => refusedOpens[2] =
+            const LeaseFailed(DeviceFailure('the disk is busy')),
+        isA<LibraryStoreStopped>(),
+      ),
+      'the local library cannot be brought up to date on the new store': (
+        () => upToDateThrows = 1,
+        isA<LibraryStoreStopped>(),
+      ),
+      'held by another writer, then let go': (
+        () => refusedOpens[2] = const HeldByAnotherWriter(),
+        anyOf(isA<LibraryStoreHeldElsewhere>(), isA<LibraryStoreReady>()),
+      ),
+    };
+    for (final MapEntry(key: row, value: (arrange, afterFirst))
+        in rows.entries) {
+      test(row, () async {
+        await open(cloud: true);
+        final sender = container.read(cloudSenderProvider)!;
+        gate.doubtNext = true;
+        sender.adopt(strategyId);
+        await _until(
+          'the store to stop',
+          () => container.read(libraryStoreProvider) is LibraryStoreStopped,
+        );
+        arrange();
 
-    sender.adopt(strategyId);
-    await _until(
-      'the store to stop',
-      () => container.read(libraryStoreProvider) is LibraryStoreStopped,
-    );
-    expect(onStore(), isA<LibraryServedFromStore>());
+        await container.read(tryStoreAgainProvider)();
 
-    await container.read(tryStoreAgainProvider)();
-
-    final reopened = store();
-    expect(
-      await const LocalLibrary().addStrategy(_strategy('after')),
-      isA<LibraryWritten>(),
-    );
-    expect(reopened.summaryOf('after'), isNotNull);
-    expect(shown(), containsAll(['a', 'after']));
+        final first = container.read(libraryStoreProvider);
+        expect(first, afterFirst, reason: row);
+        if (first is! LibraryStoreReady) {
+          expect(container.read(libraryStoreStoppedProvider), isNotNull);
+        }
+        if (first is LibraryStoreStopped) {
+          expect(container.read(libraryStoreRetryingProvider), isFalse);
+          await container.read(tryStoreAgainProvider)();
+        }
+        await _until(
+          'the store to be ready',
+          () => container.read(libraryStoreProvider) is LibraryStoreReady,
+        );
+        expect(container.read(libraryStoreStoppedProvider), isNull);
+        final reopened = store();
+        expect(
+          await const LocalLibrary().addStrategy(_strategy('after')),
+          isA<LibraryWritten>(),
+          reason: row,
+        );
+        expect(reopened.summaryOf('after'), isNotNull, reason: row);
+        expect(shown(), containsAll(['a', 'after']), reason: row);
+      });
+    }
   });
 
   test('Try again pressed twice at once opens the store once and serves once',

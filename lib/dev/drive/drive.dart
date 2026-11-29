@@ -2167,7 +2167,8 @@ Future<void> _run(Map<String, dynamic> step) async {
           .forEach(_log);
     case 'storeDoubtCommitOf':
       SlowedEngine.doubtCommitOf = value as String;
-      _cloudStore.stopExpected = true;
+      SlowedEngine.doubtedACommit = false;
+      _cloudStore.stopArmed = true;
       _log('STORE the next commit that lands holding "$value" answers that '
           'it may not have');
     case 'storeRefuseNextOpen':
@@ -2187,7 +2188,7 @@ Future<void> _run(Map<String, dynamic> step) async {
           '${c.read(libraryStoreProvider).runtimeType}',
         );
       }
-      if (!wanted) _cloudStore.stopExpected = false;
+      if (!wanted) _cloudStore.stopArmed = false;
       _log('STORESTOPPED $wanted (${c.read(libraryStoreProvider).runtimeType})');
     case 'expectLocalInStore':
       final named = value as String;

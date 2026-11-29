@@ -6,6 +6,7 @@ final class SlowedEngine implements StorageEngine {
   static var commitDelay = Duration.zero;
   static var waitedMicros = 0;
   static String? doubtCommitOf;
+  static var doubtedACommit = false;
   static var refuseNextLease = false;
 
   final StorageEngine _inner;
@@ -71,6 +72,7 @@ final class _SlowedLease implements StorageLease {
       return committed;
     }
     SlowedEngine.doubtCommitOf = null;
+    SlowedEngine.doubtedACommit = true;
     return const CommitUnknown(
       DeviceFailure('the driver doubted a commit that landed'),
     );

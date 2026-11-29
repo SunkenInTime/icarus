@@ -60,6 +60,24 @@ final class _ShellFromAStoppedStore extends _StoreShell {
   const _ShellFromAStoppedStore();
 }
 
+sealed class _PageRead {
+  const _PageRead();
+}
+
+final class _PageFound extends _PageRead {
+  const _PageFound(this.page);
+
+  final RemotePageSnapshot page;
+}
+
+final class _PageNotThere extends _PageRead {
+  const _PageNotThere();
+}
+
+final class _PageFromAStoppedStore extends _PageRead {
+  const _PageFromAStoppedStore();
+}
+
 final class _ShellLost extends _StoreShell {
   const _ShellLost(this.outcome);
 
@@ -166,9 +184,13 @@ final class StoreDrawSource implements EditorDrawSource {
     if (strategyPublicId == null) {
       throw StateError('No cloud strategy is open.');
     }
-    return await _storePage(strategyPublicId, pagePublicId) ??
-        (throw StateError(
-            'Page $pagePublicId is not in the store\'s $strategyPublicId.'));
+    return switch (await _storePage(strategyPublicId, pagePublicId)) {
+      _PageFound(:final page) => page,
+      _PageNotThere() => throw StateError(
+          'Page $pagePublicId is not in the store\'s $strategyPublicId.'),
+      _PageFromAStoppedStore() => throw StateError(
+          'Page $pagePublicId was read from a store that has stopped.'),
+    };
   }
 
   @override
@@ -434,10 +456,19 @@ final class StoreDrawSource implements EditorDrawSource {
           ?.publicId;
       _showPage(pagePublicId);
     }
-    final page = pagePublicId == null
-        ? null
+    final read = pagePublicId == null
+        ? const _PageNotThere()
         : await _storePage(strategyPublicId, pagePublicId, shell: shell);
     if (_closed || pagePublicId != _pagePublicId) return;
+    final RemotePageSnapshot? page;
+    switch (read) {
+      case _PageFromAStoppedStore():
+        return;
+      case _PageNotThere():
+        page = null;
+      case _PageFound(page: final found):
+        page = found;
+    }
     final shown = page == null ? null : _upgraded(page, shell.header.mapData);
     final current = _host.drawn.valueOrNull?.activePage;
     _host.draw(this, RemoteEditorSnapshot(shell: shell, activePage: shown));
@@ -509,32 +540,41 @@ final class StoreDrawSource implements EditorDrawSource {
     _settle();
   }
 
-  Future<RemotePageSnapshot?> _storePage(
+  Future<_PageRead> _storePage(
     String strategyPublicId,
     String pagePublicId, {
     RemoteStrategyShell? shell,
   }) async {
-    shell ??= switch (await _storeShell(strategyPublicId)) {
-      _ShellDrawn(:final shell) => shell,
-      _ShellNotYet() || _ShellFromAStoppedStore() || _ShellLost() => null,
-    };
-    if (shell == null || _closed || _store.isClosing) return null;
+    final RemoteStrategyShell drawn;
+    if (shell != null) {
+      drawn = shell;
+    } else {
+      switch (await _storeShell(strategyPublicId)) {
+        case _ShellDrawn(:final shell):
+          drawn = shell;
+        case _ShellFromAStoppedStore():
+          return const _PageFromAStoppedStore();
+        case _ShellNotYet() || _ShellLost():
+          return const _PageNotThere();
+      }
+    }
+    if (_closed) return const _PageNotThere();
     final readFrom = _store;
+    if (readFrom.isClosing) return const _PageFromAStoppedStore();
     final read = await readFrom.readPage(strategyPublicId, pagePublicId);
-    if (!_stillOpen(readFrom)) return null;
+    if (!_stillOpen(readFrom)) return const _PageFromAStoppedStore();
     final content = switch (read) {
       Found(:final value) => value,
       NotFound() || NotRead() || InUnreadableStrategy() => null,
     };
-    if (content == null) return null;
-    final page = storePageOf(content, shell, _rows);
-    if (page != null) {
-      _notRead[page] = switch (content.content) {
-        ContentShown() => false,
-        ContentNotRead() => true,
-      };
-    }
-    return page;
+    if (content == null) return const _PageNotThere();
+    final page = storePageOf(content, drawn, _rows);
+    if (page == null) return const _PageNotThere();
+    _notRead[page] = switch (content.content) {
+      ContentShown() => false,
+      ContentNotRead() => true,
+    };
+    return _PageFound(page);
   }
 
   RemotePageSnapshot _upgraded(RemotePageSnapshot page, String mapData) {

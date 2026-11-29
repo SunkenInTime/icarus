@@ -559,8 +559,8 @@ void main() {
   });
 
   test(
-      'a draw queued behind a save that ends in doubt keeps the last drawing: '
-      'what the stopped store answers it is not drawn', () {
+      'a draw whose strategy read is queued behind a save that ends in doubt '
+      'keeps the last drawing: what a stopped store answers is not drawn', () {
     inWorld((world) {
       final editor = _Editor.over(world);
       expect(editor.open(), isTrue);
@@ -568,7 +568,6 @@ void main() {
       world.settle();
       final drawn = editor.agentAt('a1');
       expect(drawn, isNotNull);
-
       final release = Completer<void>();
       world.lease
         ..holdCommits = release.future

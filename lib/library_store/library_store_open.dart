@@ -6,6 +6,7 @@ import 'package:icarus/collab/cloud_lineup_rows.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/library_rows/page_items.dart';
 import 'package:icarus/library_store/library_store_sqlite.dart';
+import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus_library/icarus_library.dart';
 import 'package:path/path.dart' as path;
 
@@ -79,7 +80,9 @@ final class LibraryStoreReady extends LibraryStoreOpened {
 }
 
 final class LibraryStoreHeldElsewhere extends LibraryStoreOpened {
-  const LibraryStoreHeldElsewhere(super.place);
+  const LibraryStoreHeldElsewhere(super.place, {this.retryingAfter});
+
+  final LibraryStoreStopped? retryingAfter;
 }
 
 final class LibraryStoreRefused extends LibraryStoreOpened {
@@ -104,7 +107,8 @@ final class LibraryStoreStopped extends LibraryStoreOpened {
 final libraryStoreStoppedProvider = Provider<LibraryStoreStopped?>(
   (ref) => switch (ref.watch(libraryStoreProvider)) {
     final LibraryStoreStopped stopped => stopped,
-    LibraryStoreOpening(retryingAfter: final LibraryStoreStopped stopped) =>
+    LibraryStoreOpening(retryingAfter: final LibraryStoreStopped stopped) ||
+    LibraryStoreHeldElsewhere(retryingAfter: final stopped?) =>
       stopped,
     _ => null,
   },
@@ -112,7 +116,9 @@ final libraryStoreStoppedProvider = Provider<LibraryStoreStopped?>(
 
 final libraryStoreRetryingProvider = Provider<bool>(
   (ref) => switch (ref.watch(libraryStoreProvider)) {
-    LibraryStoreOpening(retryingAfter: LibraryStoreStopped()) => true,
+    LibraryStoreOpening(retryingAfter: LibraryStoreStopped()) ||
+    LibraryStoreHeldElsewhere(retryingAfter: LibraryStoreStopped()) =>
+      true,
     _ => false,
   },
 );
@@ -191,19 +197,10 @@ class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
       if (retryingAfter case LibraryStoreStopped(:final closeEngine)) {
         await closeEngine();
       }
-      final opened = _stillStopped(
-        await openLibraryStore(
-          ask.place,
-          build: ask.build,
-          wrapEngine: wrapEngine,
-        ),
-        after: retryingAfter,
+      final opened = await _opened(
+        ask,
+        after: retryingAfter is LibraryStoreStopped ? retryingAfter : null,
       );
-      if (retryingAfter is LibraryStoreStopped && opened is LibraryStoreReady) {
-        for (final attach in [..._attachAfterReopen]) {
-          await attach(opened.store);
-        }
-      }
       _show(opened);
       return opened;
     });
@@ -217,38 +214,64 @@ class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
     while (identical(_asked, ask) && state is LibraryStoreHeldElsewhere) {
       await Future<void>.delayed(heldRetryAfter);
       await _inTurn(() async {
-        if (!identical(_asked, ask) || state is! LibraryStoreHeldElsewhere) {
-          return;
+        if (!identical(_asked, ask)) return;
+        if (state case LibraryStoreHeldElsewhere(:final retryingAfter)) {
+          _show(await _opened(ask, after: retryingAfter));
         }
-        _show(
-          await openLibraryStore(
-            ask.place,
-            build: ask.build,
-            wrapEngine: wrapEngine,
-          ),
-        );
       });
     }
   }
 
-  static LibraryStoreOpened _stillStopped(
-    LibraryStoreOpened opened, {
-    required LibraryStoreOpened? after,
-  }) {
-    if (after is! LibraryStoreStopped) return opened;
+  Future<LibraryStoreOpened> _opened(
+    _OpenAsk ask, {
+    required LibraryStoreStopped? after,
+  }) async {
+    final opened = await openLibraryStore(
+      ask.place,
+      build: ask.build,
+      wrapEngine: wrapEngine,
+    );
+    if (after == null) return opened;
     Future<Releasing> nothingToClose() async => const Released();
-    return switch (opened) {
-      LibraryStoreRefused(:final place, :final failure) =>
-        LibraryStoreStopped(place, failure, nothingToClose),
-      LibraryStoreTooSmall(:final place, :final maxKeyLength) =>
-        LibraryStoreStopped(
+    switch (opened) {
+      case LibraryStoreReady(:final place, :final store, :final closeEngine):
+        for (final attach in [..._attachAfterReopen]) {
+          try {
+            await attach(store);
+          } on Object catch (error, stackTrace) {
+            AppErrorReporter.reportError(
+              'The library could not be served from the reopened store, so '
+              'saving stays stopped: $error',
+              error: error,
+              stackTrace: stackTrace,
+              source: 'libraryStore.reopen',
+              promptUser: false,
+            );
+            await store.close();
+            await closeEngine();
+            return LibraryStoreStopped(
+              place,
+              DeviceFailure('the library could not be served from the '
+                  'reopened store: $error'),
+              nothingToClose,
+            );
+          }
+        }
+        return opened;
+      case LibraryStoreRefused(:final place, :final failure):
+        return LibraryStoreStopped(place, failure, nothingToClose);
+      case LibraryStoreTooSmall(:final place, :final maxKeyLength):
+        return LibraryStoreStopped(
           place,
-          DeviceFailure('the storage holds keys of only $maxKeyLength '
-              'characters'),
+          DeviceFailure(
+              'the storage holds keys of only $maxKeyLength characters'),
           nothingToClose,
-        ),
-      _ => opened,
-    };
+        );
+      case LibraryStoreHeldElsewhere(:final place):
+        return LibraryStoreHeldElsewhere(place, retryingAfter: after);
+      case LibraryStoreStopped():
+        return opened;
+    }
   }
 
   void _show(LibraryStoreOpened opened) {
