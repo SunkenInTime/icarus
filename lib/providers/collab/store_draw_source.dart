@@ -1,0 +1,600 @@
+import 'dart:async';
+import 'dart:developer';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/collab/cloud_library_copy.dart';
+import 'package:icarus/collab/cloud_payload_upgrade.dart';
+import 'package:icarus/collab/cloud_strategy_copy_box.dart';
+import 'package:icarus/collab/collab_models.dart';
+import 'package:icarus/collab/convex_strategy_repository.dart';
+import 'package:icarus/collab/live_watch.dart';
+import 'package:icarus/collab/store_editor_snapshot.dart';
+import 'package:icarus/config/drive_build.dart';
+import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
+import 'package:icarus/providers/collab/convex_connection_provider.dart';
+import 'package:icarus/providers/collab/editor_draw_source.dart';
+import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
+import 'package:icarus/providers/collab/held_page_watch.dart';
+import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
+import 'package:icarus/providers/collab/strategy_copy_provider.dart';
+import 'package:icarus/services/app_error_reporter.dart';
+import 'package:icarus/services/cloud_usage_meter.dart';
+import 'package:icarus_library/icarus_library.dart'
+    show
+        Account,
+        CloudStrategy,
+        ContentNotRead,
+        ContentShown,
+        Found,
+        InUnreadableStrategy,
+        LibraryEdited,
+        LibraryStore,
+        NotFound,
+        NotRead,
+        Standing,
+        StoreChange,
+        StoredResultsDropped,
+        StoredTrashUnreadable,
+        StrategyContent,
+        StrategyEdited,
+        StrategyRefreshed,
+        StrategyRefused,
+        standingOf;
+
+sealed class _StoreShell {
+  const _StoreShell();
+}
+
+final class _ShellDrawn extends _StoreShell {
+  const _ShellDrawn(this.shell);
+
+  final RemoteStrategyShell shell;
+}
+
+final class _ShellNotYet extends _StoreShell {
+  const _ShellNotYet();
+}
+
+final class _ShellLost extends _StoreShell {
+  const _ShellLost(this.outcome);
+
+  final EditorOutcome Function(StackTrace stackTrace) outcome;
+}
+
+final class StoreDrawSource implements EditorDrawSource {
+  StoreDrawSource(
+    this._host, {
+    required this.store,
+    required this.reader,
+    required String strategyPublicId,
+    required String? activePagePublicId,
+  })  : _strategyPublicId = strategyPublicId,
+        _pagePublicId = activePagePublicId;
+
+  static const showsWithin = Duration(seconds: 30);
+
+  final EditorDrawHost _host;
+  final LibraryStore store;
+  final Account reader;
+  final _rows = StoreRowsConverted();
+  final Expando<bool> _notRead = Expando('notRead');
+  final _settled = Completer<void>();
+  String? _strategyPublicId;
+  String? _pagePublicId;
+  StreamSubscription<StoreChange>? _changes;
+  StreamSubscription<RemoteStrategyShell>? _shellWatch;
+  Set<String>? _serverPages;
+  Timer? _confirmAccess;
+  var _drawing = false;
+  var _drawAgain = false;
+  var _drew = false;
+  var _lost = false;
+  var _closed = false;
+
+  late final _pageWatch = LiveWatch<String, RemotePageSnapshot>(
+    start: _watchPage,
+    onValue: _heardPage,
+    onError: _pageWatchAnswered,
+    isGoneOrRefused: (error) =>
+        isTypedConvexNotFoundError(error) ||
+        isTypedConvexForbiddenError(error) ||
+        isShareLinkRevokedError(error),
+    onGoneOrRefused: (_, __) => _askTheShell(),
+    report: _pageWatchSaid,
+    onState: (watching) {
+      _host.listening(this, watching);
+      _noteNotRead(_host.drawn.valueOrNull?.activePage);
+    },
+  );
+
+  Ref get _ref => _host.ref;
+
+  @override
+  String? get strategyPublicId => _strategyPublicId;
+
+  @override
+  String? get pagePublicId => _pagePublicId;
+
+  @override
+  bool answeredOnCurrentConnection(RemotePageSnapshot? page) => false;
+
+  @override
+  Future<void> watch() async {
+    final strategyPublicId = _strategyPublicId;
+    if (strategyPublicId == null) return;
+    final opened = _host.drawn.valueOrNull;
+    _watchShell(strategyPublicId);
+    _watchShownPage();
+    if (opened != null && !opened.shell.fromCopy && _copyScope != null) {
+      _ref
+          .read(strategyCopyRefresherProvider.notifier)
+          .keepOpenedStrategy(strategyPublicId);
+    }
+    _changes = store.changes.listen((change) {
+      if (!_closed && _isOf(change, strategyPublicId)) _drawSoon();
+    });
+    final bound = Timer(showsWithin, _settle);
+    _drawSoon();
+    await _settled.future;
+    bound.cancel();
+    if (_closed || _drew || _lost) return;
+    _host.tell(this, NotKeptOffline(strategyPublicId, StackTrace.current));
+  }
+
+  @override
+  Future<RemotePageSnapshot> fetchPage(String pagePublicId) async {
+    final strategyPublicId = _strategyPublicId;
+    if (strategyPublicId == null) {
+      throw StateError('No cloud strategy is open.');
+    }
+    return await _storePage(strategyPublicId, pagePublicId) ??
+        (throw StateError(
+            'Page $pagePublicId is not in the store\'s $strategyPublicId.'));
+  }
+
+  @override
+  Future<RemotePageSnapshot?> setActivePage(
+    String? pagePublicId, {
+    RemotePageSnapshot? fetched,
+  }) async {
+    if (_strategyPublicId == null || pagePublicId == _pagePublicId) {
+      return _host.drawn.valueOrNull?.activePage;
+    }
+    _showPage(pagePublicId);
+    await _draw();
+    return pagePublicId == _pagePublicId
+        ? _host.drawn.valueOrNull?.activePage
+        : null;
+  }
+
+  @override
+  void showFetchedPage(RemotePageSnapshot fetched) {
+    _showPage(fetched.page.publicId);
+    final current = _host.drawn.valueOrNull;
+    if (current != null && fetched.page.publicId == _pagePublicId) {
+      final shown = _upgraded(fetched, current.header.mapData);
+      _host.draw(this, current.copyWith(activePage: shown));
+      _host.reconcilePageMedia(_strategyPublicId, fetched);
+    }
+    _noteNotRead(fetched);
+    _drawSoon();
+  }
+
+  @override
+  Future<void> watchShownPage() async => _watchShownPage();
+
+  @override
+  Future<void> refresh() async {
+    if (_strategyPublicId == null) return;
+    await _draw();
+  }
+
+  @override
+  Future<void> showRestoredPage(String pagePublicId) async {
+    if (_strategyPublicId == null) return;
+    _showPage(pagePublicId);
+    await refresh();
+  }
+
+  @override
+  void upgradeCleared() => unawaited(refresh());
+
+  @override
+  void incidentCleared() {
+    _pageWatch.show(null);
+    _watchShownPage();
+  }
+
+  @override
+  void offlineChanged({required bool? before, required bool now}) {
+    if (before != now) _drawSoon();
+    if (before != true || now) return;
+    _pageWatch.online();
+  }
+
+  @override
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    _strategyPublicId = null;
+    _pagePublicId = null;
+    _confirmAccess?.cancel();
+    _confirmAccess = null;
+    unawaited(_changes?.cancel());
+    _changes = null;
+    unawaited(_shellWatch?.cancel());
+    _shellWatch = null;
+    _serverPages = null;
+    _pageWatch.close();
+    _settle();
+    _host.notRead(null);
+  }
+
+  void _settle() {
+    if (!_settled.isCompleted) _settled.complete();
+  }
+
+  void _showPage(String? pagePublicId) {
+    if (pagePublicId == _pagePublicId) return;
+    _pagePublicId = pagePublicId;
+    _pageWatch.show(null);
+  }
+
+  void _watchShownPage() {
+    final pageId = _pagePublicId;
+    final listed = _serverPages;
+    _pageWatch.show(pageId == null ||
+            _strategyPublicId == null ||
+            (listed != null && !listed.contains(pageId))
+        ? null
+        : pageId);
+  }
+
+  void _watchShell(String strategyPublicId) {
+    final scope = _copyScope;
+    _shellWatch =
+        _ref.read(editorSubscriptionsProvider).shell(strategyPublicId).listen(
+      (shell) {
+        _keepShell(shell, scope: scope);
+        if (_strategyPublicId != strategyPublicId ||
+            _ref.read(authProvider).hasActiveAuthIncident) {
+          return;
+        }
+        _serverPages = {for (final page in shell.pages) page.publicId};
+        _watchShownPage();
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (isConvexUnauthenticatedError(error)) {
+          _host.signInNeeded(
+            error,
+            stackTrace,
+            source: 'remote_editor:shell_subscription',
+          );
+          return;
+        }
+        AppErrorReporter.reportWarning(
+          'Watching the open cloud strategy for changes failed.',
+          source: 'remote_editor:shell_subscription',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        if (_host.updateRequired(error)) return;
+        _askTheShell();
+      },
+    );
+  }
+
+  Stream<RemotePageSnapshot> _watchPage(String pagePublicId) {
+    final strategyPublicId = _strategyPublicId;
+    if (strategyPublicId == null) {
+      throw StateError('No cloud strategy is open.');
+    }
+    final shown = _host.drawn.valueOrNull?.activePage;
+    CloudUsageMeter.instance.pageWatched(
+      shown != null && shown.page.publicId == pagePublicId
+          ? shown.elements.length + shown.lineups.length
+          : 0,
+    );
+    final scope = _copyScope;
+    final watch = _ref.read(editorSubscriptionsProvider).page(
+          strategyPublicId: strategyPublicId,
+          pagePublicId: pagePublicId,
+        );
+    return (driveBuild ? HeldPageWatch.of(watch, pagePublicId) : watch)
+        .map((page) {
+      _keepPage(page, scope: scope);
+      return page;
+    });
+  }
+
+  bool _heardPage(String pagePublicId, RemotePageSnapshot page) =>
+      _pagePublicId == pagePublicId &&
+      _host.drawn.valueOrNull != null &&
+      !_ref.read(authProvider).hasActiveAuthIncident;
+
+  void _pageWatchSaid(String what, Object? error) =>
+      AppErrorReporter.reportWarning(
+        what,
+        source: 'remote_editor:page_subscription',
+        error: error,
+      );
+
+  void _pageWatchAnswered(String pagePublicId, Object error) {
+    if (isConvexUnauthenticatedError(error)) {
+      _host.signInNeeded(
+        error,
+        StackTrace.current,
+        source: 'remote_editor:page_subscription',
+      );
+      return;
+    }
+    _host.updateRequired(error);
+  }
+
+  void _askTheShell() {
+    _drawSoon();
+    _confirmAccess?.cancel();
+    _confirmAccess = Timer(
+      const Duration(milliseconds: 120),
+      () => unawaited(_confirmStillOpens()),
+    );
+  }
+
+  Future<void> _confirmStillOpens() async {
+    final strategyPublicId = _strategyPublicId;
+    if (strategyPublicId == null) return;
+    try {
+      await _ref.read(editorSubscriptionsProvider).readShell(strategyPublicId);
+    } catch (error) {
+      if (_strategyPublicId != strategyPublicId ||
+          !(isTypedConvexForbiddenError(error) ||
+              isTypedConvexNotFoundError(error)) ||
+          !_ref.read(authProvider).isAuthenticated) {
+        return;
+      }
+      _lose(strategyPublicId,
+          (stackTrace) => AccessLost(strategyPublicId, stackTrace));
+    }
+  }
+
+  static bool _isOf(StoreChange change, String strategyPublicId) =>
+      switch (change) {
+        StrategyEdited(strategyPublicId: final id) ||
+        StrategyRefreshed(strategyPublicId: final id) ||
+        StrategyRefused(strategyPublicId: final id) ||
+        StoredResultsDropped(strategyPublicId: final id) ||
+        StoredTrashUnreadable(strategyPublicId: final id) =>
+          id == strategyPublicId,
+        LibraryEdited(:final summaries) =>
+          summaries.any((summary) => summary.publicId == strategyPublicId),
+      };
+
+  void _drawSoon() {
+    if (_closed) return;
+    if (_drawing) {
+      _drawAgain = true;
+      return;
+    }
+    unawaited(_draw());
+  }
+
+  Future<void> _draw() async {
+    if (_drawing) {
+      _drawAgain = true;
+      return;
+    }
+    _drawing = true;
+    try {
+      do {
+        _drawAgain = false;
+        await _drawOnce();
+      } while (_drawAgain && !_closed);
+    } finally {
+      _drawing = false;
+    }
+  }
+
+  Future<void> _drawOnce() async {
+    final strategyPublicId = _strategyPublicId;
+    if (strategyPublicId == null) return;
+    final RemoteStrategyShell shell;
+    switch (await _storeShell(strategyPublicId)) {
+      case _ShellNotYet():
+        return;
+      case _ShellLost(:final outcome):
+        if (_strategyPublicId != strategyPublicId) return;
+        _lose(strategyPublicId, outcome);
+        return;
+      case _ShellDrawn(shell: final drawn):
+        if (_strategyPublicId != strategyPublicId) return;
+        shell = drawn;
+    }
+    var pagePublicId = _pagePublicId;
+    if (pagePublicId == null ||
+        !shell.pages.any((page) => page.publicId == pagePublicId)) {
+      pagePublicId = ([...shell.pages]
+            ..sort((a, b) => a.sortIndex.compareTo(b.sortIndex)))
+          .firstOrNull
+          ?.publicId;
+      _showPage(pagePublicId);
+    }
+    final page = pagePublicId == null
+        ? null
+        : await _storePage(strategyPublicId, pagePublicId, shell: shell);
+    if (strategyPublicId != _strategyPublicId ||
+        pagePublicId != _pagePublicId) {
+      return;
+    }
+    final shown = page == null ? null : _upgraded(page, shell.header.mapData);
+    final current = _host.drawn.valueOrNull?.activePage;
+    _host.draw(this, RemoteEditorSnapshot(shell: shell, activePage: shown));
+    _drew = true;
+    _settle();
+    _noteNotRead(shown);
+    if (shown != null &&
+        !identical(shown, current) &&
+        _notRead[shown] != true) {
+      _host.reconcilePageMedia(strategyPublicId, shown);
+    }
+    _watchShownPage();
+  }
+
+  Future<_StoreShell> _storeShell(String strategyPublicId) async =>
+      switch (await store.readStrategy(strategyPublicId)) {
+        Found(value: StrategyContent(sync: final CloudStrategy cloud))
+            when standingOf(cloud.queue) == Standing.deletedOnServer =>
+          _ShellLost((stackTrace) => AccessLost(strategyPublicId, stackTrace)),
+        Found(:final value) => switch (storeShellOf(value, reader)) {
+            final shell? => _ShellDrawn(shell),
+            null => _ShellLost((stackTrace) => ReadFailed(
+                StateError('The store holds $strategyPublicId with no '
+                    'readable strategy row'),
+                stackTrace)),
+          },
+        NotFound() when !_drew => const _ShellNotYet(),
+        NotFound() =>
+          _ShellLost((stackTrace) => AccessLost(strategyPublicId, stackTrace)),
+        NotRead(:final failure) => _ShellLost((stackTrace) => ReadFailed(
+            StateError('The store could not read $strategyPublicId: $failure'),
+            stackTrace)),
+        InUnreadableStrategy() => _ShellLost((stackTrace) => ReadFailed(
+            StateError(
+                'The store cannot read the strategy row of $strategyPublicId'),
+            stackTrace)),
+      };
+
+  void _lose(
+    String strategyPublicId,
+    EditorOutcome Function(StackTrace stackTrace) outcome,
+  ) {
+    final told = outcome(StackTrace.current);
+    switch (told) {
+      case AccessLost():
+        log('Strategy $strategyPublicId is gone, or no longer this reader\'s',
+            name: 'remote_editor');
+        _forgetCopy(strategyPublicId);
+        _host.tell(this, told);
+        close();
+      case ReadFailed(:final error):
+        AppErrorReporter.reportWarning(
+          'Reading the open cloud strategy from the store failed.',
+          source: 'remote_editor:store',
+          error: error,
+        );
+        _host.tell(this, told);
+      case NotKeptOffline():
+        _host.tell(this, told);
+    }
+    _lost = true;
+    _settle();
+  }
+
+  Future<RemotePageSnapshot?> _storePage(
+    String strategyPublicId,
+    String pagePublicId, {
+    RemoteStrategyShell? shell,
+  }) async {
+    shell ??= switch (await _storeShell(strategyPublicId)) {
+      _ShellDrawn(:final shell) => shell,
+      _ShellNotYet() || _ShellLost() => null,
+    };
+    if (shell == null) return null;
+    final content =
+        switch (await store.readPage(strategyPublicId, pagePublicId)) {
+      Found(:final value) => value,
+      NotFound() || NotRead() || InUnreadableStrategy() => null,
+    };
+    if (content == null) return null;
+    final page = storePageOf(content, shell, _rows);
+    if (page != null) {
+      _notRead[page] = switch (content.content) {
+        ContentShown() => false,
+        ContentNotRead() => true,
+      };
+    }
+    return page;
+  }
+
+  RemotePageSnapshot _upgraded(RemotePageSnapshot page, String mapData) {
+    final upgraded = upgradeRemotePageSnapshot(page, mapData);
+    if (_notRead[page] case final notRead?) _notRead[upgraded] = notRead;
+    return upgraded;
+  }
+
+  void _noteNotRead(RemotePageSnapshot? shown) {
+    if (_closed) return;
+    _host.notRead(
+      shown != null && _notRead[shown] == true
+          ? StorePageNotRead(
+              shown.page.publicId,
+              needsConnection: _serverCannotAnswer ||
+                  switch (_pageWatch.state) {
+                    Listening() || NothingToWatch() => false,
+                    final unheard =>
+                      unheard.onChip && unheard.key == shown.page.publicId,
+                  },
+            )
+          : null,
+    );
+  }
+
+  bool get _serverCannotAnswer {
+    if (_ref.read(cloudOfflineProvider)) return true;
+    try {
+      return !_ref.read(convexConnectionSnapshotProvider);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  CloudCopyScope? get _copyScope => _ref.read(cloudCopyScopeProvider);
+
+  CloudStrategyCopyStore get _copy => _ref.read(cloudStrategyCopyStoreProvider);
+
+  void _keepShell(RemoteStrategyShell shell, {required CloudCopyScope? scope}) {
+    final answer = shell.serverAnswer;
+    if (answer == null || scope == null) return;
+    final askedAt = DateTime.now();
+    _keep(() => _copy.writeShell(
+          scope,
+          answer,
+          askedAt: askedAt,
+          arrivedAt: askedAt,
+        ));
+  }
+
+  void _keepPage(RemotePageSnapshot page, {required CloudCopyScope? scope}) {
+    final answer = page.serverAnswer;
+    if (answer == null || scope == null) return;
+    final askedAt = DateTime.now();
+    _keep(() => _copy.writePage(
+          scope,
+          page.page.strategyPublicId,
+          answer,
+          askedAt: askedAt,
+          arrivedAt: askedAt,
+        ));
+  }
+
+  void _forgetCopy(String strategyPublicId) {
+    final scope = _copyScope;
+    if (scope == null) return;
+    _keep(() => _copy.deleteStrategy(scope, strategyPublicId));
+  }
+
+  void _keep(Future<void> Function() write) {
+    void report(Object error, StackTrace stackTrace) =>
+        AppErrorReporter.reportWarning(
+          'Keeping a copy of the cloud strategy on this computer failed.',
+          source: 'remote_editor',
+          error: error,
+          stackTrace: stackTrace,
+        );
+    try {
+      unawaited(write().catchError(report));
+    } catch (error, stackTrace) {
+      report(error, stackTrace);
+    }
+  }
+}
