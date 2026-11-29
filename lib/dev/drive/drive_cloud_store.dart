@@ -29,6 +29,7 @@ import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/in_app_debug_provider.dart';
+import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
@@ -60,6 +61,59 @@ Account _signedIn(ProviderContainer c) =>
       final String id when id.isNotEmpty => Account(id),
       _ => throw StateError('nobody is signed in'),
     };
+
+Future<String> expectCanvasIsTheStores(ProviderContainer c) async {
+  final owner = c.read(storeOwnedProvider);
+  final open = c.read(strategyProvider).strategyId;
+  if (owner == null || owner.strategyId != open) {
+    throw StateError('$open is not store-owned');
+  }
+  final page = c.read(strategyPageSessionProvider).activePageId;
+  if (page == null) throw StateError('no page of $open is shown');
+  final read = await owner.store.readPage(open!, page);
+  final content = switch (read) {
+    Found(:final value) => value,
+    final other => throw StateError('the store cannot read $page: $other'),
+  };
+  final notRead = c.read(storePageNotReadProvider);
+  final loading = notRead != null && notRead.pagePublicId == page;
+  if ((content.content is ContentNotRead) != loading) {
+    throw StateError('page $page is '
+        '${content.content is ContentNotRead ? 'not read' : 'read'} in the '
+        'store, and the loading face is ${loading ? 'up' : 'down'}');
+  }
+  final stored = {
+    for (final row in content.elements)
+      if (row case LiveElement(:final payload)
+          when payload.kind == ElementKind.agent)
+        row.publicId: switch (payload.data['position']) {
+          final JsonObject at => Offset(
+              (at['dx']! as num).toDouble(),
+              (at['dy']! as num).toDouble(),
+            ),
+          _ => null,
+        },
+  };
+  final drawn = {
+    for (final agent in c.read(agentProvider)) agent.id: agent.position,
+  };
+  final apart = [
+    for (final id in {...stored.keys, ...drawn.keys})
+      if (stored[id] == null ||
+          drawn[id] == null ||
+          (stored[id]! - drawn[id]!).distance >= 0.5)
+        '$id: store ${stored[id]}, canvas ${drawn[id]}',
+  ];
+  if (!loading && apart.isNotEmpty) {
+    throw StateError(
+        'the canvas is not the store\'s page: ${apart.join('; ')}');
+  }
+  if (loading && drawn.isNotEmpty) {
+    throw StateError('page $page is loading, and the canvas draws $drawn');
+  }
+  return 'CLOUDSTORE page $page of $open '
+      '${loading ? 'is loading, ${notRead.needsConnection ? 'needing a connection, ' : ''}with nothing drawn' : 'draws the store\'s ${stored.length} agents'}';
+}
 
 String expectStoreOwned(ProviderContainer c, {required bool owned}) {
   final open = c.read(strategyProvider).strategyId;
@@ -164,14 +218,17 @@ Future<String> storeAdd(
   String itemId, {
   required String kind,
   required (double, double) at,
+  int page = 0,
 }) async {
   final store = _storeOf(c);
   final strategyId = storedCloudStrategy(c);
   final read = await store.readStrategy(strategyId);
-  if (read is! Found<StrategyContent> || _livePages(read.value).isEmpty) {
-    throw StateError('the store holds no live page of $strategyId: $read');
+  if (read is! Found<StrategyContent> ||
+      _livePages(read.value).length <= page) {
+    throw StateError('the store holds no live page $page of $strategyId: '
+        '$read');
   }
-  final page = _livePages(read.value).first.publicId;
+  final pagePublicId = _livePages(read.value)[page].publicId;
   final position = Offset(at.$1, at.$2);
   final PageItem item = switch (kind) {
     'agent' => AgentItem(
@@ -194,14 +251,14 @@ Future<String> storeAdd(
   final op = ElementAddOp(
     opId: const Uuid().v4(),
     elementPublicId: itemId,
-    pagePublicId: page,
+    pagePublicId: pagePublicId,
     payload: payload,
     sortIndex: 1000 + Random().nextInt(1000),
   );
   final saved =
       await store.commitAllAs(_signedIn(c), strategyId, [op], seen: read.value);
   if (saved is! Saved) throw StateError('the store did not take it: $saved');
-  return 'CLOUDSTORE committed ${op.opId}: add $kind $itemId to page $page of '
+  return 'CLOUDSTORE committed ${op.opId}: add $kind $itemId to page $pagePublicId of '
       '$strategyId at (${at.$1}, ${at.$2})';
 }
 
@@ -209,7 +266,7 @@ List<LivePage> _livePages(StrategyContent content) =>
     content.pages.whereType<LivePage>().toList()
       ..sort((a, b) => a.sortIndex.compareTo(b.sortIndex));
 
-Future<String> storeAddPage(ProviderContainer c) async {
+Future<String> storeAddPage(ProviderContainer c, {String? name}) async {
   final store = _storeOf(c);
   final strategyId = storedCloudStrategy(c);
   final read = await store.readStrategy(strategyId);
@@ -220,6 +277,7 @@ Future<String> storeAddPage(ProviderContainer c) async {
     opId: const Uuid().v4(),
     pagePublicId: const Uuid().v4(),
     sortIndex: _livePages(read.value).length,
+    name: name,
     expectedStrategyRevision:
         (read.value.strategy.toJson()! as Map)['revision']! as int,
   );
@@ -588,6 +646,27 @@ Future<String> storeDiscardUnreadable(ProviderContainer c) async {
     throw StateError('the store did not discard the queue: $discarded');
   }
   return 'CLOUDSTORE discarded the unreadable queue of $strategyId';
+}
+
+Future<String> removeMember(ProviderContainer c) async {
+  final strategyId =
+      c.read(remoteEditorSnapshotProvider).valueOrNull?.shell.header.publicId;
+  if (strategyId == null) throw StateError('no cloud strategy is open');
+  final repository = c.read(convexStrategyRepositoryProvider);
+  final members = (await repository.listShareMembers(
+    targetType: 'strategy',
+    targetPublicId: strategyId,
+  ))
+      .members;
+  if (members.length != 1) {
+    throw StateError('$strategyId has ${members.length} members, not one');
+  }
+  await repository.removeShareMember(
+    targetType: 'strategy',
+    targetPublicId: strategyId,
+    memberId: members.single.memberId,
+  );
+  return 'CLOUDSTORE removed the teammate from $strategyId';
 }
 
 Future<String> setMemberRole(ProviderContainer c, String role) async {
@@ -1369,6 +1448,36 @@ final class CloudStoreLog {
       c,
       sender.store.store,
       when: 'before the script deleted $names',
+      expected: named,
+      lagging: lagging,
+    );
+  }
+
+  Future<List<CloudStoreLine>> beforeLosingAccess(ProviderContainer c) async {
+    final sender = _sending(c);
+    if (!isOn(c) || sender == null || expected.isEmpty) return const [];
+    final named = [...expected];
+    final names = named.map((wanted) => '"${wanted.name}"').join(', ');
+    final deadline = DateTime.now().add(finalWait);
+    while (sender.busy && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    if (sender.busy) {
+      return [
+        CloudStoreLine(
+          'CLOUDSTORE $names was not compared with the server before the '
+          'account lost access: the sender was still in a step or had a call '
+          'out',
+          problem: true,
+        ),
+      ];
+    }
+    expected.clear();
+    _comparedBeforeDeleting.addAll(named.map((wanted) => wanted.id));
+    return _compareWithServer(
+      c,
+      sender.store.store,
+      when: 'before the account lost access to $names',
       expected: named,
       lagging: lagging,
     );

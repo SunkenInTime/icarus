@@ -13,6 +13,7 @@ import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/library_store_switch.dart';
+import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
@@ -31,7 +32,7 @@ import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 import '../opens_now_support.dart';
-import 'cloud_sender_live_test.dart' show LivePageServer, theList;
+import 'cloud_sender_live_test.dart' show LivePageServer, stampOf, theList;
 import 'sender_world.dart';
 import 'server_fixtures.dart' show pageId, servedAccount, strategyId;
 
@@ -67,9 +68,24 @@ final class _TwoStrategiesServer extends LivePageServer {
     };
   }
 
+  String? refusing;
+
+  void refuseEverything(String code) {
+    refusing = code;
+    for (final (_, _, controller) in [...watched]) {
+      controller.add(StampedError(
+        ConvexTransportError(rawCode: code, message: 'refused'),
+        stampOf(world.server.stamp()),
+      ));
+    }
+  }
+
   @override
   Future<ConvexValue> query(String name, ConvexObject args) async {
     calls.add('query $name');
+    if (refusing case final code?) {
+      throw ConvexTransportError(rawCode: code, message: 'refused');
+    }
     return switch (_answerFor(_subjectOf(name, args), args)) {
       StampedValue(:final value) => value,
       StampedError(:final error) => throw error,
@@ -82,6 +98,9 @@ final class _TwoStrategiesServer extends LivePageServer {
     ConvexObject args,
   ) async {
     calls.add('queryStamped $name');
+    if (refusing case final code?) {
+      throw ConvexTransportError(rawCode: code, message: 'refused');
+    }
     return _answerFor(_subjectOf(name, args), args);
   }
 
@@ -94,9 +113,25 @@ final class _TwoStrategiesServer extends LivePageServer {
     final subject = _subjectOf(name, args);
     late final StreamController<Stamped<ConvexValue>> controller;
     controller = StreamController<Stamped<ConvexValue>>(
-      onListen: () => controller.add(_answerFor(subject, args)),
+      onListen: () {
+        watched.add((subject, args, controller));
+        if (!silent.contains(subject)) {
+          controller.add(_answerFor(subject, args));
+        }
+      },
+      onCancel: () => watched.removeWhere((each) => each.$3 == controller),
     );
     return controller.stream;
+  }
+
+  final watched =
+      <(String, ConvexObject, StreamController<Stamped<ConvexValue>>)>[];
+  final silent = <String>{};
+
+  void push(String subject) {
+    for (final (each, args, controller) in [...watched]) {
+      if (each == subject) controller.add(_answerFor(subject, args));
+    }
   }
 }
 
@@ -252,6 +287,44 @@ final class _Editor {
     world.settle(const Duration(seconds: 2));
     if (threw != null) throw threw!;
     return opened ?? (throw StateError('the open did not finish'));
+  }
+
+  void switchTo(String page) {
+    var done = false;
+    strategies.setActivePage(page).then((_) => done = true);
+    world.settle(const Duration(seconds: 2));
+    expect(done, isTrue, reason: 'the page switch did not finish');
+  }
+
+  String? get shownPage =>
+      container.read(strategyPageSessionProvider).activePageId;
+
+  StorePageNotRead? get notRead => container.read(storePageNotReadProvider);
+
+  List<String> get agents =>
+      [for (final agent in container.read(agentProvider)) agent.id];
+
+  Offset? agentAt(String id) {
+    for (final agent in container.read(agentProvider)) {
+      if (agent.id == id) return agent.position;
+    }
+    return null;
+  }
+
+  ({List<String> editor, List<String> sender}) callsDuring(
+      void Function() act) {
+    final before = server.calls.length;
+    final senderBefore =
+        world.server.readCalls.length + world.server.calls.length;
+    act();
+    world.settle(const Duration(seconds: 30));
+    return (
+      editor: server.calls.skip(before).toList(),
+      sender: [
+        for (final call in world.server.readCalls) 'read $call',
+        for (final call in world.server.calls) 'send ${call.opIds.join(',')}',
+      ].skip(senderBefore).toList(),
+    );
   }
 
   void close() {
@@ -429,6 +502,142 @@ void main() {
     }, addStrategy: false);
   });
 
+  group('the canvas of a store-owned strategy is the store\'s', () {
+    test(
+        'it draws the store\'s page, work only the store holds included, '
+        'and the transport sees an open as four calls, a later open as four '
+        'and a switch to a page as one watch', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        late bool opened;
+        final first = editor.callsDuring(() => opened = editor.open());
+        expect(opened, isTrue);
+        final before = editor.agentAt('a1');
+        expect(before, isNotNull);
+        world.connection = null;
+        world.commitMove(7);
+        world.settle();
+        expect(editor.agentAt('a1'), isNot(before));
+        world.connection = 1;
+        world.settle(const Duration(seconds: 30));
+        editor.close();
+        final later = editor.callsDuring(editor.open);
+        final switched = editor.callsDuring(() => editor.switchTo('p2'));
+        printOnFailure('first open: $first\nlater open: $later\n'
+            'page switch: $switched');
+        const open = [
+          'query strategy:getPageList',
+          'query page:getSnapshot',
+          'subscribeStamped strategy:getPageList',
+          'subscribeStamped page:getSnapshot',
+        ];
+        expect(first.editor, open);
+        expect(first.sender, ['read list']);
+        expect(later.editor, open);
+        expect(later.sender, isEmpty);
+        expect(switched.editor, ['subscribeStamped page:getSnapshot']);
+        expect(switched.sender, isEmpty);
+        expect(editor.shownPage, 'p2');
+        expect(editor.notRead, isNull);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'an open whose first read of the store finds nothing ends as soon as '
+        'the store takes the strategy up, not at the bound', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        world.connection = null;
+        world.openInEditor(strategyId);
+        bool? opened;
+        editor.strategies
+            .openCloudStrategy(strategyId)
+            .then((value) => opened = value);
+        world.settle(const Duration(seconds: 2));
+        expect(opened, isNull);
+        expect(world.holds(), isFalse);
+        world.connection = 1;
+        world.settle(const Duration(seconds: 2));
+        expect(world.holds(), isTrue);
+        expect(opened, isTrue);
+        expect(editor.agents, contains('a1'));
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'when the reader loses access to the store-owned strategy open, the '
+        'editor reaches the access-lost state the dialog shows', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        editor.open();
+        expect(
+          editor.container.read(strategyAccessLostProvider),
+          isFalse,
+        );
+        editor.server.refuseEverything('FORBIDDEN');
+        world.settle(const Duration(seconds: 5));
+        expect(
+          editor.container.read(remoteEditorSnapshotProvider).error,
+          isA<StrategyAccessLost>(),
+        );
+        expect(editor.container.read(strategyAccessLostProvider), isTrue);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a page the store has not read is shown empty under the loading face, '
+        'never with the page left\'s items, until its content arrives', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        editor.open();
+        expect(editor.agents, contains('a1'));
+        editor.server.silent.add('p2');
+        editor.switchTo('p2');
+        expect(editor.shownPage, 'p2');
+        expect(editor.agents, isEmpty);
+        expect(
+          editor.notRead,
+          const StorePageNotRead('p2', needsConnection: false),
+        );
+        editor.server.silent.clear();
+        editor.server.push('p2');
+        world.settle(const Duration(seconds: 5));
+        expect(editor.shownPage, 'p2');
+        expect(editor.notRead, isNull);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'when a teammate deletes the page shown, the page the canvas moves to '
+        'is shown under the loading face until it is read, never with the '
+        'deleted page\'s items', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        editor.open();
+        expect(editor.agents, contains('a1'));
+        editor.server.silent.add('p2');
+        world.teammateDeletesPage(pageId);
+        editor.server.push(theList);
+        world.settle(const Duration(seconds: 5));
+        expect(editor.shownPage, 'p2');
+        expect(editor.agents, isEmpty);
+        expect(editor.notRead?.pagePublicId, 'p2');
+        editor.server.silent.clear();
+        editor.server.push('p2');
+        world.settle(const Duration(seconds: 5));
+        expect(editor.notRead, isNull);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+  });
+
   group('which path a cloud strategy opens on', () {
     test(
         'an old outbox record for it keeps today\'s path, and the store\'s '
@@ -531,7 +740,7 @@ void main() {
       expect(world.server.readCalls, isEmpty);
 
       container.read(owner.notifier).state =
-          StoreOwned(strategyId, world.store);
+          StoreOwned(strategyId, world.store, servedAccount);
       container.read(open.notifier).state = null;
       container.read(open.notifier).state = strategyId;
       world.settle(const Duration(seconds: 15));

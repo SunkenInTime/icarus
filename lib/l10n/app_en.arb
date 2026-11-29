@@ -6722,5 +6722,13 @@
   "storeNoRoomTryAgain": "Try again",
   "@storeNoRoomTryAgain": {
     "description": "Draft for Dara. Button on the no-room face that checks the browser's storage again without a reload."
+  },
+  "storePageLoading": "Loading this page…",
+  "@storePageLoading": {
+    "description": "Draft for Dara. Shown over the canvas of a cloud strategy page whose content has not arrived yet: a page just brought back from the trash, or one opened for the first time."
+  },
+  "storePageNeedsConnection": "This page needs a connection the first time you open it.",
+  "@storePageNeedsConnection": {
+    "description": "Draft for Dara. Shown over the canvas of a cloud strategy page whose content has not arrived yet, while offline. It loads by itself once the connection is back."
   }
 }

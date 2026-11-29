@@ -39,6 +39,7 @@ import 'package:icarus/widgets/touch_strategy_viewer.dart';
 import 'package:icarus/widgets/turn_phone_notice.dart';
 import 'package:icarus/widgets/map_selector.dart';
 import 'package:icarus/widgets/pages_bar.dart';
+import 'package:icarus/widgets/store_page_loading.dart';
 import 'package:icarus/widgets/editor_toolbar.dart';
 import 'package:icarus/collab/community_models.dart';
 import 'package:icarus/widgets/community/community_post_view.dart';
@@ -641,6 +642,7 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
                     alignment: Alignment.centerLeft,
                     child: RepaintBoundary(child: InteractiveMap()),
                   ),
+                  const Positioned.fill(child: StorePageLoading()),
                   const Align(
                     alignment: Alignment.topLeft,
                     child: Padding(

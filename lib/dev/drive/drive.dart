@@ -2990,6 +2990,8 @@ Future<void> _run(Map<String, dynamic> step) async {
       _log(releasePageWatch());
     case 'waitPageWatchHeld':
       _log(await waitPageWatchHeld(c, value as num));
+    case 'storeCompareBeforeLosingAccess':
+      _logCloudStore(await _cloudStore.beforeLosingAccess(c));
     case 'deleteCloudFolder':
       _logCloudStore(await _cloudStore.beforeDeleting(c, value as String));
       _log(await deleteCloudFolder(c, value));
@@ -3038,6 +3040,8 @@ Future<void> _run(Map<String, dynamic> step) async {
       );
     case 'expectNothingWritten':
       _log(await expectNothingWritten(c, value as String));
+    case 'expectCanvasIsTheStores':
+      _log(await expectCanvasIsTheStores(c));
     case 'expectStoreOwned':
       _log(expectStoreOwned(c, owned: value as bool));
     case 'storeAdd':
@@ -3048,6 +3052,7 @@ Future<void> _run(Map<String, dynamic> step) async {
           value as String,
           kind: step['kind'] as String,
           at: ((at[0] as num).toDouble(), (at[1] as num).toDouble()),
+          page: ((step['page'] ?? 0) as num).toInt(),
         ),
       );
     case 'storeDelete':
@@ -3069,7 +3074,7 @@ Future<void> _run(Map<String, dynamic> step) async {
         ),
       );
     case 'storeAddPage':
-      _log(await storeAddPage(c));
+      _log(await storeAddPage(c, name: value is String ? value : null));
     case 'addPage':
       await c.read(strategyProvider.notifier).addPage();
     case 'storeExpectNoReadOfDeletedPage':
@@ -3081,6 +3086,8 @@ Future<void> _run(Map<String, dynamic> step) async {
         );
       }
       _log(await storeDeletePage(c, value));
+    case 'removeMember':
+      _log(await removeMember(c));
     case 'setMemberRole':
       _log(await setMemberRole(c, value as String));
     case 'storeDiscardUnreadable':
@@ -3717,7 +3724,13 @@ Future<void> _run(Map<String, dynamic> step) async {
               .lastOrNull
               ?.id
           : value as String;
-      bool present() => _placedItems().any((item) => item.id == id());
+      final wantedAt = switch (step['at']) {
+        [final num x, final num y] => Offset(x.toDouble(), y.toDouble()),
+        _ => null,
+      };
+      bool present() => _placedItems().any((item) =>
+          item.id == id() &&
+          (wantedAt == null || (item.position - wantedAt).distance < 0.5));
       final gone = step['gone'] == true;
       final until = DateTime.now().add(Duration(
           milliseconds: (((step['seconds'] ?? 0) as num) * 1000).round()));
@@ -3733,6 +3746,11 @@ Future<void> _run(Map<String, dynamic> step) async {
       _log('ITEM $value $at');
       if (items.isEmpty != gone) {
         throw StateError('$value is $at');
+      }
+      if (wantedAt != null &&
+          (items.first.position - wantedAt).distance >= 0.5) {
+        throw StateError(
+            '$value is $at, expected (${wantedAt.dx}, ${wantedAt.dy})');
       }
     case 'expectTag':
       final id = _itemId(value as String);

@@ -480,9 +480,22 @@ class StrategyProvider extends Notifier<StrategyState> {
           '${snapshotState.hasError ? ': ${snapshotState.error}' : ''}',
         );
       }
-      ref
+      final owned = ref
           .read(storeOwnedProvider.notifier)
           .decide(strategyID, role: snapshot.header.role);
+      if (owned != null) {
+        await opening.wait(ref
+            .read(remoteEditorSnapshotProvider.notifier)
+            .drawFromStore(owned.store, owned.reader));
+        final drawn = ref.read(remoteEditorSnapshotProvider);
+        if (drawn.valueOrNull?.header.publicId != strategyID ||
+            drawn.hasError) {
+          throw StateError(
+            'The store did not show $strategyID'
+            '${drawn.hasError ? ': ${drawn.error}' : ''}',
+          );
+        }
+      }
 
       final storageDirectory = kIsWeb
           ? null

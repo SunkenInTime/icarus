@@ -1,0 +1,20 @@
+[
+  {"wait": 10},
+  {"tapIcon": "x", "optional": true},
+  {"resize": [1600, 900]},
+  {"signIn": true},
+  {"wait": 4},
+  {"waitSignal": "owner-ready", "seconds": 300},
+  {"openShareLink": "{out}/edit-code.txt"},
+  {"wait": 10},
+  {"tapIcon": "x", "optional": true},
+  {"storeExpect": true},
+  {"expectStoreOwned": true},
+  {"expectItem": "a1-{run}", "at": [600, 400], "seconds": 30},
+  {"storeMove": "a1-{run}", "by": [80, 30]},
+  {"waitStoreSent": 60},
+  {"expectItem": "a1-{run}", "at": [680, 430], "seconds": 30},
+  {"signal": "mate-moved"},
+  {"waitSignal": "owner-done", "seconds": 300},
+  {"exit": 1}
+]
