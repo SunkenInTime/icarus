@@ -189,6 +189,7 @@ void main() {
     late ConvexStrategyRepository repository;
     late List<RemotePageSnapshot> pages;
     late List<Object> errors;
+    var ended = false;
     StreamSubscription<RemotePageSnapshot>? watching;
 
     setUp(() {
@@ -196,13 +197,14 @@ void main() {
       repository = ConvexStrategyRepository(IcarusConvexApi(server));
       pages = [];
       errors = [];
+      ended = false;
     });
     tearDown(() => watching?.cancel());
 
     Future<void> watch() async {
       watching = repository
           .watchPageSnapshot(strategyPublicId: 'strategy', pagePublicId: 'p')
-          .listen(pages.add, onError: errors.add);
+          .listen(pages.add, onError: errors.add, onDone: () => ended = true);
       await pumpEventQueue();
     }
 
@@ -437,6 +439,28 @@ void main() {
         2,
       );
       expect(errors, isEmpty);
+    });
+
+    test('a page watched whole whose watch ends ends the page\'s watch',
+        () async {
+      await watch();
+      server.publish(agents(20));
+      await pumpEventQueue();
+
+      await server.end('page:getSnapshot');
+      await pumpEventQueue();
+
+      expect(ended, isTrue);
+    });
+
+    test('a page watched in slices whose slice ends ends the page\'s watch',
+        () async {
+      await watchSlicedPage(20);
+
+      await server.end('page:getElementSlice from "8"');
+      await pumpEventQueue();
+
+      expect(ended, isTrue);
     });
 
     test('a slice that fails fails the page', () async {
@@ -730,6 +754,8 @@ final class _Server with SubscribeTogetherFromEach implements ConvexTransport {
   }
 
   void fail(String key, Object error) => _live[key]!.$3.addError(error);
+
+  Future<void> end(String key) => _live[key]!.$3.close();
 
   /// The live query [key] answers again with what the server holds now.
   void answerAgain(String key) {
