@@ -1423,5 +1423,10 @@
   "libraryLeftBehindFolder": "文件夹：{name}",
   "libraryNotOpenedTitle": "无法打开资料库",
   "libraryNotOpenedBody": "其中的内容没有任何更改。你的战术仍保存在这台电脑上的 {folder} 中。",
-  "libraryNotOpenedBanner": "无法打开这台电脑上的资料库。其中的内容没有任何更改。"
+  "libraryNotOpenedBanner": "无法打开这台电脑上的资料库。其中的内容没有任何更改。",
+  "storeHeldInAnotherTabTitle": "Icarus 已在另一个标签页中打开",
+  "storeHeldInAnotherTabBody": "同一时间只有一个标签页能使用你的资料库。请回到那个标签页，或关闭它，此页会自动接续。",
+  "storeNoRoomTitle": "此浏览器无法保存你的资料库",
+  "storeNoRoomBody": "你的作品已安全保存在账户中。此浏览器空间不足或阻止了网站数据。请释放空间或允许 Icarus 的网站数据，然后重试。",
+  "storeNoRoomTryAgain": "重试"
 }

@@ -13,6 +13,7 @@ import 'package:custom_mouse_cursor/custom_mouse_cursor.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb, kReleaseMode;
 import 'package:flutter/material.dart';
+import 'package:icarus/widgets/store_waits_gate.dart';
 import 'package:icarus/widgets/editor_operation_scope.dart';
 import 'package:icarus/widgets/press_scale.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -1105,16 +1106,18 @@ class _MyAppState extends ConsumerState<MyApp> {
               )
             : null,
         builder: (context, child) {
-          return GlobalShortcuts(
-            child: EditorOperationScope(
-              child: WindowCloseGuard(
-                child: MouseNavigation(
-                  child: ReplayWindowDropTarget(
-                    // Every Shad button presses (DESIGN.md, Motion).
-                    child: ShadButtonWrapper(
-                      wrap: _pressScaleButton,
-                      child: LaunchIntroHost(
-                        child: child ?? const SizedBox.shrink(),
+          return StoreWaitsGate(
+            child: GlobalShortcuts(
+              child: EditorOperationScope(
+                child: WindowCloseGuard(
+                  child: MouseNavigation(
+                    child: ReplayWindowDropTarget(
+                      // Every Shad button presses (DESIGN.md, Motion).
+                      child: ShadButtonWrapper(
+                        wrap: _pressScaleButton,
+                        child: LaunchIntroHost(
+                          child: child ?? const SizedBox.shrink(),
+                        ),
                       ),
                     ),
                   ),

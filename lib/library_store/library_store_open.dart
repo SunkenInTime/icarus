@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -116,11 +117,16 @@ final libraryStoreProvider =
 );
 
 class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
-  LibraryStoreNotifier({this.wrapEngine});
+  LibraryStoreNotifier({
+    this.wrapEngine,
+    this.heldRetryAfter = const Duration(seconds: 1),
+  });
 
   final StorageEngine Function(StorageEngine engine)? wrapEngine;
+  final Duration heldRetryAfter;
   Future<void> _turn = Future<void>.value();
   Future<void>? _closing;
+  ({StorePlace place, String build})? _asked;
 
   @override
   LibraryStoreState build() => const LibraryStoreOff();
@@ -133,16 +139,47 @@ class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
 
   Future<LibraryStoreOpened> open(StorePlace place, {String build = ''}) {
     _closing = null;
-    return _inTurn(() async {
+    final asked = (place: place, build: build);
+    _asked = asked;
+    final opening = _inTurn(() async {
       state = LibraryStoreOpening(place);
       final opened =
           await openLibraryStore(place, build: build, wrapEngine: wrapEngine);
       state = opened;
       return opened;
     });
+    unawaited(opening.then((opened) {
+      if (opened is LibraryStoreHeldElsewhere) _openWhenLetGo(asked);
+    }));
+    return opening;
   }
 
-  Future<void> close() => _closing ??= _inTurn(_close);
+  Future<LibraryStoreOpened>? tryAgain() => switch ((_asked, state)) {
+        (final asked?, LibraryStoreRefused() || LibraryStoreTooSmall()) =>
+          open(asked.place, build: asked.build),
+        _ => null,
+      };
+
+  Future<void> _openWhenLetGo(({StorePlace place, String build}) asked) async {
+    while (identical(_asked, asked) && state is LibraryStoreHeldElsewhere) {
+      await Future<void>.delayed(heldRetryAfter);
+      await _inTurn(() async {
+        if (!identical(_asked, asked) || state is! LibraryStoreHeldElsewhere) {
+          return;
+        }
+        state = await openLibraryStore(
+          asked.place,
+          build: asked.build,
+          wrapEngine: wrapEngine,
+        );
+      });
+    }
+  }
+
+  Future<void> close() {
+    _asked = null;
+    return _closing ??= _inTurn(_close);
+  }
 
   Future<void> _close() async {
     switch (state) {

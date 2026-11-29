@@ -1423,5 +1423,10 @@
   "libraryLeftBehindFolder": "フォルダー: {name}",
   "libraryNotOpenedTitle": "ライブラリを開けませんでした",
   "libraryNotOpenedBody": "何も変更されていません。作戦はこのコンピューターの {folder} に保存されたままです。",
-  "libraryNotOpenedBanner": "このコンピューターのライブラリを開けませんでした。何も変更されていません。"
+  "libraryNotOpenedBanner": "このコンピューターのライブラリを開けませんでした。何も変更されていません。",
+  "storeHeldInAnotherTabTitle": "Icarus は別のタブで開いています",
+  "storeHeldInAnotherTabBody": "ライブラリを使えるのは一度に一つのタブだけです。そのタブに戻るか、閉じるとこのタブが引き継ぎます。",
+  "storeNoRoomTitle": "このブラウザにライブラリを保存できません",
+  "storeNoRoomBody": "作業はアカウントに安全に保存されています。このブラウザの空き容量が不足しているか、サイトデータがブロックされています。容量を空けるか Icarus のサイトデータを許可して、もう一度お試しください。",
+  "storeNoRoomTryAgain": "再試行"
 }

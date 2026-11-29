@@ -6702,5 +6702,25 @@
   "libraryNotOpenedBanner": "Your library on this computer couldn't be opened. Nothing in it was changed.",
   "@libraryNotOpenedBanner": {
     "description": "Banner above the cloud library when the library on this computer could not be opened from its new storage."
+  },
+  "storeHeldInAnotherTabTitle": "Icarus is open in another tab",
+  "@storeHeldInAnotherTabTitle": {
+    "description": "Draft for Dara. Full-screen face on the web when the library is held by another tab of Icarus in the same browser."
+  },
+  "storeHeldInAnotherTabBody": "Only one tab can hold your library at a time. Go back to that tab, or close it and this one picks up.",
+  "@storeHeldInAnotherTabBody": {
+    "description": "Draft for Dara. Body of the face shown when another tab holds the library; this tab takes it by itself once that tab closes."
+  },
+  "storeNoRoomTitle": "This browser can't keep your library",
+  "@storeNoRoomTitle": {
+    "description": "Draft for Dara. Full-screen face on the web when the browser refuses to store the library (out of space or site data blocked)."
+  },
+  "storeNoRoomBody": "Your work is safe in your account. This browser is out of space or blocks site data. Free space or allow site data for Icarus, then try again.",
+  "@storeNoRoomBody": {
+    "description": "Draft for Dara. Body of the face shown when the browser can't store the library; the user's work is still in their cloud account."
+  },
+  "storeNoRoomTryAgain": "Try again",
+  "@storeNoRoomTryAgain": {
+    "description": "Draft for Dara. Button on the no-room face that checks the browser's storage again without a reload."
   }
 }
