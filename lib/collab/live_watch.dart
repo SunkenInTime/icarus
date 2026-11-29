@@ -81,6 +81,7 @@ final class LiveWatch<K, V> {
         _timer = timer ?? Timer.new;
 
   static const onChipAfter = Duration(seconds: 3);
+  static const settledAfter = Duration(seconds: 30);
 
   static Duration retryAfter(int failed) => failed <= 6
       ? Duration(milliseconds: 500 << (failed - 1))
@@ -99,38 +100,42 @@ final class LiveWatch<K, V> {
   int _generation = 0;
   Timer? _retry;
   Timer? _chip;
+  Timer? _settle;
+  int _failed = 0;
   bool _toldGoneOrRefused = false;
 
   LiveWatchState<K> get state => _state;
   bool get hasLiveSubscription => _handle != null;
   bool get retryPending => _retry != null;
   bool get chipTimerPending => _chip != null;
+  bool get settleTimerPending => _settle != null;
 
   void show(K? key) {
     if (key == _state.key) return;
     _endWatch();
     _cancelTimers();
     _toldGoneOrRefused = false;
+    _failed = 0;
     if (key == null) {
       _become(const NothingToWatch());
       return;
     }
-    _startWatch(key, failed: 0, onChip: false);
+    _startWatch(key, onChip: false);
   }
 
   void online() {
-    if (_state case NotListening(:final key, :final failed, :final onChip)) {
+    if (_state case NotListening(:final key, :final onChip)) {
       _retry?.cancel();
       _retry = null;
-      _startWatch(key, failed: failed, onChip: onChip);
+      _startWatch(key, onChip: onChip);
     }
   }
 
   void close() => show(null);
 
-  void _startWatch(K key, {required int failed, required bool onChip}) {
+  void _startWatch(K key, {required bool onChip}) {
     final generation = ++_generation;
-    _become(WaitingForAnswer(key, failed: failed, onChip: onChip));
+    _become(WaitingForAnswer(key, failed: _failed, onChip: onChip));
     _armChip(key);
     final Stream<V> stream;
     try {
@@ -162,14 +167,20 @@ final class LiveWatch<K, V> {
     final applied = _onValue(key, value);
     if (!applied) {
       if (_state is Listening<K>) {
-        _become(AnswersWithAnError(key, failed: 0, onChip: false));
+        _cancelSettle();
+        _become(AnswersWithAnError(key, failed: _failed, onChip: false));
         _armChip(key);
       }
       return;
     }
     _cancelChip();
     _toldGoneOrRefused = false;
-    if (_state is! Listening<K>) _become(Listening(key));
+    if (_state is Listening<K>) return;
+    _become(Listening(key));
+    _settle = _timer(settledAfter, () {
+      _settle = null;
+      _failed = 0;
+    });
   }
 
   void _answeredWithAnError(K key, Object error) {
@@ -177,44 +188,32 @@ final class LiveWatch<K, V> {
       _toldGoneOrRefused = true;
       _onGoneOrRefused(key, error);
     }
+    _cancelSettle();
     if (_state is AnswersWithAnError<K>) return;
     _report('$key answered with an error; it is still watched.', error);
-    final (:failed, :onChip) = _soFar();
-    _become(AnswersWithAnError(key, failed: failed, onChip: onChip));
+    _become(AnswersWithAnError(key, failed: _failed, onChip: _state.onChip));
     _armChip(key);
   }
 
   void _unheard(K key, UnheardBecause because) {
-    final (:failed, :onChip) = _soFar();
-    final attempt = failed + 1;
+    _failed++;
+    _cancelSettle();
     _become(NotListening(
       key,
       because: because,
-      failed: attempt,
-      onChip: onChip || attempt >= 2,
+      failed: _failed,
+      onChip: _state.onChip || _failed >= 2,
     ));
     _armChip(key);
     _retry?.cancel();
-    _retry = _timer(retryAfter(attempt), () {
+    _retry = _timer(retryAfter(_failed), () {
       _retry = null;
-      if (_state
-          case NotListening(
-            key: final shown,
-            :final failed,
-            :final onChip,
-          ) when shown == key) {
-        _startWatch(key, failed: failed, onChip: onChip);
+      if (_state case NotListening(key: final shown, :final onChip)
+          when shown == key) {
+        _startWatch(key, onChip: onChip);
       }
     });
   }
-
-  ({int failed, bool onChip}) _soFar() => switch (_state) {
-        WaitingForAnswer(:final failed, :final onChip) ||
-        AnswersWithAnError(:final failed, :final onChip) ||
-        NotListening(:final failed, :final onChip) =>
-          (failed: failed, onChip: onChip),
-        NothingToWatch() || Listening() => (failed: 0, onChip: false),
-      };
 
   void _armChip(K key) {
     if (_chip != null) return;
@@ -249,6 +248,11 @@ final class LiveWatch<K, V> {
     });
   }
 
+  void _cancelSettle() {
+    _settle?.cancel();
+    _settle = null;
+  }
+
   void _cancelChip() {
     _chip?.cancel();
     _chip = null;
@@ -257,6 +261,7 @@ final class LiveWatch<K, V> {
   void _cancelTimers() {
     _retry?.cancel();
     _retry = null;
+    _cancelSettle();
     _cancelChip();
   }
 
