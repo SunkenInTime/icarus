@@ -1,4 +1,14 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/library_store/cloud_sender_provider.dart';
+import 'package:icarus/library_store/library_store_switch.dart';
+import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/providers/share_link_provider.dart';
+import 'package:icarus/strategy/store_save_facts.dart';
+import 'package:icarus_library/icarus_library.dart'
+    show Account, LibraryStore, SignedInAs, StoreChange;
 import 'package:meta/meta.dart';
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/collab/cloud_lineup_rows.dart';
@@ -60,6 +70,7 @@ enum HeldReason {
   noServerRead,
   outboxWriteFailed,
   noAccount,
+  storeTakesNoEditsYet,
 }
 
 PageHandover _settled(PageHandover handover, {required bool anythingUnsaved}) =>
@@ -70,6 +81,71 @@ PageHandover _settled(PageHandover handover, {required bool anythingUnsaved}) =>
 bool _anythingUnsaved(Ref ref) =>
     ref.read(strategySaveStateProvider).isDirty ||
     ref.read(textDraftProvider).isNotEmpty;
+
+final class StoreOwned {
+  const StoreOwned(this.strategyId, this.store);
+
+  final String strategyId;
+  final LibraryStore store;
+}
+
+final storeOwnedProvider = NotifierProvider<StoreOwnership, StoreOwned?>(
+  StoreOwnership.new,
+);
+
+final notEditableUntilStoreTakesEditsProvider = Provider<bool>(
+  (ref) => switch (ref.watch(storeOwnedProvider)) {
+    final owned? => ref.watch(strategyProvider.select((open) =>
+        open.source == StrategySource.cloud &&
+        open.strategyId == owned.strategyId)),
+    null => false,
+  },
+);
+
+class StoreOwnership extends Notifier<StoreOwned?> {
+  StreamSubscription<StoreChange>? _aheadOfServer;
+
+  @override
+  StoreOwned? build() {
+    ref.onDispose(() => _aheadOfServer?.cancel());
+    return null;
+  }
+
+  StoreOwned? decide(String strategyId) {
+    release();
+    final sender = ref.read(cloudSenderProvider);
+    final subject = ref.read(authProvider).user?.id;
+    final ownsEditor = switch (ref.read(cloudStoreSwitchProvider)) {
+      CloudStoreSend(:final ownsEditor) => ownsEditor,
+      CloudStoreOff() => false,
+    };
+    if (kIsWeb ||
+        !ownsEditor ||
+        ref.read(libraryStoreSwitchProvider) is! StoreSwitchStore ||
+        sender == null ||
+        subject == null ||
+        ref.read(shareLinkViewProvider)?.strategyPublicId == strategyId ||
+        ref.read(strategyOpQueueProvider.notifier).holdsWorkFor(strategyId)) {
+      return null;
+    }
+    sender.adopt(strategyId);
+    final saveState = ref.read(strategySaveStateProvider.notifier)
+      ..beginStoreOwned();
+    _aheadOfServer = feedStoreAheadOfServer(
+      sender.store.store,
+      strategyId,
+      SignedInAs(Account(subject)),
+      saveState.noteStoreAheadOfServer,
+    );
+    return state = StoreOwned(strategyId, sender.store.store);
+  }
+
+  void release() {
+    unawaited(_aheadOfServer?.cancel());
+    _aheadOfServer = null;
+    state = null;
+  }
+}
 
 abstract class StrategyPageSource {
   RemoteEditorSnapshot? get loadedRemoteSnapshot;
@@ -524,6 +600,20 @@ class CloudStrategyPageSource implements StrategyPageSource {
       return (shown: shown, unshown: (payload: payload, shownInstead: shown));
     }
   }
+}
+
+class StorePageSource extends CloudStrategyPageSource {
+  StorePageSource(
+    super.ref, {
+    required super.strategyId,
+    required super.activePageId,
+  });
+
+  @override
+  Future<PageHandover> flushCurrentPage() async => _settled(
+        const HeldOnCanvas(HeldReason.storeTakesNoEditsYet),
+        anythingUnsaved: _anythingUnsaved(ref),
+      );
 }
 
 class _CanvasElements {

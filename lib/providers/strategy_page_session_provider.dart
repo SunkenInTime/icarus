@@ -1510,6 +1510,13 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
           strategyId: strategyId,
           activePageId: () => state.activePageId,
         );
+      case StrategySource.cloud
+          when ref.read(storeOwnedProvider)?.strategyId == strategyId:
+        return StorePageSource(
+          ref,
+          strategyId: strategyId,
+          activePageId: () => state.activePageId,
+        );
       case StrategySource.cloud:
         return CloudStrategyPageSource(
           ref,

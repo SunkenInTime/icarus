@@ -25,7 +25,9 @@ final class CloudStoreOff extends CloudStoreSwitch {
 }
 
 final class CloudStoreSend extends CloudStoreSwitch {
-  const CloudStoreSend();
+  const CloudStoreSend({this.ownsEditor = false});
+
+  final bool ownsEditor;
 }
 
 final class LibraryStoreLaunch {
@@ -40,6 +42,7 @@ final class LibraryStoreLaunch {
   static const cloudStoreFlag = '--cloud-store=';
   static const cloudStoreQueryParameter = 'cloud-store';
   static const cloudSendFlag = '${cloudStoreFlag}send';
+  static const cloudOwnFlag = '${cloudStoreFlag}own';
   static const cloudShadowFlag = '${cloudStoreFlag}shadow';
 
   final LibraryStoreSwitch choice;
@@ -67,6 +70,10 @@ final class LibraryStoreLaunch {
           choice = const StoreSwitchOff();
         case cloudSendFlag:
           cloud = mayShadow ? const CloudStoreSend() : const CloudStoreOff();
+        case cloudOwnFlag:
+          cloud = mayShadow
+              ? const CloudStoreSend(ownsEditor: true)
+              : const CloudStoreOff();
         case final unknown when unknown.startsWith(cloudStoreFlag) && mayShadow:
           throw ArgumentError.value(
             unknown,

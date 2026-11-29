@@ -458,6 +458,7 @@ class StrategyProvider extends Notifier<StrategyState> {
     }
     cancelPendingSave();
     ref.read(strategySaveStateProvider.notifier).reset();
+    ref.read(storeOwnedProvider.notifier).decide(strategyID);
 
     return _open(strategyID, StrategySource.cloud, (opening) async {
       await opening.wait(
@@ -973,6 +974,7 @@ class StrategyProvider extends Notifier<StrategyState> {
     ref.read(canvasShowsProvider.notifier).emptied();
     ref.read(strategyThemeProvider.notifier).fromStrategy();
     ref.read(strategySaveStateProvider.notifier).reset();
+    ref.read(storeOwnedProvider.notifier).release();
     ref.read(strategyPageSessionProvider.notifier).reset();
     state = StrategyState(
       strategyId: null,
@@ -2322,6 +2324,7 @@ class StrategyProvider extends Notifier<StrategyState> {
       ));
       whenShown?.call();
       ref.read(strategySaveStateProvider.notifier).reset();
+      ref.read(storeOwnedProvider.notifier).release();
       await opening.wait(
         ref.read(strategyPageSessionProvider.notifier).initializeForStrategy(
               strategyId: migratedStrategy.id,

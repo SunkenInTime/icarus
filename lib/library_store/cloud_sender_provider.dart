@@ -11,6 +11,7 @@ import 'package:icarus/config/drive_build.dart';
 import 'package:icarus/library_store/call_governor.dart';
 import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/library_store_open.dart';
+import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/library_store/live_results.dart';
 import 'package:icarus/library_store/sender_store.dart';
 import 'package:icarus/library_store/store_sessions.dart';
@@ -20,6 +21,8 @@ import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show storeOwnedProvider;
 import 'package:icarus_library/icarus_library.dart' show Account, LibraryStore;
 import 'package:uuid/uuid.dart';
 
@@ -206,7 +209,17 @@ class CloudSenderNotifier extends Notifier<CloudSender?> {
     state = sender;
     final live = ref.read(storeLiveResultsProvider)..attach(sender);
     final editor = ref.read(senderEditorProvider);
+    final adoptsOwnedOnly = switch (ref.read(cloudStoreSwitchProvider)) {
+      CloudStoreSend(:final ownsEditor) => ownsEditor,
+      CloudStoreOff() => false,
+    };
     void adoptOpen() {
+      if (adoptsOwnedOnly) {
+        if (ref.read(storeOwnedProvider) case final owned?) {
+          sender.adopt(owned.strategyId);
+        }
+        return;
+      }
       if (ref.read(editor) case final open?) sender.adopt(open);
     }
 
