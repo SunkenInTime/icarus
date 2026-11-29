@@ -29,6 +29,7 @@ import 'package:icarus/services/cloud_usage_meter.dart';
 import 'package:icarus_library/icarus_library.dart'
     show
         Account,
+        CloudStrategy,
         ContentNotRead,
         ContentShown,
         Found,
@@ -39,10 +40,13 @@ import 'package:icarus_library/icarus_library.dart'
         NotRead,
         StoreChange,
         StoredResultsDropped,
+        Standing,
         StoredTrashUnreadable,
+        StrategyContent,
         StrategyEdited,
         StrategyRefreshed,
-        StrategyRefused;
+        StrategyRefused,
+        standingOf;
 
 final remoteEditorSnapshotProvider =
     AsyncNotifierProvider<RemoteEditorSnapshotNotifier, RemoteEditorSnapshot?>(
@@ -107,18 +111,40 @@ final class _StoreDrawing {
   final Account reader;
   final rows = StoreRowsConverted();
   StreamSubscription<StoreChange>? changes;
-  Completer<void> _changed = Completer<void>();
+  final _settled = Completer<void>();
   var drawing = false;
   var drawAgain = false;
-  var shown = false;
+  var drew = false;
+  var lost = false;
 
-  Future<void> get nextChange => _changed.future;
+  bool get shown => drew;
 
-  void changed() {
-    final heard = _changed;
-    _changed = Completer<void>();
-    heard.complete();
+  Future<void> get settled => _settled.future;
+
+  void settle() {
+    if (!_settled.isCompleted) _settled.complete();
   }
+}
+
+sealed class _StoreShell {
+  const _StoreShell();
+}
+
+final class _ShellDrawn extends _StoreShell {
+  const _ShellDrawn(this.shell, this.content);
+
+  final RemoteStrategyShell shell;
+  final StrategyContent content;
+}
+
+final class _ShellNotYet extends _StoreShell {
+  const _ShellNotYet();
+}
+
+final class _ShellLost extends _StoreShell {
+  const _ShellLost(this.error);
+
+  final Object error;
 }
 
 /// Owns the editor's bounded live read set: one shell and one active page.
@@ -1074,23 +1100,14 @@ class RemoteEditorSnapshotNotifier
     final drawing = _store = _StoreDrawing(store, reader);
     drawing.changes = store.changes.listen((change) {
       if (_store == drawing && _isOf(change, strategyPublicId)) {
-        drawing.changed();
         _drawStoreSoon(drawing);
       }
     });
-    var expired = false;
-    final bound = Timer(_storeShowsWithin, () {
-      expired = true;
-      drawing.changed();
-    });
-    while (_store == drawing && !drawing.shown && !expired) {
-      final changed = drawing.nextChange;
-      await _drawStore(drawing);
-      if (drawing.shown || expired) break;
-      await changed;
-    }
+    final bound = Timer(_storeShowsWithin, drawing.settle);
+    _drawStoreSoon(drawing);
+    await drawing.settled;
     bound.cancel();
-    if (_store != drawing || drawing.shown) return;
+    if (_store != drawing || drawing.drew || drawing.lost) return;
     state = AsyncError(
       StrategyNotKeptOffline(strategyPublicId),
       StackTrace.current,
@@ -1114,15 +1131,15 @@ class RemoteEditorSnapshotNotifier
     if (strategyPublicId == null || _store != drawing) return;
     try {
       await ref.read(editorSubscriptionsProvider).readShell(strategyPublicId);
-    } catch (error, stackTrace) {
-      if (_store != drawing || !_refusesOpenStrategy(error, strategyPublicId)) {
+    } catch (error) {
+      if (_store != drawing ||
+          !(_refusesOpenStrategy(error, strategyPublicId) ||
+              isTypedConvexNotFoundError(error) &&
+                  _activeStrategyPublicId == strategyPublicId)) {
         return;
       }
-      log('Access to strategy $strategyPublicId was removed',
-          name: 'remote_editor', error: error, stackTrace: stackTrace);
-      _disposeSubscriptions();
-      _forgetCopy(strategyPublicId);
-      state = AsyncError(StrategyAccessLost(strategyPublicId), stackTrace);
+      _storeLost(
+          drawing, strategyPublicId, StrategyAccessLost(strategyPublicId));
     }
   }
 
@@ -1153,8 +1170,18 @@ class RemoteEditorSnapshotNotifier
   Future<bool> _drawStoreOnce(_StoreDrawing drawing) async {
     final strategyPublicId = _activeStrategyPublicId;
     if (strategyPublicId == null || _store != drawing) return false;
-    final shell = await _storeShell(drawing, strategyPublicId);
-    if (shell == null || _store != drawing) return false;
+    final RemoteStrategyShell shell;
+    switch (await _storeShell(drawing, strategyPublicId)) {
+      case _ShellNotYet():
+        return false;
+      case _ShellLost(:final error):
+        if (_store != drawing) return false;
+        _storeLost(drawing, strategyPublicId, error);
+        return false;
+      case _ShellDrawn(shell: final drawn):
+        if (_store != drawing) return false;
+        shell = drawn;
+    }
     var pagePublicId = _activePagePublicId;
     if (pagePublicId == null ||
         !shell.pages.any((page) => page.publicId == pagePublicId)) {
@@ -1176,7 +1203,8 @@ class RemoteEditorSnapshotNotifier
     final shown = page == null ? null : _upgraded(page, shell.header.mapData);
     final current = state.valueOrNull?.activePage;
     state = AsyncData(RemoteEditorSnapshot(shell: shell, activePage: shown));
-    drawing.shown = true;
+    drawing.drew = true;
+    drawing.settle();
     _noteNotRead(shown);
     if (shown != null &&
         !identical(shown, current) &&
@@ -1187,14 +1215,50 @@ class RemoteEditorSnapshotNotifier
     return true;
   }
 
-  Future<RemoteStrategyShell?> _storeShell(
+  Future<_StoreShell> _storeShell(
     _StoreDrawing drawing,
     String strategyPublicId,
   ) async =>
       switch (await drawing.store.readStrategy(strategyPublicId)) {
-        Found(:final value) => storeShellOf(value, drawing.reader),
-        NotFound() || NotRead() || InUnreadableStrategy() => null,
+        Found(value: StrategyContent(sync: final CloudStrategy cloud))
+            when standingOf(cloud.queue) == Standing.deletedOnServer =>
+          _ShellLost(StrategyAccessLost(strategyPublicId)),
+        Found(:final value) => switch (storeShellOf(value, drawing.reader)) {
+            final shell? => _ShellDrawn(shell, value),
+            null => _ShellLost(StateError(
+                'The store holds $strategyPublicId with no readable strategy '
+                'row')),
+          },
+        NotFound() when !drawing.shown => const _ShellNotYet(),
+        NotFound() => _ShellLost(StrategyAccessLost(strategyPublicId)),
+        NotRead(:final failure) => _ShellLost(
+            StateError('The store could not read $strategyPublicId: $failure')),
+        InUnreadableStrategy() => _ShellLost(StateError(
+            'The store cannot read the strategy row of $strategyPublicId')),
       };
+
+  void _storeLost(
+    _StoreDrawing drawing,
+    String strategyPublicId,
+    Object error,
+  ) {
+    if (error is StrategyAccessLost) {
+      log('Strategy $strategyPublicId is gone, or no longer this reader\'s',
+          name: 'remote_editor', error: error);
+      _disposeSubscriptions();
+      _forgetCopy(strategyPublicId);
+    } else {
+      _reportWarning(
+        'Reading the open cloud strategy from the store failed.',
+        source: 'remote_editor:store',
+        error: error,
+      );
+    }
+    state = AsyncError(error, StackTrace.current);
+    drawing
+      ..lost = true
+      ..settle();
+  }
 
   Future<RemotePageSnapshot?> _storePage(
     _StoreDrawing drawing,
@@ -1202,7 +1266,10 @@ class RemoteEditorSnapshotNotifier
     String pagePublicId, {
     RemoteStrategyShell? shell,
   }) async {
-    shell ??= await _storeShell(drawing, strategyPublicId);
+    shell ??= switch (await _storeShell(drawing, strategyPublicId)) {
+      _ShellDrawn(:final shell) => shell,
+      _ShellNotYet() || _ShellLost() => null,
+    };
     if (shell == null) return null;
     final read = await drawing.store.readPage(strategyPublicId, pagePublicId);
     final content = switch (read) {
@@ -1240,7 +1307,7 @@ class RemoteEditorSnapshotNotifier
     _store = null;
     _serverPages = null;
     unawaited(drawing?.changes?.cancel());
-    drawing?.changed();
+    drawing?.settle();
     if (!_disposed) ref.read(storePageNotReadProvider.notifier).state = null;
     _refreshDebounce?.cancel();
     _refreshDebounce = null;

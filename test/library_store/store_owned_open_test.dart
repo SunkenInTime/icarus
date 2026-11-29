@@ -32,7 +32,7 @@ import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 import '../opens_now_support.dart';
-import 'cloud_sender_live_test.dart' show LivePageServer, theList;
+import 'cloud_sender_live_test.dart' show LivePageServer, stampOf, theList;
 import 'sender_world.dart';
 import 'server_fixtures.dart' show pageId, servedAccount, strategyId;
 
@@ -68,9 +68,24 @@ final class _TwoStrategiesServer extends LivePageServer {
     };
   }
 
+  String? refusing;
+
+  void refuseEverything(String code) {
+    refusing = code;
+    for (final (_, _, controller) in [...watched]) {
+      controller.add(StampedError(
+        ConvexTransportError(rawCode: code, message: 'refused'),
+        stampOf(world.server.stamp()),
+      ));
+    }
+  }
+
   @override
   Future<ConvexValue> query(String name, ConvexObject args) async {
     calls.add('query $name');
+    if (refusing case final code?) {
+      throw ConvexTransportError(rawCode: code, message: 'refused');
+    }
     return switch (_answerFor(_subjectOf(name, args), args)) {
       StampedValue(:final value) => value,
       StampedError(:final error) => throw error,
@@ -83,6 +98,9 @@ final class _TwoStrategiesServer extends LivePageServer {
     ConvexObject args,
   ) async {
     calls.add('queryStamped $name');
+    if (refusing case final code?) {
+      throw ConvexTransportError(rawCode: code, message: 'refused');
+    }
     return _answerFor(_subjectOf(name, args), args);
   }
 
@@ -522,6 +540,50 @@ void main() {
         expect(switched.sender, isEmpty);
         expect(editor.shownPage, 'p2');
         expect(editor.notRead, isNull);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'an open whose first read of the store finds nothing ends as soon as '
+        'the store takes the strategy up, not at the bound', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        world.connection = null;
+        world.openInEditor(strategyId);
+        bool? opened;
+        editor.strategies
+            .openCloudStrategy(strategyId)
+            .then((value) => opened = value);
+        world.settle(const Duration(seconds: 2));
+        expect(opened, isNull);
+        expect(world.holds(), isFalse);
+        world.connection = 1;
+        world.settle(const Duration(seconds: 2));
+        expect(world.holds(), isTrue);
+        expect(opened, isTrue);
+        expect(editor.agents, contains('a1'));
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'when the reader loses access to the store-owned strategy open, the '
+        'editor reaches the access-lost state the dialog shows', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        editor.open();
+        expect(
+          editor.container.read(strategyAccessLostProvider),
+          isFalse,
+        );
+        editor.server.refuseEverything('FORBIDDEN');
+        world.settle(const Duration(seconds: 5));
+        expect(
+          editor.container.read(remoteEditorSnapshotProvider).error,
+          isA<StrategyAccessLost>(),
+        );
+        expect(editor.container.read(strategyAccessLostProvider), isTrue);
         editor.dispose();
       }, addStrategy: false);
     });
