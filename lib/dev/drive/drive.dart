@@ -3070,7 +3070,7 @@ Future<void> _run(Map<String, dynamic> step) async {
         ),
       );
     case 'storeAddPage':
-      _log(await storeAddPage(c));
+      _log(await storeAddPage(c, name: value is String ? value : null));
     case 'addPage':
       await c.read(strategyProvider.notifier).addPage();
     case 'storeExpectNoReadOfDeletedPage':

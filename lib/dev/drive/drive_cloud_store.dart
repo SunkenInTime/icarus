@@ -266,7 +266,7 @@ List<LivePage> _livePages(StrategyContent content) =>
     content.pages.whereType<LivePage>().toList()
       ..sort((a, b) => a.sortIndex.compareTo(b.sortIndex));
 
-Future<String> storeAddPage(ProviderContainer c) async {
+Future<String> storeAddPage(ProviderContainer c, {String? name}) async {
   final store = _storeOf(c);
   final strategyId = storedCloudStrategy(c);
   final read = await store.readStrategy(strategyId);
@@ -277,6 +277,7 @@ Future<String> storeAddPage(ProviderContainer c) async {
     opId: const Uuid().v4(),
     pagePublicId: const Uuid().v4(),
     sortIndex: _livePages(read.value).length,
+    name: name,
     expectedStrategyRevision:
         (read.value.strategy.toJson()! as Map)['revision']! as int,
   );
