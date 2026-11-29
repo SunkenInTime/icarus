@@ -150,6 +150,7 @@ class RemoteEditorSnapshotNotifier
     onState: (watching) {
       if (_disposed) return;
       ref.read(shownPageListeningProvider.notifier).state = watching;
+      if (_store != null) _noteNotRead(state.valueOrNull?.activePage);
     },
   );
   var _disposed = false;
@@ -1202,7 +1203,12 @@ class RemoteEditorSnapshotNotifier
         shown != null && _notRead[shown] == true
             ? StorePageNotRead(
                 shown.page.publicId,
-                needsConnection: _serverCannotAnswer,
+                needsConnection: _serverCannotAnswer ||
+                    switch (_pageWatch.state) {
+                      Listening() || NothingToWatch() => false,
+                      final unheard =>
+                        unheard.onChip && unheard.key == shown.page.publicId,
+                    },
               )
             : null;
   }
