@@ -59,10 +59,12 @@ Map<RowKey, int> drawnLivesOf(
 ) {
   if (page == null) return const {};
   final elements = {
-    for (final element in page.elements) element.publicId: element.createdAt,
+    for (final element in page.elements)
+      if (!element.deleted) element.publicId: element.createdAt,
   };
   final lineups = {
-    for (final lineup in page.lineups) lineup.publicId: lineup.createdAt,
+    for (final lineup in page.lineups)
+      if (!lineup.deleted) lineup.publicId: lineup.createdAt,
   };
   return {
     for (final key in keys)

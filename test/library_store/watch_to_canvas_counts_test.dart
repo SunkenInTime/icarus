@@ -45,4 +45,29 @@ void main() {
       expect([for (final count in counts) count.converted], everyElement(1));
     }, timeout: const Timeout(Duration(minutes: 5)));
   }
+
+  test(
+      'a deleted row is drawn as the server sends it, deleted with its '
+      'revision, and converted once however often the page is redrawn', () {
+    final rows = StoreRowsConverted();
+    final deleted = DeletedElement(
+      publicId: 'gone',
+      pagePublicId: takePageId,
+      payload: ElementPayload(
+        kind: ElementKind.agent,
+        payloadVersion: 1,
+        data: const {'id': 'gone'},
+      ),
+      sortIndex: 0,
+      revision: 4,
+    );
+    final drawn = [
+      for (var redraw = 0; redraw < 5; redraw++)
+        rows.element(deleted, takeStrategyId),
+    ];
+    expect(drawn.first?.deleted, isTrue);
+    expect(drawn.first?.revision, 4);
+    expect(drawn.toSet(), hasLength(1));
+    expect(rows.converted, 1);
+  });
 }

@@ -15,11 +15,16 @@ import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/providers/agent_provider.dart';
+import 'package:icarus/providers/action_provider.dart';
+import 'package:icarus/const/line_provider.dart';
+import 'package:icarus/dev/drive/drive_cloud_store.dart' show waitCanvasInStore;
 import 'package:icarus/providers/editor_operation_provider.dart';
 import 'package:icarus_library/icarus_library.dart'
     show
         BaseArrived,
         DeletedElement,
+        DeletedLineupGroup,
+        LiveLineupGroup,
         ElementRow,
         Found,
         LiveElement,
@@ -583,5 +588,135 @@ void main() {
         }, addStrategy: false);
       });
     }
+  });
+
+  test(
+      'an item deleted, redrawn from the store and brought back with undo is '
+      'saved and on the server', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      editor.edit((agents) => agents.removeAgentAsAction('a1'));
+      world.settle(const Duration(seconds: 30));
+      expect(editor.agents, isEmpty);
+      expect(editor.serverElement('a1'), isA<DeletedElement>());
+
+      editor.container.read(actionProvider.notifier).undoAction();
+      world.settle(const Duration(seconds: 30));
+
+      expect(editor.agents, ['a1']);
+      editor.expectStoreHoldsCanvas();
+      expect(editor.storeElement('a1'), isA<LiveElement>());
+      expect(editor.serverElement('a1'), isA<LiveElement>());
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a lineup deleted, redrawn from the store and brought back with undo is '
+      'saved and on the server', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      final smoke = AgentData.agents[AgentType.brimstone]!.abilities[2];
+      editor.container.read(lineUpProvider.notifier).addCopies(LineUpGraph(
+            origins: [
+              LineUpOrigin(
+                id: 'lo',
+                agent: PlacedAgent(
+                  id: 'lo',
+                  type: AgentType.brimstone,
+                  position: const Offset(650, 700),
+                  lineUpID: 'lo',
+                ),
+              ),
+            ],
+            landings: [
+              LineUpLanding(
+                id: 'll',
+                ability: PlacedAbility(
+                  id: 'll',
+                  data: smoke,
+                  position: const Offset(760, 560),
+                  lineUpID: 'll',
+                ),
+              ),
+            ],
+            links: [
+              LineUpLink(id: 'lk', originId: 'lo', landingId: 'll'),
+            ],
+          ));
+      world.settle(const Duration(seconds: 30));
+      final groups = [
+        ...world.server.rows[strategyId]!.lineupGroupsOn(pageId),
+      ];
+      expect(groups.whereType<LiveLineupGroup>(), hasLength(1));
+      final group = groups.single.publicId;
+
+      editor.container.read(lineUpProvider.notifier).deleteLink('lk');
+      world.settle(const Duration(seconds: 30));
+      expect(
+        world.server.rows[strategyId]!.lineupGroup(group),
+        isA<DeletedLineupGroup>(),
+      );
+
+      editor.container.read(actionProvider.notifier).undoAction();
+      world.settle(const Duration(seconds: 30));
+
+      editor.expectStoreHoldsCanvas();
+      expect(editor.container.read(lineUpProvider).links, hasLength(1));
+      expect(
+        world.server.rows[strategyId]!.lineupGroup(group),
+        isA<LiveLineupGroup>(),
+      );
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'the driver waits for the store by the handover that started last: a '
+      'refused handover followed by one that saves passes, and a refused '
+      'last one fails', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      Object? waited() {
+        final log = editor.container.read(inAppDebugProvider.notifier)
+          ..clearLogs();
+        appProviderContainer.read(inAppDebugProvider).forEach(log.addEntry);
+        Object? outcome;
+        waitCanvasInStore(editor.container, const Duration(seconds: 5))
+            .then<void>(
+          (value) => outcome = value,
+          onError: (Object error) => outcome = error,
+        );
+        world.settle(const Duration(seconds: 10));
+        return outcome;
+      }
+
+      world.lease.refuseNext = 1;
+      editor.edit(
+          (agents) => agents.updatePosition(const Offset(300, 400), 'a1'));
+      world.settle();
+      expect(editor.saveState.storeOwned?.canvasAheadOfStore, isTrue);
+      editor.edit(
+          (agents) => agents.updatePosition(const Offset(310, 410), 'a1'));
+      world.settle();
+      expect(waited(), startsWith('CLOUDSTORE the store holds'));
+
+      world.lease.refuseNext = 1;
+      editor.edit(
+          (agents) => agents.updatePosition(const Offset(320, 420), 'a1'));
+      world.settle();
+      expect(
+        waited(),
+        isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          contains('the canvas was not saved by the store'),
+        ),
+      );
+      editor.dispose();
+    }, addStrategy: false);
   });
 }

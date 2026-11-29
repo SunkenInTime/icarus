@@ -137,6 +137,9 @@ class StoreOwnership extends Notifier<StoreOwned?> {
     return run;
   }
 
+  DateTime? get handoverStarted => _handoverStarted;
+  DateTime? _handoverStarted;
+
   bool firstTold(StoreCommitFace face) {
     if (_told == face.runtimeType) return false;
     _told = face.runtimeType;
@@ -185,6 +188,7 @@ class StoreOwnership extends Notifier<StoreOwned?> {
     unawaited(_aheadOfServer?.cancel());
     _aheadOfServer = null;
     _told = null;
+    _handoverStarted = null;
     state = null;
   }
 }
@@ -662,6 +666,7 @@ class StorePageSource extends CloudStrategyPageSource {
   @override
   Future<PageHandover> flushCurrentPage() =>
       ref.read(storeOwnedProvider.notifier).inTurn(() async {
+        ref.read(storeOwnedProvider.notifier)._handoverStarted = DateTime.now();
         final saveState = ref.read(strategySaveStateProvider.notifier);
         final marksBefore = saveState.dirtyMarks;
         final dirtyBefore = ref.read(strategySaveStateProvider).isDirty;

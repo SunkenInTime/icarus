@@ -145,16 +145,16 @@ String expectStoreEditable(ProviderContainer c) {
       'structure is off';
 }
 
-DateTime? _storeCommitReportsRead;
-
-List<String> _storeCommitReports(ProviderContainer c) => [
-      for (final entry in c.read(inAppDebugProvider))
-        if (entry.source == 'strategy_page_source:store' &&
-            !(_storeCommitReportsRead?.isAfter(entry.lastOccurredAt) ?? false))
-          entry.message,
-    ];
-
-void _storeCommitReportsAllRead() => _storeCommitReportsRead = DateTime.now();
+List<String> _storeCommitReports(ProviderContainer c) {
+  final since = c.read(storeOwnedProvider.notifier).handoverStarted;
+  return [
+    for (final entry in c.read(inAppDebugProvider))
+      if (entry.source == 'strategy_page_source:store' &&
+          since != null &&
+          !entry.lastOccurredAt.isBefore(since))
+        entry.message,
+  ];
+}
 
 Future<String> waitCanvasInStore(ProviderContainer c, Duration within) async {
   final until = DateTime.now().add(within);
@@ -167,7 +167,6 @@ Future<String> waitCanvasInStore(ProviderContainer c, Duration within) async {
     final facts = save.storeOwned;
     if (facts == null) throw StateError('the open strategy is not store-owned');
     if (!facts.canvasAheadOfStore && !save.isDirty) {
-      _storeCommitReportsAllRead();
       return 'CLOUDSTORE the store holds the canvas; the store is '
           '${facts.storeAheadOfServer.runtimeType}';
     }
@@ -185,7 +184,6 @@ String expectCanvasHeld(ProviderContainer c) {
   if (facts == null || !facts.canvasAheadOfStore || reports.isEmpty) {
     throw StateError('the canvas is not held: facts $facts, reports $reports');
   }
-  _storeCommitReportsAllRead();
   return 'CLOUDSTORE the canvas is held, unsaved: ${reports.last}';
 }
 
