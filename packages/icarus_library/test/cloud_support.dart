@@ -217,13 +217,18 @@ StrategyRowSet visibleOf(StrategyRowSet base, CloudQueue queue) =>
 const heldServerTime = 1764000000000;
 
 final class Client {
-  Client({StrategyRowSet? base, this.clock}) : base = base ?? initialRows() {
+  Client({
+    StrategyRowSet? base,
+    this.clock,
+    this.deletesUnreadPagesAsTheStoreDoes = false,
+  }) : base = base ?? initialRows() {
     queue = CloudQueue.start(build: build);
     read(this.base);
   }
 
   StrategyRowSet base;
   DateTime? clock;
+  final bool deletesUnreadPagesAsTheStoreDoes;
   late CloudQueue queue;
   final effects = <QueueEffect>[];
 
@@ -295,7 +300,9 @@ final class Client {
     if (op is PageDeleteOp) {
       return edited(
         PageDeleteEdit(op, switch (rows.page(op.pagePublicId)) {
-          final page? when !queue.shown.content.containsKey(op.pagePublicId) =>
+          final page?
+              when deletesUnreadPagesAsTheStoreDoes &&
+                  !queue.shown.content.containsKey(op.pagePublicId) =>
             seenPageOf(page, const ContentNeverRead()),
           _ => seenPageIn(rows, op.pagePublicId),
         }, authored),

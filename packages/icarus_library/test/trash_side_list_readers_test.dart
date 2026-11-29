@@ -49,6 +49,7 @@ const allowed = {
   'lib/collab/convex_strategy_repository.dart': {
     'ConvexStrategyRepository._pageList',
   },
+  'lib/dev/drive/drive_cloud_store.dart': {'storeRestorePage'},
 };
 
 final _classLike = RegExp(r'\b(?:class|enum|extension|mixin)\s+(\w+)');

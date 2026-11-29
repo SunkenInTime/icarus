@@ -179,7 +179,7 @@ final class Model {
   }
 
   final server = Server();
-  final client = Client();
+  final client = Client(deletesUnreadPagesAsTheStoreDoes: true);
   StrategyRowSet reference = initialRows();
   DateTime clock = now;
   String clientId = 'client-0';
