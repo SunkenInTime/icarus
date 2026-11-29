@@ -357,7 +357,10 @@ Future<void> main(List<String> args) async {
       appProviderContainer.read(cloudStartupProvider.notifier).state =
           await startCloud(
         openOutboxes: openCloudOutboxes,
-        initializeClients: () => initializeCloudClients(cloudBuildConfig),
+        initializeClients: () => initializeCloudClients(
+          cloudBuildConfig,
+          stamped: storeLaunch.cloud is CloudStoreSend,
+        ),
       );
       // The cloud library kept for offline use. Desktop only: the web app
       // needs the network to load at all.

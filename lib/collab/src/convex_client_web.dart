@@ -1022,16 +1022,18 @@ final class _StampingWebClient extends ConvexClient {
     final request = enqueued.requestId;
     _awaitedMutations.add(request);
     final _JsFunctionResult result;
+    final ResultStamp? recorded;
     try {
       result = await enqueued.mutationPromise.toDart
           .timeout(config.operationTimeout);
     } on TimeoutException {
-      _awaitedMutations.remove(request);
-      _mutationStamps.remove(request);
       throw TimeoutException(
           'Mutation $name timed out', config.operationTimeout);
+    } finally {
+      _awaitedMutations.remove(request);
+      recorded = _mutationStamps.remove(request);
     }
-    final stamp = _mutationStamps.remove(request) ??
+    final stamp = recorded ??
         (throw StateError(
           'Mutation $name was answered with no transition naming it, so its '
           'state is unknown.',
