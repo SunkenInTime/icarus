@@ -327,7 +327,7 @@ void main() {
       (
         'A_CODE_THIS_CLIENT_DOES_NOT_KNOW',
         'page',
-        (recoveries: 0, rereads: both, upgradeAsked: false)
+        (recoveries: 0, rereads: '', upgradeAsked: false)
       ),
     ]) {
       test('$code on the $watch watch, the page watched in slices', () async {
