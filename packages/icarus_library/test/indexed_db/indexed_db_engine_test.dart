@@ -20,8 +20,23 @@ void main() {
   var count = 0;
 
   setUp(() async {
+    switchEveryFaultOff();
     name = 'icarus-test-${count++}';
     await deleteDatabase(name);
+  });
+
+  group('a fault one test leaves on', () {
+    test('is left on by this one', () {
+      deleteThrows(true);
+      closeThrows(true);
+      hideWebLocks(true);
+    });
+
+    test('is off when the next starts', () async {
+      final lease = await openIndexedDb(name);
+      await lease.release();
+      await deleteDatabase(name);
+    });
   });
 
   test(

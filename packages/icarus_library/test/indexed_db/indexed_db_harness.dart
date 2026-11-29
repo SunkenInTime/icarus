@@ -15,7 +15,7 @@ import '../store_support.dart';
 const _patch = '''
 (() => {
   if (globalThis.icarusFaults) return;
-  const faults = {
+  const switchedOff = () => ({
     abortNext: false,
     quotaNext: false,
     throwValue: null,
@@ -29,7 +29,6 @@ const _patch = '''
     cursorKeyThrows: false,
     room: null,
     written: 0,
-    estimates: 0,
     estimateFails: null,
     closeThrows: false,
     deleteThrows: false,
@@ -43,8 +42,8 @@ const _patch = '''
     full: false,
     slowUpgradeUntil: 0,
     swallowRowReads: false,
-    opened: [],
-  };
+  });
+  const faults = { ...switchedOff(), estimates: 0, opened: [] };
   globalThis.icarusFaults = faults;
   const request = LockManager.prototype.request;
   LockManager.prototype.request = function (...args) {
@@ -196,6 +195,10 @@ const _patch = '''
     if (hidden) delete Navigator.prototype.locks;
     else Object.defineProperty(Navigator.prototype, 'locks', locks);
   };
+  faults.switchAllOff = () => {
+    Object.assign(faults, switchedOff());
+    faults.hideLocks(false);
+  };
   const open = IDBFactory.prototype.open;
   IDBFactory.prototype.open = function (...args) {
     if (faults.openThrows) throw new TypeError('open is broken');
@@ -274,6 +277,8 @@ JSObject get _faults {
   globalContext.callMethod('eval'.toJS, _patch.toJS);
   return globalContext['icarusFaults']! as JSObject;
 }
+
+void switchEveryFaultOff() => _faults.callMethod<JSAny?>('switchAllOff'.toJS);
 
 void abortNextAfterItsFirstRequest() => _faults['abortNext'] = true.toJS;
 

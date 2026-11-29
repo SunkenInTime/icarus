@@ -1633,6 +1633,10 @@
     "description": "Sync popover title while offline."
   },
   "syncButtonSyncedExplanation": "Your strategy is safely stored in the cloud.",
+  "syncButtonPageUnheardTooltip": "Saved · this page may be out of date",
+  "@syncButtonPageUnheardTooltip": {
+    "description": "Tooltip of the cloud save button when the user's changes are on the server but the page on screen has not been getting live updates for a few seconds."
+  },
   "syncButtonEditingExplanation": "Finish editing or switch pages to send this change to the cloud.",
   "syncButtonSyncingOtherExplanation": "Saved changes from your cloud library are being sent in the background.",
   "@syncButtonSyncingOtherExplanation": {

@@ -77,7 +77,7 @@ void main() {
 
     expect(
       printed,
-      contains(contains('The watch of the page shown ended')),
+      contains(contains('The watch of a ended')),
     );
     expect(repository.watchedPages, hasLength(watches));
     expect(container.read(remoteEditorSnapshotProvider), same(shown));
@@ -991,14 +991,14 @@ void main() {
         madeHere: true,
       ));
 
-      expect(await remote.watchShownPage(), isA<ShownPageWatched>());
+      await remote.watchShownPage();
       expect(repository.pageStreams['a']!.hasListener, isFalse);
       expect(repository.watchedPages.skip(watchesBefore), isEmpty);
     });
 
     test(
-        'when the page switched to cannot start being watched, twice, a '
-        'later refresh still watches it', () async {
+        'when the page switched to cannot start being watched, twice, it is '
+        'watched on the next try, and a refresh keeps it watched', () async {
       final repository = _Repository()..pageIds = ['a', 'b'];
       repository.failingWatches['b'] = 2;
       final (container, _) =
@@ -1010,9 +1010,9 @@ void main() {
       await container
           .read(strategyPageSessionProvider.notifier)
           .setActivePage('b');
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await _until(() => repository.pageStreams['b']?.hasListener ?? false);
       expect(repository.failingWatches['b'], 0);
-      expect(repository.pageStreams['b']?.hasListener ?? false, isFalse);
+      expect(repository.pageStreams['b']!.hasListener, isTrue);
 
       await container.read(remoteEditorSnapshotProvider.notifier).refresh();
       expect(repository.pageStreams['b']!.hasListener, isTrue);
@@ -1117,7 +1117,7 @@ void main() {
       await container
           .read(strategyPageSessionProvider.notifier)
           .setActivePage('b');
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await _until(() => repository.pageStreams['b']?.hasListener ?? false);
       expect(container.read(strategyPageSessionProvider).activePageId, 'b');
       expect(repository.failingWatches['b'], 0);
       repository.pageStreams['b']!.add(_page(
@@ -1230,6 +1230,7 @@ void main() {
         images: [_image('added-by-a-teammate')],
         assets: [_activeAsset('added-by-a-teammate')],
       );
+      repository.pageStreams['b']?.add(repository.pageSnapshots['b']!);
       unwatching.complete();
       await selecting;
       await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -1434,6 +1435,147 @@ void main() {
         strategies.openCloudStrategy('deleted'),
         throwsStateError,
       );
+    });
+    group('a teammate\'s change to the page shown still reaches the canvas',
+        () {
+      void teammateChanges(_Repository repository, String pageId) {
+        final changed = _page(
+          pageId,
+          revision: 2,
+          images: [_image('added-by-a-teammate')],
+          assets: [_activeAsset('added-by-a-teammate')],
+        );
+        repository.pageSnapshots[pageId] = changed;
+        repository.pageStreams[pageId]?.add(changed);
+      }
+
+      Iterable<String> imagesOnCanvas(ProviderContainer container) =>
+          container.read(placedImageProvider).images.map((image) => image.id);
+
+      Future<ProviderContainer> openOn(
+        _Repository repository,
+        String pageId,
+      ) async {
+        final (container, _) =
+            await desktop(repository, queue: _RecordingOpQueue.new);
+        await container.read(remoteEditorSnapshotProvider.future);
+        expect(
+          await container
+              .read(strategyProvider.notifier)
+              .openCloudStrategy('strategy'),
+          isTrue,
+        );
+        if (pageId != 'a') {
+          await container
+              .read(strategyPageSessionProvider.notifier)
+              .setActivePage(pageId);
+        }
+        return container;
+      }
+
+      test('after its watch fails to start twice', () async {
+        final repository = _Repository()
+          ..pageIds = ['a', 'b']
+          ..failingWatches['b'] = 2;
+        final container = await openOn(repository, 'b');
+        await _until(() => repository.pageStreams['b']?.hasListener ?? false);
+
+        teammateChanges(repository, 'b');
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+
+        expect(imagesOnCanvas(container), contains('added-by-a-teammate'));
+      });
+
+      test('after its watch fails once it started', () async {
+        final repository = _Repository()..pageIds = ['a', 'b'];
+        final container = await openOn(repository, 'a');
+        final failing = repository.pageStreams.remove('a')!;
+        failing.addError(StateError('the transport failed'));
+        await failing.close();
+        await _until(() => repository.pageStreams['a']?.hasListener ?? false);
+
+        teammateChanges(repository, 'a');
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+
+        expect(imagesOnCanvas(container), contains('added-by-a-teammate'));
+      });
+
+      test(
+          'when the shell answers with an error while its watch waits to '
+          'start again', () async {
+        final repository = _Repository()
+          ..pageIds = ['a', 'b']
+          ..failingWatches['b'] = 1;
+        final container = await openOn(repository, 'b');
+        repository.shells.addError(StateError('the shell watch failed'));
+        await _until(() => repository.pageStreams['b']?.hasListener ?? false);
+
+        teammateChanges(repository, 'b');
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+
+        expect(imagesOnCanvas(container), contains('added-by-a-teammate'));
+      });
+
+      test('after its watch ends', () async {
+        final repository = _Repository()..pageIds = ['a', 'b'];
+        final container = await openOn(repository, 'a');
+        await repository.pageStreams.remove('a')!.close();
+        await _until(() => repository.pageStreams['a']?.hasListener ?? false);
+
+        teammateChanges(repository, 'a');
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+
+        expect(imagesOnCanvas(container), contains('added-by-a-teammate'));
+      });
+
+      test('after a sign-in incident starts and clears', () async {
+        final repository = _Repository()..pageIds = ['a', 'b'];
+        final container = await openOn(repository, 'a');
+        final auth =
+            container.read(authProvider.notifier) as _ReadyAuthProvider;
+        auth.startIncident();
+        await container.read(remoteEditorSnapshotProvider.notifier).refresh();
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        auth.clearIncident();
+        await _until(() => repository.pageStreams['a']?.hasListener ?? false);
+
+        teammateChanges(repository, 'a');
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+
+        expect(imagesOnCanvas(container), contains('added-by-a-teammate'));
+      });
+
+      test(
+          'when it was made here and the shell listed it while the switch '
+          'to it waited', () async {
+        final repository = _Repository()..pageIds = ['a'];
+        final container = await openOn(repository, 'a');
+        final remote = container.read(remoteEditorSnapshotProvider.notifier);
+        final drawn = _page('b');
+        repository.shells.add(_shell(['a', 'b'], revision: 2));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+
+        remote.showFetchedPage(RemotePageSnapshot(
+          page: drawn.page,
+          content: drawn.content,
+          elements: drawn.elements,
+          lineups: drawn.lineups,
+          assetsById: drawn.assetsById,
+          madeHere: true,
+        ));
+        await remote.watchShownPage();
+        await _until(() => repository.pageStreams['b']?.hasListener ?? false);
+
+        teammateChanges(repository, 'b');
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+
+        final shown = container
+            .read(remoteEditorSnapshotProvider)
+            .valueOrNull!
+            .activePage!;
+        expect(shown.page.publicId, 'b');
+        expect(shown.page.revision, 2);
+      });
     });
   });
 
@@ -1807,7 +1949,8 @@ class _Repository extends ConvexStrategyRepository {
         }
       },
     );
-    forwarding = watched.listen(watch.add, onDone: watch.close);
+    forwarding =
+        watched.listen(watch.add, onError: watch.addError, onDone: watch.close);
     return watch.stream;
   }
 
@@ -1823,6 +1966,14 @@ class _Repository extends ConvexStrategyRepository {
 }
 
 class _ReadyAuthProvider extends AuthProvider {
+  void startIncident() => state = state.copyWith(
+        activeAuthIncidentId: 1,
+        convexAuthStatus: ConvexAuthStatus.incident,
+        isConvexUserReady: false,
+      );
+
+  void clearIncident() => state = build();
+
   @override
   AppAuthState build() => AppAuthState(
         isLoading: false,
@@ -2056,4 +2207,14 @@ class _UnusedTransport implements ConvexTransport {
     List<(String, ConvexObject)> queries,
   ) =>
       throw UnimplementedError();
+}
+
+Future<void> _until(
+  bool Function() holds, {
+  Duration within = const Duration(seconds: 5),
+}) async {
+  final end = DateTime.now().add(within);
+  while (!holds() && DateTime.now().isBefore(end)) {
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
 }

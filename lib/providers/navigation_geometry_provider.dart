@@ -11,6 +11,8 @@ import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/view_cone/navigation_catalog.dart';
 import 'package:icarus/view_cone/vision_world_gzip.dart';
 
+const meshDecodesOffTheMainThread = !kIsWeb;
+
 final navigationGeometryBundleProvider =
     Provider<AssetBundle>((ref) => rootBundle);
 
