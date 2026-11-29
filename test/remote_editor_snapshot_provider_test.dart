@@ -77,7 +77,7 @@ void main() {
 
     expect(
       printed,
-      contains(contains('The watch of the page shown ended')),
+      contains(contains('The watch of a ended')),
     );
     expect(repository.watchedPages, hasLength(watches));
     expect(container.read(remoteEditorSnapshotProvider), same(shown));
@@ -991,14 +991,14 @@ void main() {
         madeHere: true,
       ));
 
-      expect(await remote.watchShownPage(), isA<ShownPageWatched>());
+      await remote.watchShownPage();
       expect(repository.pageStreams['a']!.hasListener, isFalse);
       expect(repository.watchedPages.skip(watchesBefore), isEmpty);
     });
 
     test(
-        'when the page switched to cannot start being watched, twice, a '
-        'later refresh still watches it', () async {
+        'when the page switched to cannot start being watched, twice, it is '
+        'watched on the next try, and a refresh keeps it watched', () async {
       final repository = _Repository()..pageIds = ['a', 'b'];
       repository.failingWatches['b'] = 2;
       final (container, _) =
@@ -1010,9 +1010,9 @@ void main() {
       await container
           .read(strategyPageSessionProvider.notifier)
           .setActivePage('b');
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await Future<void>.delayed(const Duration(milliseconds: 1700));
       expect(repository.failingWatches['b'], 0);
-      expect(repository.pageStreams['b']?.hasListener ?? false, isFalse);
+      expect(repository.pageStreams['b']!.hasListener, isTrue);
 
       await container.read(remoteEditorSnapshotProvider.notifier).refresh();
       expect(repository.pageStreams['b']!.hasListener, isTrue);
@@ -1117,7 +1117,7 @@ void main() {
       await container
           .read(strategyPageSessionProvider.notifier)
           .setActivePage('b');
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await Future<void>.delayed(const Duration(milliseconds: 700));
       expect(container.read(strategyPageSessionProvider).activePageId, 'b');
       expect(repository.failingWatches['b'], 0);
       repository.pageStreams['b']!.add(_page(
@@ -1230,6 +1230,7 @@ void main() {
         images: [_image('added-by-a-teammate')],
         assets: [_activeAsset('added-by-a-teammate')],
       );
+      repository.pageStreams['b']?.add(repository.pageSnapshots['b']!);
       unwatching.complete();
       await selecting;
       await Future<void>.delayed(const Duration(milliseconds: 100));
