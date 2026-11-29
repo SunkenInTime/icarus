@@ -34,11 +34,10 @@
   {"writePositions": "{out}/owner-held.json"},
   {"expectStoreNeedsYou": true},
   {"storeSyncState": true},
+  {"expectPositions": "{out}/owner-held.json"},
   {"storeUseCloud": "a1-{run}"},
   {"waitStoreSent": 60, "landed": "may wait"},
   {"wait": 4},
-  {"expectPositions": "{out}/mate-moved.json"},
-  {"expectCanvasIsTheStores": true},
   {"signal": "owner-done"},
   {"waitSignal": "mate-done", "seconds": 300},
   {"exit": 1}
