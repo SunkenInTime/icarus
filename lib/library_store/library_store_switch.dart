@@ -79,7 +79,7 @@ final class LibraryStoreLaunch {
             unknown,
             'args',
             '--cloud-store has no value '
-                '"${unknown.substring(cloudStoreFlag.length)}"; it takes send',
+                '"${unknown.substring(cloudStoreFlag.length)}"; it takes send or own',
           );
         case cloudShadowFlag:
           cloud = const CloudStoreOff();

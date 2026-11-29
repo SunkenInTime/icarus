@@ -114,7 +114,7 @@ void main() {
           isA<ArgumentError>().having(
             (error) => error.message,
             'message',
-            '--cloud-store has no value "$value"; it takes send',
+            '--cloud-store has no value "$value"; it takes send or own',
           ),
         ),
       );

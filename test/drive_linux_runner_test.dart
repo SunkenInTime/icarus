@@ -117,7 +117,7 @@ void main() {
         isA<UsageError>().having(
           (error) => error.message,
           'message',
-          '--cloud-store is send, not "shadow"',
+          '--cloud-store is send or own, not "shadow"',
         ),
       ),
     );

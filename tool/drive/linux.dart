@@ -297,7 +297,7 @@ List<String> storeArgs(Map<String, String> options) {
   }
   final cloudStore = options['cloud-store'];
   if (cloudStore != null && !const {'send', 'own'}.contains(cloudStore)) {
-    throw UsageError('--cloud-store is send, not "$cloudStore"');
+    throw UsageError('--cloud-store is send or own, not "$cloudStore"');
   }
   return [
     if (libraryStore != null) '--library-store=$libraryStore',
