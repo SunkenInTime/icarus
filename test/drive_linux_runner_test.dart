@@ -11,6 +11,7 @@ void main() {
   final driver = [
     File('lib/dev/drive/drive.dart').readAsStringSync(),
     File('lib/dev/drive/drive_session.dart').readAsStringSync(),
+    File('lib/dev/drive/drive_host_io.dart').readAsStringSync(),
   ].join('\n');
   final read = _names(driver, RegExp(r"\['(ICARUS_DRIVE_\w+)'\]"));
   final setOnWindows = _names(

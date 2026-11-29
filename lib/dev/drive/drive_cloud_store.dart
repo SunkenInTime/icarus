@@ -1258,6 +1258,51 @@ final class CloudStoreLog {
   int _senderReportsRead = 0;
   final expected = <ExpectedStrategy>[];
   final lagging = <LaggingRow>[];
+  final _comparedBeforeDeleting = <String>{};
+
+  Future<List<CloudStoreLine>> beforeDeleting(
+    ProviderContainer c,
+    String folderName,
+  ) async {
+    final sender = _sending(c);
+    if (!isOn(c) || sender == null || expected.isEmpty) return const [];
+    final repository = c.read(convexStrategyRepositoryProvider);
+    final inFolder = {
+      for (final entry in await repository.fetchFolders())
+        if (entry.folder.name == folderName)
+          for (final listed
+              in await repository.fetchStrategiesForFolder(entry.folder.id))
+            listed.strategy.id,
+    };
+    final named = [
+      for (final wanted in expected)
+        if (inFolder.contains(wanted.id)) wanted,
+    ];
+    if (named.isEmpty) return const [];
+    final names = named.map((wanted) => '"${wanted.name}"').join(', ');
+    final deadline = DateTime.now().add(finalWait);
+    while (sender.busy && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    if (sender.busy) {
+      return [
+        CloudStoreLine(
+          'CLOUDSTORE $names was not compared with the server before the '
+          'script deleted it: the sender was still in a step or had a call out',
+          problem: true,
+        ),
+      ];
+    }
+    expected.removeWhere(named.contains);
+    _comparedBeforeDeleting.addAll(named.map((wanted) => wanted.id));
+    return _compareWithServer(
+      c,
+      sender.store.store,
+      when: 'before the script deleted $names',
+      expected: named,
+      lagging: lagging,
+    );
+  }
 
   void _watchSender(ProviderContainer c) {
     if (_senderViews != null) return;
@@ -1355,6 +1400,7 @@ final class CloudStoreLog {
       when: 'as the run left the store',
       expected: expected,
       lagging: lagging,
+      comparedEarlier: _comparedBeforeDeleting.length,
     );
     final reads = <String, int>{};
     for (final report in sender.store.reports) {
@@ -1452,7 +1498,7 @@ final class CloudStoreLog {
 
   Future<List<CloudStoreLine>> readBack(ProviderContainer c) async {
     if (!isOn(c)) return const [];
-    return _namedReadBack(c, expected, lagging);
+    return _namedReadBack(c, expected, lagging, _comparedBeforeDeleting.length);
   }
 }
 
@@ -1460,6 +1506,7 @@ Future<List<CloudStoreLine>> _namedReadBack(
   ProviderContainer c,
   List<ExpectedStrategy> expected,
   List<LaggingRow> lagging,
+  int comparedEarlier,
 ) async {
   final sender = _sending(c);
   final opened = c.read(cloudSenderProvider.notifier).opened;
@@ -1481,6 +1528,7 @@ Future<List<CloudStoreLine>> _namedReadBack(
           when: 'after reopening the store',
           expected: expected,
           lagging: lagging,
+          comparedEarlier: comparedEarlier,
         );
       } finally {
         await store.close();
@@ -1502,6 +1550,7 @@ Future<List<CloudStoreLine>> _compareWithServer(
   required String when,
   required List<ExpectedStrategy> expected,
   required List<LaggingRow> lagging,
+  int comparedEarlier = 0,
 }) async {
   final signedIn = switch (c.read(authProvider).user?.id) {
     final String id when id.isNotEmpty => Account(id),
@@ -1539,6 +1588,7 @@ Future<List<CloudStoreLine>> _compareWithServer(
     held: held,
     expected: expected,
     lagging: lagging,
+    comparedEarlier: comparedEarlier,
   );
 }
 
@@ -1741,11 +1791,12 @@ List<CloudStoreLine> comparisonLines({
   required List<ServerComparison> held,
   required List<ExpectedStrategy> expected,
   required List<LaggingRow> lagging,
+  int comparedEarlier = 0,
 }) {
   bool names(ExpectedStrategy wanted, ServerComparison comparison) =>
       comparison.strategyId == wanted.id;
   return [
-    if (expected.isEmpty)
+    if (expected.isEmpty && comparedEarlier == 0)
       CloudStoreLine(
         'CLOUDSTORE compared $when: the script names no strategy it expects '
         'the store to hold',

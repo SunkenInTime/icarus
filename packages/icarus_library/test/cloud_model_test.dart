@@ -200,6 +200,8 @@ final class Model {
   final heldAtCommit = <String>{};
   StrategyRowSet? lastDrawn;
   final strategyLifeSent = <String, int>{};
+  final strategyOpsSent = <String>{};
+  Version? confirmedStrategy;
   final setAsideIds = <String>{};
   final refusedStrategyLives = <int>{};
   bool adoptedReplacement = false;
@@ -469,6 +471,14 @@ final class Model {
       ) when now > was) {
         reference = server.rows;
         adoptedReplacement = true;
+        if (after.shown.confirmedStrategy case final floor?
+            when floor.lifeOnTheWire != now) {
+          throw StateError(
+            '$label adopted strategy life $now still holding the floor '
+            '$floor of an earlier life',
+          );
+        }
+        count('replaced strategies that start with no earlier floor');
       }
       checkRemovals(before, after, effects, event);
       client.queue = after;
@@ -520,6 +530,23 @@ final class Model {
       }
     }
     if (event is OpAnswered) leftByTheAnswer(result);
+    if (event case OpAnswered(
+      answer: AppliedAnswer(:final opId, :final revision, :final life) ||
+          NoopAnswer(
+            :final opId,
+            :final revision,
+            :final life,
+            replay: NoopReplay.appliedWhenFirstReceived,
+          ),
+    ) when strategyOpsSent.contains(opId)) {
+      if (event.answer is NoopAnswer) {
+        count('strategy-level answers replayed as applied when first sent');
+      }
+      final confirmed = Version(revision, life: life);
+      final was = confirmedStrategy;
+      if (was == null || confirmed > was) confirmedStrategy = confirmed;
+    }
+    if (event is! BaseArrived) checkDrawnStrategyHolds(label);
     checkStates();
     checkJustified();
     checkNothingStalls();
@@ -611,6 +638,31 @@ final class Model {
         count('sends checked for item order');
       }
     }
+  }
+
+  void checkDrawnStrategyHolds(String label) {
+    final confirmed = confirmedStrategy;
+    final drawn = client.visible.strategy;
+    if (confirmed == null) return;
+    final drawnAt = Version(drawn.revision, life: createdAtOf(drawn));
+    final listed = Version(
+      client.base.strategy.revision,
+      life: createdAtOf(client.base.strategy),
+    );
+    if (listed.lifeOnTheWire == confirmed.lifeOnTheWire &&
+        listed < confirmed &&
+        client.queue.landed.every(
+          (work) => checkTargetOf(work.op) is! StrategyTarget,
+        )) {
+      count('lists below the confirmed revision, nothing landed to raise it');
+    }
+    if (drawnAt < confirmed) {
+      throw StateError(
+        '$label drew the strategy at $drawnAt, below $confirmed, which the '
+        'server confirmed to this client',
+      );
+    }
+    count('drawn strategy revisions checked against one the server confirmed');
   }
 
   void checkRestoredContentWaitsForItsRead() {
@@ -1513,6 +1565,7 @@ final class Model {
     }
     livesSent.addAll(sent.lives);
     for (final op in sent.ops) {
+      if (checkTargetOf(op) is StrategyTarget) strategyOpsSent.add(op.opId);
       if (sent.strategyLife case final life?) strategyLifeSent[op.opId] = life;
       if (sent.strategyLife case final life?
           when refusedStrategyLives.contains(life)) {
@@ -1971,6 +2024,7 @@ final class Model {
     if (result case Stepped()) mirror(read.base, result);
     checkRestoredContentWaitsForItsRead();
     checkItemsAgainstWhatIsKnown();
+    checkDrawnStrategyHolds(label);
     checkTaken();
     final queueTook = result is Stepped && result.tookResult;
     if (!queueTook && !reliable && lateness.nextInt(3) == 0) {
@@ -2912,6 +2966,8 @@ const minimums = {
   'Keep Mine refused while its page is being restored': 12,
   'items held on pages made here, checked drawn': 20000,
   'pages whose content is not known, their items checked': 4000,
+  'drawn strategy revisions checked against one the server confirmed': 20000,
+  'strategy-level answers replayed as applied when first sent': 40,
 };
 
 void main() {
