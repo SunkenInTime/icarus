@@ -26,6 +26,7 @@ import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
+import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
@@ -387,6 +388,42 @@ void main() {
       expect(
         editor.container.read(cloudSyncStatusProvider),
         CloudSyncStatus.synced,
+      );
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a refused edit waiting in another strategy\'s old outbox keeps the '
+      'chip on attention while a store-owned strategy that matches the '
+      'server is open', () {
+    inWorld((world) {
+      final editor = _Editor.over(
+        world,
+        outbox: [
+          _oldOutboxRecord(
+            strategy: 'hand-2',
+            status: DurableOutboxStatus.attention,
+          ),
+        ],
+      );
+      editor.open();
+      world.settle(const Duration(seconds: 15));
+      expect(editor.owned?.strategyId, strategyId);
+      expect(
+        editor.saveState.storeOwned?.storeAheadOfServer,
+        isA<StoreMatchesServer>(),
+      );
+      expect(
+        editor.container
+            .read(strategyOpQueueProvider)
+            .accountOutbox
+            .needsAttention,
+        isTrue,
+      );
+      expect(
+        editor.container.read(cloudSyncStatusProvider),
+        CloudSyncStatus.attention,
       );
       editor.dispose();
     }, addStrategy: false);

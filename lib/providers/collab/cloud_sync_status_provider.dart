@@ -59,16 +59,19 @@ typedef _QueueFacts = ({
 
 final cloudSyncStatusProvider = Provider<CloudSyncStatus>((ref) {
   final saveState = ref.watch(strategySaveStateProvider);
+  final opQueueState = ref.watch(strategyOpQueueProvider);
   if (saveState.storeOwned case final owned?) {
     return _cloudSyncStatus(ref, saveState, (
-      needsAttention: owned.storeAheadOfServer is StoreNeedsUser,
+      needsAttention: owned.storeAheadOfServer is StoreNeedsUser ||
+          opQueueState.needsAttention ||
+          opQueueState.accountOutbox.needsAttention,
       error: null,
       isSending: owned.canvasAheadOfStore,
-      hasWorkWaiting: owned.storeAheadOfServer is! StoreMatchesServer,
-      durableLoaded: true,
+      hasWorkWaiting: owned.storeAheadOfServer is! StoreMatchesServer ||
+          opQueueState.accountOutbox.hasWork,
+      durableLoaded: opQueueState.durableLoaded,
     ));
   }
-  final opQueueState = ref.watch(strategyOpQueueProvider);
   return _cloudSyncStatus(ref, saveState, (
     needsAttention: opQueueState.needsAttention ||
         opQueueState.accountOutbox.needsAttention,
