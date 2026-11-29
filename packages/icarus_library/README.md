@@ -1233,7 +1233,8 @@ An edit to a strategy that has rows but no summary, before `findStrategies`
 has run, is saved like any other: the store rebuilds the summary from the
 rows it loads and writes it in the same commit, and the strategy appears in
 the library list.
-- `Refused`: `OpRefusal` when `applyOp` refused it, `NoSuchStrategy`,
+- `Refused`: `OpRefusal` when `applyOp` refused it, naming the refused op's
+  `opId` when the refusal belongs to one op of the batch, `NoSuchStrategy`,
   `UnreadableRowInTheWay` when the strategy's own row cannot be read,
   `UnplacedRowInTheWay` when the name it would write holds a row with no
   id (or, for an op that places pages, when the strategy holds a page with

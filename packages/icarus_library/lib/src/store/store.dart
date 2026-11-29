@@ -1794,7 +1794,7 @@ final class LibraryStore {
             );
             continue;
           case OpRefused(:final refusal):
-            return Refused(OpRefusal(refusal));
+            return Refused(OpRefusal(refusal, opId: op.opId));
           case OpApplied(:final writes, :final undo):
             final stamped = _stamped(pending.strategy, writes, now);
             pending.take(stamped);

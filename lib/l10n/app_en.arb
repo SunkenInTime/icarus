@@ -6790,5 +6790,57 @@
   "storeEditPicturesNotYet": "Pictures can't be added to this strategy yet. Everything else you place is saved.",
   "@storeEditPicturesNotYet": {
     "description": "Draft for Dara. Toast when the player tries to add a picture (on the map or in a lineup) to a cloud strategy whose edits are saved through the new library store, which can't upload pictures yet."
+  },
+  "storeEditUndone": "Your change to {what} wasn't saved because {why}. It was undone.",
+  "@storeEditUndone": {
+    "description": "Draft for Dara. Toast when a change the store refused twice is taken back off the canvas. {what} is one of the storeEditUndone* things, {why} one of the reasons.",
+    "placeholders": {
+      "what": {
+        "type": "String"
+      },
+      "why": {
+        "type": "String"
+      }
+    }
+  },
+  "storeEditUndoneItem": "an item",
+  "@storeEditUndoneItem": {
+    "description": "Draft for Dara. The {what} of storeEditUndone for something placed on the map."
+  },
+  "storeEditUndoneLineup": "a lineup",
+  "@storeEditUndoneLineup": {
+    "description": "Draft for Dara. The {what} of storeEditUndone for a lineup."
+  },
+  "storeEditUndoneSide": "the page's side",
+  "@storeEditUndoneSide": {
+    "description": "Draft for Dara. The {what} of storeEditUndone for the page's attack or defense side."
+  },
+  "storeEditUndoneSettings": "the page's settings",
+  "@storeEditUndoneSettings": {
+    "description": "Draft for Dara. The {what} of storeEditUndone for the page's settings."
+  },
+  "storeEditUndoneGone": "someone else deleted it",
+  "@storeEditUndoneGone": {
+    "description": "Draft for Dara. The {why} of storeEditUndone when the thing was deleted meanwhile."
+  },
+  "storeEditUndoneChanged": "someone else changed it first",
+  "@storeEditUndoneChanged": {
+    "description": "Draft for Dara. The {why} of storeEditUndone when the thing was changed meanwhile."
+  },
+  "storeEditUndonePageGone": "its page was deleted",
+  "@storeEditUndonePageGone": {
+    "description": "Draft for Dara. The {why} of storeEditUndone when the page was deleted."
+  },
+  "storeEditUndoneTooBig": "it was too big to save",
+  "@storeEditUndoneTooBig": {
+    "description": "Draft for Dara. The {why} of storeEditUndone when the change is larger than the cloud allows."
+  },
+  "storeEditUndoneNotSaved": "this computer couldn't save it",
+  "@storeEditUndoneNotSaved": {
+    "description": "Draft for Dara. The {why} of storeEditUndone for any other refusal."
+  },
+  "storeEditUndoneMapOrTheme": "the map or theme",
+  "@storeEditUndoneMapOrTheme": {
+    "description": "Draft for Dara. The {what} of storeEditUndone for the strategy's map or theme."
   }
 }

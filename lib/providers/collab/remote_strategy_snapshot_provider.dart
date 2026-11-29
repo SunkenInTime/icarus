@@ -29,6 +29,7 @@ import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/editor_draw_source.dart';
 import 'package:icarus/providers/collab/store_draw_source.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
+import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
     show StoreOwned, storeOwnedProvider;
 import 'package:icarus_library/icarus_library.dart' show StrategyRead;
@@ -117,6 +118,8 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
       final store = next.store.store;
       ref.read(storeOwnedProvider.notifier).rebind(store);
       source.rebind(store);
+      unawaited(
+          ref.read(strategyPageSessionProvider.notifier).retakeStoreBase());
     });
     return null;
   }

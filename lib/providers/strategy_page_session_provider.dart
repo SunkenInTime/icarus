@@ -289,8 +289,12 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     }
 
     ref.listen<bool>(editorBusyProvider, (_, __) => editorChanged());
-    ref.listen<Set<String>?>(
-        editorHeldEntitiesProvider, (_, __) => editorChanged());
+    ref.listen<Set<String>?>(editorHeldEntitiesProvider, (before, now) {
+      editorChanged();
+      if (now != null && (before == null || !now.containsAll(before))) {
+        _handOverWhatALetGoFreed();
+      }
+    });
 
     ref.listen<StrategyOpQueueState>(strategyOpQueueProvider, (previous, next) {
       final previousAckBatch =
@@ -309,6 +313,20 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       transitionState: PageTransitionState.idle,
       isApplyingPage: false,
     );
+  }
+
+  void _handOverWhatALetGoFreed() {
+    if (ref.read(storeOwnedProvider) == null ||
+        !ref.read(strategySaveStateProvider.notifier).canvasHeld) {
+      return;
+    }
+    scheduleMicrotask(() {
+      if (_disposed ||
+          !ref.read(strategySaveStateProvider.notifier).canvasHeld) {
+        return;
+      }
+      unawaited(handOverForSyncStatus());
+    });
   }
 
   void _settleLineupOrder() {
@@ -681,6 +699,163 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       case SavedToLibrary() || QueuedForServer() || NothingToHandOver():
     }
   }
+
+  Future<void> retakeStoreBase() async {
+    if (ref.read(storeOwnedProvider) == null) return;
+    await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
+    if (_disposed) return;
+    await handOverForSyncStatus();
+  }
+
+  bool holdsRefusedChange(EntitySyncKey change) {
+    final pageId = state.activePageId;
+    final holding = ref.read(editorHeldEntitiesProvider);
+    if (pageId == null ||
+        holding == null ||
+        state.isApplyingPage ||
+        state.transitionState != PageTransitionState.idle) {
+      return true;
+    }
+    final liveSync = ref.read(activePageLiveSyncProvider.notifier);
+    return switch (change) {
+      EntitySyncKey(kind: EntitySyncKeyKind.element, :final entityId?) =>
+        holding.contains(entityId),
+      EntitySyncKey(kind: EntitySyncKeyKind.lineup, :final entityId?) =>
+        holding.any((id) => liveSync.lineupGroupOf(pageId, id) == entityId),
+      _ => false,
+    };
+  }
+
+  bool undoRefusedChange(EntitySyncKey change) {
+    final pageId = state.activePageId;
+    final strategyId = ref.read(strategyProvider).strategyId;
+    if (pageId == null || strategyId == null || holdsRefusedChange(change)) {
+      return false;
+    }
+    final canvas = switch (readCanvas(ref, strategyId, pageId)) {
+      final CanvasOf shown => shown,
+      CanvasNotShown() => null,
+    };
+    final source = _resolvePageSource(strategyId, StrategySource.cloud);
+    if (canvas == null || source is! CloudStrategyPageSource) return false;
+    final StrategyEditorPageData stored;
+    try {
+      stored = source.shownPageData(pageId);
+    } on StateError {
+      return false;
+    }
+    final liveSync = ref.read(activePageLiveSyncProvider.notifier);
+    final undone = switch (change) {
+      EntitySyncKey(kind: EntitySyncKeyKind.element, :final entityId?) => {
+          entityId
+        },
+      EntitySyncKey(kind: EntitySyncKeyKind.lineup, :final entityId?) => {
+          for (final id in _lineupIdsOf(canvas.lineUpGraph, stored.lineUpGraph))
+            if (liveSync.lineupGroupOf(pageId, id) == entityId) id,
+        },
+      _ => const <String>{},
+    };
+    List<T> swap<T>(
+      List<T> shown,
+      List<T> inStore,
+      String Function(T item) idOf,
+    ) {
+      final storeHolds = {
+        for (final item in inStore)
+          if (undone.contains(idOf(item))) idOf(item): item,
+      };
+      final swapped = [
+        for (final item in shown)
+          if (!undone.contains(idOf(item)))
+            item
+          else if (storeHolds.remove(idOf(item)) case final taken?)
+            taken,
+      ];
+      for (final (index, item) in inStore.indexed) {
+        if (!storeHolds.containsKey(idOf(item))) continue;
+        final after = {
+          for (final later in inStore.skip(index + 1)) idOf(later)
+        };
+        final at = swapped.indexWhere((each) => after.contains(idOf(each)));
+        swapped.insert(at < 0 ? swapped.length : at, item);
+      }
+      return swapped;
+    }
+
+    final mapOrTheme = change.kind == EntitySyncKeyKind.strategy;
+    state = state.copyWith(isApplyingPage: true);
+    try {
+      mergeRemoteStrategyEditorPageData(
+        ref,
+        StrategyEditorPageData(
+          pageId: pageId,
+          pageName: stored.pageName,
+          isAttack: change.kind == EntitySyncKeyKind.pageDescriptor
+              ? stored.isAttack
+              : canvas.isAttack,
+          map: stored.map,
+          settings: change.kind == EntitySyncKeyKind.pageContent
+              ? stored.settings
+              : canvas.settings,
+          agents: swap(canvas.agents, stored.agents, (item) => item.id),
+          abilities:
+              swap(canvas.abilities, stored.abilities, (item) => item.id),
+          drawings: swap(canvas.drawings, stored.drawings, (item) => item.id),
+          texts: swap(canvas.texts, stored.texts, (item) => item.id),
+          images: swap(canvas.images, stored.images, (item) => item.id),
+          utilities:
+              swap(canvas.utilities, stored.utilities, (item) => item.id),
+          lineUpGraph: LineUpGraph(
+            origins: swap(
+              canvas.lineUpGraph.origins,
+              stored.lineUpGraph.origins,
+              (item) => item.id,
+            ),
+            landings: swap(
+              canvas.lineUpGraph.landings,
+              stored.lineUpGraph.landings,
+              (item) => item.id,
+            ),
+            links: swap(
+              canvas.lineUpGraph.links,
+              stored.lineUpGraph.links,
+              (item) => item.id,
+            ),
+          ),
+          unshown: UnshownCloudContent(
+            elements: swap(
+              canvas.unshown.elements,
+              stored.unshown.elements,
+              (item) => item.publicId,
+            ),
+            settings: change.kind == EntitySyncKeyKind.pageContent
+                ? stored.unshown.settings
+                : canvas.unshown.settings,
+          ),
+        ),
+        changed: {change},
+        holding: ref.read(editorHeldEntitiesProvider) ?? const {},
+        themeProfileId: mapOrTheme
+            ? _resolveThemeProfileId(StrategySource.cloud, strategyId)
+            : canvas.themeProfileId,
+        themeOverridePalette: mapOrTheme
+            ? _resolveThemeOverridePalette(StrategySource.cloud, strategyId)
+            : canvas.themeOverridePalette,
+        mapOverride: mapOrTheme ? null : canvas.map,
+      );
+    } finally {
+      state = state.copyWith(isApplyingPage: false);
+    }
+    return true;
+  }
+
+  static Iterable<String> _lineupIdsOf(LineUpGraph a, LineUpGraph b) => [
+        for (final graph in [a, b]) ...[
+          for (final origin in graph.origins) origin.id,
+          for (final landing in graph.landings) landing.id,
+          for (final link in graph.links) link.id,
+        ],
+      ];
 
   /// Keeps both versions of every conflicting lineup group: the cloud's
   /// stays the group, and the user's goes beside it as a copy under fresh

@@ -36,6 +36,7 @@ import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/in_app_debug_provider.dart';
+import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
@@ -350,6 +351,95 @@ Future<String> storeAddPage(ProviderContainer c, {String? name}) async {
   if (saved is! Saved) throw StateError('the store did not take it: $saved');
   return 'CLOUDSTORE committed ${op.opId}: add page ${op.pagePublicId} to '
       '$strategyId with no editor open';
+}
+
+Future<String> storeRenamePage(
+  ProviderContainer c,
+  int index,
+  String name,
+) async {
+  final store = _storeOf(c);
+  final strategyId = storedCloudStrategy(c);
+  final read = await store.readStrategy(strategyId);
+  if (read is! Found<StrategyContent> ||
+      _livePages(read.value).length <= index) {
+    throw StateError('the store holds no live page $index of $strategyId: '
+        '$read');
+  }
+  final page = _livePages(read.value)[index];
+  final op = PagePatchOp(
+    opId: const Uuid().v4(),
+    pagePublicId: page.publicId,
+    expectedPageRevision: page.revision,
+    name: name,
+  );
+  final saved =
+      await store.commitAllAs(_signedIn(c), strategyId, [op], seen: read.value);
+  if (saved is! Saved) throw StateError('the store did not take it: $saved');
+  return 'CLOUDSTORE committed ${op.opId}: page ${page.publicId} of '
+      '$strategyId renamed to "$name" over revision ${page.revision}';
+}
+
+Future<String> storeExpectPage(
+  ProviderContainer c,
+  int index, {
+  required String? name,
+  required bool? attack,
+}) async {
+  final strategyId = storedCloudStrategy(c);
+  final read = await _storeOf(c).readStrategy(strategyId);
+  if (read is! Found<StrategyContent> ||
+      _livePages(read.value).length <= index) {
+    throw StateError('the store holds no live page $index of $strategyId: '
+        '$read');
+  }
+  final page = _livePages(read.value)[index];
+  final shownAttack = c.read(mapProvider).isAttack;
+  if ((name != null && page.name != name) ||
+      (attack != null && (page.isAttack != attack || shownAttack != attack))) {
+    throw StateError('page $index is "${page.name}", '
+        '${page.isAttack ? 'attack' : 'defend'} in the store and '
+        '${shownAttack ? 'attack' : 'defend'} on the canvas; expected '
+        '"${name ?? page.name}", ${attack ?? page.isAttack}');
+  }
+  return 'CLOUDSTORE page $index is "${page.name}", '
+      '${page.isAttack ? 'attack' : 'defend'} r${page.revision}, in the store '
+      'and on the canvas';
+}
+
+Future<String> waitRefusedChangeSettled(
+  ProviderContainer c,
+  Duration within, {
+  required int undone,
+  required bool refused,
+}) async {
+  final until = DateTime.now().add(within);
+  List<String> reports(String words) => [
+        for (final entry in c.read(inAppDebugProvider))
+          if (entry.source == 'strategy_page_source:store' &&
+              entry.message.contains(words))
+            entry.message,
+      ];
+  while (true) {
+    final save = c.read(strategySaveStateProvider);
+    final facts = save.storeOwned;
+    if (facts == null) throw StateError('the open strategy is not store-owned');
+    if (!facts.canvasAheadOfStore && !save.isDirty) break;
+    if (DateTime.now().isAfter(until)) {
+      throw StateError('the canvas was still ahead of the store after '
+          '${within.inSeconds} s: ${reports('')}');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+  }
+  final refusals = reports('The store refused');
+  final undid = reports('undid');
+  if (undid.length != undone || (refused && refusals.isEmpty)) {
+    throw StateError('expected ${refused ? 'a refusal and ' : ''}$undone '
+        'undone; the store refused ${refusals.length} times and the canvas '
+        'undid ${undid.length}: ${[...refusals, ...undid]}');
+  }
+  return 'CLOUDSTORE the store holds the canvas after ${refusals.length} '
+      'refusals and ${undid.length} undone: ${[...refusals, ...undid]}';
 }
 
 typedef ExpectedStrategy = ({String id, String name});

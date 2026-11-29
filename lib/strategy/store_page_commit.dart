@@ -202,6 +202,54 @@ final class SaveInDoubtFace extends StoreCommitFace {
   String words(AppLocalizations l10n) => l10n.storeEditSaveInDoubt;
 }
 
+enum UndoneWhat { item, lineup, side, settings, mapOrTheme }
+
+enum UndoneWhy { gone, changed, pageGone, tooBig, notSaved }
+
+UndoneWhat undoneWhatOf(EntitySyncKey change) => switch (change.kind) {
+      EntitySyncKeyKind.element => UndoneWhat.item,
+      EntitySyncKeyKind.lineup => UndoneWhat.lineup,
+      EntitySyncKeyKind.pageDescriptor ||
+      EntitySyncKeyKind.pageChange =>
+        UndoneWhat.side,
+      EntitySyncKeyKind.pageContent => UndoneWhat.settings,
+      EntitySyncKeyKind.strategy => UndoneWhat.mapOrTheme,
+    };
+
+UndoneWhy undoneWhyOf(CommitRefusal refusal) =>
+    switch (faceOfRefusal(refusal)) {
+      ItemGoneFace() => UndoneWhy.gone,
+      ChangedMeanwhileFace() => UndoneWhy.changed,
+      PageGoneFace() => UndoneWhy.pageGone,
+      TooBigFace() => UndoneWhy.tooBig,
+      _ => UndoneWhy.notSaved,
+    };
+
+final class UndoneFace extends StoreCommitFace {
+  const UndoneFace(this.what, this.why);
+
+  final UndoneWhat what;
+  final UndoneWhy why;
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeEditUndone(
+        switch (what) {
+          UndoneWhat.item => l10n.storeEditUndoneItem,
+          UndoneWhat.lineup => l10n.storeEditUndoneLineup,
+          UndoneWhat.side => l10n.storeEditUndoneSide,
+          UndoneWhat.settings => l10n.storeEditUndoneSettings,
+          UndoneWhat.mapOrTheme => l10n.storeEditUndoneMapOrTheme,
+        },
+        switch (why) {
+          UndoneWhy.gone => l10n.storeEditUndoneGone,
+          UndoneWhy.changed => l10n.storeEditUndoneChanged,
+          UndoneWhy.pageGone => l10n.storeEditUndonePageGone,
+          UndoneWhy.tooBig => l10n.storeEditUndoneTooBig,
+          UndoneWhy.notSaved => l10n.storeEditUndoneNotSaved,
+        },
+      );
+}
+
 StoreCommitFace faceOfRefusal(CommitRefusal refusal) => switch (refusal) {
       OpRefusal(
         refusal: Rejected(

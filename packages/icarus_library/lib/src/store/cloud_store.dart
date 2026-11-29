@@ -2098,7 +2098,12 @@ extension _CloudStore on LibraryStore {
         case HeldForUser(:final reason):
           final edit = _editAt(rows, op, op, pagesAsSeen);
           if (edit == null) {
-            return Refused(OpRefusal(const Rejected(RejectionReason.notFound)));
+            return Refused(
+              OpRefusal(
+                const Rejected(RejectionReason.notFound),
+                opId: op.opId,
+              ),
+            );
           }
           if (queued(edit, reason) case final refusal?) return Refused(refusal);
           edited.addAll(pagesNeeded(op));
@@ -2127,7 +2132,7 @@ extension _CloudStore on LibraryStore {
             ),
             _ => null,
           };
-          return Refused(stop ?? OpRefusal(refusal));
+          return Refused(stop ?? OpRefusal(refusal, opId: op.opId));
         case final OpApplied done:
           result = done;
       }
@@ -2142,7 +2147,7 @@ extension _CloudStore on LibraryStore {
             case CopyExpanded(ops: final expanded):
               ops = [for (final each in expanded) (each, each)];
             case CopyNotExpanded(result: OpRefused(:final refusal)):
-              return Refused(OpRefusal(refusal));
+              return Refused(OpRefusal(refusal, opId: op.opId));
             case CopyNotExpanded():
               continue;
           }
@@ -2153,7 +2158,9 @@ extension _CloudStore on LibraryStore {
       for (final (each, form) in ops) {
         final edit = _editAt(at, each, form, pagesAsSeen);
         if (edit == null) {
-          return Refused(OpRefusal(const Rejected(RejectionReason.notFound)));
+          return Refused(
+            OpRefusal(const Rejected(RejectionReason.notFound), opId: op.opId),
+          );
         }
         if (queued(edit, null) case final refusal?) return Refused(refusal);
         if (applyOp(at, form) case final OpApplied done) {

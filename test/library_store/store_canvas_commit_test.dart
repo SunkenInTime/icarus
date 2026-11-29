@@ -35,9 +35,20 @@ import 'package:icarus_library/icarus_library.dart'
         NeedsUser,
         PageContent,
         ReadableStrategy,
-        Reading;
+        Reading,
+        StrategyRead;
 import 'package:icarus_library/icarus_library.dart' as store
-    show ElementDeleteOp, ElementPatchOp, ElementPayload, StrategyPatchOp;
+    show
+        ElementDeleteOp,
+        ElementPatchOp,
+        ElementPayload,
+        MemoryStorage,
+        PagePatchOp,
+        ReadablePageRow,
+        StrategyOp,
+        StrategyPatchOp;
+import 'package:icarus/providers/map_provider.dart';
+import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/services/cloud_work_sent.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
@@ -206,6 +217,8 @@ class _Running extends CloudSenderNotifier {
 
   @override
   CloudSender? build() => sender;
+
+  void replace(CloudSender next) => state = next;
 }
 
 class _IdleMediaQueue extends CloudMediaUploadQueueNotifier {
@@ -457,6 +470,25 @@ extension on _Editor {
     save.noteStoreHoldsCanvas(marksBefore: save.dirtyMarks);
     releaseOffCanvas();
   }
+
+  store.ReadablePageRow get storePage => world.rowOf((content) => content.pages
+      .whereType<store.ReadablePageRow>()
+      .firstWhere((row) => row.publicId == pageId));
+
+  bool get shownAttack => container.read(mapProvider).isAttack;
+
+  void storeTakesBeforeTheCanvas(
+    StrategyRead seen,
+    List<store.StrategyOp> ops,
+  ) =>
+      unawaited(
+        world.store.commitAllAs(servedAccount, strategyId, ops, seen: seen),
+      );
+
+  void expectSaved() {
+    expect(saveState.storeOwned?.canvasAheadOfStore, isFalse);
+    expect(saveState.isDirty, isFalse);
+  }
 }
 
 OpAnswer _teammateMovesTo(
@@ -485,6 +517,11 @@ OpAnswer _teammateMovesTo(
     ),
   );
 }
+
+List<String> _undoneReports() => [
+      for (final report in _storeReports())
+        if (report.contains('undid')) report,
+    ];
 
 OpAnswer _teammateDeletes(World world, String id) {
   final onServer = world.server.rows[strategyId]!.element(id)! as LiveElement;
@@ -1431,5 +1468,239 @@ void main() {
       );
       editor.dispose();
     }, addStrategy: false);
+  });
+  test(
+      'a side toggle refused because a teammate renamed the page is saved at '
+      'the page\'s new revision, and the next edit on the page saves', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      final drawn = editor.storePage;
+      final seen = world.seenNow();
+      unawaited(editor.strategies.switchSide(allPages: false));
+      editor.storeTakesBeforeTheCanvas(seen, [
+        store.PagePatchOp(
+          opId: 'teammate-rename',
+          pagePublicId: pageId,
+          expectedPageRevision: drawn.revision,
+          name: 'Renamed',
+        ),
+      ]);
+      world.settle(const Duration(seconds: 5));
+
+      expect(_storeReports(), contains(contains('revision_mismatch')));
+      expect(editor.storePage.toJson(), containsPair('name', 'Renamed'));
+      expect(editor.storePage.toJson(), containsPair('isAttack', false));
+      expect(editor.shownAttack, isFalse);
+      expect(_undoneReports(), isEmpty);
+      editor.expectSaved();
+
+      appProviderContainer.read(inAppDebugProvider.notifier).clearLogs();
+      editor.edit(
+          (agents) => agents.updatePosition(const Offset(300, 400), 'a1'));
+      world.settle(const Duration(seconds: 5));
+      editor.expectStoreHoldsCanvas();
+      expect(
+        (editor.storeElement('a1')! as LiveElement)
+            .payload
+            .data
+            .toJson()['position'],
+        {'dx': 300.0, 'dy': 400.0},
+      );
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'an item a teammate deleted while it was dragged is refused twice, '
+      'undone once and told when the player lets go, and the page saves', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      editor.placeHeld(_agent('b', const Offset(50, 60)));
+      editor.letGo();
+      world.settle(const Duration(seconds: 5));
+      expect(editor.storeElement('b'), isA<LiveElement>());
+      editor.container.read(editorPointersProvider.notifier)
+        ..down(1)
+        ..holdEntity(1, 'a1');
+      world.settle();
+      editor.edit((agents) {
+        world.commitElementDelete('teammate-delete');
+        agents.updatePosition(const Offset(300, 400), 'a1');
+        agents.removeAgent('b');
+      });
+      world.settle(const Duration(seconds: 5));
+      expect(_storeReports(), contains(contains('Rejected(deleted)')));
+      expect(editor.agentAt('a1'), const Offset(300, 400));
+      expect(editor.storeElement('b'), isA<LiveElement>());
+      expect(_undoneReports(), isEmpty);
+
+      editor.letGo();
+      world.settle(const Duration(seconds: 30));
+
+      expect(editor.agents, isNot(contains('a1')));
+      expect(editor.storeElement('a1'), isA<DeletedElement>());
+      expect(editor.agents, isNot(contains('b')));
+      expect(editor.storeElement('b'), isA<DeletedElement>());
+      expect(_undoneReports(), hasLength(1));
+      editor.expectSaved();
+
+      editor.placeHeld(_agent('x', const Offset(50, 60)));
+      editor.letGo();
+      world.settle(const Duration(seconds: 30));
+      expect(editor.storeElement('x'), isA<LiveElement>());
+      expect(_undoneReports(), hasLength(1));
+      editor.expectSaved();
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'an item whose refused delete is undone goes back to its place in the '
+      'stack, and the next save sends nothing for it', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      editor.placeHeld(_agent('b', const Offset(10, 20)));
+      editor.letGo();
+      world.settle(const Duration(seconds: 30));
+      expect(editor.agents, ['a1', 'b']);
+      final under = editor.storeElement('a1')! as LiveElement;
+      final over = editor.storeElement('b')! as LiveElement;
+      expect(under.sortIndex, lessThan(over.sortIndex));
+      final seen = world.seenNow();
+      editor.container.read(agentProvider.notifier).removeAgent('a1');
+      editor.storeTakesBeforeTheCanvas(
+        seen,
+        [World.moveOf(under, 1, 'teammate-move')],
+      );
+      world.settle(const Duration(seconds: 30));
+
+      expect(_undoneReports(), hasLength(1));
+      editor.expectSaved();
+      expect(editor.agents, ['a1', 'b']);
+      final moved = editor.storeElement('a1')! as LiveElement;
+      expect(moved.sortIndex, under.sortIndex);
+      expect(
+        (editor.storeElement('b')! as LiveElement).sortIndex,
+        over.sortIndex,
+      );
+      expect(world.queueLength(), 0);
+      final onServer = world.server.rows[strategyId]!.element('a1')!;
+      expect((onServer as LiveElement).revision, moved.revision);
+      expect(onServer.sortIndex, under.sortIndex);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a change refused twice that the player changes again while its undo '
+      'waits is left on the canvas, and the next save saves it', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      final texts = editor.container.read(textProvider.notifier);
+      final ownership = editor.container.read(storeOwnedProvider.notifier);
+      int refusals() => [
+            for (final report in ownership.handoverReports)
+              if (report.contains('INVALID_PAYLOAD')) report,
+          ].length;
+      var editedAgain = false;
+      final listening = editor.container.listen(
+        remoteEditorSnapshotProvider,
+        (_, __) {
+          if (editedAgain || refusals() < 2) return;
+          editedAgain = true;
+          texts.commitText('t', 'short');
+        },
+      );
+      texts.addText(
+        PlacedText(id: 't', position: const Offset(50, 60))
+          ..text = 'x' * (950 * 1024),
+      );
+      world.settle(const Duration(seconds: 30));
+      listening.close();
+
+      expect(editedAgain, isTrue);
+      expect(_undoneReports(), isEmpty);
+      final shown = editor.container
+          .read(textProvider)
+          .where((text) => text.id == 't')
+          .single;
+      expect(shown.text, 'short');
+      editor.expectSaved();
+      final stored = editor.storeElement('t');
+      expect(stored, isA<LiveElement>());
+      expect(
+        (stored! as LiveElement).payload.data.toJson()['text'],
+        'short',
+      );
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'after a commit lands but is reported in doubt, a reopen re-takes the '
+      'base, and the held canvas saves with each item once and nothing '
+      'undone', () {
+    final storage = store.MemoryStorage();
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      world.settle(const Duration(seconds: 30));
+      world.lease.landsInDoubtNext = 1;
+      editor.container
+          .read(agentProvider.notifier)
+          .addAgent(_agent('x', const Offset(50, 60)));
+      editor.container
+          .read(agentProvider.notifier)
+          .updatePosition(const Offset(300, 400), 'a1');
+      unawaited(editor.strategies.switchSide(allPages: false));
+      world.settle(const Duration(seconds: 5));
+      expect(editor.saveState.storeOwned?.canvasAheadOfStore, isTrue);
+
+      world.sender.dispose();
+      world.settle();
+      final reopened = World.open(
+        world.async,
+        storage: storage,
+        server: world.server,
+      );
+      editor.container.read(storeLiveResultsProvider).attach(reopened.sender);
+      reopened.openInEditor(strategyId);
+      appProviderContainer.read(inAppDebugProvider.notifier).clearLogs();
+      (editor.container.read(cloudSenderProvider.notifier) as _Running)
+          .replace(reopened.sender);
+      reopened.settle(const Duration(seconds: 30));
+      expect(editor.owned?.store, same(reopened.store));
+
+      expect(editor.agents, containsAll(['a1', 'x']));
+      expect(editor.agentAt('a1'), const Offset(300, 400));
+      expect(editor.shownAttack, isFalse);
+      expect(_undoneReports(), isEmpty);
+      expect(
+        _storeReports().where((report) => report.contains('refused')),
+        isEmpty,
+      );
+      editor.expectSaved();
+      expect(reopened.server.anyAppliedTwice, isFalse);
+      final onServer = reopened.server.rows[strategyId]!;
+      expect(onServer.element('x'), isA<LiveElement>());
+      expect(
+        (onServer.element('a1')! as LiveElement)
+            .payload
+            .data
+            .toJson()['position'],
+        {'dx': 300.0, 'dy': 400.0},
+      );
+      expect(
+        onServer.page(pageId)!.toJson(),
+        containsPair('isAttack', false),
+      );
+      reopened.sender.dispose();
+      reopened.store.close();
+      editor.dispose();
+    }, addStrategy: false, storage: storage);
   });
 }
