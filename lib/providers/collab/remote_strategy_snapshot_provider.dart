@@ -1046,6 +1046,11 @@ class RemoteEditorSnapshotNotifier
   void _askTheShell() {
     if (_store case final drawing?) {
       _drawStoreSoon(drawing);
+      _refreshDebounce?.cancel();
+      _refreshDebounce = Timer(
+        const Duration(milliseconds: 120),
+        () => unawaited(_confirmStoreAccess(drawing)),
+      );
       return;
     }
     _refreshDebounce?.cancel();
@@ -1103,6 +1108,23 @@ class RemoteEditorSnapshotNotifier
         LibraryEdited(:final summaries) =>
           summaries.any((summary) => summary.publicId == strategyPublicId),
       };
+
+  Future<void> _confirmStoreAccess(_StoreDrawing drawing) async {
+    final strategyPublicId = _activeStrategyPublicId;
+    if (strategyPublicId == null || _store != drawing) return;
+    try {
+      await ref.read(editorSubscriptionsProvider).readShell(strategyPublicId);
+    } catch (error, stackTrace) {
+      if (_store != drawing || !_refusesOpenStrategy(error, strategyPublicId)) {
+        return;
+      }
+      log('Access to strategy $strategyPublicId was removed',
+          name: 'remote_editor', error: error, stackTrace: stackTrace);
+      _disposeSubscriptions();
+      _forgetCopy(strategyPublicId);
+      state = AsyncError(StrategyAccessLost(strategyPublicId), stackTrace);
+    }
+  }
 
   void _drawStoreSoon(_StoreDrawing drawing) {
     if (drawing.drawing) {
