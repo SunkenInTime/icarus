@@ -531,8 +531,17 @@ final class Model {
     }
     if (event is OpAnswered) leftByTheAnswer(result);
     if (event case OpAnswered(
-      answer: AppliedAnswer(:final opId, :final revision, :final life),
+      answer: AppliedAnswer(:final opId, :final revision, :final life) ||
+          NoopAnswer(
+            :final opId,
+            :final revision,
+            :final life,
+            replay: NoopReplay.appliedWhenFirstReceived,
+          ),
     ) when strategyOpsSent.contains(opId)) {
+      if (event.answer is NoopAnswer) {
+        count('strategy-level answers replayed as applied when first sent');
+      }
       final confirmed = Version(revision, life: life);
       final was = confirmedStrategy;
       if (was == null || confirmed > was) confirmedStrategy = confirmed;
@@ -2958,6 +2967,7 @@ const minimums = {
   'items held on pages made here, checked drawn': 20000,
   'pages whose content is not known, their items checked': 4000,
   'drawn strategy revisions checked against one the server confirmed': 20000,
+  'strategy-level answers replayed as applied when first sent': 40,
 };
 
 void main() {
