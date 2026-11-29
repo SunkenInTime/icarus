@@ -12,7 +12,7 @@
   {"expectStoreEditable": true},
   {"expectItem": "a1-{run}", "seconds": 30},
   {"signal": "mate-in"},
-  {"waitSignal": "owner-slowed", "seconds": 120},
+  {"waitSignal": "owner-holding", "seconds": 120},
   {"dragAgent": "a1-{run}", "by": [120, 30]},
   {"waitCanvasInStore": 30},
   {"waitStoreSent": 60, "landed": "may wait"},

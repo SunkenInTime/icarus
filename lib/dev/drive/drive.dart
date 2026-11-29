@@ -3145,7 +3145,10 @@ Future<void> _run(Map<String, dynamic> step) async {
         await waitCanvasInStore(c, Duration(seconds: (value as num).toInt())),
       );
     case 'expectCanvasHeld':
-      _log(expectCanvasHeld(c));
+      _log(await expectCanvasHeld(
+        c,
+        Duration(seconds: ((step['seconds'] ?? 0) as num).toInt()),
+      ));
     case 'tapCheckboxBeside':
       final title = _centerOf((w) => _isText(w, value as String));
       final boxes = <Offset>[];

@@ -199,13 +199,20 @@ Future<String> waitCanvasInStore(ProviderContainer c, Duration within) async {
   }
 }
 
-String expectCanvasHeld(ProviderContainer c) {
-  final facts = c.read(strategySaveStateProvider).storeOwned;
-  final reports = _storeCommitReports(c);
-  if (facts == null || !facts.canvasAheadOfStore || reports.isEmpty) {
-    throw StateError('the canvas is not held: facts $facts, reports $reports');
+Future<String> expectCanvasHeld(ProviderContainer c, Duration within) async {
+  final until = DateTime.now().add(within);
+  while (true) {
+    final facts = c.read(strategySaveStateProvider).storeOwned;
+    final reports = _storeCommitReports(c);
+    if (facts != null && facts.canvasAheadOfStore && reports.isNotEmpty) {
+      return 'CLOUDSTORE the canvas is held, unsaved: ${reports.last}';
+    }
+    if (!DateTime.now().isBefore(until)) {
+      throw StateError('the canvas is not held: facts $facts, reports '
+          '$reports');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 200));
   }
-  return 'CLOUDSTORE the canvas is held, unsaved: ${reports.last}';
 }
 
 final _serverAsRemembered = <String, String>{};

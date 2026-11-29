@@ -782,10 +782,15 @@ class StorePageSource extends CloudStrategyPageSource {
             await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
           }
           return (handover, storeHoldsCanvas);
+        case _ChangeRefused(:final change, :final reason)
+            when undoneHere.contains(change):
+          return (_told(faceOfRefusal(reason), HeldReason.storeRefused), false);
         case _ChangeRefused(:final change) when ownership.firstRefusal(change):
           await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
-        case _ChangeRefused(:final edit, :final change, :final reason)
-            when !undoneHere.contains(change):
+          if (!_stillOwned(session)) {
+            return (const HeldOnCanvas(HeldReason.strategyMissing), false);
+          }
+        case _ChangeRefused(:final edit, :final change, :final reason):
           final editor = ref.read(strategyPageSessionProvider.notifier);
           if (!editor.holdsRefusedChange(change)) {
             await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
@@ -813,8 +818,6 @@ class StorePageSource extends CloudStrategyPageSource {
           ownership.undone(change);
           undoneHere.add(change);
           _tellUndone(change, reason);
-        case _ChangeRefused(:final reason):
-          return (_told(faceOfRefusal(reason), HeldReason.storeRefused), false);
       }
     }
   }

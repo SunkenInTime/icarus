@@ -292,7 +292,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     ref.listen<Set<String>?>(editorHeldEntitiesProvider, (before, now) {
       editorChanged();
       if (now != null && (before == null || !now.containsAll(before))) {
-        _handOverWhatALetGoFreed();
+        _handOverHeldCanvas();
       }
     });
 
@@ -315,7 +315,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     );
   }
 
-  void _handOverWhatALetGoFreed() {
+  void _handOverHeldCanvas() {
     if (ref.read(storeOwnedProvider) == null ||
         !ref.read(strategySaveStateProvider.notifier).canvasHeld) {
       return;
@@ -517,6 +517,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         transitionNotifier.complete();
         state = state.copyWith(transitionState: PageTransitionState.idle);
         _resumePendingRemoteReapplyIfPossible();
+        _handOverHeldCanvas();
         return;
       }
     } catch (error, stackTrace) {
@@ -744,6 +745,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     } on StateError {
       return false;
     }
+    if (stored.pageId != pageId) return false;
     final liveSync = ref.read(activePageLiveSyncProvider.notifier);
     final undone = switch (change) {
       EntitySyncKey(kind: EntitySyncKeyKind.element, :final entityId?) => {
@@ -764,6 +766,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         for (final item in inStore)
           if (undone.contains(idOf(item))) idOf(item): item,
       };
+      final storeIds = {for (final item in inStore) idOf(item)};
       final swapped = [
         for (final item in shown)
           if (!undone.contains(idOf(item))) item,
@@ -773,7 +776,10 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         final after = {
           for (final later in inStore.skip(index + 1)) idOf(later)
         };
-        final at = swapped.indexWhere((each) => after.contains(idOf(each)));
+        final at = swapped.indexWhere(
+          (each) =>
+              after.contains(idOf(each)) || !storeIds.contains(idOf(each)),
+        );
         swapped.insert(at < 0 ? swapped.length : at, item);
       }
       return swapped;
