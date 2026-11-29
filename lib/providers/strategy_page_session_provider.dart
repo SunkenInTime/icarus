@@ -1900,9 +1900,13 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     try {
       final source = _resolvePageSource(strategyId, StrategySource.cloud);
       final pageData = await source.loadPage(pageId);
-      final heldForPlayer = await _heldForPlayerOn(strategyId, pageId);
       if (_disposed || generation != _pageSessionGeneration) return;
       if (source.loadedRemoteSnapshot?.header.publicId != strategyId) return;
+      final heldForPlayer =
+          ref.read(storeOwnedProvider)?.strategyId == strategyId
+              ? await _heldForPlayerOn(strategyId, pageId)
+              : const <String>{};
+      if (_disposed || generation != _pageSessionGeneration) return;
       bool canApply() {
         if (_disposed || generation != _pageSessionGeneration) return false;
         final current = ref.read(strategyProvider);
@@ -1966,8 +1970,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   }
 
   Future<Set<String>> _heldForPlayerOn(String strategyId, String pageId) async {
-    final owned = ref.read(storeOwnedProvider);
-    if (owned == null || owned.strategyId != strategyId) return const {};
+    final owned = ref.read(storeOwnedProvider)!;
     final held = switch (await owned.store.readStrategy(strategyId)) {
       Found(value: StrategyContent(sync: final CloudStrategy cloud)) =>
         heldForPlayerOn(pageId, cloud),
