@@ -474,6 +474,9 @@ final class FakeServer {
         for (final row in held.settings)
           if (held.page(row.pagePublicId) is! TrashedPage) lived(row),
       ],
+      role: StrategyRole.ofWire(
+        (roles[strategyId] ?? StoreReadRole.owner).name,
+      ),
     );
   }
 

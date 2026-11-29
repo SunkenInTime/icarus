@@ -531,7 +531,7 @@ void main() {
       expect(world.server.readCalls, isEmpty);
 
       container.read(owner.notifier).state =
-          StoreOwned(strategyId, world.store);
+          StoreOwned(strategyId, world.store, servedAccount);
       container.read(open.notifier).state = null;
       container.read(open.notifier).state = strategyId;
       world.settle(const Duration(seconds: 15));

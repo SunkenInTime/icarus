@@ -84,10 +84,11 @@ bool _anythingUnsaved(Ref ref) =>
     ref.read(textDraftProvider).isNotEmpty;
 
 final class StoreOwned {
-  const StoreOwned(this.strategyId, this.store);
+  const StoreOwned(this.strategyId, this.store, this.reader);
 
   final String strategyId;
   final LibraryStore store;
+  final Account reader;
 }
 
 final storeOwnedProvider = NotifierProvider<StoreOwnership, StoreOwned?>(
@@ -139,7 +140,7 @@ class StoreOwnership extends Notifier<StoreOwned?> {
       SignedInAs(Account(subject)),
       saveState.noteStoreAheadOfServer,
     );
-    return state = StoreOwned(strategyId, sender.store.store);
+    return state = StoreOwned(strategyId, sender.store.store, Account(subject));
   }
 
   void release() {
@@ -302,6 +303,8 @@ class CloudStrategyPageSource implements StrategyPageSource {
   @override
   RemoteEditorSnapshot? get loadedRemoteSnapshot => _loadedRemoteSnapshot;
 
+  bool get _drawsOldQueueWork => true;
+
   RemoteEditorSnapshot get _snapshot {
     final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
     if (snapshot == null) {
@@ -363,11 +366,14 @@ class CloudStrategyPageSource implements StrategyPageSource {
       orElse: () => pages.first,
     );
 
-    ref.read(activePageLiveSyncProvider.notifier).dropSatisfiedOverlays(
-          page.publicId,
-        );
-    final projected =
-        ref.read(activePageLiveSyncProvider.notifier).projectPageState(
+    if (_drawsOldQueueWork) {
+      ref.read(activePageLiveSyncProvider.notifier).dropSatisfiedOverlays(
+            page.publicId,
+          );
+    }
+    final projected = !_drawsOldQueueWork
+        ? null
+        : ref.read(activePageLiveSyncProvider.notifier).projectPageState(
               strategyPublicId: strategyId,
               pageId: page.publicId,
               excludedOverlays: excludedOverlays,
@@ -610,6 +616,9 @@ class StorePageSource extends CloudStrategyPageSource {
     required super.strategyId,
     required super.activePageId,
   });
+
+  @override
+  bool get _drawsOldQueueWork => false;
 
   @override
   Future<PageHandover> flushCurrentPage() async => _settled(
