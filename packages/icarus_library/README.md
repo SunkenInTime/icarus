@@ -160,8 +160,8 @@ the words it uses (Row, Element, Store, Base, Op, Pending op) are the ones in
   turns it into an op against the rows as they are when the user presses
   undo, with their current revisions, so a run of undos works for every
   row kind. It answers `UndoReady(op)`; `RestoreFromTrash(page)` for a
-  deleted page, which the app still restores with a call of its own (the
-  store refuses a `PageRestoreOp` until #931); `NothingToUndo` when every
+  deleted page, which the caller commits as a `PageRestoreOp`;
+  `NothingToUndo` when every
   field is already back; or
   `UndoBlocked` with `TargetGone`, `TargetUnreadable`, `ChangedSince` (a
   field the edit wrote now holds something else, so the undo would
@@ -1539,16 +1539,27 @@ refused (`NumbersUnreadable`), and local strategies are untouched. Getting out o
 
 **Reads never commit.** `readStrategy` and `readPage` return the drawn rows
 (the cached rows with landed work and then the queue applied) and the queue's
-views and tally, as recorded. The store takes no page restore yet (#931): a
-`PageRestoreOp` given to `commitAs` or `commitAllAs`, alone or in a batch, for
-a cloud or a local strategy, is refused at commit as `RestoreNotTaken(page)`,
-with nothing stored, queued or drawn, and Keep Mine refuses one as a
-replacement. The queue takes no restore entry at all: a restore cannot be made
-into an edit, and a stored queue row that holds one (pending, in an attempt,
-landed, or set aside) does not decode, so that strategy's queue is held like
-any stored row this build cannot take, with the problem "a page restore,
-which this version does not take". No build that reaches a player writes such
-a row. The trashed pages a page list
+views and tally, as recorded.
+
+**A page restore** (`PageRestoreOp`) is queued like any strategy edit and
+always sent, after the delete it undoes when that delete is still queued. It
+is drawn at once: from the drawn rows when they still hold the trashed page,
+or else from the trash the page list carries (`restoringFrom`). The page comes
+back as a listed page; its content arrives with the page's read. A page's
+content is known when it has been read or when the page's own add is still in
+this queue (`contentKnown`); a landed own page add stays in the queue until
+its page is read. Until its content is known, a put-back on the page (an item
+add naming the revision it had) is not drawn, a settings edit is refused as
+`SettingsNeedContent(page)` and a copy of it as `CopyNeedsContent(page)`.
+Work queued on a page waits behind a restore of that page, before or after
+it in the queue, unless a delete of the page sits between them. A restore the
+server refuses is not drawn; dropping it drops the work queued on that tab,
+each with its own `OpRemoved`. `RestoreNotTaken(page)` refuses at commit a
+restore of a page neither the drawn rows nor the page list's trash offers,
+and every restore of a local strategy. Keep Mine refuses a restore as a
+replacement. A stored queue row holding a restore reads as ordinary work.
+
+The trashed pages a page list
 carries beside its live pages when it asks for them (`HeaderRead.trash`) are
 kept as `Shown.trashListed` and stored with the list. It is known (its
 entries), not known, or unreadable, and it keeps the stamp of the reply that

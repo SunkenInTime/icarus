@@ -77,9 +77,17 @@ bool _putBackOnAnUnreadPage(CloudQueue queue, StrategyOp op) => switch (op) {
   LineupGroupAddOp(
     expectedLineupRevision: _?,
     :final pagePublicId,
-  ) => !queue.shown.content.containsKey(pagePublicId),
+  ) => !contentKnown(queue, pagePublicId),
   _ => false,
 };
+
+bool contentKnown(CloudQueue queue, String pagePublicId) =>
+    queue.shown.content.containsKey(pagePublicId) ||
+    [
+      for (final entry in queue.entries)
+        if (entry case PendingOp(:final op)) op,
+      for (final work in queue.landed) work.op,
+    ].any((op) => op is PageAddOp && op.pagePublicId == pagePublicId);
 
 StrategyRowSet restoringFrom(StrategyRowSet rows, StrategyOp op, Shown shown) =>
     switch (op) {

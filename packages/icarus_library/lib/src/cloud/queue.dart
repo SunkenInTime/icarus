@@ -904,22 +904,6 @@ final class FoldedInto extends RemovalCause {
   String toString() => 'FoldedInto($opId)';
 }
 
-final class UndoneBeforeSending extends RemovalCause {
-  const UndoneBeforeSending(this.opId);
-
-  final String opId;
-
-  @override
-  bool operator ==(Object other) =>
-      other is UndoneBeforeSending && other.opId == opId;
-
-  @override
-  int get hashCode => Object.hash(UndoneBeforeSending, opId);
-
-  @override
-  String toString() => 'UndoneBeforeSending($opId)';
-}
-
 final class RemovedByUser extends RemovalCause {
   const RemovedByUser(this.action, this.landing);
 
@@ -2228,6 +2212,7 @@ void _settleLanded(_Edit edit, Shown before) {
 }
 
 bool _settles(_Edit edit, LandedWork work) {
+  if (_ownPageAwaitingItsRead(edit.shown, work)) return false;
   final leftWithItsRow = _leftWithItsRow(edit.shown, work);
   final settles =
       _alreadyShown(edit.shown, work) ||
@@ -2238,6 +2223,14 @@ bool _settles(_Edit edit, LandedWork work) {
   }
   return settles;
 }
+
+bool _ownPageAwaitingItsRead(Shown shown, LandedWork work) => switch (work.op) {
+  PageAddOp(:final pagePublicId) =>
+    work.own &&
+        shown.pages.containsKey(pagePublicId) &&
+        !shown.content.containsKey(pagePublicId),
+  _ => false,
+};
 
 bool _leftWithItsRow(Shown shown, LandedWork work) {
   if (!work.own || _namedPage(work.op) != null) return false;
@@ -2331,19 +2324,6 @@ Step _setAsideEdit(
   return edit.done();
 }
 
-PendingOp? _deleteUndoneBeforeSending(CloudQueue queue, StrategyOp op) {
-  if (op is! PageRestoreOp) return null;
-  final newest = queue.entries.lastOrNull;
-  return switch (newest) {
-    PendingOp(op: PageDeleteOp(:final pagePublicId), refusal: NotRefused())
-        when pagePublicId == op.pagePublicId &&
-            (queue._index.attemptsByOp[newest.id] ?? const []).isEmpty &&
-            newest.strategyLife == queue.shown.strategy?.life =>
-      newest,
-    _ => null,
-  };
-}
-
 bool _opIdTaken(_Edit edit, String opId) =>
     edit.indexOf(opId) != -1 ||
     switch (edit.strategy.setAside) {
@@ -2363,10 +2343,6 @@ Step _userEdited(
   if (!isJson(op.toJson())) return NotApplicable(queue, NotJson(op.opId));
   if (_opIdTaken(edit, op.opId)) {
     return NotApplicable(queue, OpIdTaken(op.opId));
-  }
-  if (_deleteUndoneBeforeSending(queue, op) case final delete?) {
-    edit.remove(delete.id, UndoneBeforeSending(op.opId));
-    return edit.done();
   }
   final target = targetOf(op);
   final onRow = queue._index.under[target] ?? const <_Slot>[];
@@ -3236,43 +3212,56 @@ Step _keepMine(
   if (edit.indexOf(replacement.opId) != -1) {
     return NotApplicable(queue, OpIdTaken(replacement.opId));
   }
-  edit.replaceAt(
-    edit.indexOf(opId),
-    PendingOp(
-      place: entry.place,
-      work: switch (entry.work) {
-        CheckedDelete(:final seen) when replacement is PageDeleteOp =>
-          CheckedDelete(replacement, seen),
-        _ => OpWork(replacement),
-      },
-      scope: entry.scope,
-      authored: switch (expectedOf(replacement)) {
-        final revision? => KeptOverServer(
-          revision,
-          life: switch (entry.refusal) {
-            RefusedWith(
-              refusal: RejectedByServer(current: ServerSnapshot(:final life)),
-            ) =>
-              life,
-            ConflictedAtCommit() => expectedLifeOf(entry),
-            _ => null,
-          },
-        ),
-        null => authored,
-      },
-      authoredIn: edit.session.number,
-      authoredAt: now,
-      refusal: const NotRefused(),
-      retriedAfter: edit.lastAttempt,
-      strategyLife: entry.strategyLife,
-    ),
+  final afterRestore = edit.entries.any(
+    (later) =>
+        later is PendingOp &&
+        later.place > entry.place &&
+        switch (later.op) {
+          PageRestoreOp(:final pagePublicId) => pagesNeeded(
+            replacement,
+          ).contains(pagePublicId),
+          _ => false,
+        },
   );
-  edit.effects.add(
-    OpRemoved(
-      opId,
-      RemovedByUser(UserRemoval.replacedByKeepMine, landingOf(queue, entry)),
-    ),
+  final kept = PendingOp(
+    place: afterRestore ? edit.nextPlace : entry.place,
+    work: switch (entry.work) {
+      CheckedDelete(:final seen) when replacement is PageDeleteOp =>
+        CheckedDelete(replacement, seen),
+      _ => OpWork(replacement),
+    },
+    scope: entry.scope,
+    authored: switch (expectedOf(replacement)) {
+      final revision? => KeptOverServer(
+        revision,
+        life: switch (entry.refusal) {
+          RefusedWith(
+            refusal: RejectedByServer(current: ServerSnapshot(:final life)),
+          ) =>
+            life,
+          ConflictedAtCommit() => expectedLifeOf(entry),
+          _ => null,
+        },
+      ),
+      null => authored,
+    },
+    authoredIn: edit.session.number,
+    authoredAt: now,
+    refusal: const NotRefused(),
+    retriedAfter: edit.lastAttempt,
+    strategyLife: entry.strategyLife,
   );
+  final cause = RemovedByUser(
+    UserRemoval.replacedByKeepMine,
+    landingOf(queue, entry),
+  );
+  if (afterRestore) {
+    edit.remove(opId, cause);
+    edit.append(kept);
+  } else {
+    edit.replaceAt(edit.indexOf(opId), kept);
+    edit.effects.add(OpRemoved(opId, cause));
+  }
   return edit.done();
 }
 

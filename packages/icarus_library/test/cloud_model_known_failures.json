@@ -1,7 +1,1 @@
-[
-  {
-    "seed": 106,
-    "cause": "a page delete that landed retires on a page result while the page list read is refused, and the drawn strategy revision falls back below the one the server confirmed, so the next page add goes out stale (#947)",
-    "failsWith": "refused with no teammate: op43 revision_mismatch"
-  }
-]
+[]

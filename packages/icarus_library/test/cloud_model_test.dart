@@ -5,7 +5,8 @@ import 'dart:math';
 import 'package:collection/collection.dart';
 import 'package:icarus_library/icarus_library.dart';
 import 'package:icarus_library/src/cloud/op_facts.dart';
-import 'package:icarus_library/src/cloud/visible.dart' show restoringFrom;
+import 'package:icarus_library/src/cloud/visible.dart'
+    show contentKnown, restoringFrom;
 import 'package:icarus_library/stamp_source.dart';
 import 'package:test/test.dart';
 
@@ -191,6 +192,7 @@ final class Model {
   Duration elapsed = Duration.zero;
   late Duration skew;
   final writtenAt = <String, int>{};
+  final madeOrder = <String, int>{};
   final teammateWrote = <(Target, String), int>{};
   final refusedLate = <String>{};
   final livesSent = <String, int>{};
@@ -419,6 +421,10 @@ final class Model {
     client.clock = clock;
     if (event case UserEdited(edit: Edit(:final op))) {
       writtenAt[op.opId] = serverNow;
+      madeOrder[op.opId] = madeOrder.length;
+    }
+    if (event case UserKeptMine(:final replacement)) {
+      madeOrder[replacement.opId] = madeOrder.length;
     }
     final before = client.queue;
     final sessionsBefore = sessionNumber;
@@ -518,7 +524,10 @@ final class Model {
     checkJustified();
     checkNothingStalls();
     checkNoCircle();
-    if (event is! BaseArrived) checkRestoredContentWaitsForItsRead();
+    if (event is! BaseArrived) {
+      checkRestoredContentWaitsForItsRead();
+      checkItemsAgainstWhatIsKnown();
+    }
     if (event is! BaseArrived && event is! ResultRefused) checkTaken();
     return result;
   }
@@ -664,7 +673,104 @@ final class Model {
             'page $pagePublicId draws settings no result or edit gave it',
           );
         }
-        restoresChecked.add(opId);
+        if (visible.page(pagePublicId) is LivePage) restoresChecked.add(opId);
+      }
+    }
+  }
+
+  void checkItemsAgainstWhatIsKnown() {
+    final queue = client.queue;
+    final visible = client.visible;
+    final queued = [
+      for (final work in queue.landed) work.op,
+      for (final entry in queue.entries.whereType<PendingOp>())
+        if (entry.refusal is! RefusedWith) entry.op,
+    ];
+    Target? placedFresh(StrategyOp op) => switch (op) {
+      ElementAddOp(expectedElementRevision: null, :final elementPublicId) =>
+        ElementTarget(elementPublicId),
+      LineupGroupAddOp(expectedLineupRevision: null, :final lineupPublicId) =>
+        LineupTarget(lineupPublicId),
+      _ => null,
+    };
+    for (final page in visible.pages) {
+      if (page is! LivePage) continue;
+      final pageId = page.publicId;
+      final drawn = {
+        for (final row in visible.elementsOn(pageId))
+          ElementTarget(row.publicId) as Target: versionOfRow(row),
+        for (final row in visible.lineupGroupsOn(pageId))
+          LineupTarget(row.publicId): versionOfRow(row),
+      };
+      if (!contentKnown(queue, pageId)) {
+        final held = [
+          for (final work in queue.landed) work.op,
+          for (final entry in queue.entries.whereType<PendingOp>()) entry.op,
+        ];
+        final fresh = {
+          for (final op in held) ?placedFresh(op),
+          for (final op in held)
+            if (op case ElementPatchOp(
+              pagePublicId: final to?,
+              :final elementPublicId,
+            ) when to == pageId)
+              ElementTarget(elementPublicId),
+          for (final op in held)
+            if (op case LineupGroupPatchOp(
+              pagePublicId: final to?,
+              :final lineupPublicId,
+            ) when to == pageId)
+              LineupTarget(lineupPublicId),
+        };
+        for (final MapEntry(key: target, value: version) in drawn.entries) {
+          final known = switch (queue.shown.rows[target]) {
+            final row? =>
+              row.page != pageId || row.revision == version?.revisionOnTheWire,
+            null => false,
+          };
+          final answered = queue.landed.any(
+            (work) => targetOf(work.op) == target && work.version == version,
+          );
+          if (!known && !answered && !fresh.contains(target)) {
+            throw StateError(
+              'page $pageId, whose content is not known, draws $target at '
+              '$version, a revision no result gave',
+            );
+          }
+        }
+        if (drawn.isNotEmpty) {
+          count('pages whose content is not known, their items checked');
+        }
+        continue;
+      }
+      if (queue.shown.content.containsKey(pageId)) continue;
+      for (final (at, op) in queued.indexed) {
+        final (target, onPage) = switch (op) {
+          ElementAddOp(:final elementPublicId, :final pagePublicId) => (
+            ElementTarget(elementPublicId) as Target,
+            pagePublicId,
+          ),
+          LineupGroupAddOp(:final lineupPublicId, :final pagePublicId) => (
+            LineupTarget(lineupPublicId),
+            pagePublicId,
+          ),
+          _ => (null, null),
+        };
+        if (target == null || onPage != pageId) continue;
+        final touchedLater = queued
+            .skip(at + 1)
+            .any(
+              (later) =>
+                  targetOf(later) == target ||
+                  later is PageDeleteOp && later.pagePublicId == pageId,
+            );
+        if (touchedLater) continue;
+        if (!drawn.containsKey(target)) {
+          throw StateError(
+            'page $pageId, made here, does not draw $target the queue holds',
+          );
+        }
+        count('items held on pages made here, checked drawn');
       }
     }
   }
@@ -694,35 +800,14 @@ final class Model {
           )
           .lastOrNull;
       if (unsentDelete == null) return;
-      final cancelled = effects.any(
-        (effect) => effect is OpRemoved && effect.cause is UndoneBeforeSending,
-      );
-      final newest = before.entries.lastOrNull?.id == unsentDelete.id;
-      if (cancelled != newest) {
-        throw StateError(
-          'the undo of ${unsentDelete.id} ${cancelled ? 'cancelled it with work queued after it' : 'did not cancel it though it was the newest op'}',
-        );
+      if (effects.any((effect) => effect is OpRemoved)) {
+        throw StateError('the undo of ${unsentDelete.id} removed queued work');
       }
-      if (cancelled) {
-        if (after.entry(opId) != null || after.entry(unsentDelete.id) != null) {
-          throw StateError(
-            'a cancelled undo left ${unsentDelete.id} or $opId queued',
-          );
-        }
-        for (final entry in before.entries) {
-          if (entry.id != unsentDelete.id && after.entry(entry.id) == null) {
-            throw StateError(
-              'the cancel of ${unsentDelete.id} took ${entry.id}',
-            );
-          }
-        }
-      } else {
-        count('own page deletes sent with their undo, work queued after them');
-        final restore = after.entry(opId);
-        if (restore == null || restore.place < unsentDelete.place) {
-          throw StateError('$opId is not queued after ${unsentDelete.id}');
-        }
+      final restore = after.entry(opId);
+      if (restore == null || restore.place < unsentDelete.place) {
+        throw StateError('$opId is not queued after ${unsentDelete.id}');
       }
+      count('own unsent page deletes sent with their undo');
     }
   }
 
@@ -901,17 +986,6 @@ final class Model {
         Delivered() => event is OpAnswered,
         FoldedInto(:final opId) =>
           event is UserEdited && event.edit.op.opId == opId,
-        UndoneBeforeSending(:final opId) =>
-          event is UserEdited &&
-              event.edit.op.opId == opId &&
-              switch ((event.edit.op, entry)) {
-                (
-                  PageRestoreOp(pagePublicId: final restored),
-                  PendingOp(op: PageDeleteOp(pagePublicId: final deleted)),
-                ) =>
-                  restored == deleted,
-                _ => false,
-              },
         RemovedByUser() =>
           event is UserAction &&
               (event.opId == entry.id ||
@@ -923,9 +997,6 @@ final class Model {
                   }),
       };
       if (!fits) throw StateError('${entry.id} removed for $cause by $event');
-      if (cause is UndoneBeforeSending) {
-        count('own page deletes undone before sending');
-      }
       if (cause is RemovedByUser) userRemoved = true;
       if (cause is RemovedByUser &&
           event is UserAction &&
@@ -1392,6 +1463,27 @@ final class Model {
       'claim $ids as $owner',
     );
     final sent = result.effects.whereType<SendBatch>().single;
+    final restoresWaiting = {
+      for (final entry in entries.values)
+        if (entry.op case PageRestoreOp(:final pagePublicId))
+          entry.id: pagePublicId,
+    };
+    final sentBefore = <String>{};
+    for (final op in sent.ops) {
+      for (final MapEntry(key: restoreId, value: page)
+          in restoresWaiting.entries) {
+        if (op.opId != restoreId &&
+            !sentBefore.contains(restoreId) &&
+            (madeOrder[op.opId] ?? -1) > (madeOrder[restoreId] ?? -1) &&
+            pagesNeeded(op).contains(page)) {
+          throw StateError(
+            '${op.opId} on $page, made after $restoreId restored that page, '
+            'was sent before it',
+          );
+        }
+      }
+      sentBefore.add(op.opId);
+    }
     livesSent.addAll(sent.lives);
     for (final op in sent.ops) {
       if (sent.strategyLife case final life?) strategyLifeSent[op.opId] = life;
@@ -1851,6 +1943,7 @@ final class Model {
     }
     if (result case Stepped()) mirror(read.base, result);
     checkRestoredContentWaitsForItsRead();
+    checkItemsAgainstWhatIsKnown();
     checkTaken();
     final queueTook = result is Stepped && result.tookResult;
     if (!queueTook && !reliable && lateness.nextInt(3) == 0) {
@@ -2783,8 +2876,7 @@ const minimums = {
   'teammate page.restore': 2,
   'distinct restores checked on a live unread page': 30,
   'restores made from the page list\'s trash': 5,
-  'own page deletes undone before sending': 408,
-  'own page deletes sent with their undo, work queued after them': 56,
+  'own unsent page deletes sent with their undo': 0,
 };
 
 void main() {

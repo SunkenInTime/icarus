@@ -2054,7 +2054,7 @@ extension _CloudStore on LibraryStore {
         case PageSettingsPatchOp(:final pagePublicId)
             when rows.page(pagePublicId) is LivePage &&
                 rows.settingsOf(pagePublicId) == null &&
-                !queue.shown.content.containsKey(pagePublicId):
+                !contentKnown(queue, pagePublicId):
           return Refused(SettingsNeedContent(pagePublicId));
         case _:
           break;
@@ -2126,7 +2126,7 @@ extension _CloudStore on LibraryStore {
       final List<(StrategyOp, StrategyOp)> ops;
       switch (op) {
         case PageAddOp(copyContentFromPagePublicId: final source?)
-            when !queue.shown.content.containsKey(source):
+            when !contentKnown(queue, source):
           return Refused(CopyNeedsContent(source));
         case PageAddOp(copyContentFromPagePublicId: final source?):
           if (_copyStop(rows, source) case final stop?) return Refused(stop);
