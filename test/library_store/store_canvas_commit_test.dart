@@ -18,6 +18,7 @@ import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/action_provider.dart';
 import 'package:icarus/const/line_provider.dart';
+import 'package:icarus/const/transition_data.dart';
 import 'package:icarus/dev/drive/drive_cloud_store.dart' show waitCanvasInStore;
 import 'package:icarus/providers/editor_operation_provider.dart';
 import 'package:icarus_library/icarus_library.dart'
@@ -1725,6 +1726,54 @@ void main() {
       listening.close();
 
       expect(shownAtTheToast, [<String>[]]);
+      editor.expectSaved();
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a change refused twice while a page switch is under way keeps the '
+      'player on the page and says so, the next handover undoes it, and the '
+      'page then saves', () {
+    inWorld((world) {
+      world.secondPageOnServer();
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      final otherPage = [
+        for (final page in world.server.rows[strategyId]!.pages)
+          if (page case LivePage(publicId: final id) when id != pageId) id,
+      ].single;
+      final drawn = editor.storeElement('a1')! as LiveElement;
+      final seen = world.seenNow();
+      editor.container.read(agentProvider.notifier).removeAgent('a1');
+      editor.storeTakesBeforeTheCanvas(
+        seen,
+        [World.moveOf(drawn, 1, 'teammate-move')],
+      );
+      unawaited(editor.container
+          .read(strategyPageSessionProvider.notifier)
+          .setActivePageAnimated(
+            otherPage,
+            direction: PageTransitionDirection.forward,
+          ));
+      world.settle(const Duration(seconds: 5));
+
+      expect(editor.shownPage, pageId);
+      expect(
+        [
+          for (final entry in appProviderContainer.read(inAppDebugProvider))
+            if (entry.source == 'strategy_page_session') entry.message,
+        ],
+        contains(contains('staying on it')),
+      );
+      expect(_undoneReports(), hasLength(1));
+      expect(editor.agents, contains('a1'));
+      editor.expectSaved();
+
+      editor.placeHeld(_agent('x', const Offset(70, 80)));
+      editor.letGo();
+      world.settle(const Duration(seconds: 30));
+      expect(editor.storeElement('x'), isA<LiveElement>());
       editor.expectSaved();
       editor.dispose();
     }, addStrategy: false);

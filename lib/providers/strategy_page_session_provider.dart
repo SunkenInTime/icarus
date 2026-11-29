@@ -766,10 +766,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       };
       final swapped = [
         for (final item in shown)
-          if (!undone.contains(idOf(item)))
-            item
-          else if (storeHolds.remove(idOf(item)) case final taken?)
-            taken,
+          if (!undone.contains(idOf(item))) item,
       ];
       for (final (index, item) in inStore.indexed) {
         if (!storeHolds.containsKey(idOf(item))) continue;
