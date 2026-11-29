@@ -741,6 +741,91 @@ final class StoreModel {
     );
   }
 
+  List<String> heldAtCommit(CloudQueue queue) => [
+    for (final entry in queue.entries)
+      if (entry case PendingOp(refusal: ConflictedAtCommit())) entry.id,
+  ];
+
+  Future<AnsweredBatch> sendChecked(StrategyOp op) async => store.commitEachAs(
+    testAccount,
+    strategyId,
+    [op],
+    seen: await seenIn(store),
+    made: MadeChecked(),
+  );
+
+  Future<void> heldChangeSentAgain() async {
+    if (!teammates) return;
+    final (_, live) = await livePagesAndElements();
+    if (live.isEmpty) return;
+    final target = pick(live);
+    final drag = ElementPatchOp(
+      opId: fresh('op'),
+      elementPublicId: target.publicId,
+      expectedElementRevision: target.revision,
+      payload: agentPayload(target.publicId, {
+        ...target.payload.data.toJson(),
+        'position': {'dx': random.nextInt(1000), 'dy': 0},
+      }),
+      sortIndex: target.sortIndex,
+      merge: FieldMerge(
+        fields: const ['position'],
+        base: const {
+          'position': {'dx': -1, 'dy': 0},
+        },
+      ),
+    );
+    final first = await sendChecked(drag);
+    log.add('drag ${drag.opId} over a teammate -> ${describeSaving(first)}');
+    switch (first) {
+      case Saved(value: [ChangeWritten()]):
+        reference.add(drag);
+        await diskEqualsMemory('drag ${drag.opId}');
+      case Saved():
+        await diskEqualsMemory('drag ${drag.opId}');
+      case SaveInDoubt():
+        count('save in doubt');
+        await reopen('drag ${drag.opId} was in doubt');
+      case _:
+        return;
+    }
+    final before = (await sync()).queue;
+    final held = [
+      for (final entry in before.entries)
+        if (entry case PendingOp(
+          refusal: ConflictedAtCommit(),
+        ) when entry.id == drag.opId)
+          entry,
+    ];
+    if (held.isEmpty) return;
+    final again = switch (StrategyOp.decode({
+      ...held.single.op.toJson(),
+      'opId': fresh('op'),
+    })) {
+      Read(:final value) => value,
+      CouldNotRead(:final problem) => throw StateError(problem),
+    };
+    final sent = await sendChecked(again);
+    log.add(
+      '${drag.opId} sent again as ${again.opId} -> ${describeSaving(sent)}',
+    );
+    final after = (await sync()).queue;
+    if (heldAtCommit(after).length > heldAtCommit(before).length) {
+      throw StateError(
+        'sending ${drag.opId} again added a held entry: ${heldAtCommit(after)}',
+      );
+    }
+    if (sent case Saved(value: [ChangeAlreadyStored()])) {
+      count('held changes sent again');
+    } else {
+      throw StateError(
+        '${drag.opId} sent again was not already stored: '
+        '${describeSaving(sent)}',
+      );
+    }
+    await diskEqualsMemory('${drag.opId} sent again');
+  }
+
   Future<void> twoAcceptedMoves() async {
     final (pages, live) = await livePagesAndElements();
     if (pages.length < 2 || live.isEmpty) return;
@@ -1491,6 +1576,8 @@ final class StoreModel {
         await restart();
       case 14:
         await lane();
+      case 15 when teammates && random.nextInt(3) == 0:
+        await heldChangeSentAgain();
       case 15:
         if (teammates) teammate();
       case 16 when random.nextBool():
@@ -1700,6 +1787,7 @@ void main() {
       'refused for naming no account',
       'refused for another account while held',
       'accounts counted apart',
+      'held changes sent again',
     ]) {
       expect(counted[what] ?? 0, greaterThan(0), reason: what);
     }

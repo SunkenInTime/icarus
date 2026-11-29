@@ -1,4 +1,5 @@
 import '../field_merge.dart';
+import '../json.dart';
 import '../ops.dart';
 
 sealed class Folding {
@@ -14,6 +15,9 @@ final class FoldedOp extends Folding {
 final class KeptApart extends Folding {
   const KeptApart();
 }
+
+bool sameChange(StrategyOp first, StrategyOp then) =>
+    sameJson({...first.toJson(), 'opId': then.opId}, then.toJson());
 
 bool _sameFields(FieldMerge first, FieldMerge then) =>
     first.fields.toSet().containsAll(then.fields) &&
