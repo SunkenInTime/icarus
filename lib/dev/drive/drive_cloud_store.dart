@@ -578,7 +578,8 @@ String storeExpectNoReadOfDeletedPage(ProviderContainer c) {
   final deleted = _deletedThroughTheStore ??
       (throw StateError('no page was deleted through the store in this run'));
   final reads = [
-    for (final report in _sender(c).store.reports.skip(deleted.readsBefore))
+    for (final report
+        in _sender(c).store.reports.skip(deleted.readsBefore))
       if (report case ReadRecorded(:final read, :final why)
           when read.contains(deleted.page))
         '$read ($why)',

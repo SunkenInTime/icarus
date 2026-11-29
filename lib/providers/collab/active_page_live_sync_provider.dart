@@ -1294,8 +1294,8 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
           final isAttack = decodeObject(drawn.payload)['isAttack'];
           if (isAttack is bool) projectedIsAttack = isAttack;
         case ActivePageOverlayEntityType.pageContent:
-          projectedSettingsPayload =
-              cloudObjectPayloadOrNull(decodeObject(drawn.payload)['settings']);
+          projectedSettingsPayload = cloudObjectPayloadOrNull(
+              decodeObject(drawn.payload)['settings']);
         case ActivePageOverlayEntityType.element:
           final elementType = elementTypeOf(drawn.payload);
           if (drawn.deleted || elementType == null) {
@@ -1746,7 +1746,8 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
         map == null || key.kind != EntitySyncKeyKind.element
             ? payload
             : upgradeCloudPayload(payload, map);
-    NormalizedEntity entity(Object payload, int? sortIndex) => NormalizedEntity(
+    NormalizedEntity entity(Object payload, int? sortIndex) =>
+        NormalizedEntity(
           key: key,
           overlayEntityType: type,
           payload: payload,

@@ -1539,8 +1539,8 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     }
 
     final strategy = ref.read(localLibraryViewProvider).strategyImage(
-          strategyId,
-        );
+      strategyId,
+    );
     return strategy?.themeProfileId ??
         MapThemeProfilesProvider.immutableDefaultProfileId;
   }
