@@ -1912,7 +1912,7 @@ ShownReading shownFromGroups(
 
 ({Version? floor})? _confirmedFrom(Object? raw) => switch (raw) {
   null => (floor: null),
-  [final int revision, final int life] when revision >= 0 => (
+  [final int revision, final int life] when revision >= 0 && life >= 0 => (
     floor: Version(revision, life: life),
   ),
   _ => null,
