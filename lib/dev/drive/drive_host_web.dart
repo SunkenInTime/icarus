@@ -33,7 +33,6 @@ final class DriveHost {
   final String run;
   String script = 'the runner\'s script';
   final _emails = <bool, String>{};
-  final _passwords = <bool, String>{};
 
   Uri _at(String path) => _root.resolve(path);
 
@@ -115,11 +114,10 @@ final class DriveHost {
       ));
 
   Future<String> password({required bool second}) async {
-    if (_passwords[second] case final String known) return known;
     final answer = await _answered(
       http.post(_at('$_instance/password/${second ? 'second' : 'first'}')),
     );
-    return _passwords[second] = answer.body;
+    return answer.body;
   }
 
   void quit(int code) {}
