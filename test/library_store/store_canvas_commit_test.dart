@@ -37,12 +37,10 @@ import 'package:icarus_library/icarus_library.dart'
         ReadableStrategy,
         Reading;
 import 'package:icarus_library/icarus_library.dart' as store
-    show ElementDeleteOp, StrategyPatchOp;
+    show ElementDeleteOp, ElementPatchOp, ElementPayload, StrategyPatchOp;
 import 'package:icarus/services/cloud_work_sent.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
-import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
-import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
@@ -428,6 +426,26 @@ extension on _Editor {
   }
 }
 
+OpAnswer _teammateMovesTo(World world, String id, double dx, double dy) {
+  final onServer = world.server.rows[strategyId]!.element(id)! as LiveElement;
+  return world.server.teammate(
+    strategyId,
+    store.ElementPatchOp(
+      opId: 'teammate-moves-$id',
+      elementPublicId: id,
+      expectedElementRevision: onServer.revision,
+      payload: store.ElementPayload(
+        kind: onServer.payload.kind,
+        payloadVersion: onServer.payload.payloadVersion,
+        data: {
+          ...onServer.payload.data.toJson(),
+          'position': {'dx': dx, 'dy': dy},
+        },
+      ),
+    ),
+  );
+}
+
 OpAnswer _teammateDeletes(World world, String id) {
   final onServer = world.server.rows[strategyId]!.element(id)! as LiveElement;
   return world.server.teammate(
@@ -616,10 +634,15 @@ void main() {
         'held: a drag of an item a teammate moved first stays on the canvas '
         'as the player left it, with an edit made while it was being saved, '
         'neither is sent again, the player is told, the sync button needs '
-        'them, and a teammate\'s later change does not draw over it', () {
+        'them, and a teammate\'s later change to another item is drawn '
+        'around it', () {
       inWorld((world) {
         final editor = _Editor.over(world);
         expect(editor.open(), isTrue);
+        editor.placeHeld(_agent('b', const Offset(50, 60)));
+        editor.letGo();
+        world.settle(const Duration(seconds: 30));
+        expect(editor.serverElement('b'), isA<LiveElement>());
         editor.pressOffCanvas();
         editor.teammateSeen((world) => world.teammateMoves(1));
         final theirs = editor.storePosition('a1');
@@ -653,10 +676,12 @@ void main() {
         );
 
         editor.edit(
-            (agents) => agents.addAgent(_agent('b', const Offset(50, 60))));
+            (agents) => agents.addAgent(_agent('c', const Offset(70, 80))));
         world.settle(const Duration(seconds: 5));
-        editor.teammateSeen((world) => world.teammateRotates(3));
         editor.releaseOffCanvas();
+        editor.teammateSeen((world) => _teammateMovesTo(world, 'b', 222, 333));
+        world.settle(const Duration(seconds: 30));
+        expect(editor.agentAt('b'), const Offset(222, 333));
         expect(editor.agentAt('a1'), const Offset(300, 400));
         expect(captionOf('a1'), 'smoke first');
         expect(
@@ -671,9 +696,9 @@ void main() {
     });
 
     test(
-        'a draw during the await: a row the store drew again while the commit '
-        'was awaited keeps the drawn base, so the teammate\'s change it drew '
-        'is never sent back as the player\'s', () {
+        'a draw during the await: a redraw asked for while the commit is '
+        'awaited lands after the answer, so the teammate\'s change is never '
+        'sent back as the player\'s and the player\'s edit is kept', () {
       inWorld((world) {
         final editor = _Editor.over(world);
         expect(editor.open(), isTrue);
@@ -688,10 +713,6 @@ void main() {
         editor.pressOffCanvas();
         hold.complete();
         world.settle(const Duration(seconds: 5));
-        final drawn = editor.container
-            .read(activePageLiveSyncProvider.notifier)
-            .hydratedBase(const EntitySyncKey.element(pageId, 'a1'));
-        expect(jsonEncode(drawn!.payload), isNot(contains('smoke first')));
 
         editor.edit(
             (agents) => agents.addAgent(_agent('b', const Offset(50, 60))));

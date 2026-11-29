@@ -51,8 +51,10 @@ import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/strategy_page_apply.dart';
 import 'package:icarus/strategy/lineup_group_changes.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
-import 'package:icarus/strategy/store_save_facts.dart';
+import 'package:icarus/strategy/store_page_commit.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
+import 'package:icarus_library/icarus_library.dart'
+    show CloudStrategy, Found, StrategyContent;
 
 enum PageTransitionState {
   idle,
@@ -1603,8 +1605,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
           !state.isApplyingPage &&
           state.transitionState == PageTransitionState.idle &&
           ref.read(editorHeldEntitiesProvider) != null &&
-          !owned.canvasAheadOfStore &&
-          owned.storeAheadOfServer is! StoreNeedsUser;
+          !owned.canvasAheadOfStore;
     }
     return !_isResolvingConflicts &&
         state.deletedPage == null &&
@@ -1899,6 +1900,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     try {
       final source = _resolvePageSource(strategyId, StrategySource.cloud);
       final pageData = await source.loadPage(pageId);
+      final heldForPlayer = await _heldForPlayerOn(strategyId, pageId);
       if (_disposed || generation != _pageSessionGeneration) return;
       if (source.loadedRemoteSnapshot?.header.publicId != strategyId) return;
       bool canApply() {
@@ -1933,6 +1935,10 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
             pageData,
             strategyId: strategyId,
             snapshot: loadedSnapshot,
+            holding: {
+              ...?ref.read(editorHeldEntitiesProvider),
+              ...heldForPlayer,
+            },
           );
         }
         return;
@@ -1957,6 +1963,31 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       _remoteReapplyInFlight = false;
       if (!_disposed) _resumePendingRemoteReapplyIfPossible();
     }
+  }
+
+  Future<Set<String>> _heldForPlayerOn(String strategyId, String pageId) async {
+    final owned = ref.read(storeOwnedProvider);
+    if (owned == null || owned.strategyId != strategyId) return const {};
+    final held = switch (await owned.store.readStrategy(strategyId)) {
+      Found(value: StrategyContent(sync: final CloudStrategy cloud)) =>
+        heldForPlayerOn(pageId, cloud),
+      _ => const <EntitySyncKey>{},
+    };
+    final lineups = ref.read(lineUpProvider);
+    final liveSync = ref.read(activePageLiveSyncProvider.notifier);
+    return {
+      for (final key in held)
+        if (key.entityId case final id?)
+          if (key.kind == EntitySyncKeyKind.element)
+            id
+          else if (key.kind == EntitySyncKeyKind.lineup)
+            for (final item in [
+              ...lineups.origins.map((origin) => origin.id),
+              ...lineups.landings.map((landing) => landing.id),
+              ...lineups.links.map((link) => link.id),
+            ])
+              if (liveSync.lineupGroupOf(pageId, item) == id) item,
+    };
   }
 
   /// Brings the page on screen up to [snapshot] item by item, leaving what

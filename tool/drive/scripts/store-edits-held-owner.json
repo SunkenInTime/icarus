@@ -27,7 +27,7 @@
     {"waitSignal": "mate-moved", "seconds": 120},
     {"waitStoreItemAhead": "a1-{run}", "seconds": 60}
   ]},
-  {"waitText": "A teammate changed the same thing first, so you're seeing their version. Your change isn't lost: the sync button holds it.", "seconds": 10},
+  {"waitText": "A teammate changed this item first, so your change was not sent. You still see your version of it, saved on this device; the sync button holds it.", "seconds": 10},
   {"shot": "{out}/owner-told.png"},
   {"expectStoreHeldForPlayer": true},
   {"wait": 3},

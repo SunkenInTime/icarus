@@ -6779,13 +6779,13 @@
   "@storeEditSaveInDoubt": {
     "description": "Draft for Dara. Toast when saving the canvas stopped without an answer, so it may or may not have been saved."
   },
-  "storeEditHeldItemGone": "A teammate removed or replaced something you just changed, so you're seeing their version. Your change isn't lost: the sync button holds it.",
+  "storeEditHeldItemGone": "A teammate removed or replaced this item first, so your change was not sent. You still see your version of it, saved on this device; the sync button holds it.",
   "@storeEditHeldItemGone": {
-    "description": "Draft for Dara. Toast when the store kept the player's change aside because a teammate deleted or replaced the item first; the canvas now shows the teammate's version."
+    "description": "Draft for Dara. Toast when the store kept the player's change aside because a teammate deleted or replaced the item first. The canvas still shows the player's version, unsent and kept on this device; the sync button holds it."
   },
-  "storeEditHeldChangedMeanwhile": "A teammate changed the same thing first, so you're seeing their version. Your change isn't lost: the sync button holds it.",
+  "storeEditHeldChangedMeanwhile": "A teammate changed this item first, so your change was not sent. You still see your version of it, saved on this device; the sync button holds it.",
   "@storeEditHeldChangedMeanwhile": {
-    "description": "Draft for Dara. Toast when the store kept the player's change aside because a teammate changed the same thing first in a way that cannot be combined; the canvas now shows the teammate's version."
+    "description": "Draft for Dara. Toast when the store kept the player's change aside because a teammate changed the same item first in a way that cannot be combined. The canvas still shows the player's version, unsent and kept on this device; the sync button holds it."
   },
   "storeEditPicturesNotYet": "Pictures can't be added to this strategy yet. Everything else you place is saved.",
   "@storeEditPicturesNotYet": {
