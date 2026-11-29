@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/painting.dart' show Offset;
@@ -21,6 +22,7 @@ import 'package:icarus/library_store/server_rows.dart';
 import 'package:icarus/library_store/stall_exits.dart';
 import 'package:icarus/library_store/sender_store.dart';
 import 'package:icarus/library_store/storage_failure_words.dart';
+import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
@@ -111,14 +113,28 @@ Future<String> expectNothingWritten(ProviderContainer c, String name) async {
     for (final page in pages) ...[
       'page ${page.publicId} "${page.name}" at ${page.sortIndex} '
           '${page.isAttack ? 'attack' : 'defend'} r${page.revision}',
-      for (final element in (await subscriptions.readPage(
+      ...switch (await subscriptions.readPage(
         strategyPublicId: open,
         pagePublicId: page.publicId,
-      ))
-          .elements)
-        '  ${element.publicId} r${element.revision}'
-            '${element.deleted ? ' deleted' : ''}',
+      )) {
+        final read => [
+            '  content r${read.content.revision} '
+                'settings ${jsonEncode(read.content.settings)}',
+            for (final element in read.elements)
+              '  ${element.publicId} r${element.revision}'
+                  '${element.deleted ? ' deleted' : ''} '
+                  '${jsonEncode(element.payload)}',
+            for (final lineup in read.lineups)
+              '  lineup ${lineup.publicId} r${lineup.revision}'
+                  '${lineup.deleted ? ' deleted' : ''}',
+          ],
+      },
     ],
+    'canvas ${[
+      for (final agent in c.read(agentProvider))
+        '${agent.id} at ${agent.position.dx.toStringAsFixed(1)},'
+            '${agent.position.dy.toStringAsFixed(1)}',
+    ].join(' ')}',
   ];
   final server = lines.join('; ');
   final remembered = _serverAsRemembered[name];
