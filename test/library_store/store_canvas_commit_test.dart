@@ -1641,6 +1641,65 @@ void main() {
   });
 
   test(
+      'an item deleted after its drag was held for the player, before the '
+      'held answer was redrawn, is refused twice, undone and told, and the '
+      'page\'s later edits save', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      editor.pressOffCanvas();
+      editor.teammateSeen((world) => world.teammateMoves(1));
+      final theirs = editor.storePosition('a1');
+      editor.edit(
+          (agents) => agents.updatePosition(const Offset(300, 400), 'a1'));
+      world.settle(const Duration(seconds: 5));
+      expect(editor.heldForPlayer(world), hasLength(1));
+
+      editor.edit((agents) => agents.removeAgent('a1'));
+      world.settle(const Duration(seconds: 5));
+      expect(_storeReports(), contains(contains('revision_mismatch')));
+      editor.releaseOffCanvas();
+      editor.placeHeld(_agent('c', const Offset(70, 80)));
+      editor.letGo();
+      world.settle(const Duration(seconds: 30));
+
+      expect(editor.storeElement('c'), isA<LiveElement>());
+      editor.expectSaved();
+      expect(_undoneReports(), hasLength(1));
+      expect(editor.agentAt('a1'), theirs);
+      expect(editor.storeElement('a1'), isA<LiveElement>());
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'an oversized add refused twice is undone and told, and nothing the '
+      'store does not hold is left on the canvas looking saved', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      editor.container.read(textProvider.notifier).addText(
+            PlacedText(id: 't', position: const Offset(50, 60))
+              ..text = 'x' * (950 * 1024),
+          );
+      world.settle(const Duration(seconds: 30));
+      editor.placeHeld(_agent('c', const Offset(70, 80)));
+      editor.letGo();
+      world.settle(const Duration(seconds: 30));
+
+      expect(editor.storeElement('c'), isA<LiveElement>());
+      expect(_undoneReports(), hasLength(1));
+      expect(
+        [for (final text in editor.container.read(textProvider)) text.id],
+        isNot(contains('t')),
+      );
+      expect(editor.storeElement('t'), isNull);
+      editor.expectSaved();
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
       'after a commit lands but is reported in doubt, a reopen re-takes the '
       'base, and the held canvas saves with each item once and nothing '
       'undone', () {
