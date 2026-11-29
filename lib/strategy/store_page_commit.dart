@@ -1,0 +1,199 @@
+import 'package:icarus/collab/collab_models.dart' as app;
+import 'package:icarus/l10n/generated/app_localizations.dart';
+import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
+import 'package:icarus/strategy/cloud_page_rows.dart';
+import 'package:icarus_library/icarus_library.dart';
+
+final class StoreBatch {
+  StoreBatch({
+    required this.strategyPublicId,
+    required this.pageId,
+    required this.drawnFrom,
+    required List<StoreEdit> edits,
+  }) : edits = List.unmodifiable(edits);
+
+  final String strategyPublicId;
+  final String pageId;
+  final app.RemoteEditorSnapshot drawnFrom;
+  final List<StoreEdit> edits;
+}
+
+StrategyOp? storeOpOf(app.StrategyOp op) =>
+    switch (StrategyOp.decode(op.toConvexJson())) {
+      Read(:final value) => value,
+      _ => null,
+    };
+
+RowKey? rowKeyOf(String strategyPublicId, EntitySyncKey key) =>
+    switch ((key.kind, key.entityId, key.pageId)) {
+      (EntitySyncKeyKind.element, final id?, _) => ElementKey(id),
+      (EntitySyncKeyKind.lineup, final id?, _) =>
+        LineupGroupKey(strategyPublicId, id),
+      (EntitySyncKeyKind.pageDescriptor, _, final page?) => PageKey(page),
+      (EntitySyncKeyKind.pageContent, _, final page?) => PageSettingsKey(page),
+      (EntitySyncKeyKind.strategy, _, _) => StrategyKey(strategyPublicId),
+      _ => null,
+    };
+
+int? writtenRevision(StrategyEdited edited, RowKey? key) {
+  if (key == null) return null;
+  for (final write in edited.writes) {
+    if (write.after.key != key) continue;
+    return switch (write.after) {
+      ReadableStrategy(:final revision) ||
+      ReadablePageRow(:final revision) ||
+      ReadablePageSettings(:final revision) ||
+      ReadableElementRow(:final revision) ||
+      ReadableLineupGroupRow(:final revision) =>
+        revision,
+      _ => null,
+    };
+  }
+  return null;
+}
+
+Map<RowKey, int> drawnLivesOf(
+  String strategyPublicId,
+  app.RemotePageSnapshot? page,
+  Iterable<EntitySyncKey> keys,
+) {
+  if (page == null) return const {};
+  final elements = {
+    for (final element in page.elements) element.publicId: element.createdAt,
+  };
+  final lineups = {
+    for (final lineup in page.lineups) lineup.publicId: lineup.createdAt,
+  };
+  return {
+    for (final key in keys)
+      if (key.entityId case final id?)
+        if (switch (key.kind) {
+          EntitySyncKeyKind.element => elements[id],
+          EntitySyncKeyKind.lineup => lineups[id],
+          _ => null,
+        }
+            case final life?)
+          if (rowKeyOf(strategyPublicId, key) case final row?)
+            row: life.millisecondsSinceEpoch,
+  };
+}
+
+sealed class StoreCommitFace {
+  const StoreCommitFace();
+
+  String words(AppLocalizations l10n);
+}
+
+final class ItemGoneFace extends StoreCommitFace {
+  const ItemGoneFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeEditItemGone;
+}
+
+final class ChangedMeanwhileFace extends StoreCommitFace {
+  const ChangedMeanwhileFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeEditChangedMeanwhile;
+}
+
+final class PageGoneFace extends StoreCommitFace {
+  const PageGoneFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeEditPageGone;
+}
+
+final class StrategyReplacedFace extends StoreCommitFace {
+  const StrategyReplacedFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeEditStrategyReplaced;
+}
+
+final class OtherAccountFace extends StoreCommitFace {
+  const OtherAccountFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeEditOtherAccount;
+}
+
+final class StrategyGoneFace extends StoreCommitFace {
+  const StrategyGoneFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeEditStrategyGone;
+}
+
+final class TooBigFace extends StoreCommitFace {
+  const TooBigFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeEditTooBig;
+}
+
+final class NotSavedHereFace extends StoreCommitFace {
+  const NotSavedHereFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeEditNotSavedHere;
+}
+
+final class SaveInDoubtFace extends StoreCommitFace {
+  const SaveInDoubtFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeEditSaveInDoubt;
+}
+
+StoreCommitFace faceOfRefusal(CommitRefusal refusal) => switch (refusal) {
+      OpRefusal(
+        refusal: Rejected(
+          reason: RejectionReason.deleted ||
+              RejectionReason.notFound ||
+              RejectionReason.rowReplaced
+        )
+      ) =>
+        const ItemGoneFace(),
+      OpRefusal(
+        refusal: Rejected(
+          reason: RejectionReason.alreadyExists ||
+              RejectionReason.revisionMismatch ||
+              RejectionReason.fieldConflict ||
+              RejectionReason.missingExpectedRevision ||
+              RejectionReason.mergeInvalid ||
+              RejectionReason.elementStrategyMismatch ||
+              RejectionReason.lineupStrategyMismatch ||
+              RejectionReason.pageStrategyMismatch
+        )
+      ) =>
+        const ChangedMeanwhileFace(),
+      OpRefusal(refusal: Failed(code: FailureCode.pageDeleted)) =>
+        const PageGoneFace(),
+      OpRefusal(refusal: Failed(code: FailureCode.invalidPayload)) =>
+        const TooBigFace(),
+      OpRefusal() => const NotSavedHereFace(),
+      EditOfAReplacedStrategy() => const StrategyReplacedFace(),
+      WorkOfAnotherAccount() ||
+      AccountNeeded() ||
+      NotACloudStrategy() ||
+      OwnerNotRead() =>
+        const OtherAccountFace(),
+      NoSuchStrategy() => const StrategyGoneFace(),
+      UnreadableRowInTheWay() ||
+      StoredRowsDisagree() ||
+      UnplacedRowInTheWay() ||
+      StrategyNotReadable() ||
+      QueueRefusal() ||
+      QueueHeld() ||
+      ResultOutOfPlace() ||
+      ResultWithoutLife() ||
+      QueueNotHeld() ||
+      NumbersUnreadable() ||
+      RestoreNotTaken() ||
+      SettingsNeedContent() ||
+      CopyStopped() ||
+      CopyLeavesRowsBehind() =>
+        const NotSavedHereFace(),
+    };

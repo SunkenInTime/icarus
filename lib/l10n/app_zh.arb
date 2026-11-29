@@ -1430,5 +1430,14 @@
   "storeNoRoomBody": "你的内容安全保存在账号中。浏览器存储空间不足，或已阻止网站数据。请清理空间或允许 Icarus 保存网站数据，然后再试一次。也可以换用其他浏览器或桌面应用。",
   "storeNoRoomTryAgain": "再试一次",
   "storePageLoading": "正在加载此页面…",
-  "storePageNeedsConnection": "首次打开此页面需要联网。"
+  "storePageNeedsConnection": "首次打开此页面需要联网。",
+  "storeEditItemGone": "你刚修改的内容已被队友删除，所以最新的更改没有保存。更改仍在你的屏幕上。",
+  "storeEditChangedMeanwhile": "队友同时修改了同一内容，所以最新的更改没有保存。更改仍在你的屏幕上。",
+  "storeEditPageGone": "此页面已被删除，所以此页面上最新的更改没有保存。更改仍在你的屏幕上。",
+  "storeEditStrategyReplaced": "此战术已在云端被替换，所以最新的更改已被单独保留。可在同步按钮中查看。",
+  "storeEditOtherAccount": "这些更改属于另一个账号。请登录该账号以保存它们。",
+  "storeEditStrategyGone": "此战术已不在这台电脑上，所以最新的更改没有保存。",
+  "storeEditTooBig": "此更改太大，无法保存。请尝试更小的绘图或图片。",
+  "storeEditNotSavedHere": "Icarus 无法在这台电脑上保存最新的更改。更改仍在你的屏幕上；重试期间请保持 Icarus 打开。",
+  "storeEditSaveInDoubt": "Icarus 无法确定最新的更改是否已保存。更改仍在你的屏幕上；在同步按钮显示已保存之前请保持 Icarus 打开。"
 }

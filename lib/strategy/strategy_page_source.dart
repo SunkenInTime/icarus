@@ -8,8 +8,23 @@ import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/share_link_provider.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
+import 'package:icarus_library/icarus_library.dart' as store
+    show LeaseEnded, MadeChecked, StoreClosed, StoreStopped, StrategyOp;
 import 'package:icarus_library/icarus_library.dart'
-    show Account, LibraryStore, SignedInAs, StoreChange;
+    show
+        Account,
+        BatchResult,
+        LibraryStore,
+        NotSaved,
+        NothingToSave,
+        Refused,
+        SaveInDoubt,
+        Saved,
+        SignedInAs,
+        StoreChange;
+import 'package:icarus/const/settings.dart';
+import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/strategy/store_page_commit.dart';
 import 'package:meta/meta.dart';
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/collab/cloud_lineup_rows.dart';
@@ -71,7 +86,8 @@ enum HeldReason {
   noServerRead,
   outboxWriteFailed,
   noAccount,
-  storeTakesNoEditsYet,
+  storeRefused,
+  saveInDoubt,
 }
 
 PageHandover _settled(PageHandover handover, {required bool anythingUnsaved}) =>
@@ -95,7 +111,7 @@ final storeOwnedProvider = NotifierProvider<StoreOwnership, StoreOwned?>(
   StoreOwnership.new,
 );
 
-final notEditableUntilStoreTakesEditsProvider = Provider<bool>(
+final storeOwnedOpenProvider = Provider<bool>(
   (ref) => switch (ref.watch(storeOwnedProvider)) {
     final owned? => ref.watch(strategyProvider.select((open) =>
         open.source == StrategySource.cloud &&
@@ -106,6 +122,22 @@ final notEditableUntilStoreTakesEditsProvider = Provider<bool>(
 
 class StoreOwnership extends Notifier<StoreOwned?> {
   StreamSubscription<StoreChange>? _aheadOfServer;
+  Future<void> _turn = Future<void>.value();
+  Type? _told;
+
+  Future<T> inTurn<T>(Future<T> Function() task) {
+    final run = _turn.then((_) => task());
+    _turn = run.then<void>((_) {}, onError: (Object _) {});
+    return run;
+  }
+
+  bool firstTold(StoreCommitFace face) {
+    if (_told == face.runtimeType) return false;
+    _told = face.runtimeType;
+    return true;
+  }
+
+  void storeHoldsCanvas() => _told = null;
 
   @override
   StoreOwned? build() {
@@ -146,6 +178,7 @@ class StoreOwnership extends Notifier<StoreOwned?> {
   void release() {
     unawaited(_aheadOfServer?.cancel());
     _aheadOfServer = null;
+    _told = null;
     state = null;
   }
 }
@@ -621,10 +654,164 @@ class StorePageSource extends CloudStrategyPageSource {
   bool get _drawsOldQueueWork => false;
 
   @override
-  Future<PageHandover> flushCurrentPage() async => _settled(
-        const HeldOnCanvas(HeldReason.storeTakesNoEditsYet),
-        anythingUnsaved: _anythingUnsaved(ref),
+  Future<PageHandover> flushCurrentPage() =>
+      ref.read(storeOwnedProvider.notifier).inTurn(() async {
+        final saveState = ref.read(strategySaveStateProvider.notifier);
+        final marksBefore = saveState.dirtyMarks;
+        final dirtyBefore = ref.read(strategySaveStateProvider).isDirty;
+        final (handover, storeHoldsCanvas) = await _commitCanvas();
+        final settled = _settled(
+          handover,
+          anythingUnsaved: dirtyBefore || _anythingUnsaved(ref),
+        );
+        if (ref.read(strategyProvider).strategyId == strategyId) {
+          if (storeHoldsCanvas) {
+            ref.read(storeOwnedProvider.notifier).storeHoldsCanvas();
+            saveState.noteStoreHoldsCanvas(marksBefore: marksBefore);
+          } else {
+            saveState.noteCanvasHandover(settled, marksBefore: marksBefore);
+          }
+        }
+        return settled;
+      });
+
+  Future<(PageHandover, bool)> _commitCanvas() async {
+    final owned = ref.read(storeOwnedProvider);
+    final pageId = activePageId();
+    final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
+    if (owned == null || owned.strategyId != strategyId) {
+      return (const HeldOnCanvas(HeldReason.strategyMissing), false);
+    }
+    if (snapshot == null || snapshot.header.publicId != strategyId) {
+      return (const HeldOnCanvas(HeldReason.noServerRead), false);
+    }
+    if (!StrategyCapabilities.fromCloudRole(snapshot.header.role)
+        .canEditPages) {
+      return (const NothingToHandOver(), false);
+    }
+    if (pageId == null)
+      return (const HeldOnCanvas(HeldReason.pageMissing), false);
+    if (ref.read(storePageNotReadProvider)?.pagePublicId == pageId) {
+      return (const HeldOnCanvas(HeldReason.noServerRead), false);
+    }
+    final canvas = switch (readCanvas(ref, strategyId, pageId)) {
+      final CanvasOf shown => shown,
+      CanvasNotShown() => null,
+    };
+    if (canvas == null) return (const NothingShown(), false);
+    final batch = ref.read(activePageLiveSyncProvider.notifier).storeBatch(
+          strategyPublicId: strategyId,
+          pageId: pageId,
+          canvas: canvas,
+        );
+    final seen = batch == null
+        ? null
+        : ref
+            .read(remoteEditorSnapshotProvider.notifier)
+            .storeReadOf(batch.drawnFrom);
+    if (batch == null || seen == null) {
+      return (const HeldOnCanvas(HeldReason.noServerRead), false);
+    }
+    final strategies = ref.read(strategyProvider.notifier);
+    final metadataChanges = strategies.metadataChanges;
+    final metadata = strategies.storeMetadataOp(canvas);
+    final made = [
+      if (metadata != null) metadata,
+      for (final edit in batch.edits) edit.op,
+    ];
+    if (made.isEmpty) return (const NothingToHandOver(), true);
+    final ops = <store.StrategyOp>[];
+    for (final op in made) {
+      final converted = storeOpOf(op);
+      if (converted == null) {
+        AppErrorReporter.reportError(
+          'A ${op.kind} the canvas made for $strategyId did not read back as '
+          'an op the store takes; nothing was saved.',
+          source: 'strategy_page_source:store',
+          promptUser: false,
+        );
+        return (
+          _told(const NotSavedHereFace(), HeldReason.storeRefused),
+          false
+        );
+      }
+      ops.add(converted);
+    }
+    final BatchResult result;
+    try {
+      result = await owned.store.commitAllAs(
+        owned.reader,
+        strategyId,
+        ops,
+        seen: seen,
+        made: store.MadeChecked(
+          drawnLives: drawnLivesOf(
+            strategyId,
+            batch.drawnFrom.activePage,
+            [for (final edit in batch.edits) edit.key],
+          ),
+        ),
       );
+    } catch (error, stackTrace) {
+      AppErrorReporter.reportError(
+        'Committing the canvas of $strategyId to the store threw.',
+        error: error,
+        stackTrace: stackTrace,
+        source: 'strategy_page_source:store',
+        promptUser: false,
+      );
+      return (_told(const SaveInDoubtFace(), HeldReason.saveInDoubt), false);
+    }
+    switch (result) {
+      case Saved(:final value):
+        ref.read(activePageLiveSyncProvider.notifier).storeCommitted(
+            batch, [for (final committed in value) committed.change]);
+        if (metadata != null) strategies.storeMetadataSaved(metadataChanges);
+        return (const QueuedForServer(), true);
+      case NothingToSave():
+        if (metadata != null) strategies.storeMetadataSaved(metadataChanges);
+        return (const NothingToHandOver(), true);
+      case Refused(:final reason):
+        AppErrorReporter.reportWarning(
+          'The store refused the canvas of $strategyId: $reason.',
+          source: 'strategy_page_source:store',
+        );
+        return (_told(faceOfRefusal(reason), HeldReason.storeRefused), false);
+      case NotSaved(:final failure):
+        AppErrorReporter.reportWarning(
+          'The store did not save the canvas of $strategyId: $failure.',
+          source: 'strategy_page_source:store',
+        );
+        return (
+          switch (failure) {
+            store.StoreStopped() ||
+            store.StoreClosed() ||
+            store.LeaseEnded() =>
+              _told(const SaveInDoubtFace(), HeldReason.saveInDoubt),
+            _ => _told(const NotSavedHereFace(), HeldReason.libraryWriteFailed),
+          },
+          false
+        );
+      case SaveInDoubt(:final failure):
+        AppErrorReporter.reportWarning(
+          'The store lost the answer to the canvas of $strategyId: $failure.',
+          source: 'strategy_page_source:store',
+        );
+        return (_told(const SaveInDoubtFace(), HeldReason.saveInDoubt), false);
+    }
+  }
+
+  HeldOnCanvas _told(StoreCommitFace face, HeldReason reason) {
+    if (ref.read(storeOwnedProvider.notifier).firstTold(face)) {
+      try {
+        Settings.showToast(
+          message: face.words(ref.read(l10nProvider)),
+          backgroundColor: Settings.tacticalVioletTheme.destructive,
+        );
+      } catch (_) {}
+    }
+    return HeldOnCanvas(reason);
+  }
 }
 
 class _CanvasElements {

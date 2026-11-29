@@ -17,6 +17,8 @@ import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/strategy_conflict_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/strategy/cloud_page_rows.dart';
+import 'package:icarus/strategy/store_page_commit.dart';
+import 'package:icarus_library/icarus_library.dart' show StrategyEdited;
 
 class ActivePageLiveSyncState {
   const ActivePageLiveSyncState({
@@ -115,6 +117,8 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
   /// connection's stamp then, or null.
   final Map<String, int?> _pageAnsweredOn = {};
 
+  final Map<String, RemoteEditorSnapshot> _drawnFrom = {};
+
   void noteLineupGroups(String pageId, Map<String, String> groupOf) =>
       _lineupGroupMemories.noteLineupGroups(pageId, groupOf);
 
@@ -177,6 +181,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
     _sentLineupOps.clear();
     _projectedWork = null;
     _pageAnsweredOn.clear();
+    _drawnFrom.clear();
     if (ref.exists(strategyOpQueueProvider)) {
       ref.read(strategyOpQueueProvider.notifier).forgetCanvasWork();
     }
@@ -240,6 +245,11 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
         ? ref.read(strategyOpQueueProvider.notifier).liveStamp
         : null;
     _pageAnsweredOn[pageId] = answeredOn;
+    if (matchesPage) {
+      _drawnFrom[pageId] = snapshot;
+    } else {
+      _drawnFrom.remove(pageId);
+    }
     final remoteEntities = {
       if (matchesPage)
         ...normalizedRemoteEntities(snapshot, pageId, receivedOn: answeredOn),
@@ -1111,6 +1121,73 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
     return desiredOpsByEntityKey;
   }
 
+  StoreBatch? storeBatch({
+    required String strategyPublicId,
+    required String pageId,
+    required CanvasOf canvas,
+  }) {
+    if (canvas.strategyId != strategyPublicId || canvas.pageId != pageId) {
+      return null;
+    }
+    setContext(strategyPublicId: strategyPublicId, activePageId: pageId);
+    final drawnFrom = _drawnFrom[pageId];
+    if (state.hydratedPageId != pageId ||
+        drawnFrom == null ||
+        drawnFrom.header.publicId != strategyPublicId) {
+      return null;
+    }
+    final local = normalizedLocalEntities(
+      pageId,
+      canvas,
+      hydratedBaseKeys: _hydratedBaseByEntityKey.keys,
+      overlayKeys: () => const [],
+      drawnWorkKeys: const [],
+      knownSortIndex: (key) => _hydratedBaseByEntityKey[key]?.sortIndex,
+      hydratedPositionByKey: _hydratedPositionByKey,
+      heldDeletedKeys: _heldDeletedKeys,
+      lineupGroupMemories: _lineupGroupMemories,
+    );
+    return StoreBatch(
+      strategyPublicId: strategyPublicId,
+      pageId: pageId,
+      drawnFrom: drawnFrom,
+      edits: storeEditsOf(
+        pageId: pageId,
+        local: local,
+        base: _hydratedBaseByEntityKey,
+      ),
+    );
+  }
+
+  void storeCommitted(StoreBatch batch, List<StrategyEdited> committed) {
+    if (state.strategyPublicId != batch.strategyPublicId) return;
+    final byOp = {for (final edited in committed) edited.opId: edited};
+    for (final edit in batch.edits) {
+      final edited = byOp[edit.op.opId];
+      if (edited == null) continue;
+      final revision =
+          writtenRevision(edited, rowKeyOf(batch.strategyPublicId, edit.key));
+      if (revision == null) continue;
+      final after = edit.after;
+      final before = _hydratedBaseByEntityKey[edit.key];
+      if (after == null) {
+        if (before != null) {
+          _hydratedBaseByEntityKey[edit.key] =
+              before.copyWith(deleted: true, revision: revision);
+        }
+        continue;
+      }
+      _hydratedBaseByEntityKey[edit.key] = NormalizedEntity(
+        key: edit.key,
+        overlayEntityType: after.overlayEntityType,
+        payload: after.payload,
+        sortIndex: after.sortIndex,
+        revision: revision,
+        deleted: false,
+      );
+    }
+  }
+
   ActivePageProjectedState? projectPageState({
     required String strategyPublicId,
     required String pageId,
@@ -1173,8 +1250,8 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
           final isAttack = decodeObject(drawn.payload)['isAttack'];
           if (isAttack is bool) projectedIsAttack = isAttack;
         case ActivePageOverlayEntityType.pageContent:
-          projectedSettingsPayload = cloudObjectPayloadOrNull(
-              decodeObject(drawn.payload)['settings']);
+          projectedSettingsPayload =
+              cloudObjectPayloadOrNull(decodeObject(drawn.payload)['settings']);
         case ActivePageOverlayEntityType.element:
           final elementType = elementTypeOf(drawn.payload);
           if (drawn.deleted || elementType == null) {
@@ -1625,8 +1702,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
         map == null || key.kind != EntitySyncKeyKind.element
             ? payload
             : upgradeCloudPayload(payload, map);
-    NormalizedEntity entity(Object payload, int? sortIndex) =>
-        NormalizedEntity(
+    NormalizedEntity entity(Object payload, int? sortIndex) => NormalizedEntity(
           key: key,
           overlayEntityType: type,
           payload: payload,

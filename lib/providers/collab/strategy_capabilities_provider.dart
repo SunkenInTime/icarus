@@ -6,7 +6,7 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
-    show notEditableUntilStoreTakesEditsProvider;
+    show storeOwnedOpenProvider;
 
 export 'package:icarus/collab/strategy_capabilities.dart';
 
@@ -19,13 +19,16 @@ final currentStrategyCapabilitiesProvider =
     return StrategyCapabilities.fullAccess();
   }
   // The role last read is stale once access is confirmed gone.
-  if (ref.watch(strategyAccessLostProvider) ||
-      ref.watch(notEditableUntilStoreTakesEditsProvider)) {
+  if (ref.watch(strategyAccessLostProvider)) {
     return StrategyCapabilities.fromCloudRole(null);
   }
   final header = ref.watch(remoteEditorSnapshotProvider).valueOrNull?.header;
   final role = header?.publicId == strategy.$2 ? header?.role : null;
-  return StrategyCapabilities.fromCloudRole(role);
+  final capabilities = StrategyCapabilities.fromCloudRole(role);
+  if (!ref.watch(storeOwnedOpenProvider)) return capabilities;
+  return capabilities.withoutPageStructure(
+    pageLoading: ref.watch(storePageNotReadProvider) != null,
+  );
 });
 
 /// Whether the signed-in reader lost their access to the open cloud strategy
@@ -67,8 +70,7 @@ final isViewOnlyStrategyProvider = Provider<bool>((ref) {
   final source = ref.watch(strategyProvider.select((value) => value.source));
   return source == StrategySource.cloud &&
       (ref.watch(lastKnownCloudRoleProvider) == 'viewer' ||
-          ref.watch(strategyAccessLostProvider) ||
-          ref.watch(notEditableUntilStoreTakesEditsProvider));
+          ref.watch(strategyAccessLostProvider));
 });
 
 /// Last non-null cloud role reported for the currently open strategy.

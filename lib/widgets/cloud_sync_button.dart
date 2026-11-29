@@ -30,8 +30,6 @@ import 'package:icarus/widgets/strategy_save_icon_button.dart';
 import 'package:icarus/services/product_metrics.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:icarus/widgets/loading_spinner.dart';
-import 'package:icarus/strategy/strategy_page_source.dart'
-    show notEditableUntilStoreTakesEditsProvider;
 
 const _glyphSwitchDuration = Duration(milliseconds: 150);
 const _conflictToastGap = Duration(seconds: 5);
@@ -358,8 +356,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
           );
     // The editor carries no status chips, so a viewer learns here why their
     // edits do not stick.
-    final tooltip = ref.watch(lastKnownCloudRoleProvider) == 'viewer' ||
-            ref.watch(notEditableUntilStoreTakesEditsProvider)
+    final tooltip = ref.watch(lastKnownCloudRoleProvider) == 'viewer'
         ? context.l10n.syncButtonViewOnlyTooltip(syncTooltip)
         : syncTooltip;
     final foreground = status == _SyncStatus.attention

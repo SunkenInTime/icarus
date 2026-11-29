@@ -47,6 +47,23 @@ class StrategyCapabilities {
     );
   }
 
+  StrategyCapabilities withoutPageStructure({required bool pageLoading}) =>
+      StrategyCapabilities(
+        canRenameStrategy: false,
+        canDeleteStrategy: canDeleteStrategy,
+        canDuplicateStrategy: canDuplicateStrategy,
+        canMoveStrategy: canMoveStrategy,
+        canEditPages: canEditPages && !pageLoading,
+        canAddPage: false,
+        canRenamePage: false,
+        canDeletePage: false,
+        canReorderPages: false,
+        canCreateFolder: canCreateFolder,
+        canEditFolder: canEditFolder,
+        canDeleteFolder: canDeleteFolder,
+        canMoveFolder: canMoveFolder,
+      );
+
   factory StrategyCapabilities.fromCloudRole(String? role) {
     final normalized = role ?? 'viewer';
     final canEdit = normalized == 'owner' || normalized == 'editor';

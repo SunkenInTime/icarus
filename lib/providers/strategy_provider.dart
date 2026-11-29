@@ -62,6 +62,7 @@ import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/collab/cloud_strategy_copy_box.dart';
 import 'package:icarus/collab/page_changes.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
+import 'package:icarus/providers/collab/cloud_writes.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
@@ -655,10 +656,9 @@ class StrategyProvider extends Notifier<StrategyState> {
       ..setPendingCloudSync(true)
       ..setCloudSyncError(null);
 
-    unawaited(syncStrategyMetadata(flushImmediately: flushImmediately));
-    if (flushImmediately) {
-      await ref.read(strategyOpQueueProvider.notifier).flushNow();
-    }
+    await ref
+        .read(cloudWritesProvider)
+        .metadataChanged(flushImmediately: flushImmediately);
   }
 
   void _scheduleCloudMutationSync() {
@@ -830,6 +830,52 @@ class StrategyProvider extends Notifier<StrategyState> {
         queueNotifier.persistenceFailureCount == failuresBefore) {
       _partsChanged.clear();
     }
+  }
+
+  int get metadataChanges => _partChanges;
+
+  StrategyOp? storeMetadataOp(CanvasOf canvas) {
+    final strategyId = state.strategyId;
+    final header = ref.read(remoteEditorSnapshotProvider).valueOrNull?.header;
+    final mapData = Maps.mapNames[canvas.map];
+    if (strategyId == null ||
+        canvas.strategyId != strategyId ||
+        header == null ||
+        header.publicId != strategyId ||
+        mapData == null ||
+        _partsChangedIn != strategyId ||
+        _partsChanged.isEmpty) {
+      return null;
+    }
+    final themeOverridePalette = canvas.themeOverridePalette?.toJson();
+    if (header.shows(
+      mapData: mapData,
+      themeProfileId: canvas.themeProfileId,
+      themeOverridePalette: themeOverridePalette,
+    )) {
+      return null;
+    }
+    return StrategyPatchOp(
+      opId: const Uuid().v4(),
+      expectedStrategyRevision: header.revision,
+      payload: {
+        if (_partsChanged.contains(_StrategyPart.map)) 'mapData': mapData,
+        if (_partsChanged.contains(_StrategyPart.theme)) ...{
+          if (canvas.themeProfileId case final profile?)
+            'themeProfileId': profile
+          else
+            'clearThemeProfileId': true,
+          if (themeOverridePalette != null)
+            'themeOverridePalette': themeOverridePalette
+          else
+            'clearThemeOverridePalette': true,
+        },
+      },
+    );
+  }
+
+  void storeMetadataSaved(int changes) {
+    if (changes == _partChanges) _partsChanged.clear();
   }
 
   void setUnsaved() {

@@ -29,6 +29,10 @@ import 'package:icarus/providers/collab/store_draw_source.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
     show storeOwnedProvider;
+import 'package:icarus_library/icarus_library.dart' show StrategyRead;
+
+export 'package:icarus/providers/collab/editor_draw_source.dart'
+    show StorePageNotRead;
 
 final remoteEditorSnapshotProvider =
     AsyncNotifierProvider<RemoteEditorSnapshotNotifier, RemoteEditorSnapshot?>(
@@ -65,22 +69,6 @@ class StrategyNotKeptOffline implements Exception {
 final shownPageListeningProvider = StateProvider<LiveWatchState<String>>(
   (ref) => const NothingToWatch(),
 );
-
-final class StorePageNotRead {
-  const StorePageNotRead(this.pagePublicId, {required this.needsConnection});
-
-  final String pagePublicId;
-  final bool needsConnection;
-
-  @override
-  bool operator ==(Object other) =>
-      other is StorePageNotRead &&
-      other.pagePublicId == pagePublicId &&
-      other.needsConnection == needsConnection;
-
-  @override
-  int get hashCode => Object.hash(pagePublicId, needsConnection);
-}
 
 final storePageNotReadProvider = StateProvider<StorePageNotRead?>(
   (ref) => null,
@@ -128,6 +116,11 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
 
   bool answeredOnCurrentConnection(RemotePageSnapshot? page) =>
       _source?.answeredOnCurrentConnection(page) ?? false;
+
+  StrategyRead? storeReadOf(RemoteEditorSnapshot snapshot) => switch (_source) {
+        final StoreDrawSource store => store.readOf(snapshot),
+        _ => null,
+      };
 
   Future<void> openStrategy(
     String strategyPublicId, {

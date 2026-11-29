@@ -16,7 +16,6 @@ import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/editor_draw_source.dart';
 import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
 import 'package:icarus/providers/collab/held_page_watch.dart';
-import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/strategy_copy_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/services/cloud_usage_meter.dart';
@@ -39,6 +38,7 @@ import 'package:icarus_library/icarus_library.dart'
         StrategyContent,
         StrategyEdited,
         StrategyRefreshed,
+        StrategyRead,
         StrategyRefused,
         standingOf;
 
@@ -47,7 +47,9 @@ sealed class _StoreShell {
 }
 
 final class _ShellDrawn extends _StoreShell {
-  const _ShellDrawn(this.shell);
+  const _ShellDrawn(this.read, this.shell);
+
+  final StrategyRead read;
 
   final RemoteStrategyShell shell;
 }
@@ -79,6 +81,7 @@ final class StoreDrawSource implements EditorDrawSource {
   final Account reader;
   final _rows = StoreRowsConverted();
   final Expando<bool> _notRead = Expando('notRead');
+  final Expando<StrategyRead> _readOf = Expando('readOf');
   final _settled = Completer<void>();
   String? _strategyPublicId;
   String? _pagePublicId;
@@ -118,6 +121,9 @@ final class StoreDrawSource implements EditorDrawSource {
 
   @override
   bool answeredOnCurrentConnection(RemotePageSnapshot? page) => false;
+
+  StrategyRead? readOf(RemoteEditorSnapshot snapshot) =>
+      _readOf[snapshot.shell];
 
   @override
   Future<void> watch() async {
@@ -403,9 +409,10 @@ final class StoreDrawSource implements EditorDrawSource {
         if (_closed) return;
         _lose(strategyPublicId, outcome);
         return;
-      case _ShellDrawn(shell: final drawn):
+      case _ShellDrawn(shell: final drawn, :final read):
         if (_closed) return;
         shell = drawn;
+        _readOf[shell] = read;
     }
     var pagePublicId = _pagePublicId;
     if (pagePublicId == null ||
@@ -440,7 +447,7 @@ final class StoreDrawSource implements EditorDrawSource {
             when standingOf(cloud.queue) == Standing.deletedOnServer =>
           _ShellLost((stackTrace) => AccessLost(strategyPublicId, stackTrace)),
         Found(:final value) => switch (storeShellOf(value, reader)) {
-            final shell? => _ShellDrawn(shell),
+            final shell? => _ShellDrawn(value, shell),
             null => _ShellLost((stackTrace) => ReadFailed(
                 StateError('The store holds $strategyPublicId with no '
                     'readable strategy row'),
