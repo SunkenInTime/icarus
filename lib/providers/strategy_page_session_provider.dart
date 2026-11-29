@@ -21,7 +21,6 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/const/sort_index_order.dart';
 import 'package:icarus/page_transition/agent_path.dart';
-import 'package:icarus/page_transition/navigation_geometry_map.dart';
 import 'package:icarus/page_transition/transition_planner.dart';
 import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
@@ -260,6 +259,18 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         }
       },
     );
+
+    listenSelf((previous, next) {
+      if (next.availablePageIds.length >= 2 &&
+          (previous?.availablePageIds.length ?? 0) < 2) {
+        _loadMovementMeshAfterThisFrame();
+      }
+    });
+    ref.listen(mapProvider.select((map) => map.currentMap), (_, __) {
+      if (state.availablePageIds.length >= 2) {
+        _loadMovementMeshAfterThisFrame();
+      }
+    });
 
     ref.listen<StrategySaveState>(strategySaveStateProvider, (_, __) {
       _resumePendingRemoteReapplyIfPossible();
@@ -544,16 +555,12 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       );
       // Agent routes load the small movement mesh independently of sightlines.
       // Unchanged agents, abilities and drawings need no route initialization.
-      NavigationGeometryMap? transitionNavigation;
-      final map = ref.read(mapProvider).currentMap;
-      if (needsAgentRouting) {
-        try {
-          transitionNavigation =
-              await ref.read(navigationGeometryProvider(map).future);
-        } on Object {
-          // The provider reports the failure. Agents then move straight.
-        }
-      }
+      final transitionNavigation = needsAgentRouting
+          ? ref
+              .read(
+                  navigationGeometryProvider(ref.read(mapProvider).currentMap))
+              .valueOrNull
+          : null;
 
       final currentTransition = ref.read(transitionProvider);
       if (currentTransition.phase != PageTransitionPhase.preparing ||
@@ -592,6 +599,18 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       );
       state = state.copyWith(transitionState: PageTransitionState.idle);
       _resumePendingRemoteReapplyIfPossible();
+    });
+  }
+
+  var _movementMeshAsked = false;
+
+  void _loadMovementMeshAfterThisFrame() {
+    if (_movementMeshAsked) return;
+    _movementMeshAsked = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _movementMeshAsked = false;
+      if (_disposed || state.availablePageIds.length < 2) return;
+      ref.read(navigationGeometryProvider(ref.read(mapProvider).currentMap));
     });
   }
 
