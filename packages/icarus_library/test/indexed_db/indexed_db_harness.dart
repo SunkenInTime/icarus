@@ -42,6 +42,7 @@ const _patch = '''
     full: false,
     slowUpgradeUntil: 0,
     swallowRowReads: false,
+    readDelay: 0,
   });
   const faults = { ...switchedOff(), estimates: 0, opened: [] };
   globalThis.icarusFaults = faults;
@@ -83,12 +84,30 @@ const _patch = '''
     }
     return made;
   };
+  const setSuccess = Object.getOwnPropertyDescriptor(IDBRequest.prototype, 'onsuccess').set;
+  const answerLate = (request) => {
+    const wait = faults.readDelay;
+    if (!(wait > 0)) return;
+    Object.defineProperty(request, 'onsuccess', {
+      configurable: true,
+      set(handle) { setSuccess.call(this, handle && ((event) => setTimeout(() => handle(event), wait))); },
+      get() { return null; },
+    });
+  };
   const getAll = IDBObjectStore.prototype.getAll;
   IDBObjectStore.prototype.getAll = function (...args) {
     const request = getAll.apply(this, args);
     if (faults.swallowReads || (faults.swallowRowReads && this.name === 'rows')) {
       Object.defineProperty(request, 'onsuccess', { set() {}, get() { return null; } });
+    } else {
+      answerLate(request);
     }
+    return request;
+  };
+  const getAllKeys = IDBObjectStore.prototype.getAllKeys;
+  IDBObjectStore.prototype.getAllKeys = function (...args) {
+    const request = getAllKeys.apply(this, args);
+    answerLate(request);
     return request;
   };
   const createObjectStore = IDBDatabase.prototype.createObjectStore;
@@ -334,6 +353,9 @@ void swallowCompletions(bool swallow) =>
     _faults['swallowComplete'] = swallow.toJS;
 
 void swallowReads(bool swallow) => _faults['swallowReads'] = swallow.toJS;
+
+void answerReadsLate(Duration by) =>
+    _faults['readDelay'] = by.inMilliseconds.toJS;
 
 void storeCreationThrows(bool throws) =>
     _faults['storeCreationThrows'] = throws.toJS;

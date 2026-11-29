@@ -20,6 +20,7 @@ final class AwakeBudget {
   Duration left;
 
   void spend(Duration awake) {
+    if (awake <= Duration.zero) return;
     left = awake >= left ? Duration.zero : left - awake;
   }
 }
@@ -36,6 +37,7 @@ Future<T> answeredWhileAwake<T>(
   var waits = 0;
   var armedAt = Duration.zero;
   var armedFor = Duration.zero;
+  var slept = Duration.zero;
   void wait() {
     waits++;
     armedFor = switch (budget?.left) {
@@ -46,10 +48,12 @@ Future<T> answeredWhileAwake<T>(
     final due = armedAt + armedFor;
     waiting = clock.after(armedFor, () {
       if (settled.isCompleted) return;
-      budget?.spend(armedFor);
-      final slept = clock.now() - due > lateEnoughToHaveSlept;
+      final late = clock.now() - due;
+      budget?.spend(armedFor - late);
+      slept += late;
+      final asleep = late > lateEnoughToHaveSlept;
       final left = budget?.left ?? patience;
-      if (slept && waits < waitsBeforeGivingUp && left > Duration.zero) {
+      if (asleep && waits < waitsBeforeGivingUp && left > Duration.zero) {
         wait();
       } else {
         settled.complete(ranOut());
@@ -62,8 +66,8 @@ Future<T> answeredWhileAwake<T>(
       (value) {
         waiting?.cancel();
         if (settled.isCompleted) return;
-        final awake = clock.now() - armedAt;
-        budget?.spend(awake < armedFor ? awake : armedFor);
+        final inThisWait = clock.now() - armedAt;
+        budget?.spend((inThisWait < armedFor ? inThisWait : armedFor) - slept);
         settled.complete(value);
       },
       onError: (Object error, StackTrace stack) {

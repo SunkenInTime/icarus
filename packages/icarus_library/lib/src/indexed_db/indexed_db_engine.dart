@@ -1265,7 +1265,7 @@ final class IndexedDbLease implements StorageLease {
       budget: budget,
     );
     if (written case _Unsettled(:final failure)) {
-      return switch (await _lastRecordText(_db, _patience, budget: budget)) {
+      return switch (await _lastRecordText(_db, budget.left, budget: budget)) {
         Done(value: final kept) when kept == record => null,
         Done() => CommitRefused(_notWritten(failure)),
         StorageFailed() => CommitUnknown(failure),
@@ -1284,15 +1284,19 @@ final class IndexedDbLease implements StorageLease {
     List<Change> changes,
     AwakeBudget budget,
   ) async {
-    Future<bool?> whole() async => switch (await answeredWhileAwake(
-      _landedWhole(_db, changes, _patience),
-      _patience,
-      () => StorageFailed<bool>(NoAnswer('reading the commit back', _patience)),
-      budget: budget,
-    )) {
-      Done(:final value) => value,
-      StorageFailed() => null,
-    };
+    Future<bool?> whole() async {
+      final within = budget.left;
+      return switch (await answeredWhileAwake(
+        _landedWhole(_db, changes, within),
+        within,
+        () => StorageFailed<bool>(NoAnswer('reading the commit back', within)),
+        budget: budget,
+      )) {
+        Done(:final value) => value,
+        StorageFailed() => null,
+      };
+    }
+
     final written = await _write(
       _db,
       'committing',
