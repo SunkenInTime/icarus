@@ -13,7 +13,7 @@
   {"expectItem": "a1-{run}", "seconds": 30},
   {"dragAgent": "a1-{run}", "by": [120, 30]},
   {"waitCanvasInStore": 30},
-  {"waitStoreSent": 60},
+  {"waitStoreSent": 60, "landed": "may wait"},
   {"writePositions": "{out}/mate-moved.json"},
   {"signal": "mate-moved"},
   {"waitSignal": "owner-moved", "seconds": 300},

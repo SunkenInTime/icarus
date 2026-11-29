@@ -31,7 +31,7 @@
   {"writePositions": "{out}/offline.json"},
   {"signal": "restore"},
   {"waitSignal": "restored", "seconds": 60},
-  {"waitStoreSent": 120},
+  {"waitStoreSent": 120, "landed": "may wait"},
   {"wait": 4},
   {"expectPositions": "{out}/offline.json"},
   {"expectCanvasIsTheStores": true},

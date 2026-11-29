@@ -27,7 +27,7 @@
   {"expectCanvasIsTheStores": true},
   {"dragAgent": "a1-{run}", "by": [-60, 80]},
   {"waitCanvasInStore": 30},
-  {"waitStoreSent": 60},
+  {"waitStoreSent": 60, "landed": "may wait"},
   {"writePositions": "{out}/owner-moved.json"},
   {"signal": "owner-moved"},
   {"waitSignal": "mate-done", "seconds": 300},

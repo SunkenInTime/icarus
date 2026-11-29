@@ -13,7 +13,7 @@
   {"expectItem": "a1-{run}", "seconds": 30},
   {"removeAgent": "a1-{run}"},
   {"waitCanvasInStore": 30},
-  {"waitStoreSent": 60},
+  {"waitStoreSent": 60, "landed": "may wait"},
   {"signal": "mate-deleted"},
   {"waitSignal": "owner-done", "seconds": 400},
   {"exit": 1}

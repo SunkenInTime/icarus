@@ -893,9 +893,7 @@ Future<String> _strategyHolding(LibraryStore store, String itemId) async {
     for (final page in read.value.pages) {
       final content = await store.readPage(strategyId, page.publicId);
       if (content is! Found<PageContent>) continue;
-      if (content.value.elements.any(
-        (element) => element is LiveElement && element.publicId == itemId,
-      )) {
+      if (content.value.elements.any((element) => element.publicId == itemId)) {
         return strategyId;
       }
     }

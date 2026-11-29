@@ -32,7 +32,7 @@
   {"storeSyncState": true},
   {"shot": "{out}/owner-told.png"},
   {"storeUseCloud": "a1-{run}"},
-  {"waitStoreSent": 60},
+  {"waitStoreSent": 60, "landed": "may wait"},
   {"wait": 4},
   {"signal": "owner-done"},
   {"exit": 1}

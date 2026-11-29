@@ -31,7 +31,7 @@
   {"wait": 2},
   {"waitCanvasInStore": 30},
   {"expectAgents": 2},
-  {"waitStoreSent": 90},
+  {"waitStoreSent": 90, "landed": "may wait"},
   {"wait": 4},
   {"expectAgents": 2},
   {"expectCanvasIsTheStores": true},
