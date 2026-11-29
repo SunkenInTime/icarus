@@ -170,7 +170,7 @@ void main() {
         isA<NotSaved<Committed, CommitRefusal>>().having(
           (result) => result.failure,
           'failure',
-          isA<AbortedForQuota>(),
+          isA<OutOfRoom>(),
         ),
       );
       expect(store.library, isA<LibraryOpen>());
@@ -838,6 +838,54 @@ void main() {
     await engine.close();
   });
 
+  test(
+    'a commit finished from its record, whose finish is never answered '
+    'but landed, is read back once more and applied; the lease goes on',
+    () async {
+      final engine = IndexedDbEngine(
+        name,
+        patience: const Duration(milliseconds: 500),
+      );
+      final lease = await leaseOf(engine);
+      swallowCompletions(true);
+      cutWrite('abort', 2);
+      final outcome = await lease
+          .commit(const [Put('a', 'x', 'new'), Put('a', 'y', 'new')])
+          .timeout(const Duration(seconds: 5));
+      swallowCompletions(false);
+      clearCut();
+      expect(outcome, isA<CommitApplied>());
+      expect(lease.status, isA<Holding>());
+      expect(valueOf(await lease.read('a', 'x')), 'new');
+      expect(valueOf(await lease.read('a', 'y')), 'new');
+      committed(await lease.commit(const [Put('a', 'x', 'later')]));
+      await engine.close();
+    },
+  );
+
+  test('a save is settled within one budget shared by its steps: with no '
+      'answers at all it is in doubt once the budget is spent, not after a '
+      'full wait at every step', () async {
+    final engine = IndexedDbEngine(
+      name,
+      patience: const Duration(seconds: 2),
+      settleWithin: const Duration(milliseconds: 2500),
+    );
+    final lease = await leaseOf(engine);
+    swallowCompletions(true);
+    swallowReads(true);
+    final took = Stopwatch()..start();
+    final outcome = await lease
+        .commit(const [Put('a', 'k', 'v')])
+        .timeout(const Duration(seconds: 10));
+    took.stop();
+    swallowCompletions(false);
+    swallowReads(false);
+    expect(outcome, isA<CommitUnknown>());
+    expect(took.elapsed, lessThan(const Duration(milliseconds: 3500)));
+    await lease.release().timeout(const Duration(seconds: 5));
+  });
+
   test('a commit whose completion never comes and whose read-back never '
       'answers is in doubt, and release still lets go of the lock', () async {
     final engine = IndexedDbEngine(
@@ -944,7 +992,11 @@ void main() {
       ),
       'the record aborted for room, lost': (
         () => cutWrite('quota', 1),
-        isA<CommitRefused>(),
+        isA<CommitRefused>().having(
+          (refused) => refused.failure,
+          'failure',
+          isA<OutOfRoom>(),
+        ),
         before,
       ),
       'the record with no answer': (
@@ -1027,6 +1079,14 @@ void main() {
         throwPlainlyOnPutOf(null);
         abortThrows(false);
         expect(outcome, answered, reason: cut);
+        switch (outcome) {
+          case CommitApplied():
+            expect(await contents(lease), after, reason: '$cut, on its lease');
+          case CommitRefused():
+            expect(await contents(lease), before, reason: '$cut, on its lease');
+          case CommitUnknown():
+            break;
+        }
         await engine.close();
         final next = IndexedDbEngine(name);
         final reopened = await leaseOf(next);

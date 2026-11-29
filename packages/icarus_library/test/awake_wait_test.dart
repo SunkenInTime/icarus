@@ -12,8 +12,9 @@ final class _Clock implements AwakeClock {
 
   @override
   Timer after(Duration wait, void Function() fire) {
-    armed.add((at + wait, fire));
-    return Timer(Duration.zero, () {});
+    final entry = (at + wait, fire);
+    armed.add(entry);
+    return _Armed(() => armed.remove(entry));
   }
 
   void fireAt(Duration lateBy) {
@@ -21,6 +22,21 @@ final class _Clock implements AwakeClock {
     at = due + lateBy;
     fire();
   }
+}
+
+final class _Armed implements Timer {
+  _Armed(this._disarm);
+
+  final void Function() _disarm;
+
+  @override
+  void cancel() => _disarm();
+
+  @override
+  bool get isActive => true;
+
+  @override
+  int get tick => 0;
 }
 
 const _patience = Duration(seconds: 10);
@@ -99,4 +115,64 @@ void main() {
       );
     },
   );
+
+  test('the waits of one save share its budget: a wait is armed for only what '
+      'is left, and the answer\'s time is spent from it', () async {
+    final clock = _Clock();
+    final budget = AwakeBudget(const Duration(seconds: 15));
+    final first = Completer<String>();
+    final answered = answeredWhileAwake(
+      first.future,
+      _patience,
+      () => 'ran out',
+      budget: budget,
+      clock: clock,
+    );
+    clock.at = const Duration(seconds: 4);
+    first.complete('soon');
+    expect(await answered, 'soon');
+    expect(budget.left, const Duration(seconds: 11));
+    final second = answeredWhileAwake(
+      Completer<String>().future,
+      _patience,
+      () => 'ran out',
+      budget: budget,
+      clock: clock,
+    );
+    expect(clock.armed.single.$1, clock.at + _patience);
+    clock.fireAt(Duration.zero);
+    expect(await second, 'ran out');
+    expect(budget.left, const Duration(seconds: 1));
+    final third = answeredWhileAwake(
+      Completer<String>().future,
+      _patience,
+      () => 'ran out',
+      budget: budget,
+      clock: clock,
+    );
+    expect(clock.armed.single.$1, clock.at + const Duration(seconds: 1));
+    clock.fireAt(Duration.zero);
+    expect(await third, 'ran out');
+    expect(budget.left, Duration.zero);
+  });
+
+  test('a page that sleeps through its waits spends the budget a wait at a '
+      'time, and runs out when it is gone, before six waits', () async {
+    final clock = _Clock();
+    final budget = AwakeBudget(const Duration(seconds: 25));
+    final answer = answeredWhileAwake(
+      Completer<String>().future,
+      _patience,
+      () => 'ran out',
+      budget: budget,
+      clock: clock,
+    );
+    for (final armed in [10, 10, 5]) {
+      expect(clock.armed.single.$1 - clock.at, Duration(seconds: armed));
+      clock.fireAt(const Duration(seconds: 3));
+    }
+    expect(clock.armed, isEmpty);
+    expect(await answer, 'ran out');
+    expect(budget.left, Duration.zero);
+  });
 }

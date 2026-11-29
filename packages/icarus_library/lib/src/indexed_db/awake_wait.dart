@@ -14,22 +14,42 @@ const lateEnoughToHaveSlept = Duration(seconds: 1);
 
 const waitsBeforeGivingUp = 6;
 
+final class AwakeBudget {
+  AwakeBudget(this.left);
+
+  Duration left;
+
+  void spend(Duration awake) {
+    left = awake >= left ? Duration.zero : left - awake;
+  }
+}
+
 Future<T> answeredWhileAwake<T>(
   Future<T> answer,
   Duration patience,
   T Function() ranOut, {
+  AwakeBudget? budget,
   AwakeClock clock = const AwakeClock(),
 }) {
   final settled = Completer<T>();
   Timer? waiting;
   var waits = 0;
+  var armedAt = Duration.zero;
+  var armedFor = Duration.zero;
   void wait() {
     waits++;
-    final due = clock.now() + patience;
-    waiting = clock.after(patience, () {
+    armedFor = switch (budget?.left) {
+      final left? when left < patience => left,
+      _ => patience,
+    };
+    armedAt = clock.now();
+    final due = armedAt + armedFor;
+    waiting = clock.after(armedFor, () {
       if (settled.isCompleted) return;
+      budget?.spend(armedFor);
       final slept = clock.now() - due > lateEnoughToHaveSlept;
-      if (slept && waits < waitsBeforeGivingUp) {
+      final left = budget?.left ?? patience;
+      if (slept && waits < waitsBeforeGivingUp && left > Duration.zero) {
         wait();
       } else {
         settled.complete(ranOut());
@@ -41,7 +61,10 @@ Future<T> answeredWhileAwake<T>(
     answer.then(
       (value) {
         waiting?.cancel();
-        if (!settled.isCompleted) settled.complete(value);
+        if (settled.isCompleted) return;
+        final awake = clock.now() - armedAt;
+        budget?.spend(awake < armedFor ? awake : armedFor);
+        settled.complete(value);
       },
       onError: (Object error, StackTrace stack) {
         waiting?.cancel();

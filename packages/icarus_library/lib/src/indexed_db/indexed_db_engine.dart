@@ -137,7 +137,12 @@ final class _Failed extends _Answer {
   final StorageFailure failure;
 }
 
-Future<_Answer> _answer(IDBRequest request, String what, Duration patience) {
+Future<_Answer> _answer(
+  IDBRequest request,
+  String what,
+  Duration patience, {
+  AwakeBudget? budget,
+}) {
   final answered = Completer<_Answer>();
   request
     ..onsuccess = ((Event _) => _into(
@@ -152,6 +157,7 @@ Future<_Answer> _answer(IDBRequest request, String what, Duration patience) {
     answered.future,
     patience,
     () => _Failed(NoAnswer(what, patience)),
+    budget: budget,
   );
 }
 
@@ -414,8 +420,9 @@ IDBTransaction _writeTransaction(IDBDatabase db) => db.transaction(
 
 Future<Stored<String?>> _lastRecordText(
   IDBDatabase db,
-  Duration patience,
-) async {
+  Duration patience, {
+  AwakeBudget? budget,
+}) async {
   const what = 'reading the record of the last commit';
   final IDBRequest request;
   try {
@@ -426,7 +433,7 @@ Future<Stored<String?>> _lastRecordText(
   } on Object catch (error) {
     return StorageFailed(_thrown(error, what));
   }
-  return switch (await _answer(request, what, patience)) {
+  return switch (await _answer(request, what, patience, budget: budget)) {
     _Failed(:final failure) => StorageFailed(failure),
     _Value(:final value) => switch (_list(value)) {
       [] => const Done(null),
@@ -557,8 +564,9 @@ Future<_Ending> _write(
   IDBDatabase db,
   String what,
   Duration patience,
-  void Function(IDBTransaction transaction) queue,
-) {
+  void Function(IDBTransaction transaction) queue, {
+  AwakeBudget? budget,
+}) {
   final IDBTransaction transaction;
   try {
     transaction = _writeTransaction(db);
@@ -596,14 +604,16 @@ Future<_Ending> _write(
     ended.future,
     patience,
     () => _Unsettled(NoAnswer(what, patience)),
+    budget: budget,
   );
 }
 
 Future<StorageFailure?> _replay(
   IDBDatabase db,
   List<Change> changes,
-  Duration patience,
-) {
+  Duration patience, {
+  AwakeBudget? budget,
+}) {
   const what = 'completing the last commit';
   final finished = Completer<StorageFailure?>();
   final transaction = _writeTransaction(db);
@@ -636,6 +646,7 @@ Future<StorageFailure?> _replay(
     finished.future,
     patience,
     () => NoAnswer(what, patience),
+    budget: budget,
   );
 }
 
@@ -838,7 +849,11 @@ final class _Acquiring {
 }
 
 final class IndexedDbEngine implements StorageEngine {
-  IndexedDbEngine(this.name, {this.patience = const Duration(seconds: 10)}) {
+  IndexedDbEngine(
+    this.name, {
+    this.patience = const Duration(seconds: 10),
+    Duration? settleWithin,
+  }) : settleWithin = settleWithin ?? patience * 4 {
     if (name.startsWith('-')) {
       throw ArgumentError.value(name, 'name', 'Web Locks keep names with -');
     }
@@ -846,6 +861,7 @@ final class IndexedDbEngine implements StorageEngine {
 
   final String name;
   final Duration patience;
+  final Duration settleWithin;
   final _granted = <IndexedDbLease>[];
   final _opening = <Future<Leasing>>{};
   var _closed = false;
@@ -924,7 +940,13 @@ final class IndexedDbEngine implements StorageEngine {
     }
     final room = _Room(patience);
     await room.ask();
-    final lease = acquiring.lease = IndexedDbLease._(db, lock, room, patience);
+    final lease = acquiring.lease = IndexedDbLease._(
+      db,
+      lock,
+      room,
+      patience,
+      settleWithin,
+    );
     _granted.add(lease);
     return _closed ? const LeaseFailed(EngineClosed()) : Leased(lease);
   }
@@ -966,7 +988,13 @@ final class _RefusingWrites extends _LeaseState {
 }
 
 final class IndexedDbLease implements StorageLease {
-  IndexedDbLease._(this._db, this._lock, this._room, this._patience) {
+  IndexedDbLease._(
+    this._db,
+    this._lock,
+    this._room,
+    this._patience,
+    this._settleWithin,
+  ) {
     _db
       ..onversionchange = ((Event _) => unawaited(release())).toJS
       ..onclose = ((Event _) => unawaited(release())).toJS;
@@ -976,6 +1004,7 @@ final class IndexedDbLease implements StorageLease {
   final _Lock _lock;
   final _Room _room;
   final Duration _patience;
+  final Duration _settleWithin;
   final _writing = <Future<Committing>>{};
   Future<void> _turn = Future.value();
   _HeldCommit? _held;
@@ -1215,13 +1244,17 @@ final class IndexedDbLease implements StorageLease {
       return CommitRefused(failure);
     }
     admitted();
-    if (await _recorded(changes) case final refusedOrUnknown?) {
+    final budget = AwakeBudget(_settleWithin);
+    if (await _recorded(changes, budget) case final refusedOrUnknown?) {
       return refusedOrUnknown;
     }
-    return _rowsWritten(changes);
+    return _rowsWritten(changes, budget);
   }
 
-  Future<Committing?> _recorded(List<Change> changes) async {
+  Future<Committing?> _recorded(
+    List<Change> changes,
+    AwakeBudget budget,
+  ) async {
     final record = _recordOf(changes);
     final written = await _write(
       _db,
@@ -1229,33 +1262,62 @@ final class IndexedDbLease implements StorageLease {
       _patience,
       (transaction) =>
           transaction.objectStore(_last).put(record.toJS, _lastCommitKey.toJS),
+      budget: budget,
     );
     if (written case _Unsettled(:final failure)) {
-      return switch (await _lastRecordText(_db, _patience)) {
+      return switch (await _lastRecordText(_db, _patience, budget: budget)) {
         Done(value: final kept) when kept == record => null,
-        Done() => CommitRefused(failure),
+        Done() => CommitRefused(_notWritten(failure)),
         StorageFailed() => CommitUnknown(failure),
       };
     }
     return null;
   }
 
-  Future<Committing> _rowsWritten(List<Change> changes) async {
+  static StorageFailure _notWritten(StorageFailure failure) =>
+      switch (failure) {
+        AbortedForQuota(:final message) => OutOfRoom(message),
+        _ => failure,
+      };
+
+  Future<Committing> _rowsWritten(
+    List<Change> changes,
+    AwakeBudget budget,
+  ) async {
+    Future<bool?> whole() async => switch (await answeredWhileAwake(
+      _landedWhole(_db, changes, _patience),
+      _patience,
+      () => StorageFailed<bool>(NoAnswer('reading the commit back', _patience)),
+      budget: budget,
+    )) {
+      Done(:final value) => value,
+      StorageFailed() => null,
+    };
     final written = await _write(
       _db,
       'committing',
       _patience,
       (transaction) => _queueChanges(transaction.objectStore(_rows), changes),
+      budget: budget,
     );
     if (written case _Unsettled(:final failure)) {
-      return switch (await _landedWhole(_db, changes, _patience)) {
-        Done(value: true) => const CommitApplied(),
-        Done(value: false) => switch (await _replay(_db, changes, _patience)) {
-          null => const CommitApplied(),
-          final unfinished => CommitUnknown(unfinished),
-        },
-        StorageFailed() => CommitUnknown(failure),
-      };
+      switch (await whole()) {
+        case true:
+          return const CommitApplied();
+        case null:
+          return CommitUnknown(failure);
+        case false:
+          final unfinished = await _replay(
+            _db,
+            changes,
+            _patience,
+            budget: budget,
+          );
+          if (unfinished == null) return const CommitApplied();
+          return await whole() == true
+              ? const CommitApplied()
+              : CommitUnknown(unfinished);
+      }
     }
     return const CommitApplied();
   }
