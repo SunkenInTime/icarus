@@ -541,14 +541,11 @@ class StrategyProvider extends Notifier<StrategyState> {
       return;
     }
 
-    unawaited(ref
-        .read(strategyOpQueueProvider.notifier)
-        .enqueueAll(
+    ref.read(strategyOpQueueProvider.notifier).enqueueAll(
           ops,
           flushImmediately: flushImmediately,
           seenPage: seenPage,
-        )
-        .then((write) => _toldIfNotQueued(write, 'strategy:enqueue_ops')));
+        );
     if (ref.read(strategyPageSessionProvider).isApplyingPage) {
       return;
     }
@@ -833,15 +830,6 @@ class StrategyProvider extends Notifier<StrategyState> {
         queueNotifier.persistenceFailureCount == failuresBefore) {
       _partsChanged.clear();
     }
-  }
-
-  void _toldIfNotQueued(OutboxWrite write, String source) {
-    if (write == OutboxWrite.written) return;
-    AppErrorReporter.reportError(
-      'Changes to the pages of ${state.strategyId} were not queued '
-      '(${write.name}); nothing was saved.',
-      source: source,
-    );
   }
 
   int get metadataChanges => _partChanges;
@@ -2985,12 +2973,9 @@ class StrategyProvider extends Notifier<StrategyState> {
             (request: request, isAttack: isAttack);
       }
       try {
-        _toldIfNotQueued(
-          await ref
-              .read(strategyOpQueueProvider.notifier)
-              .enqueueAll(ops, flushImmediately: true),
-          'strategy:switch_side_all_pages',
-        );
+        await ref
+            .read(strategyOpQueueProvider.notifier)
+            .enqueueAll(ops, flushImmediately: true);
       } catch (error, stackTrace) {
         final handled = await _reportCloudUnauthenticated(
           source: 'strategy:switch_side_all_pages',
@@ -3090,12 +3075,9 @@ class StrategyProvider extends Notifier<StrategyState> {
       ];
 
       try {
-        _toldIfNotQueued(
-          await ref
-              .read(strategyOpQueueProvider.notifier)
-              .enqueueAll(ops, flushImmediately: true),
-          'strategy:apply_settings_to_all_pages',
-        );
+        await ref
+            .read(strategyOpQueueProvider.notifier)
+            .enqueueAll(ops, flushImmediately: true);
       } catch (error, stackTrace) {
         final handled = await _reportCloudUnauthenticated(
           source: 'strategy:apply_settings_to_all_pages',

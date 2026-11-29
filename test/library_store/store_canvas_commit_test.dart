@@ -859,7 +859,7 @@ void main() {
       expect(
         [
           for (final entry in appProviderContainer.read(inAppDebugProvider))
-            if (entry.source == 'strategy:switch_side_all_pages') entry.message,
+            if (entry.source == 'strategy_op_queue:enqueue_all') entry.message,
         ],
         isNotEmpty,
       );

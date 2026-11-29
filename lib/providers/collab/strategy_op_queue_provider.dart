@@ -668,7 +668,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
 
   /// Queues [ops]. [seenPage] goes with a page delete among them (see
   /// [enqueuePageChange]).
-  Future<OutboxWrite> enqueueAll(
+  Future<void> enqueueAll(
     Iterable<StrategyOp> ops, {
     bool flushImmediately = false,
     SeenPage? seenPage,
@@ -686,7 +686,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
       final key = EntitySyncKey.forStrategyOp(op);
       if (key == null) continue;
       if (key.pageId == null) {
-        writes.add(await syncDesiredGenericOp(entityKey: key, desiredOp: op));
+        writes.add(await _syncGenericOp(entityKey: key, desiredOp: op));
       } else {
         (byPage[key.pageId!] ??= <EntitySyncKey, StrategyOp>{})[key] = op;
       }
@@ -699,10 +699,17 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
       ));
     }
     _scheduleFlush(flushImmediately: flushImmediately);
-    return writes.firstWhere(
-      (write) => write != OutboxWrite.written,
-      orElse: () => OutboxWrite.written,
-    );
+    final refused = [
+      for (final write in writes)
+        if (write != OutboxWrite.written) write.name,
+    ];
+    if (refused.isNotEmpty) {
+      AppErrorReporter.reportError(
+        'Changes to ${refused.length} page(s) of ${state.strategyPublicId} '
+        'were not queued (${refused.join(', ')}); nothing was saved.',
+        source: 'strategy_op_queue:enqueue_all',
+      );
+    }
   }
 
   /// Adds [op], a page change (see isPageChangeOp), to the end of the
@@ -1163,7 +1170,18 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
         state.lastAckBatch.any((acked) => acked.entityKey == key);
   }
 
-  Future<OutboxWrite> syncDesiredGenericOp({
+  Future<void> syncDesiredGenericOp({
+    required EntitySyncKey entityKey,
+    required StrategyOp? desiredOp,
+    bool flushImmediately = false,
+  }) =>
+      _syncGenericOp(
+        entityKey: entityKey,
+        desiredOp: desiredOp,
+        flushImmediately: flushImmediately,
+      );
+
+  Future<OutboxWrite> _syncGenericOp({
     required EntitySyncKey entityKey,
     required StrategyOp? desiredOp,
     bool flushImmediately = false,
