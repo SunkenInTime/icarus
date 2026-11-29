@@ -33,8 +33,13 @@ const allowed = {
     '_trashFrom',
   },
   'packages/icarus_library/lib/src/cloud/queue.dart': {'_tookTrash'},
-  'packages/icarus_library/lib/src/cloud/visible.dart': {'trashOffered'},
+  'packages/icarus_library/lib/src/cloud/visible.dart': {
+    'restoringFrom',
+    'trashOffered',
+    'visibleOver',
+  },
   'packages/icarus_library/lib/src/store/cloud_store.dart': {
+    '_CloudStore._commitCloud',
     '_trashOutOfPlace',
     '_trashInPlace',
     '_CloudStore._queueOf',
@@ -106,10 +111,11 @@ Iterable<File> dartFilesUnder(String root) => Directory(root).existsSync()
 
 void main() {
   test('the page list\'s trash is named only where it is stored, loaded, '
-      'checked as a reply is taken, and replaced, and by the trash offered '
-      'for restore. It reads source text: it does not see the list reached '
+      'checked as a reply is taken, and replaced, by a restore\'s draw '
+      '(restoringFrom) and its two callers, and by the trash offered for '
+      'restore. It reads source text: it does not see the list reached '
       'under another name (a getter or a copy), or what a caller of '
-      'trashOffered does with what it returns', () {
+      'restoringFrom or trashOffered does with what they return', () {
     final root = Directory.current.path.endsWith('icarus_library')
         ? '../..'
         : '.';

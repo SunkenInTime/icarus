@@ -258,6 +258,22 @@ final class RestoreNotTaken implements CommitRefusal {
   String toString() => 'RestoreNotTaken($pagePublicId)';
 }
 
+final class SettingsNeedContent implements CommitRefusal {
+  const SettingsNeedContent(this.pagePublicId);
+
+  final String pagePublicId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SettingsNeedContent && other.pagePublicId == pagePublicId;
+
+  @override
+  int get hashCode => Object.hash(SettingsNeedContent, pagePublicId);
+
+  @override
+  String toString() => 'SettingsNeedContent($pagePublicId)';
+}
+
 sealed class CopyStopped implements CommitRefusal {
   const CopyStopped(this.pagePublicId);
 

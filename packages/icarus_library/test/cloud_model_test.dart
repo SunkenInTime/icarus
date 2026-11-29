@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:collection/collection.dart';
 import 'package:icarus_library/icarus_library.dart';
 import 'package:icarus_library/src/cloud/op_facts.dart';
+import 'package:icarus_library/src/cloud/visible.dart' show restoringFrom;
 import 'package:icarus_library/stamp_source.dart';
 import 'package:test/test.dart';
 
@@ -284,6 +285,8 @@ final class Model {
   final produced = <Target, Set<int>>{};
 
   final seenDigest = <String, String>{};
+  final everRead = <String>{};
+  final restoresChecked = <String>{};
   final history = <(Target, int?, int), String>{};
 
   void recordHistory() {
@@ -367,6 +370,9 @@ final class Model {
     final answer = server.apply(owner, op, expectedLife: livesSent[op.opId]);
     if (answer case RejectedAnswer(reason: RejectionReason.rowReplaced)) {
       count('ops refused as naming a row life that was replaced');
+    }
+    if (op is PageRestoreOp) {
+      count('own restores answered ${answer.runtimeType}');
     }
     if (answer case AppliedAnswer()) {
       final target = checkTargetOf(op);
@@ -511,6 +517,7 @@ final class Model {
     checkJustified();
     checkNothingStalls();
     checkNoCircle();
+    if (event is! BaseArrived) checkRestoredContentWaitsForItsRead();
     if (event is! BaseArrived && event is! ResultRefused) checkTaken();
     return result;
   }
@@ -591,6 +598,72 @@ final class Model {
           }
         }
         count('sends checked for item order');
+      }
+    }
+  }
+
+  void checkRestoredContentWaitsForItsRead() {
+    final drawn = [
+      for (final work in client.queue.landed) work.op,
+      for (final entry in client.queue.entries.whereType<PendingOp>())
+        if (entry.refusal is! RefusedWith) entry.op,
+    ];
+    final own = {
+      for (final op in [
+        for (final entry in client.queue.entries.whereType<PendingOp>())
+          entry.op,
+        for (final work in client.queue.landed) work.op,
+      ]) ...[
+        targetOf(op),
+        if (op case PageAddOp(:final pagePublicId))
+          SettingsTarget(pagePublicId),
+      ],
+    };
+    final visible = client.visible;
+    for (final (at, op) in drawn.indexed) {
+      if (op case PageRestoreOp(:final pagePublicId, :final opId)
+          when !client.queue.shown.content.containsKey(pagePublicId) &&
+              everRead.contains(pagePublicId)) {
+        final deletedAgain = drawn
+            .skip(at + 1)
+            .any(
+              (later) =>
+                  later is PageDeleteOp && later.pagePublicId == pagePublicId,
+            );
+        final shown = client.queue.shown;
+        final seenGone =
+            (shown.pagesSeen[pagePublicId]?.gone ?? false) ||
+            !shown.pages.containsKey(pagePublicId) &&
+                !shown.trashed.containsKey(pagePublicId) &&
+                !shown.trashListed.entries.any(
+                  (page) => page.publicId == pagePublicId,
+                );
+        if (!deletedAgain &&
+            !seenGone &&
+            visible.page(pagePublicId) is! LivePage) {
+          throw StateError('page $pagePublicId is restored but not drawn live');
+        }
+        for (final target in [
+          for (final row in visible.elementsOn(pagePublicId))
+            ElementTarget(row.publicId) as Target,
+          for (final row in visible.lineupGroupsOn(pagePublicId))
+            LineupTarget(row.publicId),
+        ]) {
+          if (!own.contains(target)) {
+            throw StateError(
+              'page $pagePublicId draws $target before its content is read',
+            );
+          }
+        }
+        if (visible.settingsOf(pagePublicId) case final drawnSettings?
+            when versionOfRow(drawnSettings) !=
+                    client.queue.shown.settings[pagePublicId]?.version &&
+                !own.contains(SettingsTarget(pagePublicId))) {
+          throw StateError(
+            'page $pagePublicId draws settings no result or edit gave it',
+          );
+        }
+        restoresChecked.add(opId);
       }
     }
   }
@@ -770,6 +843,17 @@ final class Model {
         Delivered() => event is OpAnswered,
         FoldedInto(:final opId) =>
           event is UserEdited && event.edit.op.opId == opId,
+        UndoneBeforeSending(:final opId) =>
+          event is UserEdited &&
+              event.edit.op.opId == opId &&
+              switch ((event.edit.op, entry)) {
+                (
+                  PageRestoreOp(pagePublicId: final restored),
+                  PendingOp(op: PageDeleteOp(pagePublicId: final deleted)),
+                ) =>
+                  restored == deleted,
+                _ => false,
+              },
         RemovedByUser() =>
           event is UserAction &&
               (event.opId == entry.id ||
@@ -781,6 +865,9 @@ final class Model {
                   }),
       };
       if (!fits) throw StateError('${entry.id} removed for $cause by $event');
+      if (cause is UndoneBeforeSending) {
+        count('own page deletes undone before sending');
+      }
       if (cause is RemovedByUser) userRemoved = true;
       if (cause is RemovedByUser &&
           event is UserAction &&
@@ -964,6 +1051,28 @@ final class Model {
         name: 'Renamed ${random.nextInt(100)}',
       );
     }
+    if (roll == 18) {
+      final trashed = [
+        for (final page in rows.pages)
+          if (page is TrashedPage) page.publicId,
+      ];
+      final listed = [
+        for (final page in client.queue.shown.trashListed.entries)
+          if (rows.page(page.publicId) == null) page.publicId,
+      ];
+      if (trashed.isEmpty && listed.isEmpty) return null;
+      final fromTheList = listed.isNotEmpty;
+      count(
+        fromTheList
+            ? 'restores made from the page list\'s trash'
+            : 'restores made from a trashed row',
+      );
+      count('restores made');
+      return PageRestoreOp(
+        opId: opId,
+        pagePublicId: pick(fromTheList || trashed.isEmpty ? listed : trashed),
+      );
+    }
     if (roll == 17 && pages.length > 2) {
       final page = pick(pages);
       if (client.queue.entries.whereType<PendingOp>().any(
@@ -1022,7 +1131,8 @@ final class Model {
     if (op == null) return;
     final visible = client.visible;
     final onTop = onVisible(visible, op);
-    if (applyOp(visible, onTop) is! OpApplied) return;
+    final over = restoringFrom(visible, onTop, client.queue.shown);
+    if (applyOp(over, onTop) is! OpApplied) return;
     final ops = switch (op) {
       PageAddOp(copyContentFromPagePublicId: _?) => switch (expandCopy(
         visible,
@@ -1676,6 +1786,7 @@ final class Model {
       count('reads not taken on arrival: ${notTaken(result)}');
     }
     if (result case Stepped()) mirror(read.base, result);
+    checkRestoredContentWaitsForItsRead();
     checkTaken();
     final queueTook = result is Stepped && result.tookResult;
     if (!queueTook && !reliable && lateness.nextInt(3) == 0) {
@@ -1826,8 +1937,9 @@ final class Model {
             elements: client.base.elements,
             lineupGroups: client.base.lineupGroups,
           ),
-        PageRead(:final page, :final elements, :final lineupGroups) =>
-          StrategyRowSet(
+        PageRead(:final page, :final elements, :final lineupGroups) => () {
+          everRead.add(page.publicId);
+          return StrategyRowSet(
             strategy: client.base.strategy,
             pages: client.base.pages,
             settings: client.base.settings,
@@ -1843,7 +1955,8 @@ final class Model {
               ),
               ...lineupGroups,
             ],
-          ),
+          );
+        }(),
         HeaderRead() || PageGone() || StrategyGone() => client.base,
       };
     }
@@ -2163,6 +2276,9 @@ final class Model {
       if (forgotten) count('forgotten answers handed to the user');
       if (view?.state case NeedsUser(reason: RefusedAsPageDeleted())) {
         count('refused as page deleted, handed to the user');
+        if (entry case PendingOp(:final op) when widening.nextBool()) {
+          if (bringBackAndKeep(entry.id, op)) return;
+        }
       }
       final retriedAfterTheLadder = action is UserRetried;
       if (draining && retriedAfterTheLadder) {
@@ -2222,7 +2338,7 @@ final class Model {
     }
   }
 
-  void deleteAPageWithWork() {
+  void deleteAndUndoAPageWithWork() {
     final visible = client.visible;
     final withWork = [
       for (final entry in client.queue.entries.whereType<PendingOp>())
@@ -2240,7 +2356,8 @@ final class Model {
     final page = pick(withWork);
     edit(pageDelete(fresh('op'), page, expected: visible.strategy.revision));
     if (client.visible.page(page) is! TrashedPage) return;
-    count('own page deletes with work on the page');
+    edit(PageRestoreOp(opId: fresh('op'), pagePublicId: page));
+    count('own page deletes undone with work on the page');
     if (teammates &&
         server.exists &&
         server.rows.page(page) is LivePage &&
@@ -2256,6 +2373,52 @@ final class Model {
         count('the page also deleted on the server');
       }
     }
+  }
+
+  Set<String>? _pagesOfOp(StrategyOp op) => switch (op) {
+    ElementPatchOp(:final pagePublicId?) => {pagePublicId},
+    _ => null,
+  };
+
+  bool bringBackAndKeep(String id, StrategyOp op) {
+    final visible = client.visible;
+    final offered = {
+      for (final page in client.queue.shown.trashListed.entries) page.publicId,
+      for (final page in visible.pages)
+        if (page is TrashedPage) page.publicId,
+    };
+    final gone = [
+      for (final page in {
+        ...pagesNeeded(op),
+        ...?_pagesOfOp(op),
+        ?client.queue.shown.rows[targetOf(op)]?.page,
+      })
+        if (visible.page(page) is! LivePage && offered.contains(page)) page,
+    ];
+    if (gone.isEmpty) return false;
+    final restore = PageRestoreOp(opId: fresh('op'), pagePublicId: pick(gone));
+    if (apply(
+          client.editEvent(restore),
+          'user brings back ${restore.pagePublicId} for $id',
+        )
+        is! Stepped) {
+      return false;
+    }
+    final replacement = switch (StrategyOp.decode({
+      ...op.toJson(),
+      'opId': fresh('op'),
+    })) {
+      Read(:final value) => value,
+      CouldNotRead(:final problem) => throw StateError(problem),
+    };
+    if (apply(
+          UserKeptMine(id, replacement, authored: const AuthoredNoRow()),
+          'user keeps $id as ${replacement.opId}',
+        )
+        is Stepped) {
+      count('kept after bringing the page back');
+    }
+    return true;
   }
 
   void teammateDeletesAPage() {
@@ -2352,7 +2515,7 @@ final class Model {
         }
       case 19:
         if (widening.nextInt(4) == 0) {
-          deleteAPageWithWork();
+          deleteAndUndoAPageWithWork();
         } else {
           final pages = [for (final page in client.base.pages) page.publicId];
           if (pages.isNotEmpty) openPage = pick(pages);
@@ -2463,6 +2626,10 @@ void runSeed(int seed, int steps, {required bool folding}) {
       folding ? 'ops received, folding' : 'ops received, no folding',
       model.server.received,
     );
+    count(
+      'distinct restores checked on a live unread page',
+      model.restoresChecked.length,
+    );
   } on StateError catch (error) {
     fail(
       'seed $seed (folding: $folding) failed: ${error.message}\n'
@@ -2547,7 +2714,12 @@ const minimums = {
   'read refusals not taken: not newer than the content taken': 100,
   'read refusals not taken: older than the last refusal taken': 1,
   'read refusals not taken: from an ended connection': 12,
+  'restores made': 100,
+  'own restores answered AppliedAnswer': 30,
   'teammate page.restore': 2,
+  'distinct restores checked on a live unread page': 30,
+  'restores made from the page list\'s trash': 5,
+  'own page deletes undone before sending': 20,
 };
 
 void main() {

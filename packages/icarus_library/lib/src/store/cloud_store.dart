@@ -2045,6 +2045,21 @@ extension _CloudStore on LibraryStore {
       case Done(:final value):
         rows = value;
     }
+    for (final op in asked) {
+      rows = restoringFrom(rows, op, queue.shown);
+      switch (op) {
+        case PageRestoreOp(:final pagePublicId)
+            when rows.page(pagePublicId) == null:
+          return Refused(RestoreNotTaken(pagePublicId));
+        case PageSettingsPatchOp(:final pagePublicId)
+            when rows.page(pagePublicId) is LivePage &&
+                rows.settingsOf(pagePublicId) == null &&
+                !queue.shown.content.containsKey(pagePublicId):
+          return Refused(SettingsNeedContent(pagePublicId));
+        case _:
+          break;
+      }
+    }
     final madeAs = madeAsIn(queue.session.number, made);
     final pagesAsSeen = {
       for (final op in asked)

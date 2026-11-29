@@ -557,6 +557,7 @@ enum Dependency {
   pageChange,
   pageAdd,
   pageDelete,
+  pageRestore,
   pageWork,
 }
 
@@ -903,6 +904,22 @@ final class FoldedInto extends RemovalCause {
   String toString() => 'FoldedInto($opId)';
 }
 
+final class UndoneBeforeSending extends RemovalCause {
+  const UndoneBeforeSending(this.opId);
+
+  final String opId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is UndoneBeforeSending && other.opId == opId;
+
+  @override
+  int get hashCode => Object.hash(UndoneBeforeSending, opId);
+
+  @override
+  String toString() => 'UndoneBeforeSending($opId)';
+}
+
 final class RemovedByUser extends RemovalCause {
   const RemovedByUser(this.action, this.landing);
 
@@ -1143,7 +1160,8 @@ Target checkTargetOf(StrategyOp op) => switch (op) {
   StrategyPatchOp() ||
   PageAddOp() ||
   PageDeleteOp() ||
-  PageReorderOp() => const StrategyTarget(),
+  PageReorderOp() ||
+  PageRestoreOp() => const StrategyTarget(),
   _ => targetOf(op),
 };
 
@@ -1152,7 +1170,8 @@ LandedShape _shapeOf(StrategyOp sent) => switch (sent) {
   LineupGroupPatchOp(merge: _?) ||
   PageAddOp() ||
   PageDeleteOp() ||
-  PageReorderOp() => LandedShape.partial,
+  PageReorderOp() ||
+  PageRestoreOp() => LandedShape.partial,
   _ => LandedShape.whole,
 };
 
@@ -1992,7 +2011,9 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
   }
   if (base case HeaderRead(:final strategy)) {
     for (final work in edit.landed) {
-      if (work.op case PageAddOp(:final pagePublicId)
+      if (work.op
+          case PageAddOp(:final pagePublicId) ||
+              PageRestoreOp(:final pagePublicId)
           when work.own &&
               _listShowsLanded(strategy, work, before.strategy?.life) &&
               !edit.shown.pages.containsKey(pagePublicId)) {
@@ -2234,13 +2255,13 @@ bool _leftWithItsRow(Shown shown, LandedWork work) {
 
 String? _namedPage(StrategyOp op) => switch (op) {
   StrategyPatchOp() => null,
-  final PageRestoreOp restore => restoreNotTaken(restore),
   ElementPatchOp(:final pagePublicId) ||
   LineupGroupPatchOp(:final pagePublicId) => pagePublicId,
   PageAddOp(:final pagePublicId) ||
   PagePatchOp(:final pagePublicId) ||
   PageDeleteOp(:final pagePublicId) ||
   PageReorderOp(:final pagePublicId) ||
+  PageRestoreOp(:final pagePublicId) ||
   PageSettingsPatchOp(:final pagePublicId) ||
   ElementAddOp(:final pagePublicId) ||
   ElementDeleteOp(:final pagePublicId) ||
@@ -2310,6 +2331,34 @@ Step _setAsideEdit(
   return edit.done();
 }
 
+PendingOp? _deleteUndoneBeforeSending(CloudQueue queue, StrategyOp op) {
+  if (op is! PageRestoreOp) return null;
+  final deletes = [
+    for (final entry in queue.entries)
+      if (entry case PendingOp(
+        op: PageDeleteOp(:final pagePublicId),
+      ) when pagePublicId == op.pagePublicId)
+        entry,
+  ];
+  final delete = deletes.lastOrNull;
+  if (delete == null ||
+      delete.refusal is! NotRefused ||
+      (queue._index.attemptsByOp[delete.id] ?? const []).isNotEmpty ||
+      delete.strategyLife != queue.shown.strategy?.life) {
+    return null;
+  }
+  final movedAfter = queue.entries.any(
+    (entry) =>
+        entry.place > delete.place &&
+        entry is PendingOp &&
+        switch (checkTargetOf(entry.op)) {
+          StrategyTarget() || PageTarget() => true,
+          _ => false,
+        },
+  );
+  return movedAfter ? null : delete;
+}
+
 bool _opIdTaken(_Edit edit, String opId) =>
     edit.indexOf(opId) != -1 ||
     switch (edit.strategy.setAside) {
@@ -2329,6 +2378,10 @@ Step _userEdited(
   if (!isJson(op.toJson())) return NotApplicable(queue, NotJson(op.opId));
   if (_opIdTaken(edit, op.opId)) {
     return NotApplicable(queue, OpIdTaken(op.opId));
+  }
+  if (_deleteUndoneBeforeSending(queue, op) case final delete?) {
+    edit.remove(delete.id, UndoneBeforeSending(op.opId));
+    return edit.done();
   }
   final target = targetOf(op);
   final onRow = queue._index.under[target] ?? const <_Slot>[];

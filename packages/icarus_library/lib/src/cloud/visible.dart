@@ -67,7 +67,30 @@ bool _drawn(CloudQueue queue, StrategyRows rows, PendingOp entry) =>
     switch ((entry.strategyLife, queue.shown.strategy?.life, entry.refusal)) {
       (final written?, final shown?, _) when written != shown => false,
       (_, _, ConflictedAtCommit()) => false,
+      (_, _, RefusedWith()) when entry.op is PageRestoreOp => false,
+      _ when _putBackOnAnUnreadPage(queue, entry.op) => false,
       _ => _ofTheRowsLife(rows, entry.op, expectedLifeOf(entry)),
+    };
+
+bool _putBackOnAnUnreadPage(CloudQueue queue, StrategyOp op) => switch (op) {
+  ElementAddOp(expectedElementRevision: _?, :final pagePublicId) ||
+  LineupGroupAddOp(
+    expectedLineupRevision: _?,
+    :final pagePublicId,
+  ) => !queue.shown.content.containsKey(pagePublicId),
+  _ => false,
+};
+
+StrategyRowSet restoringFrom(StrategyRowSet rows, StrategyOp op, Shown shown) =>
+    switch (op) {
+      PageRestoreOp(:final pagePublicId) when rows.page(pagePublicId) == null =>
+        switch (shown.trashListed.entries.where(
+          (page) => page.publicId == pagePublicId,
+        )) {
+          final listed when listed.isNotEmpty => rows.withRows([listed.first]),
+          _ => rows,
+        },
+      _ => rows,
     };
 
 StrategyOp _drawnForm(PendingOp entry) =>
@@ -98,8 +121,9 @@ StrategyRowSet visibleOver(StrategyRowSet base, CloudQueue queue, Pages pages) {
       (_?, final revision?) => rebased(op, revision),
       _ => op,
     };
-    return switch (applyOp(rows, rebasedOp)) {
-      final OpApplied done => rows.withRows(done.rows),
+    final over = restoringFrom(rows, rebasedOp, queue.shown);
+    return switch (applyOp(over, rebasedOp)) {
+      final OpApplied done => over.withRows(done.rows),
       _ => rows,
     };
   }
@@ -123,6 +147,7 @@ StrategyRowSet visibleOver(StrategyRowSet base, CloudQueue queue, Pages pages) {
     if ((_visiblePage(work.op, pages) ||
             _leaves(rows, work.op, pages) ||
             followed.contains(targetOf(work.op))) &&
+        !_putBackOnAnUnreadPage(queue, work.op) &&
         _ofTheRowsLife(rows, work.op, work.life)) {
       rows = _bornInLandedLife(
         _strategyAtLeast(
