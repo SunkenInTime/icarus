@@ -25,6 +25,7 @@
   {"storeQueueRecord": true},
   {"storeSyncState": true},
   {"waitStoreSent": 60, "landed": "may wait"},
+  {"storeExpectNoReadOfDeletedPage": true},
   {"wait": 8},
   {"storeQueueRecord": true},
   {"storeSyncState": true},

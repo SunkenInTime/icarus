@@ -142,6 +142,7 @@ Its steps:
 - `{"storeMayLag": "<item id>", "why": "..."}` says the store may hold that item at an older revision than the server at the end of the run, and why (a teammate's change, or an edit made in the editor, that nothing in the queue asks for). It excuses only that difference; anything else in the strategy still fails.
 - `{"addPage": true}` adds a page to the open strategy, as the pages bar's add button does.
 - `{"storeDeletePage": n}` commits a delete of the store's one cloud strategy's page `n` (counting from 0) as the account signed in, with no editor open.
+- `{"storeExpectNoReadOfDeletedPage": true}` fails if the store recorded any read of the page the last `storeDeletePage` deleted, since that delete.
 - `{"setMemberRole": "viewer"}` sets the role of the open strategy's one member (a teammate who joined by link) to `viewer` or `editor`.
 - `{"breakConvexSignIn": true}` gives the Convex client a token the server refuses, the way an expired sign-in the app cannot refresh looks; `{"restoreConvexSignIn": true}` has the app set its Convex sign-in up again.
 - `{"holdSender": true}` and `{"releaseSender": true}` hold sending and let it go again; answers already received are still written while it is held.

@@ -359,8 +359,33 @@ Future<String> storeDeletePage(ProviderContainer c, int index) async {
   final saved =
       await store.commitAllAs(_signedIn(c), strategyId, [op], seen: read.value);
   if (saved is! Saved) throw StateError('the store did not take it: $saved');
+  _deletedThroughTheStore = (
+    page: page,
+    readsBefore: _sender(c).store.reports.length,
+  );
   return 'CLOUDSTORE committed ${op.opId}: delete page $page of $strategyId '
       'with no editor open';
+}
+
+({String page, int readsBefore})? _deletedThroughTheStore;
+
+String storeExpectNoReadOfDeletedPage(ProviderContainer c) {
+  final deleted = _deletedThroughTheStore ??
+      (throw StateError('no page was deleted through the store in this run'));
+  final reads = [
+    for (final report
+        in _sender(c).store.reports.skip(deleted.readsBefore))
+      if (report case ReadRecorded(:final read, :final why)
+          when read.contains(deleted.page))
+        '$read ($why)',
+  ];
+  if (reads.isNotEmpty) {
+    throw StateError(
+      'the store read page ${deleted.page} after deleting it: '
+      '${reads.join('; ')}',
+    );
+  }
+  return 'CLOUDSTORE no read of page ${deleted.page} since it was deleted';
 }
 
 Future<String> storeDiscardUnreadable(ProviderContainer c) async {

@@ -3044,6 +3044,8 @@ Future<void> _run(Map<String, dynamic> step) async {
       _log(await storeAddPage(c));
     case 'addPage':
       await c.read(strategyProvider.notifier).addPage();
+    case 'storeExpectNoReadOfDeletedPage':
+      _log(storeExpectNoReadOfDeletedPage(c));
     case 'storeDeletePage':
       if (value is! int || value < 0) {
         throw StateError(
