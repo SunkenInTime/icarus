@@ -3138,6 +3138,8 @@ Future<void> _run(Map<String, dynamic> step) async {
       _log(await expectCanvasIsTheStores(c));
     case 'expectStoreEditable':
       _log(expectStoreEditable(c));
+    case 'expectStoreViewOnly':
+      _log(expectStoreViewOnly(c));
     case 'waitCanvasInStore':
       _log(
         await waitCanvasInStore(c, Duration(seconds: (value as num).toInt())),
