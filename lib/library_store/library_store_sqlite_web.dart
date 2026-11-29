@@ -1,14 +1,33 @@
-import 'dart:io';
-
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus_library/icarus_library.dart';
+import 'package:icarus_library/indexed_db_storage.dart';
 
 Future<LibraryStoreOpened> openLibraryStore(
-  File file, {
+  StorePlace place, {
   String build = '',
   StorageEngine Function(StorageEngine engine)? wrapEngine,
-}) async =>
-    LibraryStoreRefused(
-      file,
-      const DeviceFailure('the web build keeps no library on this device'),
-    );
+}) async {
+  final String name;
+  switch (place) {
+    case StoreDatabase(name: final database):
+      name = database;
+    case StoreFile():
+      return LibraryStoreRefused(
+        place,
+        const DeviceFailure('a file on disk opens only in the desktop build'),
+      );
+  }
+  final engine = IndexedDbEngine(name);
+  final opened = wrapEngine?.call(engine) ?? engine;
+  switch (await LibraryStore.open(opened, canRead: appCanRead, build: build)) {
+    case StoreOpened(:final store, :final origin, :final foreignNames):
+      return LibraryStoreReady(place, store, origin, foreignNames, engine.close);
+    case StoreNotOpened(:final problem):
+      await engine.close();
+      return switch (problem) {
+        StoreAlreadyOpen() => LibraryStoreHeldElsewhere(place),
+        OpenStorageFailed(:final failure) => LibraryStoreRefused(place, failure),
+        EngineTooSmall(:final limit) => LibraryStoreTooSmall(place, limit),
+      };
+  }
+}

@@ -18,8 +18,7 @@ void main() {
     for (final mayShadow in [true, false]) {
       test(
           'the removed $removed mode is still taken and stays off '
-          '(mayShadow: $mayShadow), so its flag is never opened as a file',
-          () {
+          '(mayShadow: $mayShadow), so its flag is never opened as a file', () {
         final launch = LibraryStoreLaunch.parse(
           ['--library-store=store', '--library-store=$removed', 'a.ica'],
           mayShadow: mayShadow,
@@ -149,5 +148,27 @@ void main() {
     final launch = LibraryStoreLaunch.parse([other, 'a.ica'], mayShadow: false);
     expect(launch.cloud, isA<CloudStoreOff>());
     expect(launch.otherArgs, [other, 'a.ica']);
+  });
+
+  test(
+      'a web build, which gets no arguments, asks for the cloud store in the '
+      "page's address, and a build that may not shadow ignores it", () {
+    final page = Uri.parse('https://beta.example/?cloud-store=send');
+    expect(
+      LibraryStoreLaunch.parse(const [], mayShadow: true, page: page).cloud,
+      isA<CloudStoreSend>(),
+    );
+    expect(
+      LibraryStoreLaunch.parse(const [], mayShadow: false, page: page).cloud,
+      isA<CloudStoreOff>(),
+    );
+    expect(
+      LibraryStoreLaunch.parse(
+        const [],
+        mayShadow: true,
+        page: Uri.parse('https://beta.example/'),
+      ).cloud,
+      isA<CloudStoreOff>(),
+    );
   });
 }

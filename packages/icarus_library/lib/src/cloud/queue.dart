@@ -557,6 +557,7 @@ enum Dependency {
   pageChange,
   pageAdd,
   pageDelete,
+  pageRestore,
   pageWork,
 }
 
@@ -1067,6 +1068,15 @@ final class OtherEntity extends Inapplicable {
   String toString() => 'OtherEntity($opId)';
 }
 
+final class PageBeingRestored extends Inapplicable {
+  const PageBeingRestored(this.pagePublicId);
+
+  final String pagePublicId;
+
+  @override
+  String toString() => 'PageBeingRestored($pagePublicId)';
+}
+
 final class StartedInAnotherLife extends Inapplicable {
   const StartedInAnotherLife();
 
@@ -1143,7 +1153,8 @@ Target checkTargetOf(StrategyOp op) => switch (op) {
   StrategyPatchOp() ||
   PageAddOp() ||
   PageDeleteOp() ||
-  PageReorderOp() => const StrategyTarget(),
+  PageReorderOp() ||
+  PageRestoreOp() => const StrategyTarget(),
   _ => targetOf(op),
 };
 
@@ -1152,7 +1163,8 @@ LandedShape _shapeOf(StrategyOp sent) => switch (sent) {
   LineupGroupPatchOp(merge: _?) ||
   PageAddOp() ||
   PageDeleteOp() ||
-  PageReorderOp() => LandedShape.partial,
+  PageReorderOp() ||
+  PageRestoreOp() => LandedShape.partial,
   _ => LandedShape.whole,
 };
 
@@ -1992,7 +2004,9 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
   }
   if (base case HeaderRead(:final strategy)) {
     for (final work in edit.landed) {
-      if (work.op case PageAddOp(:final pagePublicId)
+      if (work.op
+          case PageAddOp(:final pagePublicId) ||
+              PageRestoreOp(:final pagePublicId)
           when work.own &&
               _listShowsLanded(strategy, work, before.strategy?.life) &&
               !edit.shown.pages.containsKey(pagePublicId)) {
@@ -2207,6 +2221,7 @@ void _settleLanded(_Edit edit, Shown before) {
 }
 
 bool _settles(_Edit edit, LandedWork work) {
+  if (_ownPageAwaitingItsRead(edit.shown, work)) return false;
   final leftWithItsRow = _leftWithItsRow(edit.shown, work);
   final settles =
       _alreadyShown(edit.shown, work) ||
@@ -2217,6 +2232,14 @@ bool _settles(_Edit edit, LandedWork work) {
   }
   return settles;
 }
+
+bool _ownPageAwaitingItsRead(Shown shown, LandedWork work) => switch (work.op) {
+  PageAddOp(:final pagePublicId) =>
+    work.own &&
+        shown.pages.containsKey(pagePublicId) &&
+        !shown.content.containsKey(pagePublicId),
+  _ => false,
+};
 
 bool _leftWithItsRow(Shown shown, LandedWork work) {
   if (!work.own || _namedPage(work.op) != null) return false;
@@ -2234,13 +2257,13 @@ bool _leftWithItsRow(Shown shown, LandedWork work) {
 
 String? _namedPage(StrategyOp op) => switch (op) {
   StrategyPatchOp() => null,
-  final PageRestoreOp restore => restoreNotTaken(restore),
   ElementPatchOp(:final pagePublicId) ||
   LineupGroupPatchOp(:final pagePublicId) => pagePublicId,
   PageAddOp(:final pagePublicId) ||
   PagePatchOp(:final pagePublicId) ||
   PageDeleteOp(:final pagePublicId) ||
   PageReorderOp(:final pagePublicId) ||
+  PageRestoreOp(:final pagePublicId) ||
   PageSettingsPatchOp(:final pagePublicId) ||
   ElementAddOp(:final pagePublicId) ||
   ElementDeleteOp(:final pagePublicId) ||
@@ -3204,46 +3227,51 @@ Step _keepMine(
   if (!isJson(replacement.toJson())) {
     return NotApplicable(queue, NotJson(replacement.opId));
   }
+  final pages = {...pagesNeeded(entry.op), ...pagesNeeded(replacement)};
+  for (final queued in queue.entries) {
+    if (queued case PendingOp(
+      op: PageRestoreOp(:final pagePublicId),
+    ) when pages.contains(pagePublicId)) {
+      return NotApplicable(queue, PageBeingRestored(pagePublicId));
+    }
+  }
   if (edit.indexOf(replacement.opId) != -1) {
     return NotApplicable(queue, OpIdTaken(replacement.opId));
   }
-  edit.replaceAt(
-    edit.indexOf(opId),
-    PendingOp(
-      place: entry.place,
-      work: switch (entry.work) {
-        CheckedDelete(:final seen) when replacement is PageDeleteOp =>
-          CheckedDelete(replacement, seen),
-        _ => OpWork(replacement),
-      },
-      scope: entry.scope,
-      authored: switch (expectedOf(replacement)) {
-        final revision? => KeptOverServer(
-          revision,
-          life: switch (entry.refusal) {
-            RefusedWith(
-              refusal: RejectedByServer(current: ServerSnapshot(:final life)),
-            ) =>
-              life,
-            ConflictedAtCommit() => expectedLifeOf(entry),
-            _ => null,
-          },
-        ),
-        null => authored,
-      },
-      authoredIn: edit.session.number,
-      authoredAt: now,
-      refusal: const NotRefused(),
-      retriedAfter: edit.lastAttempt,
-      strategyLife: entry.strategyLife,
-    ),
+  final kept = PendingOp(
+    place: entry.place,
+    work: switch (entry.work) {
+      CheckedDelete(:final seen) when replacement is PageDeleteOp =>
+        CheckedDelete(replacement, seen),
+      _ => OpWork(replacement),
+    },
+    scope: entry.scope,
+    authored: switch (expectedOf(replacement)) {
+      final revision? => KeptOverServer(
+        revision,
+        life: switch (entry.refusal) {
+          RefusedWith(
+            refusal: RejectedByServer(current: ServerSnapshot(:final life)),
+          ) =>
+            life,
+          ConflictedAtCommit() => expectedLifeOf(entry),
+          _ => null,
+        },
+      ),
+      null => authored,
+    },
+    authoredIn: edit.session.number,
+    authoredAt: now,
+    refusal: const NotRefused(),
+    retriedAfter: edit.lastAttempt,
+    strategyLife: entry.strategyLife,
   );
-  edit.effects.add(
-    OpRemoved(
-      opId,
-      RemovedByUser(UserRemoval.replacedByKeepMine, landingOf(queue, entry)),
-    ),
+  final cause = RemovedByUser(
+    UserRemoval.replacedByKeepMine,
+    landingOf(queue, entry),
   );
+  edit.replaceAt(edit.indexOf(opId), kept);
+  edit.effects.add(OpRemoved(opId, cause));
   return edit.done();
 }
 

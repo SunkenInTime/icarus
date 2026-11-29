@@ -157,3 +157,10 @@ class _RenderPressedBox extends RenderProxyBox {
     if (_amount != 0) transform.multiply(_transform);
   }
 }
+
+Widget pressScaleButton(
+  BuildContext context, {
+  required bool pressable,
+  required Widget child,
+}) =>
+    PressScale(enabled: pressable, child: child);

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,30 @@ import 'package:path/path.dart' as path;
 File libraryStoreFile(String hiveDirectory) =>
     File(path.join(hiveDirectory, 'library_store', 'library.sqlite'));
 
+const webLibraryStoreName = 'icarus-library';
+
+sealed class StorePlace {
+  const StorePlace();
+}
+
+final class StoreFile extends StorePlace {
+  const StoreFile(this.file);
+
+  final File file;
+
+  @override
+  String toString() => file.path;
+}
+
+final class StoreDatabase extends StorePlace {
+  const StoreDatabase(this.name);
+
+  final String name;
+
+  @override
+  String toString() => 'the browser database $name';
+}
+
 sealed class LibraryStoreState {
   const LibraryStoreState();
 }
@@ -20,9 +45,10 @@ final class LibraryStoreOff extends LibraryStoreState {
 }
 
 final class LibraryStoreOpening extends LibraryStoreState {
-  const LibraryStoreOpening(this.file);
+  const LibraryStoreOpening(this.place, {this.retryingAfter});
 
-  final File file;
+  final StorePlace place;
+  final LibraryStoreOpened? retryingAfter;
 }
 
 final class LibraryStoreClosed extends LibraryStoreState {
@@ -32,14 +58,14 @@ final class LibraryStoreClosed extends LibraryStoreState {
 }
 
 sealed class LibraryStoreOpened extends LibraryStoreState {
-  const LibraryStoreOpened(this.file);
+  const LibraryStoreOpened(this.place);
 
-  final File file;
+  final StorePlace place;
 }
 
 final class LibraryStoreReady extends LibraryStoreOpened {
   const LibraryStoreReady(
-    super.file,
+    super.place,
     this.store,
     this.origin,
     this.foreignNames,
@@ -53,17 +79,17 @@ final class LibraryStoreReady extends LibraryStoreOpened {
 }
 
 final class LibraryStoreHeldElsewhere extends LibraryStoreOpened {
-  const LibraryStoreHeldElsewhere(super.file);
+  const LibraryStoreHeldElsewhere(super.place);
 }
 
 final class LibraryStoreRefused extends LibraryStoreOpened {
-  const LibraryStoreRefused(super.file, this.failure);
+  const LibraryStoreRefused(super.place, this.failure);
 
   final StorageFailure failure;
 }
 
 final class LibraryStoreTooSmall extends LibraryStoreOpened {
-  const LibraryStoreTooSmall(super.file, this.maxKeyLength);
+  const LibraryStoreTooSmall(super.place, this.maxKeyLength);
 
   final int maxKeyLength;
 }
@@ -92,11 +118,16 @@ final libraryStoreProvider =
 );
 
 class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
-  LibraryStoreNotifier({this.wrapEngine});
+  LibraryStoreNotifier({
+    this.wrapEngine,
+    this.heldRetryAfter = const Duration(seconds: 1),
+  });
 
   final StorageEngine Function(StorageEngine engine)? wrapEngine;
+  final Duration heldRetryAfter;
   Future<void> _turn = Future<void>.value();
   Future<void>? _closing;
+  _OpenAsk? _asked;
 
   @override
   LibraryStoreState build() => const LibraryStoreOff();
@@ -107,18 +138,61 @@ class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
     return run;
   }
 
-  Future<LibraryStoreOpened> open(File file, {String build = ''}) {
+  Future<LibraryStoreOpened> open(StorePlace place, {String build = ''}) =>
+      _open(_OpenAsk(place, build));
+
+  Future<LibraryStoreOpened>? tryAgain() => switch ((_asked, state)) {
+        (
+          final asked?,
+          final LibraryStoreOpened refused &&
+              (LibraryStoreRefused() || LibraryStoreTooSmall())
+        ) =>
+          _open(_OpenAsk(asked.place, asked.build), retryingAfter: refused),
+        _ => null,
+      };
+
+  Future<LibraryStoreOpened> _open(
+    _OpenAsk ask, {
+    LibraryStoreOpened? retryingAfter,
+  }) {
     _closing = null;
-    return _inTurn(() async {
-      state = LibraryStoreOpening(file);
-      final opened =
-          await openLibraryStore(file, build: build, wrapEngine: wrapEngine);
+    _asked = ask;
+    final opening = _inTurn(() async {
+      state = LibraryStoreOpening(ask.place, retryingAfter: retryingAfter);
+      final opened = await openLibraryStore(
+        ask.place,
+        build: ask.build,
+        wrapEngine: wrapEngine,
+      );
       state = opened;
       return opened;
     });
+    unawaited(opening.then((opened) {
+      if (opened is LibraryStoreHeldElsewhere) _openWhenLetGo(ask);
+    }));
+    return opening;
   }
 
-  Future<void> close() => _closing ??= _inTurn(_close);
+  Future<void> _openWhenLetGo(_OpenAsk ask) async {
+    while (identical(_asked, ask) && state is LibraryStoreHeldElsewhere) {
+      await Future<void>.delayed(heldRetryAfter);
+      await _inTurn(() async {
+        if (!identical(_asked, ask) || state is! LibraryStoreHeldElsewhere) {
+          return;
+        }
+        state = await openLibraryStore(
+          ask.place,
+          build: ask.build,
+          wrapEngine: wrapEngine,
+        );
+      });
+    }
+  }
+
+  Future<void> close() {
+    _asked = null;
+    return _closing ??= _inTurn(_close);
+  }
 
   Future<void> _close() async {
     switch (state) {
@@ -135,4 +209,11 @@ class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
         break;
     }
   }
+}
+
+final class _OpenAsk {
+  _OpenAsk(this.place, this.build);
+
+  final StorePlace place;
+  final String build;
 }

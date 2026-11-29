@@ -165,7 +165,7 @@ Future<Future<LibraryStoreOpened>?> moveLibraryIntoStore(
     return null;
   }
   final opening = container.read(libraryStoreProvider.notifier).open(
-        libraryStoreFile(hiveDirectory),
+        StoreFile(libraryStoreFile(hiveDirectory)),
         build: launch.cloud is CloudStoreSend ? build : '',
       );
   final migration = switch (await opening) {
