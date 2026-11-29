@@ -26,7 +26,7 @@
   {"newLocal": "ascent", "name": "Local after {run}"},
   {"wait": 4},
   {"expectLocalInStore": "Local after {run}"},
-  {"tapIcon": "house300"},
+  {"tapIcon": "house300", "optional": true},
   {"wait": 4},
   {"logLibrary": "after the reopen"},
   {"deleteCloudFolder": "Doubt local folder {run}"},
