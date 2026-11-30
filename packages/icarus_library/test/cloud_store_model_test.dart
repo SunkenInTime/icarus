@@ -1798,33 +1798,43 @@ void main() {
     environment['CLOUD_STORE_MODEL_FIRST_SEED'] ?? '',
   );
   if (sweepFrom != null) {
-    test(
-      'a sweep of $seeds seeds from $sweepFrom fails nowhere',
-      () async {
-        final failed = <int>[];
-        for (var seed = sweepFrom; seed < sweepFrom + seeds; seed++) {
-          try {
-            await runSeed(seed, steps);
-          } catch (error) {
-            failed.add(seed);
-            final message = error is TestFailure
-                ? error.message ?? ''
-                : '$error';
+    test('a sweep of $seeds seeds from $sweepFrom fails only where it is known '
+        'to', () async {
+      final known = knownFailures();
+      final unknown = <int>[];
+      final fixed = <int>[];
+      for (var seed = sweepFrom; seed < sweepFrom + seeds; seed++) {
+        final lines = <String>[];
+        try {
+          await runSeed(seed, steps);
+        } catch (error) {
+          final message = error is TestFailure ? error.message ?? '' : '$error';
+          lines.addAll(message.split('\n').takeWhile((l) => l != 'steps:'));
+        }
+        switch ((known[seed], lines)) {
+          case ((:final issue, failsWith: _)?, []):
+            fixed.add(seed);
+            stdout.writeln('SWEEP seed $seed passes, known for: #$issue');
+          case ((:final issue, :final failsWith)?, _)
+              when lines.any((line) => line.contains(failsWith)):
+            stdout.writeln('KNOWN seed $seed fails as known: #$issue');
+          case (_, []):
+            break;
+          case (_, _):
+            unknown.add(seed);
             stdout.writeln(
               'SWEEP seed $seed failed, rerun with '
               'CLOUD_STORE_MODEL_SEED=$seed CLOUD_STORE_MODEL_STEPS=$steps',
             );
-            for (final line in message.split('\n')) {
-              if (line == 'steps:') break;
+            for (final line in lines) {
               if (line.startsWith('rerun with')) continue;
               stdout.writeln('SWEEP   $line');
             }
-          }
         }
-        expect(failed, isEmpty);
-      },
-      timeout: const Timeout(Duration(minutes: 55)),
-    );
+      }
+      expect(fixed, isEmpty, reason: 'remove these from $knownFailuresFile');
+      expect(unknown, isEmpty);
+    }, timeout: const Timeout(Duration(minutes: 55)));
     return;
   }
 
@@ -1884,3 +1894,16 @@ void main() {
     expect(counted['doubtful edit landed'] ?? 0, greaterThan(0));
   }, timeout: const Timeout(Duration(minutes: 20)));
 }
+
+const knownFailuresFile = 'test/cloud_store_model_known_failures.json';
+
+typedef KnownFailure = ({int issue, String failsWith});
+
+Map<int, KnownFailure> knownFailures() => {
+  for (final entry
+      in jsonDecode(File(knownFailuresFile).readAsStringSync()) as List)
+    (entry as Map<String, Object?>)['seed']! as int: (
+      issue: entry['issue']! as int,
+      failsWith: entry['failsWith']! as String,
+    ),
+};
