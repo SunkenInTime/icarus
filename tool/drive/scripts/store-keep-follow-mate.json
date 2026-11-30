@@ -19,7 +19,7 @@
   {"writePositions": "{out}/mate-moved.json"},
   {"signal": "mate-moved"},
   {"waitSignal": "owner-done", "seconds": 600},
-  {"waitPositions": "{out}/owner-again.json", "seconds": 30},
+  {"waitPositions": "{out}/mate-moved.json", "seconds": 30},
   {"expectSyncTooltip": "Synced", "seconds": 60},
   {"expectChipTellsServer": true},
   {"hoverAt": [28, 142]},

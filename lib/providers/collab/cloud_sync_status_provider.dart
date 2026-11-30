@@ -254,19 +254,19 @@ final storeWorkPagesProvider = StreamProvider<Set<String>?>(
   ),
 );
 
-final storeHeldGoneProvider = StreamProvider.autoDispose<bool>((ref) {
-  final owned = ref.watch(storeOwnedProvider);
-  if (owned == null) return Stream.value(false);
-  return storeFactOf(
+final storeHeldGoneProvider = StreamProvider.autoDispose<Set<String>?>(
+  (ref) => _storeRows(
     ref,
-    owned,
-    () async =>
-        (await heldConflicts(owned.store, owned.strategyId))
-            ?.any((conflict) => conflict.itemGone) ??
-        false,
-    same: (before, now) => before == now,
-  ).values;
-});
+    (owned) async =>
+        switch (await heldConflicts(owned.store, owned.strategyId)) {
+      null => null,
+      final held => {
+          for (final conflict in held)
+            if (conflict.itemGone) conflict.entry.id,
+        },
+    },
+  ),
+);
 
 final storePageBackProvider = StreamProvider<int?>((ref) {
   final owned = ref.watch(storeOwnedProvider);

@@ -1536,5 +1536,7 @@
   "storeKeepNotYet": "正在等待此页面的最新版本。收到后即可恢复你的更改。",
   "storeKeepNotYetOffline": "正在等待连接恢复。收到页面的最新版本后即可恢复你的更改。",
   "storeKeepChangedAgain": "在你选择时它又被修改了。页面显示的是较新的版本，请重新选择。",
-  "storeHeldOnOtherPage": "它在另一个页面上。前往该页面，对照着内容进行选择。"
+  "storeHeldOnOtherPage": "它在另一个页面上。前往该页面，对照着内容进行选择。",
+  "storeHeldChangedAgainAfter": "你在此之后又修改过它。丢弃我的更改会放弃两次更改；之后请重新修改。",
+  "storeHeldSomeKeepable": "其中一些可以放回，另一些不能。丢弃我的更改会放弃全部更改，包括可以放回的那些。"
 }

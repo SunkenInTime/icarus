@@ -323,6 +323,8 @@ typedef ConflictRow = ({
   String? pageId,
   bool onScreen,
   bool unsent,
+  bool pageBack,
+  bool coveredByMine,
   Version? shown,
 });
 
@@ -331,28 +333,88 @@ List<ConflictRow> conflictRowsAsDrawn(
   String? activePageId,
 ) {
   if (drawn
-      case StrategyContent(sync: CloudStrategy(:final queue, :final views))) {
+      case StrategyContent(
+        :final pages,
+        sync: CloudStrategy(:final queue, :final views),
+      )) {
+    final entries = queue.entries.toList(growable: false);
+    bool coveredAfter(int index, PendingOp held) => [
+          for (final later in entries.skip(index + 1))
+            if (later case final PendingOp mine
+                when targetOf(mine.op) == targetOf(held.op) &&
+                    views[mine.id]?.state is! NeedsUser)
+              mine,
+        ].isNotEmpty;
+    bool live(String pageId) =>
+        pages.any((page) => page.publicId == pageId && page is! TrashedPage);
     return [
-      for (final entry in queue.entries)
+      for (final (index, entry) in entries.indexed)
         if (entry case final PendingOp pending)
-          if (views[pending.id]?.state
-              case NeedsUser(
-                reason: final reason &&
-                    (ChangedUnseen() ||
-                        ChangedSinceDrawn() ||
-                        RefusedByServer(refusal: RejectedByServer()))
-              ))
+          if (views[pending.id]?.state case NeedsUser(:final reason)
+              when switch (reason) {
+                ChangedUnseen() ||
+                ChangedSinceDrawn() ||
+                RefusedByServer(refusal: RejectedByServer()) =>
+                  true,
+                RefusedAsPageDeleted() => pagesNeeded(pending.op).isNotEmpty &&
+                    pagesNeeded(pending.op).every(live),
+                _ => false,
+              })
             (
               opId: pending.id,
               pageId: pagesNeeded(pending.op).firstOrNull,
               onScreen: pagesNeeded(pending.op).isEmpty ||
                   pagesNeeded(pending.op).contains(activePageId),
               unsent: reason is ChangedUnseen,
+              pageBack: reason is RefusedAsPageDeleted,
+              coveredByMine: coveredAfter(index, pending),
               shown: serverVersionAsDrawn(queue, targetOf(pending.op)),
             ),
     ];
   }
   return const [];
+}
+
+List<ConflictRow> keepableRows(
+  List<ConflictRow> rows, {
+  Set<String> gone = const {},
+}) =>
+    [
+      for (final row in rows)
+        if (row.onScreen && !row.coveredByMine && !gone.contains(row.opId)) row,
+    ];
+
+enum KeepWaiting { nothing, forRead, forConnection, changedAgain, gone }
+
+final class KeepChoice {
+  const KeepChoice(this.rows, {this.waiting = KeepWaiting.nothing});
+
+  final List<ConflictRow> rows;
+  final KeepWaiting waiting;
+
+  bool get waitsForRead =>
+      waiting == KeepWaiting.forRead || waiting == KeepWaiting.forConnection;
+
+  KeepChoice answered(
+    KeepOutcome outcome,
+    List<ConflictRow> drawn, {
+    required bool connected,
+  }) =>
+      switch (outcome) {
+        Kept() => KeepChoice(drawn),
+        KeepNotYet() => KeepChoice(
+            rows,
+            waiting:
+                connected ? KeepWaiting.forRead : KeepWaiting.forConnection,
+          ),
+        KeepChangedAgain() =>
+          KeepChoice(drawn, waiting: KeepWaiting.changedAgain),
+        KeepGone() => KeepChoice(rows, waiting: KeepWaiting.gone),
+        KeepNotSaved() || KeepOutOfScope() || KeepInDoubt() => this,
+      };
+
+  KeepChoice redrawn(List<ConflictRow> drawn) =>
+      waitsForRead ? KeepChoice(drawn) : this;
 }
 
 sealed class KeepOutcome {

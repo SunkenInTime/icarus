@@ -151,11 +151,11 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
   }
 
   List<ConflictRow> _drawnRows = const [];
-  List<ConflictRow>? _rowsAsShown;
+  KeepChoice? _choice;
 
   Future<void> _handlePressed(_SyncStatus status) async {
     if (status == _SyncStatus.attention) {
-      _rowsAsShown = _popoverController.isOpen ? null : _drawnRows;
+      _choice = _popoverController.isOpen ? null : KeepChoice(_drawnRows);
       _popoverController.toggle();
       return;
     }
@@ -188,22 +188,19 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     }
   }
 
-  String? _keepNote;
-
   Future<void> _keep(List<ConflictRow> rows) async {
     final owned = ref.read(storeOwnedProvider);
     if (_isResolving || owned == null) return;
-    final l10n = context.l10n;
     final connected = ref.read(convexConnectionSnapshotProvider);
     setState(() {
       _isResolving = true;
-      _keepNote = null;
       _resolutionError = null;
     });
     final kept = await ref.read(storeOwnedProvider.notifier).inTurn(
           () => putMineBack(owned.store, owned.reader, owned.strategyId, rows),
         );
     if (!mounted) return;
+    final l10n = context.l10n;
     if (kept case KeepOutOfScope(:final why)) {
       AppErrorReporter.reportWarning(
         'Put mine back built a change for another page: $why',
@@ -212,21 +209,17 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     }
     setState(() {
       _isResolving = false;
+      _choice = (_choice ?? KeepChoice(_drawnRows))
+          .answered(kept, _drawnRows, connected: connected);
       switch (kept) {
         case Kept():
           _popoverController.hide();
-        case KeepNotYet():
-          _keepNote =
-              connected ? l10n.storeKeepNotYet : l10n.storeKeepNotYetOffline;
-        case KeepChangedAgain():
-          _keepNote = l10n.storeKeepChangedAgain;
-          _rowsAsShown = _drawnRows;
-        case KeepGone():
-          _keepNote = l10n.storeHeldItemGone;
         case KeepNotSaved() || KeepOutOfScope():
           _resolutionError = l10n.storeChoiceFailed;
         case KeepInDoubt():
           _resolutionError = l10n.storeChoiceInDoubt;
+        case KeepNotYet() || KeepChangedAgain() || KeepGone():
+          break;
       }
     });
   }
@@ -458,19 +451,25 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       shownPageListeningProvider.select((listening) => listening.onChip),
     );
     final storeFace = ref.watch(storeSyncFaceProvider);
-    ref.listen(storeSyncFaceProvider, (_, __) {
-      if (_keepNote != null) setState(() => _keepNote = null);
+    final activePage = ref.watch(
+      strategyPageSessionProvider.select((state) => state.activePageId),
+    );
+    List<ConflictRow> rowsOf(RemoteEditorSnapshot? snapshot) =>
+        snapshot == null
+            ? const <ConflictRow>[]
+            : conflictRowsAsDrawn(
+                ref
+                    .read(remoteEditorSnapshotProvider.notifier)
+                    .storeReadOf(snapshot),
+                activePage,
+              );
+    ref.listen(remoteEditorSnapshotProvider, (_, next) {
+      if (_choice case final choice? when choice.waitsForRead) {
+        setState(() => _choice = choice.redrawn(rowsOf(next.valueOrNull)));
+      }
     });
-    final drawnSnapshot = ref.watch(remoteEditorSnapshotProvider).valueOrNull;
-    final conflictRows = _drawnRows = drawnSnapshot == null
-        ? const <ConflictRow>[]
-        : conflictRowsAsDrawn(
-            ref
-                .read(remoteEditorSnapshotProvider.notifier)
-                .storeReadOf(drawnSnapshot),
-            ref.watch(strategyPageSessionProvider
-                .select((state) => state.activePageId)),
-          );
+    final conflictRows = _drawnRows =
+        rowsOf(ref.watch(remoteEditorSnapshotProvider).valueOrNull);
     ref.watch(storeUndoBlockedProvider);
     ref.watch(storeWorkPagesProvider);
     final syncTooltip = storeFace != null
@@ -537,12 +536,11 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         resolutionError: _resolutionError,
         onRetry: _retry,
         onRetryPictures: _retryPictures,
-        heldGone: ref.watch(storeHeldGoneProvider).valueOrNull ?? false,
+        goneOps: ref.watch(storeHeldGoneProvider).valueOrNull ?? const {},
         onDiscardMine: () => _storeChoice(discardMine),
         onDiscardPageBack: () => _storeChoice(discardPageBack),
-        conflictRows: _rowsAsShown ?? conflictRows,
-        keepNote: _keepNote,
-        onKeep: () => _keep(_rowsAsShown ?? conflictRows),
+        choice: _choice ?? KeepChoice(conflictRows),
+        onKeep: (rows) => _keep(rows),
         onGoToPage: (pageId) {
           _popoverController.hide();
           unawaited(ref
@@ -728,11 +726,10 @@ class _SyncStatusPopover extends StatelessWidget {
     required this.resolutionError,
     required this.onRetry,
     required this.onRetryPictures,
-    required this.heldGone,
+    required this.goneOps,
     required this.onDiscardMine,
     required this.onDiscardPageBack,
-    required this.conflictRows,
-    required this.keepNote,
+    required this.choice,
     required this.onKeep,
     required this.onGoToPage,
     required this.onUseCloudVersions,
@@ -778,12 +775,11 @@ class _SyncStatusPopover extends StatelessWidget {
   final String? resolutionError;
   final Future<void> Function() onRetry;
   final Future<void> Function() onRetryPictures;
-  final bool heldGone;
+  final Set<String> goneOps;
   final Future<void> Function() onDiscardMine;
   final Future<void> Function() onDiscardPageBack;
-  final List<ConflictRow> conflictRows;
-  final String? keepNote;
-  final Future<void> Function() onKeep;
+  final KeepChoice choice;
+  final Future<void> Function(List<ConflictRow> rows) onKeep;
   final void Function(String pageId) onGoToPage;
   final Future<void> Function() onUseCloudVersions;
   final Future<void> Function() onKeepBoth;
@@ -867,11 +863,26 @@ class _SyncStatusPopover extends StatelessWidget {
               if (held.containsKey(HeldFor.conflict) &&
                   held.containsKey(HeldFor.unsentConflict))
                 l10n.storeHeldBothConflicts,
-              if (heldGone) l10n.storeHeldItemGone,
-              if (conflictRows.isNotEmpty &&
-                  !conflictRows.any((row) => row.onScreen))
+              if (choice.rows.any((row) => goneOps.contains(row.opId)) ||
+                  choice.waiting == KeepWaiting.gone)
+                l10n.storeHeldItemGone,
+              if (choice.rows.any((row) => row.onScreen && row.coveredByMine))
+                l10n.storeHeldChangedAgainAfter,
+              if (keepableRows(choice.rows, gone: goneOps).isNotEmpty &&
+                  keepableRows(choice.rows, gone: goneOps).length <
+                      choice.rows.length)
+                l10n.storeHeldSomeKeepable,
+              if (choice.rows.isNotEmpty &&
+                  !choice.rows.any((row) => row.onScreen))
                 l10n.storeHeldOnOtherPage,
-              if (keepNote case final note?) note,
+              if (switch (choice.waiting) {
+                KeepWaiting.forRead => l10n.storeKeepNotYet,
+                KeepWaiting.forConnection => l10n.storeKeepNotYetOffline,
+                KeepWaiting.changedAgain => l10n.storeKeepChangedAgain,
+                KeepWaiting.gone || KeepWaiting.nothing => null,
+              }
+                  case final note?)
+                note,
             ].join(l10n.commonSentenceSpace),
           _ => storeSyncExplanation(l10n, face),
         },
@@ -906,29 +917,30 @@ class _SyncStatusPopover extends StatelessWidget {
                         child: Text(l10n.syncButtonRetrySync),
                       ),
                   },
-                if (!heldGone &&
-                    conflictRows.isNotEmpty &&
-                    !conflictRows.any((row) => row.onScreen))
+                if (choice.rows.isNotEmpty &&
+                    !choice.rows.any((row) => row.onScreen) &&
+                    choice.rows.first.pageId != null)
                   ShadButton(
                     size: ShadButtonSize.sm,
                     expands: false,
-                    onPressed: isResolving || conflictRows.first.pageId == null
+                    onPressed: isResolving
                         ? null
-                        : () => onGoToPage(conflictRows.first.pageId!),
+                        : () => onGoToPage(choice.rows.first.pageId!),
                     child: Text(l10n.syncButtonGoToPage),
                   ),
-                if (!heldGone && conflictRows.any((row) => row.onScreen))
+                if (keepableRows(choice.rows, gone: goneOps)
+                    case final keepable when keepable.isNotEmpty)
                   ShadButton(
                     size: ShadButtonSize.sm,
                     expands: false,
-                    onPressed: isResolving ||
-                            keepNote == l10n.storeKeepNotYet ||
-                            keepNote == l10n.storeKeepNotYetOffline
+                    onPressed: isResolving || choice.waitsForRead
                         ? null
-                        : onKeep,
-                    child: Text(held.containsKey(HeldFor.conflict)
-                        ? l10n.syncButtonPutMineBack
-                        : l10n.syncButtonSendMine),
+                        : () => onKeep(keepable),
+                    child: Text(
+                      keepable.every((row) => !row.unsent && !row.pageBack)
+                          ? l10n.syncButtonPutMineBack
+                          : l10n.syncButtonSendMine,
+                    ),
                   ),
               ],
             ),
