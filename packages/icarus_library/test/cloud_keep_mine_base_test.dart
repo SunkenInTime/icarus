@@ -588,6 +588,87 @@ void main() {
     expect(server.landed('other'), isTrue);
   });
 
+  test('a second refusal on the same page while its read is owed adds to the '
+      'one debt: a read taken before the second refusal that does not show '
+      'its row does not pay it, one read after both does; an edit on that '
+      'page cannot be sent meanwhile, so only work already in flight can be '
+      'refused again', () async {
+    final store = await drawn(startRows());
+    await commit(
+      store,
+      movePatch('mine', x: 30, merge: drag),
+      made: MadeChecked(),
+    );
+    await commit(
+      store,
+      movePatch('second', elementId: 'e2', x: 40, merge: drag),
+      made: MadeChecked(),
+    );
+    final server = Server()
+      ..rows = withOp(
+        withOp(startRows(), movePatch('their-move', x: 70)),
+        movePatch('their-e2', elementId: 'e2', x: 80),
+      );
+    final sent = await claimAll(store);
+    expect(sent.ops.map((op) => op.opId), ['mine', 'second']);
+    final answers = [for (final op in sent.ops) server.apply(clientId, op)];
+    await recordAll(store, [
+      OpAnswered(sent.attempt, answers.first, point: tick()),
+    ]);
+    expect(owedReads((await syncOf(store)).queue), {
+      const PageResult('page-a'),
+    });
+    final early = tick();
+    await recordAll(store, [
+      OpAnswered(sent.attempt, answers.last, point: tick()),
+    ]);
+    expect(owedReads((await syncOf(store)).queue), {
+      const PageResult('page-a'),
+    });
+    await commit(store, movePatch('third', elementId: 'e1', x: 5, expected: 2));
+    final third = (await syncOf(store)).views['third']!;
+    expect(third.holds, contains(const AwaitingResult(PageResult('page-a'))));
+    expect(third.sendable, isFalse);
+    final session = (await syncOf(store)).queue.session.number;
+    await recordAll(store, [
+      BaseArrived(
+        pageReadOf(
+          withOp(startRows(), movePatch('their-move', x: 70)),
+          'page-a',
+        ),
+        session: session,
+        point: early,
+      ),
+    ]);
+    expect(owedReads((await syncOf(store)).queue), {
+      const PageResult('page-a'),
+    });
+    expect(
+      await keepMine(
+        store,
+        movePatch('kept-second', elementId: 'e2', x: 40, expected: 2),
+        opId: 'second',
+      ),
+      isA<RowNotReadYet>(),
+    );
+    await recordAll(store, [
+      await arrivalIn(store, pageReadOf(server.rows, 'page-a')),
+    ]);
+    expect(owedReads((await syncOf(store)).queue), isEmpty);
+    expect(
+      await keepMine(
+        store,
+        movePatch('kept-second', elementId: 'e2', x: 40, expected: 2),
+        opId: 'second',
+      ),
+      isNull,
+    );
+    expect(
+      await keepMine(store, movePatch('kept', x: 30, expected: 2)),
+      isNull,
+    );
+  });
+
   test('a purged item: once the read the refusal owes arrives without the '
       'row, keep mine answers that the item is gone, the same after a '
       'reopen', () async {
