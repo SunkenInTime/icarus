@@ -6779,6 +6779,40 @@
   "@storeEditSaveInDoubt": {
     "description": "Draft for Dara. Toast when saving the canvas stopped without an answer, so it may or may not have been saved."
   },
+  "storePagesChangedMeanwhile": "A teammate changed the pages at the same time, so your change to them wasn't saved. The pages show theirs now.",
+  "@storePagesChangedMeanwhile": {
+    "description": "Draft for Dara. Toast when adding, deleting, renaming, reordering or restoring a page was refused twice because the pages changed in between. The pages bar shows the stored pages again."
+  },
+  "storePageChangePageGone": "That page was deleted, so your change to it wasn't saved.",
+  "@storePageChangePageGone": {
+    "description": "Draft for Dara. Toast when renaming or reordering a page was refused because the page had been deleted."
+  },
+  "storePageChangeNotSaved": "Icarus couldn't save your change to the pages on this computer. Try again.",
+  "@storePageChangeNotSaved": {
+    "description": "Draft for Dara. Toast when a change to the pages could not be saved because of a problem with this computer's copy of the library. Nothing changed."
+  },
+  "storePageChangeInDoubt": "Icarus isn't sure your change to the pages was saved. The pages will be right again once your library reopens.",
+  "@storePageChangeInDoubt": {
+    "description": "Draft for Dara. Toast when saving a change to the pages stopped without an answer, so it may or may not have been saved. Until the library reopens the pages bar shows the pages from before the change; once it reopens they are drawn from what was stored."
+  },
+  "storeCopyNeedsContent": "'{name}' hasn't loaded on this computer yet, so it can't be duplicated. Open it while you're online, then try again.",
+  "@storeCopyNeedsContent": {
+    "description": "Draft for Dara. Toast when duplicating a page was refused because this computer has not read that page's content yet. Nothing was added.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "storeCopyCannotCopy": "'{name}' holds something this version of Icarus can't copy, so it wasn't duplicated. Update Icarus, then try again.",
+  "@storeCopyCannotCopy": {
+    "description": "Draft for Dara. Toast when duplicating a page was refused because the page holds an item this build cannot read or send. Nothing was added.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "storeEditHeldItemGone": "A teammate removed or replaced this first, so your change wasn't sent. The sync button holds it, and the page shows their version once your latest edits are saved.",
   "@storeEditHeldItemGone": {
     "description": "Draft for Dara. Toast when the store kept the player's change aside because a teammate deleted or replaced the item first. The page shows the teammate's version once the player's latest edits are saved."

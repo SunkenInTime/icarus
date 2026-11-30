@@ -25,8 +25,20 @@ import 'package:icarus_library/icarus_library.dart'
         ChangeHeldForUser,
         ChangeWritten,
         Committed,
+        ContentSeen,
+        ElementKey,
         LibraryStore,
-        Row;
+        LineupGroupKey,
+        PageContent,
+        PageSettingsRow,
+        Row,
+        RowKey,
+        SeenElement,
+        SeenLineupGroup,
+        SeenPart,
+        SeenSettings,
+        SettingsStored,
+        contentSeenOf;
 
 class ActivePageLiveSyncState {
   const ActivePageLiveSyncState({
@@ -1205,6 +1217,59 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
         for (final edit in edits) edit.key: _hydratedBaseByEntityKey[edit.key],
       },
     );
+  }
+
+  ContentSeen? contentSeenAsDrawn(
+    String strategyPublicId,
+    PageContent stored,
+  ) {
+    final pageId = stored.page.publicId;
+    if (state.strategyPublicId != strategyPublicId ||
+        state.hydratedPageId != pageId) {
+      return null;
+    }
+    final drawn = <RowKey, (EntitySyncKey, NormalizedEntity)>{
+      for (final MapEntry(:key, :value) in _hydratedBaseByEntityKey.entries)
+        if (key.pageId == pageId)
+          if (rowKeyOf(strategyPublicId, key) case final row?)
+            row: (key, value),
+    };
+    SeenPart partOf(RowKey key) => switch (key) {
+          ElementKey(:final id) => SeenElement(id),
+          LineupGroupKey(:final id) => SeenLineupGroup(id),
+          _ => const SeenSettings(),
+        };
+    const notAsDrawn = 'not as drawn';
+    final digests = <SeenPart, String>{};
+    final storedLive = <RowKey>{};
+    for (final row in [
+      if (stored.settings case SettingsStored(:final row)) row,
+      ...stored.elements,
+      ...stored.lineupGroups,
+    ]) {
+      final live = contentSeenOf([row]).digests;
+      if (live.isEmpty) continue;
+      storedLive.add(row.key);
+      final part = partOf(row.key);
+      switch (drawn[row.key]) {
+        case null when row is PageSettingsRow:
+          digests[part] = live.values.single;
+        case null:
+          break;
+        case (final key, final base):
+          final now = storedEntityOf(strategyPublicId, key, row);
+          digests[part] =
+              entitiesEquivalent(base, now) ? live.values.single : notAsDrawn;
+      }
+    }
+    for (final MapEntry(key: row, value: (_, base)) in drawn.entries) {
+      if (!storedLive.contains(row) &&
+          !base.deleted &&
+          (row is ElementKey || row is LineupGroupKey)) {
+        digests[partOf(row)] = notAsDrawn;
+      }
+    }
+    return ContentSeen(digests);
   }
 
   void takeStoreRow(RemoteEditorSnapshot drawn, EntitySyncKey key) {

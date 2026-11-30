@@ -49,17 +49,17 @@ class StrategyCapabilities {
     );
   }
 
-  StrategyCapabilities withoutPageStructure({required bool pageLoading}) =>
+  StrategyCapabilities storeOwned({required bool pageLoading}) =>
       StrategyCapabilities(
         canRenameStrategy: false,
         canDeleteStrategy: canDeleteStrategy,
         canDuplicateStrategy: canDuplicateStrategy,
         canMoveStrategy: canMoveStrategy,
         canEditPages: canEditPages && !pageLoading,
-        canAddPage: false,
-        canRenamePage: false,
-        canDeletePage: false,
-        canReorderPages: false,
+        canAddPage: canAddPage,
+        canRenamePage: canRenamePage,
+        canDeletePage: canDeletePage,
+        canReorderPages: canReorderPages,
         canCreateFolder: canCreateFolder,
         canEditFolder: canEditFolder,
         canDeleteFolder: canDeleteFolder,

@@ -2622,6 +2622,8 @@ extension _CloudStore on LibraryStore {
         loaded.disk.pictures[digestOf(pagePublicId)],
       )) {
         (true, final stored?) => ContentShown(pictures: stored.pictures),
+        (false, _) when contentKnown(loaded.current, pagePublicId) =>
+          ContentShown(),
         _ => const ContentNotRead(),
       };
 

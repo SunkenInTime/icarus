@@ -25,6 +25,7 @@ import 'package:icarus/strategy/autosave_before_exit.dart';
 import 'package:icarus/strategy/open_seen.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/l10n/page_names.dart';
 import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/action_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
@@ -73,6 +74,16 @@ import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
+import 'package:icarus/strategy/store_page_commit.dart'
+    show
+        NotSavedHereFace,
+        PageChangeInDoubtFace,
+        PageChangeNotSavedFace,
+        PageChangePageGoneFace,
+        StoreCommitFace,
+        faceOfHeld,
+        pageChangeFaceOf;
+import 'package:icarus/strategy/store_page_structure.dart';
 import 'package:icarus/services/image_file_name.dart';
 
 export 'package:icarus/strategy/strategy_models.dart'
@@ -1051,6 +1062,7 @@ class StrategyProvider extends Notifier<StrategyState> {
   }
 
   Future<void> reorderPage(int oldIndex, int newIndex) async {
+    if (_storeOwnsPages) return _reorderPageThroughStore(oldIndex, newIndex);
     if (!_currentStrategyCanEditPages()) return;
     if (oldIndex == newIndex) return;
 
@@ -1924,6 +1936,7 @@ class StrategyProvider extends Notifier<StrategyState> {
   /// page_made_here.dart).
   Future<NewPageGaps> addPage([String? name]) async {
     const none = (unsavedEdits: false, waitingForCloud: false, notSaved: false);
+    if (_storeOwnsPages) return _addPageThroughStore(name);
     if (!_currentStrategyCanEditPages()) return none;
     if (_currentStrategyIsCloud()) {
       final strategyId = state.strategyId;
@@ -2107,6 +2120,160 @@ class StrategyProvider extends Notifier<StrategyState> {
     return none;
   }
 
+  bool get _storeOwnsPages =>
+      _currentStrategyIsCloud() && ref.container.read(storeOwnedOpenProvider);
+
+  StrategyCapabilities get _storeCapabilities =>
+      ref.container.read(currentStrategyCapabilitiesProvider);
+
+  Future<void> _reorderPageThroughStore(int oldIndex, int newIndex) async {
+    final drawn = ref.read(drawnCloudPagesProvider)?.pages;
+    if (!_storeCapabilities.canReorderPages ||
+        oldIndex == newIndex ||
+        drawn == null ||
+        oldIndex < 0 ||
+        oldIndex >= drawn.length ||
+        newIndex < 0 ||
+        newIndex > drawn.length) {
+      return;
+    }
+    final ordered = [for (final page in drawn) page.publicId];
+    final moved = ordered.removeAt(oldIndex);
+    final at = newIndex.clamp(0, ordered.length);
+    _toldOfPageChange(
+      await ref.read(storePageStructureProvider).reorder(
+            moved,
+            after: ordered.take(at).toList().reversed.toList(),
+          ),
+    );
+  }
+
+  Future<bool> _deletePageThroughStore(String pageId) async {
+    final strategyId = state.strategyId;
+    final pages = ref.read(drawnCloudPagesProvider)?.pages;
+    if (!_storeCapabilities.canDeletePage ||
+        strategyId == null ||
+        pages == null ||
+        pages.length <= 1) {
+      return false;
+    }
+    final session = ref.read(strategyPageSessionProvider.notifier);
+    final activePageId =
+        ref.read(strategyPageSessionProvider).activePageId ??
+            pages.first.publicId;
+    final onScreen = activePageId == pageId;
+    final nextActivePageId = onScreen
+        ? pages
+                .where((page) => page.publicId != pageId && page.opens)
+                .firstOrNull
+                ?.publicId ??
+            activePageId
+        : activePageId;
+    if (onScreen) {
+      final handover = await session.flushCurrentPage();
+      if (state.strategyId != strategyId) return false;
+      switch (handover) {
+        case SavedToLibrary() || QueuedForServer() || NothingToHandOver():
+          break;
+        case HeldOnCanvas(:final reason):
+          ref.read(storeEditNoticeProvider)(faceOfHeldCanvas(reason));
+          return false;
+        case NothingShown():
+          ref.read(storeEditNoticeProvider)(const NotSavedHereFace());
+          return false;
+      }
+    }
+    final sync = ref.read(activePageLiveSyncProvider.notifier);
+    final deleted = _toldOfPageChange(
+      await ref.read(storePageStructureProvider).delete(
+            pageId,
+            asDrawn: (stored) => onScreen
+                ? sync.contentSeenAsDrawn(strategyId, stored)
+                : null,
+          ),
+      notMade: null,
+    );
+    if (deleted &&
+        state.strategyId == strategyId &&
+        nextActivePageId != activePageId) {
+      await session.setActivePageAnimated(
+        nextActivePageId,
+        direction: PageTransitionDirection.forward,
+      );
+    }
+    return deleted;
+  }
+
+  Future<NewPageGaps> _addPageThroughStore(String? name) async {
+    const none = (unsavedEdits: false, waitingForCloud: false, notSaved: false);
+    if (!_storeCapabilities.canAddPage) return none;
+    final strategyId = state.strategyId;
+    final sourcePageId = ref.read(strategyPageSessionProvider).activePageId;
+    if (strategyId == null || sourcePageId == null) return none;
+    final handover =
+        await ref.read(strategyPageSessionProvider.notifier).flushCurrentPage();
+    if (state.strategyId != strategyId) return none;
+    final pageId = const Uuid().v4();
+    final added = _toldOfPageChange(
+      await ref.read(storePageStructureProvider).addCopy(
+            newPageId: pageId,
+            sourcePageId: sourcePageId,
+            name: name,
+          ),
+      nameOf: _shownPageName,
+    );
+    if (!added || state.strategyId != strategyId) return none;
+    await ref.read(strategyPageSessionProvider.notifier).setActivePageAnimated(
+          pageId,
+          direction: PageTransitionDirection.forward,
+        );
+    return (
+      unsavedEdits: switch (handover) {
+        HeldOnCanvas() || NothingShown() => true,
+        SavedToLibrary() || QueuedForServer() || NothingToHandOver() => false,
+      },
+      waitingForCloud: false,
+      notSaved: false,
+    );
+  }
+
+  String _shownPageName(String pageId) {
+    final page = ref.read(drawnCloudPagesProvider)?.byId(pageId);
+    if (page == null) return pageId;
+    return shownPageName(
+      ref.read(l10nProvider),
+      name: page.name,
+      isAutoNamed: page.isAutoNamed,
+    );
+  }
+
+  bool _toldOfPageChange(
+    PageChange change, {
+    StoreCommitFace? notMade = const PageChangePageGoneFace(),
+    String Function(String pageId)? nameOf,
+  }) {
+    final StoreCommitFace? face;
+    switch (change) {
+      case PageChangeWritten():
+        return true;
+      case PageChangeAlreadyStored() || PageChangeNotOwned():
+        return false;
+      case PageChangeNotMade():
+        face = notMade;
+      case PageChangeHeld(:final reason):
+        face = faceOfHeld(reason);
+      case PageChangeRefused(:final refusal):
+        face = pageChangeFaceOf(refusal, nameOf: nameOf ?? _shownPageName);
+      case PageChangeNotSaved():
+        face = const PageChangeNotSavedFace();
+      case PageChangeInDoubt():
+        face = const PageChangeInDoubtFace();
+    }
+    if (face != null) ref.read(storeEditNoticeProvider)(face);
+    unawaited(ref.read(remoteEditorSnapshotProvider.notifier).refresh());
+    return false;
+  }
+
   /// The ops that put a copy of the cloud page on screen, [pageId], onto
   /// [newPageId] (see pageCopyContentOps), or null when the canvas does not
   /// show it.
@@ -2138,11 +2305,18 @@ class StrategyProvider extends Notifier<StrategyState> {
   }
 
   Future<void> renamePage(String pageId, String newName) async {
-    if (!_currentStrategyCanEditPages()) return;
     final trimmed = newName.trim();
     if (trimmed.isEmpty) {
       return;
     }
+    if (_storeOwnsPages) {
+      if (!_storeCapabilities.canRenamePage) return;
+      _toldOfPageChange(
+        await ref.read(storePageStructureProvider).rename(pageId, trimmed),
+      );
+      return;
+    }
+    if (!_currentStrategyCanEditPages()) return;
 
     if (_currentStrategyIsCloud()) {
       final page = ref.read(drawnCloudPagesProvider)?.byId(pageId);
@@ -2183,6 +2357,7 @@ class StrategyProvider extends Notifier<StrategyState> {
   /// server's trash, restorable for 30 days. A page someone else deleted
   /// first lands as a no-op and returns false: this call did not delete it.
   Future<bool> deletePage(String pageId) async {
+    if (_storeOwnsPages) return _deletePageThroughStore(pageId);
     if (!_currentStrategyCanEditPages()) return false;
     if (_currentStrategyIsCloud()) {
       final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;

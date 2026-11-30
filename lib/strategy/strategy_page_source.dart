@@ -107,6 +107,18 @@ enum HeldReason {
   saveInDoubt,
 }
 
+StoreCommitFace faceOfHeldCanvas(HeldReason reason) => switch (reason) {
+      HeldReason.saveInDoubt => const SaveInDoubtFace(),
+      HeldReason.strategyMissing => const StrategyGoneFace(),
+      HeldReason.noAccount => const OtherAccountFace(),
+      HeldReason.pageMissing ||
+      HeldReason.libraryWriteFailed ||
+      HeldReason.noServerRead ||
+      HeldReason.outboxWriteFailed ||
+      HeldReason.storeRefused =>
+        const NotSavedHereFace(),
+    };
+
 PageHandover _settled(PageHandover handover, {required bool anythingUnsaved}) =>
     (handover is HeldOnCanvas || handover is NothingShown) && !anythingUnsaved
         ? const NothingToHandOver()

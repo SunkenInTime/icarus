@@ -7,6 +7,11 @@ import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
+import 'package:icarus/strategy/store_page_structure.dart';
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show storeOwnedOpenProvider;
+import 'package:icarus_library/icarus_library.dart'
+    show DeletedByName, DeletedByYou, DeleterUnknown;
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 /// The cloud strategy's deleted pages that can still be restored: who
@@ -57,12 +62,41 @@ class _RecentlyDeletedDialogState extends ConsumerState<RecentlyDeletedDialog> {
     super.dispose();
   }
 
+  Future<List<TrashedPage>> _trashed() async {
+    if (!ref.read(storeOwnedOpenProvider)) {
+      return ref
+          .read(convexStrategyRepositoryProvider)
+          .listTrashedPages(widget.strategyPublicId);
+    }
+    final offered =
+        await ref.read(storePageStructureProvider).offeredForRestore();
+    if (offered == null) throw StateError('The store could not be read.');
+    final now = clock.now();
+    return [
+      for (final page in offered)
+        if (page.deletedAt ?? now case final deletedAt)
+          TrashedPage(
+            pageId: page.publicId,
+            name: page.name,
+            deletedAt: deletedAt,
+            restorableUntil: page.restorableUntil ??
+                deletedAt.add(const Duration(days: pageTrashRetentionDays)),
+            deletedByName: switch (page.deletedBy) {
+              DeletedByName(:final name) => name,
+              DeletedByYou() || DeleterUnknown() => null,
+            },
+            deletedByYou: switch (page.deletedBy) {
+              DeletedByYou() => true,
+              DeletedByName() || DeleterUnknown() => false,
+            },
+          ),
+    ]..sort((a, b) => b.deletedAt.compareTo(a.deletedAt));
+  }
+
   Future<void> _load() async {
     setState(() => _loadFailed = false);
     try {
-      final pages = await ref
-          .read(convexStrategyRepositoryProvider)
-          .listTrashedPages(widget.strategyPublicId);
+      final pages = await _trashed();
       if (!mounted) return;
       setState(() => _pages = pages);
     } catch (_) {
@@ -89,8 +123,11 @@ class _RecentlyDeletedDialogState extends ConsumerState<RecentlyDeletedDialog> {
           _rows[page.pageId] = _RowState.gone;
         case DeletedPageRestore.failed:
           _rows[page.pageId] = _RowState.failed;
+        case DeletedPageRestore.toldWhy:
+          _rows.remove(page.pageId);
       }
     });
+    if (outcome == DeletedPageRestore.toldWhy) await _load();
   }
 
   @override

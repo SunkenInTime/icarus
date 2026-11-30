@@ -3234,6 +3234,21 @@ Future<void> _run(Map<String, dynamic> step) async {
         ((step['page'] ?? 0) as num).toInt(),
         value as String,
       ));
+    case 'storeCopiesOf':
+      _log(await storeCopiesOf(
+        c,
+        value as String,
+        pageName: step['page'] as String,
+        server: step['server'] == true,
+        remember: step['remember'] as String?,
+        expect: step['expect'] as String?,
+      ));
+    case 'storeExpectPageOrder':
+      _log(await storeExpectPageOrder(
+        c,
+        [for (final name in value as List) name as String],
+        Duration(seconds: ((step['seconds'] ?? 30) as num).toInt()),
+      ));
     case 'storeExpectPage':
       _log(await storeExpectPage(
         c,

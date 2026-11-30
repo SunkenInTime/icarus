@@ -1594,7 +1594,9 @@ next commit. Drawing a page loads the pages that hold
 the rows its queued and landed work act on, so a page draws the same in a
 fresh store as in a warm one. An edit finds its row the same way, so an
 element shown only by landed or queued work can be edited. A page whose
-content no stored result covers, and every page of a held strategy, says
+content no stored result covers, unless its own add is still in this queue
+(`contentKnown`: a page added here, offline or not yet read, draws what its
+add and the work after it hold), and every page of a held strategy, says
 `ContentNotRead` instead of looking empty, and copying such a page is
 refused (`CopyNeedsContent`). `commitAs` and `commitAllAs` add edits.
 `record` takes a list of events and first records any passed resend window, so
