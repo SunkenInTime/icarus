@@ -755,30 +755,32 @@ final class Model {
   }
 
   Set<String> restoresDrawnFromTheirRecordNow() {
-    final shown = client.queue.shown;
-    bool left(String page) =>
-        client.base.page(page) == null &&
-        !shown.trashListed.entries.any((listed) => listed.publicId == page);
+    final queue = client.queue;
     final recorded = {
-      for (final work in client.queue.landed)
+      for (final work in queue.landed)
         if (work case LandedWork(
           op: PageRestoreOp(:final opId, :final pagePublicId),
           restoredRow: _?,
-        ) when left(pagePublicId))
+        ))
           opId: pagePublicId,
-      for (final entry in client.queue.entries.whereType<PendingOp>())
+      for (final entry in queue.entries.whereType<PendingOp>())
         if (entry case PendingOp(
           op: PageRestoreOp(:final opId, :final pagePublicId),
           authored: AuthoredRow(restoredRow: _?),
-          refusal: NotRefused(),
-        ) when left(pagePublicId))
+        ))
           opId: pagePublicId,
     };
     if (recorded.isEmpty) return const {};
     final visible = client.visible;
-    return {
+    final live = {
       for (final MapEntry(key: opId, value: page) in recorded.entries)
-        if (visible.page(page) is LivePage) opId,
+        if (visible.page(page) is LivePage) opId: page,
+    };
+    if (live.isEmpty) return const {};
+    final unrecorded = visibleOf(client.base, withoutRestoredRows(queue));
+    return {
+      for (final MapEntry(key: opId, value: page) in live.entries)
+        if (unrecorded.page(page) is! LivePage) opId,
     };
   }
 
@@ -3183,6 +3185,48 @@ Set<String> pagesLeftBy(List<RowDecision> decisions) {
       if (value is PageLeft) key,
   };
 }
+
+CloudQueue withoutRestoredRows(CloudQueue queue) => CloudQueue(
+  entries: [
+    for (final entry in queue.entries)
+      switch (entry) {
+        PendingOp(authored: final AuthoredRow row) => entry.copyWith(
+          authored: AuthoredRow(
+            revision: row.revision,
+            life: row.life,
+            digest: row.digest,
+            payloadVersion: row.payloadVersion,
+            produces: row.produces,
+            movedRow: row.movedRow,
+          ),
+        ),
+        _ => entry,
+      },
+  ],
+  attempts: queue.attempts,
+  landed: [
+    for (final work in queue.landed)
+      LandedWork(
+        attempt: work.attempt,
+        position: work.position,
+        op: work.op,
+        revision: work.revision,
+        life: work.life,
+        shape: work.shape,
+        own: work.own,
+        firstSentAt: work.firstSentAt,
+        produced: work.produced,
+        movedRow: work.movedRow,
+        shownWithout: work.shownWithout,
+        answeredAt: work.answeredAt,
+      ),
+  ],
+  nextAttempt: queue.nextAttempt,
+  nextSession: queue.nextSession,
+  shown: queue.shown,
+  strategy: queue.strategy,
+  session: queue.session,
+);
 
 const knownFailuresFile = 'test/cloud_model_known_failures.json';
 
