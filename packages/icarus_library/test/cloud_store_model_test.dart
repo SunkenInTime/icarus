@@ -1805,11 +1805,19 @@ void main() {
         for (var seed = sweepFrom; seed < sweepFrom + seeds; seed++) {
           try {
             await runSeed(seed, steps);
-          } on TestFailure catch (failure) {
+          } catch (error) {
             failed.add(seed);
-            for (final line in (failure.message ?? '').split('\n')) {
+            final message = error is TestFailure
+                ? error.message ?? ''
+                : '$error';
+            stdout.writeln(
+              'SWEEP seed $seed failed, rerun with '
+              'CLOUD_STORE_MODEL_SEED=$seed CLOUD_STORE_MODEL_STEPS=$steps',
+            );
+            for (final line in message.split('\n')) {
               if (line == 'steps:') break;
-              stdout.writeln('SWEEP $line');
+              if (line.startsWith('rerun with')) continue;
+              stdout.writeln('SWEEP   $line');
             }
           }
         }
