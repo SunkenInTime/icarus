@@ -2356,6 +2356,8 @@ extension _CloudStore on LibraryStore {
       return Refused(refusal);
     }
     final now = _cloudNow();
+    final held = cloud.queue.current;
+    final summaryHeld = _summaries[cloud.strategy.digest];
     final outcomes = <ReportOutcome>[];
     final decisions = <RowDecision>[];
     final taken = _Taken();
@@ -2419,7 +2421,9 @@ extension _CloudStore on LibraryStore {
       (summary) => Recorded(outcomes: outcomes, summary: summary),
       taken: taken,
     );
-    if (result case Saved(:final value)) {
+    if (result case Saved(:final value)
+        when value.summary != summaryHeld ||
+            !queue.movedOnlyStampsFrom(held, now)) {
       _emit(
         StrategyRefreshed(
           strategyPublicId: strategyPublicId,

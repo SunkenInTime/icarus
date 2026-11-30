@@ -45,6 +45,16 @@ int? labelOf(QueueEvent event) => switch (event) {
   _ => null,
 };
 
+bool sameTally(Tally a, Tally b) =>
+    a.standing == b.standing &&
+    const MapEquality<Underway, int>().equals(a.waiting, b.waiting) &&
+    const MapEquality<Attention, int>().equals(a.attention, b.attention) &&
+    a.unreadable == b.unreadable &&
+    a.readsOwed == b.readsOwed &&
+    a.readsRefused == b.readsRefused &&
+    a.setAside == b.setAside &&
+    a.notYetRead == b.notYetRead;
+
 void count(String what, [int by = 1]) =>
     reached[what] = (reached[what] ?? 0) + by;
 
@@ -335,6 +345,31 @@ final class Model {
     }
   }
 
+  void checkOnlyStampsMovedShowsNothingNew(
+    CloudQueue before,
+    QueueEvent event,
+    CloudQueue after,
+    String label,
+  ) {
+    if (event is! BaseArrived || !after.movedOnlyStampsFrom(before, clock)) {
+      return;
+    }
+    final viewsBefore = entryViews(before, clock);
+    final viewsAfter = entryViews(after, clock);
+    if (!const MapEquality<String, EntryView>().equals(
+          viewsBefore,
+          viewsAfter,
+        ) ||
+        !sameTally(Tally.of(before, clock), Tally.of(after, clock)) ||
+        visibleOf(client.base, before) != visibleOf(client.base, after)) {
+      throw StateError(
+        '$label moved only result stamps in the queue and still changed what '
+        'the strategy shows',
+      );
+    }
+    count('results that moved only stamps, showing nothing new');
+  }
+
   void checkJustified() {
     for (final work in client.queue.landed) {
       final produced = work.produced;
@@ -457,6 +492,7 @@ final class Model {
     if (opened > 0) count('sessions opened, checked against the model');
     checkNothingTakenGoesBack(before, result.queue, label);
     checkItemOrder(before, result);
+    checkOnlyStampsMovedShowsNothingNew(before, event, result.queue, label);
     if (result case NotApplicable(:final queue)) client.queue = queue;
     log.add(
       '$label -> ${switch (result) {
@@ -2906,6 +2942,7 @@ const minimums = {
   'a row replaced since the draw, held for the user': 1,
   'a row deleted since the draw, held for the user': 1,
   'page reads deferred, moving no order': 8,
+  'results that moved only stamps, showing nothing new': 1000,
   'taken content checked not to go back': 100000,
   'taken content of a page not shown checked not to go back': 4000,
   'teammate replaces a row this device shows': 80,

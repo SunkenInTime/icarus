@@ -1992,6 +1992,32 @@ final class Shown {
   @override
   int get hashCode =>
       Object.hash(strategy, pages.length, content.length, rows.length);
+
+  bool movedOnlyStampsFrom(Shown before) =>
+      _sameKeys(pagesTaken, before.pagesTaken) &&
+      (listTaken == null) == (before.listTaken == null) &&
+      (trashAt == null) == (before.trashAt == null) &&
+      _sameSeen(listSeen, before.listSeen) &&
+      _sameKeys(pagesSeen, before.pagesSeen) &&
+      pagesSeen.entries.every(
+        (seen) => _sameSeen(seen.value, before.pagesSeen[seen.key]),
+      ) &&
+      _with(
+            listTaken: before.listTaken,
+            pagesTaken: before.pagesTaken,
+            listSeen: before.listSeen,
+            pagesSeen: before.pagesSeen,
+            trashAt: before.trashAt,
+          ) ==
+          before;
+
+  static bool _sameKeys(Map<String, Object> a, Map<String, Object> b) =>
+      a.length == b.length && a.keys.every(b.containsKey);
+
+  static bool _sameSeen(Seen? a, Seen? b) =>
+      (a == null) == (b == null) &&
+      (a?.at == null) == (b?.at == null) &&
+      a?.gone == b?.gone;
 }
 
 Version? _confirmedAfterList(Version? floor, Version? listed) =>

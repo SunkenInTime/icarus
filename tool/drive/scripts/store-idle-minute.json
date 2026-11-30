@@ -23,7 +23,7 @@
   {"waitSignal": "writer-ready", "seconds": 300},
   {"wait": 10},
   {"signal": "idle-start"},
-  {"wait": 60},
+  {"countStoreRefreshes": 60},
   {"signal": "idle-end"},
   {"waitSignal": "writer-done", "seconds": 300},
   {"expectAgents": 30},

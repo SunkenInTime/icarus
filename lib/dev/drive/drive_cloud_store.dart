@@ -494,6 +494,20 @@ Future<ExpectedStrategy> expectStrategy(
   return expected;
 }
 
+Future<String> countStoreRefreshes(ProviderContainer c, num seconds) async {
+  final open = c.read(strategyProvider).strategyId;
+  var refreshes = 0;
+  final watch = _storeOf(c).changes.listen((change) {
+    if (change case StrategyRefreshed(:final strategyPublicId)
+        when strategyPublicId == open) {
+      refreshes++;
+    }
+  });
+  await Future<void>.delayed(Duration(milliseconds: (seconds * 1000).round()));
+  await watch.cancel();
+  return 'CLOUDSTORE the store refreshed $open $refreshes times in $seconds s';
+}
+
 String holdSender(ProviderContainer c) {
   _sender(c).hold('held by the driver');
   return 'CLOUDSTORE sender held by the driver';

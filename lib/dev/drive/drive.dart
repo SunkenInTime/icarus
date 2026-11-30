@@ -3050,6 +3050,8 @@ Future<void> _run(Map<String, dynamic> step) async {
           .read(authProvider.notifier)
           .reinitializeConvexAuth(source: 'driver');
       _log('CLOUDSTORE the app set up its Convex sign-in again');
+    case 'countStoreRefreshes':
+      _log(await countStoreRefreshes(c, value as num));
     case 'holdSender':
       _log(holdSender(c));
     case 'releaseSender':

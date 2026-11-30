@@ -229,6 +229,17 @@ final class CloudQueue {
   int get hashCode =>
       Object.hash(entries.length, nextAttempt, nextSession, strategy);
 
+  bool movedOnlyStampsFrom(CloudQueue before, DateTime now) =>
+      _sameList(before.entries, entries) &&
+      sameMap(before.attempts, attempts) &&
+      _sameList(before.landed, landed) &&
+      before.nextAttempt == nextAttempt &&
+      before.nextSession == nextSession &&
+      before.strategy == strategy &&
+      before.session == session &&
+      shown.movedOnlyStampsFrom(before.shown) &&
+      sameMap(entryViews(before, now), entryViews(this, now));
+
   static bool _sameList(List<Object> a, List<Object> b) =>
       a.length == b.length &&
       Iterable<int>.generate(a.length).every((i) => a[i] == b[i]);
