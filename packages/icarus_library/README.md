@@ -2021,8 +2021,9 @@ and `_judge` is the only place an outgoing revision is chosen.
     page open in the editor records its live results into the store, and the
     next one ends the wait.
   - `RowGone`: the base row is a tombstone, or the row is missing and this
-    session has read the held change's page (the list, for a page or its
-    settings) at or after the refusal (`readSinceRefusal`). After a reopen it
+    session has read the held change's page (both pages, for an item moved
+    to another page; the list, for a page or its settings) at or after the
+    refusal (`readSinceRefusal`). After a reopen it
     is not yet until the page is read again. A list read this session that
     no longer shows the page live (in the trash or purged) is such a read
     for every item on it. A merge with no row to merge over is gone by the

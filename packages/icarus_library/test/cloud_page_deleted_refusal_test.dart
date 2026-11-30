@@ -339,6 +339,36 @@ void main() {
       await readServer(store, theyDeleted, pages: []);
       expect(await keepAnswer(store), gone);
     });
+
+    test('a move to another page waits for both pages: after a list without '
+        'the page it left, not yet until the page it goes to is read since '
+        'the refusal, then gone', () async {
+      final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+      await addCloud(store, initialRows());
+      await commit(
+        store,
+        movePatch('mine', elementId: 'e3', pageId: 'page-a', merge: drag),
+      );
+      expect(
+        (await syncOf(store)).queue.entry('mine'),
+        isA<PendingOp>().having(
+          (entry) => entry.scope,
+          'scope',
+          const Moving(from: 'page-b', to: 'page-a'),
+        ),
+      );
+      await sendTo(store, Server()..rows = theyDeleted);
+      expect(
+        (await viewOf(store, 'mine')).state,
+        const NeedsUser(RefusedAsPageDeleted()),
+      );
+      await readServer(store, theyDeleted, pages: []);
+      expect(await keepAnswer(store), notReadYet);
+      await recordAll(store, [
+        await arrivalIn(store, pageReadOf(theyDeleted, 'page-a')),
+      ]);
+      expect(await keepAnswer(store), gone);
+    });
   });
 
   group('a record announces a change only when there is one', () {
