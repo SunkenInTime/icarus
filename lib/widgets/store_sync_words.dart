@@ -1,0 +1,54 @@
+import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/strategy/store_save_facts.dart';
+import 'package:icarus/strategy/store_sync_face.dart';
+
+String heldReasonWords(AppLocalizations l10n, HeldFor why) => switch (why) {
+      HeldFor.unreadable => l10n.storeHeldUnreadable,
+      HeldFor.upgradeRequired => l10n.storeHeldUpgrade,
+      HeldFor.strategyDeleted => l10n.storeHeldStrategyDeleted,
+      HeldFor.accessLost => l10n.storeHeldAccessLost,
+      HeldFor.viewOnly => l10n.storeHeldViewOnly,
+      HeldFor.replaced => l10n.storeHeldReplaced,
+      HeldFor.otherAccount => l10n.storeHeldOtherAccount,
+      HeldFor.pageDeleted => l10n.storeHeldPageDeleted,
+      HeldFor.pageDeleteWaits => l10n.storeHeldPageDeleteWaits,
+      HeldFor.conflict => l10n.storeHeldConflict,
+      HeldFor.refused => l10n.storeHeldRefused,
+      HeldFor.cannotTell => l10n.storeHeldCannotTell,
+      HeldFor.picturesFailed => l10n.storeHeldPictures,
+      HeldFor.signInAgain => l10n.storeHeldSignIn,
+      HeldFor.elsewhere => l10n.storeHeldElsewhere,
+    };
+
+String heldBody(AppLocalizations l10n, HeldFor why, int count) => switch (why) {
+      HeldFor.unreadable => l10n.storeHeldUnreadableBody,
+      HeldFor.upgradeRequired => l10n.storeHeldUpgradeBody,
+      HeldFor.strategyDeleted => l10n.storeHeldStrategyDeletedBody(count),
+      HeldFor.accessLost => l10n.storeHeldAccessLostBody(count),
+      HeldFor.viewOnly => l10n.storeHeldViewOnlyBody,
+      HeldFor.replaced => l10n.storeHeldReplacedBody(count),
+      HeldFor.otherAccount => l10n.storeHeldOtherAccountBody,
+      HeldFor.pageDeleted => l10n.storeHeldPageDeletedBody(count),
+      HeldFor.pageDeleteWaits => l10n.storeHeldPageDeleteWaitsBody,
+      HeldFor.conflict => l10n.storeHeldConflictBody(count),
+      HeldFor.refused => l10n.storeHeldRefusedBody(count),
+      HeldFor.cannotTell => l10n.storeHeldCannotTellBody(count),
+      HeldFor.picturesFailed => l10n.syncButtonImagesFailed(count),
+      HeldFor.signInAgain => l10n.storeHeldSignInBody,
+      HeldFor.elsewhere => l10n.syncButtonOtherStrategyNeedsAttention,
+    };
+
+String storeSyncExplanation(AppLocalizations l10n, StoreSyncFace face) =>
+    switch (face) {
+      AllOnServer() => l10n.syncButtonSyncedExplanation,
+      StillTyping() => l10n.syncButtonEditingExplanation,
+      SendingWork() => l10n.syncButtonSyncingExplanation,
+      WaitingOffline() => l10n.syncButtonOfflineExplanation,
+      AnswerUnknown(:final changes) => l10n.storeSyncAnswerUnknownBody(changes),
+      CannotTellYet() => l10n.storeSyncCheckingBody,
+      SavingStopped() => l10n.storeSavingStoppedBody,
+      HeldForYou(:final held) => [
+          for (final MapEntry(key: why, value: count) in held.entries)
+            heldBody(l10n, why, count),
+        ].join(l10n.commonSentenceSpace),
+    };

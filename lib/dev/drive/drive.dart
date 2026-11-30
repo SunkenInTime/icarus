@@ -159,6 +159,7 @@ import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/library_migration_start.dart'
     show tryStoreAgainProvider;
 import 'package:icarus/library_store/library_store_open.dart';
+import 'package:icarus/widgets/draggable_widgets/image/image_widget.dart';
 import 'package:icarus/widgets/store_waits_gate.dart';
 import 'package:icarus_library/icarus_library.dart'
     show KeptHere, LibraryOpen, LibraryStore, ResultPoint;
@@ -2815,6 +2816,10 @@ Future<void> _run(Map<String, dynamic> step) async {
           ],
         },
       );
+    case 'tapImage':
+      final image = c.read(placedImageProvider).images[(value as num).toInt()];
+      await _tap(_centerOf(
+          (w) => w is ImageWidget && w.id == image.id && !w.isFeedback));
     case 'hoverAgent' || 'tapAgent':
       final id = value as String;
       final at =
@@ -3132,6 +3137,8 @@ Future<void> _run(Map<String, dynamic> step) async {
       );
     case 'expectOldQueueEmpty':
       _log(expectOldQueueEmpty(c));
+    case 'expectChipTellsServer':
+      _log(await expectChipTellsServer(c, shownSyncTooltip()));
     case 'expectServerUnchanged':
       _log(await expectServerUnchanged(c, value as String));
     case 'expectCanvasIsTheStores':

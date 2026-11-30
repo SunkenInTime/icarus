@@ -25,6 +25,9 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/lineup_group_changes.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+import 'package:icarus/strategy/store_save_facts.dart';
+import 'package:icarus/strategy/store_sync_face.dart';
+import 'package:icarus/widgets/store_sync_words.dart';
 import 'package:icarus/widgets/client_upgrade_button.dart';
 import 'package:icarus/widgets/dialogs/deleted_page_dialog.dart';
 import 'package:icarus/widgets/editor_toolbar.dart';
@@ -349,22 +352,34 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     final pageUnheard = ref.watch(
       shownPageListeningProvider.select((listening) => listening.onChip),
     );
-    final syncTooltip = storeStopped
-        ? context.l10n.storeSavingStoppedTooltip
-        : status == _SyncStatus.offline && shownCopy != null
-            ? _copyTooltip(context, shownCopy.copiedAt, waiting: waiting)
-            : _tooltip(
-                context.l10n,
-                status,
-                saveState.lastPersistedAt,
-                waiting: waiting,
-                pageUnheard: pageUnheard,
-              );
+    final storeFace = ref.watch(storeSyncFaceProvider);
+    final syncTooltip = storeFace != null
+        ? _storeTooltip(
+            context,
+            storeFace,
+            saveState.lastPersistedAt,
+            shownCopy: shownCopy,
+            pageUnheard: pageUnheard,
+          )
+        : storeStopped
+            ? context.l10n.storeSavingStoppedTooltip
+            : status == _SyncStatus.offline && shownCopy != null
+                ? _copyTooltip(context, shownCopy.copiedAt, waiting: waiting)
+                : _tooltip(
+                    context.l10n,
+                    status,
+                    saveState.lastPersistedAt,
+                    waiting: waiting,
+                    pageUnheard: pageUnheard,
+                  );
     // The editor carries no status chips, so a viewer learns here why their
     // edits do not stick.
-    final tooltip = ref.watch(lastKnownCloudRoleProvider) == 'viewer'
-        ? context.l10n.syncButtonViewOnlyTooltip(syncTooltip)
-        : syncTooltip;
+    final tellsViewOnly =
+        storeFace is HeldForYou && storeFace.held.containsKey(HeldFor.viewOnly);
+    final tooltip =
+        ref.watch(lastKnownCloudRoleProvider) == 'viewer' && !tellsViewOnly
+            ? context.l10n.syncButtonViewOnlyTooltip(syncTooltip)
+            : syncTooltip;
     final foreground = status == _SyncStatus.attention
         ? Settings.tacticalVioletTheme.destructive
         : null;
@@ -383,6 +398,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         status: status,
         upgradeRequired: upgradeRequired,
         storeStopped: storeStopped,
+        storeFace: storeFace,
         storeRetrying: storeRetrying,
         onTryStoreAgain: ref.read(tryStoreAgainProvider),
         saveState: saveState,
@@ -497,6 +513,35 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     return l10n.syncButtonOfflineCopyFromTooltip(when, waiting);
   }
 
+  static String _storeTooltip(
+    BuildContext context,
+    StoreSyncFace face,
+    DateTime? lastSynced, {
+    required ({DateTime? copiedAt})? shownCopy,
+    required bool pageUnheard,
+  }) {
+    final l10n = context.l10n;
+    return switch (face) {
+      AllOnServer() => _tooltip(
+          l10n,
+          _SyncStatus.synced,
+          lastSynced,
+          waiting: 0,
+          pageUnheard: pageUnheard,
+        ),
+      StillTyping() => l10n.syncButtonEditNotSynced,
+      SendingWork() => l10n.syncButtonSyncingTooltip,
+      AnswerUnknown() => l10n.storeSyncAnswerUnknownTooltip,
+      CannotTellYet() => l10n.storeSyncCheckingTooltip,
+      WaitingOffline(:final changes) => shownCopy != null
+          ? _copyTooltip(context, shownCopy.copiedAt, waiting: changes)
+          : offlineSyncLabel(l10n, changes),
+      SavingStopped() => l10n.storeSavingStoppedTooltip,
+      HeldForYou(:final leading) =>
+        l10n.storeSyncHeldTooltip(heldReasonWords(l10n, leading)),
+    };
+  }
+
   /// One line, what the glyph means and what a press will do.
   static String _tooltip(
     AppLocalizations l10n,
@@ -531,6 +576,7 @@ class _SyncStatusPopover extends StatelessWidget {
     required this.status,
     required this.upgradeRequired,
     required this.storeStopped,
+    required this.storeFace,
     required this.storeRetrying,
     required this.onTryStoreAgain,
     required this.saveState,
@@ -556,6 +602,8 @@ class _SyncStatusPopover extends StatelessWidget {
   /// popover says so and offers only the reload or update that can.
   final bool upgradeRequired;
   final bool storeStopped;
+
+  final StoreSyncFace? storeFace;
   final bool storeRetrying;
   final Future<void> Function() onTryStoreAgain;
   final StrategySaveState saveState;
@@ -655,6 +703,13 @@ class _SyncStatusPopover extends StatelessWidget {
             child: Text(l10n.commonTryAgain),
           ),
         ),
+      );
+    }
+    if (storeFace case final face?) {
+      return _layout(
+        context,
+        explanation: storeSyncExplanation(l10n, face),
+        actions: null,
       );
     }
     final acts = status == _SyncStatus.attention &&
@@ -807,6 +862,10 @@ class _SyncStatusPopover extends StatelessWidget {
 
   String _title(AppLocalizations l10n) {
     if (storeStopped) return l10n.storeSavingStoppedTitle;
+    if (storeFace case AnswerUnknown()) {
+      return l10n.storeSyncAnswerUnknownTooltip;
+    }
+    if (storeFace case CannotTellYet()) return l10n.storeSyncCheckingTooltip;
     switch (status) {
       case _SyncStatus.synced:
         return l10n.syncButtonSyncedTitle;

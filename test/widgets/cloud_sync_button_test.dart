@@ -494,7 +494,9 @@ void main() {
 
     test('work refused by the server needs attention', () async {
       expect(
-        (await chipFor(storeOwned(const StoreNeedsUser(1)))).$1,
+        (await chipFor(
+                storeOwned(StoreNeedsUser(1, const {HeldFor.refused: 1}))))
+            .$1,
         CloudSyncStatus.attention,
       );
     });

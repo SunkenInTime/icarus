@@ -10,7 +10,9 @@ import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/text_draft_provider.dart';
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
+import 'package:icarus/strategy/store_sync_face.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 
 enum CloudSyncStatus { synced, editing, syncing, offline, attention }
@@ -50,6 +52,53 @@ final editorShownCopyProvider = Provider<({DateTime? copiedAt})?>((ref) {
   return (copiedAt: page?.copiedAt);
 });
 
+final storeSyncFaceProvider = Provider<StoreSyncFace?>((ref) {
+  final owned = ref.watch(
+    strategySaveStateProvider.select((state) => state.storeOwned),
+  );
+  if (owned == null) return null;
+  final opQueue = ref.watch(strategyOpQueueProvider);
+  final media = ref.watch(cloudMediaUploadQueueProvider);
+  final sessionStatus = ref.watch(_sessionStatusForSyncProvider);
+  return storeSyncFaceOf(StoreSyncFacts(
+    storeStopped: ref.watch(libraryStoreStoppedProvider) != null,
+    workMayNotBeHere: ref.watch(cloudWorkDurabilityUncertainProvider),
+    upgradeRequired: ref.watch(clientUpgradeRequiredProvider),
+    open: owned.storeAheadOfServer,
+    viewOnly: ref.watch(lastKnownCloudRoleProvider) == 'viewer',
+    canvasAheadOfStore: owned.canvasAheadOfStore,
+    typing: ref.watch(textDraftProvider.select((drafts) => drafts.isNotEmpty)),
+    elsewhere: [
+      if (opQueue.needsAttention || opQueue.accountOutbox.needsAttention)
+        StoreNeedsUser(opQueue.accountOutbox.workCount, const {})
+      else if (opQueue.accountOutbox.hasWork)
+        StoreSending(opQueue.accountOutbox.workCount),
+    ],
+    uploadsWaiting: media.jobs.where((job) => !job.isFailed).length,
+    uploadsFailed: media.jobs.where((job) => job.isFailed).length,
+    queuesLoaded: opQueue.durableLoaded && media.durableLoaded,
+    connected: ref.watch(convexConnectionProvider).valueOrNull ?? true,
+    session: switch (sessionStatus) {
+      ConvexAuthStatus.offline => CloudSession.offline,
+      ConvexAuthStatus.incident => CloudSession.needsSignIn,
+      ConvexAuthStatus.ready || null => CloudSession.ready,
+      _ => CloudSession.starting,
+    },
+    showsCopy: ref.watch(editorShownCopyProvider) != null,
+  ));
+});
+
+CloudSyncStatus cloudSyncStatusOf(StoreSyncFace face) => switch (face) {
+      AllOnServer() => CloudSyncStatus.synced,
+      StillTyping() => CloudSyncStatus.editing,
+      SendingWork() ||
+      AnswerUnknown() ||
+      CannotTellYet() =>
+        CloudSyncStatus.syncing,
+      WaitingOffline() => CloudSyncStatus.offline,
+      HeldForYou() || SavingStopped() => CloudSyncStatus.attention,
+    };
+
 typedef _QueueFacts = ({
   bool needsAttention,
   String? error,
@@ -59,20 +108,11 @@ typedef _QueueFacts = ({
 });
 
 final cloudSyncStatusProvider = Provider<CloudSyncStatus>((ref) {
+  if (ref.watch(storeSyncFaceProvider) case final face?) {
+    return cloudSyncStatusOf(face);
+  }
   final saveState = ref.watch(strategySaveStateProvider);
   final opQueueState = ref.watch(strategyOpQueueProvider);
-  if (saveState.storeOwned case final owned?) {
-    return _cloudSyncStatus(ref, saveState, (
-      needsAttention: owned.storeAheadOfServer is StoreNeedsUser ||
-          opQueueState.needsAttention ||
-          opQueueState.accountOutbox.needsAttention,
-      error: null,
-      isSending: owned.canvasAheadOfStore,
-      hasWorkWaiting: owned.storeAheadOfServer is! StoreMatchesServer ||
-          opQueueState.accountOutbox.hasWork,
-      durableLoaded: opQueueState.durableLoaded,
-    ));
-  }
   return _cloudSyncStatus(ref, saveState, (
     needsAttention: opQueueState.needsAttention ||
         opQueueState.accountOutbox.needsAttention,

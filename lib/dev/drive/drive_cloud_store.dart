@@ -46,6 +46,7 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_image_source.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
+import 'package:icarus/strategy/store_sync_face.dart';
 import 'package:icarus/strategy/strategy_import_export.dart'
     show cloudStrategyExporterProvider;
 import 'package:icarus/strategy/strategy_page_source.dart'
@@ -236,6 +237,49 @@ String expectOldQueueEmpty(ProviderContainer c) {
         '${queue.pending.length} pending, refused writes $refused');
   }
   return 'CLOUDSTORE nothing in the old queue for $open';
+}
+
+Future<String> expectChipTellsServer(
+  ProviderContainer c,
+  String? tooltip,
+) async {
+  final owner = c.read(storeOwnedProvider);
+  final open = c.read(strategyProvider).strategyId;
+  if (owner == null || owner.strategyId != open) {
+    throw StateError('$open is not store-owned');
+  }
+  final face = c.read(storeSyncFaceProvider);
+  final repository = c.read(convexStrategyRepositoryProvider);
+  final verdict = await _againstServer(
+    owner.store,
+    open!,
+    owner.reader,
+    (
+      pageList: (strategyId) => repository.readPageListAs(
+            strategyId,
+            accountSubject: owner.reader.subject,
+          ),
+      page: (strategyId, pageId) => repository.readPageAs(
+            strategyPublicId: strategyId,
+            pagePublicId: pageId,
+            accountSubject: owner.reader.subject,
+          ),
+    ),
+  );
+  final server = switch (verdict) {
+    Compared(:final differences?, :final unjudged)
+        when differences.isEmpty && unjudged.isEmpty =>
+      null,
+    Compared(:final differences, :final unjudged) =>
+      'differs: ${[...?differences, ...unjudged].join('; ')}',
+    NotCompared(:final why) => 'not compared: $why',
+  };
+  final words = 'CHIP "${tooltip ?? 'no sync chip'}" as $face; the server '
+      '${server ?? 'holds what the store shows'}';
+  if (face is AllOnServer && server != null) {
+    throw StateError('the chip says synced and $words');
+  }
+  return words;
 }
 
 Future<String> expectServerUnchanged(ProviderContainer c, String name) async {
