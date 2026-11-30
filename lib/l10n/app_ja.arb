@@ -1517,5 +1517,5 @@
   "syncButtonDontSend": "送信しない",
   "deletedPageRestoreQueued": "ページを復元しています。このページの変更は同期ボタンで待機しています。",
   "storeHeldPageBack": "このページが戻りました。変更は送信を待っています",
-  "storeHeldPageBackBody": "{count, plural, other{変更したページが削除され、その後戻りました。このページの{count}件の変更は送信されておらず、破棄するまでこのPCに残ります。}}"
+  "storeHeldPageBackBody": "{count, plural, other{変更したページが削除され、その後戻りました。このページの{count}件の変更は送信されておらず、破棄するまでこのPCに残ります。破棄すると、ページには保存された版が表示されます。}}"
 }
