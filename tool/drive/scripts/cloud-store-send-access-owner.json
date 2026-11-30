@@ -31,7 +31,7 @@
   {"setMemberRole": "editor"},
   {"signal": "role-editor-again"},
   {"waitSignal": "mate-done", "seconds": 300},
-  {"waitPositions": "{out}/mate-end.json", "seconds": 30},
+  {"expectItem": "a1-{run}", "at": [600, 430], "seconds": 30},
   {"wait": 3},
   {"exit": 1}
 ]
