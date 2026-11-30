@@ -38,6 +38,8 @@
   {"signal": "mate-saw-neutral"},
 
   {"waitSignal": "owner-held", "seconds": 300},
+  {"tapAt": [206, 857]},
+  {"wait": 2},
   {"tapText": "Page 2", "button": "secondary"},
   {"wait": 1},
   {"tapText": "Rename"},
