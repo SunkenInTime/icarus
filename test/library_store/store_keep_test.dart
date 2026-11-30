@@ -1,10 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/collab/store_reads.dart';
+import 'package:icarus/library_store/call_governor.dart';
 import 'package:icarus/strategy/store_choices.dart';
 import 'package:icarus_library/icarus_library.dart';
 
 import 'live_pages.dart' show deliver;
 import 'sender_world.dart';
-import 'server_fixtures.dart' show servedAccount, strategyId;
+import 'server_fixtures.dart' show pageId, servedAccount, strategyId;
 
 void main() {
   test(
@@ -116,6 +118,67 @@ void main() {
             .toJson()['position'],
         {'dx': 101, 'dy': 51},
       );
+    });
+  });
+
+  test(
+      'Send for a change on a page that came back writes nothing until the '
+      'page is read since the refusal, and says it waits for that read', () {
+    inWorld((world) {
+      world.sender.hold('the move waits');
+      final element = world.firstElement();
+      final move = World.moveOf(element, 1, 'move-1');
+      world.commit([
+        ElementPatchOp(
+          opId: move.opId,
+          elementPublicId: move.elementPublicId,
+          pagePublicId: pageId,
+          expectedElementRevision: move.expectedElementRevision,
+          payload: move.payload,
+        ),
+      ]);
+      world.secondPageOnServer();
+      world.server.teammate(
+        strategyId,
+        PageDeleteOp(
+          opId: 'teammate-deletes',
+          pagePublicId: pageId,
+          expectedStrategyRevision:
+              world.server.rows[strategyId]!.strategy.revision,
+        ),
+      );
+      world.sender.release();
+      world.settle(const Duration(seconds: 30));
+      world.sender
+        ..liveOpened(strategyId, const ReadOfList())
+        ..liveArrived(
+          strategyId,
+          const ReadOfList(),
+          servedAccount,
+          world.server.answerNow(ReadCall(strategyId, null, servedAccount))
+              as StoreReadAnswered,
+        );
+      world.settle(const Duration(seconds: 1));
+
+      var changes = 0;
+      final counting = world.store.changes.listen((_) => changes++);
+      KeepOutcome? outcome;
+      putMineBack(world.store, servedAccount, strategyId, [
+        (
+          opId: move.opId,
+          pageId: pageId,
+          onScreen: true,
+          unsent: false,
+          pageBack: true,
+          coveredByMine: false,
+          shown: Version(element.revision),
+        ),
+      ]).then((value) => outcome = value);
+      world.settle();
+      counting.cancel();
+
+      expect(outcome, isA<KeepNotYet>());
+      expect(changes, 0);
     });
   });
 }
