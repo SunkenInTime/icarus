@@ -507,6 +507,13 @@ Authored authoredFor(StrategyRows rows, StrategyOp op) {
       life: createdAtOf(rows.strategy),
       digest: strategyDigest(rows.strategy, rows.pages),
       produces: producedBy(rows, op),
+      restoredRow: switch (op) {
+        PageRestoreOp(:final pagePublicId) => switch (rows.page(pagePublicId)) {
+          final TrashedPage page => page,
+          _ => null,
+        },
+        _ => null,
+      },
     );
   }
   return switch ((row, row == null ? null : revisionOfRow(row))) {

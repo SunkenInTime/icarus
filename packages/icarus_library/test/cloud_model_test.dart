@@ -6,7 +6,7 @@ import 'package:collection/collection.dart';
 import 'package:icarus_library/icarus_library.dart';
 import 'package:icarus_library/src/cloud/op_facts.dart';
 import 'package:icarus_library/src/cloud/visible.dart'
-    show contentKnown, restoringFrom;
+    show contentKnown, restoringFrom, trashOffered;
 import 'package:icarus_library/stamp_source.dart';
 import 'package:test/test.dart';
 
@@ -291,6 +291,8 @@ final class Model {
   final seenDigest = <String, String>{};
   final everRead = <String>{};
   final restoresChecked = <String>{};
+  final restoresDrawnFromTheirRecord = <String>{};
+  final madeBehindARecordedRestore = <String>{};
   final history = <(Target, int?, int), String>{};
 
   void recordHistory() {
@@ -531,6 +533,29 @@ final class Model {
     }
     if (event is OpAnswered) leftByTheAnswer(result);
     if (event case OpAnswered(
+      answer: AppliedAnswer(:final opId),
+    ) when madeBehindARecordedRestore.contains(opId)) {
+      count('page edit authored behind such a restore, answered applied');
+    }
+    if (event case OpAnswered(
+      answer: RejectedAnswer(:final opId, reason: RejectionReason.notFound),
+    )) {
+      for (final entry in before.entries) {
+        if (entry case PendingOp(
+          op: PageRestoreOp(:final pagePublicId),
+        ) when entry.id == opId) {
+          final offered = trashOffered(
+            client.queue.shown,
+            client.visible.pages,
+            clock,
+          );
+          if (!offered.any((page) => page.publicId == pagePublicId)) {
+            count('own restores refused not_found, then not offered');
+          }
+        }
+      }
+    }
+    if (event case OpAnswered(
       answer: AppliedAnswer(:final opId, :final revision, :final life) ||
           NoopAnswer(
             :final opId,
@@ -555,6 +580,7 @@ final class Model {
       checkRestoredContentWaitsForItsRead();
       checkItemsAgainstWhatIsKnown();
     }
+    restoresDrawnFromTheirRecord.addAll(restoresDrawnFromTheirRecordNow());
     checkPageAddsKeptForTheirRead();
     if (event is! BaseArrived && event is! ResultRefused) checkTaken();
     return result;
@@ -576,10 +602,7 @@ final class Model {
 
   void leftByTheAnswer(Step step) {
     if (step is! Stepped) return;
-    final left = {
-      for (final decision in step.decisions)
-        if (decision case PageLeft(:final page)) page,
-    };
+    final left = pagesLeftBy(step.decisions);
     final held = client.queue.shown.content.keys.toSet();
     client.base = StrategyRowSet(
       strategy: client.base.strategy,
@@ -729,6 +752,35 @@ final class Model {
         if (visible.page(pagePublicId) is LivePage) restoresChecked.add(opId);
       }
     }
+  }
+
+  Set<String> restoresDrawnFromTheirRecordNow() {
+    final shown = client.queue.shown;
+    bool left(String page) =>
+        !shown.pages.containsKey(page) &&
+        !shown.trashed.containsKey(page) &&
+        !shown.trashListed.entries.any((listed) => listed.publicId == page);
+    final recorded = {
+      for (final work in client.queue.landed)
+        if (work case LandedWork(
+          op: PageRestoreOp(:final opId, :final pagePublicId),
+          restoredRow: _?,
+        ) when left(pagePublicId))
+          opId: pagePublicId,
+      for (final entry in client.queue.entries.whereType<PendingOp>())
+        if (entry case PendingOp(
+          op: PageRestoreOp(:final opId, :final pagePublicId),
+          authored: AuthoredRow(restoredRow: _?),
+          refusal: NotRefused(),
+        ) when left(pagePublicId))
+          opId: pagePublicId,
+    };
+    if (recorded.isEmpty) return const {};
+    final visible = client.visible;
+    return {
+      for (final MapEntry(key: opId, value: page) in recorded.entries)
+        if (visible.page(page) is LivePage) opId,
+    };
   }
 
   void checkPageAddsKeptForTheirRead() {
@@ -1373,8 +1425,13 @@ final class Model {
       },
       _ => [op],
     };
+    final behindARecordedRestore = restoresDrawnFromTheirRecordNow().isNotEmpty;
     var stepped = ops.isNotEmpty;
     for (final each in ops) {
+      if (behindARecordedRestore &&
+          (targetOf(each) is StrategyTarget || targetOf(each) is PageTarget)) {
+        madeBehindARecordedRestore.add(each.opId);
+      }
       if (expectedOf(each) case final revision?) {
         (seen[checkTargetOf(each)] ??= {}).add(revision);
       }
@@ -2214,10 +2271,14 @@ final class Model {
         HeaderRead() || PageGone() || StrategyGone() => client.base,
       };
     }
+    final left = switch (step) {
+      Stepped(:final decisions) => pagesLeftBy(decisions),
+      NotApplicable() => const <String>{},
+    };
     final held = client.queue.shown.content.keys.toSet();
     client.base = StrategyRowSet(
       strategy: client.base.strategy,
-      pages: client.base.pages,
+      pages: client.base.pages.where((page) => !left.contains(page.publicId)),
       settings: client.base.settings.where(
         (row) => client.queue.shown.settings.containsKey(row.pagePublicId),
       ),
@@ -2893,6 +2954,10 @@ void runSeed(int seed, int steps, {required bool folding}) {
       'distinct restores checked on a live unread page',
       model.restoresChecked.length,
     );
+    count(
+      'restore drawn from its recorded row after its page left',
+      model.restoresDrawnFromTheirRecord.length,
+    );
   } on StateError catch (error) {
     fail(
       'seed $seed (folding: $folding) failed: ${error.message}\n'
@@ -3100,6 +3165,24 @@ void main() {
           '$what: ${reached[what] ?? 0} of $least',
     ], isEmpty);
   });
+}
+
+Set<String> pagesLeftBy(List<RowDecision> decisions) {
+  final last = <String, RowDecision>{};
+  for (final decision in decisions) {
+    switch (decision) {
+      case PageLeft(:final page):
+        last[page] = decision;
+      case RowTaken(row: PageRow(:final publicId)):
+        last[publicId] = decision;
+      case _:
+        break;
+    }
+  }
+  return {
+    for (final MapEntry(:key, :value) in last.entries)
+      if (value is PageLeft) key,
+  };
 }
 
 const knownFailuresFile = 'test/cloud_model_known_failures.json';

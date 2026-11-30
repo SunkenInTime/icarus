@@ -96,17 +96,25 @@ bool contentKnown(CloudQueue queue, String pagePublicId) =>
       for (final work in queue.landed) work.op,
     ].any((op) => op is PageAddOp && op.pagePublicId == pagePublicId);
 
-StrategyRowSet restoringFrom(StrategyRowSet rows, StrategyOp op, Shown shown) =>
-    switch (op) {
-      PageRestoreOp(:final pagePublicId) when rows.page(pagePublicId) == null =>
-        switch (shown.trashListed.entries.where(
-          (page) => page.publicId == pagePublicId,
-        )) {
-          final listed when listed.isNotEmpty => rows.withRows([listed.first]),
-          _ => rows,
-        },
-      _ => rows,
-    };
+StrategyRowSet restoringFrom(
+  StrategyRowSet rows,
+  StrategyOp op,
+  Shown shown, {
+  TrashedPage? recorded,
+}) => switch ((op, recorded)) {
+  (PageRestoreOp(:final pagePublicId), _)
+      when rows.page(pagePublicId) != null =>
+    rows,
+  (PageRestoreOp(), final recorded?) => rows.withRows([recorded]),
+  (PageRestoreOp(:final pagePublicId), null) => switch (shown
+      .trashListed
+      .entries
+      .where((page) => page.publicId == pagePublicId)) {
+    final listed when listed.isNotEmpty => rows.withRows([listed.first]),
+    _ => rows,
+  },
+  _ => rows,
+};
 
 StrategyOp _drawnForm(PendingOp entry) =>
     switch ((entry.madeAs, entry.refusal)) {
@@ -139,21 +147,24 @@ StrategyRowSet visibleOver(
   ({StrategyRowSet rows, bool refused}) drawnOver(
     StrategyRowSet rows,
     StrategyOp op,
+    TrashedPage? restoredRow,
   ) {
     final rebasedOp = switch ((expectedOf(op), _visibleRevision(rows, op))) {
       (_?, final revision?) => rebased(op, revision),
       _ => op,
     };
-    final over = restoringFrom(rows, rebasedOp, queue.shown);
+    final over = restoringFrom(
+      rows,
+      rebasedOp,
+      queue.shown,
+      recorded: restoredRow,
+    );
     return switch (applyOp(over, rebasedOp)) {
       final OpApplied done => (rows: over.withRows(done.rows), refused: false),
       OpRefused() => (rows: rows, refused: true),
       _ => (rows: rows, refused: false),
     };
   }
-
-  StrategyRowSet onTop(StrategyRowSet rows, StrategyOp op) =>
-      drawnOver(rows, op).rows;
 
   final (picked, _) = entriesForPages(queue, switch (pages) {
     AllPages() => null,
@@ -179,10 +190,11 @@ StrategyRowSet visibleOver(
         _ofTheRowsLife(rows, work.op, work.life)) {
       rows = _bornInLandedLife(
         _strategyAtLeast(
-          onTop(
+          drawnOver(
             _withMovedRow(rows, work.op, work.movedRow, work.revision),
             work.op,
-          ),
+            work.restoredRow,
+          ).rows,
           work,
         ),
         work,
@@ -211,13 +223,17 @@ StrategyRowSet visibleOver(
       continue;
     }
     final op = _drawnForm(entry);
-    final moved = switch (entry.authored) {
-      AuthoredRow(:final movedRow?) => movedRow,
-      _ => null,
+    final (moved, restoredRow) = switch (entry.authored) {
+      AuthoredRow(:final movedRow, :final restoredRow) => (
+        movedRow,
+        restoredRow,
+      ),
+      _ => (null, null),
     };
     final drawn = drawnOver(
       moved == null ? rows : _beforeMove(rows, op, moved),
       op,
+      restoredRow,
     );
     if (drawn.refused) undrawn?.add(entry);
     rows = drawn.rows;

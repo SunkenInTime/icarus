@@ -275,15 +275,18 @@ final class Client {
 
   void must(QueueEvent event) => stepped(step(event));
 
+  StrategyRowSet madeOver(StrategyOp op) =>
+      restoringFrom(visible, op, queue.shown);
+
   AtCommit atCommitOf(StrategyOp op, HowMade? made) => atCommit(
-    visible,
+    madeOver(op),
     op,
     madeAs: madeAsIn(queue.session.number, made),
     drawnLives: made?.drawnLives ?? const {},
   );
 
   QueueEvent editEvent(StrategyOp op, [HowMade? made]) {
-    final rows = visible;
+    final rows = madeOver(op);
     final at = atCommitOf(op, made);
     final authored = authoredFor(rows, switch (at) {
       AppliedAs(op: final form) => form,
