@@ -3319,7 +3319,10 @@ bool readSinceRefusal(CloudQueue queue, PendingOp entry) {
   return switch ((targetOf(entry.op), entry.scope)) {
     (ElementTarget() || LineupTarget(), OnPage(:final pagePublicId)) =>
       shown.pageRead(pagePublicId) is ReadThisSession &&
-          shown.pageResultCurrent(pagePublicId),
+              shown.pageResultCurrent(pagePublicId) ||
+          shown.list is ReadThisSession &&
+              shown.listCurrentFor(pagePublicId) &&
+              !shown.pages.containsKey(pagePublicId),
     (
       PageTarget(:final pagePublicId) || SettingsTarget(:final pagePublicId),
       _,
