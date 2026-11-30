@@ -155,7 +155,10 @@ final storeSyncFaceProvider = Provider<StoreSyncFace?>((ref) {
       _ => CloudSession.starting,
     },
     showsCopy: ref.watch(editorShownCopyProvider) != null,
-    pageBack: ref.watch(storePageBackProvider).valueOrNull ?? 0,
+    pageBack: switch (ref.watch(storePageBackProvider)) {
+      AsyncData(:final value) => value,
+      _ => 0,
+    },
   ));
 });
 
@@ -187,13 +190,15 @@ final class StoreFact<T> {
 
   Stream<T> get values => _values.stream;
 
-  T? get settled => _hasValue && !_reread.running ? _last : null;
+  bool get settled => _hasValue && !_reread.running;
 
-  Future<T> get whenSettled async {
+  T get value => _last as T;
+
+  Future<bool> get whenSettled async {
     while (_reread.running) {
       await _reread.idle;
     }
-    return _last as T;
+    return _hasValue;
   }
 
   void close() {
@@ -219,14 +224,17 @@ StoreFact<T> storeFactOf<T>(
   return fact;
 }
 
-Stream<Set<String>> _storeRows(
+Stream<Set<String>?> _storeRows(
   Ref ref,
-  Future<Set<String>> Function(StoreOwned owned) read,
+  Future<Set<String>?> Function(StoreOwned owned) read,
 ) {
   final owned = ref.watch(storeOwnedProvider);
   if (owned == null) return Stream.value(const {});
-  return storeFactOf(ref, owned, () => read(owned), same: setEquals).values;
+  return storeFactOf(ref, owned, () => read(owned), same: _sameRows).values;
 }
+
+bool _sameRows(Set<String>? before, Set<String>? now) =>
+    before == null || now == null ? before == now : setEquals(before, now);
 
 final storeUndoBlockedProvider = Provider<StoreFact<Set<String>>?>((ref) {
   final owned = ref.watch(storeOwnedProvider);
@@ -239,7 +247,7 @@ final storeUndoBlockedProvider = Provider<StoreFact<Set<String>>?>((ref) {
   );
 });
 
-final storeWorkPagesProvider = StreamProvider<Set<String>>(
+final storeWorkPagesProvider = StreamProvider<Set<String>?>(
   (ref) => _storeRows(
     ref,
     (owned) => pagesWithStoreWork(owned.store, owned.strategyId),
@@ -252,13 +260,15 @@ final storeHeldGoneProvider = StreamProvider.autoDispose<bool>((ref) {
   return storeFactOf(
     ref,
     owned,
-    () async => (await heldConflicts(owned.store, owned.strategyId))
-        .any((conflict) => conflict.itemGone),
+    () async =>
+        (await heldConflicts(owned.store, owned.strategyId))
+            ?.any((conflict) => conflict.itemGone) ??
+        false,
     same: (before, now) => before == now,
   ).values;
 });
 
-final storePageBackProvider = StreamProvider<int>((ref) {
+final storePageBackProvider = StreamProvider<int?>((ref) {
   final owned = ref.watch(storeOwnedProvider);
   if (owned == null) return Stream.value(0);
   return storeFactOf(

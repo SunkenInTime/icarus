@@ -240,23 +240,6 @@ Future<String> expectCanvasHeld(ProviderContainer c, Duration within) async {
 
 final _serverAsRemembered = <String, String>{};
 
-Future<String> expectRestoresQueued(ProviderContainer c, int count) async {
-  final owned = c.read(storeOwnedProvider);
-  if (owned == null) throw StateError('the store owns no open strategy');
-  final queued = switch (await owned.store.readStrategy(owned.strategyId)) {
-    Found(value: StrategyContent(sync: CloudStrategy(:final queue))) => [
-        for (final entry in queue.entries)
-          if (entry case PendingOp(op: PageRestoreOp())) entry.id,
-      ],
-    _ => const <String>[],
-  };
-  if (queued.length != count) {
-    throw StateError('${queued.length} page restores are queued, not $count: '
-        '$queued');
-  }
-  return 'CLOUDSTORE $count page restore(s) queued';
-}
-
 String expectOldQueueEmpty(ProviderContainer c) {
   final open = c.read(strategyProvider).strategyId;
   if (open == null) throw StateError('no strategy is open');

@@ -7153,15 +7153,11 @@
   "@syncButtonDontSend": {
     "description": "Draft for Dara. Sync popover button for a change held before it was sent: drop it; the page will show the saved version."
   },
-  "deletedPageBackChangesWaiting": "The page is back. Some of your changes on it weren't sent yet and need a choice; open the sync button.",
-  "@deletedPageBackChangesWaiting": {
-    "description": "Draft for Dara. Toast after Restore page when the page is back but the player's changes on it could not be sent yet."
+  "deletedPageRestoreQueued": "The page is being restored. Your changes on it are waiting in the sync button.",
+  "@deletedPageRestoreQueued": {
+    "description": "Draft for Dara. Toast after Restore page in the store's editor: the restore is saved and on its way; the player's changes on the page wait in the sync button for them to send or discard."
   },
-  "deletedPageRestoreWaiting": "The restore is waiting for the server. Your changes are kept. Keep Icarus open, or try again when you're back online.",
-  "@deletedPageRestoreWaiting": {
-    "description": "Draft for Dara. Deleted-page dialog line when the restore was not answered in time; the dialog stays and Restore page can be pressed again."
-  },
-  "storeHeldPageBack": "a page you changed came back; your changes wait to be sent",
+  "storeHeldPageBack": "this page came back; your change waits to be sent",
   "@storeHeldPageBack": {
     "description": "Draft for Dara. Why work is held: the page it was on was deleted and then restored, and the change has not been sent since."
   },

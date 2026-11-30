@@ -228,13 +228,25 @@ class ActionProvider extends Notifier<List<UserAction>> {
   bool _afterHeldRead(void Function() press) {
     if (!ref.read(storeOwnedOpenProvider)) return false;
     final held = ref.read(storeUndoBlockedProvider);
-    if (held == null || held.settled != null) return false;
-    unawaited(held.whenSettled.then((_) => press()));
+    if (held == null || held.settled) return false;
+    final pressedOn = _history;
+    unawaited(held.whenSettled.then((read) {
+      if (read && _history == pressedOn) press();
+    }));
     return true;
   }
 
+  ({
+    List<UserAction> undo,
+    List<UserAction> redo,
+    int redoCount
+  }) get _history =>
+      (undo: state, redo: poppedItems, redoCount: poppedItems.length);
+
   bool _heldOffThePage(UserAction action) {
-    final blocked = ref.read(storeUndoBlockedProvider)?.settled ?? const {};
+    final held = ref.read(storeUndoBlockedProvider);
+    final blocked =
+        held != null && held.settled ? held.value : const <String>{};
     if (blocked.isEmpty) return false;
     final parts = {
       for (final each in [action, ...action.changes]) ...[

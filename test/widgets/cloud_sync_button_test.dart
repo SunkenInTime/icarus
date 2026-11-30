@@ -32,6 +32,11 @@ import 'package:icarus/providers/update_status_provider.dart';
 import 'package:icarus/strategy/lineup_group_changes.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+import 'package:icarus/strategy/store_page_structure.dart'
+    show OfferedPage, StorePageStructure, storePageStructureProvider;
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show storeOwnedOpenProvider;
+import 'package:icarus_library/icarus_library.dart' show DeletedByYou;
 import 'package:icarus/widgets/client_upgrade_button.dart';
 import 'package:icarus/widgets/cloud_sync_button.dart';
 import 'package:icarus/widgets/editor_toolbar.dart';
@@ -310,10 +315,28 @@ class _ConflictSession extends StrategyPageSessionNotifier {
   }
 }
 
+class _OfferedPages extends StorePageStructure {
+  _OfferedPages(super.ref, this.offered);
+
+  final List<String> offered;
+
+  @override
+  Future<List<OfferedPage>?> offeredForRestore() async => [
+        for (final id in offered)
+          OfferedPage(
+            id,
+            'A exec',
+            deletedAt: null,
+            restorableUntil: null,
+            deletedBy: const DeletedByYou(),
+          ),
+      ];
+}
+
 class _DeletedPageSession extends StrategyPageSessionNotifier {
   _DeletedPageSession({
     required this.leaves,
-    this.restore = const PageBackAndSaved(),
+    this.restore = const PageBack(),
   });
 
   final bool leaves;
@@ -343,7 +366,7 @@ class _DeletedPageSession extends StrategyPageSessionNotifier {
   @override
   Future<RestoreResult> restoreDeletedPage() async {
     restoreCount += 1;
-    if (restore is PageBackAndSaved) {
+    if (restore is PageBack) {
       setStateForTest(state.copyWith(clearDeletedPage: true));
     }
     return restore;
@@ -2360,7 +2383,8 @@ void main() {
       WidgetTester tester, {
       required bool leaves,
       bool deletedBeforeMount = false,
-      RestoreResult restore = const PageBackAndSaved(),
+      RestoreResult restore = const PageBack(),
+      List<String>? offered,
     }) async {
       final session = _DeletedPageSession(leaves: leaves, restore: restore);
       final container = ProviderContainer(overrides: [
@@ -2369,6 +2393,11 @@ void main() {
         strategyPageSessionProvider.overrideWith(() => session),
         cloudMediaUploadQueueProvider.overrideWith(_EmptyMediaQueue.new),
         convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
+        if (offered != null) ...[
+          storeOwnedOpenProvider.overrideWithValue(true),
+          storePageStructureProvider
+              .overrideWith((ref) => _OfferedPages(ref, offered)),
+        ],
       ]);
       addTearDown(container.dispose);
       if (deletedBeforeMount) {
@@ -2378,9 +2407,11 @@ void main() {
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
-          child: const ShadApp(
-            home: Scaffold(
-                body: CloudSyncButton(style: kEditorToolbarButtonStyle)),
+          child: const ToastificationWrapper(
+            child: ShadApp(
+              home: Scaffold(
+                  body: CloudSyncButton(style: kEditorToolbarButtonStyle)),
+            ),
           ),
         ),
       );
@@ -2445,6 +2476,48 @@ void main() {
       await tester.pumpAndSettle();
       expect(session.leaveCount, 1);
       expect(find.text('This page was deleted'), findsNothing);
+    });
+
+    testWidgets(
+        'in the store\'s editor, a restore saved in the store closes the '
+        'notice and says the changes wait in the sync button', (tester) async {
+      final session = await pumpButton(
+        tester,
+        leaves: true,
+        restore: const RestoreQueued(),
+        offered: ['page-1'],
+      );
+
+      await tester.tap(find.text('Restore page'));
+      await tester.pumpAndSettle();
+
+      expect(session.restoreCount, 1);
+      expect(find.text('This page was deleted'), findsNothing);
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Text &&
+              widget.data ==
+                  'The page is being restored. Your changes on it are waiting '
+                      'in the sync button.',
+          skipOffstage: false,
+        ),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'in the store\'s editor, a page the store no longer offers for '
+        'restore offers only the discard', (tester) async {
+      final session = await pumpButton(tester, leaves: true, offered: []);
+
+      expect(find.text('Restore page'), findsNothing);
+      await tester.tap(find.text('Discard changes'));
+      await tester.pumpAndSettle();
+      expect(session.restoreCount, 0);
+      expect(session.leaveCount, 1);
     });
 
     testWidgets('a restore that fails says so and keeps both choices',

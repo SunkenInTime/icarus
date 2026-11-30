@@ -3,96 +3,31 @@ import 'dart:async';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/collab/store_batch.dart';
 import 'package:icarus/collab/store_reads.dart';
 import 'package:icarus/library_store/call_governor.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart'
     show StoreFact;
 import 'package:icarus/strategy/store_save_facts.dart' show storeChangeTouches;
 import 'package:icarus/strategy/store_choices.dart';
+import 'package:icarus/strategy/store_page_structure.dart'
+    show StorePageStructure;
 import 'package:icarus_library/icarus_library.dart'
-    show ElementPatchOp, NeedsUser, PageDeleteOp, Version;
+    show
+        CloudStrategy,
+        ElementPatchOp,
+        Found,
+        NeedsUser,
+        NoServerCopy,
+        PageDeleteOp,
+        PageRestoreOp,
+        RejectedAnswer,
+        RejectionReason;
 
 import 'sender_world.dart';
 import 'server_fixtures.dart' show pageId, servedAccount, strategyId;
 
 void main() {
-  group('the re-send after a restore', () {
-    late List<Resend> answers;
-    late int attempts;
-    late StreamController<Object?> changes;
-    late Completer<void> closed;
-
-    Future<Resend> attempt() async {
-      attempts++;
-      return answers.length > 1 ? answers.removeAt(0) : answers.single;
-    }
-
-    ResendEnd? endOf(void Function(FakeAsync async) meanwhile) {
-      ResendEnd? end;
-      var finished = false;
-      fakeAsync((async) {
-        changes = StreamController<Object?>.broadcast();
-        closed = Completer<void>();
-        resendWhenRead(
-          attempt: attempt,
-          changes: changes.stream,
-          until: closed.future,
-        ).then((value) {
-          end = value;
-          finished = true;
-        });
-        async.flushMicrotasks();
-        meanwhile(async);
-        async.flushMicrotasks();
-      });
-      expect(finished, isTrue, reason: 'the listener never ended');
-      return end;
-    }
-
-    setUp(() => attempts = 0);
-
-    test('ends once its changes are sent, after the read it waited for', () {
-      answers = [const ResendWaitsForRead(1), const Resent(1)];
-      final end = endOf((async) => changes.add(null));
-      expect(end, isA<ResendLanded>().having((e) => e.changes, 'changes', 1));
-      expect(attempts, 2);
-    });
-
-    test('ends when nothing it waited to send is left in the queue', () {
-      answers = [const ResendWaitsForRead(1), const NothingToResend()];
-      final end = endOf((async) => changes.add(null));
-      expect(end, isA<ResendLanded>().having((e) => e.changes, 'changes', 0));
-    });
-
-    test(
-        'ends on any answer but "not read yet", and tries nothing after it, '
-        'leaving the change held with its own reason', () {
-      answers = [
-        const ResendWaitsForRead(1),
-        const ResendNotSaved('RowChangedAgain'),
-      ];
-      final end = endOf((async) {
-        changes.add(null);
-        async.flushMicrotasks();
-        changes.add(null);
-        changes.add(null);
-      });
-      expect(end, isA<ResendAnswered>());
-      expect(attempts, 2);
-    });
-
-    test('ends when the strategy closes, and tries nothing after it', () {
-      answers = [const ResendWaitsForRead(1)];
-      final end = endOf((async) {
-        closed.complete();
-        async.flushMicrotasks();
-        changes.add(null);
-      });
-      expect(end, isNull);
-      expect(attempts, 1);
-    });
-  });
-
   void listRead(World world) {
     world.sender
       ..liveOpened(strategyId, const ReadOfList())
@@ -107,93 +42,106 @@ void main() {
   }
 
   test(
-      'a re-send waiting for its page to be read writes nothing, so its own '
-      'answer cannot wake it into another try', () {
-    inWorld((world) {
-      world.sender.hold('the move waits');
-      final element = world.firstElement();
-      final move = World.moveOf(element, 1, 'move-1');
-      world.commit([
-        ElementPatchOp(
-          opId: move.opId,
-          elementPublicId: move.elementPublicId,
-          pagePublicId: pageId,
-          expectedElementRevision: move.expectedElementRevision,
-          payload: move.payload,
-        ),
-      ]);
-      world.secondPageOnServer();
-      world.server.teammate(
-        strategyId,
-        PageDeleteOp(
-          opId: 'teammate-deletes',
-          pagePublicId: pageId,
-          expectedStrategyRevision:
-              world.server.rows[strategyId]!.strategy.revision,
-        ),
-      );
-      world.sender.release();
-      world.settle(const Duration(seconds: 30));
-      listRead(world);
-
-      var attempts = 0;
-      var changes = 0;
-      final counting = world.store.changes.listen((_) => changes++);
-      ResendEnd? end;
-      resendWhenRead(
-        attempt: () async {
-          if (++attempts > 40) return const ResendNotSaved('gave up counting');
-          return resendRefusedOnPage(
-            world.store,
-            servedAccount,
-            strategyId,
-            pageId,
-            {move.opId: Version(element.revision)},
-          );
+      'a change arriving while a store fact is read gives one more read, and '
+      'the newer value is published', () {
+    fakeAsync((async) {
+      final changes = StreamController<Object?>.broadcast();
+      final running = Completer<void>();
+      var now = 1;
+      var reads = 0;
+      final published = <int>[];
+      final fact = StoreFact<int>(
+        changes: changes.stream,
+        read: () async {
+          reads++;
+          final seen = now;
+          if (reads == 2) await running.future;
+          return seen;
         },
-        changes: world.store.changes,
-        until: Future<void>.delayed(const Duration(seconds: 5)),
-      ).then((value) => end = value);
-      world.async.flushMicrotasks();
-      listRead(world);
-      world.settle(const Duration(seconds: 10));
-      counting.cancel();
-
-      expect(attempts, 2);
-      expect(changes, 1);
-      expect(end, isNull);
+        same: (before, after) => before == after,
+      );
+      fact.values.listen(published.add);
+      async.flushMicrotasks();
+      changes.add(null);
+      async.flushMicrotasks();
+      now = 2;
+      changes.add(null);
+      running.complete();
+      async.flushMicrotasks();
+      expect(reads, 3);
+      expect(published, [1, 2]);
+      expect(fact.settled, isTrue);
+      fact.close();
+      changes.close();
     });
   });
 
   test(
-      'a change arriving while a wait\'s check runs is checked again once '
-      'that check finishes', () {
-    fakeAsync((async) {
-      final changes = StreamController<Object?>.broadcast();
-      final running = Completer<void>();
-      var ready = false;
-      var checks = 0;
-      String? answer;
-      firstAnswer<String>(
-        check: () async {
-          checks++;
-          final seen = ready;
-          if (checks == 2) await running.future;
-          return seen ? 'read' : null;
-        },
-        changes: changes.stream,
-        giveUp: Future<void>.delayed(const Duration(seconds: 15)),
-      ).then((value) => answer = value);
-      async.flushMicrotasks();
-      changes.add(null);
-      async.flushMicrotasks();
-      ready = true;
-      changes.add(null);
-      running.complete();
-      async.flushMicrotasks();
-      expect(answer, 'read');
-      expect(checks, 3);
-      async.elapse(const Duration(seconds: 16));
+      'a restore the server refused because the page is gone is not offered '
+      'for restore again', () {
+    inWorld((world) {
+      world.settle();
+      world.secondPageOnServer();
+      listRead(world);
+      world.commit([
+        PageDeleteOp(
+          opId: 'delete',
+          pagePublicId: 'p2',
+          expectedStrategyRevision:
+              world.server.rows[strategyId]!.strategy.revision,
+        ),
+      ]);
+      world.settle(const Duration(seconds: 30));
+      world.sender.hold('offline');
+      world.commit([const PageRestoreOp(opId: 'restore', pagePublicId: 'p2')]);
+      var restoreSent = false;
+      world.server.answerNext(strategyId, (call) async {
+        final applied = world.server.applyAll(call);
+        if (applied is! StoreBatchAnswered) return applied;
+        return StoreBatchAnswered(
+          [
+            for (final answer in applied.answers)
+              if (answer.opId == 'restore')
+                (() {
+                  restoreSent = true;
+                  return const RejectedAnswer(
+                    'restore',
+                    RejectionReason.notFound,
+                    NoServerCopy(),
+                  );
+                })()
+              else
+                answer,
+          ],
+          complete: applied.complete,
+          point: applied.point,
+          serverTime: applied.serverTime,
+        );
+      });
+      world.sender.release();
+      world.settle(const Duration(seconds: 30));
+
+      List<String>? offered;
+      world.store.readStrategy(strategyId).then((read) {
+        if (read case Found(:final value)) {
+          offered = [
+            for (final page in StorePageStructure.offeredIn(
+              value.sync as CloudStrategy,
+              value.pages,
+              DateTime.now(),
+            ))
+              page.publicId,
+          ];
+        }
+      });
+      world.settle();
+
+      expect(restoreSent, isTrue);
+      expect(
+        world.views().map((view) => view.state),
+        contains(isA<NeedsUser>()),
+      );
+      expect(offered, isNot(contains('p2')));
     });
   });
 

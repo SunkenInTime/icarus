@@ -12,6 +12,7 @@
   {"expectStoreEditable": true},
   {"signal": "mate-ready"},
   {"waitSignal": "owner-renamed", "seconds": 300},
+  {"waitText": "Owner second {run}", "seconds": 30},
   {"storeRenamePage": "Mate {run}", "page": 0},
   {"waitStoreSent": 60, "landed": "may wait"},
   {"signal": "mate-renamed"},

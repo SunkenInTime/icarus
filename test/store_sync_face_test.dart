@@ -361,4 +361,19 @@ void main() {
       expect(heldActionsOf(held), actions, reason: '$held');
     }
   });
+
+  test(
+      'changes on a deleted page, with a store that cannot be read to tell '
+      'whether the page came back, show as unreadable work, not as none come '
+      'back', () {
+    final open = StoreNeedsUser(2, const {HeldFor.pageDeleted: 2});
+    expect(
+      storeSyncFaceOf(StoreSyncFacts(open: open, pageBack: null)),
+      HeldForYou(const {HeldFor.unreadable: 0, HeldFor.pageDeleted: 2}),
+    );
+    expect(
+      storeSyncFaceOf(StoreSyncFacts(open: open, pageBack: 1)),
+      HeldForYou(const {HeldFor.pageBack: 1, HeldFor.pageDeleted: 1}),
+    );
+  });
 }

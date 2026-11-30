@@ -1,8 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
+import 'package:icarus/strategy/store_page_structure.dart'
+    show storePageStructureProvider;
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show storeOwnedOpenProvider;
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 /// Tells the user that the page on screen was deleted (by a teammate,
@@ -34,7 +40,21 @@ class _DeletedPageDialogState extends ConsumerState<DeletedPageDialog> {
   /// left.
   bool _isGone = false;
   String? _error;
-  String? _waiting;
+
+  @override
+  void initState() {
+    super.initState();
+    if (ref.read(storeOwnedOpenProvider)) unawaited(_checkOffered());
+  }
+
+  Future<void> _checkOffered() async {
+    final offered =
+        await ref.read(storePageStructureProvider).offeredForRestore();
+    if (!mounted || offered == null) return;
+    if (!offered.any((page) => page.publicId == widget.page.pageId)) {
+      setState(() => _isGone = true);
+    }
+  }
 
   bool get _isBusy => _isRestoring || _isLeaving;
 
@@ -43,26 +63,22 @@ class _DeletedPageDialogState extends ConsumerState<DeletedPageDialog> {
     setState(() {
       _isRestoring = true;
       _error = null;
-      _waiting = null;
     });
     final outcome = await ref
         .read(strategyPageSessionProvider.notifier)
         .restoreDeletedPage();
     if (!mounted) return;
     switch (outcome) {
-      case PageBackAndSaved():
+      case PageBack():
         Navigator.of(context).pop();
-      case PageBackChangesWaiting():
+      case RestoreQueued():
         Navigator.of(context).pop();
         Settings.showToast(
-          message: l10n.deletedPageBackChangesWaiting,
+          message: l10n.deletedPageRestoreQueued,
           backgroundColor: Settings.tacticalVioletTheme.primary,
         );
-      case RestoreNotAnswered():
-        setState(() {
-          _isRestoring = false;
-          _waiting = l10n.deletedPageRestoreWaiting;
-        });
+      case RestoreToldWhy():
+        setState(() => _isRestoring = false);
       case RestoreGone():
         setState(() {
           _isRestoring = false;
@@ -117,13 +133,6 @@ class _DeletedPageDialogState extends ConsumerState<DeletedPageDialog> {
                 ? l10n.deletedPageGone(name)
                 : l10n.deletedPageDescription(name),
           ),
-          if (_waiting != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              _waiting!,
-              style: TextStyle(color: theme.colorScheme.mutedForeground),
-            ),
-          ],
           if (_error != null) ...[
             const SizedBox(height: 8),
             Text(

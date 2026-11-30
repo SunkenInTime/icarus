@@ -1,3 +1,5 @@
+import 'dart:math' show min;
+
 import 'package:icarus/strategy/store_save_facts.dart';
 
 sealed class StoreSyncFace {
@@ -185,7 +187,7 @@ final class StoreSyncFacts {
   final bool connected;
   final CloudSession session;
   final bool showsCopy;
-  final int pageBack;
+  final int? pageBack;
 }
 
 StoreSyncFace storeSyncFaceOf(StoreSyncFacts facts) {
@@ -198,15 +200,17 @@ StoreSyncFace storeSyncFaceOf(StoreSyncFacts facts) {
   final held = <HeldFor, int>{};
   void hold(HeldFor why, int count) => held[why] = (held[why] ?? 0) + count;
   if (facts.writeUnconfirmed) hold(HeldFor.notConfirmedHere, 0);
-  if (facts.workUnreadable) hold(HeldFor.unreadable, 0);
+  if (facts.workUnreadable || facts.pageBack == null) {
+    hold(HeldFor.unreadable, 0);
+  }
   if (facts.upgradeRequired) hold(HeldFor.upgradeRequired, openOps);
   if (open case StoreNeedsUser(:final held)) {
     for (final MapEntry(key: why, value: count) in held.entries) {
       switch (why) {
         case HeldFor.accessLost when facts.viewOnly:
           hold(HeldFor.viewOnly, count);
-        case HeldFor.pageDeleted when facts.pageBack > 0:
-          final back = facts.pageBack < count ? facts.pageBack : count;
+        case HeldFor.pageDeleted when (facts.pageBack ?? 0) > 0:
+          final back = min(facts.pageBack!, count);
           hold(HeldFor.pageBack, back);
           if (count > back) hold(HeldFor.pageDeleted, count - back);
         case _:

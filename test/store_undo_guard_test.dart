@@ -270,4 +270,60 @@ void main() {
     actions.undoAction();
     expect(container.read(actionProvider), hasLength(1));
   });
+
+  test(
+      'an undo pressed before the held set is first read runs once that read '
+      'finds nothing held', () async {
+    final read = Completer<Set<String>>();
+    final container = _with(() => read.future);
+    container.read(storeUndoBlockedProvider);
+    container.read(agentProvider.notifier)
+      ..addAgent(agent('a1'))
+      ..updatePosition(const Offset(140, 150), 'a1');
+    container.read(actionProvider.notifier).undoAction();
+    await Future<void>.delayed(Duration.zero);
+    expect(
+        container.read(agentProvider).single.position, const Offset(140, 150));
+
+    read.complete(<String>{});
+    await container.read(storeUndoBlockedProvider)!.whenSettled;
+    await Future<void>.delayed(Duration.zero);
+    expect(container.read(agentProvider).single.position, const Offset(40, 50));
+  });
+
+  test(
+      'an undo pressed during the read is dropped when the player makes '
+      'another change before the read lands', () async {
+    final read = Completer<Set<String>>();
+    final container = _with(() => read.future);
+    container.read(storeUndoBlockedProvider);
+    final agents = container.read(agentProvider.notifier)
+      ..addAgent(agent('a1'))
+      ..updatePosition(const Offset(140, 150), 'a1');
+    container.read(actionProvider.notifier).undoAction();
+    agents.addAgent(agent('a2'));
+
+    read.complete(<String>{});
+    await container.read(storeUndoBlockedProvider)!.whenSettled;
+    await Future<void>.delayed(Duration.zero);
+    expect(container.read(agentProvider).map((each) => each.id),
+        containsAll(['a1', 'a2']));
+    expect(
+        container
+            .read(agentProvider)
+            .firstWhere((each) => each.id == 'a1')
+            .position,
+        const Offset(140, 150));
+  });
+
+  test(
+      'a held set closed before its first read answers that it never '
+      'settled, and the waiting press does nothing', () async {
+    final read = Completer<Set<String>>();
+    final held = _held(() => read.future);
+    final settled = held.whenSettled;
+    held.close();
+    read.complete({'a1'});
+    expect(await settled, isFalse);
+  });
 }

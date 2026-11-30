@@ -1515,8 +1515,7 @@
   "storeSyncAwaitingReadTooltip": "正在等待最新版本，之后再发送",
   "storeSyncAwaitingReadBody": "{count, plural, other{{count} 项更改会在收到服务器的最新版本后发送。目前还没有发送任何内容。请保持 Icarus 打开。}}",
   "syncButtonDontSend": "不发送",
-  "deletedPageBackChangesWaiting": "页面已恢复。你在其中的部分更改尚未发送，需要你做出选择；请打开同步按钮。",
-  "deletedPageRestoreWaiting": "恢复正在等待服务器。你的更改已保留。请保持 Icarus 打开，或恢复联网后再试一次。",
-  "storeHeldPageBack": "你更改过的页面已恢复，你的更改正在等待发送",
+  "deletedPageRestoreQueued": "正在恢复页面。你在其中的更改正在同步按钮中等待。",
+  "storeHeldPageBack": "此页面已恢复，你的更改正在等待发送",
   "storeHeldPageBackBody": "{count, plural, other{你更改过的页面曾被删除，现已恢复。你在其中的 {count} 项更改尚未发送，在你丢弃之前会保留在这台电脑上。}}"
 }
