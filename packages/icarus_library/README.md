@@ -1451,7 +1451,12 @@ and commits nothing.
 `RowWrite`s with their changed fields and data fields, the rows removed, the
 new summary) and `LibraryEdited`. It fires after the save, once per `Saved`,
 and once per applied op, in order, after a `commitAll`. A cloud commit that
-holds a change for the user sends `StrategyRefreshed` after those.
+holds a change for the user sends `StrategyRefreshed` after those. A
+`record` sends `StrategyRefreshed` once, after its save, when it changed the
+queue or the summary; one that changed neither (every event refused, or a
+look before anything is due) sends nothing, so a listener that asks again on
+each change cannot wake itself. A look in which only the clock moved still
+sends it when the sync state it counts moved with the clock.
 A local commit never removes a row; `removed` is there for cloud strategies,
 where the server rejecting a pending op can take a row away.
 
@@ -2008,16 +2013,22 @@ and `_judge` is the only place an outgoing revision is chosen.
   drawn from and held until the press. Reading it again at the press would
   always match and check nothing. It is a check, never a source. Nothing is
   written unless the keep goes ahead, and each other answer is typed:
-  - `RowNotReadYet`: the refusal named a newer row than the store holds, and
-    no read since has brought it. The refusal owes no read of its own: the
+  - `RowNotReadYet`: the refusal named a newer row than the store holds, or
+    named none (`PAGE_DELETED`, not found, an answer without a life) and the
+    store holds no row to merge over, and no read since has brought it. A
+    teammate restoring the page does not end the wait; the page's next read
+    does. The refusal owes no read of its own: the
     page open in the editor records its live results into the store, and the
     next one ends the wait.
   - `RowGone`: the base row is a tombstone, or the row is missing and this
-    session has read the held change's page (the list, for a page or its
-    settings) at or after the refusal (`readSinceRefusal`). After a reopen it
-    is not yet until the page is read again. A merge with no row to merge
-    over is gone too. An item a teammate moved to another page reads as gone
-    from this page.
+    session has read the held change's page (both pages, for an item moved
+    to another page; the list, for a page or its settings) at or after the
+    refusal (`readSinceRefusal`). After a reopen it
+    is not yet until the page is read again. A list read this session that
+    no longer shows the page live (in the trash or purged) is such a read
+    for every item on it. A merge with no row to merge over is gone by the
+    same read, and not yet before it. An item a teammate moved to another
+    page reads as gone from this page.
   - `RowChangedAgain`: the base row is not the one shown, `null` included when
     the store holds a row. The page draws the newer row and the player
     chooses again.

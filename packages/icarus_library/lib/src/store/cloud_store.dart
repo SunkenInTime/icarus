@@ -2503,8 +2503,9 @@ extension _CloudStore on LibraryStore {
     final outcomes = <ReportOutcome>[];
     final decisions = <RowDecision>[];
     final taken = _Taken();
+    final stored = cloud.queue.current;
     var queue = recordExpiries(
-      cloud.queue.current.raisedTo(
+      stored.raisedTo(
         nextAttempt: _numbers.nextAttempt,
         nextSession: _numbers.nextSession,
       ),
@@ -2570,6 +2571,8 @@ extension _CloudStore on LibraryStore {
           }
       }
     }
+    final queueChanged = !identical(queue, stored) || decisions.isNotEmpty;
+    final listed = _summaries[cloud.strategy.digest];
     final result = await _finishCloud(
       cloud,
       queue,
@@ -2578,7 +2581,9 @@ extension _CloudStore on LibraryStore {
       (summary) => Recorded(outcomes: outcomes, summary: summary),
       taken: taken,
     );
-    if (result case Saved(:final value)) {
+    if (result case Saved(
+      :final value,
+    ) when queueChanged || value.summary != listed) {
       _emit(
         StrategyRefreshed(
           strategyPublicId: strategyPublicId,
@@ -2632,8 +2637,15 @@ extension _CloudStore on LibraryStore {
         ),
       );
     }
-    if (_keepRefusedOver(kept.opId, replacement, base, held) case final why?) {
-      return Done(_KeepRefused(why));
+    switch (_keepRefusedOver(kept.opId, replacement, base, held)) {
+      case RowGone(held: null) when !readSinceRefusal(queue, entry):
+        return Done(
+          _KeepRefused(RowNotReadYet(kept.opId, named: null, held: null)),
+        );
+      case final why?:
+        return Done(_KeepRefused(why));
+      case null:
+        break;
     }
     if (kept.shownVersion != held) {
       return Done(

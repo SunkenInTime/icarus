@@ -3316,10 +3316,17 @@ Inapplicable? keepMineRefusal(
 
 bool readSinceRefusal(CloudQueue queue, PendingOp entry) {
   final shown = queue.shown;
+  bool pageReadSince(String page) =>
+      shown.pageRead(page) is ReadThisSession &&
+          shown.pageResultCurrent(page) ||
+      shown.list is ReadThisSession &&
+          shown.listCurrentFor(page) &&
+          !shown.pages.containsKey(page);
   return switch ((targetOf(entry.op), entry.scope)) {
     (ElementTarget() || LineupTarget(), OnPage(:final pagePublicId)) =>
-      shown.pageRead(pagePublicId) is ReadThisSession &&
-          shown.pageResultCurrent(pagePublicId),
+      pageReadSince(pagePublicId),
+    (ElementTarget() || LineupTarget(), Moving(:final from, :final to)) =>
+      pageReadSince(from) && pageReadSince(to),
     (
       PageTarget(:final pagePublicId) || SettingsTarget(:final pagePublicId),
       _,
