@@ -757,8 +757,7 @@ final class Model {
   Set<String> restoresDrawnFromTheirRecordNow() {
     final shown = client.queue.shown;
     bool left(String page) =>
-        !shown.pages.containsKey(page) &&
-        !shown.trashed.containsKey(page) &&
+        client.base.page(page) == null &&
         !shown.trashListed.entries.any((listed) => listed.publicId == page);
     final recorded = {
       for (final work in client.queue.landed)
