@@ -317,6 +317,28 @@ void main() {
         expect((await syncOf(store)).queue.entries.map((e) => e.id), ['mine']);
       });
     }
+
+    test('a list that showed the page in the trash before the refusal is no '
+        'read since it: the item is not yet read until a list or the page '
+        'arrives after the refusal', () async {
+      final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+      await addCloud(store, initialRows());
+      await commit(store, dragOnB('mine'));
+      final sent = await claimAll(store);
+      await readServer(store, theyDeleted, pages: []);
+      final server = Server()..rows = theyDeleted;
+      await recordAll(store, [
+        for (final op in sent.ops)
+          OpAnswered(sent.attempt, server.apply(clientId, op), point: tick()),
+      ]);
+      expect(
+        (await viewOf(store, 'mine')).state,
+        const NeedsUser(RefusedAsPageDeleted()),
+      );
+      expect(await keepAnswer(store), notReadYet);
+      await readServer(store, theyDeleted, pages: []);
+      expect(await keepAnswer(store), gone);
+    });
   });
 
   group('a record announces a change only when there is one', () {
