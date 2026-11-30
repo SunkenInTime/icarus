@@ -2376,16 +2376,11 @@ Step _userEdited(
   }
   final target = targetOf(op);
   final onRow = queue._index.under[target] ?? const <_Slot>[];
-  if (conflict != null) {
-    final held = [
-      for (final (_, id) in onRow)
-        if (queue.entry(id) case final PendingOp entry
-            when entry.refusal is ConflictedAtCommit)
-          entry,
-    ].lastOrNull;
-    if (held != null && sameChange(held.op, op)) {
-      return NotApplicable(queue, AlreadyHeld(op.opId, held.id));
-    }
+  if ((conflict, queue.entry(onRow.lastOrNull?.$2 ?? '')) case (
+    _?,
+    final PendingOp last,
+  ) when last.refusal is ConflictedAtCommit && sameChange(last.op, op)) {
+    return NotApplicable(queue, AlreadyHeld(op.opId, last.id));
   }
   if ((change, queue.entry(onRow.lastOrNull?.$2 ?? '')) case (
     PlainEdit(),

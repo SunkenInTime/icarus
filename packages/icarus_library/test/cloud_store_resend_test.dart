@@ -3,7 +3,7 @@ import 'package:test/test.dart';
 
 import 'cloud_set_aside_test.dart' show replaced, setAsideIds;
 import 'cloud_store_edit_made_test.dart'
-    show drawnRows, moveFromDrawn, movedByTeammate;
+    show drawnRows, moveFromDrawn, movedByTeammate, movedTo;
 import 'cloud_store_support.dart';
 import 'cloud_support.dart';
 import 'store_support.dart';
@@ -144,6 +144,39 @@ void main() {
     final entries = (await syncOf(store)).queue.entries;
     expect([for (final entry in entries) entry.id], ['a', 'b', 'a again']);
     expect(positionOf(entries.last), {'dx': 20, 'dy': 0});
+  });
+
+  test('a drag held for the player, a drag written behind it, then the '
+      'first again, is held again, last', () async {
+    final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+    await addCloud(store, drawnRows());
+    await readServer(store, movedByTeammate(), pages: ['page-a']);
+    expect(
+      savedValue(await drag(store, dragFromDrawn('a', 20))).single,
+      isA<ChangeHeldForUser>(),
+    );
+    expect(
+      savedValue(
+        await drag(
+          store,
+          movePatch(
+            'b',
+            x: 40,
+            expected: 2,
+            merge: FieldMerge(
+              fields: const ['position'],
+              base: const {'position': movedTo},
+            ),
+          ),
+        ),
+      ).single,
+      isA<ChangeWritten>(),
+    );
+    final again = await drag(store, dragFromDrawn('a again', 20));
+    final entries = (await syncOf(store)).queue.entries;
+    expect([for (final entry in entries) entry.id], ['a', 'b', 'a again']);
+    expect(positionOf(entries.last), {'dx': 20, 'dy': 0});
+    expect(savedValue(again).single, isA<ChangeHeldForUser>());
   });
 
   test('a drag set aside, then another, then the first again, keeps all '

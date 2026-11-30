@@ -759,22 +759,21 @@ final class StoreModel {
     final (_, live) = await livePagesAndElements();
     if (live.isEmpty) return;
     final target = pick(live);
-    ElementPatchOp dragTo(int dx) => ElementPatchOp(
-      opId: fresh('op'),
-      elementPublicId: target.publicId,
-      expectedElementRevision: target.revision,
-      payload: agentPayload(target.publicId, {
-        ...target.payload.data.toJson(),
-        'position': {'dx': dx, 'dy': 0},
-      }),
-      sortIndex: target.sortIndex,
-      merge: FieldMerge(
-        fields: const ['position'],
-        base: const {
-          'position': {'dx': -1, 'dy': 0},
-        },
-      ),
-    );
+    ElementPatchOp dragTo(int dx, {Object? from = const {'dx': -1, 'dy': 0}}) =>
+        ElementPatchOp(
+          opId: fresh('op'),
+          elementPublicId: target.publicId,
+          expectedElementRevision: target.revision,
+          payload: agentPayload(target.publicId, {
+            ...target.payload.data.toJson(),
+            'position': {'dx': dx, 'dy': 0},
+          }),
+          sortIndex: target.sortIndex,
+          merge: FieldMerge(
+            fields: const ['position'],
+            base: {'position': from},
+          ),
+        );
     final dx = random.nextInt(1000);
     final drag = dragTo(dx);
     final first = await sendChecked(drag);
@@ -800,10 +799,15 @@ final class StoreModel {
     ];
     if (held.isEmpty) return;
     final between = random.nextBool();
+    final shownAt = target.payload.data.toJson()['position'];
+    final written = between && shownAt != null && random.nextBool();
     if (between) {
-      final other = dragTo((dx + 1 + random.nextInt(998)) % 1000);
+      final other = written
+          ? dragTo((dx + 1 + random.nextInt(998)) % 1000, from: shownAt)
+          : dragTo((dx + 1 + random.nextInt(998)) % 1000);
       final sent = await sendChecked(other);
       log.add('drag ${other.opId} in between -> ${describeSaving(sent)}');
+      if (sent case Saved(value: [ChangeWritten()])) reference.add(other);
       if (!await settled(sent, 'drag ${other.opId}')) return;
       await diskEqualsMemory('drag ${other.opId}');
     }
@@ -828,21 +832,25 @@ final class StoreModel {
       throw StateError('${drag.opId} sent again: ${describeSaving(sent)}');
     }
     final after = (await sync()).queue;
-    final lastHeld = [
+    final lastOnRow = [
       for (final entry in after.entries)
         if (entry case PendingOp(
-          refusal: ConflictedAtCommit(),
-        ) when targetOf(entry.op) == targetOf(again))
+          :final op,
+        ) when targetOf(op) == targetOf(again))
           entry,
     ].lastOrNull;
-    if (lastHeld == null ||
-        !const DeepCollectionEquality().equals({
-          ...lastHeld.op.toJson(),
+    final sentIsLast = switch (lastOnRow) {
+      PendingOp(refusal: ConflictedAtCommit(), :final op) =>
+        const DeepCollectionEquality().equals({
+          ...op.toJson(),
           'opId': again.opId,
-        }, again.toJson())) {
+        }, again.toJson()),
+      _ => false,
+    };
+    if (!sentIsLast) {
       throw StateError(
-        'after ${again.opId} the last held entry for its row is '
-        '${lastHeld?.id}, not what was sent',
+        'after ${again.opId} the last entry for its row is '
+        '${lastOnRow?.id}, not what was sent held',
       );
     }
     final grew = heldAtCommit(after).length - heldAtCommit(before).length;
@@ -850,7 +858,11 @@ final class StoreModel {
       case (false, [ChangeAlreadyStored()], 0):
         count('held changes sent again');
       case (true, [ChangeHeldForUser()], 1):
-        count('held changes sent again after another');
+        count(
+          written
+              ? 'held changes sent again after a written one'
+              : 'held changes sent again after another',
+        );
       case _:
         throw StateError(
           '${drag.opId} sent again ${between ? 'after another ' : ''}'
@@ -1823,6 +1835,7 @@ void main() {
       'accounts counted apart',
       'held changes sent again',
       'held changes sent again after another',
+      'held changes sent again after a written one',
     ]) {
       expect(counted[what] ?? 0, greaterThan(0), reason: what);
     }

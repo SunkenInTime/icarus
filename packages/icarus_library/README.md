@@ -2332,11 +2332,12 @@ made the same way, the later one was not held at commit, and nothing
 else for that row is queued between them. The folded edit keeps the earlier
 one's place, base and what it was authored against, with the later one's
 values. Nothing else folds. An edit held at commit is never a second copy:
-when the latest entry held at commit on its row, or the latest entry for its
-target in the same set-aside generation, is the same change (the same op apart
-from its id, so the same target, base and content), the queue adds nothing and
-says `AlreadyHeld`, and the store answers `ChangeAlreadyStored`. Only the
-latest counts: a drag to A, then to B, then back to A keeps all three, A last. That is how a change the editor sends
+when the latest entry on its row is held at commit and is the same change
+(the same op apart from its id, so the same target, base and content), or the
+latest entry for its target in the same set-aside generation is, the queue adds
+nothing and says `AlreadyHeld`, and the store answers `ChangeAlreadyStored`.
+Only the latest counts, whatever its kind: a drag to A, then to B, then back
+to A keeps all three, A last, whether B was held or written. That is how a change the editor sends
 again after a lost answer or a strategy replacement is held once, and the
 player is asked about it once (`test/cloud_store_resend_test.dart`). The fold
 is not exact in two corners, both pinned in `test/cloud_fold_test.dart` against
