@@ -143,6 +143,15 @@ void main() {
         const WaitingOffline(2),
       ),
       (
+        'offline, with pictures waiting to upload',
+        const StoreSyncFacts(
+          open: StoreSending(2),
+          uploadsWaiting: 1,
+          connected: false,
+        ),
+        const WaitingOffline(3),
+      ),
+      (
         'a session offline',
         const StoreSyncFacts(
             open: StoreSending(2), session: CloudSession.offline),
@@ -227,13 +236,15 @@ void main() {
       (
         'every reason at once, in order',
         StoreSyncFacts(
-          workMayNotBeHere: true,
+          writeUnconfirmed: true,
+          workUnreadable: true,
           upgradeRequired: true,
           open: conflict,
           uploadsFailed: 1,
           elsewhere: [StoreNeedsUser(3, const {})],
         ),
         HeldForYou(const {
+          HeldFor.notConfirmedHere: 0,
           HeldFor.unreadable: 0,
           HeldFor.upgradeRequired: 2,
           HeldFor.conflict: 2,
@@ -268,6 +279,17 @@ void main() {
           .leading,
       HeldFor.replaced,
       reason: 'the first reason in HeldFor order leads',
+    );
+    expect(
+      (storeSyncFaceOf(StoreSyncFacts(
+        writeUnconfirmed: true,
+        open: StoreNeedsUser(1, const {HeldFor.accessLost: 1}),
+        viewOnly: true,
+      )) as HeldForYou)
+          .leading,
+      HeldFor.notConfirmedHere,
+      reason: 'an unconfirmed write leads over view only, so the tooltip '
+          'shows it and keeps the View only prefix',
     );
   });
 }

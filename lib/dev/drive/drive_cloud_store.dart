@@ -15,6 +15,7 @@ import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/placed_classes.dart';
+import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/library_rows/page_items.dart';
 import 'package:icarus/library_store/call_governor.dart' show WordFrom;
 import 'package:icarus/library_store/cloud_sender.dart';
@@ -242,6 +243,7 @@ String expectOldQueueEmpty(ProviderContainer c) {
 Future<String> expectChipTellsServer(
   ProviderContainer c,
   String? tooltip,
+  List<LaggingRow> lagging,
 ) async {
   final owner = c.read(storeOwnedProvider);
   final open = c.read(strategyProvider).strategyId;
@@ -267,16 +269,28 @@ Future<String> expectChipTellsServer(
     ),
   );
   final server = switch (verdict) {
-    Compared(:final differences?, :final unjudged)
-        when differences.isEmpty && unjudged.isEmpty =>
-      null,
-    Compared(:final differences, :final unjudged) =>
-      'differs: ${[...?differences, ...unjudged].join('; ')}',
+    Compared(:final differences, :final unjudged) => switch ([
+        for (final difference in differences ?? const <String>[])
+          if (excusedBy(difference, lagging) == null) difference,
+        ...unjudged,
+      ]) {
+        [] when differences != null => null,
+        final unexcused => 'differs: ${unexcused.join('; ')}',
+      },
     NotCompared(:final why) => 'not compared: $why',
   };
+  final l10n = c.read(l10nProvider);
+  final viewOnly = l10n.syncButtonViewOnlyTooltip('');
+  final shown = switch (tooltip) {
+    final shown? when shown.startsWith(viewOnly) =>
+      shown.substring(viewOnly.length),
+    final shown => shown,
+  };
+  final saysSynced = shown == l10n.syncButtonSyncedTooltip ||
+      (shown?.startsWith(l10n.syncButtonSyncedAtTooltip('')) ?? false);
   final words = 'CHIP "${tooltip ?? 'no sync chip'}" as $face; the server '
       '${server ?? 'holds what the store shows'}';
-  if (face is AllOnServer && server != null) {
+  if ((face is AllOnServer || saysSynced) && server != null) {
     throw StateError('the chip says synced and $words');
   }
   return words;

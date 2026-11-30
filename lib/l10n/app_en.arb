@@ -6951,7 +6951,7 @@
       }
     }
   },
-  "storeHeldViewOnlyBody": "You can only view this strategy now. Your last change wasn't saved. It stays on this computer and is sent if you can edit again.",
+  "storeHeldViewOnlyBody": "You can only view this strategy now, so your latest changes weren't saved. They stay on this computer and are sent if you can edit again.",
   "@storeHeldViewOnlyBody": {
     "description": "Draft for Dara. Sync popover body: the player was made a viewer. Draft from #1001."
   },
@@ -7015,5 +7015,13 @@
   "storeHeldUpgradeBody": "The server needs a newer Icarus. Your changes stay on this computer until you update.",
   "@storeHeldUpgradeBody": {
     "description": "Draft for Dara. Sync popover body: the server needs a newer Icarus."
+  },
+  "storeHeldNotConfirmed": "Icarus couldn't confirm some changes were saved on this computer",
+  "@storeHeldNotConfirmed": {
+    "description": "Draft for Dara. Why work is held: a write to this computer was never confirmed."
+  },
+  "storeHeldNotConfirmedBody": "Icarus couldn't confirm that some changes were saved on this computer. Keep Icarus open.",
+  "@storeHeldNotConfirmedBody": {
+    "description": "Draft for Dara. Sync popover body: a write to this computer was never confirmed. Makes no promise the work stays."
   }
 }

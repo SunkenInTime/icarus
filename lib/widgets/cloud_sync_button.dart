@@ -391,7 +391,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     // The editor carries no status chips, so a viewer learns here why their
     // edits do not stick.
     final tellsViewOnly =
-        storeFace is HeldForYou && storeFace.held.containsKey(HeldFor.viewOnly);
+        storeFace is HeldForYou && storeFace.leading == HeldFor.viewOnly;
     final tooltip =
         ref.watch(lastKnownCloudRoleProvider) == 'viewer' && !tellsViewOnly
             ? context.l10n.syncButtonViewOnlyTooltip(syncTooltip)

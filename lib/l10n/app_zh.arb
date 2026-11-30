@@ -1479,7 +1479,7 @@
   "storeHeldUnreadableBody": "Icarus 无法读取这台电脑上保存的部分更改，因此无法发送。这些更改会保留在这台电脑上。",
   "storeHeldStrategyDeletedBody": "此战术已被删除，因此{count, plural, other{{count} 项更改}}无法保存到其中。这些更改会保留在这台电脑上。",
   "storeHeldAccessLostBody": "你已没有此战术的访问权限，因此{count, plural, other{{count} 项更改}}没有保存。这些更改会保留在这台电脑上，恢复权限后会发送。",
-  "storeHeldViewOnlyBody": "你现在只能查看此战术。你最后的更改没有保存。它会保留在这台电脑上，恢复编辑权限后会发送。",
+  "storeHeldViewOnlyBody": "你现在只能查看此战术，因此你最新的更改没有保存。这些更改会保留在这台电脑上，恢复编辑权限后会发送。",
   "storeHeldReplacedBody": "此战术已在云端被替换，因此{count, plural, other{{count} 项更改}}已被搁置。这些更改会保留在这台电脑上。",
   "storeHeldOtherAccountBody": "这些更改是在登录另一个账号时做出的。请登录该账号以发送它们。",
   "storeHeldPageDeletedBody": "你更改过的页面已被删除，因此其中的{count, plural, other{{count} 项更改}}没有保存。这些更改会保留在这台电脑上。",
@@ -1488,5 +1488,7 @@
   "storeHeldRefusedBody": "服务器没有接受{count, plural, other{{count} 项更改}}。这些更改会保留在这台电脑上。",
   "storeHeldCannotTellBody": "Icarus 已发送{count, plural, other{{count} 项更改}}，但无法确认是否送达。这些更改会保留在这台电脑上。",
   "storeHeldSignInBody": "你的会话已结束。重新登录后会发送你的更改。",
-  "storeHeldUpgradeBody": "服务器需要更新版本的 Icarus。在你更新之前，这些更改会保留在这台电脑上。"
+  "storeHeldUpgradeBody": "服务器需要更新版本的 Icarus。在你更新之前，这些更改会保留在这台电脑上。",
+  "storeHeldNotConfirmed": "无法确认部分更改是否已保存在这台电脑上",
+  "storeHeldNotConfirmedBody": "Icarus 无法确认部分更改已保存在这台电脑上。请保持 Icarus 打开。"
 }

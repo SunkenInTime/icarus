@@ -3,6 +3,7 @@ import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/store_sync_face.dart';
 
 String heldReasonWords(AppLocalizations l10n, HeldFor why) => switch (why) {
+      HeldFor.notConfirmedHere => l10n.storeHeldNotConfirmed,
       HeldFor.unreadable => l10n.storeHeldUnreadable,
       HeldFor.upgradeRequired => l10n.storeHeldUpgrade,
       HeldFor.strategyDeleted => l10n.storeHeldStrategyDeleted,
@@ -21,6 +22,7 @@ String heldReasonWords(AppLocalizations l10n, HeldFor why) => switch (why) {
     };
 
 String heldBody(AppLocalizations l10n, HeldFor why, int count) => switch (why) {
+      HeldFor.notConfirmedHere => l10n.storeHeldNotConfirmedBody,
       HeldFor.unreadable => l10n.storeHeldUnreadableBody,
       HeldFor.upgradeRequired => l10n.storeHeldUpgradeBody,
       HeldFor.strategyDeleted => l10n.storeHeldStrategyDeletedBody(count),

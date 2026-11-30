@@ -137,7 +137,8 @@ enum CloudSession { ready, offline, needsSignIn, starting }
 final class StoreSyncFacts {
   const StoreSyncFacts({
     this.storeStopped = false,
-    this.workMayNotBeHere = false,
+    this.writeUnconfirmed = false,
+    this.workUnreadable = false,
     this.upgradeRequired = false,
     this.open,
     this.viewOnly = false,
@@ -153,7 +154,8 @@ final class StoreSyncFacts {
   });
 
   final bool storeStopped;
-  final bool workMayNotBeHere;
+  final bool writeUnconfirmed;
+  final bool workUnreadable;
   final bool upgradeRequired;
   final StoreAheadOfServer? open;
   final bool viewOnly;
@@ -177,7 +179,8 @@ StoreSyncFace storeSyncFaceOf(StoreSyncFacts facts) {
   };
   final held = <HeldFor, int>{};
   void hold(HeldFor why, int count) => held[why] = (held[why] ?? 0) + count;
-  if (facts.workMayNotBeHere) hold(HeldFor.unreadable, 0);
+  if (facts.writeUnconfirmed) hold(HeldFor.notConfirmedHere, 0);
+  if (facts.workUnreadable) hold(HeldFor.unreadable, 0);
   if (facts.upgradeRequired) hold(HeldFor.upgradeRequired, openOps);
   if (open case StoreNeedsUser(:final held)) {
     for (final MapEntry(key: why, value: count) in held.entries) {
@@ -196,7 +199,7 @@ StoreSyncFace storeSyncFaceOf(StoreSyncFacts facts) {
   if (!facts.connected ||
       facts.session == CloudSession.offline ||
       facts.showsCopy) {
-    return WaitingOffline(openOps);
+    return WaitingOffline(openOps + facts.uploadsWaiting);
   }
   if (facts.session == CloudSession.needsSignIn) {
     return HeldForYou({HeldFor.signInAgain: openOps});

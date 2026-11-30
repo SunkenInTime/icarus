@@ -30,6 +30,7 @@ final class StoreSending extends StoreAheadOfServer {
 }
 
 enum HeldFor {
+  notConfirmedHere,
   unreadable,
   upgradeRequired,
   strategyDeleted,

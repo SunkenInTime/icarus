@@ -62,7 +62,10 @@ final storeSyncFaceProvider = Provider<StoreSyncFace?>((ref) {
   final sessionStatus = ref.watch(_sessionStatusForSyncProvider);
   return storeSyncFaceOf(StoreSyncFacts(
     storeStopped: ref.watch(libraryStoreStoppedProvider) != null,
-    workMayNotBeHere: ref.watch(cloudWorkDurabilityUncertainProvider),
+    writeUnconfirmed:
+        opQueue.hasDurabilityFailure || media.durabilityError != null,
+    workUnreadable:
+        opQueue.loadIssues.isNotEmpty || media.loadIssues.isNotEmpty,
     upgradeRequired: ref.watch(clientUpgradeRequiredProvider),
     open: owned.storeAheadOfServer,
     viewOnly: ref.watch(lastKnownCloudRoleProvider) == 'viewer',

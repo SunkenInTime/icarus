@@ -1479,7 +1479,7 @@
   "storeHeldUnreadableBody": "このPCに保存された一部の変更をIcarusが読み込めないため、送信できません。変更はこのPCに残ります。",
   "storeHeldStrategyDeletedBody": "この作戦は削除されたため、{count, plural, other{{count}件の変更}}を保存できません。変更はこのPCに残ります。",
   "storeHeldAccessLostBody": "この作戦へのアクセス権がなくなったため、{count, plural, other{{count}件の変更}}は保存されていません。変更はこのPCに残り、アクセス権が戻ると送信されます。",
-  "storeHeldViewOnlyBody": "この作戦は閲覧のみになりました。最後の変更は保存されていません。変更はこのPCに残り、再び編集できるようになると送信されます。",
+  "storeHeldViewOnlyBody": "この作戦は閲覧のみになったため、最新の変更は保存されていません。変更はこのPCに残り、再び編集できるようになると送信されます。",
   "storeHeldReplacedBody": "この作戦はクラウドで置き換えられたため、{count, plural, other{{count}件の変更}}は保留されました。変更はこのPCに残ります。",
   "storeHeldOtherAccountBody": "これらの変更は別のアカウントでサインイン中に行われました。送信するにはそのアカウントでサインインしてください。",
   "storeHeldPageDeletedBody": "変更したページが削除されたため、そのページの{count, plural, other{{count}件の変更}}は保存されていません。変更はこのPCに残ります。",
@@ -1488,5 +1488,7 @@
   "storeHeldRefusedBody": "サーバーが{count, plural, other{{count}件の変更}}を受け付けませんでした。変更はこのPCに残ります。",
   "storeHeldCannotTellBody": "Icarusは{count, plural, other{{count}件の変更}}を送信しましたが、届いたか確認できません。変更はこのPCに残ります。",
   "storeHeldSignInBody": "セッションが終了しました。再度サインインすると変更が送信されます。",
-  "storeHeldUpgradeBody": "サーバーが新しいIcarusを必要としています。更新するまで変更はこのPCに残ります。"
+  "storeHeldUpgradeBody": "サーバーが新しいIcarusを必要としています。更新するまで変更はこのPCに残ります。",
+  "storeHeldNotConfirmed": "一部の変更がこのPCに保存されたか確認できませんでした",
+  "storeHeldNotConfirmedBody": "一部の変更がこのPCに保存されたことを確認できませんでした。Icarusを開いたままにしてください。"
 }
