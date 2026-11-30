@@ -8,6 +8,8 @@ import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/share_link_provider.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
+import 'package:icarus/strategy/store_strategy_parts.dart';
+import 'package:icarus/strategy/strategy_part_marks.dart';
 import 'package:icarus_library/icarus_library.dart' as store
     show
         ChangeAlreadyStored,
@@ -188,6 +190,14 @@ class StoreOwnership extends Notifier<StoreOwned?> {
 
   bool firstRefusal(EntitySyncKey change) => _retried.add(change);
 
+  PartMarks get partMarks => _partMarks;
+  PartMarks _partMarks = const PartMarks();
+
+  void picked(StrategyPart part) => _partMarks = _partMarks.picked(part);
+
+  void markParts(PartMarks Function(PartMarks marks) change) =>
+      _partMarks = change(_partMarks);
+
   void undone(EntitySyncKey change) => _retried.remove(change);
 
   @override
@@ -252,6 +262,7 @@ class StoreOwnership extends Notifier<StoreOwned?> {
       SignedInAs(owned.reader),
       ref.read(strategySaveStateProvider.notifier).noteStoreAheadOfServer,
     );
+    _told = null;
     state = StoreOwned(owned.strategyId, store, owned.reader);
   }
 
@@ -265,6 +276,7 @@ class StoreOwnership extends Notifier<StoreOwned?> {
     _told = null;
     _retried.clear();
     _handoverReports.clear();
+    _partMarks = const PartMarks();
     state = null;
   }
 }
@@ -752,7 +764,21 @@ class StorePageSource extends CloudStrategyPageSource {
       final saveState = ref.read(strategySaveStateProvider.notifier);
       final marksBefore = saveState.dirtyMarks;
       final dirtyBefore = ref.read(strategySaveStateProvider).isDirty;
-      final (handover, storeHoldsCanvas) = await _commitCanvas(owned, session);
+      final partsHeld = owned == null || !ownership.partMarks.anyMarked
+          ? null
+          : await StoreStrategyParts(
+              ref,
+              strategyId: strategyId,
+              stillOwned: () => _stillOwned(session),
+              report: _reportWarning,
+              tell: _tell,
+            ).handOver(owned);
+      final (canvas, canvasInStore) = await _commitCanvas(owned, session);
+      final handover = switch ((canvas, partsHeld)) {
+        (HeldOnCanvas() || NothingShown(), _) || (_, null) => canvas,
+        (_, final reason?) => HeldOnCanvas(reason),
+      };
+      final storeHoldsCanvas = canvasInStore && partsHeld == null;
       final settled = _settled(
         handover,
         anythingUnsaved: dirtyBefore || _anythingUnsaved(ref),

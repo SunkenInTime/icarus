@@ -93,7 +93,6 @@ class _MapSelectorState extends ConsumerState<MapSelector>
       if (opening != null && _isOpen) _closePortal();
     });
     final MapValue currentMap = ref.watch(mapProvider).currentMap;
-    final changesEveryPage = !ref.watch(storeOwnedOpenProvider);
     final List<MapValue> availableMaps = Maps.mapNames.keys
         .where((mapValue) => Maps.availableMaps.contains(mapValue))
         .toList()
@@ -190,14 +189,10 @@ class _MapSelectorState extends ConsumerState<MapSelector>
                                                 name: mapName,
                                                 borderRadius: _innerRadius,
                                                 onTap: () {
-                                                  ref
-                                                      .read(
-                                                          mapProvider.notifier)
-                                                      .updateMap(mapValue);
-                                                  ref
-                                                      .read(strategyProvider
-                                                          .notifier)
-                                                      .setUnsaved();
+                                                  ref.read(
+                                                      strategyProvider.notifier)
+                                                    ..pickMap(mapValue)
+                                                    ..setUnsaved();
                                                   _closePortal();
                                                 },
                                               );
@@ -237,13 +232,10 @@ class _MapSelectorState extends ConsumerState<MapSelector>
                                               name: mapName,
                                               borderRadius: _innerRadius,
                                               onTap: () {
-                                                ref
-                                                    .read(mapProvider.notifier)
-                                                    .updateMap(mapValue);
-                                                ref
-                                                    .read(strategyProvider
-                                                        .notifier)
-                                                    .setUnsaved();
+                                                ref.read(
+                                                    strategyProvider.notifier)
+                                                  ..pickMap(mapValue)
+                                                  ..setUnsaved();
                                                 _closePortal();
                                               },
                                             );
@@ -265,7 +257,6 @@ class _MapSelectorState extends ConsumerState<MapSelector>
                   name: Maps.mapNames[currentMap]!,
                   borderRadius: _innerRadius,
                   onTap: () {
-                    if (!changesEveryPage) return;
                     if (!_isOpen) {
                       _openPortal();
                     } else {

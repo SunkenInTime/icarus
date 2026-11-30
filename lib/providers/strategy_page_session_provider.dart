@@ -52,6 +52,7 @@ import 'package:icarus/strategy/strategy_page_apply.dart';
 import 'package:icarus/strategy/lineup_group_changes.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
+import 'package:icarus/strategy/strategy_part_marks.dart';
 import 'package:icarus/strategy/store_page_commit.dart'
     show PageChangeInDoubtFace;
 import 'package:icarus/strategy/store_page_structure.dart';
@@ -1614,7 +1615,8 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     final preserveHistory = source == StrategySource.cloud &&
         _lastHydratedRemotePageKey?.strategyPublicId == strategyId &&
         _lastHydratedRemotePageKey?.pageId == pageData.pageId;
-    final preservedTheme = preservedMetadata?.theme;
+    final kept = preservedMetadata ?? _pickedOnCanvas();
+    final preservedTheme = kept?.theme;
     final themeProfileId = preservedTheme != null
         ? preservedTheme.profileId
         : _resolveThemeProfileId(source, strategyId);
@@ -1641,7 +1643,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
           themeProfileId: themeProfileId,
           themeOverridePalette: themeOverridePalette,
           preserveHistory: preserveHistory,
-          mapOverride: preservedMetadata?.map,
+          mapOverride: kept?.map,
         ),
       );
       for (final entry in retainedTextDrafts.entries) {
@@ -1713,6 +1715,20 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   /// (a custom palette alone, say): the canvas keeps none too, so it
   /// compares equal to the header it was drawn from, and the palette shown
   /// falls back to the default (see effectiveMapThemePaletteProvider).
+  ({MapValue? map, StrategyThemeState? theme})? _pickedOnCanvas() {
+    if (!ref.read(storeOwnedOpenProvider)) return null;
+    final marks = ref.read(storeOwnedProvider.notifier).partMarks;
+    if (!marks.anyMarked) return null;
+    return (
+      map: marks.of(StrategyPart.map).marked
+          ? ref.read(mapProvider).currentMap
+          : null,
+      theme: marks.of(StrategyPart.theme).marked
+          ? ref.read(strategyThemeProvider)
+          : null,
+    );
+  }
+
   String? _resolveThemeProfileId(StrategySource source, String strategyId) {
     if (source == StrategySource.cloud) {
       final header = ref.read(remoteEditorSnapshotProvider).valueOrNull?.header;
@@ -2174,6 +2190,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   }) {
     final pageId = pageData.pageId;
     final liveSync = ref.read(activePageLiveSyncProvider.notifier);
+    final kept = preservedMetadata ?? _pickedOnCanvas();
     // Marks these writes as the server's, not edits to send back.
     state = state.copyWith(isApplyingPage: true);
     final Set<EntitySyncKey> heldBack;
@@ -2183,13 +2200,13 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         pageData,
         changed: liveSync.remoteChangesSinceHydration(snapshot, pageId),
         holding: holding ?? ref.read(editorHeldEntitiesProvider)!,
-        themeProfileId: preservedMetadata?.theme != null
-            ? preservedMetadata!.theme!.profileId
+        themeProfileId: kept?.theme != null
+            ? kept!.theme!.profileId
             : _resolveThemeProfileId(StrategySource.cloud, strategyId),
-        themeOverridePalette: preservedMetadata?.theme != null
-            ? preservedMetadata!.theme!.overridePalette
+        themeOverridePalette: kept?.theme != null
+            ? kept!.theme!.overridePalette
             : _resolveThemeOverridePalette(StrategySource.cloud, strategyId),
-        mapOverride: preservedMetadata?.map,
+        mapOverride: kept?.map,
       );
     } finally {
       state = state.copyWith(isApplyingPage: false);

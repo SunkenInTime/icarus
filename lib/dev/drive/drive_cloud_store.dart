@@ -8,6 +8,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/painting.dart' show Offset;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/collab/canonical_json.dart';
 import 'package:icarus/collab/cloud_results.dart';
 import 'package:icarus/collab/collab_models.dart'
     show AppliedOpAck, ElementDeleteOp, RemotePageSnapshot;
@@ -15,6 +16,7 @@ import 'package:icarus/collab/convex_client.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/line_provider.dart';
+import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/page_copy_id.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/l10n/l10n.dart';
@@ -45,6 +47,7 @@ import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
+import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_image_source.dart';
@@ -568,6 +571,42 @@ Future<String> storeExpectPageOrder(
   }
 }
 
+Future<String> storeExpectMapTheme(
+  ProviderContainer c,
+  String map, {
+  required String? theme,
+  required Duration within,
+}) async {
+  final strategyId = storedCloudStrategy(c);
+  final until = DateTime.now().add(within);
+  while (true) {
+    final stored = switch (await _storeOf(c).readStrategy(strategyId)) {
+      Found(value: StrategyContent(strategy: final ReadableStrategy row)) => (
+          row.mapData,
+          row.themeProfileId
+        ),
+      _ => null,
+    };
+    final header =
+        (await c.read(editorSubscriptionsProvider).readShell(strategyId))
+            .header;
+    final onServer = (header.mapData, header.themeProfileId);
+    final onScreen = (
+      Maps.mapNames[c.read(mapProvider).currentMap],
+      c.read(strategyThemeProvider).profileId,
+    );
+    final words = 'store $stored, server $onServer, canvas $onScreen';
+    if ([stored, onServer, onScreen].every((part) => part == (map, theme))) {
+      return 'CLOUDSTORE map $map and theme $theme: $words';
+    }
+    if (DateTime.now().isAfter(until)) {
+      throw StateError('the map and theme were not $map and $theme within '
+          '${within.inSeconds} s: $words');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+  }
+}
+
 final _copiesRemembered = <String, Map<String, Object?>>{};
 
 Future<String> storeCopiesOf(
@@ -626,7 +665,7 @@ Future<String> storeCopiesOf(
       : null;
   final words = 'CLOUDSTORE copies of $itemId on "$pageName": store $inStore, '
       'canvas ${onScreen ?? 'not shown'}, server ${onServer ?? 'not read'}';
-  String key(Object? map) => jsonEncode(map);
+  String key(Object? map) => canonicalCloudJsonEncode(map);
   if (inStore.length != 1) {
     throw StateError('$words; expected exactly one copy');
   }

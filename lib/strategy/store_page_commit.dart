@@ -202,6 +202,13 @@ final class SaveInDoubtFace extends StoreCommitFace {
   String words(AppLocalizations l10n) => l10n.storeEditSaveInDoubt;
 }
 
+final class MapThemeInDoubtFace extends StoreCommitFace {
+  const MapThemeInDoubtFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeMapThemeInDoubt;
+}
+
 final class PagesChangedMeanwhileFace extends StoreCommitFace {
   const PagesChangedMeanwhileFace();
 

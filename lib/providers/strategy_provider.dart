@@ -74,6 +74,7 @@ import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
+import 'package:icarus/strategy/strategy_part_marks.dart';
 import 'package:icarus/strategy/store_page_commit.dart'
     show
         NotSavedHereFace,
@@ -215,7 +216,7 @@ class StrategyProvider extends Notifier<StrategyState> {
   /// shows. Only these are sent: a part the canvas shows differently from
   /// the server without the user changing it was changed by a teammate (see
   /// [syncStrategyMetadata]).
-  final Set<_StrategyPart> _partsChanged = {};
+  final Set<StrategyPart> _partsChanged = {};
   String? _partsChangedIn;
 
   /// Counts the user's map and theme changes, so a change made while an
@@ -243,9 +244,9 @@ class StrategyProvider extends Notifier<StrategyState> {
 
     _listenForStrategyBackedState(
       mapProvider.select((map) => map.currentMap),
-      _StrategyPart.map,
+      StrategyPart.map,
     );
-    _listenForStrategyBackedState(strategyThemeProvider, _StrategyPart.theme);
+    _listenForStrategyBackedState(strategyThemeProvider, StrategyPart.theme);
   }
 
   void _listenForPageBackedState<T>(ProviderListenable<T> provider) {
@@ -259,12 +260,13 @@ class StrategyProvider extends Notifier<StrategyState> {
 
   void _listenForStrategyBackedState<T>(
     ProviderListenable<T> provider,
-    _StrategyPart part,
+    StrategyPart part,
   ) {
     ref.listen<T>(provider, (_, __) {
       if (!_shouldTrackPersistedEditorMutation()) {
         return;
       }
+      if (_storeOwnsPages) ref.read(storeOwnedProvider.notifier).picked(part);
       if (_partsChangedIn != state.strategyId) _partsChanged.clear();
       _partsChangedIn = state.strategyId;
       _partsChanged.add(part);
@@ -775,7 +777,7 @@ class StrategyProvider extends Notifier<StrategyState> {
           themeOverridePalette: themeOverridePalette,
         );
     final changed =
-        _partsChangedIn == strategyId ? {..._partsChanged} : <_StrategyPart>{};
+        _partsChangedIn == strategyId ? {..._partsChanged} : <StrategyPart>{};
 
     final header = knownStrategyHeader(ref, snapshot.header);
     final queue = ref.read(strategyOpQueueProvider);
@@ -797,15 +799,15 @@ class StrategyProvider extends Notifier<StrategyState> {
         return;
       }
       // Whatever lands is undone whole.
-      changed.addAll(_StrategyPart.values);
+      changed.addAll(StrategyPart.values);
     }
     if (changed.isEmpty) return;
 
     // The outbox keeps one change to the strategy, so this one carries what
     // the change still waiting does, with the user's newer values over it.
     final payload = <String, dynamic>{...?waiting?.payload};
-    if (changed.contains(_StrategyPart.map)) payload['mapData'] = mapData;
-    if (changed.contains(_StrategyPart.theme)) {
+    if (changed.contains(StrategyPart.map)) payload['mapData'] = mapData;
+    if (changed.contains(StrategyPart.theme)) {
       payload
         ..remove('themeProfileId')
         ..remove('clearThemeProfileId')
@@ -2633,18 +2635,25 @@ class StrategyProvider extends Notifier<StrategyState> {
     return newStrategy;
   }
 
+  void pickMap(MapValue map) {
+    if (ref.read(mapProvider).currentMap == map &&
+        _storeOwnsPages &&
+        _shouldTrackPersistedEditorMutation()) {
+      ref.read(storeOwnedProvider.notifier).picked(StrategyPart.map);
+      _markStrategyBackedStateUnsaved();
+    }
+    ref.read(mapProvider.notifier).updateMap(map);
+  }
+
   void setThemeProfileForCurrentStrategy(String profileId) {
-    if (ref.read(storeOwnedOpenProvider)) return;
     ref.read(strategyThemeProvider.notifier).setProfile(profileId);
   }
 
   void setThemeOverrideForCurrentStrategy(MapThemePalette palette) {
-    if (ref.read(storeOwnedOpenProvider)) return;
     ref.read(strategyThemeProvider.notifier).setOverride(palette);
   }
 
   void clearThemeOverrideForCurrentStrategy() {
-    if (ref.read(storeOwnedOpenProvider)) return;
     ref.read(strategyThemeProvider.notifier).clearOverride();
   }
 
@@ -3333,7 +3342,3 @@ class _PageCopyRoots {
   final Set<String> placedRoots;
   final Set<String> lineUpRoots;
 }
-
-/// A part of a cloud strategy's header the canvas shows and the user can
-/// change.
-enum _StrategyPart { map, theme }
