@@ -3145,7 +3145,10 @@ Future<void> _run(Map<String, dynamic> step) async {
         await waitCanvasInStore(c, Duration(seconds: (value as num).toInt())),
       );
     case 'expectCanvasHeld':
-      _log(expectCanvasHeld(c));
+      _log(await expectCanvasHeld(
+        c,
+        Duration(seconds: ((step['seconds'] ?? 0) as num).toInt()),
+      ));
     case 'tapCheckboxBeside':
       final title = _centerOf((w) => _isText(w, value as String));
       final boxes = <Offset>[];
@@ -3210,6 +3213,26 @@ Future<void> _run(Map<String, dynamic> step) async {
           Duration(seconds: (value as num).toInt()),
         ),
       );
+    case 'storeRenamePage':
+      _log(await storeRenamePage(
+        c,
+        ((step['page'] ?? 0) as num).toInt(),
+        value as String,
+      ));
+    case 'storeExpectPage':
+      _log(await storeExpectPage(
+        c,
+        ((value ?? 0) as num).toInt(),
+        name: step['name'] as String?,
+        attack: step['attack'] as bool?,
+      ));
+    case 'waitRefusedChangeSettled':
+      _log(await waitRefusedChangeSettled(
+        c,
+        Duration(seconds: (value as num).toInt()),
+        undone: ((step['undone'] ?? 0) as num).toInt(),
+        refused: step['refused'] == true,
+      ));
     case 'storeAddPage':
       _log(await storeAddPage(c, name: value is String ? value : null));
     case 'addPage':

@@ -588,6 +588,7 @@ final class RefusingLease implements StorageLease {
   final StorageLease inner;
   var refuseNext = 0;
   var inDoubtNext = 0;
+  var landsInDoubtNext = 0;
   var throwNext = 0;
   Completer<void>? holdNext;
   final refusedAreas = <String>{};
@@ -646,6 +647,11 @@ final class RefusingLease implements StorageLease {
     }
     if (inDoubtNext > 0) {
       inDoubtNext--;
+      return const CommitUnknown(DeviceFailure('the disk did not answer'));
+    }
+    if (landsInDoubtNext > 0) {
+      landsInDoubtNext--;
+      await inner.commit(changes);
       return const CommitUnknown(DeviceFailure('the disk did not answer'));
     }
     final refusedHere = changes.any(

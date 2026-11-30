@@ -1154,6 +1154,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
       heldDeletedKeys: _heldDeletedKeys,
       lineupGroupMemories: _lineupGroupMemories,
     );
+    _retakeBase(pageId, local, drawnFrom);
     final edits = storeEditsOf(
       pageId: pageId,
       local: local,
@@ -1168,6 +1169,79 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
         for (final edit in edits) edit.key: _hydratedBaseByEntityKey[edit.key],
       },
     );
+  }
+
+  void takeStoreRow(RemoteEditorSnapshot drawn, EntitySyncKey key) {
+    final pageId = key.pageId;
+    if (pageId == null) return;
+    switch (normalizedRemoteEntities(drawn, pageId)[key]) {
+      case final row?:
+        _hydratedBaseByEntityKey[key] = row;
+      case null:
+        _hydratedBaseByEntityKey.remove(key);
+    }
+  }
+
+  bool canvasStillSends(CanvasOf canvas, StoreEdit edit) {
+    final shown = normalizedLocalEntities(
+      canvas.pageId,
+      canvas,
+      hydratedBaseKeys: _hydratedBaseByEntityKey.keys,
+      overlayKeys: () => const [],
+      drawnWorkKeys: const [],
+      knownSortIndex: (key) => _hydratedBaseByEntityKey[key]?.sortIndex,
+      hydratedPositionByKey: _hydratedPositionByKey,
+      heldDeletedKeys: _heldDeletedKeys,
+      lineupGroupMemories: _lineupGroupMemories,
+    )[edit.key];
+    final sent = edit.after;
+    return shown == null
+        ? sent == null
+        : sent != null && entitiesEquivalent(shown, sent);
+  }
+
+  void _retakeBase(
+    String pageId,
+    Map<EntitySyncKey, NormalizedEntity> local,
+    RemoteEditorSnapshot drawnFrom,
+  ) {
+    final newest = ref.read(remoteEditorSnapshotProvider).valueOrNull;
+    if (newest == null ||
+        identical(newest, drawnFrom) ||
+        newest.header.publicId != drawnFrom.header.publicId ||
+        newest.activePage?.page.publicId != pageId) {
+      return;
+    }
+    final reads = ref.read(remoteEditorSnapshotProvider.notifier);
+    final drawnLife = reads.storeReadOf(drawnFrom)?.strategyLife;
+    if (drawnLife == null ||
+        reads.storeReadOf(newest)?.strategyLife != drawnLife) {
+      return;
+    }
+    final rows = normalizedRemoteEntities(newest, pageId);
+    int? lifeIn(RemoteEditorSnapshot snapshot, EntitySyncKey key) =>
+        drawnLivesOf(
+          newest.header.publicId,
+          snapshot.activePage,
+          {key: _hydratedBaseByEntityKey[key]},
+        )
+            .values
+            .firstOrNull;
+    for (final key in {
+      ...local.keys,
+      ..._hydratedBaseByEntityKey.keys.where((key) => key.pageId == pageId),
+    }) {
+      final shown = local[key];
+      final base = _hydratedBaseByEntityKey[key];
+      final row = rows[key];
+      if (row == null || entitiesEquivalent(shown, base)) continue;
+      if (base != null && row.revision < base.revision) continue;
+      final lifeDrawn = lifeIn(drawnFrom, key);
+      if (lifeDrawn != null && lifeDrawn != lifeIn(newest, key)) continue;
+      if (entitiesEquivalent(shown, row) || entitiesEquivalent(base, row)) {
+        _hydratedBaseByEntityKey[key] = row;
+      }
+    }
   }
 
   void storeAnswered(StoreBatch batch, List<ChangeAnswer> answers) {

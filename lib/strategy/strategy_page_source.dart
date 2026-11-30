@@ -15,6 +15,7 @@ import 'package:icarus_library/icarus_library.dart' as store
         ChangeWritten,
         LeaseEnded,
         MadeChecked,
+        OpRefusal,
         StoreClosed,
         StoreStopped,
         StrategyOp;
@@ -24,6 +25,7 @@ import 'package:icarus_library/icarus_library.dart'
         AnsweredBatch,
         CloudStrategy,
         Found,
+        CommitRefusal,
         LibraryStore,
         NotSaved,
         NothingToSave,
@@ -38,6 +40,7 @@ import 'package:icarus_library/icarus_library.dart'
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/strategy/store_page_commit.dart';
+import 'package:icarus/strategy/cloud_page_rows.dart' show StoreEdit;
 import 'package:meta/meta.dart';
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/collab/cloud_lineup_rows.dart';
@@ -149,6 +152,7 @@ class StoreOwnership extends Notifier<StoreOwned?> {
   StreamSubscription<StoreChange>? _aheadOfServer;
   Future<void> _turn = Future<void>.value();
   Type? _told;
+  final _retried = <EntitySyncKey>{};
 
   Future<T> inTurn<T>(Future<T> Function() task) {
     final run = _turn.then((_) => task());
@@ -165,7 +169,14 @@ class StoreOwnership extends Notifier<StoreOwned?> {
     return true;
   }
 
-  void storeHoldsCanvas() => _told = null;
+  void storeHoldsCanvas() {
+    _told = null;
+    _retried.clear();
+  }
+
+  bool firstRefusal(EntitySyncKey change) => _retried.add(change);
+
+  void undone(EntitySyncKey change) => _retried.remove(change);
 
   @override
   StoreOwned? build() {
@@ -240,6 +251,7 @@ class StoreOwnership extends Notifier<StoreOwned?> {
     unawaited(_aheadOfServer?.cancel());
     _aheadOfServer = null;
     _told = null;
+    _retried.clear();
     _handoverReports.clear();
     state = null;
   }
@@ -752,28 +764,91 @@ class StorePageSource extends CloudStrategyPageSource {
     StoreOwned? owned,
     int session,
   ) async {
+    final ownership = ref.read(storeOwnedProvider.notifier);
+    final undoneHere = <EntitySyncKey>{};
+    var refused = false;
+    for (;;) {
+      final attempt = await _commitOnce(
+        refused ? ref.read(storeOwnedProvider) : owned,
+        session,
+      );
+      if (attempt is _ChangeRefused) refused = true;
+      if (attempt is _ChangeRefused && !_stillOwned(session)) {
+        return (const HeldOnCanvas(HeldReason.strategyMissing), false);
+      }
+      switch (attempt) {
+        case _Ended(:final handover, :final storeHoldsCanvas):
+          if (refused && storeHoldsCanvas) {
+            await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
+          }
+          return (handover, storeHoldsCanvas);
+        case _ChangeRefused(:final change, :final reason)
+            when undoneHere.contains(change):
+          return (_told(faceOfRefusal(reason), HeldReason.storeRefused), false);
+        case _ChangeRefused(:final change) when ownership.firstRefusal(change):
+          await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
+          if (!_stillOwned(session)) {
+            return (const HeldOnCanvas(HeldReason.strategyMissing), false);
+          }
+        case _ChangeRefused(:final edit, :final change, :final reason):
+          final editor = ref.read(strategyPageSessionProvider.notifier);
+          if (!editor.holdsRefusedChange(change)) {
+            await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
+          }
+          if (!_stillOwned(session)) {
+            return (const HeldOnCanvas(HeldReason.strategyMissing), false);
+          }
+          if (!_canvasStillSends(edit)) {
+            ownership.undone(change);
+            return (
+              _told(faceOfRefusal(reason), HeldReason.storeRefused),
+              false
+            );
+          }
+          final drawn = ref.read(remoteEditorSnapshotProvider).valueOrNull;
+          if (drawn == null || !editor.undoRefusedChange(change)) {
+            return (
+              _told(faceOfRefusal(reason), HeldReason.storeRefused),
+              false
+            );
+          }
+          ref
+              .read(activePageLiveSyncProvider.notifier)
+              .takeStoreRow(drawn, change);
+          ownership.undone(change);
+          undoneHere.add(change);
+          _tellUndone(change, reason);
+      }
+    }
+  }
+
+  Future<_Attempt> _commitOnce(
+    StoreOwned? owned,
+    int session,
+  ) async {
     final pageId = activePageId();
     final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
     if (owned == null || owned.strategyId != strategyId) {
-      return (const HeldOnCanvas(HeldReason.strategyMissing), false);
+      return const _Ended(HeldOnCanvas(HeldReason.strategyMissing), false);
     }
     if (snapshot == null || snapshot.header.publicId != strategyId) {
-      return (const HeldOnCanvas(HeldReason.noServerRead), false);
+      return const _Ended(HeldOnCanvas(HeldReason.noServerRead), false);
     }
     if (!StrategyCapabilities.fromCloudRole(snapshot.header.role)
         .canEditPages) {
-      return (const NothingToHandOver(), false);
+      return const _Ended(NothingToHandOver(), false);
     }
-    if (pageId == null)
-      return (const HeldOnCanvas(HeldReason.pageMissing), false);
+    if (pageId == null) {
+      return const _Ended(HeldOnCanvas(HeldReason.pageMissing), false);
+    }
     if (ref.read(storePageNotReadProvider)?.pagePublicId == pageId) {
-      return (const HeldOnCanvas(HeldReason.noServerRead), false);
+      return const _Ended(HeldOnCanvas(HeldReason.noServerRead), false);
     }
     final canvas = switch (readCanvas(ref, strategyId, pageId)) {
       final CanvasOf shown => shown,
       CanvasNotShown() => null,
     };
-    if (canvas == null) return (const NothingShown(), false);
+    if (canvas == null) return const _Ended(NothingShown(), false);
     final batch = ref.read(activePageLiveSyncProvider.notifier).storeBatch(
           strategyPublicId: strategyId,
           pageId: pageId,
@@ -785,10 +860,10 @@ class StorePageSource extends CloudStrategyPageSource {
             .read(remoteEditorSnapshotProvider.notifier)
             .storeReadOf(batch.drawnFrom);
     if (batch == null || seen == null) {
-      return (const HeldOnCanvas(HeldReason.noServerRead), false);
+      return const _Ended(HeldOnCanvas(HeldReason.noServerRead), false);
     }
     final made = [for (final edit in batch.edits) edit.op];
-    if (made.isEmpty) return (const NothingToHandOver(), true);
+    if (made.isEmpty) return const _Ended(NothingToHandOver(), true);
     final ops = <store.StrategyOp>[];
     for (final op in made) {
       final converted = storeOpOf(op);
@@ -797,14 +872,14 @@ class StorePageSource extends CloudStrategyPageSource {
           'A ${op.kind} the canvas made for $strategyId did not read back as '
           'an op the store takes; nothing was saved.',
         );
-        return (
+        return _Ended(
           _told(const NotSavedHereFace(), HeldReason.storeRefused),
-          false
+          false,
         );
       }
       ops.add(converted);
     }
-    const dropped = (HeldOnCanvas(HeldReason.strategyMissing), false);
+    const dropped = _Ended(HeldOnCanvas(HeldReason.strategyMissing), false);
     final AnsweredBatch result;
     try {
       result = await owned.store.commitEachAs(
@@ -827,7 +902,10 @@ class StorePageSource extends CloudStrategyPageSource {
         error: error,
         stackTrace: stackTrace,
       );
-      return (_told(const SaveInDoubtFace(), HeldReason.saveInDoubt), false);
+      return _Ended(
+        _told(const SaveInDoubtFace(), HeldReason.saveInDoubt),
+        false,
+      );
     }
     if (!_stillOwned(session)) return dropped;
     switch (result) {
@@ -850,22 +928,31 @@ class StorePageSource extends CloudStrategyPageSource {
           );
           _tell(faceOfHeld(held.first));
         }
-        return (
+        return _Ended(
           answers.every((answer) => answer is store.ChangeAlreadyStored)
               ? const NothingToHandOver()
               : const QueuedForServer(),
-          true
+          true,
         );
       case NothingToSave():
         ref.read(storeOwnedProvider.notifier).storeHoldsCanvas();
-        return (const NothingToHandOver(), true);
+        return const _Ended(NothingToHandOver(), true);
       case Refused(:final reason):
         _reportWarning('The store refused the canvas of $strategyId: $reason.');
-        return (_told(faceOfRefusal(reason), HeldReason.storeRefused), false);
+        final refused = switch (reason) {
+          store.OpRefusal(opId: final opId?) =>
+            batch.edits.where((edit) => edit.op.opId == opId).firstOrNull,
+          _ => null,
+        };
+        if (refused != null) return _ChangeRefused(refused, reason);
+        return _Ended(
+          _told(faceOfRefusal(reason), HeldReason.storeRefused),
+          false,
+        );
       case NotSaved(:final failure):
         _reportWarning(
             'The store did not save the canvas of $strategyId: $failure.');
-        return (
+        return _Ended(
           switch (failure) {
             store.StoreStopped() ||
             store.StoreClosed() ||
@@ -873,12 +960,15 @@ class StorePageSource extends CloudStrategyPageSource {
               _told(const SaveInDoubtFace(), HeldReason.saveInDoubt),
             _ => _told(const NotSavedHereFace(), HeldReason.libraryWriteFailed),
           },
-          false
+          false,
         );
       case SaveInDoubt(:final failure):
         _reportWarning(
             'The store lost the answer to the canvas of $strategyId: $failure.');
-        return (_told(const SaveInDoubtFace(), HeldReason.saveInDoubt), false);
+        return _Ended(
+          _told(const SaveInDoubtFace(), HeldReason.saveInDoubt),
+          false,
+        );
     }
   }
 
@@ -899,6 +989,31 @@ class StorePageSource extends CloudStrategyPageSource {
     );
   }
 
+  bool _canvasStillSends(StoreEdit edit) {
+    final pageId = activePageId();
+    if (pageId == null || pageId != edit.key.pageId) return false;
+    return switch (readCanvas(ref, strategyId, pageId)) {
+      final CanvasOf canvas => ref
+          .read(activePageLiveSyncProvider.notifier)
+          .canvasStillSends(canvas, edit),
+      CanvasNotShown() => false,
+    };
+  }
+
+  void _tellUndone(EntitySyncKey change, CommitRefusal reason) {
+    _reportWarning(
+      'The canvas of $strategyId undid ${change.kind.name} '
+      '${change.entityId ?? ''}, refused twice: $reason.',
+    );
+    try {
+      Settings.showToast(
+        message: UndoneFace(undoneWhatOf(change), undoneWhyOf(reason))
+            .words(ref.read(l10nProvider)),
+        backgroundColor: Settings.tacticalVioletTheme.destructive,
+      );
+    } catch (_) {}
+  }
+
   HeldOnCanvas _told(StoreCommitFace face, HeldReason reason) {
     _tell(face);
     return HeldOnCanvas(reason);
@@ -909,6 +1024,26 @@ class StorePageSource extends CloudStrategyPageSource {
       ref.read(storeEditNoticeProvider)(face);
     }
   }
+}
+
+sealed class _Attempt {
+  const _Attempt();
+}
+
+final class _Ended extends _Attempt {
+  const _Ended(this.handover, this.storeHoldsCanvas);
+
+  final PageHandover handover;
+  final bool storeHoldsCanvas;
+}
+
+final class _ChangeRefused extends _Attempt {
+  const _ChangeRefused(this.edit, this.reason);
+
+  final StoreEdit edit;
+  final CommitRefusal reason;
+
+  EntitySyncKey get change => edit.key;
 }
 
 class _CanvasElements {

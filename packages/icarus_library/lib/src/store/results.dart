@@ -105,9 +105,10 @@ sealed class LibraryRefusal {
 }
 
 final class OpRefusal extends CommitRefusal {
-  const OpRefusal(this.refusal);
+  const OpRefusal(this.refusal, {this.opId});
 
   final Refusal refusal;
+  final String? opId;
 
   @override
   String toString() => 'OpRefusal($refusal)';
