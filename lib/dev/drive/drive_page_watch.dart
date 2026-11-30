@@ -219,12 +219,17 @@ String endPageWatch() {
       'closes one';
 }
 
-String failPageWatch() {
+String failPageWatch(bool fail) {
   final open =
       HeldPageWatch.open ?? (throw StateError('no page watch is open to fail'));
+  if (!fail) {
+    open.fail(null);
+    return 'PAGEWATCH the watch of page ${open.page} answers as the server '
+        'does again';
+  }
   open.fail(StateError('an error the driver added to the page watch'));
-  return 'PAGEWATCH the watch of page ${open.page} answered with an error '
-      'and is still open';
+  return 'PAGEWATCH the watch of page ${open.page} answered with an error, '
+      'answers with it until it is let go, and is still open';
 }
 
 String pageWatchDown(bool down) {

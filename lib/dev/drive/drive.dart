@@ -3057,7 +3057,7 @@ Future<void> _run(Map<String, dynamic> step) async {
     case 'endPageWatch':
       _log(endPageWatch());
     case 'failPageWatch':
-      _log(failPageWatch());
+      _log(failPageWatch(value as bool));
     case 'pageWatchDown':
       _log(pageWatchDown(value as bool));
     case 'countPageWatches':
