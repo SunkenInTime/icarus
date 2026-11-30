@@ -31,6 +31,11 @@
   {"storeSyncState": true},
   {"signal": "owner-done"},
   {"waitSignal": "mate-done", "seconds": 300},
+  {"wait": 6},
+  {"writePositions": "{out}/owner-end.json"},
+  {"signal": "owner-wrote"},
+  {"waitSignal": "mate-wrote", "seconds": 120},
+  {"expectPositions": "{out}/mate-end.json"},
   {"wait": 3},
   {"exit": 1}
 ]

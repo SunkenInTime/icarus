@@ -37,6 +37,7 @@
   {"expectStoreNeedsYou": true},
   {"storeUseCloud": "o2-{run}"},
   {"waitStoreSent": 120, "landed": "may wait"},
+  {"expectItem": "o1-{run}", "at": [600, 480], "seconds": 20},
   {"storeSyncState": true},
   {"signal": "owner-done"},
   {"wait": 3},

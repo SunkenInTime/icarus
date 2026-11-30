@@ -25,6 +25,7 @@
   {"exportCloudIca": true},
   {"expectIcaPositions": "{out}/exports/moved.ica", "positions": "{out}/moved.json"},
   {"waitStoreSent": 60, "landed": "may wait"},
+  {"expectPositions": "{out}/moved.json"},
   {"expectCanvasIsTheStores": true},
   {"expectOldQueueEmpty": true},
   {"shot": "{out}/end.png"},

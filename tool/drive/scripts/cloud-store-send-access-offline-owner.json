@@ -26,6 +26,7 @@
   {"setMemberRole": "editor"},
   {"signal": "role-editor"},
   {"waitSignal": "mate-done", "seconds": 300},
+  {"expectItem": "a1-{run}", "at": [600, 460], "seconds": 30},
   {"wait": 3},
   {"exit": 1}
 ]

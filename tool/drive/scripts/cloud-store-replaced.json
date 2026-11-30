@@ -25,6 +25,7 @@
   {"waitStoreSent": 60, "landed": "may wait"},
   {"storeMove": "t3-{run}", "by": [40, 20]},
   {"waitStoreSent": 60, "landed": "may wait"},
+  {"expectItem": "t3-{run}", "at": [540, 320], "seconds": 20},
   {"storeQueueRecord": true},
   {"storeSyncState": true},
   {"wait": 3},

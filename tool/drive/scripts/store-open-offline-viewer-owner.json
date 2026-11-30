@@ -26,5 +26,11 @@
   {"expectItem": "a1-{run}", "at": [600, 400]},
   {"expectCanvasIsTheStores": true},
   {"shot": "{out}/owner-after.png"},
+  {"setMemberRole": "editor"},
+  {"signal": "upgraded"},
+  {"waitSignal": "mate-landed", "seconds": 400},
+  {"waitPositions": "{out}/mate-moved.json", "seconds": 60},
+  {"expectCanvasIsTheStores": true},
+  {"shot": "{out}/owner-landed.png"},
   {"exit": 1}
 ]

@@ -31,6 +31,7 @@
   {"waitRefusedChangeSettled": 60, "undone": 1, "refused": true},
   {"shot": "{out}/owner-undone.png"},
   {"expectItem": "a1-{run}", "seconds": 10},
+  {"waitPositions": "{out}/mate-moved.json", "seconds": 20},
   {"addAgent": "b1-{run}"},
   {"waitCanvasInStore": 30},
   {"waitStoreSent": 60, "landed": "may wait"},
