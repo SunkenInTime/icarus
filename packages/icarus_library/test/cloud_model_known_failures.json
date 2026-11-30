@@ -1,1 +1,7 @@
-[]
+[
+  {
+    "seed": 73591,
+    "cause": "#1018: a put-back onto the page a queued move took the item to is not drawn there; the item stays drawn on its stored page",
+    "failsWith": "page page-38, made here, does not draw ElementTarget(e1) the queue holds"
+  }
+]
