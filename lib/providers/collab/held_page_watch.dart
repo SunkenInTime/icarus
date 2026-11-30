@@ -5,7 +5,7 @@ final class OpenPageWatch {
 
   final String page;
   final void Function() end;
-  final void Function(Object error) fail;
+  final void Function(Object? error) fail;
 }
 
 abstract final class HeldPageWatch {
@@ -34,6 +34,7 @@ abstract final class HeldPageWatch {
       );
     }
     StreamSubscription<T>? inner;
+    Object? failing;
     late final StreamController<T> held;
     late final OpenPageWatch handle;
     void forget() {
@@ -47,7 +48,10 @@ abstract final class HeldPageWatch {
         unawaited(inner?.cancel());
         unawaited(held.close());
       },
-      (error) => held.addError(error),
+      (error) {
+        failing = error;
+        if (error != null) held.addError(error);
+      },
     );
     held = StreamController<T>(
       sync: true,
@@ -57,7 +61,11 @@ abstract final class HeldPageWatch {
         inner = watch.listen(
           (result) {
             told?.call('result', pagePublicId);
-            held.add(result);
+            if (failing case final error?) {
+              held.addError(error);
+            } else {
+              held.add(result);
+            }
           },
           onError: held.addError,
           onDone: () {
