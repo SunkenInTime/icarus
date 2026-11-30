@@ -97,6 +97,14 @@ void main() {
         StoreNeedsUser(1, const {HeldFor.upgradeRequired: 1}),
       ),
       (
+        'signed out',
+        storeAheadOfServerOf(
+          KeptInCloud(OwnedBy(me), tally(waiting: {Underway.unsent: 1})),
+          const SignedOut(),
+        ),
+        StoreNeedsUser(1, const {HeldFor.signInAgain: 1}),
+      ),
+      (
         "another account's work",
         storeAheadOfServerOf(
           KeptInCloud(

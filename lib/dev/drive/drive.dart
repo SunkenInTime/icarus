@@ -2826,6 +2826,10 @@ Future<void> _run(Map<String, dynamic> step) async {
       );
       bool confirm(Widget w) => _hasKey(w, 'sign-out-confirm');
       await _waitFor(() => _countOf(confirm) > 0, 30);
+      if (step['says'] case final String says) {
+        _centerOf((w) => _isText(w, says));
+      }
+      if (step['shot'] case final String shot) await _shot(shot);
       await _tap(
           clickableCenterOf(note: _log, confirm, what: 'sign-out confirm'));
       if (!await signingOut) throw StateError('the sign-out was not done');

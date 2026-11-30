@@ -116,7 +116,7 @@ StoreAheadOfServer storeAheadOfServerOf(SummarySync sync, SignedIn signedIn) =>
               Face.ownerUnreadable ||
               Face.unreadableWork =>
                 _heldAll(tally, HeldFor.unreadable),
-              Face.signedOut ||
+              Face.signedOut => _heldAll(tally, HeldFor.signInAgain),
               Face.heldForAnotherAccount ||
               Face.notThisAccount =>
                 _heldAll(tally, HeldFor.otherAccount),

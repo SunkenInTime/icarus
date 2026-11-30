@@ -1490,5 +1490,8 @@
   "storeHeldSignInBody": "セッションが終了しました。再度サインインすると変更が送信されます。",
   "storeHeldUpgradeBody": "サーバーが新しいIcarusを必要としています。更新するまで変更はこのPCに残ります。",
   "storeHeldNotConfirmed": "一部の変更がこのPCに保存されたか確認できませんでした",
-  "storeHeldNotConfirmedBody": "一部の変更がこのPCに保存されたことを確認できませんでした。Icarusを開いたままにしてください。"
+  "storeHeldNotConfirmedBody": "一部の変更がこのPCに保存されたことを確認できませんでした。Icarusを開いたままにしてください。",
+  "storeBannerHeld": "{strategyName}: {reason}",
+  "storeGuardHeldTitle": "対応が必要な変更があります",
+  "storeGuardHeldLeave": "{reason} 移動しても、後で戻って対応できます。"
 }

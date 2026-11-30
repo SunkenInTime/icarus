@@ -7023,5 +7023,30 @@
   "storeHeldNotConfirmedBody": "Icarus couldn't confirm that some changes were saved on this computer. Keep Icarus open.",
   "@storeHeldNotConfirmedBody": {
     "description": "Draft for Dara. Sync popover body: a write to this computer was never confirmed. Makes no promise the work stays."
+  },
+  "storeBannerHeld": "{strategyName}: {reason}",
+  "@storeBannerHeld": {
+    "description": "Draft for Dara. Library banner button for a strategy whose work the store holds for the player. {reason} is one of the storeHeld\u2026 phrases.",
+    "placeholders": {
+      "strategyName": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "storeGuardHeldTitle": "Changes waiting for you",
+  "@storeGuardHeldTitle": {
+    "description": "Draft for Dara. Title of the prompt when leaving a strategy whose work the store holds for the player."
+  },
+  "storeGuardHeldLeave": "{reason} You can leave and come back to this later.",
+  "@storeGuardHeldLeave": {
+    "description": "Draft for Dara. Body of the prompt when leaving a strategy whose work the store holds for the player. {reason} is the sync popover's explanation.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
   }
 }

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/library_store/library_store_open.dart';
@@ -14,6 +15,15 @@ import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/store_sync_face.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+import 'package:icarus_library/icarus_library.dart'
+    show
+        Account,
+        CloudUnverified,
+        KeptInCloud,
+        LibraryOpen,
+        LibraryStore,
+        OwnedBy,
+        SignedInAs;
 
 enum CloudSyncStatus { synced, editing, syncing, offline, attention }
 
@@ -52,6 +62,52 @@ final editorShownCopyProvider = Provider<({DateTime? copiedAt})?>((ref) {
   return (copiedAt: page?.copiedAt);
 });
 
+typedef StoreStrategyWork = ({
+  String strategyId,
+  String name,
+  StoreAheadOfServer ahead,
+});
+
+final storeAccountWorkProvider =
+    NotifierProvider<StoreAccountWork, List<StoreStrategyWork>>(
+  StoreAccountWork.new,
+);
+
+class StoreAccountWork extends Notifier<List<StoreStrategyWork>> {
+  @override
+  List<StoreStrategyWork> build() {
+    final store = switch (ref.watch(libraryStoreProvider)) {
+      LibraryStoreReady(:final store) => store,
+      _ => null,
+    };
+    final subject = ref.watch(authProvider.select((auth) => auth.user?.id));
+    if (store == null || subject == null || subject.isEmpty) return const [];
+    final account = Account(subject);
+    final changes = store.changes.listen((_) {
+      final now = _workIn(store, account);
+      if (!listEquals(now, state)) state = now;
+    });
+    ref.onDispose(changes.cancel);
+    return _workIn(store, account);
+  }
+
+  static List<StoreStrategyWork> _workIn(LibraryStore store, Account account) {
+    final library = store.library;
+    if (library is! LibraryOpen) return const [];
+    return [
+      for (final summary in library.list.strategies)
+        if (summary.sync
+            case KeptInCloud(owner: OwnedBy(account: final owner)) ||
+                CloudUnverified(owner: OwnedBy(account: final owner))
+            when owner == account)
+          if (storeAheadOfServerOf(summary.sync, SignedInAs(account))
+              case final ahead
+              when ahead is StoreSending || ahead is StoreNeedsUser)
+            (strategyId: summary.publicId, name: summary.name, ahead: ahead),
+    ];
+  }
+}
+
 final storeSyncFaceProvider = Provider<StoreSyncFace?>((ref) {
   final owned = ref.watch(
     strategySaveStateProvider.select((state) => state.storeOwned),
@@ -59,6 +115,8 @@ final storeSyncFaceProvider = Provider<StoreSyncFace?>((ref) {
   if (owned == null) return null;
   final opQueue = ref.watch(strategyOpQueueProvider);
   final media = ref.watch(cloudMediaUploadQueueProvider);
+  final openId =
+      ref.watch(strategyProvider.select((state) => state.strategyId));
   final sessionStatus = ref.watch(_sessionStatusForSyncProvider);
   return storeSyncFaceOf(StoreSyncFacts(
     storeStopped: ref.watch(libraryStoreStoppedProvider) != null,
@@ -72,6 +130,8 @@ final storeSyncFaceProvider = Provider<StoreSyncFace?>((ref) {
     canvasAheadOfStore: owned.canvasAheadOfStore,
     typing: ref.watch(textDraftProvider.select((drafts) => drafts.isNotEmpty)),
     elsewhere: [
+      for (final work in ref.watch(storeAccountWorkProvider))
+        if (work.strategyId != openId) work.ahead,
       if (opQueue.needsAttention || opQueue.accountOutbox.needsAttention)
         StoreNeedsUser(opQueue.accountOutbox.workCount, const {})
       else if (opQueue.accountOutbox.hasWork)

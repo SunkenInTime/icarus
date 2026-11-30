@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:icarus/strategy/autosave_before_exit.dart';
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
+import 'package:icarus/strategy/store_sync_face.dart';
+import 'package:icarus/widgets/store_sync_words.dart';
 import 'package:icarus/strategy/open_seen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
@@ -80,13 +83,15 @@ Future<CloudExitDecision> _showCloudSyncBlockedDialog(
   required String message,
   required bool allowLeaveAnyway,
   required bool showRetryAuth,
+  String? title,
+  bool offersRetrySync = true,
 }) async {
   final result = await question.ask<CloudExitDecision>(
     context,
     (context, answer) {
       final l10n = context.l10n;
       return ShadDialog.alert(
-        title: Text(l10n.unsavedGuardCloudPendingTitle),
+        title: Text(title ?? l10n.unsavedGuardCloudPendingTitle),
         description: Text(message),
         // One row that wraps when the labels need more room: the quiet way
         // out first, the command last.
@@ -110,19 +115,27 @@ Future<CloudExitDecision> _showCloudSyncBlockedDialog(
                     },
                     child: Text(l10n.unsavedGuardRetrySignIn),
                   ),
-                if (allowLeaveAnyway)
+                if (allowLeaveAnyway && offersRetrySync)
                   ShadButton.secondary(
                     onPressed: () {
                       answer(CloudExitDecision.leaveAnyway);
                     },
                     child: Text(l10n.unsavedGuardLeaveAnyway),
                   ),
-                ShadButton(
-                  onPressed: () {
-                    answer(CloudExitDecision.retrySync);
-                  },
-                  child: Text(l10n.unsavedGuardRetrySync),
-                ),
+                if (allowLeaveAnyway && !offersRetrySync)
+                  ShadButton(
+                    onPressed: () {
+                      answer(CloudExitDecision.leaveAnyway);
+                    },
+                    child: Text(l10n.unsavedGuardLeaveAnyway),
+                  ),
+                if (offersRetrySync)
+                  ShadButton(
+                    onPressed: () {
+                      answer(CloudExitDecision.retrySync);
+                    },
+                    child: Text(l10n.unsavedGuardRetrySync),
+                  ),
               ],
             ),
           ),
@@ -453,20 +466,28 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
       if (await _waitForCloudMedia(ref)) continue;
     }
     if (!context.mounted) return const Stay();
+    final face = ref.read(storeSyncFaceProvider);
+    final held =
+        face is HeldForYou && ahead is StoreNeedsUser && canLeaveWithDurableWork;
     final decision = await _showCloudSyncBlockedDialog(
       context,
       question,
-      message: _cloudSyncBlockedMessage(
-        l10n: context.l10n,
-        isConnected: ref.read(convexConnectionSnapshotProvider),
-        cloudError: outboxError,
-        mediaErrorCount: saveState.mediaSyncErrorCount,
-        canLeaveWithDurableWork: canLeaveWithDurableWork,
-        hasUnreadableSavedWork: hasUnreadableSavedWork,
-        hasRefusedWork: ahead is StoreNeedsUser,
-        hasPausedWork: false,
-      ),
+      title: held ? context.l10n.storeGuardHeldTitle : null,
+      message: held
+          ? context.l10n
+              .storeGuardHeldLeave(storeSyncExplanation(context.l10n, face))
+          : _cloudSyncBlockedMessage(
+              l10n: context.l10n,
+              isConnected: ref.read(convexConnectionSnapshotProvider),
+              cloudError: outboxError,
+              mediaErrorCount: saveState.mediaSyncErrorCount,
+              canLeaveWithDurableWork: canLeaveWithDurableWork,
+              hasUnreadableSavedWork: hasUnreadableSavedWork,
+              hasRefusedWork: ahead is StoreNeedsUser,
+              hasPausedWork: false,
+            ),
       allowLeaveAnyway: canLeaveWithDurableWork,
+      offersRetrySync: !held,
       showRetryAuth: ref.read(authProvider).hasActiveAuthIncident,
     );
     switch (decision) {

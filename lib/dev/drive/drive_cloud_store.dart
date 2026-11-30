@@ -286,8 +286,13 @@ Future<String> expectChipTellsServer(
       shown.substring(viewOnly.length),
     final shown => shown,
   };
+  final [syncedBefore, syncedAfter] =
+      l10n.syncButtonSyncedAtTooltip('\u0000').split('\u0000');
   final saysSynced = shown == l10n.syncButtonSyncedTooltip ||
-      (shown?.startsWith(l10n.syncButtonSyncedAtTooltip('')) ?? false);
+      (shown != null &&
+          shown.length > syncedBefore.length + syncedAfter.length &&
+          shown.startsWith(syncedBefore) &&
+          shown.endsWith(syncedAfter));
   final words = 'CHIP "${tooltip ?? 'no sync chip'}" as $face; the server '
       '${server ?? 'holds what the store shows'}';
   if ((face is AllOnServer || saysSynced) && server != null) {

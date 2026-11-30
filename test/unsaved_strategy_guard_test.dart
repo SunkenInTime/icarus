@@ -1184,13 +1184,19 @@ void main() {
         expect(await guard, isTrue);
       });
 
-      testWidgets('says refused work is chosen later from the sync button',
+      testWidgets(
+          'says what held work waits on, offers no retry, and lets it leave',
           (tester) async {
         final guard = await leaving(
           tester,
-          ahead: StoreNeedsUser(1, const {HeldFor.refused: 1}),
+          ahead: StoreNeedsUser(1, const {HeldFor.conflict: 1}),
         );
-        expect(find.textContaining('choose what to keep'), findsOneWidget);
+        expect(find.text('Changes waiting for you'), findsOneWidget);
+        expect(find.textContaining('A teammate changed the same thing first'),
+            findsOneWidget);
+        expect(find.textContaining('come back to this later'), findsOneWidget);
+        expect(find.text('Retry sync'), findsNothing);
+        expect(find.text('Leave anyway'), findsOneWidget);
         await tester.tap(find.text('Stay here'));
         await tester.pumpAndSettle();
         expect(await guard, isFalse);
