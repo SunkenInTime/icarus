@@ -101,8 +101,21 @@ void main() {
         1,
       ),
       (
-        'a conflict and an unsent change on screen',
+        'a conflict and an unsent change on screen: the stronger label',
         KeepChoice([_row('a'), _row('b', kind: HeldKind.unsentConflict)]),
+        <String>{},
+        KeepButton.putMineBack,
+        true,
+        null,
+        <KeepNote>[],
+        2,
+      ),
+      (
+        'a page-back change and an unsent change: Send mine',
+        KeepChoice([
+          _row('a', kind: HeldKind.pageBack),
+          _row('b', kind: HeldKind.unsentConflict),
+        ]),
         <String>{},
         KeepButton.sendMine,
         true,
@@ -141,14 +154,14 @@ void main() {
         1,
       ),
       (
-        'answered gone before the gone set is read again',
+        'answered gone, though the gone set does not say so: only the discard',
         KeepChoice([_row('a')], lastAnswer: LastKeepAnswer.gone),
         <String>{},
-        KeepButton.putMineBack,
+        KeepButton.none,
         true,
         null,
         [KeepNote.itemGone],
-        1,
+        0,
       ),
     ]) {
       final offer = keepOfferOf(choice, gone);
@@ -158,5 +171,18 @@ void main() {
       expect(offer.notes, notes, reason: name);
       expect(offer.rows, hasLength(keep), reason: name);
     }
+  });
+
+  test(
+      'after a gone answer the rows are the ones drawn, so a change kept in '
+      'the same press is not offered again, and only the discard is', () {
+    final before = [_row('kept'), _row('gone')];
+    final drawn = [_row('gone')];
+    final choice =
+        KeepChoice(before).answered(const KeepGone(), drawn, connected: true);
+    expect(choice.rows.map((row) => row.opId), ['gone']);
+    final offer = keepOfferOf(choice, const {});
+    expect(offer.button, KeepButton.none);
+    expect(offer.notes, [KeepNote.itemGone]);
   });
 }

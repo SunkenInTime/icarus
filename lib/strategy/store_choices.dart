@@ -414,7 +414,7 @@ final class KeepChoice {
           ),
         KeepChangedAgain() =>
           KeepChoice(drawn, lastAnswer: LastKeepAnswer.changedAgain),
-        KeepGone() => KeepChoice(rows, lastAnswer: LastKeepAnswer.gone),
+        KeepGone() => KeepChoice(drawn, lastAnswer: LastKeepAnswer.gone),
         KeepNotSaved() || KeepOutOfScope() || KeepInDoubt() => this,
       };
 
@@ -443,14 +443,16 @@ typedef KeepOffer = ({
 });
 
 KeepOffer keepOfferOf(KeepChoice choice, Set<String> gone) {
-  final keepable = keepableRows(choice.rows, gone: gone);
+  final keepable = choice.lastAnswer == LastKeepAnswer.gone
+      ? const <ConflictRow>[]
+      : keepableRows(choice.rows, gone: gone);
   final offScreen =
       choice.rows.isNotEmpty && !choice.rows.any((row) => row.onScreen);
   return (
     rows: keepable,
     button: switch (keepable) {
       [] => KeepButton.none,
-      _ when keepable.every((row) => row.kind == HeldKind.conflict) =>
+      _ when keepable.any((row) => row.kind == HeldKind.conflict) =>
         KeepButton.putMineBack,
       _ => KeepButton.sendMine,
     },
@@ -532,20 +534,12 @@ Future<KeepOutcome> putMineBack(
         when !readSinceRefusal(cloud.queue, entry)) {
       return const KeepNotYet();
     }
-    switch (StrategyOp.decode({
-      ...entry.op.toJson(),
-      'opId': const Uuid().v4(),
-    })) {
-      case Read(:final value):
-        events.add(UserKeptMine(
-          row.opId,
-          value,
-          authored: const AuthoredNoRow(),
-          shownVersion: row.shown,
-        ));
-      case CouldNotRead(:final problem):
-        return KeepNotSaved(problem);
-    }
+    events.add(UserKeptMine(
+      row.opId,
+      renamed(entry.op, const Uuid().v4()),
+      authored: const AuthoredNoRow(),
+      shownVersion: row.shown,
+    ));
   }
   if (events.isEmpty) return const KeepNotSaved('nothing held is on screen');
   return switch (await store.record(reader, strategyId, events)) {
