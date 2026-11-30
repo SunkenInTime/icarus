@@ -69,9 +69,15 @@ bool _drawn(CloudQueue queue, StrategyRows rows, PendingOp entry) =>
       (_, _, ConflictedAtCommit()) => false,
       (_, _, RefusedWith(refusal: RejectedByServer())) => false,
       (_, _, RefusedWith()) when entry.op is PageRestoreOp => false,
-      _ when _putBackOnAnUnreadPage(queue, entry.op) => false,
+      _ when _putBackWithoutItsItem(queue, rows, entry.op) => false,
       _ => _ofTheRowsLife(rows, entry.op, expectedLifeOf(entry)),
     };
+
+bool _putBackWithoutItsItem(
+  CloudQueue queue,
+  StrategyRows rows,
+  StrategyOp op,
+) => _putBackOnAnUnreadPage(queue, op) && _visibleRow(rows, op) == null;
 
 bool _putBackOnAnUnreadPage(CloudQueue queue, StrategyOp op) => switch (op) {
   ElementAddOp(expectedElementRevision: _?, :final pagePublicId) ||
@@ -123,19 +129,31 @@ List<ConfirmedTrashedPage> trashOffered(
   ];
 }
 
-StrategyRowSet visibleOver(StrategyRowSet base, CloudQueue queue, Pages pages) {
+StrategyRowSet visibleOver(
+  StrategyRowSet base,
+  CloudQueue queue,
+  Pages pages, {
+  List<PendingOp>? undrawn,
+}) {
   var rows = base;
-  StrategyRowSet onTop(StrategyRowSet rows, StrategyOp op) {
+  ({StrategyRowSet rows, bool refused}) drawnOver(
+    StrategyRowSet rows,
+    StrategyOp op,
+  ) {
     final rebasedOp = switch ((expectedOf(op), _visibleRevision(rows, op))) {
       (_?, final revision?) => rebased(op, revision),
       _ => op,
     };
     final over = restoringFrom(rows, rebasedOp, queue.shown);
     return switch (applyOp(over, rebasedOp)) {
-      final OpApplied done => over.withRows(done.rows),
-      _ => rows,
+      final OpApplied done => (rows: over.withRows(done.rows), refused: false),
+      OpRefused() => (rows: rows, refused: true),
+      _ => (rows: rows, refused: false),
     };
   }
+
+  StrategyRowSet onTop(StrategyRowSet rows, StrategyOp op) =>
+      drawnOver(rows, op).rows;
 
   final (picked, _) = entriesForPages(queue, switch (pages) {
     AllPages() => null,
@@ -156,7 +174,8 @@ StrategyRowSet visibleOver(StrategyRowSet base, CloudQueue queue, Pages pages) {
     if ((_visiblePage(work.op, pages) ||
             _leaves(rows, work.op, pages) ||
             followed.contains(targetOf(work.op))) &&
-        !_putBackOnAnUnreadPage(queue, work.op) &&
+        !work.shownWithoutSinceAnswer &&
+        !_putBackWithoutItsItem(queue, rows, work.op) &&
         _ofTheRowsLife(rows, work.op, work.life)) {
       rows = _bornInLandedLife(
         _strategyAtLeast(
@@ -187,15 +206,29 @@ StrategyRowSet visibleOver(StrategyRowSet base, CloudQueue queue, Pages pages) {
     }.values.toList()..sort((a, b) => a.place.compareTo(b.place)),
   };
   for (final entry in entries) {
-    if (!_drawn(queue, rows, entry)) continue;
+    if (!_drawn(queue, rows, entry)) {
+      if (entry.refusal is NotRefused) undrawn?.add(entry);
+      continue;
+    }
     final op = _drawnForm(entry);
     final moved = switch (entry.authored) {
       AuthoredRow(:final movedRow?) => movedRow,
       _ => null,
     };
-    rows = onTop(moved == null ? rows : _beforeMove(rows, op, moved), op);
+    final drawn = drawnOver(
+      moved == null ? rows : _beforeMove(rows, op, moved),
+      op,
+    );
+    if (drawn.refused) undrawn?.add(entry);
+    rows = drawn.rows;
   }
   return rows;
+}
+
+bool drawsAllQueuedOn(StrategyRowSet base, CloudQueue queue, String page) {
+  final undrawn = <PendingOp>[];
+  visibleOver(base, queue, SomePages([page]), undrawn: undrawn);
+  return !undrawn.any((entry) => pagesOf(entry).contains(page));
 }
 
 Set<String> pagesShowing(CloudQueue queue, Target target) => {
