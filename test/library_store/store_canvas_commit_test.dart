@@ -33,6 +33,8 @@ import 'package:icarus_library/icarus_library.dart'
     show
         BaseArrived,
         ChangedUnseen,
+        PutFolder,
+        ReadableFolder,
         CouldNotRead,
         DeletedElement,
         OpAnswer,
@@ -2480,6 +2482,27 @@ void main() {
       expect(c.read(cloudMediaUploadQueueProvider).jobs, isEmpty);
       expect(c.read(pendingMediaBytesProvider.notifier).bytesFor(key), isNull);
       expect(c.read(cloudSyncStatusProvider), CloudSyncStatus.synced);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a change elsewhere in the library while the store is asked about a '
+      'picture leaves the answer as it reads', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      world.settle();
+      PicturesHeld? answer;
+      picturesHeld(world.store, strategyId, {'pic-elsewhere'})
+          .then((value) => answer = value);
+      world.store.readStrategy(strategyId).then((_) {
+        world.store.editLibrary([
+          PutFolder(ReadableFolder(publicId: 'f-other', name: 'Other')),
+        ]);
+      });
+      world.async.flushMicrotasks();
+      expect(answer?.holds('pic-elsewhere'), isFalse);
       editor.dispose();
     }, addStrategy: false);
   });

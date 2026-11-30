@@ -95,7 +95,9 @@ Future<PicturesHeld> picturesHeld(
   Set<String> pictureIds,
 ) async {
   var changed = false;
-  final watching = store.changes.listen((_) => changed = true);
+  final watching = store.changes.listen((change) {
+    if (_concerns(change, strategyPublicId)) changed = true;
+  });
   try {
     final scanned = await _scan(store, strategyPublicId, pictureIds);
     return changed ? PicturesHeld(scanned.held, complete: false) : scanned;
@@ -103,6 +105,23 @@ Future<PicturesHeld> picturesHeld(
     unawaited(watching.cancel());
   }
 }
+
+bool _concerns(StoreChange change, String strategyPublicId) => switch (change) {
+      StrategyEdited(strategyPublicId: final id) ||
+      StrategyRefreshed(strategyPublicId: final id) ||
+      StrategyRefused(strategyPublicId: final id) ||
+      StoredResultsDropped(strategyPublicId: final id) ||
+      StoredTrashUnreadable(strategyPublicId: final id) =>
+        id == strategyPublicId,
+      LibraryEdited(
+        :final summaries,
+        :final removedStrategies,
+        :final removedUnreadableStrategies,
+      ) =>
+        summaries.any((summary) => summary.publicId == strategyPublicId) ||
+            removedStrategies.contains(strategyPublicId) ||
+            removedUnreadableStrategies.isNotEmpty,
+    };
 
 Future<PicturesHeld> _scan(
   LibraryStore store,
