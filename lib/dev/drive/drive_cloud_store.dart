@@ -240,6 +240,23 @@ Future<String> expectCanvasHeld(ProviderContainer c, Duration within) async {
 
 final _serverAsRemembered = <String, String>{};
 
+Future<String> expectRestoresQueued(ProviderContainer c, int count) async {
+  final owned = c.read(storeOwnedProvider);
+  if (owned == null) throw StateError('the store owns no open strategy');
+  final queued = switch (await owned.store.readStrategy(owned.strategyId)) {
+    Found(value: StrategyContent(sync: CloudStrategy(:final queue))) => [
+        for (final entry in queue.entries)
+          if (entry case PendingOp(op: PageRestoreOp())) entry.id,
+      ],
+    _ => const <String>[],
+  };
+  if (queued.length != count) {
+    throw StateError('${queued.length} page restores are queued, not $count: '
+        '$queued');
+  }
+  return 'CLOUDSTORE $count page restore(s) queued';
+}
+
 String expectOldQueueEmpty(ProviderContainer c) {
   final open = c.read(strategyProvider).strategyId;
   if (open == null) throw StateError('no strategy is open');
@@ -2121,11 +2138,19 @@ final class CloudStoreLog {
       ];
 
   Future<List<CloudStoreLine>> _workLeftOrHeld(LibraryStore store) async {
+    final queues = await _cloudQueues(store);
     final held = {
-      for (final (strategyId, cloud) in await _cloudQueues(store))
+      for (final (strategyId, cloud) in queues)
         if (_heldForLostAccess.contains(strategyId) &&
             standingOf(cloud.queue) == Standing.editAccessLost)
           strategyId,
+    };
+    final stillHeld = {
+      for (final (_, cloud) in queues)
+        for (final entry in cloud.queue.entries)
+          if (_leftHeld.contains(entry.id) &&
+              cloud.views[entry.id]?.state is NeedsUser)
+            entry.id,
     };
     return [
       for (final line in await _workLeft(store))
@@ -2137,7 +2162,7 @@ final class CloudStoreLog {
             problem: false,
           )
         else if (line.problem &&
-            _leftHeld.any((opId) => line.text.contains(': $opId ')))
+            stillHeld.any((opId) => line.text.contains(': $opId ')))
           CloudStoreLine(
             '${line.text}, held for the player as the script expects',
             problem: false,
@@ -2827,6 +2852,12 @@ Future<String> expectIcaPositions(String icaPath, String positionsJson) async {
       case {
             'id': final String id,
             'position': {'dx': final num dx, 'dy': final num dy}
+          }
+          when written.containsKey(id):
+        found[id] = Offset(dx.toDouble(), dy.toDouble());
+      case {
+            'id': final String id,
+            'agent': {'position': {'dx': final num dx, 'dy': final num dy}}
           }
           when written.containsKey(id):
         found[id] = Offset(dx.toDouble(), dy.toDouble());

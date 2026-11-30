@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -33,6 +34,7 @@ class _DeletedPageDialogState extends ConsumerState<DeletedPageDialog> {
   /// left.
   bool _isGone = false;
   String? _error;
+  String? _waiting;
 
   bool get _isBusy => _isRestoring || _isLeaving;
 
@@ -41,20 +43,37 @@ class _DeletedPageDialogState extends ConsumerState<DeletedPageDialog> {
     setState(() {
       _isRestoring = true;
       _error = null;
+      _waiting = null;
     });
     final outcome = await ref
         .read(strategyPageSessionProvider.notifier)
         .restoreDeletedPage();
     if (!mounted) return;
-    if (outcome == DeletedPageRestore.restored) {
-      Navigator.of(context).pop();
-      return;
+    switch (outcome) {
+      case PageBackAndSaved():
+        Navigator.of(context).pop();
+      case PageBackChangesWaiting():
+        Navigator.of(context).pop();
+        Settings.showToast(
+          message: l10n.deletedPageBackChangesWaiting,
+          backgroundColor: Settings.tacticalVioletTheme.primary,
+        );
+      case RestoreNotAnswered():
+        setState(() {
+          _isRestoring = false;
+          _waiting = l10n.deletedPageRestoreWaiting;
+        });
+      case RestoreGone():
+        setState(() {
+          _isRestoring = false;
+          _isGone = true;
+        });
+      case RestoreFailed():
+        setState(() {
+          _isRestoring = false;
+          _error = l10n.deletedPageRestoreFailed;
+        });
     }
-    setState(() {
-      _isRestoring = false;
-      _isGone = outcome == DeletedPageRestore.gone;
-      _error = _isGone ? null : l10n.deletedPageRestoreFailed;
-    });
   }
 
   Future<void> _discard() async {
@@ -98,6 +117,13 @@ class _DeletedPageDialogState extends ConsumerState<DeletedPageDialog> {
                 ? l10n.deletedPageGone(name)
                 : l10n.deletedPageDescription(name),
           ),
+          if (_waiting != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _waiting!,
+              style: TextStyle(color: theme.colorScheme.mutedForeground),
+            ),
+          ],
           if (_error != null) ...[
             const SizedBox(height: 8),
             Text(

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/l10n/l10n.dart';
@@ -15,13 +17,14 @@ import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/strategy/store_choices.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
-    show storeOwnedProvider;
+    show StoreOwned, storeOwnedProvider;
 import 'package:icarus/strategy/store_sync_face.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus_library/icarus_library.dart'
     show
         Account,
         CloudUnverified,
+        StoreChange,
         KeptInCloud,
         LibraryOpen,
         LibraryStore,
@@ -153,38 +156,82 @@ final storeSyncFaceProvider = Provider<StoreSyncFace?>((ref) {
       _ => CloudSession.starting,
     },
     showsCopy: ref.watch(editorShownCopyProvider) != null,
+    pageBack: ref.watch(storePageBackProvider).valueOrNull ?? 0,
   ));
 });
 
-final storeUndoBlockedProvider = FutureProvider<Set<String>>((ref) async {
-  final face = ref.watch(storeSyncFaceProvider);
+Stream<T> storeFactOf<T>(
+  StoreOwned owned,
+  Future<T> Function() read, {
+  required bool Function(T before, T now) same,
+}) {
+  final out = StreamController<T>();
+  StreamSubscription<StoreChange>? watching;
+  var published = false;
+  late T last;
+  final reread = Rerun(() async {
+    final now = await read();
+    if (out.isClosed || (published && same(last, now))) return;
+    published = true;
+    last = now;
+    out.add(now);
+  });
+  out
+    ..onListen = () {
+      watching = owned.store.changes.listen((change) {
+        if (storeChangeTouches(change, owned.strategyId)) reread();
+      });
+      reread();
+    }
+    ..onCancel = () async {
+      await watching?.cancel();
+      await out.close();
+    };
+  return out.stream;
+}
+
+Stream<Set<String>> _storeRows(
+  Ref ref,
+  Future<Set<String>> Function(StoreOwned owned) read,
+) {
   final owned = ref.watch(storeOwnedProvider);
-  if (owned == null ||
-      face is! HeldForYou ||
-      !face.held.containsKey(HeldFor.conflict)) {
-    return const {};
-  }
-  return undoBlockedRows(owned.store, owned.strategyId);
+  if (owned == null) return Stream.value(const {});
+  return storeFactOf(owned, () => read(owned), same: setEquals);
+}
+
+final storeUndoBlockedProvider = StreamProvider<Set<String>>(
+  (ref) => _storeRows(
+    ref,
+    (owned) => undoBlockedRows(owned.store, owned.strategyId),
+  ),
+);
+
+final storeWorkPagesProvider = StreamProvider<Set<String>>(
+  (ref) => _storeRows(
+    ref,
+    (owned) => pagesWithStoreWork(owned.store, owned.strategyId),
+  ),
+);
+
+final storeHeldGoneProvider = StreamProvider.autoDispose<bool>((ref) {
+  final owned = ref.watch(storeOwnedProvider);
+  if (owned == null) return Stream.value(false);
+  return storeFactOf(
+    owned,
+    () async => (await heldConflicts(owned.store, owned.strategyId))
+        .any((conflict) => conflict.itemGone),
+    same: (before, now) => before == now,
+  );
 });
 
-final storeWorkPagesProvider = FutureProvider<Set<String>>((ref) async {
-  ref.watch(storeSyncFaceProvider);
+final storePageBackProvider = StreamProvider<int>((ref) {
   final owned = ref.watch(storeOwnedProvider);
-  if (owned == null) return const {};
-  return pagesWithStoreWork(owned.store, owned.strategyId);
-});
-
-final storeHeldGoneProvider = FutureProvider.autoDispose<bool>((ref) async {
-  final face = ref.watch(storeSyncFaceProvider);
-  final owned = ref.watch(storeOwnedProvider);
-  if (owned == null ||
-      face is! HeldForYou ||
-      !(face.held.containsKey(HeldFor.conflict) ||
-          face.held.containsKey(HeldFor.unsentConflict))) {
-    return false;
-  }
-  return (await heldConflicts(owned.store, owned.strategyId))
-      .any((conflict) => conflict.itemGone);
+  if (owned == null) return Stream.value(0);
+  return storeFactOf(
+    owned,
+    () => pageBackWork(owned.store, owned.strategyId),
+    same: (before, now) => before == now,
+  );
 });
 
 CloudSyncStatus cloudSyncStatusOf(StoreSyncFace face) => switch (face) {

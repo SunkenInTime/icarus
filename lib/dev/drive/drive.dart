@@ -426,6 +426,12 @@ Future<void> _play(DriveHost host) async {
     _logCloudStore(_cloudStore.drain(appProviderContainer));
     await _flush();
   }
+  if (HeldReads.holding) {
+    final waiting = HeldReads.waiting;
+    HeldReads.release();
+    _log('CLOUDSTORE reads still held when the steps ended were released: '
+        '$waiting waiting live results go in');
+  }
   final cloudEnd =
       _cloudStore.end(appProviderContainer, lastStep: DateTime.now());
   await Future.wait(_pictureWatches);
@@ -3104,9 +3110,10 @@ Future<void> _run(Map<String, dynamic> step) async {
       HeldReads.timing = value == true ? _log : null;
       _log('CLOUDSTORE wire timing ${value == true ? 'on' : 'off'}');
     case 'storeHoldReads':
-      HeldReads.hold();
-      _log('CLOUDSTORE reads held: live results wait until released, in the '
-          'order they arrive; answers to sends go through');
+      HeldReads.hold(pagesOnly: value == 'pages');
+      _log('CLOUDSTORE reads held: live ${value == 'pages' ? 'page ' : ''}'
+          'results wait until released, in the order they arrive; answers '
+          'to sends go through');
     case 'storeReleaseReads':
       final waiting = HeldReads.waiting;
       HeldReads.release();
@@ -3162,6 +3169,8 @@ Future<void> _run(Map<String, dynamic> step) async {
         'CLOUDSTORE the store holds ${expected.id} "${expected.name}", and '
         'must still hold it, equal to the server\'s copy, at the end',
       );
+    case 'expectRestoresQueued':
+      _log(await expectRestoresQueued(c, (value as num).toInt()));
     case 'expectOldQueueEmpty':
       _log(expectOldQueueEmpty(c));
     case 'expectChipTellsServer':

@@ -471,6 +471,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         onRetryPictures: _retryPictures,
         heldGone: ref.watch(storeHeldGoneProvider).valueOrNull ?? false,
         onDiscardMine: () => _storeChoice(discardMine),
+        onDiscardPageBack: () => _storeChoice(discardPageBack),
         onUseCloudVersions: _useCloudVersions,
         onKeepBoth: _keepBoth,
         onKeepHeldPages: () => _keepHeldPages(heldDeletes),
@@ -649,6 +650,7 @@ class _SyncStatusPopover extends StatelessWidget {
     required this.onRetryPictures,
     required this.heldGone,
     required this.onDiscardMine,
+    required this.onDiscardPageBack,
     required this.onUseCloudVersions,
     required this.onKeepBoth,
     required this.onKeepHeldPages,
@@ -694,6 +696,7 @@ class _SyncStatusPopover extends StatelessWidget {
   final Future<void> Function() onRetryPictures;
   final bool heldGone;
   final Future<void> Function() onDiscardMine;
+  final Future<void> Function() onDiscardPageBack;
   final Future<void> Function() onUseCloudVersions;
   final Future<void> Function() onKeepBoth;
   final Future<void> Function() onKeepHeldPages;
@@ -781,34 +784,37 @@ class _SyncStatusPopover extends StatelessWidget {
           _ => storeSyncExplanation(l10n, face),
         },
         actions: switch (face) {
-          HeldForYou(:final held)
-              when held.containsKey(HeldFor.conflict) ||
-                  held.containsKey(HeldFor.unsentConflict) =>
-            Wrap(
+          HeldForYou(:final held) when heldActionsOf(held).isNotEmpty => Wrap(
               alignment: WrapAlignment.end,
               spacing: 8,
               runSpacing: 8,
               children: [
-                ShadButton.secondary(
-                  size: ShadButtonSize.sm,
-                  expands: false,
-                  onPressed: isResolving ? null : onDiscardMine,
-                  child: Text(held.containsKey(HeldFor.conflict)
-                      ? l10n.syncButtonDiscardMine
-                      : l10n.syncButtonDontSend),
-                ),
+                for (final action in heldActionsOf(held))
+                  switch (action) {
+                    HeldAction.discardMine ||
+                    HeldAction.dontSend =>
+                      ShadButton.secondary(
+                        size: ShadButtonSize.sm,
+                        expands: false,
+                        onPressed: isResolving ? null : onDiscardMine,
+                        child: Text(action == HeldAction.discardMine
+                            ? l10n.syncButtonDiscardMine
+                            : l10n.syncButtonDontSend),
+                      ),
+                    HeldAction.discardPageBack => ShadButton.secondary(
+                        size: ShadButtonSize.sm,
+                        expands: false,
+                        onPressed: isResolving ? null : onDiscardPageBack,
+                        child: Text(l10n.deletedPageDiscardChanges),
+                      ),
+                    HeldAction.retryPictures => ShadButton(
+                        size: ShadButtonSize.sm,
+                        expands: false,
+                        onPressed: isResolving ? null : onRetryPictures,
+                        child: Text(l10n.syncButtonRetrySync),
+                      ),
+                  },
               ],
-            ),
-          HeldForYou(:final held)
-              when held.containsKey(HeldFor.picturesFailed) =>
-            Align(
-              alignment: Alignment.centerRight,
-              child: ShadButton(
-                size: ShadButtonSize.sm,
-                expands: false,
-                onPressed: isResolving ? null : onRetryPictures,
-                child: Text(l10n.syncButtonRetrySync),
-              ),
             ),
           _ => null,
         },

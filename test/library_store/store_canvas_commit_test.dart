@@ -397,6 +397,7 @@ final class _Editor {
     container.read(storeLiveResultsProvider).attach(world.sender);
     container.read(strategyOpQueueProvider);
     container.read(remoteEditorSnapshotProvider);
+    container.listen(storeUndoBlockedProvider, (_, __) {});
     world.settle();
     return _Editor._(world, server, oldQueue, container, told, faces);
   }

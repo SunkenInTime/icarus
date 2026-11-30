@@ -4607,7 +4607,7 @@ void main() {
         .restoreDeletedPage();
     await _settle();
 
-    expect(outcome, DeletedPageRestore.restored);
+    expect(outcome, isA<PageBackAndSaved>());
     expect(repository.restoredPageIds, [one.publicId]);
     final session = container.read(strategyPageSessionProvider);
     expect(session.deletedPage, isNull);
@@ -4648,7 +4648,7 @@ void main() {
         .read(strategyPageSessionProvider.notifier)
         .restoreDeletedPage();
 
-    expect(outcome, DeletedPageRestore.gone);
+    expect(outcome, isA<RestoreGone>());
     expect(container.read(strategyPageSessionProvider).deletedPage?.pageId,
         one.publicId);
     expect(
@@ -4683,7 +4683,7 @@ void main() {
         .read(strategyPageSessionProvider.notifier)
         .restoreDeletedPage();
 
-    expect(failed, DeletedPageRestore.failed);
+    expect(failed, isA<RestoreFailed>());
     expect(container.read(strategyPageSessionProvider).deletedPage?.pageId,
         one.publicId);
     expect(
@@ -4696,7 +4696,7 @@ void main() {
         .read(strategyPageSessionProvider.notifier)
         .restoreDeletedPage();
     await _settle();
-    expect(restored, DeletedPageRestore.restored);
+    expect(restored, isA<PageBackAndSaved>());
     expect(strokeIsQueued(container, one.publicId, strokeId), isTrue);
   });
 
@@ -4710,7 +4710,7 @@ void main() {
         .read(strategyPageSessionProvider.notifier)
         .restoreDeletedPage();
 
-    expect(outcome, DeletedPageRestore.failed);
+    expect(outcome, isA<RestoreFailed>());
     expect(container.read(strategyPageSessionProvider).deletedPage?.pageId,
         one.publicId);
     expect(strokeIsQueued(container, one.publicId, strokeId), isFalse);
@@ -4744,7 +4744,7 @@ void main() {
         .read(strategyPageSessionProvider.notifier)
         .restoreDeletedPage();
 
-    expect(outcome, DeletedPageRestore.restored);
+    expect(outcome, isA<PageBackAndSaved>());
     expect(queue.restoredPageRetries,
         [(pageId: one.publicId, inFlight: false, refused: false)]);
   });
@@ -4787,7 +4787,7 @@ void main() {
         .read(strategyPageSessionProvider.notifier)
         .restoreDeletedPage();
 
-    expect(outcome, DeletedPageRestore.restored);
+    expect(outcome, isA<PageBackAndSaved>());
     // Once before the flush, and again for the refusal the replay brought.
     expect(queue.restoredPageRetries, [
       (pageId: one.publicId, inFlight: false, refused: false),
@@ -4974,7 +4974,7 @@ void main() {
         .read(strategyPageSessionProvider.notifier)
         .restoreDeletedPage();
 
-    expect(outcome, DeletedPageRestore.failed);
+    expect(outcome, isA<RestoreFailed>());
     expect(queue.restoredPageRetries, isEmpty);
     expect(container.read(strategyPageSessionProvider).deletedPage?.pageId,
         one.publicId);

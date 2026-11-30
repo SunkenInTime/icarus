@@ -339,4 +339,26 @@ void main() {
           'shows it and keeps the View only prefix',
     );
   });
+
+  test('every held reason keeps its own action next to the others', () {
+    for (final (held, actions) in [
+      ({HeldFor.conflict: 1}, [HeldAction.discardMine]),
+      ({HeldFor.unsentConflict: 1}, [HeldAction.dontSend]),
+      (
+        {HeldFor.conflict: 1, HeldFor.picturesFailed: 2},
+        [HeldAction.discardMine, HeldAction.retryPictures],
+      ),
+      (
+        {HeldFor.unsentConflict: 1, HeldFor.pageBack: 1},
+        [HeldAction.dontSend, HeldAction.discardPageBack],
+      ),
+      (
+        {HeldFor.pageBack: 1, HeldFor.picturesFailed: 1},
+        [HeldAction.discardPageBack, HeldAction.retryPictures],
+      ),
+      ({HeldFor.accessLost: 1}, <HeldAction>[]),
+    ]) {
+      expect(heldActionsOf(held), actions, reason: '$held');
+    }
+  });
 }

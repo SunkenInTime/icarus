@@ -7120,7 +7120,7 @@
       }
     }
   },
-  "storeEditUnsentConflict": "This changed before your change was sent. Yours is still on the page; the sync button asks whether to send it.",
+  "storeEditUnsentConflict": "This changed before your change was sent. Yours is still on the page and waits in the sync button.",
   "@storeEditUnsentConflict": {
     "description": "Draft for Dara. Toast when a change is held before it was sent because a teammate changed the same thing."
   },
@@ -7152,5 +7152,26 @@
   "syncButtonDontSend": "Don't send",
   "@syncButtonDontSend": {
     "description": "Draft for Dara. Sync popover button for a change held before it was sent: drop it; the page will show the saved version."
+  },
+  "deletedPageBackChangesWaiting": "The page is back. Some of your changes on it weren't sent yet and need a choice; open the sync button.",
+  "@deletedPageBackChangesWaiting": {
+    "description": "Draft for Dara. Toast after Restore page when the page is back but the player's changes on it could not be sent yet."
+  },
+  "deletedPageRestoreWaiting": "The restore is waiting for the server. Your changes are kept. Keep Icarus open, or try again when you're back online.",
+  "@deletedPageRestoreWaiting": {
+    "description": "Draft for Dara. Deleted-page dialog line when the restore was not answered in time; the dialog stays and Restore page can be pressed again."
+  },
+  "storeHeldPageBack": "a page you changed came back; your changes wait to be sent",
+  "@storeHeldPageBack": {
+    "description": "Draft for Dara. Why work is held: the page it was on was deleted and then restored, and the change has not been sent since."
+  },
+  "storeHeldPageBackBody": "{count, plural, =1{A page you changed was deleted and has come back. Your change on it wasn't sent; it stays on this computer until you discard it.} other{A page you changed was deleted and has come back. Your {count} changes on it weren't sent; they stay on this computer until you discard them.}}",
+  "@storeHeldPageBackBody": {
+    "description": "Draft for Dara. Sync popover body: changes on a page that was deleted and has come back, not sent.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   }
 }

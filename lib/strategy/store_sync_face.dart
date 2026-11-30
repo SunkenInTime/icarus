@@ -167,6 +167,7 @@ final class StoreSyncFacts {
     this.connected = true,
     this.session = CloudSession.ready,
     this.showsCopy = false,
+    this.pageBack = 0,
   });
 
   final bool storeStopped;
@@ -184,6 +185,7 @@ final class StoreSyncFacts {
   final bool connected;
   final CloudSession session;
   final bool showsCopy;
+  final int pageBack;
 }
 
 StoreSyncFace storeSyncFaceOf(StoreSyncFacts facts) {
@@ -200,10 +202,16 @@ StoreSyncFace storeSyncFaceOf(StoreSyncFacts facts) {
   if (facts.upgradeRequired) hold(HeldFor.upgradeRequired, openOps);
   if (open case StoreNeedsUser(:final held)) {
     for (final MapEntry(key: why, value: count) in held.entries) {
-      hold(
-        why == HeldFor.accessLost && facts.viewOnly ? HeldFor.viewOnly : why,
-        count,
-      );
+      switch (why) {
+        case HeldFor.accessLost when facts.viewOnly:
+          hold(HeldFor.viewOnly, count);
+        case HeldFor.pageDeleted when facts.pageBack > 0:
+          final back = facts.pageBack < count ? facts.pageBack : count;
+          hold(HeldFor.pageBack, back);
+          if (count > back) hold(HeldFor.pageDeleted, count - back);
+        case _:
+          hold(why, count);
+      }
     }
   }
   if (facts.uploadsFailed > 0)
@@ -241,3 +249,14 @@ StoreSyncFace storeSyncFaceOf(StoreSyncFacts facts) {
   }
   return const AllOnServer();
 }
+
+enum HeldAction { discardMine, dontSend, discardPageBack, retryPictures }
+
+List<HeldAction> heldActionsOf(Map<HeldFor, int> held) => [
+      if (held.containsKey(HeldFor.conflict))
+        HeldAction.discardMine
+      else if (held.containsKey(HeldFor.unsentConflict))
+        HeldAction.dontSend,
+      if (held.containsKey(HeldFor.pageBack)) HeldAction.discardPageBack,
+      if (held.containsKey(HeldFor.picturesFailed)) HeldAction.retryPictures,
+    ];

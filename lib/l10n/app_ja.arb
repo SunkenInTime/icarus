@@ -1508,11 +1508,15 @@
   "storeHeldWaitingBehindBody": "その後にあなたが加えた変更も待機中で、表示されたままです。破棄すると、それらも破棄されます。",
   "storeHeldUnsentConflict": "あなたの変更が送信される前にこれが変更されました",
   "storeHeldUnsentConflictBody": "{count, plural, other{あなたの{count}件の変更が送信される前にこれが変更されました。ページにはあなたの版が表示されていますが、まだ送信されていません。送信しなければ、ページには保存済みの版が表示されます。}}",
-  "storeEditUnsentConflict": "あなたの変更が送信される前にこれが変更されました。あなたの版はページに残っています。送信するかどうかは同期ボタンで選べます。",
+  "storeEditUnsentConflict": "あなたの変更が送信される前に、これは変更されました。あなたの変更はページに表示されたまま、同期ボタンで待機しています。",
   "storeHeldBothConflicts": "あなたの変更の一部はページから外れ、一部はまだページに残っています。選択はすべてに適用されます。",
   "storeHeldItemGone": "変更したものは削除されたため、あなたの変更は破棄のみ可能です。",
   "storeUndoHeld": "この変更は同期ボタンで待機しているため、ここでは元に戻せません。同期ボタンで破棄してください。",
   "storeSyncAwaitingReadTooltip": "送信前に最新版を待っています",
   "storeSyncAwaitingReadBody": "{count, plural, other{{count}件の変更は、サーバーから最新版が届いてから送信されます。まだ何も送信していません。Icarusを開いたままにしてください。}}",
-  "syncButtonDontSend": "送信しない"
+  "syncButtonDontSend": "送信しない",
+  "deletedPageBackChangesWaiting": "ページは元に戻りました。このページの一部の変更はまだ送信されておらず、選択が必要です。同期ボタンを開いてください。",
+  "deletedPageRestoreWaiting": "復元はサーバーを待っています。変更は保持されています。Icarusを開いたままにするか、オンラインに戻ってからもう一度お試しください。",
+  "storeHeldPageBack": "変更したページが戻りました。変更は送信を待っています",
+  "storeHeldPageBackBody": "{count, plural, other{変更したページが削除され、その後戻りました。このページの{count}件の変更は送信されておらず、破棄するまでこのPCに残ります。}}"
 }

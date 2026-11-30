@@ -30,7 +30,7 @@
   {"signal": "mate-checked-b1"},
   {"waitSignal": "owner-moved-a1-again", "seconds": 300},
   {"wait": 10},
-  {"expectPositions": "{out}/mate-moved.json", "optional": true},
+  {"expectPositions": "{out}/mate-after-b1.json"},
   {"writePositions": "{out}/mate-after-a1-again.json"},
   {"signal": "mate-checked-a1"},
   {"waitSignal": "owner-done", "seconds": 300},

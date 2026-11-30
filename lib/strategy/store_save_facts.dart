@@ -39,6 +39,7 @@ enum HeldFor {
   replaced,
   otherAccount,
   pageDeleted,
+  pageBack,
   pageDeleteWaits,
   conflict,
   unsentConflict,
@@ -189,6 +190,18 @@ StoreAheadOfServer storeAheadOfServerIn(
   }
   return const StoreUnverified();
 }
+
+bool storeChangeTouches(StoreChange change, String strategyPublicId) =>
+    switch (change) {
+      StrategyEdited(:final summary) ||
+      StrategyRefreshed(:final summary) =>
+        summary.publicId == strategyPublicId,
+      LibraryEdited(:final summaries) =>
+        summaries.any((summary) => summary.publicId == strategyPublicId),
+      StrategyRefused(strategyPublicId: final refused) =>
+        refused == strategyPublicId,
+      StoredResultsDropped() || StoredTrashUnreadable() => false,
+    };
 
 StreamSubscription<StoreChange> feedStoreAheadOfServer(
   LibraryStore store,

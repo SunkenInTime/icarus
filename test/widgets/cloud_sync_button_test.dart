@@ -313,11 +313,11 @@ class _ConflictSession extends StrategyPageSessionNotifier {
 class _DeletedPageSession extends StrategyPageSessionNotifier {
   _DeletedPageSession({
     required this.leaves,
-    this.restore = DeletedPageRestore.restored,
+    this.restore = const PageBackAndSaved(),
   });
 
   final bool leaves;
-  final DeletedPageRestore restore;
+  final RestoreResult restore;
   int leaveCount = 0;
   int restoreCount = 0;
 
@@ -341,9 +341,9 @@ class _DeletedPageSession extends StrategyPageSessionNotifier {
   }
 
   @override
-  Future<DeletedPageRestore> restoreDeletedPage() async {
+  Future<RestoreResult> restoreDeletedPage() async {
     restoreCount += 1;
-    if (restore == DeletedPageRestore.restored) {
+    if (restore is PageBackAndSaved) {
       setStateForTest(state.copyWith(clearDeletedPage: true));
     }
     return restore;
@@ -2360,7 +2360,7 @@ void main() {
       WidgetTester tester, {
       required bool leaves,
       bool deletedBeforeMount = false,
-      DeletedPageRestore restore = DeletedPageRestore.restored,
+      RestoreResult restore = const PageBackAndSaved(),
     }) async {
       final session = _DeletedPageSession(leaves: leaves, restore: restore);
       final container = ProviderContainer(overrides: [
@@ -2429,7 +2429,7 @@ void main() {
       final session = await pumpButton(
         tester,
         leaves: true,
-        restore: DeletedPageRestore.gone,
+        restore: const RestoreGone(),
       );
 
       await tester.tap(find.text('Restore page'));
@@ -2452,7 +2452,7 @@ void main() {
       final session = await pumpButton(
         tester,
         leaves: true,
-        restore: DeletedPageRestore.failed,
+        restore: const RestoreFailed(),
       );
 
       await tester.tap(find.text('Restore page'));

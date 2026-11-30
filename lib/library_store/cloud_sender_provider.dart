@@ -24,7 +24,8 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
     show storeOwnedProvider;
-import 'package:icarus_library/icarus_library.dart' show Account, LibraryStore;
+import 'package:icarus_library/icarus_library.dart'
+    show Account, LibraryStore, TransportFailure;
 import 'package:uuid/uuid.dart';
 
 typedef AuthChanges = ({int changes, bool authenticated, String? subject});
@@ -65,12 +66,31 @@ final storeBatchSendProvider = Provider<StoreBatchSend>(
   (ref) => storeBatchSenderOver(ref.read(storeRepositoryProvider)),
 );
 
-final storeReadsProvider = Provider<StoreReads>(
-  (ref) => storeReadsOver(
+final storeReadsProvider = Provider<StoreReads>((ref) {
+  final reads = storeReadsOver(
     ref.read(storeRepositoryProvider),
     canRead: appCanRead,
-  ),
-);
+  );
+  if (!driveBuild) return reads;
+  return StoreReads(
+    pageList: reads.pageList,
+    page: ({
+      required strategyPublicId,
+      required pagePublicId,
+      required account,
+    }) async =>
+        HeldReads.pageFetchesFail
+            ? const StoreReadLost(
+                TransportFailure.network,
+                'the driver holds page reads',
+              )
+            : reads.page(
+                strategyPublicId: strategyPublicId,
+                pagePublicId: pagePublicId,
+                account: account,
+              ),
+  );
+});
 
 final storeGenerationProvider =
     Provider<Future<({int client, int connection})> Function()>(
@@ -151,7 +171,7 @@ final class LiveResultsToSender implements LiveResults {
     StoreReadOutcome outcome,
   ) {
     void arrive() => _to.liveArrived(strategyId, subject, account, outcome);
-    if (driveBuild && HeldReads.keep(arrive)) return;
+    if (driveBuild && HeldReads.keep(arrive, page: false)) return;
     arrive();
   }
 
@@ -163,7 +183,7 @@ final class LiveResultsToSender implements LiveResults {
     LivePageAnswer answer,
   ) {
     void arrive() => _to.livePageArrived(strategyId, subject, account, answer);
-    if (driveBuild && HeldReads.keep(arrive)) return;
+    if (driveBuild && HeldReads.keep(arrive, page: true)) return;
     arrive();
   }
 
