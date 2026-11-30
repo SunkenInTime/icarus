@@ -306,6 +306,47 @@ void main() {
     });
   });
 
+  test(
+      'an edit refused on a page is news about that page: a page read that '
+      'was failing and backed off is tried again at once', () {
+    inWorld((world) {
+      world.settle();
+      final page = ReadOfPage(world.firstElement().pagePublicId);
+      for (var lost = 0; lost < 3; lost++) {
+        world.server.answerReadWith(
+          strategyId,
+          const StoreReadLost(TransportFailure.network, 'lost'),
+        );
+      }
+      world.sender.owesFreshRead(strategyId, page);
+      world.settle(const Duration(seconds: 7));
+      expect(world.sender.readMemory(strategyId).settle['$page']?.count, 3);
+      final pageReads =
+          world.server.readCalls.where((call) => call.page == page.page).length;
+      expect(pageReads, 3);
+      world.server.answerNext(
+        strategyId,
+        (call) async => StoreBatchAnswered(
+          [
+            RejectedAnswer(
+              call.opIds.single,
+              RejectionReason.fieldConflict,
+              const NoServerCopy(),
+            ),
+          ],
+          complete: true,
+          point: stampedWhenAnswered,
+        ),
+      );
+      world.commitMove(1);
+      world.settle(const Duration(seconds: 3));
+      expect(
+        world.server.readCalls.where((call) => call.page == page.page),
+        hasLength(greaterThan(pageReads)),
+      );
+    });
+  });
+
   for (final (refusal, connection, holds) in [
     (BatchRefusal.unauthenticated, 1, true),
     (BatchRefusal.unauthenticated, 0, false),

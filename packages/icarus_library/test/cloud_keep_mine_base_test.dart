@@ -343,6 +343,35 @@ void main() {
       expect(xOf(server.rows.element('e1')), 30);
     });
 
+    test('the teammate moves the item away and back to the shown position at '
+        'a newer revision before the press: the keep answers that the row '
+        'changed again, since the version differs', () async {
+      final (store, server) = await myDragRefused();
+      await readServer(store, server.rows, pages: ['page-a']);
+      final shown = await drawnVersion(store, movePatch('kept'));
+      expect(shown, born(2));
+      server.rows = withOp(
+        withOp(server.rows, movePatch('their-away', x: 90, expected: 2)),
+        movePatch('their-back', x: 70, expected: 3),
+      );
+      await readServer(store, server.rows, pages: ['page-a']);
+      expect(xOf(server.rows.element('e1')), 70);
+      final before = (await syncOf(store)).queue.entries;
+      expect(
+        await keepMine(
+          store,
+          movePatch('kept', x: 30, expected: 2, merge: dragFrom(70)),
+          shown: shown,
+        ),
+        isA<RowChangedAgain>()
+            .having((why) => why.shown, 'shown', born(2))
+            .having((why) => why.held, 'held', born(4)),
+      );
+      expect((await syncOf(store)).queue.entries, before);
+      expect(await sendable(store), isEmpty);
+      expect(server.landed('kept'), isFalse);
+    });
+
     test('a keep that says nothing was shown is refused while the store holds '
         'a row', () async {
       final (store, server) = await myDragRefused();
