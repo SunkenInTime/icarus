@@ -1087,6 +1087,17 @@ final class PageBeingRestored extends Inapplicable {
   String toString() => 'PageBeingRestored($pagePublicId)';
 }
 
+final class RowNotReadYet extends Inapplicable {
+  const RowNotReadYet(this.opId, {required this.named, required this.held});
+
+  final String opId;
+  final Version? named;
+  final Version? held;
+
+  @override
+  String toString() => 'RowNotReadYet($opId: named $named, held $held)';
+}
+
 final class StartedInAnotherLife extends Inapplicable {
   const StartedInAnotherLife();
 
@@ -3276,8 +3287,9 @@ Step _keepMine(
       _ => OpWork(replacement),
     },
     scope: entry.scope,
-    authored: switch (expectedOf(replacement)) {
-      final revision? => KeptOverServer(
+    authored: switch ((authored, expectedOf(replacement))) {
+      (final KeptOverServer over, _?) => over,
+      (_, final revision?) => KeptOverServer(
         revision,
         life: switch (entry.refusal) {
           RefusedWith(
@@ -3288,7 +3300,7 @@ Step _keepMine(
           _ => null,
         },
       ),
-      null => authored,
+      (_, null) => authored,
     },
     authoredIn: edit.session.number,
     authoredAt: now,
