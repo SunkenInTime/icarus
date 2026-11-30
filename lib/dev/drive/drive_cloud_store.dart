@@ -886,6 +886,9 @@ Future<({List<(String, CloudStrategy)> queues, List<String> refused})>
   );
 }
 
+int _onRecordForUndo(CloudStrategy cloud) =>
+    cloud.queue.landed.length - Retiring.waitingForAResult(cloud).length;
+
 Future<String> waitStoreSent(
   ProviderContainer c,
   Duration within, {
@@ -914,18 +917,25 @@ Future<String> waitStoreSentIn(
     final left = [
       for (final (strategyId, cloud) in queues)
         if (cloud.queue.entries.isNotEmpty ||
-            (!landedMayWait && cloud.queue.landed.isNotEmpty))
+            (!landedMayWait && Retiring.waitingForAResult(cloud).isNotEmpty))
           '$strategyId: ${cloud.queue.entries.length} entries, '
-              '${cloud.queue.landed.length} landed',
+              '${Retiring.waitingForAResult(cloud).length} landed',
     ];
     if (left.isEmpty) {
       final landed = [
         for (final (strategyId, cloud) in queues)
-          if (cloud.queue.landed.isNotEmpty)
-            '${cloud.queue.landed.length} landed ops of $strategyId',
+          if (Retiring.waitingForAResult(cloud).isNotEmpty)
+            '${Retiring.waitingForAResult(cloud).length} landed ops of '
+                '$strategyId',
+      ];
+      final onRecord = [
+        for (final (strategyId, cloud) in queues)
+          if (_onRecordForUndo(cloud) > 0)
+            '${_onRecordForUndo(cloud)} deletes of $strategyId',
       ];
       return 'CLOUDSTORE every queue is empty and '
           '${landed.isEmpty ? 'no landed work waits for a result' : '${landed.join(', ')} wait for a result'}'
+          '${onRecord.isEmpty ? '' : '; ${onRecord.join(', ')} kept on record for an undo'}'
           '; sender ${senderWords()}';
     }
     if (DateTime.now().isAfter(until)) {
@@ -1895,8 +1905,15 @@ final class CloudStoreLog {
     final reading = Retiring.landedByPage(cloud)
         .values
         .fold(0, (count, works) => count + works.length);
-    final waiting = cloud.queue.landed.length - reading;
+    final onRecord = _onRecordForUndo(cloud);
+    final waiting = cloud.queue.landed.length - reading - onRecord;
     return [
+      if (onRecord > 0)
+        CloudStoreLine(
+          'CLOUDSTORE $onRecord deletes of $strategyId kept on record for an '
+          'undo',
+          problem: false,
+        ),
       if (reading > 0)
         CloudStoreLine(
           'CLOUDSTORE $reading landed ops of $strategyId wait for a result '

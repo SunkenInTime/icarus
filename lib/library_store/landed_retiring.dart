@@ -25,7 +25,7 @@ final class Retiring {
   }
 
   void looked(String id, CloudStrategy cloud, DateTime now) {
-    if (cloud.queue.landed.isEmpty) {
+    if (waitingForAResult(cloud).isEmpty) {
       _clear.add(id);
       return;
     }
@@ -54,7 +54,7 @@ final class Retiring {
     RetiringTiming timing,
     RetireReads reads,
   ) {
-    if (cloud.queue.landed.isEmpty) return const [];
+    if (waitingForAResult(cloud).isEmpty) return const [];
     final quietAt = (_active[id] ?? now).add(timing.quiet);
     return [
       for (final MapEntry(key: page, value: works)
@@ -119,9 +119,13 @@ final class Retiring {
             (page, prior.at.add(timing.stuck)),
       ];
 
+  static Iterable<LandedWork> waitingForAResult(CloudStrategy cloud) =>
+      cloud.queue.landed
+          .where((work) => !onRecordForUndo(cloud.queue.shown, work));
+
   static Map<String, Set<(int, int)>> landedByPage(CloudStrategy cloud) {
     final byPage = <String, Set<(int, int)>>{};
-    for (final work in cloud.queue.landed) {
+    for (final work in waitingForAResult(cloud)) {
       final page = switch (targetOf(work.op)) {
         StrategyTarget() || PageTarget() || SettingsTarget() => list,
         final row =>
@@ -135,5 +139,5 @@ final class Retiring {
   }
 
   static bool waitsForItsItem(CloudStrategy cloud) =>
-      cloud.queue.landed.isNotEmpty && landedByPage(cloud).isEmpty;
+      waitingForAResult(cloud).isNotEmpty && landedByPage(cloud).isEmpty;
 }
