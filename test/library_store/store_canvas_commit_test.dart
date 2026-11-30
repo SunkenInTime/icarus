@@ -3344,8 +3344,7 @@ void main() {
             opId: 'teammate-puts-p3-first',
             pagePublicId: 'p3',
             sortIndex: 0,
-            expectedStrategyRevision:
-                (listed.strategy as ReadableStrategy).revision,
+            expectedStrategyRevision: listed.strategy.revision,
           ),
         );
         world.store.record(servedAccount, strategyId, [
