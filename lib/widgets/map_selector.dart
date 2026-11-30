@@ -189,14 +189,10 @@ class _MapSelectorState extends ConsumerState<MapSelector>
                                                 name: mapName,
                                                 borderRadius: _innerRadius,
                                                 onTap: () {
-                                                  ref
-                                                      .read(
-                                                          mapProvider.notifier)
-                                                      .updateMap(mapValue);
-                                                  ref
-                                                      .read(strategyProvider
-                                                          .notifier)
-                                                      .setUnsaved();
+                                                  ref.read(
+                                                      strategyProvider.notifier)
+                                                    ..pickMap(mapValue)
+                                                    ..setUnsaved();
                                                   _closePortal();
                                                 },
                                               );
@@ -236,13 +232,10 @@ class _MapSelectorState extends ConsumerState<MapSelector>
                                               name: mapName,
                                               borderRadius: _innerRadius,
                                               onTap: () {
-                                                ref
-                                                    .read(mapProvider.notifier)
-                                                    .updateMap(mapValue);
-                                                ref
-                                                    .read(strategyProvider
-                                                        .notifier)
-                                                    .setUnsaved();
+                                                ref.read(
+                                                    strategyProvider.notifier)
+                                                  ..pickMap(mapValue)
+                                                  ..setUnsaved();
                                                 _closePortal();
                                               },
                                             );

@@ -262,6 +262,7 @@ class StoreOwnership extends Notifier<StoreOwned?> {
       SignedInAs(owned.reader),
       ref.read(strategySaveStateProvider.notifier).noteStoreAheadOfServer,
     );
+    _told = null;
     state = StoreOwned(owned.strategyId, store, owned.reader);
   }
 

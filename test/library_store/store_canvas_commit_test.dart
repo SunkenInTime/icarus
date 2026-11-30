@@ -3183,6 +3183,10 @@ void main() {
       world.async.flushMicrotasks();
     }
 
+    void tapMap(_Editor editor, MapValue map) => editor.strategies
+      ..pickMap(map)
+      ..setUnsaved();
+
     MapValue shownMap(_Editor editor) =>
         editor.container.read(mapProvider).currentMap;
 
@@ -3315,6 +3319,17 @@ void main() {
         expect(storeStrategy(world).mapData, 'bind');
         expect(shownMap(editor), MapValue.bind);
 
+        editor.pressOffCanvas();
+        teammatePicks(world, map: 'haven');
+        world.settle();
+        editor.edit(
+          (agents) => agents.updatePosition(const Offset(300, 400), 'a1'),
+        );
+        editor.releaseOffCanvas();
+        expect(serverStrategy(world).mapData, 'haven');
+        expect(storeStrategy(world).mapData, 'haven');
+        expect(shownMap(editor), MapValue.haven);
+
         maps.updateMap(MapValue.ascent);
         settle(world);
 
@@ -3406,6 +3421,15 @@ void main() {
         editor.container
             .read(strategyThemeProvider.notifier)
             .setProfile(profile);
+        PageHandover? firstHandover;
+        bool? aheadAfterFirst;
+        editor.container
+            .read(strategyPageSessionProvider.notifier)
+            .flushCurrentPage()
+            .then((handover) {
+          firstHandover = handover;
+          aheadAfterFirst = editor.saveState.storeOwned?.canvasAheadOfStore;
+        });
         world.async.flushMicrotasks();
         teammatePicks(world, map: 'haven', session: session);
         world.lease.holdNext = second;
@@ -3418,6 +3442,8 @@ void main() {
         third.complete();
         settle(world);
 
+        expect(firstHandover, isA<NothingToHandOver>());
+        expect(aheadAfterFirst, isFalse);
         expect(
           editor.faces,
           contains(isA<UndoneFace>()
@@ -3432,6 +3458,122 @@ void main() {
         expect(shownMap(editor), MapValue.split);
         expect(editor.saveState.storeOwned?.canvasAheadOfStore, isFalse);
         expect(editor.saveState.isDirty, isFalse);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a map tapped again after its save lost its answer, while a canvas '
+        'edit is unsaved, is saved after the reopen', () {
+      final storage = store.MemoryStorage();
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        settle(world);
+        world.lease.inDoubtNext = 1;
+        editor.container
+            .read(agentProvider.notifier)
+            .updatePosition(const Offset(300, 400), 'a1');
+        editor.container.read(mapProvider.notifier).updateMap(MapValue.bind);
+        world.settle(const Duration(seconds: 5));
+        expect(shownMap(editor), MapValue.bind);
+
+        tapMap(editor, MapValue.bind);
+        world.settle(const Duration(seconds: 5));
+        final reopened = editor.reopen(storage);
+        reopened.settle(const Duration(seconds: 30));
+
+        expect(storeStrategy(reopened).mapData, 'bind');
+        expect(serverStrategy(reopened).mapData, 'bind');
+        expect(shownMap(editor), MapValue.bind);
+        reopened.sender.dispose();
+        reopened.store.close();
+        editor.dispose();
+      }, addStrategy: false, storage: storage);
+    });
+
+    test(
+        'two map picks whose answers are lost, one before and one after a '
+        'reopen, each tell the player', () {
+      final storage = store.MemoryStorage();
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        settle(world);
+        final maps = editor.container.read(mapProvider.notifier);
+        world.lease.inDoubtNext = 1;
+        maps.updateMap(MapValue.bind);
+        world.settle(const Duration(seconds: 5));
+        final reopened = editor.reopen(storage);
+        reopened.lease.inDoubtNext = 1;
+        maps.updateMap(MapValue.lotus);
+        reopened.settle(const Duration(seconds: 5));
+
+        expect(
+          editor.told.where((face) => face == MapThemeInDoubtFace),
+          hasLength(2),
+        );
+        reopened.sender.dispose();
+        reopened.store.close();
+        editor.dispose();
+      }, addStrategy: false, storage: storage);
+    });
+
+    test(
+        'a theme pick refused twice while a canvas edit also fails to save '
+        'shows the store\'s theme as it says, and keeps the edit unsaved on '
+        'screen', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        settle(world);
+        world.connection = null;
+        world.settle();
+        final first = Completer<void>();
+        final second = Completer<void>();
+        final third = Completer<void>();
+        final fourth = Completer<void>();
+        final canvas = Completer<void>();
+        final session = world.cloud().queue.session.number;
+        teammateHoldsTheStore(world, first, map: 'abyss', session: session);
+        editor.container
+            .read(agentProvider.notifier)
+            .updatePosition(const Offset(300, 400), 'a1');
+        editor.container
+            .read(strategyThemeProvider.notifier)
+            .setProfile(profile);
+        world.async.flushMicrotasks();
+        teammatePicks(world, map: 'haven', session: session);
+        world.lease.holdNext = second;
+        first.complete();
+        world.async.flushMicrotasks();
+        teammateHoldsTheStore(world, third, map: 'breeze', session: session);
+        second.complete();
+        world.async.flushMicrotasks();
+        teammatePicks(world, map: 'split', session: session);
+        world.lease.holdNext = fourth;
+        third.complete();
+        world.async.flushMicrotasks();
+        world.lease.holdNext = canvas;
+        fourth.complete();
+        world.async.flushMicrotasks();
+        world.lease.refuseNext = 100;
+        canvas.complete();
+        settle(world);
+
+        expect(
+          editor.faces,
+          contains(isA<UndoneFace>()
+              .having((face) => face.why, 'why', UndoneWhy.changed)),
+        );
+        expect(storeStrategy(world).themeProfileId, isNull);
+        expect(
+          editor.container.read(strategyThemeProvider).profileId,
+          isNull,
+        );
+        expect(editor.agentAt('a1'), const Offset(300, 400));
+        expect(editor.saveState.storeOwned?.canvasAheadOfStore, isTrue);
+        world.lease.refuseNext = 0;
         editor.dispose();
       }, addStrategy: false);
     });

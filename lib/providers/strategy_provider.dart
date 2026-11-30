@@ -2635,6 +2635,16 @@ class StrategyProvider extends Notifier<StrategyState> {
     return newStrategy;
   }
 
+  void pickMap(MapValue map) {
+    if (ref.read(mapProvider).currentMap == map &&
+        _storeOwnsPages &&
+        _shouldTrackPersistedEditorMutation()) {
+      ref.read(storeOwnedProvider.notifier).picked(StrategyPart.map);
+      _markStrategyBackedStateUnsaved();
+    }
+    ref.read(mapProvider.notifier).updateMap(map);
+  }
+
   void setThemeProfileForCurrentStrategy(String profileId) {
     ref.read(strategyThemeProvider.notifier).setProfile(profileId);
   }

@@ -4,6 +4,7 @@ import 'package:icarus/const/maps.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
+import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/strategy/store_page_commit.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
@@ -137,7 +138,7 @@ final class StoreStrategyParts {
             report('The store held the map or theme of $strategyId for the '
                 'player: ${held.map((reason) => reason.wireName).join(', ')}.');
             tell(faceOfHeld(held.first));
-            _redraw();
+            await _showStored(owned, sent.keys);
           }
           return null;
         case NothingToSave():
@@ -148,7 +149,7 @@ final class StoreStrategyParts {
           report('The store refused the map or theme of $strategyId: '
               '$reason.');
           tell(UndoneFace(UndoneWhat.mapOrTheme, undoneWhyOf(reason)));
-          _redraw();
+          await _showStored(owned, sent.keys);
           return HeldReason.storeRefused;
         case NotSaved(:final failure):
           report('The store did not save the map or theme of $strategyId: '
@@ -209,6 +210,46 @@ final class StoreStrategyParts {
     tell(const MapThemeInDoubtFace());
     _redraw();
     return HeldReason.saveInDoubt;
+  }
+
+  Future<void> _showStored(
+    StoreOwned owned,
+    Iterable<StrategyPart> parts,
+  ) async {
+    final read = await owned.store.readStrategy(strategyId);
+    if (!stillOwned()) return;
+    if (read
+        case Found(
+          value: StrategyContent(strategy: final ReadableStrategy row)
+        )) {
+      final undone = [
+        for (final part in parts)
+          if (!_marks.of(part).marked) part,
+      ];
+      _ref.read(strategyProvider.notifier).withoutMarkingUnsaved(() {
+        for (final part in undone) {
+          switch (part) {
+            case StrategyPart.map:
+              if (Maps.mapNames.entries
+                      .where((entry) => entry.value == row.mapData)
+                      .firstOrNull
+                  case MapEntry(key: final map)) {
+                _ref.read(mapProvider.notifier).updateMap(map);
+              }
+            case StrategyPart.theme:
+              _ref.read(strategyThemeProvider.notifier).fromStrategy(
+                    profileId: row.themeProfileId,
+                    overridePalette: switch (row.themeOverridePalette) {
+                      final palette? =>
+                        MapThemePalette.fromJson(palette.toJson()),
+                      null => null,
+                    },
+                  );
+          }
+        }
+      });
+    }
+    _redraw();
   }
 
   void _redraw() =>
