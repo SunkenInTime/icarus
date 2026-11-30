@@ -492,6 +492,41 @@ void main() {
       expect(picturesOn(await pageIn(store, 'page-d')), {'p1': picture('png')});
     });
 
+    for (final order in [
+      ['page-a', 'page-b'],
+      ['page-b', 'page-a'],
+    ]) {
+      test('a page made here shows the same facts for a picture two pages '
+          'hold differently before and after a reopen, the pages read in '
+          'the order $order', () async {
+        final storage = MemoryStorage();
+        var store = await openCloudStore(MemoryEngine(storage));
+        final rows = withImage();
+        final facts = {'page-a': picture('png'), 'page-b': picture('jpg')};
+        savedValue(
+          await store.addCloudStrategy(
+            testAccount,
+            stamped(listAs(rows, editor)),
+            stampedPages([
+              for (final page in order)
+                pageWith(rows, page, {'p1': facts[page]!}),
+            ]),
+          ),
+        );
+        savedValue(
+          await store.commitAs(
+            testAccount,
+            strategyId,
+            pageAdd('copy', 'page-c', copyFrom: 'page-a'),
+            seen: await seenIn(store),
+          ),
+        );
+        final before = picturesOn(await pageIn(store, 'page-c'));
+        store = await reopened(store, storage);
+        expect(picturesOn(await pageIn(store, 'page-c')), before);
+      });
+    }
+
     test(
       'a blank page added to a strategy with no pictures shows none',
       () async {
