@@ -101,18 +101,24 @@ StrategyRowSet restoringFrom(
   StrategyOp op,
   Shown shown, {
   TrashedPage? recorded,
-}) => switch ((op, recorded)) {
-  (PageRestoreOp(:final pagePublicId), _)
-      when rows.page(pagePublicId) != null =>
-    rows,
-  (PageRestoreOp(), final recorded?) => rows.withRows([recorded]),
-  (PageRestoreOp(:final pagePublicId), null) => switch (shown
-      .trashListed
-      .entries
-      .where((page) => page.publicId == pagePublicId)) {
-    final listed when listed.isNotEmpty => rows.withRows([listed.first]),
-    _ => rows,
-  },
+}) => switch (op) {
+  PageRestoreOp(:final pagePublicId) when rows.page(pagePublicId) == null =>
+    switch ((
+      recorded,
+      shown.trashListed.entries
+          .where((page) => page.publicId == pagePublicId)
+          .firstOrNull,
+    )) {
+      (final recorded?, final listed?) => rows.withRows([
+        switch ((versionOfRow(recorded), versionOfRow(listed))) {
+          (final mine?, final theirs?) when mine > theirs => recorded,
+          _ => listed,
+        },
+      ]),
+      (final recorded?, null) => rows.withRows([recorded]),
+      (null, final listed?) => rows.withRows([listed]),
+      (null, null) => rows,
+    },
   _ => rows,
 };
 

@@ -544,12 +544,14 @@ final class Model {
         if (entry case PendingOp(
           op: PageRestoreOp(:final pagePublicId),
         ) when entry.id == opId) {
+          final visible = client.visible;
           final offered = trashOffered(
             client.queue.shown,
-            client.visible.pages,
+            visible.pages,
             clock,
           );
-          if (!offered.any((page) => page.publicId == pagePublicId)) {
+          if (visible.page(pagePublicId) is! LivePage &&
+              !offered.any((page) => page.publicId == pagePublicId)) {
             count('own restores refused not_found, then not offered');
           }
         }
@@ -580,7 +582,9 @@ final class Model {
       checkRestoredContentWaitsForItsRead();
       checkItemsAgainstWhatIsKnown();
     }
-    restoresDrawnFromTheirRecord.addAll(restoresDrawnFromTheirRecordNow());
+    if (event is! BaseArrived) {
+      restoresDrawnFromTheirRecord.addAll(restoresDrawnFromTheirRecordNow());
+    }
     checkPageAddsKeptForTheirRead();
     if (event is! BaseArrived && event is! ResultRefused) checkTaken();
     return result;
@@ -1429,8 +1433,7 @@ final class Model {
     final behindARecordedRestore = restoresDrawnFromTheirRecordNow().isNotEmpty;
     var stepped = ops.isNotEmpty;
     for (final each in ops) {
-      if (behindARecordedRestore &&
-          (targetOf(each) is StrategyTarget || targetOf(each) is PageTarget)) {
+      if (behindARecordedRestore && each is PageAddOp) {
         madeBehindARecordedRestore.add(each.opId);
       }
       if (expectedOf(each) case final revision?) {
@@ -2096,6 +2099,7 @@ final class Model {
       count('reads not taken on arrival: ${notTaken(result)}');
     }
     if (result case Stepped()) mirror(read.base, result);
+    restoresDrawnFromTheirRecord.addAll(restoresDrawnFromTheirRecordNow());
     checkRestoredContentWaitsForItsRead();
     checkItemsAgainstWhatIsKnown();
     checkDrawnStrategyHolds(label);

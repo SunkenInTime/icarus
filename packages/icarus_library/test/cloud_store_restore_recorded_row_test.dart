@@ -10,8 +10,8 @@ import 'cloud_restored_row_older_build_test.dart'
         restoringAfterPageGone,
         rewritten,
         storedRow;
-import 'cloud_server.dart' show withoutPage;
-import 'cloud_set_aside_test.dart' show replaced;
+import 'cloud_server.dart' show Server, withoutPage;
+import 'cloud_set_aside_test.dart' show replaced, setAsideIds;
 import 'cloud_store_restore_test.dart'
     show
         answer,
@@ -23,6 +23,7 @@ import 'cloud_store_restore_test.dart'
         livePages,
         offered,
         pageIn,
+        read,
         restoreOf,
         revisionOf,
         trashed,
@@ -110,8 +111,11 @@ void main() {
             headerReadOf(withoutPage(replaced(initialRows()), 'page-b')),
           ),
         ]);
+        expect(setAsideIds((await syncOf(store)).queue), ['restore']);
         expect(await livePages(store), ['page-a']);
-        expect(await livePages(await reopened(store)), ['page-a']);
+        final again = await reopened(store);
+        expect(setAsideIds((await syncOf(again)).queue), ['restore']);
+        expect(await livePages(again), ['page-a']);
       },
     );
   });
@@ -306,5 +310,150 @@ void main() {
     final sent = await answer(store, (op) => onE3(op, e3.revision + 2));
     expect(sent.ops.map((op) => op.opId), ['drag']);
     expect((await syncOf(store)).queue.entries, isEmpty);
+  });
+
+  group('a restore whose page the drawn rows do not hold, with both a recorded '
+      'row and a row in the page list\'s trash, draws from the later', () {
+    Future<void> sentTo(Server server, LibraryStore store) async {
+      final sent = await claimAll(store);
+      await recordAll(store, [
+        for (final op in sent.ops)
+          OpAnswered(sent.attempt, server.apply(clientId, op), point: tick()),
+      ]);
+    }
+
+    Future<void> listedFrom(
+      Server server,
+      LibraryStore store, {
+      bool askingForTrash = true,
+    }) async {
+      await recordAll(store, [
+        await arrivalIn(store, server.listed(asked: askingForTrash)),
+      ]);
+      for (final page in server.rows.pages) {
+        if (page is LivePage) {
+          await recordAll(store, [
+            await arrivalIn(store, pageReadOf(server.rows, page.publicId)),
+          ]);
+        }
+      }
+    }
+
+    Future<LivePage> drawnPage(LibraryStore store, String page) async =>
+        (await read(store)).pages.singleWhere((row) => row.publicId == page)
+            as LivePage;
+
+    Future<void> nothingAsked(LibraryStore store) async {
+      final sync = await syncOf(store);
+      for (final entry in sync.queue.entries) {
+        expect(sync.views[entry.id]!.state, isNot(isA<NeedsUser>()));
+      }
+    }
+
+    test('a teammate restores, renames and deletes the page again while my '
+        'restore waits, and the newer trash list arrives: the tab draws their '
+        'name, my rename is made at their revision, and nothing is asked once '
+        'my restore lands and the live list arrives', () async {
+      final server = Server();
+      final store = await opened(MemoryStorage());
+      await addCloud(store, server.rows);
+      await commit(store, dropOp);
+      await sentTo(server, store);
+      await commit(store, restoreOf('page-b'));
+      server.apply('mate', restoreOf('page-b', opId: 'their-restore'));
+      final back = server.rows.page('page-b')! as LivePage;
+      server.apply(
+        'mate',
+        PagePatchOp(
+          opId: 'their-name',
+          pagePublicId: 'page-b',
+          expectedPageRevision: back.revision,
+          name: 'Their name',
+        ),
+      );
+      server.apply(
+        'mate',
+        pageDelete(
+          'their-drop',
+          'page-b',
+          expected: server.rows.strategy.revision,
+        ),
+      );
+      final theirs = server.rows.page('page-b')! as TrashedPage;
+      await listedFrom(server, store);
+      final drawn = await drawnPage(store, 'page-b');
+      expect((drawn.name, drawn.revision), ('Their name', theirs.revision));
+      await commit(
+        store,
+        PagePatchOp(
+          opId: 'my-name',
+          pagePublicId: 'page-b',
+          expectedPageRevision: drawn.revision,
+          name: 'My name',
+        ),
+      );
+      final mine = (await syncOf(store)).queue.entries
+          .whereType<PendingOp>()
+          .singleWhere((entry) => entry.id == 'my-name');
+      expect((mine.authored as AuthoredRow).revision, theirs.revision);
+      await sentTo(server, store);
+      await nothingAsked(store);
+      await listedFrom(server, store);
+      await nothingAsked(store);
+      await sentTo(server, store);
+      await listedFrom(server, store);
+      expect((await syncOf(store)).queue.entries, isEmpty);
+      expect((await drawnPage(store, 'page-b')).name, 'My name');
+      expect(
+        (await drawnPage(await reopened(store), 'page-b')).name,
+        'My name',
+      );
+    });
+
+    test('a trash list older than the row my restore recorded does not win: '
+        'the tab draws the name it had when I deleted it again', () async {
+      final server = Server();
+      final store = await opened(MemoryStorage());
+      await addCloud(store, server.rows);
+      await commit(store, dropOp);
+      await sentTo(server, store);
+      await listedFrom(server, store);
+      final listedRow = server.rows.page('page-b')! as TrashedPage;
+      await commit(store, restoreOf('page-b', opId: 'back'));
+      await sentTo(server, store);
+      await listedFrom(server, store, askingForTrash: false);
+      final back = await drawnPage(store, 'page-b');
+      await commit(
+        store,
+        PagePatchOp(
+          opId: 'my-name',
+          pagePublicId: 'page-b',
+          expectedPageRevision: back.revision,
+          name: 'My name',
+        ),
+      );
+      await sentTo(server, store);
+      await listedFrom(server, store, askingForTrash: false);
+      await commit(
+        store,
+        pageDelete('drop-again', 'page-b', expected: await revisionOf(store)),
+      );
+      await sentTo(server, store);
+      await commit(store, restoreOf('page-b'));
+      await recordAll(store, [
+        await arrivalIn(store, const PageGone('page-b')),
+      ]);
+      final trash = (await syncOf(store)).queue.shown.trashListed.entries;
+      expect(
+        [for (final page in trash) (page.publicId, page.name, page.revision)],
+        [('page-b', listedRow.name, listedRow.revision)],
+      );
+      final drawn = await drawnPage(store, 'page-b');
+      expect(drawn.name, 'My name');
+      expect(
+        (await drawnPage(await reopened(store), 'page-b')).name,
+        'My name',
+      );
+    });
   });
 }
