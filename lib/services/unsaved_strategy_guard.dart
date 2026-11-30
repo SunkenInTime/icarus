@@ -12,7 +12,9 @@ import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
+import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
+import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
@@ -425,9 +427,16 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
         saveState.hasPendingMediaSync ||
         hasPendingMediaJobs;
     final hasDurablePendingWork = storeHoldsUnsent || hasPendingMediaJobs;
+    final shown = {
+      for (final image in ref.read(placedImageProvider).images) image.pictureId,
+      for (final link in ref.read(lineUpProvider).links)
+        for (final image in link.images) image.id,
+    };
     final unstaged = ref.read(textDraftProvider).isNotEmpty ||
         owned.canvasAheadOfStore ||
-        mediaJobs.any((job) => !job.referenceDurable);
+        mediaJobs.any(
+          (job) => !job.referenceDurable && shown.contains(job.assetPublicId),
+        );
     final hasUnreadableSavedWork = mediaQueueState.loadIssues.isNotEmpty;
     final canLeaveWithDurableWork = !unstaged &&
         mediaQueueState.durableLoaded &&

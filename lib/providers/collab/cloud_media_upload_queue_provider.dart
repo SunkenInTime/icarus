@@ -14,6 +14,9 @@ import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/library_store/cloud_sender_provider.dart';
+import 'package:icarus/library_store/library_store_switch.dart';
+import 'package:icarus/library_store/store_pictures.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
 import 'package:icarus/providers/collab/cloud_collab_provider.dart';
@@ -22,6 +25,7 @@ import 'package:icarus/providers/collab/media_bytes_source.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/services/image_file_name.dart';
@@ -111,6 +115,23 @@ typedef CloudMediaReferenceLoader = Future<Set<String>?> Function(
 
 final cloudMediaReferenceLoaderProvider = Provider<CloudMediaReferenceLoader>(
   (ref) => ref.watch(convexStrategyRepositoryProvider).fetchReferencedAssetIds,
+);
+
+typedef StorePicturesReader = Future<PicturesHeld> Function(
+  String strategyPublicId,
+  Set<String> pictureIds,
+);
+
+final storePicturesHeldProvider = Provider<StorePicturesReader>(
+  (ref) => (strategyPublicId, pictureIds) async {
+    if (ref.read(cloudSenderProvider) case final sender?) {
+      return picturesHeld(sender.store.store, strategyPublicId, pictureIds);
+    }
+    return switch (ref.read(cloudStoreSwitchProvider)) {
+      CloudStoreOff() => PicturesHeld.nothing,
+      CloudStoreSend() => PicturesHeld.unknown,
+    };
+  },
 );
 
 final cloudMediaAccountIdProvider = Provider<String?>(
@@ -237,7 +258,7 @@ class CloudMediaUploadQueueNotifier
   final Set<String> _uploadCompletingJobs = {};
   final Set<String> _uploadCompletedJobs = {};
   final Map<String, CloudMediaUploadJob> _jobsByStorageKey = {};
-  final Set<String> _restoredStagedJobIds = {};
+  final Set<String> _stagedJobsToRecheck = {};
   final Map<String, _MediaOutboxMutation> _unverifiedByStorageKey = {};
 
   /// Jobs that wait, not uploading, until a check finds whether anything
@@ -264,7 +285,7 @@ class CloudMediaUploadQueueNotifier
         (job) => MapEntry(durableCloudMediaOutboxStorageKey(job), job),
       ),
     );
-    _restoredStagedJobIds.addAll(
+    _stagedJobsToRecheck.addAll(
       loaded.jobs
           .where((job) => !job.referenceDurable)
           .map(durableCloudMediaOutboxStorageKey),
@@ -498,12 +519,17 @@ class CloudMediaUploadQueueNotifier
           if (record.successorPending case final successor?) successor.op,
         ],
     ];
-    final missingReferences = staged
+    final unqueued = staged
         .where(
           (job) => !pendingOps.any(
             (op) => _opReferencesAsset(op, job.assetPublicId),
           ),
         )
+        .toList(growable: false);
+    final inStore = await _storeHolds(strategyPublicId, unqueued);
+    if (_disposed) return;
+    final missingReferences = unqueued
+        .where((job) => inStore.holds(job.assetPublicId) != true)
         .toList(growable: false);
     if (missingReferences.isNotEmpty) {
       Set<String>? serverReferences;
@@ -760,6 +786,7 @@ class CloudMediaUploadQueueNotifier
     await _deleteJob(
       job,
       when: (current) => identical(current, job) && _unreferenced(current),
+      unlessTheStoreHolds: true,
     );
   }
 
@@ -778,10 +805,16 @@ class CloudMediaUploadQueueNotifier
             job.strategyPublicId == strategyPublicId)
         .toList(growable: false);
     try {
+      var keptForTheStore = false;
       for (final job in jobs) {
-        await _deleteJob(job, when: _unreferenced);
+        await _deleteJob(
+          job,
+          when: _unreferenced,
+          unlessTheStoreHolds: true,
+          keptForTheStore: () => keptForTheStore = true,
+        );
       }
-      return true;
+      return !keptForTheStore;
     } catch (_) {
       return false;
     } finally {
@@ -1178,12 +1211,15 @@ class CloudMediaUploadQueueNotifier
         final removed = await _deleteJob(
           job,
           when: (current) => _owns(attempt) && _unreferenced(current),
+          unlessTheStoreHolds: true,
         );
         if (removed) {
           _logMedia(
             'missing_source.removed_unreferenced job=${job.jobId} '
             'strategy=${job.strategyPublicId}',
           );
+        } else {
+          await _recordFailure(attempt, 'Local media file is missing.', null);
         }
       case _AlreadyServed():
         if (await _deleteJob(job, when: (_) => _owns(attempt))) {
@@ -1284,6 +1320,7 @@ class CloudMediaUploadQueueNotifier
     final deleted = await _deleteJob(
       job,
       when: (current) => identical(current, job) && _unreferenced(current),
+      unlessTheStoreHolds: true,
     );
     if (!deleted) return null;
     _refreshState();
@@ -1455,6 +1492,38 @@ class CloudMediaUploadQueueNotifier
       );
     }
 
+    final storeAnswers = <String, PicturesHeld>{};
+    final notQueued = _readJobs()
+        .where(
+          (job) => job.accountId == accountId && !job.referenceDurable,
+        )
+        .toList(growable: false);
+    for (final strategy in {
+      for (final job in notQueued) job.strategyPublicId
+    }) {
+      storeAnswers[strategy] = await _storeHolds(strategy, [
+        for (final job in notQueued)
+          if (job.strategyPublicId == strategy) job,
+      ]);
+      if (_disposed) return;
+    }
+    for (final job in notQueued) {
+      if (ref.read(cloudMediaAccountIdProvider) != accountId) return;
+      if (storeAnswers[job.strategyPublicId]?.holds(job.assetPublicId) !=
+          true) {
+        continue;
+      }
+      final promoted = job.copyWith(
+        referenceDurable: true,
+        updatedAt: DateTime.now(),
+      );
+      await _writeJobs(
+        [promoted],
+        () => _store.put(promoted),
+        onlyIf: () => _isCurrent(job),
+      );
+    }
+
     if (durableOps.issues.isNotEmpty) return;
     final unresolved = _readJobs()
         .where((job) => !job.referenceDurable)
@@ -1505,16 +1574,45 @@ class CloudMediaUploadQueueNotifier
             onlyIf: () => _isCurrent(job),
           );
         } else if (localReference == false &&
-            _restoredStagedJobIds.contains(key)) {
+            _stagedJobsToRecheck.contains(key)) {
           await _deleteJob(
             job,
             when: (current) =>
                 identical(current, job) && _unreferenced(current),
+            unlessTheStoreHolds: true,
           );
         }
       }
       _refreshState();
     }
+  }
+
+  Future<PicturesHeld> _storeHolds(
+    String strategyPublicId,
+    List<CloudMediaUploadJob> jobs,
+  ) async {
+    if (jobs.isEmpty) return PicturesHeld.nothing;
+    try {
+      final answer = await ref.read(storePicturesHeldProvider)(
+        strategyPublicId,
+        {for (final job in jobs) job.assetPublicId},
+      );
+      return _canvasAheadOn(strategyPublicId)
+          ? PicturesHeld(answer.held, complete: false)
+          : answer;
+    } catch (error) {
+      _logMedia('store_reference.unknown strategy=$strategyPublicId '
+          'error=$error');
+      return PicturesHeld.unknown;
+    }
+  }
+
+  bool _canvasAheadOn(String strategyPublicId) {
+    if (ref.read(cloudStoreSwitchProvider) is CloudStoreOff) return false;
+    final open = ref.read(strategyProvider);
+    if (!open.isOpen || open.strategyId != strategyPublicId) return false;
+    final save = ref.container.read(strategySaveStateProvider);
+    return save.storeOwned?.canvasAheadOfStore ?? save.isDirty;
   }
 
   bool _opReferencesAsset(StrategyOp op, String assetPublicId) {
@@ -1680,7 +1778,7 @@ class CloudMediaUploadQueueNotifier
           for (final job in jobs) {
             final key = durableCloudMediaOutboxStorageKey(job);
             _jobsByStorageKey[key] = job;
-            if (job.referenceDurable) _restoredStagedJobIds.remove(key);
+            if (job.referenceDurable) _stagedJobsToRecheck.remove(key);
           }
           for (final key in keys) {
             _unverifiedByStorageKey.remove(key);
@@ -1701,10 +1799,14 @@ class CloudMediaUploadQueueNotifier
     CloudMediaUploadJob job, {
     required bool Function(CloudMediaUploadJob current) when,
     bool attached = false,
+    bool unlessTheStoreHolds = false,
+    void Function()? keptForTheStore,
   }) async {
     final removed = await _removeJobRecord(
       durableCloudMediaOutboxStorageKey(job),
       when,
+      unlessTheStoreHolds: unlessTheStoreHolds,
+      keptForTheStore: keptForTheStore,
     );
     if (removed == null) return false;
     await _releaseMediaBytes(_bytesKey(removed), attached: attached);
@@ -1713,15 +1815,35 @@ class CloudMediaUploadQueueNotifier
 
   Future<CloudMediaUploadJob?> _removeJobRecord(
     String key,
-    bool Function(CloudMediaUploadJob current) when,
-  ) =>
+    bool Function(CloudMediaUploadJob current) when, {
+    required bool unlessTheStoreHolds,
+    void Function()? keptForTheStore,
+  }) =>
       _serializeWrite(() async {
         final current = _jobsByStorageKey[key];
         if (current == null || !when(current)) return null;
+        if (unlessTheStoreHolds) {
+          final store = await _storeHolds(current.strategyPublicId, [current]);
+          if (_disposed ||
+              !identical(_jobsByStorageKey[key], current) ||
+              !when(current)) {
+            return null;
+          }
+          if (store.holds(current.assetPublicId) != false) {
+            keptForTheStore?.call();
+            if (!current.referenceDurable) {
+              _stagedJobsToRecheck.add(key);
+              if (!(_retryTimer?.isActive ?? false)) {
+                _scheduleRetryForNextEligibleJob();
+              }
+            }
+            return null;
+          }
+        }
         try {
           await _store.remove(current);
           _jobsByStorageKey.remove(key);
-          _restoredStagedJobIds.remove(key);
+          _stagedJobsToRecheck.remove(key);
           _referenceCheckDue.remove(key);
           _unverifiedByStorageKey.remove(key);
           _stopAttemptWhoseJobChanged();

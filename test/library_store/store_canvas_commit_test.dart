@@ -1,18 +1,26 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:flutter/material.dart' show MaterialApp, SizedBox;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/collab/cloud_media_models.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
+import 'package:icarus/collab/durable_cloud_media_outbox.dart';
 import 'package:icarus/collab/durable_strategy_outbox.dart';
+import 'package:icarus/collab/pending_media_bytes_store.dart';
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
 import 'package:icarus/const/app_provider_container.dart';
+import 'package:icarus/collab/store_reads.dart' show StoreReadAnswered;
 import 'package:icarus/library_store/cloud_sender.dart';
+import 'package:icarus/library_store/library_store_open.dart' show appCanRead;
 import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/library_store_switch.dart';
+import 'package:icarus/library_store/store_pictures.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/providers/agent_provider.dart';
@@ -25,6 +33,9 @@ import 'package:icarus_library/icarus_library.dart'
     show
         BaseArrived,
         ChangedUnseen,
+        PutFolder,
+        ReadableFolder,
+        CouldNotRead,
         DeletedElement,
         OpAnswer,
         DeletedLineupGroup,
@@ -35,11 +46,13 @@ import 'package:icarus_library/icarus_library.dart'
         LivePage,
         NeedsUser,
         PageContent,
+        Read,
         ReadableStrategy,
         Reading,
         StrategyRead;
 import 'package:icarus_library/icarus_library.dart' as store
     show
+        ElementAddOp,
         ElementDeleteOp,
         ElementPatchOp,
         ElementPayload,
@@ -59,7 +72,10 @@ import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
+import 'package:icarus/providers/collab/cloud_collab_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
+import 'package:icarus/providers/collab/media_bytes_source.dart';
+import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
@@ -70,9 +86,12 @@ import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/store_page_commit.dart';
+import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
+import 'package:toastification/toastification.dart';
 
+import '../collab/strategy_copy_fixtures.dart' show imageRow;
 import '../opens_now_support.dart';
 import 'cloud_sender_live_test.dart' show LivePageServer, stampOf, theList;
 import 'sender_world.dart';
@@ -182,6 +201,21 @@ final class _OldQueueServer extends ConvexStrategyRepository {
 
   var accepts = false;
   final sent = <String>[];
+  final uploadsAsked = <String>[];
+
+  @override
+  Future<CloudImageUploadIntent> generateImageUploadUrl({
+    required String strategyPublicId,
+    required String assetPublicId,
+    required String mimeType,
+    required String fileExtension,
+    int? byteSize,
+    int? width,
+    int? height,
+  }) async {
+    uploadsAsked.add(assetPublicId);
+    throw const SocketException('uploads are not served here');
+  }
 
   @override
   Future<List<OpAck>> applyBatch({
@@ -230,6 +264,43 @@ class _IdleMediaQueue extends CloudMediaUploadQueueNotifier {
       const CloudMediaUploadQueueState(jobs: [], isProcessing: false);
 }
 
+class _CloudMode extends CloudCollabModeNotifier {
+  @override
+  CloudCollabModeState build() => const CloudCollabModeState(
+        featureFlagEnabled: true,
+        forceLocalFallback: false,
+      );
+}
+
+final _online = StateProvider<bool>((ref) => true);
+
+void _mountToastOverlay() {
+  final binding = TestWidgetsFlutterBinding.instance;
+  binding.attachRootWidget(binding.wrapWithDefaultView(
+    const ToastificationWrapper(
+      child: MaterialApp(home: SizedBox.shrink()),
+    ),
+  ));
+}
+
+class _PendingBytesImages extends PlacedImageProvider {
+  @override
+  Future<void> saveSecureImage(
+    Uint8List imageBytes,
+    String imageID,
+    String fileExtenstion, {
+    required String? strategyId,
+  }) =>
+      ref.read(pendingMediaBytesProvider.notifier).put(
+        (
+          accountId: ref.read(cloudMediaAccountIdProvider)!,
+          strategyPublicId: strategyId!,
+          assetPublicId: imageID,
+        ),
+        imageBytes,
+      );
+}
+
 class _Strategies extends StrategyProvider {
   @override
   Future<Directory> setStorageDirectory(String strategyID) async =>
@@ -245,7 +316,7 @@ final class _Editor {
   final ProviderContainer container;
   final List<Type> told;
 
-  static _Editor over(World world) {
+  static _Editor over(World world, {bool pictures = false}) {
     const cloud = CloudStoreSend(ownsEditor: true);
     TestWidgetsFlutterBinding.ensureInitialized();
     final server = _TwoStrategiesServer(world);
@@ -264,10 +335,35 @@ final class _Editor {
       durableStrategyOutboxStoreProvider.overrideWithValue(store),
       authProvider.overrideWith(_SignedIn.new),
       cloudSenderProvider.overrideWith(() => _Running(world.sender)),
-      cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
-      cloudMediaAccountIdProvider.overrideWithValue(null),
+      if (pictures) ...[
+        cloudMediaAccountIdProvider.overrideWithValue(servedAccount.subject),
+        durableCloudMediaOutboxStoreProvider
+            .overrideWithValue(MemoryDurableCloudMediaOutboxStore()),
+        imageFilesOnDeviceProvider.overrideWithValue(false),
+        pendingMediaBytesStoreProvider
+            .overrideWithValue(MemoryPendingMediaBytesStore()),
+        cloudCollabModeProvider.overrideWith(_CloudMode.new),
+        placedImageProvider.overrideWith(_PendingBytesImages.new),
+        cloudMediaReferenceLoaderProvider.overrideWithValue(
+          (strategy, assets) async {
+            if (world.connection == null) {
+              throw const SocketException('offline');
+            }
+            return {
+              for (final asset in assets)
+                if (world.server.rows[strategy]?.element(asset) is LiveElement)
+                  asset,
+            };
+          },
+        ),
+        convexConnectionSnapshotProvider
+            .overrideWith((ref) => ref.watch(_online)),
+      ] else ...[
+        cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
+        cloudMediaAccountIdProvider.overrideWithValue(null),
+        convexConnectionSnapshotProvider.overrideWithValue(true),
+      ],
       cloudCopyScopeProvider.overrideWithValue(null),
-      convexConnectionSnapshotProvider.overrideWithValue(true),
       convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
       cloudOfflineProvider.overrideWithValue(false),
       strategyProvider.overrideWith(_Strategies.new),
@@ -2070,5 +2166,344 @@ void main() {
       reopened.store.close();
       editor.dispose();
     }, addStrategy: false, storage: storage);
+  });
+
+  group('a picture placed on a store-owned strategy', () {
+    for (final online in [true, false]) {
+      test(
+          '${online ? 'online' : 'offline'}: its reference is durable once '
+          'the store holds its row, and its upload is asked for', () {
+        _mountToastOverlay();
+        inWorld((world) {
+          final editor = _Editor.over(world, pictures: true);
+          expect(editor.open(), isTrue);
+          final c = editor.container;
+          if (!online) {
+            world.connection = null;
+            c.read(_online.notifier).state = false;
+            world.settle();
+          }
+          List<(String, bool)> jobs() => [
+                for (final job in c.read(cloudMediaUploadQueueProvider).jobs)
+                  (job.assetPublicId, job.referenceDurable),
+              ];
+
+          Object? threw;
+          c
+              .read(placedImageProvider.notifier)
+              .addImage(
+                imageBytes: Uint8List.fromList([137, 80, 78, 71, 1, 2, 3]),
+                strategyId: strategyId,
+                strategySource: StrategySource.cloud,
+                fileExtension: '.png',
+                aspectRatio: 1,
+              )
+              .catchError((Object error) => threw = error);
+          world.settle(const Duration(seconds: 5));
+          final image = c.read(placedImageProvider).images.single.id;
+          expect(editor.storeElement(image), isA<LiveElement>());
+
+          if (!online) {
+            world.settle(const Duration(minutes: 5));
+            expect(jobs(), [(image, true)]);
+            expect(editor.oldQueue.uploadsAsked, isEmpty);
+            world.connection = 1;
+            c.read(_online.notifier).state = true;
+          }
+          world.settle(const Duration(seconds: 90));
+          expect(editor.serverElement(image), isA<LiveElement>());
+          expect(jobs(), [(image, true)]);
+          expect(editor.oldQueue.uploadsAsked, contains(image));
+          expect(threw, isNull);
+          expect(editor.oldQueueHoldsWork, isFalse);
+          editor.dispose();
+        }, addStrategy: false);
+      });
+    }
+  });
+
+  test(
+      'with a change the store holds for the player, whether it names a '
+      'picture is "can\'t tell", though no row the store shows names it', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      editor.pressOffCanvas();
+      editor.teammateSeen((world) {
+        final onServer =
+            world.server.rows[strategyId]!.element('a1')! as LiveElement;
+        world.server.teammate(
+          strategyId,
+          store.ElementPatchOp(
+            opId: 'teammate-captions-a1',
+            elementPublicId: 'a1',
+            expectedElementRevision: onServer.revision,
+            payload: store.ElementPayload(
+              kind: onServer.payload.kind,
+              payloadVersion: onServer.payload.payloadVersion,
+              data: {...onServer.payload.data.toJson(), 'caption': 'theirs'},
+            ),
+          ),
+        );
+      });
+      editor.edit((agents) => agents.setCaption('a1', 'pic-held'));
+      editor.releaseOffCanvas();
+      expect(editor.heldForPlayer(world), hasLength(1));
+      expect(editor.storeCaption('a1'), 'theirs');
+
+      PicturesHeld? answer;
+      picturesHeld(world.store, strategyId, {'pic-held'})
+          .then((value) => answer = value);
+      world.async.flushMicrotasks();
+      expect(answer?.holds('pic-held'), isNull);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a change held at commit while the store is being asked about a '
+      'picture it names leaves the answer "can\'t tell"', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      final before =
+          world.server.rows[strategyId]!.element('a1')! as LiveElement;
+      editor.pressOffCanvas();
+      editor.teammateSeen((world) {
+        world.server.teammate(
+          strategyId,
+          store.ElementPatchOp(
+            opId: 'teammate-captions-a1',
+            elementPublicId: 'a1',
+            expectedElementRevision: before.revision,
+            payload: store.ElementPayload(
+              kind: before.payload.kind,
+              payloadVersion: before.payload.payloadVersion,
+              data: {...before.payload.data.toJson(), 'caption': 'theirs'},
+            ),
+          ),
+        );
+      });
+
+      editor.container
+          .read(agentProvider.notifier)
+          .setCaption('a1', 'pic-between');
+      PicturesHeld? answer;
+      picturesHeld(world.store, strategyId, {'pic-between'})
+          .then((value) => answer = value);
+      world.async.flushMicrotasks();
+      editor.releaseOffCanvas();
+      expect(editor.heldForPlayer(world), hasLength(1));
+      expect(answer?.holds('pic-between'), isNull);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a paste, an undo of a delete and a redo of an add each put a picture '
+      'back on the canvas ahead of the store at once', () {
+    _mountToastOverlay();
+    inWorld((world) {
+      final editor = _Editor.over(world, pictures: true);
+      expect(editor.open(), isTrue);
+      final c = editor.container;
+      bool ahead() => editor.saveState.storeOwned?.canvasAheadOfStore ?? false;
+      expect(ahead(), isFalse);
+      c.read(placedImageProvider.notifier).addImageCopy(PlacedImage(
+            fileExtension: '.png',
+            position: const Offset(400, 400),
+            id: 'copy-1',
+            assetId: 'pic-back',
+            aspectRatio: 1,
+            scale: 200,
+          ));
+      expect(ahead(), isTrue, reason: 'paste');
+      world.settle(const Duration(seconds: 5));
+      expect(ahead(), isFalse);
+      c.read(placedImageProvider.notifier).removeImageAsAction('copy-1');
+      world.settle(const Duration(seconds: 5));
+      expect(ahead(), isFalse);
+      c.read(actionProvider.notifier).undoAction();
+      expect(ahead(), isTrue, reason: 'undo of the delete');
+      world.settle(const Duration(seconds: 5));
+      c.read(actionProvider.notifier).undoAction();
+      world.settle(const Duration(seconds: 5));
+      expect(c.read(placedImageProvider).images, isEmpty);
+      c.read(actionProvider.notifier).redoAction();
+      expect(ahead(), isTrue, reason: 'redo of the add');
+      world.settle(const Duration(seconds: 5));
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a picture placed and deleted before its upload goes, once the delete '
+      'lands, loses its upload and the strategy is synced', () {
+    _mountToastOverlay();
+    inWorld((world) {
+      final editor = _Editor.over(world, pictures: true);
+      expect(editor.open(), isTrue);
+      final c = editor.container;
+      c.read(placedImageProvider.notifier).addImage(
+            imageBytes: Uint8List.fromList([137, 80, 78, 71, 1, 2, 3]),
+            strategyId: strategyId,
+            strategySource: StrategySource.cloud,
+            fileExtension: '.png',
+            aspectRatio: 1,
+          );
+      world.settle(const Duration(seconds: 5));
+      final image = c.read(placedImageProvider).images.single.id;
+      c.read(placedImageProvider.notifier).removeImageAsAction(image);
+      world.settle(const Duration(seconds: 30));
+      expect(editor.serverElement(image), anyOf(isNull, isA<DeletedElement>()));
+
+      c
+          .read(cloudMediaUploadQueueProvider.notifier)
+          .recheckAfterDiscardedWork(strategyId);
+      world.settle(const Duration(seconds: 60));
+      expect(c.read(cloudMediaUploadQueueProvider).jobs, isEmpty);
+      expect(c.read(cloudSyncStatusProvider), CloudSyncStatus.synced);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a landed add of a picture whose work is still kept as landed is '
+      'held by its row', () {
+    _mountToastOverlay();
+    inWorld((world) {
+      final editor = _Editor.over(world, pictures: true);
+      expect(editor.open(), isTrue);
+      final c = editor.container;
+      c.read(placedImageProvider.notifier).addImage(
+            imageBytes: Uint8List.fromList([137, 80, 78, 71, 1, 2, 3]),
+            strategyId: strategyId,
+            strategySource: StrategySource.cloud,
+            fileExtension: '.png',
+            aspectRatio: 1,
+          );
+      world.settle(const Duration(seconds: 30));
+      final image = c.read(placedImageProvider).images.single.id;
+      expect(editor.serverElement(image), isA<LiveElement>());
+      final queue = world.cloud().queue;
+      expect(queue.entries, isEmpty);
+      expect(
+        [for (final work in queue.landed) work.op],
+        contains(isA<store.ElementAddOp>()
+            .having((op) => op.elementPublicId, 'id', image)),
+      );
+
+      PicturesHeld? answer;
+      picturesHeld(world.store, strategyId, {image})
+          .then((value) => answer = value);
+      world.async.flushMicrotasks();
+      expect(answer?.holds(image), isTrue);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a server result that names a picture, taken between the scan\'s page '
+      'read and its last read, leaves the answer "can\'t tell"', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      final rows = world.server.rows[strategyId]!;
+      final first =
+          rows.elementsOn(pageId).first.toJson()! as Map<String, Object?>;
+      world.server.rows[strategyId] = rows.withRows([
+        switch (ElementRow.decode({
+          ...first,
+          'publicId': 'image-r',
+          'sortIndex': 60,
+          'revision': 1,
+          'createdAt': firstLife + 60,
+          'payload': imageRow('image-r', pageId, 'pic-r')['payload'],
+        }, canRead: appCanRead.element)) {
+          Read(:final value) => value,
+          CouldNotRead(:final problem) => throw StateError(problem),
+        },
+      ]);
+
+      final session = world.cloud().queue.session.number;
+      final read = (world.server.answerNow(
+        ReadCall(strategyId, pageId, servedAccount),
+      ) as StoreReadAnswered)
+          .base;
+      PicturesHeld? answer;
+      picturesHeld(world.store, strategyId, {'pic-r'})
+          .then((value) => answer = value);
+      world.store.readStrategy(strategyId).then((_) {
+        world.store.record(servedAccount, strategyId, [
+          BaseArrived(read, session: session, point: world.server.stamp()),
+        ]);
+      });
+      world.async.flushMicrotasks();
+      expect(editor.storeElement('image-r'), isA<LiveElement>());
+      expect(answer?.holds('pic-r'), isNull);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a staged upload discarded while the canvas is ahead is kept, then goes '
+      'with its bytes once the strategy is settled, without a restart', () {
+    _mountToastOverlay();
+    inWorld((world) {
+      final editor = _Editor.over(world, pictures: true);
+      expect(editor.open(), isTrue);
+      final c = editor.container;
+      const picture = 'pic-cancelled';
+      final key = (
+        accountId: servedAccount.subject,
+        strategyPublicId: strategyId,
+        assetPublicId: picture,
+      );
+      c
+          .read(pendingMediaBytesProvider.notifier)
+          .put(key, Uint8List.fromList([137, 80, 78, 71, 9]));
+      c.read(cloudMediaUploadQueueProvider.notifier).enqueuePlacedImageUpload(
+            imagePublicId: picture,
+            strategyPublicId: strategyId,
+            fileExtension: '.png',
+          );
+      world.async.flushMicrotasks();
+      expect(c.read(cloudMediaUploadQueueProvider).jobs, hasLength(1));
+
+      c.read(agentProvider.notifier).addAgent(_agent('z', const Offset(5, 5)));
+      expect(editor.saveState.storeOwned?.canvasAheadOfStore, isTrue);
+      c.read(cloudMediaUploadQueueProvider.notifier).discardStagedUpload(
+            picture,
+          );
+      world.async.flushMicrotasks();
+      expect(c.read(cloudMediaUploadQueueProvider).jobs, hasLength(1));
+
+      world.settle(const Duration(seconds: 90));
+      expect(c.read(cloudMediaUploadQueueProvider).jobs, isEmpty);
+      expect(c.read(pendingMediaBytesProvider.notifier).bytesFor(key), isNull);
+      expect(c.read(cloudSyncStatusProvider), CloudSyncStatus.synced);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a change elsewhere in the library while the store is asked about a '
+      'picture leaves the answer as it reads', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      world.settle();
+      PicturesHeld? answer;
+      picturesHeld(world.store, strategyId, {'pic-elsewhere'})
+          .then((value) => answer = value);
+      world.store.readStrategy(strategyId).then((_) {
+        world.store.editLibrary([
+          PutFolder(ReadableFolder(publicId: 'f-other', name: 'Other')),
+        ]);
+      });
+      world.async.flushMicrotasks();
+      expect(answer?.holds('pic-elsewhere'), isFalse);
+      editor.dispose();
+    }, addStrategy: false);
   });
 }

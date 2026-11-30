@@ -108,6 +108,9 @@ Future<void> saveStrategyNow(BuildContext context, WidgetRef ref) async {
     return (message: l10n.syncErrorUnverifiedCloudWork, failed: true);
   }
   final saveState = ref.read(strategySaveStateProvider);
+  if (saveState.storeOwned?.canvasAheadOfStore ?? false) {
+    return (message: l10n.saveButtonFailed, failed: true);
+  }
   final message = switch (ref.read(cloudSyncStatusProvider)) {
     CloudSyncStatus.synced => l10n.saveButtonSaved,
     CloudSyncStatus.editing => l10n.saveButtonEditNotSynced,

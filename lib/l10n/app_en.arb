@@ -6787,10 +6787,6 @@
   "@storeEditHeldChangedMeanwhile": {
     "description": "Draft for Dara. Toast when the store kept the player's change aside because a teammate changed the same thing first in a way that cannot be combined. The page shows the teammate's version once the player's latest edits are saved."
   },
-  "storeEditPicturesNotYet": "Pictures can't be added to this strategy yet. Everything else you place is saved.",
-  "@storeEditPicturesNotYet": {
-    "description": "Draft for Dara. Toast when the player tries to add a picture (on the map or in a lineup) to a cloud strategy whose edits are saved through the new library store, which can't upload pictures yet."
-  },
   "storeEditUndone": "Your change to {what} wasn't saved because {why}. It was undone.",
   "@storeEditUndone": {
     "description": "Draft for Dara. Toast when a change the store refused twice is taken back off the canvas. {what} is one of the storeEditUndone* things, {why} one of the reasons.",

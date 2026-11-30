@@ -3173,6 +3173,14 @@ Future<void> _run(Map<String, dynamic> step) async {
       _log(expectStoreHeldForPlayer(c));
     case 'exportCloudIca':
       _log(await exportCloudIca(c));
+    case 'expectPictureUploadsQueued':
+      _log(await expectPictureUploadsQueued(c));
+    case 'expectPicturesServed':
+      _log(await expectPicturesServed(
+        c,
+        drawn: step['drawn'] == true,
+        within: Duration(seconds: ((step['seconds'] ?? 120) as num).toInt()),
+      ));
     case 'waitPositions':
       _log(await waitPositions(
         c,
