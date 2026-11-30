@@ -21,6 +21,7 @@ import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/landed_retiring.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/library_store/library_store_sqlite.dart';
+import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/library_store/server_rows.dart';
 import 'package:icarus/library_store/stall_exits.dart';
 import 'package:icarus/library_store/sender_store.dart';
@@ -1694,7 +1695,8 @@ final class CloudStoreLog {
     );
   }
 
-  bool isOn(ProviderContainer c) => c.exists(cloudSenderProvider);
+  bool isOn(ProviderContainer c) =>
+      c.read(cloudStoreSwitchProvider) is CloudStoreSend;
 
   List<CloudStoreLine> drain(ProviderContainer c) {
     if (!isOn(c)) return const [];
