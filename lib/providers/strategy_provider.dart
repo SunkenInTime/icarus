@@ -77,13 +77,20 @@ import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:icarus/strategy/strategy_part_marks.dart';
 import 'package:icarus/strategy/store_page_commit.dart'
     show
+        EveryPageBlockedFace,
+        EveryPagePartlyHeldFace,
         NotSavedHereFace,
         PageChangeInDoubtFace,
         PageChangeNotSavedFace,
         PageChangePageGoneFace,
         StoreCommitFace,
+        StrategyNameInDoubtFace,
+        UndoneFace,
+        UndoneWhat,
+        UndoneWhy,
         faceOfHeld,
-        pageChangeFaceOf;
+        pageChangeFaceOf,
+        undoneWhyOf;
 import 'package:icarus/strategy/store_page_structure.dart';
 import 'package:icarus/services/image_file_name.dart';
 
@@ -177,6 +184,22 @@ class StrategyProvider extends Notifier<StrategyState> {
   StrategyState build() {
     ref.onDispose(cancelPendingSave);
     _registerPersistenceTrackingListeners();
+    ref.listen(
+      remoteEditorSnapshotProvider.select(
+        (snapshot) => switch (snapshot.valueOrNull?.header) {
+          final header? => (header.publicId, header.name),
+          null => null,
+        },
+      ),
+      (_, drawn) {
+        if (drawn case (final strategyId, final name)
+            when strategyId == state.strategyId &&
+                name != state.strategyName &&
+                _storeOwnsPages) {
+          state = state.copyWith(strategyName: name);
+        }
+      },
+    );
     ref.listen<AppAuthState>(authProvider, (previous, next) {
       final strategyId = state.strategyId;
       if (state.source != StrategySource.cloud || strategyId == null) {
@@ -2160,9 +2183,8 @@ class StrategyProvider extends Notifier<StrategyState> {
       return false;
     }
     final session = ref.read(strategyPageSessionProvider.notifier);
-    final activePageId =
-        ref.read(strategyPageSessionProvider).activePageId ??
-            pages.first.publicId;
+    final activePageId = ref.read(strategyPageSessionProvider).activePageId ??
+        pages.first.publicId;
     final onScreen = activePageId == pageId;
     final nextActivePageId = onScreen
         ? pages
@@ -2189,9 +2211,8 @@ class StrategyProvider extends Notifier<StrategyState> {
     final deleted = _toldOfPageChange(
       await ref.read(storePageStructureProvider).delete(
             pageId,
-            asDrawn: (stored) => onScreen
-                ? sync.contentSeenAsDrawn(strategyId, stored)
-                : null,
+            asDrawn: (stored) =>
+                onScreen ? sync.contentSeenAsDrawn(strategyId, stored) : null,
           ),
       notMade: null,
     );
@@ -2266,12 +2287,49 @@ class StrategyProvider extends Notifier<StrategyState> {
         face = faceOfHeld(reason);
       case PageChangeRefused(:final refusal):
         face = pageChangeFaceOf(refusal, nameOf: nameOf ?? _shownPageName);
+      case PageChangeBlocked(:final pagePublicId, :final why):
+        face = EveryPageBlockedFace(_shownPageName(pagePublicId), why);
       case PageChangeNotSaved():
         face = const PageChangeNotSavedFace();
       case PageChangeInDoubt():
         face = const PageChangeInDoubtFace();
     }
     if (face != null) ref.read(storeEditNoticeProvider)(face);
+    unawaited(ref.read(remoteEditorSnapshotProvider.notifier).refresh());
+    return false;
+  }
+
+  void _toldOfEveryPage(EveryPageChange change) {
+    switch (change) {
+      case EveryPageSaved(held: final held) when held.isEmpty:
+        return;
+      case EveryPageSaved(:final held):
+        ref.read(storeEditNoticeProvider)(
+          EveryPagePartlyHeldFace(held.keys.map(_shownPageName)),
+        );
+        unawaited(ref.read(remoteEditorSnapshotProvider.notifier).refresh());
+      case EveryPageNotChanged(:final change):
+        _toldOfPageChange(change);
+    }
+  }
+
+  bool _toldOfStrategyRename(PageChange change) {
+    final StoreCommitFace face;
+    switch (change) {
+      case PageChangeWritten() || PageChangeAlreadyStored():
+        return true;
+      case PageChangeNotOwned():
+        return false;
+      case PageChangeHeld(:final reason):
+        face = faceOfHeld(reason);
+      case PageChangeRefused(:final refusal):
+        face = UndoneFace(UndoneWhat.strategyName, undoneWhyOf(refusal));
+      case PageChangeNotSaved() || PageChangeBlocked() || PageChangeNotMade():
+        face = const UndoneFace(UndoneWhat.strategyName, UndoneWhy.notSaved);
+      case PageChangeInDoubt():
+        face = const StrategyNameInDoubtFace();
+    }
+    ref.read(storeEditNoticeProvider)(face);
     unawaited(ref.read(remoteEditorSnapshotProvider.notifier).refresh());
     return false;
   }
@@ -2662,6 +2720,17 @@ class StrategyProvider extends Notifier<StrategyState> {
     String newName, {
     StrategySource? source,
   }) async {
+    if (_storeOwnsPages &&
+        ref.read(storeOwnedProvider)?.strategyId == strategyID) {
+      if (!_storeCapabilities.canRenameStrategy) return;
+      final renamed = _toldOfStrategyRename(
+        await ref.read(storePageStructureProvider).renameStrategy(newName),
+      );
+      if (renamed && state.strategyId == strategyID) {
+        state = state.copyWith(strategyName: newName);
+      }
+      return;
+    }
     final resolvedSource = source ?? _resolveLibraryMutationSource();
     if (resolvedSource == StrategySource.cloud) {
       if (_refuseCloudChangeOffline()) return;
@@ -3059,6 +3128,16 @@ class StrategyProvider extends Notifier<StrategyState> {
     if (!_currentStrategyCanEditPages()) return;
     final activeId = ref.read(strategyPageSessionProvider).activePageId;
 
+    if (_storeOwnsPages) {
+      if (!_storeCapabilities.canChangeEveryPage) return;
+      _toldOfEveryPage(
+        await ref
+            .read(storePageStructureProvider)
+            .sideOfEveryPage(isAttack, except: activeId),
+      );
+      return;
+    }
+
     if (_currentStrategyIsCloud()) {
       // The active page's side reaches the server through live page sync.
       final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
@@ -3148,6 +3227,16 @@ class StrategyProvider extends Notifier<StrategyState> {
 
   Future<void> applyNeutralTeamColorsToAllPages(bool value) async {
     if (state.strategyName == null) return;
+    if (_storeOwnsPages) {
+      if (!_storeCapabilities.canChangeEveryPage) return;
+      _toldOfEveryPage(
+        await ref.read(storePageStructureProvider).neutralColoursOfEveryPage(
+              value,
+              except: ref.read(strategyPageSessionProvider).activePageId,
+            ),
+      );
+      return;
+    }
 
     await _applySettingsToAllPages(
       (settings) => settings.copyWith(useNeutralTeamColors: value),

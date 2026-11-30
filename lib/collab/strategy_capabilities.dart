@@ -51,7 +51,7 @@ class StrategyCapabilities {
 
   StrategyCapabilities storeOwned({required bool pageLoading}) =>
       StrategyCapabilities(
-        canRenameStrategy: false,
+        canRenameStrategy: canRenameStrategy,
         canDeleteStrategy: canDeleteStrategy,
         canDuplicateStrategy: canDuplicateStrategy,
         canMoveStrategy: canMoveStrategy,
@@ -64,7 +64,7 @@ class StrategyCapabilities {
         canEditFolder: canEditFolder,
         canDeleteFolder: canDeleteFolder,
         canMoveFolder: canMoveFolder,
-        canChangeEveryPage: false,
+        canChangeEveryPage: canChangeEveryPage,
       );
 
   factory StrategyCapabilities.fromCloudRole(String? role) {

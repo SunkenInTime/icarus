@@ -32,6 +32,9 @@ import 'package:icarus/providers/editor_operation_provider.dart';
 import 'package:icarus_library/icarus_library.dart'
     show
         BaseArrived,
+        ConfirmedTrashedPage,
+        HeaderRead,
+        TrashKnown,
         ChangedUnseen,
         PutFolder,
         ReadableFolder,
@@ -50,6 +53,8 @@ import 'package:icarus_library/icarus_library.dart'
         StrategyContent,
         UnreadableElement,
         UnreadablePageSettings,
+        ReadablePageSettings,
+        SettingsStored,
         PageContent,
         Read,
         ReadableStrategy,
@@ -87,7 +92,6 @@ import 'package:icarus/strategy/cloud_page_rows.dart' show NormalizedEntity;
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
-import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/cloud_collab_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/media_bytes_source.dart';
@@ -100,6 +104,7 @@ import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
+import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/store_page_commit.dart';
@@ -484,6 +489,20 @@ final class _Editor {
 }
 
 final _refOf = Provider<Ref>((ref) => ref);
+
+StrategyContent _storeRead(World world) {
+  Reading<StrategyContent>? read;
+  world.store.readStrategy(strategyId).then((value) => read = value);
+  world.async.flushMicrotasks();
+  return (read! as Found<StrategyContent>).value;
+}
+
+void _neutralColours(_Editor editor, bool value) {
+  editor.container
+      .read(strategySettingsProvider.notifier)
+      .updateNeutralTeamColors(value);
+  editor.strategies.applyNeutralTeamColorsToAllPages(value);
+}
 
 PlacedAgent _agent(String id, Offset at) =>
     PlacedAgent(id: id, type: AgentType.jett, position: at, isAlly: true);
@@ -1230,48 +1249,6 @@ void main() {
         editor.dispose();
       }, addStrategy: false);
     });
-  });
-
-  test(
-      'the controls that change every page are off for a store-owned '
-      'strategy, and one that runs anyway tells the player nothing was saved',
-      () {
-    inWorld((world) {
-      world.secondPageOnServer();
-      final editor = _Editor.over(world);
-      expect(editor.open(), isTrue);
-      final otherPage = [
-        for (final page in world.server.rows[strategyId]!.pages)
-          if (page case LivePage(publicId: final id) when id != pageId) page,
-      ].single;
-      expect(
-        editor.container
-            .read(currentStrategyCapabilitiesProvider)
-            .canChangeEveryPage,
-        isFalse,
-      );
-
-      for (var flip = 0; flip < 2; flip++) {
-        editor.strategies.switchSide(allPages: true);
-        world.settle(const Duration(seconds: 30));
-      }
-
-      expect(
-        [
-          for (final entry in appProviderContainer.read(inAppDebugProvider))
-            if (entry.source == 'strategy_op_queue:enqueue_all') entry.message,
-        ],
-        isNotEmpty,
-      );
-      expect(
-        world.server.rows[strategyId]!.page(otherPage.publicId),
-        isA<LivePage>()
-            .having((page) => page.revision, 'revision', otherPage.revision)
-            .having((page) => page.isAttack, 'isAttack', otherPage.isAttack),
-      );
-      expect(editor.oldQueueHoldsWork, isFalse);
-      editor.dispose();
-    }, addStrategy: false);
   });
 
   test(
@@ -3612,6 +3589,395 @@ void main() {
         }
         expect(shownMap(editor), MapValue.haven);
         editor.expectStoreHoldsCanvas();
+        editor.dispose();
+      }, addStrategy: false);
+    });
+  });
+
+  group('the name and every page of a store-owned strategy', () {
+    ReadableStrategy storeStrategy(World world) =>
+        world.rowOf((content) => content.strategy as ReadableStrategy);
+
+    List<LivePage> storePages(World world) =>
+        _storeRead(world).pages.whereType<LivePage>().toList();
+
+    bool? storeSide(World world, String page) => [
+          for (final row in storePages(world))
+            if (row.publicId == page) row.isAttack,
+        ].singleOrNull;
+
+    bool? serverSide(World world, String page) =>
+        switch (world.server.rows[strategyId]!.page(page)) {
+          LivePage(:final isAttack) => isAttack,
+          _ => null,
+        };
+
+    bool? storeNeutral(World world, String page) {
+      Reading<PageContent>? read;
+      world.store.readPage(strategyId, page).then((value) => read = value);
+      world.async.flushMicrotasks();
+      return switch (read) {
+        Found(
+          value: PageContent(
+            settings: SettingsStored(
+              row: ReadablePageSettings(:final settings?),
+            ),
+          ),
+        ) =>
+          settings.useNeutralTeamColors,
+        _ => null,
+      };
+    }
+
+    bool? serverNeutral(World world, String page) =>
+        switch (world.server.rows[strategyId]!.settingsOf(page)) {
+          ReadablePageSettings(:final settings?) =>
+            settings.useNeutralTeamColors,
+          _ => null,
+        };
+
+    void settle(World world) => world.settle(const Duration(seconds: 30));
+
+    test(
+        'a strategy renamed in the editor lands in the store and on the '
+        'server, and the title shows it', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+
+        editor.strategies.renameStrategy(strategyId, 'Retake A');
+        settle(world);
+
+        expect(storeStrategy(world).name, 'Retake A');
+        expect(world.server.rows[strategyId]!.strategy.name, 'Retake A');
+        expect(
+            editor.container.read(strategyProvider).strategyName, 'Retake A');
+        expect(editor.told, isEmpty);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a teammate\'s rename that reaches the store shows in the editor\'s '
+        'title', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+
+        world.server.teammate(
+          strategyId,
+          store.StrategyPatchOp(
+            opId: 'teammate-renames',
+            expectedStrategyRevision:
+                world.server.rows[strategyId]!.strategy.revision,
+            name: 'Their name',
+          ),
+        );
+        world.store.record(servedAccount, strategyId, [
+          BaseArrived(
+            world.server.headerOf(strategyId),
+            session: world.cloud().queue.session.number,
+            point: world.server.stamp(),
+          ),
+        ]);
+        settle(world);
+
+        expect(storeStrategy(world).name, 'Their name');
+        expect(
+            editor.container.read(strategyProvider).strategyName, 'Their name');
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'every page\'s side switched at once lands on every page in the store '
+        'and on the server', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        if (storeSide(world, pageId) != storeSide(world, 'p2')) {
+          editor.strategies.switchSide(allPages: false);
+          settle(world);
+        }
+        final side = !storeSide(world, 'p2')!;
+        expect(storeSide(world, pageId), !side);
+
+        editor.strategies.switchSide(allPages: true);
+        settle(world);
+
+        for (final page in [pageId, 'p2']) {
+          expect(storeSide(world, page), side, reason: page);
+          expect(serverSide(world, page), side, reason: page);
+        }
+        expect(editor.container.read(mapProvider).isAttack, side);
+        expect(editor.told, isEmpty);
+        expect(editor.oldQueueHoldsWork, isFalse);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'neutral team colours turned on for every page land on every page in '
+        'the store and on the server', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        expect(storeNeutral(world, 'p2'), isFalse);
+
+        _neutralColours(editor, true);
+        settle(world);
+
+        for (final page in [pageId, 'p2']) {
+          expect(storeNeutral(world, page), isTrue, reason: page);
+          expect(serverNeutral(world, page), isTrue, reason: page);
+        }
+        expect(editor.told, isEmpty);
+        expect(editor.oldQueueHoldsWork, isFalse);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    void sameSides(_Editor editor, World world) {
+      if (storeSide(world, pageId) != storeSide(world, 'p2')) {
+        editor.strategies.switchSide(allPages: false);
+        settle(world);
+      }
+    }
+
+    void teammateRenames(World world, String page, String name) {
+      world.server.teammate(
+        strategyId,
+        store.PagePatchOp(
+          opId: 'teammate-renames-$page',
+          pagePublicId: page,
+          expectedPageRevision: switch (
+              world.server.rows[strategyId]!.page(page)) {
+            LivePage(:final revision) => revision,
+            _ => throw StateError('$page is not live'),
+          },
+          name: name,
+        ),
+      );
+    }
+
+    test(
+        'every page\'s side switched while a teammate renamed another page '
+        'the store had not read: the page on screen lands, the other page is '
+        'held for the player and shows the server\'s side, and nothing says '
+        'the switch was not saved', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        sameSides(editor, world);
+        final before = storeSide(world, 'p2')!;
+        teammateRenames(world, 'p2', 'Theirs');
+
+        editor.strategies.switchSide(allPages: true);
+        settle(world);
+
+        expect(storeSide(world, pageId), !before);
+        expect(serverSide(world, pageId), !before);
+        expect(editor.container.read(mapProvider).isAttack, !before);
+        expect(storeSide(world, 'p2'), before);
+        expect(serverSide(world, 'p2'), before);
+        expect(
+          editor.saveState.storeOwned?.storeAheadOfServer,
+          isA<StoreNeedsUser>()
+              .having((needs) => needs.held, 'held', {HeldFor.conflict: 1}),
+        );
+        expect(
+          editor.container.read(cloudSyncStatusProvider),
+          CloudSyncStatus.attention,
+        );
+        expect(editor.faces, isEmpty);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'every page\'s side switched while a teammate renamed the page on '
+        'screen the store had not read: the other page lands, the page on '
+        'screen is held for the player, and each page shows what the store '
+        'holds', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        sameSides(editor, world);
+        final before = storeSide(world, pageId)!;
+        teammateRenames(world, pageId, 'Theirs');
+
+        editor.strategies.switchSide(allPages: true);
+        settle(world);
+
+        expect(storeSide(world, 'p2'), !before);
+        expect(serverSide(world, 'p2'), !before);
+        expect(storeSide(world, pageId), before);
+        expect(serverSide(world, pageId), before);
+        expect(editor.container.read(mapProvider).isAttack, before);
+        expect(
+          editor.saveState.storeOwned?.storeAheadOfServer,
+          isA<StoreNeedsUser>()
+              .having((needs) => needs.held, 'held', {HeldFor.conflict: 1}),
+        );
+        expect(
+          editor.container.read(cloudSyncStatusProvider),
+          CloudSyncStatus.attention,
+        );
+        expect(editor.faces, isEmpty);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'neutral colours turned on for every page while a page a teammate '
+        'deleted has been restored here but not read change only the page on '
+        'screen, and the player is told which page to open', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        world.server.teammate(
+          strategyId,
+          store.PageDeleteOp(
+            opId: 'teammate-deletes-p2',
+            pagePublicId: 'p2',
+            expectedStrategyRevision:
+                world.server.rows[strategyId]!.strategy.revision,
+          ),
+        );
+        final listed = world.server.headerOf(strategyId);
+        world.store.record(servedAccount, strategyId, [
+          BaseArrived(
+            HeaderRead(
+              strategy: listed.strategy,
+              pages: listed.pages,
+              settings: listed.settings,
+              role: listed.role,
+              trash: TrashKnown([
+                switch (store.PageRow.decode({
+                  ...world.server.rows[strategyId]!.page('p2')!.toJson()!
+                      as Map<String, Object?>,
+                  'deletedAt': DateTime.now().millisecondsSinceEpoch,
+                  'deletedBy': {'name': 'Jules'},
+                })) {
+                  Read(value: final ConfirmedTrashedPage page) => page,
+                  final other => throw StateError('$other'),
+                },
+              ]),
+            ),
+            session: world.cloud().queue.session.number,
+            point: world.server.stamp(),
+          ),
+        ]);
+        settle(world);
+        world.connection = null;
+        world.settle();
+        DeletedPageRestore? restored;
+        editor.container
+            .read(strategyPageSessionProvider.notifier)
+            .restorePageFromTrash('p2')
+            .then((value) => restored = value);
+        settle(world);
+        expect(restored, DeletedPageRestore.restored);
+        expect(storeSide(world, 'p2'), isNotNull);
+
+        _neutralColours(editor, true);
+        settle(world);
+        expect(
+          editor.faces.single,
+          isA<EveryPageBlockedFace>()
+              .having((face) => face.pageName, 'page', 'Page 2')
+              .having((face) => face.why, 'why', PageBlock.notLoaded),
+        );
+        expect(storeNeutral(world, pageId), isTrue);
+        expect(storeNeutral(world, 'p2'), isNull);
+        expect(world.cloud().queue.entries, hasLength(2));
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'neutral colours turned on for every page while offline keep the '
+        'marker size this computer changed on the other page and has not sent '
+        'yet, and land with it once the connection is back', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        editor.switchTo('p2');
+        world.show('p2');
+        world.connection = null;
+        world.settle();
+        editor.container
+            .read(strategySettingsProvider.notifier)
+            .updateAgentSize(33);
+        editor.strategies.setUnsaved();
+        settle(world);
+        editor.switchTo(pageId);
+
+        _neutralColours(editor, true);
+        settle(world);
+        expect(storeNeutral(world, pageId), isTrue);
+        expect(storeNeutral(world, 'p2'), isTrue);
+
+        world.connection = 1;
+        settle(world);
+        for (final page in [pageId, 'p2']) {
+          expect(serverNeutral(world, page), isTrue, reason: page);
+        }
+        expect(
+          switch (world.server.rows[strategyId]!.settingsOf('p2')) {
+            ReadablePageSettings(:final settings?) => settings.agentSize,
+            _ => null,
+          },
+          33,
+        );
+        expect(editor.faces, isEmpty);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'neutral colours turned on for every page while one page\'s settings '
+        'are ones this build cannot read change only the page on screen, and '
+        'the player is told which page and to update', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        final rows = world.server.rows[strategyId]!;
+        final settings =
+            rows.settingsOf('p2')!.toJson()! as Map<String, Object?>;
+        world.server.rows[strategyId] = rows.withRows([
+          UnreadablePageSettings(
+            pagePublicId: 'p2',
+            stored: {...settings, 'settings': 'not an object'},
+            problem: 'its settings are not an object',
+          ),
+        ]);
+        world.store.record(servedAccount, strategyId, [
+          BaseArrived(
+            world.server.headerOf(strategyId),
+            session: world.cloud().queue.session.number,
+            point: world.server.stamp(),
+          ),
+        ]);
+        settle(world);
+
+        _neutralColours(editor, true);
+        settle(world);
+        expect(
+          editor.faces.single,
+          isA<EveryPageBlockedFace>()
+              .having((face) => face.pageName, 'page', 'Page 2')
+              .having((face) => face.why, 'why', PageBlock.unreadable),
+        );
+        expect(serverNeutral(world, pageId), isTrue);
+        expect(serverNeutral(world, 'p2'), isNull);
         editor.dispose();
       }, addStrategy: false);
     });

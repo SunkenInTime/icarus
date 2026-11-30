@@ -6877,6 +6877,54 @@
   "@storeEditUndoneMapOrTheme": {
     "description": "Draft for Dara. The {what} of storeEditUndone for the strategy's map or theme."
   },
+  "storeEditUndoneStrategyName": "the strategy's name",
+  "@storeEditUndoneStrategyName": {
+    "description": "Draft for Dara. The {what} of storeEditUndone for the strategy's name."
+  },
+  "storeStrategyNameInDoubt": "Icarus isn't sure the strategy's new name was saved. Once your library reopens, the name shows what was saved.",
+  "@storeStrategyNameInDoubt": {
+    "description": "Draft for Dara. Toast when saving a strategy rename on this computer ended without an answer, so it may or may not have been saved. The rename is not sent again; once the library reopens the name is drawn from what was stored."
+  },
+  "storeEveryPageNotLoaded": "'{name}' hasn't loaded on this computer yet, so the other pages weren't changed. Open it while you're online, then try again.",
+  "@storeEveryPageNotLoaded": {
+    "description": "Draft for Dara. Toast when a change to every page (the side of every page, or neutral team colours) was refused because this computer has not read that page yet. The page on screen took the change; no other page did.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "storeEveryPageUnreadable": "'{name}' holds settings this version of Icarus can't read, so the other pages weren't changed. Update Icarus, then try again.",
+  "@storeEveryPageUnreadable": {
+    "description": "Draft for Dara. Toast when a change to every page was refused because one page's settings were saved by a newer version of Icarus. The page on screen took the change; no other page did.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "storeEveryPagePartlyHeld": "A teammate changed {names} first, so your change to them wasn't sent. The sync button holds it. The other pages have your change.",
+  "@storeEveryPagePartlyHeld": {
+    "description": "Draft for Dara. Toast when a change to every page was saved on this computer for most pages, but the store kept it aside for the pages named because a teammate changed them first. {names} is a list of storeQuotedPageName joined by storePageNameSeparator.",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "storeQuotedPageName": "'{name}'",
+  "@storeQuotedPageName": {
+    "description": "Draft for Dara. One page's name as it is quoted inside a sentence.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "storePageNameSeparator": ", ",
+  "@storePageNameSeparator": {
+    "description": "Draft for Dara. What goes between two quoted page names in a list."
+  },
   "storeSyncCheckingTooltip": "Checking what's saved…",
   "@storeSyncCheckingTooltip": {
     "description": "Draft for Dara. Sync button tooltip while Icarus can't yet tell whether the open strategy's work is on the server."
