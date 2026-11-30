@@ -8,8 +8,6 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
-import 'package:icarus/strategy/strategy_page_source.dart'
-    show storeOwnedOpenProvider;
 import 'package:icarus/widgets/map_tile.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
@@ -326,8 +324,7 @@ class _SideToggle extends ConsumerWidget {
             ),
             onPressed: () {
               ref.read(strategyProvider.notifier).switchSide(
-                    allPages: !ref.read(storeOwnedOpenProvider) &&
-                        !HardwareKeyboard.instance.isShiftPressed,
+                    allPages: !HardwareKeyboard.instance.isShiftPressed,
                   );
             },
             child: SizedBox(
