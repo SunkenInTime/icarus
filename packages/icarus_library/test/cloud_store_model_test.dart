@@ -1793,6 +1793,33 @@ void main() {
   final one = int.tryParse(environment['CLOUD_STORE_MODEL_SEED'] ?? '');
   final seeds =
       int.tryParse(environment['CLOUD_STORE_MODEL_SEEDS'] ?? '') ?? 40;
+
+  final sweepFrom = int.tryParse(
+    environment['CLOUD_STORE_MODEL_FIRST_SEED'] ?? '',
+  );
+  if (sweepFrom != null) {
+    test(
+      'a sweep of $seeds seeds from $sweepFrom fails nowhere',
+      () async {
+        final failed = <int>[];
+        for (var seed = sweepFrom; seed < sweepFrom + seeds; seed++) {
+          try {
+            await runSeed(seed, steps);
+          } on TestFailure catch (failure) {
+            failed.add(seed);
+            for (final line in (failure.message ?? '').split('\n')) {
+              if (line == 'steps:') break;
+              stdout.writeln('SWEEP $line');
+            }
+          }
+        }
+        expect(failed, isEmpty);
+      },
+      timeout: const Timeout(Duration(minutes: 55)),
+    );
+    return;
+  }
+
   test('the model run through the store keeps every edit, with disk equal '
       'to memory after every commit, across reopens and failed '
       'commits', () async {
