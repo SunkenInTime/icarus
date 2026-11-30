@@ -347,24 +347,29 @@ final class Rerun {
   Rerun(this._run);
 
   final Future<void> Function() _run;
-  var _running = false;
+  Future<void>? _running;
   var _again = false;
 
-  void call() => unawaited(_go());
+  bool get running => _running != null;
 
-  Future<void> _go() async {
-    if (_running) {
+  Future<void> get idle => _running ?? Future<void>.value();
+
+  void call() {
+    if (_running != null) {
       _again = true;
       return;
     }
-    _running = true;
+    _running = _go();
+  }
+
+  Future<void> _go() async {
     try {
       do {
         _again = false;
         await _run();
       } while (_again);
     } finally {
-      _running = false;
+      _running = null;
     }
   }
 }

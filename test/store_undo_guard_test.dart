@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/const/agents.dart';
@@ -32,11 +33,25 @@ LineUpEditAction _originMoved() => LineUpEditAction(
       after: const Offset(40, 40),
     );
 
-ProviderContainer _with(Future<Set<String>> Function() blocked) {
+StoreFact<Set<String>> _held(
+  Future<Set<String>> Function() read, {
+  Stream<Object?> changes = const Stream.empty(),
+}) =>
+    StoreFact(changes: changes, read: read, same: setEquals);
+
+ProviderContainer _with(
+  Future<Set<String>> Function() blocked, {
+  Stream<Object?> changes = const Stream.empty(),
+  Map<String, String> groupOf = const {},
+}) {
   final container = ProviderContainer(overrides: [
     strategyProvider.overrideWith(_OpenStrategy.new),
-    storeUndoBlockedProvider
-        .overrideWith((ref) => Stream.fromFuture(blocked())),
+    storeUndoBlockedProvider.overrideWith((ref) {
+      final held = _held(blocked, changes: changes);
+      ref.onDispose(held.close);
+      return held;
+    }),
+    shownLineupGroupOfProvider.overrideWithValue((id) => groupOf[id]),
     storeOwnedOpenProvider.overrideWithValue(true),
   ]);
   addTearDown(container.dispose);
@@ -49,7 +64,7 @@ void main() {
   test('a held lineup move cannot be undone: its edit names the origin',
       () async {
     final container = _with(() async => {'origin-1'});
-    await container.read(storeUndoBlockedProvider.future);
+    await container.read(storeUndoBlockedProvider)!.whenSettled;
     final actions = container.read(actionProvider.notifier)
       ..addAction(_originMoved());
     actions.undoAction();
@@ -59,7 +74,7 @@ void main() {
   test('a bulk step holding a held lineup move cannot be undone either',
       () async {
     final container = _with(() async => {'origin-1'});
-    await container.read(storeUndoBlockedProvider.future);
+    await container.read(storeUndoBlockedProvider)!.whenSettled;
     final actions = container.read(actionProvider.notifier)
       ..addAction(UserAction(
         type: ActionType.deletion,
@@ -92,13 +107,17 @@ void main() {
     final blocked = StateProvider<Set<String>>((ref) => const {});
     final container = ProviderContainer(overrides: [
       strategyProvider.overrideWith(_OpenStrategy.new),
-      storeUndoBlockedProvider.overrideWith(
-        (ref) => Stream.value(ref.watch(blocked)),
-      ),
+      storeUndoBlockedProvider.overrideWith((ref) {
+        final now = ref.watch(blocked);
+        final held = _held(() async => now);
+        ref.onDispose(held.close);
+        return held;
+      }),
+      shownLineupGroupOfProvider.overrideWithValue((_) => null),
       storeOwnedOpenProvider.overrideWithValue(true),
     ]);
     addTearDown(container.dispose);
-    await container.read(storeUndoBlockedProvider.future);
+    await container.read(storeUndoBlockedProvider)!.whenSettled;
     final agents = container.read(agentProvider.notifier)
       ..addAgent(PlacedAgent(
         id: 'a1',
@@ -110,7 +129,7 @@ void main() {
     expect(container.read(agentProvider).single.position, const Offset(40, 50));
 
     container.read(blocked.notifier).state = {'a1'};
-    await container.read(storeUndoBlockedProvider.future);
+    await container.read(storeUndoBlockedProvider)!.whenSettled;
     container.read(actionProvider.notifier).redoAction();
     await Future<void>.delayed(Duration.zero);
 
@@ -121,7 +140,108 @@ void main() {
       'a bulk clear holding a held lineup group\'s graph change cannot be '
       'undone', () async {
     final container = _with(() async => {'origin-1'});
-    await container.read(storeUndoBlockedProvider.future);
+    await container.read(storeUndoBlockedProvider)!.whenSettled;
+    final actions = container.read(actionProvider.notifier)
+      ..addAction(UserAction(
+        type: ActionType.bulkDeletion,
+        id: 'clear-all',
+        group: ActionGroup.bulk,
+        changes: [
+          LineUpGraphAction(
+            type: ActionType.deletion,
+            id: 'a-fresh-uuid',
+            before: LineUpGraph(
+              origins: [
+                LineUpOrigin(
+                  id: 'origin-1',
+                  agent: PlacedAgent(
+                    id: 'origin-1',
+                    type: AgentType.jett,
+                    position: const Offset(10, 10),
+                    lineUpID: 'origin-1',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ));
+    actions.undoAction();
+    expect(container.read(actionProvider), hasLength(1));
+  });
+
+  PlacedAgent agent(String id) => PlacedAgent(
+        id: id,
+        type: AgentType.jett,
+        position: const Offset(40, 50),
+      );
+
+  test(
+      'an undo pressed while the held set is read again after a conflict '
+      'appears waits for that read and leaves the held change alone', () async {
+    final changes = StreamController<Object?>.broadcast();
+    addTearDown(changes.close);
+    var reread = Completer<Set<String>>()..complete(<String>{});
+    final container = _with(() => reread.future, changes: changes.stream);
+    await container.read(storeUndoBlockedProvider)!.whenSettled;
+    final agents = container.read(agentProvider.notifier)
+      ..addAgent(agent('a1'));
+    agents.updatePosition(const Offset(140, 150), 'a1');
+
+    reread = Completer<Set<String>>();
+    changes.add(null);
+    await Future<void>.delayed(Duration.zero);
+    container.read(actionProvider.notifier).undoAction();
+    await Future<void>.delayed(Duration.zero);
+    expect(
+        container.read(agentProvider).single.position, const Offset(140, 150));
+
+    reread.complete({'a1'});
+    await container.read(storeUndoBlockedProvider)!.whenSettled;
+    await Future<void>.delayed(Duration.zero);
+    expect(
+        container.read(agentProvider).single.position, const Offset(140, 150));
+  });
+
+  test(
+      'an undo of a free change pressed during that read runs once the read '
+      'lands', () async {
+    final changes = StreamController<Object?>.broadcast();
+    addTearDown(changes.close);
+    var reread = Completer<Set<String>>()..complete(<String>{});
+    final container = _with(() => reread.future, changes: changes.stream);
+    await container.read(storeUndoBlockedProvider)!.whenSettled;
+    final agents = container.read(agentProvider.notifier)
+      ..addAgent(agent('a1'))
+      ..addAgent(agent('a2'));
+    agents
+      ..updatePosition(const Offset(140, 150), 'a1')
+      ..updatePosition(const Offset(240, 250), 'a2');
+
+    reread = Completer<Set<String>>();
+    changes.add(null);
+    await Future<void>.delayed(Duration.zero);
+    container.read(actionProvider.notifier).undoAction();
+    reread.complete({'a1'});
+    await container.read(storeUndoBlockedProvider)!.whenSettled;
+    await Future<void>.delayed(Duration.zero);
+
+    Offset at(String id) => container
+        .read(agentProvider)
+        .firstWhere((each) => each.id == id)
+        .position;
+    expect(at('a2'), const Offset(40, 50));
+    expect(at('a1'), const Offset(140, 150));
+  });
+
+  test(
+      'a bulk clear of a lineup group whose namesake link is gone cannot be '
+      'undone while the group\'s delete is held', () async {
+    final container = _with(
+      () async => {'group-1'},
+      groupOf: {'origin-1': 'group-1'},
+    );
+    await container.read(storeUndoBlockedProvider)!.whenSettled;
     final actions = container.read(actionProvider.notifier)
       ..addAction(UserAction(
         type: ActionType.bulkDeletion,

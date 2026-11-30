@@ -391,46 +391,49 @@ Future<void> _play(DriveHost host) async {
   if (_cloudStore.isOn(appProviderContainer)) {
     _log('CLOUDSTORE switch send');
   }
-  for (final raw in steps) {
-    if (raw is! Map<String, dynamic> || raw.isEmpty) {
-      _failedSteps++;
-      _log('FAIL not a step: ${jsonEncode(raw)}');
-      continue;
-    }
-    final step = _expand(raw) as Map<String, dynamic>;
-    if (step['exit'] != null) break;
-    final started = DateTime.now();
-    _steps++;
-    try {
-      await _run(step);
-      _log(
-        'ok ${jsonEncode(step)} '
-        '(${DateTime.now().difference(started).inMilliseconds} ms)',
-      );
-    } catch (error, stack) {
-      if (step['optional'] == true) {
-        _log('SKIP ${jsonEncode(step)}: $error');
-      } else {
+  try {
+    for (final raw in steps) {
+      if (raw is! Map<String, dynamic> || raw.isEmpty) {
         _failedSteps++;
-        _log(
-            'FAIL ${jsonEncode(step)}: $error @ ${_lines('$stack', 8, ' | ')}');
+        _log('FAIL not a step: ${jsonEncode(raw)}');
+        continue;
       }
+      final step = _expand(raw) as Map<String, dynamic>;
+      if (step['exit'] != null) break;
+      final started = DateTime.now();
+      _steps++;
+      try {
+        await _run(step);
+        _log(
+          'ok ${jsonEncode(step)} '
+          '(${DateTime.now().difference(started).inMilliseconds} ms)',
+        );
+      } catch (error, stack) {
+        if (step['optional'] == true) {
+          _log('SKIP ${jsonEncode(step)}: $error');
+        } else {
+          _failedSteps++;
+          _log(
+              'FAIL ${jsonEncode(step)}: $error @ ${_lines('$stack', 8, ' | ')}');
+        }
+      }
+      try {
+        await _checkItems();
+      } catch (error) {
+        _failedSteps++;
+        _log('FAIL checking items: $error');
+      }
+      _logScreensIfChanged('step $_steps');
+      _logCloudStore(_cloudStore.drain(appProviderContainer));
+      await _flush();
     }
-    try {
-      await _checkItems();
-    } catch (error) {
-      _failedSteps++;
-      _log('FAIL checking items: $error');
+  } finally {
+    if (HeldReads.holding) {
+      final waiting = HeldReads.waiting;
+      HeldReads.release();
+      _log('CLOUDSTORE reads still held when the steps ended were released: '
+          '$waiting waiting live results go in');
     }
-    _logScreensIfChanged('step $_steps');
-    _logCloudStore(_cloudStore.drain(appProviderContainer));
-    await _flush();
-  }
-  if (HeldReads.holding) {
-    final waiting = HeldReads.waiting;
-    HeldReads.release();
-    _log('CLOUDSTORE reads still held when the steps ended were released: '
-        '$waiting waiting live results go in');
   }
   final cloudEnd =
       _cloudStore.end(appProviderContainer, lastStep: DateTime.now());

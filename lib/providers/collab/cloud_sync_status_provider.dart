@@ -24,7 +24,6 @@ import 'package:icarus_library/icarus_library.dart'
     show
         Account,
         CloudUnverified,
-        StoreChange,
         KeptInCloud,
         LibraryOpen,
         LibraryStore,
@@ -160,34 +159,64 @@ final storeSyncFaceProvider = Provider<StoreSyncFace?>((ref) {
   ));
 });
 
-Stream<T> storeFactOf<T>(
+final class StoreFact<T> {
+  StoreFact({
+    required Stream<Object?> changes,
+    required Future<T> Function() read,
+    required bool Function(T before, T now) same,
+  })  : _read = read,
+        _same = same {
+    _watching = changes.listen((_) => _reread());
+    _reread();
+  }
+
+  final Future<T> Function() _read;
+  final bool Function(T before, T now) _same;
+  late final StreamSubscription<Object?> _watching;
+  late final _reread = Rerun(() async {
+    final now = await _read();
+    if (_closed || (_hasValue && _same(_last as T, now))) return;
+    _hasValue = true;
+    _last = now;
+    _values.add(now);
+  });
+  final _values = StreamController<T>.broadcast();
+  var _closed = false;
+  var _hasValue = false;
+  T? _last;
+
+  Stream<T> get values => _values.stream;
+
+  T? get settled => _hasValue && !_reread.running ? _last : null;
+
+  Future<T> get whenSettled async {
+    while (_reread.running) {
+      await _reread.idle;
+    }
+    return _last as T;
+  }
+
+  void close() {
+    _closed = true;
+    unawaited(_watching.cancel());
+    unawaited(_values.close());
+  }
+}
+
+StoreFact<T> storeFactOf<T>(
+  Ref ref,
   StoreOwned owned,
   Future<T> Function() read, {
   required bool Function(T before, T now) same,
 }) {
-  final out = StreamController<T>();
-  StreamSubscription<StoreChange>? watching;
-  var published = false;
-  late T last;
-  final reread = Rerun(() async {
-    final now = await read();
-    if (out.isClosed || (published && same(last, now))) return;
-    published = true;
-    last = now;
-    out.add(now);
-  });
-  out
-    ..onListen = () {
-      watching = owned.store.changes.listen((change) {
-        if (storeChangeTouches(change, owned.strategyId)) reread();
-      });
-      reread();
-    }
-    ..onCancel = () async {
-      await watching?.cancel();
-      await out.close();
-    };
-  return out.stream;
+  final fact = StoreFact<T>(
+    changes: owned.store.changes
+        .where((change) => storeChangeTouches(change, owned.strategyId)),
+    read: read,
+    same: same,
+  );
+  ref.onDispose(fact.close);
+  return fact;
 }
 
 Stream<Set<String>> _storeRows(
@@ -196,15 +225,19 @@ Stream<Set<String>> _storeRows(
 ) {
   final owned = ref.watch(storeOwnedProvider);
   if (owned == null) return Stream.value(const {});
-  return storeFactOf(owned, () => read(owned), same: setEquals);
+  return storeFactOf(ref, owned, () => read(owned), same: setEquals).values;
 }
 
-final storeUndoBlockedProvider = StreamProvider<Set<String>>(
-  (ref) => _storeRows(
+final storeUndoBlockedProvider = Provider<StoreFact<Set<String>>?>((ref) {
+  final owned = ref.watch(storeOwnedProvider);
+  if (owned == null) return null;
+  return storeFactOf(
     ref,
-    (owned) => undoBlockedRows(owned.store, owned.strategyId),
-  ),
-);
+    owned,
+    () => undoBlockedRows(owned.store, owned.strategyId),
+    same: setEquals,
+  );
+});
 
 final storeWorkPagesProvider = StreamProvider<Set<String>>(
   (ref) => _storeRows(
@@ -217,21 +250,23 @@ final storeHeldGoneProvider = StreamProvider.autoDispose<bool>((ref) {
   final owned = ref.watch(storeOwnedProvider);
   if (owned == null) return Stream.value(false);
   return storeFactOf(
+    ref,
     owned,
     () async => (await heldConflicts(owned.store, owned.strategyId))
         .any((conflict) => conflict.itemGone),
     same: (before, now) => before == now,
-  );
+  ).values;
 });
 
 final storePageBackProvider = StreamProvider<int>((ref) {
   final owned = ref.watch(storeOwnedProvider);
   if (owned == null) return Stream.value(0);
   return storeFactOf(
+    ref,
     owned,
     () => pageBackWork(owned.store, owned.strategyId),
     same: (before, now) => before == now,
-  );
+  ).values;
 });
 
 CloudSyncStatus cloudSyncStatusOf(StoreSyncFace face) => switch (face) {

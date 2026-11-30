@@ -19,6 +19,8 @@ import 'package:icarus/providers/action_history_models.dart';
 import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
+import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
+import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/drawing_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/interaction_state_provider.dart';
@@ -27,6 +29,15 @@ import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
 import 'package:uuid/uuid.dart';
+
+final shownLineupGroupOfProvider =
+    Provider<String? Function(String itemId)>((ref) => (itemId) {
+          final pageId = ref.read(strategyPageSessionProvider).activePageId;
+          if (pageId == null) return null;
+          return ref
+              .read(activePageLiveSyncProvider.notifier)
+              .lineupGroupOf(pageId, itemId);
+        });
 
 enum ActionGroup {
   agent,
@@ -215,20 +226,17 @@ class ActionProvider extends Notifier<List<UserAction>> {
   }
 
   bool _afterHeldRead(void Function() press) {
-    if (!ref.read(storeOwnedOpenProvider) ||
-        !ref.read(storeUndoBlockedProvider).isLoading) {
-      return false;
-    }
-    unawaited(
-      ref.read(storeUndoBlockedProvider.future).then((_) => press()),
-    );
+    if (!ref.read(storeOwnedOpenProvider)) return false;
+    final held = ref.read(storeUndoBlockedProvider);
+    if (held == null || held.settled != null) return false;
+    unawaited(held.whenSettled.then((_) => press()));
     return true;
   }
 
   bool _heldOffThePage(UserAction action) {
-    final blocked = ref.read(storeUndoBlockedProvider).valueOrNull ?? const {};
+    final blocked = ref.read(storeUndoBlockedProvider)?.settled ?? const {};
     if (blocked.isEmpty) return false;
-    final ids = {
+    final parts = {
       for (final each in [action, ...action.changes]) ...[
         each.id,
         if (each is LineUpEditAction) each.targetId,
@@ -239,6 +247,12 @@ class ActionProvider extends Notifier<List<UserAction>> {
             for (final link in graph.links) link.id,
           ],
       ],
+    };
+    final groupOf = ref.read(shownLineupGroupOfProvider);
+    final ids = {
+      ...parts,
+      for (final part in parts)
+        if (groupOf(part) case final group?) group,
     };
     if (!ids.any(blocked.contains)) return false;
     try {

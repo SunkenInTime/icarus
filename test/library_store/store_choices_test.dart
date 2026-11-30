@@ -6,8 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/store_reads.dart';
 import 'package:icarus/library_store/call_governor.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart'
-    show storeFactOf;
-import 'package:icarus/strategy/strategy_page_source.dart' show StoreOwned;
+    show StoreFact;
+import 'package:icarus/strategy/store_save_facts.dart' show storeChangeTouches;
 import 'package:icarus/strategy/store_choices.dart';
 import 'package:icarus_library/icarus_library.dart'
     show ElementPatchOp, NeedsUser, PageDeleteOp, Version;
@@ -242,14 +242,16 @@ void main() {
       world.settle();
       var reads = 0;
       final published = <Set<String>>[];
-      final watching = storeFactOf(
-        StoreOwned(strategyId, world.store, servedAccount),
-        () {
+      final fact = StoreFact<Set<String>>(
+        changes: world.store.changes
+            .where((change) => storeChangeTouches(change, strategyId)),
+        read: () {
           reads++;
           return undoBlockedRows(world.store, strategyId);
         },
         same: setEquals,
-      ).listen(published.add);
+      );
+      final watching = fact.values.listen(published.add);
       world.settle();
       expect(published, [<String>{}]);
 
@@ -267,6 +269,7 @@ void main() {
         {world.firstElement().publicId},
       ]);
       watching.cancel();
+      fact.close();
     });
   });
 
