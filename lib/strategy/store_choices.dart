@@ -155,15 +155,19 @@ Future<HeldChoice> discardMine(
   );
 }
 
-Future<Set<String>> undoBlockedRows(
+Future<Set<String>?> undoBlockedRows(
   LibraryStore store,
   String strategyId,
 ) async {
-  final cloud = switch (await store.readStrategy(strategyId)) {
-    Found(value: StrategyContent(sync: final CloudStrategy cloud)) => cloud,
-    _ => null,
-  };
-  if (cloud == null) return const {};
+  final CloudStrategy cloud;
+  switch (await store.readStrategy(strategyId)) {
+    case Found(value: StrategyContent(sync: final CloudStrategy found)):
+      cloud = found;
+    case Found() || NotFound():
+      return const {};
+    case NotRead() || InUnreadableStrategy():
+      return null;
+  }
   final blocked = <String>{};
   for (final entry in cloud.queue.entries) {
     if (entry is! PendingOp) continue;

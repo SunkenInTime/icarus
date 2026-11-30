@@ -1,13 +1,12 @@
 import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
-import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/store_batch.dart';
 import 'package:icarus/collab/store_reads.dart';
 import 'package:icarus/library_store/call_governor.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart'
-    show StoreFact;
+    show StoreFact, sameRows;
 import 'package:icarus/strategy/store_save_facts.dart' show storeChangeTouches;
 import 'package:icarus/strategy/store_choices.dart';
 import 'package:icarus/strategy/store_page_structure.dart'
@@ -189,15 +188,15 @@ void main() {
     inWorld((world) {
       world.settle();
       var reads = 0;
-      final published = <Set<String>>[];
-      final fact = StoreFact<Set<String>>(
+      final published = <Set<String>?>[];
+      final fact = StoreFact<Set<String>?>(
         changes: world.store.changes
             .where((change) => storeChangeTouches(change, strategyId)),
         read: () {
           reads++;
           return undoBlockedRows(world.store, strategyId);
         },
-        same: setEquals,
+        same: sameRows,
       );
       final watching = fact.values.listen(published.add);
       world.settle();

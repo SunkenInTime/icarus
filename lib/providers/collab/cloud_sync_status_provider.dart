@@ -230,20 +230,20 @@ Stream<Set<String>?> _storeRows(
 ) {
   final owned = ref.watch(storeOwnedProvider);
   if (owned == null) return Stream.value(const {});
-  return storeFactOf(ref, owned, () => read(owned), same: _sameRows).values;
+  return storeFactOf(ref, owned, () => read(owned), same: sameRows).values;
 }
 
-bool _sameRows(Set<String>? before, Set<String>? now) =>
+bool sameRows(Set<String>? before, Set<String>? now) =>
     before == null || now == null ? before == now : setEquals(before, now);
 
-final storeUndoBlockedProvider = Provider<StoreFact<Set<String>>?>((ref) {
+final storeUndoBlockedProvider = Provider<StoreFact<Set<String>?>?>((ref) {
   final owned = ref.watch(storeOwnedProvider);
   if (owned == null) return null;
   return storeFactOf(
     ref,
     owned,
     () => undoBlockedRows(owned.store, owned.strategyId),
-    same: setEquals,
+    same: sameRows,
   );
 });
 

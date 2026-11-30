@@ -245,8 +245,12 @@ class ActionProvider extends Notifier<List<UserAction>> {
 
   bool _heldOffThePage(UserAction action) {
     final held = ref.read(storeUndoBlockedProvider);
-    final blocked =
-        held != null && held.settled ? held.value : const <String>{};
+    if (held == null || !held.settled) return false;
+    final blocked = held.value;
+    if (blocked == null) {
+      _sayWhyNot(ref.read(l10nProvider).storeHeldUnreadableBody);
+      return true;
+    }
     if (blocked.isEmpty) return false;
     final parts = {
       for (final each in [action, ...action.changes]) ...[
@@ -267,13 +271,17 @@ class ActionProvider extends Notifier<List<UserAction>> {
         if (groupOf(part) case final group?) group,
     };
     if (!ids.any(blocked.contains)) return false;
+    _sayWhyNot(ref.read(l10nProvider).storeUndoHeld);
+    return true;
+  }
+
+  void _sayWhyNot(String message) {
     try {
       Settings.showToast(
-        message: ref.read(l10nProvider).storeUndoHeld,
+        message: message,
         backgroundColor: Settings.tacticalVioletTheme.destructive,
       );
     } catch (_) {}
-    return true;
   }
 
   /// Undoes [action] against the page as it is now. Returns the entry that

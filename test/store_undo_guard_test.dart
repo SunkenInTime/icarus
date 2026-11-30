@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/material.dart' show Scaffold, SizedBox;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/line_provider.dart';
@@ -13,8 +13,13 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
     show storeOwnedOpenProvider;
+import 'package:shadcn_ui/shadcn_ui.dart' show ShadApp;
+import 'package:toastification/toastification.dart' show ToastificationWrapper;
 
 class _OpenStrategy extends StrategyProvider {
+  @override
+  void refreshAutosaveScheduling() {}
+
   @override
   StrategyState build() => const StrategyState(
         strategyId: 'test-strategy',
@@ -33,14 +38,14 @@ LineUpEditAction _originMoved() => LineUpEditAction(
       after: const Offset(40, 40),
     );
 
-StoreFact<Set<String>> _held(
-  Future<Set<String>> Function() read, {
+StoreFact<Set<String>?> _held(
+  Future<Set<String>?> Function() read, {
   Stream<Object?> changes = const Stream.empty(),
 }) =>
-    StoreFact(changes: changes, read: read, same: setEquals);
+    StoreFact(changes: changes, read: read, same: sameRows);
 
 ProviderContainer _with(
-  Future<Set<String>> Function() blocked, {
+  Future<Set<String>?> Function() blocked, {
   Stream<Object?> changes = const Stream.empty(),
   Map<String, String> groupOf = const {},
 }) {
@@ -325,5 +330,67 @@ void main() {
     held.close();
     read.complete({'a1'});
     expect(await settled, isFalse);
+  });
+
+  testWidgets(
+      'with a change held and the store unreadable, undo and redo change '
+      'nothing and say the work can\'t be read; once the store reads again, '
+      'undo elsewhere runs and the held item stays blocked', (tester) async {
+    final changes = StreamController<Object?>.broadcast();
+    addTearDown(changes.close);
+    Set<String>? held = {};
+    final container = _with(() async => held, changes: changes.stream);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: const ToastificationWrapper(
+        child: ShadApp(home: Scaffold(body: SizedBox())),
+      ),
+    ));
+    container.read(storeUndoBlockedProvider);
+    Future<void> reread(Set<String>? now) async {
+      held = now;
+      changes.add(null);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    Offset at(String id) => container
+        .read(agentProvider)
+        .firstWhere((each) => each.id == id)
+        .position;
+    await reread({});
+    container.read(agentProvider.notifier)
+      ..addAgent(agent('a1'))
+      ..addAgent(agent('a2'))
+      ..updatePosition(const Offset(140, 150), 'a1')
+      ..updatePosition(const Offset(240, 250), 'a2');
+    final history = container.read(actionProvider.notifier)..undoAction();
+    expect(at('a2'), const Offset(40, 50));
+
+    await reread(null);
+    history.undoAction();
+    expect(at('a1'), const Offset(140, 150));
+    history.redoAction();
+    expect(at('a2'), const Offset(40, 50));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      find.textContaining(
+        'Icarus can\'t read some changes saved on this computer',
+        skipOffstage: false,
+      ),
+      findsWidgets,
+    );
+
+    await reread({'a1'});
+    history.redoAction();
+    expect(at('a2'), const Offset(240, 250));
+    history
+      ..undoAction()
+      ..undoAction();
+    expect(at('a2'), const Offset(40, 50));
+    expect(at('a1'), const Offset(140, 150));
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
   });
 }
