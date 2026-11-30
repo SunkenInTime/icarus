@@ -3249,6 +3249,13 @@ Future<void> _run(Map<String, dynamic> step) async {
         [for (final name in value as List) name as String],
         Duration(seconds: ((step['seconds'] ?? 30) as num).toInt()),
       ));
+    case 'storeExpectMapTheme':
+      _log(await storeExpectMapTheme(
+        c,
+        value as String,
+        theme: step['theme'] as String?,
+        within: Duration(seconds: ((step['seconds'] ?? 30) as num).toInt()),
+      ));
     case 'storeExpectPage':
       _log(await storeExpectPage(
         c,

@@ -93,7 +93,6 @@ class _MapSelectorState extends ConsumerState<MapSelector>
       if (opening != null && _isOpen) _closePortal();
     });
     final MapValue currentMap = ref.watch(mapProvider).currentMap;
-    final changesEveryPage = !ref.watch(storeOwnedOpenProvider);
     final List<MapValue> availableMaps = Maps.mapNames.keys
         .where((mapValue) => Maps.availableMaps.contains(mapValue))
         .toList()
@@ -265,7 +264,6 @@ class _MapSelectorState extends ConsumerState<MapSelector>
                   name: Maps.mapNames[currentMap]!,
                   borderRadius: _innerRadius,
                   onTap: () {
-                    if (!changesEveryPage) return;
                     if (!_isOpen) {
                       _openPortal();
                     } else {

@@ -49,6 +49,7 @@ import 'package:icarus_library/icarus_library.dart'
         FromNewerBuild,
         StrategyContent,
         UnreadableElement,
+        UnreadablePageSettings,
         PageContent,
         Read,
         ReadableStrategy,
@@ -60,6 +61,7 @@ import 'package:icarus_library/icarus_library.dart' as store
         ElementDeleteOp,
         ElementPatchOp,
         ElementPayload,
+        KeepValue,
         MemoryStorage,
         OpRefusal,
         PageDeleteOp,
@@ -71,9 +73,12 @@ import 'package:icarus_library/icarus_library.dart' as store
         TrashedPage,
         RejectionReason,
         Row,
+        SetValue,
         StrategyOp,
         StrategyPatchOp;
+import 'package:icarus/const/maps.dart';
 import 'package:icarus/providers/map_provider.dart';
+import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/services/cloud_work_sent.dart';
 import 'package:icarus/providers/auth_provider.dart';
@@ -3030,6 +3035,213 @@ void main() {
     }, addStrategy: false, storage: storage);
   });
 
+  group('the map and theme of a store-owned strategy', () {
+    const profile = MapThemeProfilesProvider.immutableDefaultProfileId;
+    final palette = MapThemePalette(
+      baseColorValue: 0xFF102030,
+      detailColorValue: 0xFF405060,
+      highlightColorValue: 0xFF708090,
+    );
+
+    ReadableStrategy storeStrategy(World world) =>
+        world.rowOf((content) => content.strategy as ReadableStrategy);
+
+    ReadableStrategy serverStrategy(World world) =>
+        world.server.rows[strategyId]!.strategy;
+
+    void teammatePicks(World world, {String? map, String? theme}) {
+      world.server.teammate(
+        strategyId,
+        store.StrategyPatchOp(
+          opId: 'teammate-picks-${map ?? theme}',
+          expectedStrategyRevision: serverStrategy(world).revision,
+          mapData: map,
+          themeProfile:
+              theme == null ? const store.KeepValue() : store.SetValue(theme),
+        ),
+      );
+      world.store.record(servedAccount, strategyId, [
+        BaseArrived(
+          world.server.headerOf(strategyId),
+          session: world.cloud().queue.session.number,
+          point: world.server.stamp(),
+        ),
+      ]);
+    }
+
+    MapValue shownMap(_Editor editor) =>
+        editor.container.read(mapProvider).currentMap;
+
+    void settle(World world) => world.settle(const Duration(seconds: 30));
+
+    test('a map picked lands in the store and on the server', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+
+        editor.container.read(mapProvider.notifier).updateMap(MapValue.bind);
+        settle(world);
+
+        expect(storeStrategy(world).mapData, 'bind');
+        expect(serverStrategy(world).mapData, 'bind');
+        expect(shownMap(editor), MapValue.bind);
+        editor.expectStoreHoldsCanvas();
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test('a theme picked lands in the store and on the server', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+
+        editor.container.read(strategyThemeProvider.notifier).setProfile(
+              profile,
+            );
+        settle(world);
+
+        expect(storeStrategy(world).themeProfileId, profile);
+        expect(serverStrategy(world).themeProfileId, profile);
+        expect(storeStrategy(world).themeOverridePalette, isNull);
+        expect(serverStrategy(world).themeOverridePalette, isNull);
+        editor.expectStoreHoldsCanvas();
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a map picked and picked back before it was saved is not written over '
+        'a teammate\'s map that reaches the store after', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        final maps = editor.container.read(mapProvider.notifier);
+        maps.updateMap(MapValue.bind);
+        maps.updateMap(MapValue.ascent);
+        settle(world);
+        expect(storeStrategy(world).mapData, 'ascent');
+
+        editor.pressOffCanvas();
+        teammatePicks(world, map: 'haven');
+        world.settle();
+        expect(storeStrategy(world).mapData, 'haven');
+        expect(shownMap(editor), MapValue.ascent);
+        editor.edit(
+          (agents) => agents.updatePosition(const Offset(300, 400), 'a1'),
+        );
+        editor.releaseOffCanvas();
+
+        expect(storeStrategy(world).mapData, 'haven');
+        expect(serverStrategy(world).mapData, 'haven');
+        expect(shownMap(editor), MapValue.haven);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a theme picked while a map pick is saved sends only the theme, so a '
+        'teammate\'s map that reaches the store before the theme is sent '
+        'stays', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        editor.pressOffCanvas();
+        world.server.answerNext(strategyId, (call) async {
+          final applied = world.server.applyAll(call);
+          teammatePicks(world, map: 'haven');
+          return applied;
+        });
+        final disk = Completer<void>();
+        world.lease.holdNext = disk;
+        editor.container.read(mapProvider.notifier).updateMap(MapValue.bind);
+        world.async.flushMicrotasks();
+        final waiting = Completer<void>();
+        editor.container
+            .read(storeOwnedProvider.notifier)
+            .inTurn(() => waiting.future);
+        editor.container
+            .read(strategyThemeProvider.notifier)
+            .setProfile(profile);
+        disk.complete();
+        settle(world);
+        expect(storeStrategy(world).mapData, 'haven');
+        expect(storeStrategy(world).themeProfileId, isNull);
+        expect(shownMap(editor), MapValue.bind);
+
+        waiting.complete();
+        settle(world);
+        editor.releaseOffCanvas();
+
+        expect(serverStrategy(world).mapData, 'haven');
+        expect(serverStrategy(world).themeProfileId, profile);
+        expect(storeStrategy(world).mapData, 'haven');
+        expect(storeStrategy(world).themeProfileId, profile);
+        expect(shownMap(editor), MapValue.haven);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a map picked back after the store already held the first pick is '
+        'written over the store\'s', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        final maps = editor.container.read(mapProvider.notifier);
+        var pickedBack = false;
+        final listening = world.store.changes.listen((_) {
+          if (pickedBack) return;
+          pickedBack = true;
+          maps.updateMap(MapValue.ascent);
+        });
+        teammatePicks(world, map: 'bind');
+        maps.updateMap(MapValue.bind);
+        settle(world);
+        unawaited(listening.cancel());
+        expect(pickedBack, isTrue);
+
+        expect(storeStrategy(world).mapData, 'ascent');
+        expect(serverStrategy(world).mapData, 'ascent');
+        expect(shownMap(editor), MapValue.ascent);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a map, then a theme, then the map picked back, all before the store '
+        'redraws, leave the map and the theme in the store and on the server',
+        () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        expect(storeStrategy(world).themeOverridePalette, isNull);
+        final maps = editor.container.read(mapProvider.notifier);
+        final themes = editor.container.read(strategyThemeProvider.notifier);
+        final picks = <void Function()>[
+          () => themes.setOverride(palette),
+          () => maps.updateMap(MapValue.haven),
+        ];
+        final listening = world.store.changes.listen((_) {
+          if (picks.isNotEmpty) picks.removeAt(0)();
+        });
+        maps.updateMap(MapValue.bind);
+        settle(world);
+        unawaited(listening.cancel());
+        expect(picks, isEmpty);
+
+        final requested = palette.toJson();
+        for (final strategy in [storeStrategy(world), serverStrategy(world)]) {
+          expect(strategy.mapData, 'haven');
+          expect(strategy.themeProfileId, isNull);
+          expect(strategy.themeOverridePalette?.toJson(), requested);
+        }
+        expect(shownMap(editor), MapValue.haven);
+        editor.expectStoreHoldsCanvas();
+        editor.dispose();
+      }, addStrategy: false);
+    });
+  });
+
   group('the pages of a store-owned strategy', () {
     List<store.PageRow> storePages(World world) {
       Reading<StrategyContent>? read;
@@ -3264,6 +3476,54 @@ void main() {
           editor.faces.single,
           isA<CopyCannotCopyFace>()
               .having((face) => face.pageName, 'page', 'Page 1'),
+        );
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a page whose settings this build cannot read is not duplicated: '
+        'nothing is added and the player is told which page', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        world.secondPageOnServer();
+        final rows = world.server.rows[strategyId]!;
+        final settings =
+            rows.settingsOf('p2')!.toJson()! as Map<String, Object?>;
+        world.server.rows[strategyId] = rows.withRows([
+          UnreadablePageSettings(
+            pagePublicId: 'p2',
+            stored: {...settings, 'settings': 'not an object'},
+            problem: 'its settings are not an object',
+          ),
+        ]);
+        world.store.record(servedAccount, strategyId, [
+          BaseArrived(
+            world.server.headerOf(strategyId),
+            session: world.cloud().queue.session.number,
+            point: world.server.stamp(),
+          ),
+        ]);
+        settle(world);
+        editor.switchTo('p2');
+        world.show('p2');
+        expect(editor.notRead, isNull);
+        expect(
+          world.rowOf((content) => content.settings['p2']),
+          isA<UnreadablePageSettings>(),
+        );
+
+        editor.strategies.addPage();
+        settle(world);
+
+        expect(live(storePages(world)), [pageId, 'p2']);
+        expect(serverPages(world), [pageId, 'p2']);
+        expect(editor.shownPage, 'p2');
+        expect(
+          editor.faces,
+          contains(isA<CopyCannotCopyFace>()
+              .having((face) => face.pageName, 'page', 'Page 2')),
         );
         editor.dispose();
       }, addStrategy: false);

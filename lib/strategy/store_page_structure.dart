@@ -114,13 +114,22 @@ class StorePageStructure {
     required String sourcePageId,
     required String? name,
   }) =>
-      _commitOp((read) {
+      _commit((read, _) async {
         final pages = livePagesOf(read);
         final at = pages.indexWhere((page) => page.publicId == sourcePageId);
         final revision = _strategyRevision(read);
         if (at < 0 || revision == null) return null;
         final source = pages[at];
-        return PageAddOp(
+        final PageSettings? settings;
+        switch (read.settings[sourcePageId]) {
+          case ReadablePageSettings(settings: final readable):
+            settings = readable;
+          case UnreadablePageSettings():
+            return _Refuse(CopySourceUnreadable(sourcePageId));
+          case null:
+            settings = null;
+        }
+        return _Commit(PageAddOp(
           opId: const Uuid().v4(),
           pagePublicId: newPageId,
           sortIndex: at + 1,
@@ -128,12 +137,9 @@ class StorePageStructure {
           name: name ?? 'Page ${at + 2}',
           isAutoNamed: name == null,
           isAttack: source.isAttack,
-          settings: switch (read.settings[sourcePageId]) {
-            ReadablePageSettings(:final settings) => settings,
-            _ => null,
-          },
+          settings: settings,
           copyContentFromPagePublicId: sourcePageId,
-        );
+        ));
       });
 
   Future<PageChange> delete(
@@ -156,13 +162,13 @@ class StorePageStructure {
             },
           _ => null,
         };
-        return (
-          op: PageDeleteOp(
+        return _Commit(
+          PageDeleteOp(
             opId: const Uuid().v4(),
             pagePublicId: pageId,
             expectedStrategyRevision: revision,
           ),
-          made: seen == null ? null : MadeChecked(pagesAsSeen: {pageId: seen}),
+          seen == null ? null : MadeChecked(pagesAsSeen: {pageId: seen}),
         );
       });
 
@@ -278,12 +284,12 @@ class StorePageStructure {
   Future<PageChange> _commitOp(
           StrategyOp? Function(StrategyContent read) made) =>
       _commit((read, _) async => switch (made(read)) {
-            final op? => (op: op, made: null),
+            final op? => _Commit(op),
             null => null,
           });
 
   Future<PageChange> _commit(
-    Future<({StrategyOp op, HowMade? made})?> Function(
+    Future<_Build?> Function(
       StrategyContent read,
       StoreOwned owned,
     ) build,
@@ -306,10 +312,21 @@ class StorePageStructure {
             _report('The store could not read ${owned.strategyId}: $read.');
             return const PageChangeNotSaved();
         }
-        final made = await build(seen, owned);
+        final built = await build(seen, owned);
         if (ownership.session != session) return const PageChangeNotOwned();
-        if (made == null) return const PageChangeNotMade();
-        final op = made.op;
+        final StrategyOp op;
+        final HowMade? how;
+        switch (built) {
+          case _Commit(op: final commit, :final made):
+            op = commit;
+            how = made;
+          case _Refuse(:final refusal):
+            _report('The pages of ${owned.strategyId} were not changed: '
+                '$refusal.');
+            return PageChangeRefused(refusal);
+          case null:
+            return const PageChangeNotMade();
+        }
         final AnsweredBatch result;
         try {
           result = await owned.store.commitEachAs(
@@ -317,7 +334,7 @@ class StorePageStructure {
             owned.strategyId,
             [op],
             seen: seen,
-            made: made.made,
+            made: how,
           );
         } catch (error) {
           _report(
@@ -366,4 +383,21 @@ class StorePageStructure {
 
   void _report(String message) =>
       AppErrorReporter.reportWarning(message, source: 'store_page_structure');
+}
+
+sealed class _Build {
+  const _Build();
+}
+
+final class _Commit extends _Build {
+  const _Commit(this.op, [this.made]);
+
+  final StrategyOp op;
+  final HowMade? made;
+}
+
+final class _Refuse extends _Build {
+  const _Refuse(this.refusal);
+
+  final CommitRefusal refusal;
 }
