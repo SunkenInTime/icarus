@@ -1,0 +1,12 @@
+[
+  {
+    "seed": 245,
+    "issue": 992,
+    "failsWith": "the list counts"
+  },
+  {
+    "seed": 509,
+    "issue": 991,
+    "failsWith": "the store shows what the server does not hold"
+  }
+]

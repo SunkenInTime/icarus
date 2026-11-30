@@ -115,9 +115,9 @@ jobs:
           {
             echo "## Store model sweep"
             echo
-            echo "Nightly store model sweep of seeds $FIRST to $(( FIRST + 499 )) at ${GITHUB_SHA::9} failed ([run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)). These are failures of \`cloud_store_model_test.dart\`, not the queue model."
+            echo "Nightly store model sweep of seeds $FIRST to $(( FIRST + 499 )) at ${GITHUB_SHA::9} failed ([run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)). These are failures of \`cloud_store_model_test.dart\`, not the queue model. Seeds in \`test/cloud_store_model_known_failures.json\` that still fail with their listed message are left out."
             echo
-            grep -E '^SWEEP' packages/icarus_library/sweep.log > failures.txt || true
+            grep -E '^SWEEP|remove these' packages/icarus_library/sweep.log > failures.txt || true
             total=$(wc -l < failures.txt)
             echo '```'
             head -40 failures.txt
