@@ -162,6 +162,61 @@ void main() {
     );
   });
 
+  group('an answer the copy already holds', () {
+    late _CountingStore counting;
+
+    setUp(() => store = counting = _CountingStore());
+
+    test('is not written again for a minute after it was last written',
+        () async {
+      for (final second in [0, 10, 20, 30, 59]) {
+        await keepPage('a',
+            askedAt: second, elements: [agentRow('agent', 'a')]);
+        await store.writeShell(_scope, shellAnswer(['a']),
+            askedAt: _at(second), arrivedAt: _at(second));
+      }
+      expect(counting.writes, 2);
+      expect(
+        store.readPage(_scope, 'strategy', 'a')!.copiedAt!.isAtSameMomentAs(
+              _at(0),
+            ),
+        isTrue,
+      );
+    });
+
+    test('is written again after a minute, so the copy says when it was seen',
+        () async {
+      for (final second in [0, 30, 60, 90, 120]) {
+        await keepPage('a',
+            askedAt: second, elements: [agentRow('agent', 'a')]);
+      }
+      expect(counting.writes, 3);
+      expect(
+        store.readPage(_scope, 'strategy', 'a')!.copiedAt!.isAtSameMomentAs(
+              _at(120),
+            ),
+        isTrue,
+      );
+    });
+
+    test('is written at once when anything in it changed', () async {
+      await keepPage('a', askedAt: 0, elements: [agentRow('agent', 'a')]);
+      await keepPage('a',
+          askedAt: 5, elements: [agentRow('agent', 'a', revision: 2, x: 9)]);
+      await keepPage('a', askedAt: 6, elements: [
+        agentRow('agent', 'a', revision: 2, x: 9),
+        agentRow('other', 'a'),
+      ]);
+      await store.writeShell(_scope, shellAnswer(['a']),
+          askedAt: _at(0), arrivedAt: _at(0));
+      await store.writeShell(_scope, shellAnswer(['a', 'b'], revision: 2),
+          askedAt: _at(5), arrivedAt: _at(5));
+      expect(counting.writes, 5);
+      expect(store.readPage(_scope, 'strategy', 'a')!.elements, hasLength(2));
+      expect(store.readShell(_scope, 'strategy')!.pages, hasLength(2));
+    });
+  });
+
   for (final (name, open)
       in <(String, Future<CloudStrategyCopyStore> Function())>[
     ('memory', () async => MemoryCloudStrategyCopyStore()),
@@ -298,4 +353,14 @@ Future<CloudStrategyCopyStore> _openHiveStore() async {
     await dir.delete(recursive: true);
   });
   return HiveCloudStrategyCopyStore();
+}
+
+class _CountingStore extends MemoryCloudStrategyCopyStore {
+  var writes = 0;
+
+  @override
+  Future<void> writeEntry(String key, String value) {
+    writes++;
+    return super.writeEntry(key, value);
+  }
 }

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce_flutter/adapters.dart';
 import 'package:icarus/collab/cloud_library_copy.dart';
@@ -13,6 +14,8 @@ import 'package:icarus/const/hive_boxes.dart';
 /// The version of every entry in the copy. An entry at any other version,
 /// older or newer, is read as absent: the copy is a cache, never a record.
 const cloudStrategyCopyVersion = 1;
+
+const _rewriteUnchangedPageAfter = Duration(minutes: 1);
 
 /// A copy on this computer of the cloud strategies the signed-in account
 /// can open, read when the server can't answer.
@@ -325,7 +328,7 @@ abstract class CloudStrategyCopyStore implements CloudAccountCopy {
             key,
     ];
     return Future.wait([
-      writeEntry(key, _encodeEntry(merged)),
+      if (!_same(existing, merged)) writeEntry(key, _encodeEntry(merged)),
       if (gone.isNotEmpty) deleteEntries(gone),
     ]);
   }
@@ -369,6 +372,12 @@ abstract class CloudStrategyCopyStore implements CloudAccountCopy {
       },
     );
     final arrived = arrivedAt.millisecondsSinceEpoch;
+    if (previousArrival != null &&
+        arrived - previousArrival <
+            _rewriteUnchangedPageAfter.inMilliseconds &&
+        _same(existing, merged)) {
+      return Future.value();
+    }
     return writeEntry(
       key,
       _encodeEntry(
@@ -505,6 +514,9 @@ Map<String, dynamic>? _entry(String? raw) {
     return null;
   }
 }
+
+bool _same(Map<String, dynamic>? existing, Map<String, dynamic> merged) =>
+    existing != null && const DeepCollectionEquality().equals(existing, merged);
 
 Map<String, dynamic>? _answer(String? raw) {
   final answer = _entry(raw)?['answer'];
