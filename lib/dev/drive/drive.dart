@@ -1269,6 +1269,13 @@ Offset _point(Map<String, dynamic> step, String key, [int at = 0]) {
   return Offset(xy[at].toDouble(), xy[at + 1].toDouble());
 }
 
+String? _textOf(Widget widget) => switch (widget) {
+      Text(:final data?) => data,
+      Text(:final textSpan?) => textSpan.toPlainText(),
+      RichText(:final text) => text.toPlainText(),
+      _ => null,
+    };
+
 bool _isText(Widget widget, String text) =>
     (widget is Text &&
         (widget.data ?? widget.textSpan?.toPlainText()) == text) ||
@@ -2273,9 +2280,12 @@ Future<void> _run(Map<String, dynamic> step) async {
       }
     case 'waitText':
       final gone = step['gone'] == true;
+      final containing = step['containing'] == true;
       await _waitFor(() {
         try {
-          _centerOf((w) => _isText(w, value as String));
+          _centerOf((w) => containing
+              ? _textOf(w)?.contains(value as String) ?? false
+              : _isText(w, value as String));
           return !gone;
         } on StateError {
           return gone;

@@ -1503,7 +1503,7 @@
   "storeHeldOtherAccountBody": "これらの変更は別のアカウントでサインイン中に行われました。送信するにはそのアカウントでサインインしてください。",
   "storeHeldPageDeletedBody": "変更したページが削除されたため、そのページの{count, plural, other{{count}件の変更}}は保存されていません。変更はこのPCに残ります。",
   "storeHeldPageDeleteWaitsBody": "削除したページが最後に見た後に変更されたため、削除はまだ送信されていません。",
-  "storeHeldConflictBody": "チームメイトが先に同じものを変更しました。ページにはチームメイトの版が表示されています。{count, plural, other{あなたの{count}件の変更}}は破棄するまでここに保管されます。",
+  "storeHeldConflictBody": "チームメイトが先に同じものを変更しました。ページにはチームメイトの版が表示されています。{count, plural, other{あなたの{count}件の変更}}はここに保管されています。自分の変更に戻すか、破棄してください。",
   "storeHeldRefusedBody": "サーバーが{count, plural, other{{count}件の変更}}を受け付けませんでした。変更はこのPCに残ります。",
   "storeHeldCannotTellBody": "Icarusは{count, plural, other{{count}件の変更}}を送信しましたが、届いたか確認できません。変更はこのPCに残ります。",
   "storeHeldSignInBody": "セッションが終了しました。再度サインインすると変更が送信されます。",
@@ -1519,8 +1519,8 @@
   "storeHeldWaitingBehind": "後の変更が待機中です",
   "storeHeldWaitingBehindBody": "その後にあなたが加えた変更も待機中で、表示されたままです。破棄すると、それらも破棄されます。",
   "storeHeldUnsentConflict": "あなたの変更が送信される前にこれが変更されました",
-  "storeHeldUnsentConflictBody": "{count, plural, other{あなたの{count}件の変更が送信される前にこれが変更されました。ページにはあなたの版が表示されていますが、まだ送信されていません。送信しなければ、ページには保存済みの版が表示されます。}}",
-  "storeEditUnsentConflict": "あなたの変更が送信される前に、これは変更されました。あなたの変更はページに表示されたまま、同期ボタンで待機しています。",
+  "storeHeldUnsentConflictBody": "{count, plural, other{あなたの{count}件の変更が送信される前にこれが変更されました。ページにはあなたの版が表示されていますが、まだ送信されていません。送信するか、送信しなければページには保存済みの版が表示されます。}}",
+  "storeEditUnsentConflict": "あなたの変更が送信される前にこれが変更されました。あなたの版はページに残っています。送信するかどうかは同期ボタンで選べます。",
   "storeHeldBothConflicts": "あなたの変更の一部はページから外れ、一部はまだページに残っています。選択はすべてに適用されます。",
   "storeHeldItemGone": "変更したものは削除されたため、あなたの変更は破棄のみ可能です。",
   "storeUndoHeld": "この変更は同期ボタンで待機しているため、ここでは元に戻せません。同期ボタンで破棄してください。",
@@ -1529,5 +1529,12 @@
   "syncButtonDontSend": "送信しない",
   "deletedPageRestoreQueued": "ページを復元しています。このページの変更は同期ボタンで待機しています。",
   "storeHeldPageBack": "このページが戻りました。変更は送信を待っています",
-  "storeHeldPageBackBody": "{count, plural, other{変更したページが削除され、その後戻りました。このページの{count}件の変更は送信されておらず、破棄するまでこのPCに残ります。破棄すると、ページには保存された版が表示されます。}}"
+  "storeHeldPageBackBody": "{count, plural, other{変更したページが削除され、その後戻りました。このページの{count}件の変更は送信されておらず、破棄するまでこのPCに残ります。破棄すると、ページには保存された版が表示されます。}}",
+  "syncButtonPutMineBack": "自分の変更に戻す",
+  "syncButtonSendMine": "自分の版を送信",
+  "syncButtonGoToPage": "そのページに移動",
+  "storeKeepNotYet": "このページの最新版を待っています。届いたら自分の変更に戻せます。",
+  "storeKeepNotYetOffline": "接続の回復を待っています。ページの最新版が届いたら自分の変更に戻せます。",
+  "storeKeepChangedAgain": "選択している間に再び変更されました。ページには新しい版が表示されています。もう一度選んでください。",
+  "storeHeldOnOtherPage": "別のページにあります。そのページに移動して、見ながら選んでください。"
 }

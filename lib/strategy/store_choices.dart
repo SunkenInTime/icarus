@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:icarus_library/icarus_library.dart';
+import 'package:uuid/uuid.dart';
 
 sealed class HeldChoice {
   const HeldChoice();
@@ -315,3 +317,196 @@ Future<HeldChoice> discardPageBack(
     back.length,
   );
 }
+
+typedef ConflictRow = ({
+  String opId,
+  String? pageId,
+  bool onScreen,
+  bool unsent,
+  Version? shown,
+});
+
+List<ConflictRow> conflictRowsAsDrawn(
+  StrategyRead? drawn,
+  String? activePageId,
+) {
+  if (drawn
+      case StrategyContent(sync: CloudStrategy(:final queue, :final views))) {
+    return [
+      for (final entry in queue.entries)
+        if (entry case final PendingOp pending)
+          if (views[pending.id]?.state
+              case NeedsUser(
+                reason: final reason &&
+                    (ChangedUnseen() ||
+                        ChangedSinceDrawn() ||
+                        RefusedByServer(refusal: RejectedByServer()))
+              ))
+            (
+              opId: pending.id,
+              pageId: pagesNeeded(pending.op).firstOrNull,
+              onScreen: pagesNeeded(pending.op).isEmpty ||
+                  pagesNeeded(pending.op).contains(activePageId),
+              unsent: reason is ChangedUnseen,
+              shown: serverVersionAsDrawn(queue, targetOf(pending.op)),
+            ),
+    ];
+  }
+  return const [];
+}
+
+sealed class KeepOutcome {
+  const KeepOutcome();
+}
+
+final class Kept extends KeepOutcome {
+  const Kept();
+}
+
+final class KeepNotYet extends KeepOutcome {
+  const KeepNotYet();
+}
+
+final class KeepChangedAgain extends KeepOutcome {
+  const KeepChangedAgain();
+}
+
+final class KeepGone extends KeepOutcome {
+  const KeepGone();
+}
+
+final class KeepNotSaved extends KeepOutcome {
+  const KeepNotSaved(this.why);
+
+  final String why;
+}
+
+final class KeepOutOfScope extends KeepOutcome {
+  const KeepOutOfScope(this.why);
+
+  final String why;
+}
+
+final class KeepInDoubt extends KeepOutcome {
+  const KeepInDoubt();
+}
+
+Future<KeepOutcome> putMineBack(
+  LibraryStore store,
+  Account reader,
+  String strategyId,
+  List<ConflictRow> rows,
+) async {
+  final cloud = switch (await store.readStrategy(strategyId)) {
+    Found(value: StrategyContent(sync: final CloudStrategy cloud)) => cloud,
+    _ => null,
+  };
+  if (cloud == null) return const KeepNotSaved('the strategy is not stored');
+  final events = <QueueEvent>[];
+  for (final row in rows) {
+    if (!row.onScreen) continue;
+    final entry = cloud.queue.entry(row.opId);
+    if (entry is! PendingOp) return const KeepChangedAgain();
+    final written = encodeJson({
+      for (final MapEntry(:key, :value) in entry.op.toJson().entries)
+        key: switch ((key, value)) {
+          ('merge', final Map<String, Object?> merge) => {
+              for (final field in merge.entries)
+                if (field.key != 'base') field.key: field.value,
+            },
+          _ => value,
+        },
+      'opId': const Uuid().v4(),
+      if ((row.shown, _expectedKeyOf(entry.op)) case (final shown?, final key?))
+        key: shown.revisionOnTheWire,
+    });
+    switch (written) {
+      case Encoded(:final text):
+        switch (StrategyOp.decode(jsonDecode(text))) {
+          case Read(:final value):
+            events.add(UserKeptMine(
+              row.opId,
+              value,
+              authored: const AuthoredNoRow(),
+              shownVersion: row.shown,
+            ));
+          case CouldNotRead(:final problem):
+            return KeepNotSaved(problem);
+        }
+      case NotEncoded(:final problem):
+        return KeepNotSaved(problem);
+    }
+  }
+  if (events.isEmpty) return const KeepNotSaved('nothing held is on screen');
+  return switch (await store.record(reader, strategyId, events)) {
+    Saved(:final value) => _keepOutcomeOf([
+        for (final outcome in value.outcomes)
+          if (outcome case ReportNotApplicable(:final why)) why,
+      ]),
+    NothingToSave() => const KeepNotSaved('nothing to save'),
+    Refused(:final reason) => KeepNotSaved('$reason'),
+    NotSaved(:final failure) => KeepNotSaved('$failure'),
+    SaveInDoubt() => const KeepInDoubt(),
+  };
+}
+
+KeepOutcome _keepOutcomeOf(List<Inapplicable> why) {
+  final outcomes = why.map(_keepOutcomeOfOne).toList();
+  for (final first in [
+    (KeepOutcome outcome) => outcome is KeepOutOfScope,
+    (KeepOutcome outcome) => outcome is KeepGone,
+    (KeepOutcome outcome) => outcome is KeepChangedAgain,
+    (KeepOutcome outcome) => outcome is KeepNotYet,
+    (KeepOutcome outcome) => outcome is KeepNotSaved,
+  ]) {
+    if (outcomes.where(first).firstOrNull case final outcome?) return outcome;
+  }
+  return const Kept();
+}
+
+KeepOutcome _keepOutcomeOfOne(Inapplicable why) => switch (why) {
+      RowNotReadYet() => const KeepNotYet(),
+      RowChangedAgain() => const KeepChangedAgain(),
+      RowGone() => const KeepGone(),
+      ReplacementOutOfScope() => KeepOutOfScope('$why'),
+      NoSuchOp() ||
+      NotInThatState() ||
+      HeldBack() ||
+      NoSuchAttempt() ||
+      NotInAttempt() ||
+      NotOfAnotherLife() ||
+      OpIdTaken() ||
+      AlreadyHeld() ||
+      NotJson() ||
+      StandingBlocks() ||
+      OutOfOrder() ||
+      OtherClient() ||
+      OtherEntity() ||
+      PageBeingRestored() ||
+      StartedInAnotherLife() ||
+      OlderResult() ||
+      SameResult() ||
+      AnswerAlreadyHandled() ||
+      NothingSetAsideToDiscard() ||
+      NothingClaimed() ||
+      ConnectionAlreadyEnded() ||
+      FromAnEndedSession() =>
+        KeepNotSaved('$why'),
+    };
+
+String? _expectedKeyOf(StrategyOp op) => switch (op) {
+      ElementAddOp() ||
+      ElementPatchOp() ||
+      ElementDeleteOp() ||
+      ElementReorderOp() =>
+        'expectedElementRevision',
+      LineupGroupAddOp() ||
+      LineupGroupPatchOp() ||
+      LineupGroupDeleteOp() ||
+      LineupGroupReorderOp() =>
+        'expectedLineupRevision',
+      PagePatchOp() => 'expectedPageRevision',
+      PageSettingsPatchOp() => 'expectedPageContentRevision',
+      StrategyPatchOp() => 'expectedStrategyRevision',
+      _ => null,
+    };
