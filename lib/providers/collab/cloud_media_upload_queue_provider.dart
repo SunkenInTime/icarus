@@ -1608,11 +1608,13 @@ class CloudMediaUploadQueueNotifier
   }
 
   bool _canvasAheadOn(String strategyPublicId) {
-    if (ref.read(cloudStoreSwitchProvider) is CloudStoreOff) return false;
     final open = ref.read(strategyProvider);
     if (!open.isOpen || open.strategyId != strategyPublicId) return false;
     final save = ref.container.read(strategySaveStateProvider);
-    return save.storeOwned?.canvasAheadOfStore ?? save.isDirty;
+    return save.storeOwned?.canvasAheadOfStore ??
+        ref.container
+            .read(strategySaveStateProvider.notifier)
+            .canvasAheadOfQueue;
   }
 
   bool _opReferencesAsset(StrategyOp op, String assetPublicId) {
