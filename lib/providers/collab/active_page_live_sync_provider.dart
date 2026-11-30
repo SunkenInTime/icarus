@@ -25,6 +25,7 @@ import 'package:icarus_library/icarus_library.dart'
         ChangeHeldForUser,
         ChangeWritten,
         Committed,
+        LibraryStore,
         Row;
 
 class ActivePageLiveSyncState {
@@ -77,6 +78,22 @@ class ActivePageLiveSyncState {
 /// again.
 final lineupGroupMemoryRevisionProvider = StateProvider<int>((ref) => 0);
 
+enum DoubtResolved { landed, notLanded, changedSince }
+
+DoubtResolved resolvedDoubt({
+  required NormalizedEntity sent,
+  required NormalizedEntity? base,
+  required NormalizedEntity? row,
+}) {
+  if (row != null && entitiesEquivalent(sent, row)) {
+    return DoubtResolved.landed;
+  }
+  final asBefore = base == null
+      ? row == null || row.deleted
+      : row != null && entitiesEquivalent(base, row);
+  return asBefore ? DoubtResolved.notLanded : DoubtResolved.changedSince;
+}
+
 final activePageLiveSyncProvider =
     NotifierProvider<ActivePageLiveSyncNotifier, ActivePageLiveSyncState>(
   ActivePageLiveSyncNotifier.new,
@@ -125,6 +142,21 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
   final Map<String, int?> _pageAnsweredOn = {};
 
   final Map<String, RemoteEditorSnapshot> _drawnFrom = {};
+
+  final Map<EntitySyncKey,
+      ({NormalizedEntity sent, LibraryStore doubtedOn})> _sentInDoubt = {};
+
+  bool sentInDoubtOn(String pageId) =>
+      _sentInDoubt.keys.any((key) => key.pageId == pageId);
+
+  void _baseFromStore(EntitySyncKey key, NormalizedEntity? row) {
+    _sentInDoubt.remove(key);
+    if (row == null) {
+      _hydratedBaseByEntityKey.remove(key);
+    } else {
+      _hydratedBaseByEntityKey[key] = row;
+    }
+  }
 
   void noteLineupGroups(String pageId, Map<String, String> groupOf) =>
       _lineupGroupMemories.noteLineupGroups(pageId, groupOf);
@@ -189,6 +221,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
     _projectedWork = null;
     _pageAnsweredOn.clear();
     _drawnFrom.clear();
+    _sentInDoubt.clear();
     if (ref.exists(strategyOpQueueProvider)) {
       ref.read(strategyOpQueueProvider.notifier).forgetCanvasWork();
     }
@@ -206,6 +239,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
     final contextChanged = strategyPublicId != state.strategyPublicId ||
         activePageId != state.activePageId;
     if (strategyChanged) _forgetDrawnState();
+    if (contextChanged) _sentInDoubt.clear();
     state = state.copyWith(
       strategyPublicId: strategyPublicId,
       activePageId: activePageId,
@@ -309,6 +343,8 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
     }
     _hydratedBaseByEntityKey.removeWhere((key, _) => key.pageId == pageId);
     _hydratedBaseByEntityKey.addAll(remoteEntities);
+    _sentInDoubt.removeWhere(
+        (key, _) => key.pageId == pageId && !keepBaseFor.contains(key));
     _remoteAdoptionPending.removeWhere((key) => key.pageId == pageId);
     final remoteRevisions = Map<EntitySyncKey, int>.from(
       state.remoteBaseRevisionByEntity,
@@ -1174,12 +1210,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
   void takeStoreRow(RemoteEditorSnapshot drawn, EntitySyncKey key) {
     final pageId = key.pageId;
     if (pageId == null) return;
-    switch (normalizedRemoteEntities(drawn, pageId)[key]) {
-      case final row?:
-        _hydratedBaseByEntityKey[key] = row;
-      case null:
-        _hydratedBaseByEntityKey.remove(key);
-    }
+    _baseFromStore(key, normalizedRemoteEntities(drawn, pageId)[key]);
   }
 
   bool canvasStillSends(CanvasOf canvas, StoreEdit edit) {
@@ -1216,6 +1247,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
     final drawnLife = reads.storeReadOf(drawnFrom)?.strategyLife;
     if (drawnLife == null ||
         reads.storeReadOf(newest)?.strategyLife != drawnLife) {
+      _sentInDoubt.removeWhere((key, _) => key.pageId == pageId);
       return;
     }
     final rows = normalizedRemoteEntities(newest, pageId);
@@ -1230,16 +1262,44 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
     for (final key in {
       ...local.keys,
       ..._hydratedBaseByEntityKey.keys.where((key) => key.pageId == pageId),
+      ..._sentInDoubt.keys.where((key) => key.pageId == pageId),
     }) {
       final shown = local[key];
       final base = _hydratedBaseByEntityKey[key];
       final row = rows[key];
+      if (_sentInDoubt[key] case final doubt?) {
+        final resolved = resolvedDoubt(sent: doubt.sent, base: base, row: row);
+        if (resolved == DoubtResolved.landed) {
+          _baseFromStore(key, row);
+          continue;
+        }
+        if (identical(reads.storeOfRead(newest), doubt.doubtedOn)) continue;
+        _sentInDoubt.remove(key);
+        if (resolved == DoubtResolved.changedSince) {
+          final over = entitiesEquivalent(shown, doubt.sent) ? base : doubt.sent;
+          if (over != null) {
+            _hydratedBaseByEntityKey[key] = over.copyWith(mergeable: false);
+          }
+          continue;
+        }
+      }
       if (row == null || entitiesEquivalent(shown, base)) continue;
       if (base != null && row.revision < base.revision) continue;
       final lifeDrawn = lifeIn(drawnFrom, key);
       if (lifeDrawn != null && lifeDrawn != lifeIn(newest, key)) continue;
       if (entitiesEquivalent(shown, row) || entitiesEquivalent(base, row)) {
-        _hydratedBaseByEntityKey[key] = row;
+        _baseFromStore(key, row);
+      }
+    }
+  }
+
+  void storeInDoubt(StoreBatch batch, LibraryStore doubtedOn) {
+    if (state.strategyPublicId != batch.strategyPublicId) return;
+    for (final edit in batch.edits) {
+      final before = _hydratedBaseByEntityKey[edit.key];
+      if (!identical(before, batch.builtOn[edit.key])) continue;
+      if (_sent(edit, before) case final sent?) {
+        _sentInDoubt[edit.key] = (sent: sent, doubtedOn: doubtedOn);
       }
     }
   }
@@ -1248,6 +1308,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
     if (state.strategyPublicId != batch.strategyPublicId) return;
     final byOp = {for (final answer in answers) answer.opId: answer};
     for (final edit in batch.edits) {
+      _sentInDoubt.remove(edit.key);
       final before = _hydratedBaseByEntityKey[edit.key];
       if (!identical(before, batch.builtOn[edit.key])) continue;
       NormalizedEntity? stored(Row? row) =>
@@ -1268,7 +1329,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
         ChangeHeldForUser() => _sent(edit, before),
         null => null,
       };
-      if (base != null) _hydratedBaseByEntityKey[edit.key] = base;
+      if (base != null) _baseFromStore(edit.key, base);
     }
   }
 

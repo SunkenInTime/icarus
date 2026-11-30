@@ -32,7 +32,8 @@ import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
     show StoreOwned, storeOwnedProvider;
-import 'package:icarus_library/icarus_library.dart' show StrategyRead;
+import 'package:icarus_library/icarus_library.dart'
+    show LibraryStore, StrategyRead;
 
 export 'package:icarus/providers/collab/editor_draw_source.dart'
     show StorePageNotRead;
@@ -132,6 +133,11 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
 
   StrategyRead? storeReadOf(RemoteEditorSnapshot snapshot) => switch (_source) {
         final StoreDrawSource store => store.readOf(snapshot),
+        _ => null,
+      };
+
+  LibraryStore? storeOfRead(RemoteEditorSnapshot snapshot) => switch (_source) {
+        final StoreDrawSource store => store.readFrom(snapshot),
         _ => null,
       };
 

@@ -105,6 +105,7 @@ final class StoreDrawSource implements EditorDrawSource {
   final _rows = StoreRowsConverted();
   final Expando<bool> _notRead = Expando('notRead');
   final Expando<StrategyRead> _readOf = Expando('readOf');
+  final Expando<LibraryStore> _readFrom = Expando('readFrom');
   final _settled = Completer<void>();
   String? _strategyPublicId;
   String? _pagePublicId;
@@ -147,6 +148,11 @@ final class StoreDrawSource implements EditorDrawSource {
 
   StrategyRead? readOf(RemoteEditorSnapshot snapshot) =>
       _readOf[snapshot.shell];
+
+  LibraryStore? readFrom(RemoteEditorSnapshot snapshot) => switch (snapshot) {
+        RemoteEditorSnapshot(:final activePage?) => _readFrom[activePage],
+        _ => null,
+      };
 
   @override
   Future<void> watch() async {
@@ -579,12 +585,14 @@ final class StoreDrawSource implements EditorDrawSource {
       ContentShown() => false,
       ContentNotRead() => true,
     };
+    _readFrom[page] = readFrom;
     return _PageFound(page);
   }
 
   RemotePageSnapshot _upgraded(RemotePageSnapshot page, String mapData) {
     final upgraded = upgradeRemotePageSnapshot(page, mapData);
     if (_notRead[page] case final notRead?) _notRead[upgraded] = notRead;
+    if (_readFrom[page] case final store?) _readFrom[upgraded] = store;
     return upgraded;
   }
 

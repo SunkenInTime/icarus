@@ -596,6 +596,7 @@ final class RefusingLease implements StorageLease {
   var commits = 0;
   var readDelay = Duration.zero;
   var failReads = 0;
+  String? failEntriesUnder;
   Future<void>? holdCommits;
   var doubtNext = false;
 
@@ -629,10 +630,14 @@ final class RefusingLease implements StorageLease {
 
   @override
   Future<Stored<List<StoredEntry>>> entries(String area, String prefix) =>
-      _reading(
-        () => inner.entries(area, prefix),
-        const StorageFailed(DeviceFailure('the disk did not read it')),
-      );
+      switch (failEntriesUnder) {
+        final failing? when prefix.contains(failing) => Future.value(
+            const StorageFailed(DeviceFailure('the disk did not read it'))),
+        _ => _reading(
+            () => inner.entries(area, prefix),
+            const StorageFailed(DeviceFailure('the disk did not read it')),
+          ),
+      };
 
   @override
   Future<Committing> commit(List<Change> changes) async {
