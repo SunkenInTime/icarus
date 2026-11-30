@@ -2283,6 +2283,13 @@ String? _namedPage(StrategyOp op) => switch (op) {
   LineupGroupReorderOp(:final pagePublicId) => pagePublicId,
 };
 
+bool onRecordForUndo(Shown shown, LandedWork work) =>
+    _ownDelete(work) &&
+    switch (shown.highest[checkTargetOf(work.op)]) {
+      final shownAt? => shownAt >= work.version,
+      null => false,
+    };
+
 bool _ownDelete(LandedWork work) =>
     work.own && (work.op is ElementDeleteOp || work.op is LineupGroupDeleteOp);
 

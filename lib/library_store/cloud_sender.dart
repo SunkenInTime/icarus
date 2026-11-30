@@ -1570,7 +1570,8 @@ final class CloudSender implements LiveResults {
             Tally(stillGoing: > 0) => StallExit.lostSend,
             _ when Retiring.waitsForItsItem(cloud) =>
               StallExit.landedItemNotShown,
-            _ when cloud.queue.landed.isNotEmpty => StallExit.landedWork,
+            _ when Retiring.waitingForAResult(cloud).isNotEmpty =>
+              StallExit.landedWork,
             _ => StallExit.notBeingRead,
           },
       };
