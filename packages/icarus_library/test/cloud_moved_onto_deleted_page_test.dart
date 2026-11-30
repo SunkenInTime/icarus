@@ -56,7 +56,15 @@ void main() {
       isA<NeedsUser>().having(
         (state) => state.reason,
         'reason',
-        isA<RefusedByServer>(),
+        isA<RefusedByServer>().having(
+          (reason) => reason.refusal,
+          'refusal',
+          isA<RejectedByServer>().having(
+            (refusal) => refusal.reason,
+            'reason',
+            RejectionReason.revisionMismatch,
+          ),
+        ),
       ),
     );
     expect((client.queue.entry('move')! as PendingOp).op, mine);
