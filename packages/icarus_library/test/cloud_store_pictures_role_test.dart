@@ -4,6 +4,7 @@ import 'package:icarus_library/icarus_library.dart';
 import 'package:icarus_library/src/cloud/codec.dart';
 import 'package:test/test.dart';
 
+import 'cloud_server.dart';
 import 'cloud_store_support.dart';
 import 'cloud_support.dart';
 import 'store_support.dart';
@@ -284,7 +285,7 @@ void main() {
         await store0.close();
         final (engine, counts) = counting(MemoryEngine(storage));
         final store = await openCloudStore(engine);
-      await recordAll(store, [const AppRestarted(build: build)]);
+        await recordAll(store, [const AppRestarted(build: build)]);
         final server = withOp(
           withImage(),
           movePatch('server', elementId: 'e1'),
@@ -432,6 +433,115 @@ void main() {
         isFalse,
       );
     });
+
+    test('a page added as a copy shows the pictures stored for the '
+        "strategy's pages until its first read, then its own", () async {
+      final store = await adopted(MemoryStorage());
+      final copy = pageAdd('copy', 'page-c', copyFrom: 'page-a');
+      savedValue(
+        await store.commitAs(
+          testAccount,
+          strategyId,
+          copy,
+          seen: await seenIn(store),
+        ),
+      );
+      expect(picturesOn(await pageIn(store, 'page-c')), {'p1': picture('png')});
+
+      final server = Server()..rows = withImage();
+      final sent = await claimAll(store);
+      await recordAll(store, [
+        for (final op in sent.ops)
+          OpAnswered(sent.attempt, server.apply(clientId, op), point: tick()),
+      ]);
+      expect(picturesOn(await pageIn(store, 'page-c')), {'p1': picture('png')});
+
+      await recordAll(store, [
+        await arrivalIn(store, listAs(server.rows, editor)),
+      ]);
+      await recordAll(store, [
+        await arrivalIn(
+          store,
+          pageWith(server.rows, 'page-c', {'p1': picture('jpg')}),
+        ),
+      ]);
+      expect(picturesOn(await pageIn(store, 'page-c')), {'p1': picture('jpg')});
+    });
+
+    test('a copy of a copy made offline shows the original pictures', () async {
+      final store = await adopted(MemoryStorage());
+      for (final op in [
+        pageAdd('copy', 'page-c', copyFrom: 'page-a'),
+        pageAdd(
+          'copy-again',
+          'page-d',
+          copyFrom: 'page-c',
+          expected: 2,
+          sortIndex: 3,
+        ),
+      ]) {
+        savedValue(
+          await store.commitAs(
+            testAccount,
+            strategyId,
+            op,
+            seen: await seenIn(store),
+          ),
+        );
+      }
+      expect(picturesOn(await pageIn(store, 'page-d')), {'p1': picture('png')});
+    });
+
+    for (final order in [
+      ['page-a', 'page-b'],
+      ['page-b', 'page-a'],
+    ]) {
+      test('a page made here shows the same facts for a picture two pages '
+          'hold differently before and after a reopen, the pages read in '
+          'the order $order', () async {
+        final storage = MemoryStorage();
+        var store = await openCloudStore(MemoryEngine(storage));
+        final rows = withImage();
+        final facts = {'page-a': picture('png'), 'page-b': picture('jpg')};
+        savedValue(
+          await store.addCloudStrategy(
+            testAccount,
+            stamped(listAs(rows, editor)),
+            stampedPages([
+              for (final page in order)
+                pageWith(rows, page, {'p1': facts[page]!}),
+            ]),
+          ),
+        );
+        savedValue(
+          await store.commitAs(
+            testAccount,
+            strategyId,
+            pageAdd('copy', 'page-c', copyFrom: 'page-a'),
+            seen: await seenIn(store),
+          ),
+        );
+        final before = picturesOn(await pageIn(store, 'page-c'));
+        store = await reopened(store, storage);
+        expect(picturesOn(await pageIn(store, 'page-c')), before);
+      });
+    }
+
+    test(
+      'a blank page added to a strategy with no pictures shows none',
+      () async {
+        final store = await adopted(MemoryStorage(), pictures: const {});
+        savedValue(
+          await store.commitAs(
+            testAccount,
+            strategyId,
+            pageAdd('blank', 'page-c'),
+            seen: await seenIn(store),
+          ),
+        );
+        expect(picturesOn(await pageIn(store, 'page-c')), isEmpty);
+      },
+    );
 
     test('are deleted with their page', () async {
       final storage = MemoryStorage();

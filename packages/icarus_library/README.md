@@ -1663,7 +1663,11 @@ true only for a known owner or editor role while edit access is not lost: lost
 access wins over the stored role, and unknown never edits. A page whose
 content a stored result covers reads `ContentShown`, carrying its pictures; a
 page with content but no `assets/` row (stored before pictures were kept)
-reads `ContentNotRead`, and is read again. A picture an element names that
+reads `ContentNotRead`, and is read again. A page made here and not yet read
+carries the pictures stored for all the strategy's pages, as the app's own
+page made here does: a copy shows its original's. Where two pages hold
+different facts for one picture, the one under the greater page digest is
+used; nothing says it is the newer. A picture an element names that
 the map does not hold is one the server did not describe; the element's row
 keeps its reference either way. Only a result the queue takes stores either:
 an older result, one out of place, one deferred until the list shows its page,

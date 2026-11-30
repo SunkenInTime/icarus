@@ -15,7 +15,8 @@ import 'package:icarus/collab/pending_media_bytes_store.dart';
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
 import 'package:icarus/const/app_provider_container.dart';
-import 'package:icarus/collab/store_reads.dart' show StoreReadAnswered;
+import 'package:icarus/collab/store_reads.dart'
+    show LivePageAnswer, StoreReadAnswered;
 import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/library_store_open.dart' show appCanRead;
 import 'package:icarus/library_store/cloud_sender_provider.dart';
@@ -119,6 +120,7 @@ import 'package:toastification/toastification.dart';
 import '../collab/strategy_copy_fixtures.dart' show imageRow;
 import '../opens_now_support.dart';
 import 'cloud_sender_live_test.dart' show LivePageServer, stampOf, theList;
+import 'live_pages.dart' show elementFrom, openPage, remotePageOf;
 import 'sender_world.dart';
 import 'server_fixtures.dart' show pageId, servedAccount, strategyId;
 
@@ -4363,6 +4365,71 @@ void main() {
         );
         expect(editor.told, isEmpty);
         editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test('duplicating a served picture offline leaves the upload queue empty',
+        () {
+      inWorld((world) {
+        const picture = 'already-served';
+        final editor = _Editor.over(world, pictures: true);
+        expect(editor.open(), isTrue);
+        final c = editor.container;
+        final rows = world.server.rows[strategyId]!;
+        world.server.rows[strategyId] = rows.withRows([
+          elementFrom(imageRow('placement', pageId, picture)),
+        ]);
+        final source = remotePageOf(world);
+        world.sender.livePageArrived(
+          strategyId,
+          openPage,
+          servedAccount,
+          LivePageAnswer(
+              RemotePageSnapshot(
+                page: source.page,
+                content: source.content,
+                elements: source.elements,
+                lineups: source.lineups,
+                assetsById: const {
+                  picture: RemoteImageAsset(
+                      publicId: picture,
+                      provider: 'r2',
+                      fileExtension: '.png',
+                      width: 1,
+                      height: 1,
+                      url: 'https://images.example/served.png',
+                      legacyStoragePath: null),
+                },
+              ),
+              pagePublicId: pageId,
+              point: world.server.stamp()),
+        );
+        world.settle();
+        expect(
+            c
+                .read(remoteEditorSnapshotProvider)
+                .requireValue!
+                .assetsById[picture]
+                ?.uploadStatus,
+            'active');
+        world.connection = null;
+        c.read(_online.notifier).state = false;
+        c.read(pendingMediaBytesProvider.notifier).put((
+          accountId: servedAccount.subject,
+          strategyPublicId: strategyId,
+          assetPublicId: picture,
+        ), Uint8List.fromList([137, 80, 78, 71]));
+        world.settle();
+        expect(c.read(cloudMediaUploadQueueProvider).jobs, isEmpty);
+
+        editor.strategies.addPage();
+        settle(world);
+
+        expect(editor.shownPage, isNot(pageId));
+        expect(c.read(placedImageProvider).images.single.pictureId, picture);
+        final jobs = c.read(cloudMediaUploadQueueProvider).jobs;
+        editor.dispose();
+        expect(jobs.map((job) => job.assetPublicId), isEmpty);
       }, addStrategy: false);
     });
 
