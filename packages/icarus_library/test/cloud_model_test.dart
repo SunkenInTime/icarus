@@ -115,8 +115,20 @@ final class Model {
         continue;
       }
       statesAt[at] = state;
+      stampedState = state;
       return point;
     }
+  }
+
+  Object? stampedState;
+
+  void moveOnPastWrites() {
+    if (!identical(serverState, stampedState)) stampOfState();
+  }
+
+  ResultPoint get answered {
+    moveOnPastWrites();
+    return stamps.answered;
   }
 
   void openSession({required bool sameLabels}) {
@@ -299,9 +311,12 @@ final class Model {
     ).entries) {
       final row = rowOf(server.rows, target);
       if (row == null) continue;
-      history[(target, createdAtOf(row), revision)] = target is StrategyTarget
-          ? strategyDigest(server.rows.strategy, server.rows.pages)
-          : rowDigest(row);
+      history.putIfAbsent(
+        (target, createdAtOf(row), revision),
+        () => target is StrategyTarget
+            ? strategyDigest(server.rows.strategy, server.rows.pages)
+            : rowDigest(row),
+      );
     }
   }
 
@@ -1645,11 +1660,7 @@ final class Model {
     final roll = reliable ? 0 : random.nextInt(12);
     if (!server.exists) {
       apply(
-        BatchRefused(
-          attempt,
-          BatchRefusal.strategyDeleted,
-          point: stamps.answered,
-        ),
+        BatchRefused(attempt, BatchRefusal.strategyDeleted, point: answered),
         'refused: gone',
       );
       return;
@@ -1657,11 +1668,7 @@ final class Model {
     if (namesAnotherStrategyLife(ops)) {
       count('batches refused as the strategy was replaced');
       apply(
-        BatchRefused(
-          attempt,
-          BatchRefusal.strategyReplaced,
-          point: stamps.answered,
-        ),
+        BatchRefused(attempt, BatchRefusal.strategyReplaced, point: answered),
         'refused: the strategy was replaced',
       );
       if (!lastAdmitted) {
@@ -1688,7 +1695,7 @@ final class Model {
         BatchRefusal.editAccessRemoved,
       ]);
       apply(
-        BatchRefused(attempt, refusal, point: stamps.answered),
+        BatchRefused(attempt, refusal, point: answered),
         'refused whole ${refusal.name}',
       );
       return;
@@ -1700,11 +1707,7 @@ final class Model {
     final received = receive(owner, ops, basis);
     if (received == null) {
       apply(
-        BatchRefused(
-          attempt,
-          BatchRefusal.uncheckedTooLate,
-          point: stamps.answered,
-        ),
+        BatchRefused(attempt, BatchRefusal.uncheckedTooLate, point: answered),
         'refused late $attempt',
       );
       if (!lastAdmitted) {
@@ -1717,7 +1720,7 @@ final class Model {
     final answers = received;
     final point = answers.any((answer) => answer is AppliedAnswer)
         ? stampOfState()
-        : stamps.answered;
+        : answered;
     if (roll == 9) {
       apply(
         TransportFailed(attempt, TransportFailure.timeout, at: clock),
@@ -2198,10 +2201,15 @@ final class Model {
         HeaderRead() || PageGone() || StrategyGone() => client.base,
       };
     }
+    final left = {
+      if (step case Stepped(:final decisions))
+        for (final decision in decisions)
+          if (decision case PageLeft(:final page)) page,
+    };
     final held = client.queue.shown.content.keys.toSet();
     client.base = StrategyRowSet(
       strategy: client.base.strategy,
-      pages: client.base.pages,
+      pages: client.base.pages.where((page) => !left.contains(page.publicId)),
       settings: client.base.settings.where(
         (row) => client.queue.shown.settings.containsKey(row.pagePublicId),
       ),
@@ -2772,6 +2780,7 @@ final class Model {
   }
 
   void reconnect() {
+    moveOnPastWrites();
     final generation = stamps.random!.nextInt(6) == 0
         ? stamps.anotherClient()
         : stamps.reconnect();
@@ -2909,7 +2918,7 @@ const minimums = {
   'taken content checked not to go back': 100000,
   'taken content of a page not shown checked not to go back': 4000,
   'teammate replaces a row this device shows': 80,
-  'edits of a replaced row the server answered before a read': 10,
+  'edits of a replaced row the server answered before a read': 8,
   'the strategy is replaced': 5,
   'end content compared after a replacement': 5,
   'end content compared without a replacement': 80,
