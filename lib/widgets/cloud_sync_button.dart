@@ -196,19 +196,24 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       _resolutionError = null;
     });
     final ownership = ref.read(storeOwnedProvider.notifier);
-    final chosen = await ownership.inTurn(
-      () => choose(owned.store, owned.reader, owned.strategyId),
-    );
-    if (!mounted) return;
-    setState(() {
-      _isResolving = false;
-      _resolutionError = switch (chosen) {
-        ChoiceSaved() || NothingHeld() => null,
-        ChoiceNotSaved() => l10n.storeChoiceFailed,
-        ChoiceInDoubt() => l10n.storeChoiceInDoubt,
-      };
-    });
-    if (_resolutionError == null) _popoverController.hide();
+    HeldChoice chosen = const ChoiceInDoubt();
+    try {
+      chosen = await ownership.inTurn(
+        () => choose(owned.store, owned.reader, owned.strategyId),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isResolving = false;
+          _resolutionError = switch (chosen) {
+            ChoiceSaved() || NothingHeld() => null,
+            ChoiceNotSaved() => l10n.storeChoiceFailed,
+            ChoiceInDoubt() => l10n.storeChoiceInDoubt,
+          };
+        });
+        if (_resolutionError == null) _popoverController.hide();
+      }
+    }
   }
 
   Future<void> _retryPictures() async {

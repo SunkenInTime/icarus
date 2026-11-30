@@ -196,8 +196,9 @@ bool storeChangeTouches(StoreChange change, String strategyPublicId) =>
       StrategyEdited(:final summary) ||
       StrategyRefreshed(:final summary) =>
         summary.publicId == strategyPublicId,
-      LibraryEdited(:final summaries) =>
-        summaries.any((summary) => summary.publicId == strategyPublicId),
+      LibraryEdited(:final summaries, :final removedStrategies) =>
+        summaries.any((summary) => summary.publicId == strategyPublicId) ||
+            removedStrategies.contains(strategyPublicId),
       StrategyRefused(strategyPublicId: final refused) =>
         refused == strategyPublicId,
       StoredResultsDropped() || StoredTrashUnreadable() => false,

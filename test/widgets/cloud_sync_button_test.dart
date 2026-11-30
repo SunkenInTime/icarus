@@ -337,10 +337,12 @@ class _DeletedPageSession extends StrategyPageSessionNotifier {
   _DeletedPageSession({
     required this.leaves,
     this.restore = const PageBack(),
+    this.pageBackMeanwhile = false,
   });
 
   final bool leaves;
   final RestoreResult restore;
+  final bool pageBackMeanwhile;
   int leaveCount = 0;
   int restoreCount = 0;
 
@@ -359,14 +361,16 @@ class _DeletedPageSession extends StrategyPageSessionNotifier {
   @override
   Future<bool> leaveDeletedPage() async {
     leaveCount += 1;
-    if (leaves) setStateForTest(state.copyWith(clearDeletedPage: true));
+    if (leaves || pageBackMeanwhile) {
+      setStateForTest(state.copyWith(clearDeletedPage: true));
+    }
     return leaves;
   }
 
   @override
   Future<RestoreResult> restoreDeletedPage() async {
     restoreCount += 1;
-    if (restore is PageBack) {
+    if (restore is PageBack || pageBackMeanwhile) {
       setStateForTest(state.copyWith(clearDeletedPage: true));
     }
     return restore;
@@ -2385,8 +2389,13 @@ void main() {
       bool deletedBeforeMount = false,
       RestoreResult restore = const PageBack(),
       List<String>? offered,
+      bool pageBackMeanwhile = false,
     }) async {
-      final session = _DeletedPageSession(leaves: leaves, restore: restore);
+      final session = _DeletedPageSession(
+        leaves: leaves,
+        restore: restore,
+        pageBackMeanwhile: pageBackMeanwhile,
+      );
       final container = ProviderContainer(overrides: [
         strategyProvider.overrideWith(_CloudStrategyProvider.new),
         strategyOpQueueProvider.overrideWith(_SettledOpQueue.new),
@@ -2518,6 +2527,42 @@ void main() {
       await tester.pumpAndSettle();
       expect(session.restoreCount, 0);
       expect(session.leaveCount, 1);
+    });
+
+    testWidgets(
+        'a page back on the list while Discard changes is under way closes '
+        'the notice without an error', (tester) async {
+      final session = await pumpButton(
+        tester,
+        leaves: false,
+        pageBackMeanwhile: true,
+      );
+
+      await tester.tap(find.text('Discard changes'));
+      await tester.pumpAndSettle();
+
+      expect(session.leaveCount, 1);
+      expect(find.text('This page was deleted'), findsNothing);
+      expect(find.textContaining('Could not'), findsNothing);
+    });
+
+    testWidgets(
+        'a page back on the list while Restore page is under way closes the '
+        'notice without an error, though the restore says it failed',
+        (tester) async {
+      final session = await pumpButton(
+        tester,
+        leaves: false,
+        restore: const RestoreFailed(),
+        pageBackMeanwhile: true,
+      );
+
+      await tester.tap(find.text('Restore page'));
+      await tester.pumpAndSettle();
+
+      expect(session.restoreCount, 1);
+      expect(find.text('This page was deleted'), findsNothing);
+      expect(find.textContaining('Could not'), findsNothing);
     });
 
     testWidgets('a restore that fails says so and keeps both choices',

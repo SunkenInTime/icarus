@@ -58,6 +58,9 @@ class _DeletedPageDialogState extends ConsumerState<DeletedPageDialog> {
 
   bool get _isBusy => _isRestoring || _isLeaving;
 
+  bool get _noticeCleared =>
+      ref.read(strategyPageSessionProvider).deletedPage != widget.page;
+
   Future<void> _restore() async {
     final l10n = context.l10n;
     setState(() {
@@ -68,6 +71,10 @@ class _DeletedPageDialogState extends ConsumerState<DeletedPageDialog> {
         .read(strategyPageSessionProvider.notifier)
         .restoreDeletedPage();
     if (!mounted) return;
+    if (outcome is! PageBack && outcome is! RestoreQueued && _noticeCleared) {
+      Navigator.of(context).pop();
+      return;
+    }
     switch (outcome) {
       case PageBack():
         Navigator.of(context).pop();
@@ -101,7 +108,7 @@ class _DeletedPageDialogState extends ConsumerState<DeletedPageDialog> {
     final left =
         await ref.read(strategyPageSessionProvider.notifier).leaveDeletedPage();
     if (!mounted) return;
-    if (left) {
+    if (left || _noticeCleared) {
       Navigator.of(context).pop();
       return;
     }
