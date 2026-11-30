@@ -1,6 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icarus/collab/store_reads.dart';
-import 'package:icarus/library_store/call_governor.dart';
 import 'package:icarus/strategy/store_choices.dart';
 import 'package:icarus_library/icarus_library.dart';
 
@@ -149,16 +147,6 @@ void main() {
       );
       world.sender.release();
       world.settle(const Duration(seconds: 30));
-      world.sender
-        ..liveOpened(strategyId, const ReadOfList())
-        ..liveArrived(
-          strategyId,
-          const ReadOfList(),
-          servedAccount,
-          world.server.answerNow(ReadCall(strategyId, null, servedAccount))
-              as StoreReadAnswered,
-        );
-      world.settle(const Duration(seconds: 1));
 
       var changes = 0;
       final counting = world.store.changes.listen((_) => changes++);
