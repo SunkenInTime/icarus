@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:icarus/library_rows/strategy_as_rows.dart';
 import 'package:icarus_library/icarus_library.dart';
 
@@ -88,6 +90,21 @@ final class PicturesHeld {
 }
 
 Future<PicturesHeld> picturesHeld(
+  LibraryStore store,
+  String strategyPublicId,
+  Set<String> pictureIds,
+) async {
+  var changed = false;
+  final watching = store.changes.listen((_) => changed = true);
+  try {
+    final scanned = await _scan(store, strategyPublicId, pictureIds);
+    return changed ? PicturesHeld(scanned.held, complete: false) : scanned;
+  } finally {
+    unawaited(watching.cancel());
+  }
+}
+
+Future<PicturesHeld> _scan(
   LibraryStore store,
   String strategyPublicId,
   Set<String> pictureIds,

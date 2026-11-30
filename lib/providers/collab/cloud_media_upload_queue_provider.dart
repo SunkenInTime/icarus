@@ -258,7 +258,7 @@ class CloudMediaUploadQueueNotifier
   final Set<String> _uploadCompletingJobs = {};
   final Set<String> _uploadCompletedJobs = {};
   final Map<String, CloudMediaUploadJob> _jobsByStorageKey = {};
-  final Set<String> _restoredStagedJobIds = {};
+  final Set<String> _stagedJobsToRecheck = {};
   final Map<String, _MediaOutboxMutation> _unverifiedByStorageKey = {};
 
   /// Jobs that wait, not uploading, until a check finds whether anything
@@ -285,7 +285,7 @@ class CloudMediaUploadQueueNotifier
         (job) => MapEntry(durableCloudMediaOutboxStorageKey(job), job),
       ),
     );
-    _restoredStagedJobIds.addAll(
+    _stagedJobsToRecheck.addAll(
       loaded.jobs
           .where((job) => !job.referenceDurable)
           .map(durableCloudMediaOutboxStorageKey),
@@ -1574,7 +1574,7 @@ class CloudMediaUploadQueueNotifier
             onlyIf: () => _isCurrent(job),
           );
         } else if (localReference == false &&
-            _restoredStagedJobIds.contains(key)) {
+            _stagedJobsToRecheck.contains(key)) {
           await _deleteJob(
             job,
             when: (current) =>
@@ -1778,7 +1778,7 @@ class CloudMediaUploadQueueNotifier
           for (final job in jobs) {
             final key = durableCloudMediaOutboxStorageKey(job);
             _jobsByStorageKey[key] = job;
-            if (job.referenceDurable) _restoredStagedJobIds.remove(key);
+            if (job.referenceDurable) _stagedJobsToRecheck.remove(key);
           }
           for (final key in keys) {
             _unverifiedByStorageKey.remove(key);
@@ -1831,13 +1831,19 @@ class CloudMediaUploadQueueNotifier
           }
           if (store.holds(current.assetPublicId) != false) {
             keptForTheStore?.call();
+            if (!current.referenceDurable) {
+              _stagedJobsToRecheck.add(key);
+              if (!(_retryTimer?.isActive ?? false)) {
+                _scheduleRetryForNextEligibleJob();
+              }
+            }
             return null;
           }
         }
         try {
           await _store.remove(current);
           _jobsByStorageKey.remove(key);
-          _restoredStagedJobIds.remove(key);
+          _stagedJobsToRecheck.remove(key);
           _referenceCheckDue.remove(key);
           _unverifiedByStorageKey.remove(key);
           _stopAttemptWhoseJobChanged();

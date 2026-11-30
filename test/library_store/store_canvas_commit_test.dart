@@ -15,7 +15,9 @@ import 'package:icarus/collab/pending_media_bytes_store.dart';
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
 import 'package:icarus/const/app_provider_container.dart';
+import 'package:icarus/collab/store_reads.dart' show StoreReadAnswered;
 import 'package:icarus/library_store/cloud_sender.dart';
+import 'package:icarus/library_store/library_store_open.dart' show appCanRead;
 import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/library_store/store_pictures.dart';
@@ -31,6 +33,7 @@ import 'package:icarus_library/icarus_library.dart'
     show
         BaseArrived,
         ChangedUnseen,
+        CouldNotRead,
         DeletedElement,
         OpAnswer,
         DeletedLineupGroup,
@@ -41,6 +44,7 @@ import 'package:icarus_library/icarus_library.dart'
         LivePage,
         NeedsUser,
         PageContent,
+        Read,
         ReadableStrategy,
         Reading,
         StrategyRead;
@@ -85,6 +89,7 @@ import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 import 'package:toastification/toastification.dart';
 
+import '../collab/strategy_copy_fixtures.dart' show imageRow;
 import '../opens_now_support.dart';
 import 'cloud_sender_live_test.dart' show LivePageServer, stampOf, theList;
 import 'sender_world.dart';
@@ -2391,6 +2396,90 @@ void main() {
           .then((value) => answer = value);
       world.async.flushMicrotasks();
       expect(answer?.holds(image), isTrue);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a server result that names a picture, taken between the scan\'s page '
+      'read and its last read, leaves the answer "can\'t tell"', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      final rows = world.server.rows[strategyId]!;
+      final first =
+          rows.elementsOn(pageId).first.toJson()! as Map<String, Object?>;
+      world.server.rows[strategyId] = rows.withRows([
+        switch (ElementRow.decode({
+          ...first,
+          'publicId': 'image-r',
+          'sortIndex': 60,
+          'revision': 1,
+          'createdAt': firstLife + 60,
+          'payload': imageRow('image-r', pageId, 'pic-r')['payload'],
+        }, canRead: appCanRead.element)) {
+          Read(:final value) => value,
+          CouldNotRead(:final problem) => throw StateError(problem),
+        },
+      ]);
+
+      final session = world.cloud().queue.session.number;
+      final read = (world.server.answerNow(
+        ReadCall(strategyId, pageId, servedAccount),
+      ) as StoreReadAnswered)
+          .base;
+      PicturesHeld? answer;
+      picturesHeld(world.store, strategyId, {'pic-r'})
+          .then((value) => answer = value);
+      world.store.readStrategy(strategyId).then((_) {
+        world.store.record(servedAccount, strategyId, [
+          BaseArrived(read, session: session, point: world.server.stamp()),
+        ]);
+      });
+      world.async.flushMicrotasks();
+      expect(editor.storeElement('image-r'), isA<LiveElement>());
+      expect(answer?.holds('pic-r'), isNull);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a staged upload discarded while the canvas is ahead is kept, then goes '
+      'with its bytes once the strategy is settled, without a restart', () {
+    _mountToastOverlay();
+    inWorld((world) {
+      final editor = _Editor.over(world, pictures: true);
+      expect(editor.open(), isTrue);
+      final c = editor.container;
+      const picture = 'pic-cancelled';
+      final key = (
+        accountId: servedAccount.subject,
+        strategyPublicId: strategyId,
+        assetPublicId: picture,
+      );
+      c
+          .read(pendingMediaBytesProvider.notifier)
+          .put(key, Uint8List.fromList([137, 80, 78, 71, 9]));
+      c.read(cloudMediaUploadQueueProvider.notifier).enqueuePlacedImageUpload(
+            imagePublicId: picture,
+            strategyPublicId: strategyId,
+            fileExtension: '.png',
+          );
+      world.async.flushMicrotasks();
+      expect(c.read(cloudMediaUploadQueueProvider).jobs, hasLength(1));
+
+      c.read(agentProvider.notifier).addAgent(_agent('z', const Offset(5, 5)));
+      expect(editor.saveState.storeOwned?.canvasAheadOfStore, isTrue);
+      c.read(cloudMediaUploadQueueProvider.notifier).discardStagedUpload(
+            picture,
+          );
+      world.async.flushMicrotasks();
+      expect(c.read(cloudMediaUploadQueueProvider).jobs, hasLength(1));
+
+      world.settle(const Duration(seconds: 90));
+      expect(c.read(cloudMediaUploadQueueProvider).jobs, isEmpty);
+      expect(c.read(pendingMediaBytesProvider.notifier).bytesFor(key), isNull);
+      expect(c.read(cloudSyncStatusProvider), CloudSyncStatus.synced);
       editor.dispose();
     }, addStrategy: false);
   });
