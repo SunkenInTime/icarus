@@ -1447,6 +1447,7 @@
   "storePageChangePageGone": "该页面已被删除，所以你对它的更改没有保存。",
   "storePageChangeNotSaved": "Icarus 无法在这台电脑上保存你对页面的更改。请重试。",
   "storePageChangeInDoubt": "Icarus 无法确定你对页面的更改是否已保存。资料库重新打开后，页面会恢复正确。",
+  "storeMapThemeInDoubt": "Icarus 无法确定你对地图或主题的更改是否已保存。资料库重新打开后，将显示已保存的地图和主题。",
   "storeCopyNeedsContent": "“{name}”还没有在这台电脑上加载，所以无法复制。请在联网时打开它，然后重试。",
   "storeCopyCannotCopy": "“{name}”包含这个版本的 Icarus 无法复制的内容，所以没有复制。请更新 Icarus 后重试。",
   "storeEditHeldItemGone": "队友先删除或替换了这项内容，所以你的更改没有发送。它保存在同步按钮中，你最新的编辑保存后，页面会显示队友的版本。",

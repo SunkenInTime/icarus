@@ -52,6 +52,11 @@ final class StoreStrategyParts {
       };
 
   Future<HeldReason?> handOver(StoreOwned owned) async {
+    final held = await _handOver(owned);
+    return _marks.anyMarked ? held : null;
+  }
+
+  Future<HeldReason?> _handOver(StoreOwned owned) async {
     for (var tries = 0;; tries++) {
       final read = await owned.store.readStrategy(strategyId);
       if (!stillOwned()) return HeldReason.strategyMissing;
@@ -73,7 +78,6 @@ final class StoreStrategyParts {
       if (shown == null) return HeldReason.pageMissing;
       final stored = _storedIn(row);
       final sent = <StrategyPart, PartSent>{};
-      var redraw = false;
       for (final part in StrategyPart.values) {
         switch (_marks.stepOf(
           part,
@@ -87,13 +91,8 @@ final class StoreStrategyParts {
                 marks.answered(part, builtAt: marks.generationOf(part)));
           case final PartSent step:
             sent[part] = step;
-          case PartChangedSince(:final builtAt):
-            _mark((marks) => marks.answered(part, builtAt: builtAt));
-            redraw = true;
-            tell(const UndoneFace(UndoneWhat.mapOrTheme, UndoneWhy.changed));
         }
       }
-      if (redraw) _redraw();
       if (sent.isEmpty) return null;
       final op = storeOpOf(app.StrategyPatchOp(
         opId: const Uuid().v4(),
@@ -116,10 +115,8 @@ final class StoreStrategyParts {
         );
       } catch (error) {
         if (!stillOwned()) return HeldReason.strategyMissing;
-        _inDoubt(sent);
         report('Committing the map or theme of $strategyId threw: $error.');
-        tell(const SaveInDoubtFace());
-        return HeldReason.saveInDoubt;
+        return _inDoubt(sent);
       }
       if (!stillOwned()) return HeldReason.strategyMissing;
       switch (result) {
@@ -165,11 +162,9 @@ final class StoreStrategyParts {
               return HeldReason.libraryWriteFailed;
           }
         case SaveInDoubt(:final failure):
-          _inDoubt(sent);
           report('The store lost the answer to the map or theme of '
               '$strategyId: $failure.');
-          tell(const SaveInDoubtFace());
-          return HeldReason.saveInDoubt;
+          return _inDoubt(sent);
       }
     }
   }
@@ -209,10 +204,11 @@ final class StoreStrategyParts {
     }
   }
 
-  void _inDoubt(Map<StrategyPart, PartSent> sent) {
-    for (final MapEntry(key: part, value: step) in sent.entries) {
-      _mark((marks) => marks.inDoubt(part, step));
-    }
+  HeldReason _inDoubt(Map<StrategyPart, PartSent> sent) {
+    _answered(sent);
+    tell(const MapThemeInDoubtFace());
+    _redraw();
+    return HeldReason.saveInDoubt;
   }
 
   void _redraw() =>

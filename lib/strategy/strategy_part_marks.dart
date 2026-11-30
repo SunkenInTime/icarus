@@ -40,7 +40,7 @@ sealed class PartMark {
 
   bool get marked => switch (this) {
         Unmarked() => false,
-        Picked() || SentInDoubt() => true,
+        Picked() => true,
       };
 }
 
@@ -51,14 +51,6 @@ final class Unmarked extends PartMark {
 final class Picked extends PartMark {
   const Picked(this.generation);
 
-  final int generation;
-}
-
-final class SentInDoubt extends PartMark {
-  const SentInDoubt(this.sent, this.before, this.generation);
-
-  final PartValue sent;
-  final PartValue before;
   final int generation;
 }
 
@@ -75,16 +67,9 @@ final class PartShown extends PartStep {
 }
 
 final class PartSent extends PartStep {
-  const PartSent(this.value, this.before, this.builtAt);
+  const PartSent(this.value, this.builtAt);
 
   final PartValue value;
-  final PartValue before;
-  final int builtAt;
-}
-
-final class PartChangedSince extends PartStep {
-  const PartChangedSince(this.builtAt);
-
   final int builtAt;
 }
 
@@ -104,44 +89,25 @@ final class PartMarks {
 
   PartMarks picked(StrategyPart part) {
     final generation = generationOf(part) + 1;
-    return _with(
-      part,
-      switch (of(part)) {
-        final SentInDoubt doubt => doubt,
-        Unmarked() || Picked() => Picked(generation),
-      },
-      generation: generation,
-    );
+    return _with(part, Picked(generation), generation: generation);
   }
 
   PartStep stepOf(
     StrategyPart part, {
     required PartValue shown,
     required PartValue stored,
-  }) {
-    final generation = generationOf(part);
-    final mark = of(part);
-    if (mark.marked && shown.sameAs(stored)) return const PartShown();
-    return switch (mark) {
-      Unmarked() => const PartLeft(),
-      Picked() => PartSent(shown, stored, generation),
-      SentInDoubt(:final sent, :final before)
-          when stored.sameAs(sent) || stored.sameAs(before) =>
-        PartSent(shown, stored, generation),
-      SentInDoubt() => PartChangedSince(generation),
-    };
-  }
+  }) =>
+      switch (of(part)) {
+        Unmarked() => const PartLeft(),
+        Picked() when shown.sameAs(stored) => const PartShown(),
+        Picked() => PartSent(shown, generationOf(part)),
+      };
 
   PartMarks answered(StrategyPart part, {required int builtAt}) => _with(
         part,
         generationOf(part) == builtAt
             ? const Unmarked()
             : Picked(generationOf(part)),
-      );
-
-  PartMarks inDoubt(StrategyPart part, PartSent sent) => _with(
-        part,
-        SentInDoubt(sent.value, sent.before, sent.builtAt),
       );
 
   PartMarks _with(StrategyPart part, PartMark mark, {int? generation}) =>
