@@ -30,9 +30,14 @@ void main() {
         const StoreSending(2),
       ),
       (
+        'waiting for a read before sending',
+        stored(tally(waiting: {Underway.awaitingResult: 2})),
+        const StoreSending(2, how: SendingHow.awaitingRead),
+      ),
+      (
         'an answer lost',
         stored(tally(waiting: {Underway.answerUnknown: 1})),
-        const StoreSending(1, answerUnknown: true),
+        const StoreSending(1, how: SendingHow.answerUnknown),
       ),
       (
         'a teammate changed it first',
@@ -41,7 +46,11 @@ void main() {
           Attention.rejectedByServer: 1,
           Attention.waitingOnRefused: 1,
         })),
-        StoreNeedsUser(3, const {HeldFor.conflict: 2}),
+        StoreNeedsUser(3, const {
+          HeldFor.conflict: 1,
+          HeldFor.unsentConflict: 1,
+          HeldFor.waitingBehind: 1,
+        }),
       ),
       (
         'needing the player with nothing counted',
@@ -51,7 +60,7 @@ void main() {
       (
         'only waiting behind a refusal',
         stored(tally(attention: {Attention.waitingOnRefused: 2})),
-        StoreNeedsUser(2, const {HeldFor.refused: 2}),
+        StoreNeedsUser(2, const {HeldFor.waitingBehind: 2}),
       ),
       (
         'each attention reason',
@@ -177,7 +186,9 @@ void main() {
       ),
       (
         'an answer lost',
-        const StoreSyncFacts(open: StoreSending(1, answerUnknown: true)),
+        const StoreSyncFacts(
+          open: StoreSending(1, how: SendingHow.answerUnknown),
+        ),
         const AnswerUnknown(1),
       ),
       (
@@ -287,6 +298,23 @@ void main() {
           open: storeAheadOf(Outstanding(Face.needsYou, Tally.empty))),
       HeldForYou(const {HeldFor.refused: 0}),
     ));
+    faces.addAll([
+      (
+        'waiting for a read before sending',
+        const StoreSyncFacts(
+          open: StoreSending(2, how: SendingHow.awaitingRead),
+        ),
+        const AwaitingRead(2),
+      ),
+      (
+        'a canvas ahead of a store waiting for a read',
+        const StoreSyncFacts(
+          open: StoreSending(2, how: SendingHow.awaitingRead),
+          canvasAheadOfStore: true,
+        ),
+        const SendingWork(2),
+      ),
+    ]);
     for (final (name, facts, expected) in faces) {
       expect(storeSyncFaceOf(facts), expected, reason: name);
     }
@@ -309,6 +337,43 @@ void main() {
       HeldFor.notConfirmedHere,
       reason: 'an unconfirmed write leads over view only, so the tooltip '
           'shows it and keeps the View only prefix',
+    );
+  });
+
+  test('every held reason keeps its own action next to the others', () {
+    for (final (held, actions) in [
+      ({HeldFor.conflict: 1}, [HeldAction.discardMine]),
+      ({HeldFor.unsentConflict: 1}, [HeldAction.dontSend]),
+      (
+        {HeldFor.conflict: 1, HeldFor.picturesFailed: 2},
+        [HeldAction.discardMine, HeldAction.retryPictures],
+      ),
+      (
+        {HeldFor.unsentConflict: 1, HeldFor.pageBack: 1},
+        [HeldAction.dontSend, HeldAction.discardPageBack],
+      ),
+      (
+        {HeldFor.pageBack: 1, HeldFor.picturesFailed: 1},
+        [HeldAction.discardPageBack, HeldAction.retryPictures],
+      ),
+      ({HeldFor.accessLost: 1}, <HeldAction>[]),
+    ]) {
+      expect(heldActionsOf(held), actions, reason: '$held');
+    }
+  });
+
+  test(
+      'changes on a deleted page, with a store that cannot be read to tell '
+      'whether the page came back, show as unreadable work, not as none come '
+      'back', () {
+    final open = StoreNeedsUser(2, const {HeldFor.pageDeleted: 2});
+    expect(
+      storeSyncFaceOf(StoreSyncFacts(open: open, pageBack: null)),
+      HeldForYou(const {HeldFor.unreadable: 0, HeldFor.pageDeleted: 2}),
+    );
+    expect(
+      storeSyncFaceOf(StoreSyncFacts(open: open, pageBack: 1)),
+      HeldForYou(const {HeldFor.pageBack: 1, HeldFor.pageDeleted: 1}),
     );
   });
 }

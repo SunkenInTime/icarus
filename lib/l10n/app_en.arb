@@ -7092,7 +7092,7 @@
   "@storeHeldPageDeleteWaitsBody": {
     "description": "Draft for Dara. Sync popover body: a page delete waits because the page changed."
   },
-  "storeHeldConflictBody": "{count, plural, =1{A teammate changed the same thing first, so 1 change wasn't sent. It stays on this computer.} other{A teammate changed the same thing first, so {count} changes weren't sent. They stay on this computer.}}",
+  "storeHeldConflictBody": "{count, plural, =1{A teammate changed the same thing first. The page shows their version; yours is kept here until you discard it.} other{A teammate changed the same things first. The page shows their versions; your {count} changes are kept here until you discard them.}}",
   "@storeHeldConflictBody": {
     "description": "Draft for Dara. Sync popover body: a teammate changed the same thing first.",
     "placeholders": {
@@ -7157,6 +7157,89 @@
     "placeholders": {
       "reason": {
         "type": "String"
+      }
+    }
+  },
+  "syncButtonDiscardMine": "Discard mine",
+  "@syncButtonDiscardMine": {
+    "description": "Draft for Dara. Sync popover button: drop the player's held change; the page already shows the teammate's version."
+  },
+  "storeChoiceFailed": "Icarus couldn't save that choice. Try again.",
+  "@storeChoiceFailed": {
+    "description": "Draft for Dara. Sync popover error when Discard mine or Put mine back could not be saved."
+  },
+  "storeChoiceInDoubt": "Icarus isn't sure that choice was saved. Keep Icarus open until the sync button says synced.",
+  "@storeChoiceInDoubt": {
+    "description": "Draft for Dara. Sync popover error when Discard mine or Put mine back may not have been saved."
+  },
+  "storeHeldWaitingBehind": "later changes are waiting",
+  "@storeHeldWaitingBehind": {
+    "description": "Draft for Dara. Why work is held: later changes to the same thing wait behind a held change."
+  },
+  "storeHeldWaitingBehindBody": "Later changes you made to it are waiting too, and still shown. Discard mine also discards them.",
+  "@storeHeldWaitingBehindBody": {
+    "description": "Draft for Dara. Sync popover sentence: later changes to the same thing wait until the player chooses."
+  },
+  "storeHeldUnsentConflict": "this changed before yours was sent",
+  "@storeHeldUnsentConflict": {
+    "description": "Draft for Dara. Why work is held: a teammate changed the same thing before this change was sent; the page still shows the player's version."
+  },
+  "storeHeldUnsentConflictBody": "{count, plural, =1{This changed before yours was sent. The page shows yours; it hasn't been sent. Don't send it and the page will show the saved version.} other{This changed before your {count} changes were sent. The page shows yours; they haven't been sent. Don't send them and the page will show the saved version.}}",
+  "@storeHeldUnsentConflictBody": {
+    "description": "Draft for Dara. Sync popover body for a change held before it was sent because a teammate changed the same thing; the page still shows the player's version.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "storeEditUnsentConflict": "This changed before your change was sent. Yours is still on the page and waits in the sync button.",
+  "@storeEditUnsentConflict": {
+    "description": "Draft for Dara. Toast when a change is held before it was sent because a teammate changed the same thing."
+  },
+  "storeHeldBothConflicts": "Some of your changes are off the page and some are still on it; your choice applies to all of them.",
+  "@storeHeldBothConflicts": {
+    "description": "Draft for Dara. Sync popover sentence when changes held both ways at once: some off the page (refused) and some still on it (unsent); one choice applies to all."
+  },
+  "storeHeldItemGone": "What you changed has been deleted, so your change can only be discarded.",
+  "@storeHeldItemGone": {
+    "description": "Draft for Dara. Sync popover sentence when the held change edits something now deleted on the page, so it can never be sent."
+  },
+  "storeUndoHeld": "This change is waiting in the sync button, so it can't be undone here. Discard it there.",
+  "@storeUndoHeld": {
+    "description": "Draft for Dara. Toast when undo or redo would act on a change held off the page as a conflict."
+  },
+  "storeSyncAwaitingReadTooltip": "Waiting for the latest version before sending",
+  "@storeSyncAwaitingReadTooltip": {
+    "description": "Draft for Dara. Sync button tooltip when changes wait for the server's latest copy before they can be sent; nothing is being sent."
+  },
+  "storeSyncAwaitingReadBody": "{count, plural, =1{1 change waits for the latest version from the server before it's sent. Nothing is being sent yet. Keep Icarus open.} other{{count} changes wait for the latest version from the server before they're sent. Nothing is being sent yet. Keep Icarus open.}}",
+  "@storeSyncAwaitingReadBody": {
+    "description": "Draft for Dara. Sync popover body when changes wait for the server's latest copy before they can be sent.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "syncButtonDontSend": "Don't send",
+  "@syncButtonDontSend": {
+    "description": "Draft for Dara. Sync popover button for a change held before it was sent: drop it; the page will show the saved version."
+  },
+  "deletedPageRestoreQueued": "The page is being restored. Your changes on it are waiting in the sync button.",
+  "@deletedPageRestoreQueued": {
+    "description": "Draft for Dara. Toast after Restore page in the store's editor: the restore is saved and on its way; the player's changes on the page wait in the sync button for them to send or discard."
+  },
+  "storeHeldPageBack": "this page came back; your change waits to be sent",
+  "@storeHeldPageBack": {
+    "description": "Draft for Dara. Why work is held: the page it was on was deleted and then restored, and the change has not been sent since."
+  },
+  "storeHeldPageBackBody": "{count, plural, =1{A page you changed was deleted and has come back. Your change on it wasn't sent; it stays on this computer until you discard it, and then the page shows the saved version.} other{A page you changed was deleted and has come back. Your {count} changes on it weren't sent; they stay on this computer until you discard them, and then the page shows the saved version.}}",
+  "@storeHeldPageBackBody": {
+    "description": "Draft for Dara. Sync popover body: changes on a page that was deleted and has come back, not sent.",
+    "placeholders": {
+      "count": {
+        "type": "int"
       }
     }
   }

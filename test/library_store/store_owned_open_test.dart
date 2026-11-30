@@ -28,15 +28,18 @@ import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
+import 'package:icarus/strategy/store_sync_face.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:icarus_library/icarus_library.dart'
     show CommitRefusal, Committed, MemoryStorage, SaveInDoubt, Saving;
+import 'package:icarus_library/icarus_library.dart' as store show ElementAddOp;
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 import '../opens_now_support.dart';
 import 'cloud_sender_live_test.dart' show LivePageServer, stampOf, theList;
 import 'sender_world.dart';
-import 'server_fixtures.dart' show pageId, servedAccount, strategyId;
+import 'server_fixtures.dart'
+    show pageId, secondPage, servedAccount, strategyId;
 
 final class _TwoStrategiesServer extends LivePageServer {
   _TwoStrategiesServer(super.world);
@@ -420,6 +423,47 @@ void main() {
       expect(editor.container.read(isViewOnlyStrategyProvider), isFalse);
       editor.dispose();
     }, addStrategy: false);
+  });
+
+  test(
+      'new unsent work on a page counts as that page\'s work while a conflict '
+      'held on another page leaves the sync face as it was', () {
+    inWorld((world) {
+      world.secondPageOnServer();
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      final pages = <Set<String>>[];
+      editor.container.listen(
+        storeWorkPagesProvider,
+        (_, next) => pages.add(next.valueOrNull ?? const {}),
+        fireImmediately: true,
+      );
+      world.sender.hold('the move waits');
+      world.commitMove(1);
+      world.teammateMoves(1);
+      world.sender.release();
+      world.settle(const Duration(seconds: 30));
+      final face = editor.container.read(storeSyncFaceProvider);
+      expect(face, isA<HeldForYou>());
+
+      final element = world.firstElement();
+      final second = secondPage().page.publicId;
+      world.sender.hold('the add waits');
+      world.commit([
+        store.ElementAddOp(
+          opId: 'add-on-second-page',
+          elementPublicId: 'agent-on-second-page',
+          pagePublicId: second,
+          payload: element.payload,
+          sortIndex: 0,
+        ),
+      ]);
+      world.settle(const Duration(seconds: 5));
+
+      expect(editor.container.read(storeSyncFaceProvider), face);
+      expect(pages.last, contains(second));
+      editor.dispose();
+    });
   });
 
   test(

@@ -6,6 +6,9 @@ import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:meta/meta.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart'
+    show storeWorkPagesProvider;
+import 'package:icarus/strategy/store_choices.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/strategy/open_attempt.dart';
@@ -97,6 +100,30 @@ enum DeletedPageRestore {
   failed,
 
   toldWhy,
+}
+
+sealed class RestoreResult {
+  const RestoreResult();
+}
+
+final class PageBack extends RestoreResult {
+  const PageBack();
+}
+
+final class RestoreQueued extends RestoreResult {
+  const RestoreQueued();
+}
+
+final class RestoreGone extends RestoreResult {
+  const RestoreGone();
+}
+
+final class RestoreToldWhy extends RestoreResult {
+  const RestoreToldWhy();
+}
+
+final class RestoreFailed extends RestoreResult {
+  const RestoreFailed();
 }
 
 class StrategyPageSessionState {
@@ -202,6 +229,8 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   /// is saved before anything is discarded.
   final Map<(EntitySyncKey, (String, String?)), List<String>> _keptAsCopy = {};
 
+  String? _pageOffTheList;
+
   @override
   StrategyPageSessionState build() {
     ref.onDispose(() => _disposed = true);
@@ -227,6 +256,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
             );
           }
           _resendEditsForPagesBack(snapshot);
+          _showPageBackOnTheList(snapshot);
           // Edits the canvas could not hand over while it had no read of
           // its page to diff them against go now.
           if (snapshot.activePage?.page.publicId == state.activePageId &&
@@ -382,6 +412,25 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     );
   }
 
+  void _showPageBackOnTheList(RemoteEditorSnapshot snapshot) {
+    final pageId = _pageOffTheList;
+    if (pageId == null ||
+        pageId != state.activePageId ||
+        ref.read(strategySaveStateProvider).storeOwned == null ||
+        !snapshot.pages.any((page) => page.publicId == pageId)) {
+      return;
+    }
+    _pageOffTheList = null;
+    if (state.deletedPage?.pageId == pageId) {
+      state = state.copyWith(clearDeletedPage: true);
+    }
+    if (snapshot.activePage?.page.publicId != pageId) {
+      unawaited(
+        ref.read(remoteEditorSnapshotProvider.notifier).showRestoredPage(pageId),
+      );
+    }
+  }
+
   String? get activePageId => state.activePageId;
 
   /// Opens [strategyId]'s pages on [preferredPageId] when it has one, else
@@ -398,6 +447,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     // gave way (see [OpenAttempt]).
     final opening = attempt ?? OpenAttempt.unchallenged;
     _pageSessionGeneration++;
+    _pageOffTheList = null;
     // As in reset: a switch this supersedes leaves its transition here.
     ref.read(transitionProvider.notifier).complete();
     state = state.copyWith(transitionState: PageTransitionState.idle);
@@ -1861,13 +1911,24 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         _lastHydratedRemotePageKey?.pageId != pageId) {
       return false;
     }
-    if (ref.read(strategySaveStateProvider).storeOwned != null) return false;
-    // The user deleted it here: their delete landed, or is still on its way.
-    // Work on it the server paused or refused stays in the sync status.
-    if (_deletedOnThisDevice(pageId)) return false;
-    if (!ref.read(activePageLiveSyncProvider.notifier).hasUnsentWork(pageId)) {
-      ref.read(strategySaveStateProvider.notifier).clearStaleCloudMark();
-      return false;
+    if (ref.read(strategySaveStateProvider).storeOwned != null) {
+      switch (ref.read(storeWorkPagesProvider)) {
+        case AsyncData(:final value)
+            when value != null && !value.contains(pageId):
+          return false;
+        case AsyncData():
+          break;
+        case _:
+          return false;
+      }
+    } else {
+      // The user deleted it here: their delete landed, or is still on its way.
+      // Work on it the server paused or refused stays in the sync status.
+      if (_deletedOnThisDevice(pageId)) return false;
+      if (!ref.read(activePageLiveSyncProvider.notifier).hasUnsentWork(pageId)) {
+        ref.read(strategySaveStateProvider.notifier).clearStaleCloudMark();
+        return false;
+      }
     }
     final lastSeen = _lastAppliedRemoteSnapshot?.pages
         .where((page) => page.publicId == pageId)
@@ -1879,6 +1940,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
             ref.read(l10nProvider).strategyMsgDeletedPageFallbackName,
       ),
     );
+    _pageOffTheList = pageId;
     return true;
   }
 
@@ -1918,10 +1980,22 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     final deleted = state.deletedPage;
     final strategyId = ref.read(strategyProvider).strategyId;
     if (deleted == null || strategyId == null) return false;
-    if (!await _withdrawPageWork(deleted.pageId) ||
-        state.deletedPage != deleted) {
-      return false;
-    }
+    final withdrawn = switch (ref.read(storeOwnedProvider)) {
+      final owned? when ref.read(storeOwnedOpenProvider) => switch (
+            await ref.read(storeOwnedProvider.notifier).inTurn(
+                  () => discardPageWork(
+                    owned.store,
+                    owned.reader,
+                    owned.strategyId,
+                    deleted.pageId,
+                  ),
+                )) {
+          ChoiceSaved() || NothingHeld() => true,
+          ChoiceNotSaved() || ChoiceInDoubt() => false,
+        },
+      _ => await _withdrawPageWork(deleted.pageId),
+    };
+    if (!withdrawn || state.deletedPage != deleted) return false;
     // Images only that work placed have nothing left to show them.
     unawaited(ref
         .read(cloudMediaUploadQueueProvider.notifier)
@@ -1961,21 +2035,54 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       return false;
     }
     ref.read(strategySaveStateProvider.notifier).clearStaleCloudMark();
+    _pageOffTheList = null;
     state = state.copyWith(clearDeletedPage: true);
     return true;
   }
 
-  /// Brings the deleted page on screen back from the server's trash, with
-  /// everything it had there, so the unsaved work on it saves as usual: the
-  /// changes the server refused while it was in the trash are sent again,
-  /// and the canvas's other edits are queued against the restored copy. The
-  /// notice stays until the page is back on screen, read live.
-  Future<DeletedPageRestore> restoreDeletedPage() async {
+  Future<RestoreResult> _restoreDeletedPageInStore(
+    DeletedPage deleted,
+  ) async {
+    switch (await ref.read(storePageStructureProvider).restorePage(
+      deleted.pageId,
+    )) {
+      case PageRestored():
+        await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
+        if (state.deletedPage == deleted) {
+          state = state.copyWith(clearDeletedPage: true);
+        }
+        return const RestoreQueued();
+      case PageNotRestorable():
+        return const RestoreGone();
+      case RestoreNotSaved(:final face):
+        ref.read(storeEditNoticeProvider)(face);
+        return const RestoreToldWhy();
+      case RestoreInDoubt():
+        ref.read(storeEditNoticeProvider)(const PageChangeInDoubtFace());
+        return const RestoreToldWhy();
+    }
+  }
+
+  Future<RestoreResult> restoreDeletedPage() async {
     final deleted = state.deletedPage;
     final strategyId = ref.read(strategyProvider).strategyId;
-    if (deleted == null || strategyId == null) {
-      return DeletedPageRestore.failed;
+    if (deleted == null || strategyId == null) return const RestoreFailed();
+    if (ref.read(storeOwnedOpenProvider)) {
+      return _restoreDeletedPageInStore(deleted);
     }
+    return switch (await _restoreDeletedPageOnServer(deleted, strategyId)) {
+      DeletedPageRestore.restored => const PageBack(),
+      DeletedPageRestore.gone => const RestoreGone(),
+      DeletedPageRestore.failed ||
+      DeletedPageRestore.toldWhy =>
+        const RestoreFailed(),
+    };
+  }
+
+  Future<DeletedPageRestore> _restoreDeletedPageOnServer(
+    DeletedPage deleted,
+    String strategyId,
+  ) async {
     final outcome = await _restoreOnServer(strategyId, deleted.pageId);
     if (outcome != DeletedPageRestore.restored) return outcome;
     // A change still on its way when the page came back may yet be refused;

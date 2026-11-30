@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/l10n/l10n.dart';
@@ -12,7 +14,10 @@ import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/text_draft_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
+import 'package:icarus/strategy/store_choices.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show StoreOwned, storeOwnedProvider;
 import 'package:icarus/strategy/store_sync_face.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus_library/icarus_library.dart'
@@ -150,7 +155,128 @@ final storeSyncFaceProvider = Provider<StoreSyncFace?>((ref) {
       _ => CloudSession.starting,
     },
     showsCopy: ref.watch(editorShownCopyProvider) != null,
+    pageBack: switch (ref.watch(storePageBackProvider)) {
+      AsyncData(:final value) => value,
+      _ => 0,
+    },
   ));
+});
+
+final class StoreFact<T> {
+  StoreFact({
+    required Stream<Object?> changes,
+    required Future<T> Function() read,
+    required bool Function(T before, T now) same,
+  })  : _read = read,
+        _same = same {
+    _watching = changes.listen((_) => _reread());
+    _reread();
+  }
+
+  final Future<T> Function() _read;
+  final bool Function(T before, T now) _same;
+  late final StreamSubscription<Object?> _watching;
+  late final _reread = Rerun(() async {
+    final now = await _read();
+    if (_closed || (_hasValue && _same(_last as T, now))) return;
+    _hasValue = true;
+    _last = now;
+    _values.add(now);
+  });
+  final _values = StreamController<T>.broadcast();
+  var _closed = false;
+  var _hasValue = false;
+  T? _last;
+
+  Stream<T> get values => _values.stream;
+
+  bool get settled => _hasValue && !_reread.running;
+
+  T get value => _last as T;
+
+  Future<bool> get whenSettled async {
+    while (_reread.running) {
+      await _reread.idle;
+    }
+    return _hasValue;
+  }
+
+  void close() {
+    _closed = true;
+    unawaited(_watching.cancel());
+    unawaited(_values.close());
+  }
+}
+
+StoreFact<T> storeFactOf<T>(
+  Ref ref,
+  StoreOwned owned,
+  Future<T> Function() read, {
+  required bool Function(T before, T now) same,
+}) {
+  final fact = StoreFact<T>(
+    changes: owned.store.changes
+        .where((change) => storeChangeTouches(change, owned.strategyId)),
+    read: read,
+    same: same,
+  );
+  ref.onDispose(fact.close);
+  return fact;
+}
+
+Stream<Set<String>?> _storeRows(
+  Ref ref,
+  Future<Set<String>?> Function(StoreOwned owned) read,
+) {
+  final owned = ref.watch(storeOwnedProvider);
+  if (owned == null) return Stream.value(const {});
+  return storeFactOf(ref, owned, () => read(owned), same: sameRows).values;
+}
+
+bool sameRows(Set<String>? before, Set<String>? now) =>
+    before == null || now == null ? before == now : setEquals(before, now);
+
+final storeUndoBlockedProvider = Provider<StoreFact<Set<String>?>?>((ref) {
+  final owned = ref.watch(storeOwnedProvider);
+  if (owned == null) return null;
+  return storeFactOf(
+    ref,
+    owned,
+    () => undoBlockedRows(owned.store, owned.strategyId),
+    same: sameRows,
+  );
+});
+
+final storeWorkPagesProvider = StreamProvider<Set<String>?>(
+  (ref) => _storeRows(
+    ref,
+    (owned) => pagesWithStoreWork(owned.store, owned.strategyId),
+  ),
+);
+
+final storeHeldGoneProvider = StreamProvider.autoDispose<bool>((ref) {
+  final owned = ref.watch(storeOwnedProvider);
+  if (owned == null) return Stream.value(false);
+  return storeFactOf(
+    ref,
+    owned,
+    () async =>
+        (await heldConflicts(owned.store, owned.strategyId))
+            ?.any((conflict) => conflict.itemGone) ??
+        false,
+    same: (before, now) => before == now,
+  ).values;
+});
+
+final storePageBackProvider = StreamProvider<int?>((ref) {
+  final owned = ref.watch(storeOwnedProvider);
+  if (owned == null) return Stream.value(0);
+  return storeFactOf(
+    ref,
+    owned,
+    () => pageBackWork(owned.store, owned.strategyId),
+    same: (before, now) => before == now,
+  ).values;
 });
 
 CloudSyncStatus cloudSyncStatusOf(StoreSyncFace face) => switch (face) {
@@ -158,6 +284,7 @@ CloudSyncStatus cloudSyncStatusOf(StoreSyncFace face) => switch (face) {
       StillTyping() => CloudSyncStatus.editing,
       SendingWork() ||
       AnswerUnknown() ||
+      AwaitingRead() ||
       CannotTellYet() =>
         CloudSyncStatus.syncing,
       WaitingOffline() => CloudSyncStatus.offline,

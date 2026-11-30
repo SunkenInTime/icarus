@@ -1,0 +1,250 @@
+import 'dart:async';
+
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/collab/store_batch.dart';
+import 'package:icarus/collab/store_reads.dart';
+import 'package:icarus/library_store/call_governor.dart';
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart'
+    show StoreFact, sameRows;
+import 'package:icarus/strategy/store_save_facts.dart' show storeChangeTouches;
+import 'package:icarus/strategy/store_choices.dart';
+import 'package:icarus/strategy/store_page_structure.dart'
+    show StorePageStructure;
+import 'package:icarus_library/icarus_library.dart'
+    show
+        CloudStrategy,
+        ElementPatchOp,
+        Found,
+        NeedsUser,
+        NoServerCopy,
+        PageDeleteOp,
+        PageRestoreOp,
+        RejectedAnswer,
+        RejectionReason;
+
+import 'sender_world.dart';
+import 'server_fixtures.dart' show pageId, servedAccount, strategyId;
+
+void main() {
+  void listRead(World world) {
+    world.sender
+      ..liveOpened(strategyId, const ReadOfList())
+      ..liveArrived(
+        strategyId,
+        const ReadOfList(),
+        servedAccount,
+        world.server.answerNow(ReadCall(strategyId, null, servedAccount))
+            as StoreReadAnswered,
+      );
+    world.settle(const Duration(seconds: 1));
+  }
+
+  test(
+      'a change arriving while a store fact is read gives one more read, and '
+      'the newer value is published', () {
+    fakeAsync((async) {
+      final changes = StreamController<Object?>.broadcast();
+      final running = Completer<void>();
+      var now = 1;
+      var reads = 0;
+      final published = <int>[];
+      final fact = StoreFact<int>(
+        changes: changes.stream,
+        read: () async {
+          reads++;
+          final seen = now;
+          if (reads == 2) await running.future;
+          return seen;
+        },
+        same: (before, after) => before == after,
+      );
+      fact.values.listen(published.add);
+      async.flushMicrotasks();
+      changes.add(null);
+      async.flushMicrotasks();
+      now = 2;
+      changes.add(null);
+      running.complete();
+      async.flushMicrotasks();
+      expect(reads, 3);
+      expect(published, [1, 2]);
+      expect(fact.settled, isTrue);
+      fact.close();
+      changes.close();
+    });
+  });
+
+  test(
+      'a restore the server refused because the page is gone is not offered '
+      'for restore again', () {
+    inWorld((world) {
+      world.settle();
+      world.secondPageOnServer();
+      listRead(world);
+      world.commit([
+        PageDeleteOp(
+          opId: 'delete',
+          pagePublicId: 'p2',
+          expectedStrategyRevision:
+              world.server.rows[strategyId]!.strategy.revision,
+        ),
+      ]);
+      world.settle(const Duration(seconds: 30));
+      world.sender.hold('offline');
+      world.commit([const PageRestoreOp(opId: 'restore', pagePublicId: 'p2')]);
+      var restoreSent = false;
+      world.server.answerNext(strategyId, (call) async {
+        final applied = world.server.applyAll(call);
+        if (applied is! StoreBatchAnswered) return applied;
+        return StoreBatchAnswered(
+          [
+            for (final answer in applied.answers)
+              if (answer.opId == 'restore')
+                (() {
+                  restoreSent = true;
+                  return const RejectedAnswer(
+                    'restore',
+                    RejectionReason.notFound,
+                    NoServerCopy(),
+                  );
+                })()
+              else
+                answer,
+          ],
+          complete: applied.complete,
+          point: applied.point,
+          serverTime: applied.serverTime,
+        );
+      });
+      world.sender.release();
+      world.settle(const Duration(seconds: 30));
+
+      List<String>? offered;
+      world.store.readStrategy(strategyId).then((read) {
+        if (read case Found(:final value)) {
+          offered = [
+            for (final page in StorePageStructure.offeredIn(
+              value.sync as CloudStrategy,
+              value.pages,
+              DateTime.now(),
+            ))
+              page.publicId,
+          ];
+        }
+      });
+      world.settle();
+
+      expect(restoreSent, isTrue);
+      expect(
+        world.views().map((view) => view.state),
+        contains(isA<NeedsUser>()),
+      );
+      expect(offered, isNot(contains('p2')));
+    });
+  });
+
+  test(
+      'discarding a page\'s work saves, though the first discard already took '
+      'the later change to the same item', () {
+    inWorld((world) {
+      world.sender.hold('the moves wait');
+      final element = world.firstElement();
+      ElementPatchOp onPage(int n) {
+        final move = World.moveOf(element, n, 'move-$n');
+        return ElementPatchOp(
+          opId: move.opId,
+          elementPublicId: move.elementPublicId,
+          pagePublicId: pageId,
+          expectedElementRevision: move.expectedElementRevision + n - 1,
+          payload: move.payload,
+        );
+      }
+
+      world.commit([onPage(1)]);
+      world.commit([onPage(2)]);
+      world.teammateDeletesPage(pageId);
+      world.sender.release();
+      world.settle(const Duration(seconds: 30));
+      expect(world.queueLength(), 2);
+      expect(
+        world.views().map((view) => view.state),
+        contains(isA<NeedsUser>()),
+      );
+
+      HeldChoice? chosen;
+      discardPageWork(world.store, servedAccount, strategyId, pageId)
+          .then((value) => chosen = value);
+      world.settle();
+
+      expect(chosen, isA<ChoiceSaved>());
+      expect(world.queueLength(), 0);
+    });
+  });
+
+  test(
+      'a store fact is read again on each change to its strategy and '
+      'published only when it differs', () {
+    inWorld((world) {
+      world.settle();
+      var reads = 0;
+      final published = <Set<String>?>[];
+      final fact = StoreFact<Set<String>?>(
+        changes: world.store.changes
+            .where((change) => storeChangeTouches(change, strategyId)),
+        read: () {
+          reads++;
+          return undoBlockedRows(world.store, strategyId);
+        },
+        same: sameRows,
+      );
+      final watching = fact.values.listen(published.add);
+      world.settle();
+      expect(published, [<String>{}]);
+
+      world.sender.hold('the move waits');
+      world.commitMove(1);
+      world.settle();
+      expect(reads, greaterThan(1));
+      expect(published, [<String>{}]);
+
+      world.teammateMoves(1);
+      world.sender.release();
+      world.settle(const Duration(seconds: 30));
+      expect(published, [
+        <String>{},
+        {world.firstElement().publicId},
+      ]);
+      watching.cancel();
+      fact.close();
+    });
+  });
+
+  test(
+      'a held change keeps its item blocked from undo after a later change to '
+      'the same item', () {
+    inWorld((world) {
+      world.settle();
+      world.sender.hold('the move waits');
+      world.commitMove(1);
+      world.teammateMoves(1);
+      world.sender.release();
+      world.settle(const Duration(seconds: 30));
+      expect(
+        world.views().map((view) => view.state),
+        contains(isA<NeedsUser>()),
+      );
+      final element = world.firstElement().publicId;
+      Set<String>? blocked;
+      undoBlockedRows(world.store, strategyId).then((v) => blocked = v);
+      world.settle();
+      expect(blocked, contains(element));
+
+      world.sender.hold('the later move waits');
+      world.commitMove(2);
+      undoBlockedRows(world.store, strategyId).then((v) => blocked = v);
+      world.settle();
+      expect(blocked, contains(element));
+    });
+  });
+}

@@ -247,6 +247,12 @@ String expectOldQueueEmpty(ProviderContainer c) {
   return 'CLOUDSTORE nothing in the old queue for $open';
 }
 
+Map<String, Offset> placedPositions(ProviderContainer c) => {
+      for (final agent in c.read(agentProvider)) agent.id: agent.position,
+      for (final origin in c.read(lineUpProvider).origins)
+        origin.id: origin.agent.position,
+    };
+
 Future<String> expectChipTellsServer(
   ProviderContainer c,
   String? tooltip,
@@ -1918,6 +1924,33 @@ final class CloudStoreLog {
   final _comparedBeforeDeleting = <String>{};
   final _heldForLostAccess = <String>{};
 
+  final _leftHeld = <String>{};
+
+  Future<CloudStoreLine> leavesHeld(ProviderContainer c, String itemId) async {
+    final strategyId = storedCloudStrategy(c);
+    final cloud = switch (await _storeOf(c).readStrategy(strategyId)) {
+      Found(value: StrategyContent(sync: final CloudStrategy cloud)) => cloud,
+      final other => throw StateError('$strategyId could not be read: $other'),
+    };
+    final held = [
+      for (final entry in cloud.queue.entries)
+        if (entry case PendingOp(:final op)
+            when op.toJson().values.contains(itemId) &&
+                cloud.views[entry.id]?.state is NeedsUser)
+          entry.id,
+    ];
+    if (held.isEmpty) {
+      throw StateError('nothing in the queue of $strategyId for $itemId '
+          'waits on the player');
+    }
+    _leftHeld.addAll(held);
+    return CloudStoreLine(
+      'CLOUDSTORE ${held.join(', ')} for $itemId wait on the player; the run '
+      'may end with them held',
+      problem: false,
+    );
+  }
+
   Future<CloudStoreLine> heldForLostAccess(ProviderContainer c) async {
     final strategyId = storedCloudStrategy(c);
     final cloud = switch (await _storeOf(c).readStrategy(strategyId)) {
@@ -2184,11 +2217,19 @@ final class CloudStoreLog {
       ];
 
   Future<List<CloudStoreLine>> _workLeftOrHeld(LibraryStore store) async {
+    final queues = await _cloudQueues(store);
     final held = {
-      for (final (strategyId, cloud) in await _cloudQueues(store))
+      for (final (strategyId, cloud) in queues)
         if (_heldForLostAccess.contains(strategyId) &&
             standingOf(cloud.queue) == Standing.editAccessLost)
           strategyId,
+    };
+    final stillHeld = {
+      for (final (_, cloud) in queues)
+        for (final entry in cloud.queue.entries)
+          if (_leftHeld.contains(entry.id) &&
+              cloud.views[entry.id]?.state is NeedsUser)
+            entry.id,
     };
     return [
       for (final line in await _workLeft(store))
@@ -2197,6 +2238,12 @@ final class CloudStoreLog {
                 'CLOUDSTORE work left in the queue of $strategyId:')))
           CloudStoreLine(
             '${line.text}, held for lost edit access as the script expects',
+            problem: false,
+          )
+        else if (line.problem &&
+            stillHeld.any((opId) => line.text.contains(': $opId ')))
+          CloudStoreLine(
+            '${line.text}, held for the player as the script expects',
             problem: false,
           )
         else
@@ -2847,7 +2894,7 @@ Future<String> waitPositions(
   final watch = Stopwatch()..start();
   List<String> wrong() {
     final onPage = {
-      for (final agent in c.read(agentProvider)) agent.id: agent.position,
+      ...placedPositions(c),
     };
     return [
       for (final MapEntry(key: id, value: at) in written.entries)
@@ -2884,6 +2931,12 @@ Future<String> expectIcaPositions(String icaPath, String positionsJson) async {
       case {
             'id': final String id,
             'position': {'dx': final num dx, 'dy': final num dy}
+          }
+          when written.containsKey(id):
+        found[id] = Offset(dx.toDouble(), dy.toDouble());
+      case {
+            'id': final String id,
+            'agent': {'position': {'dx': final num dx, 'dy': final num dy}}
           }
           when written.containsKey(id):
         found[id] = Offset(dx.toDouble(), dy.toDouble());

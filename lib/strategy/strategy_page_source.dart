@@ -249,9 +249,36 @@ class StoreOwnership extends Notifier<StoreOwned?> {
       sender.store.store,
       strategyId,
       SignedInAs(Account(subject)),
-      saveState.noteStoreAheadOfServer,
+      _tellingConflicts(saveState.noteStoreAheadOfServer),
     );
     return state = StoreOwned(strategyId, sender.store.store, Account(subject));
+  }
+
+  void Function(StoreAheadOfServer) _tellingConflicts(
+    void Function(StoreAheadOfServer) note,
+  ) {
+    Map<HeldFor, int>? before;
+    return (ahead) {
+      final now = switch (ahead) {
+        StoreNeedsUser(:final held) => held,
+        StoreMatchesServer() ||
+        StoreSending() ||
+        StoreUnverified() =>
+          const <HeldFor, int>{},
+      };
+      if (before case final before?) {
+        for (final (why, face) in const [
+          (HeldFor.conflict, HeldChangedMeanwhileFace()),
+          (HeldFor.unsentConflict, UnsentConflictFace()),
+        ]) {
+          if ((now[why] ?? 0) > (before[why] ?? 0) && firstTold(face)) {
+            ref.read(storeEditNoticeProvider)(face);
+          }
+        }
+      }
+      before = now;
+      note(ahead);
+    };
   }
 
   void rebind(LibraryStore store) {
@@ -262,7 +289,9 @@ class StoreOwnership extends Notifier<StoreOwned?> {
       store,
       owned.strategyId,
       SignedInAs(owned.reader),
-      ref.read(strategySaveStateProvider.notifier).noteStoreAheadOfServer,
+      _tellingConflicts(
+        ref.read(strategySaveStateProvider.notifier).noteStoreAheadOfServer,
+      ),
     );
     _told = null;
     state = StoreOwned(owned.strategyId, store, owned.reader);

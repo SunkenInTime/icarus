@@ -145,6 +145,13 @@ final class HeldChangedMeanwhileFace extends StoreCommitFace {
   String words(AppLocalizations l10n) => l10n.storeEditHeldChangedMeanwhile;
 }
 
+final class UnsentConflictFace extends StoreCommitFace {
+  const UnsentConflictFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeEditUnsentConflict;
+}
+
 StoreCommitFace faceOfHeld(RejectionReason reason) => switch (reason) {
       RejectionReason.deleted ||
       RejectionReason.notFound ||

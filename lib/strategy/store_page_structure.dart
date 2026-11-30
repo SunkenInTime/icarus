@@ -279,7 +279,19 @@ class StorePageStructure {
     List<PageRow> drawn,
     DateTime now,
   ) {
-    final listed = trashOffered(cloud.queue.shown, drawn, now);
+    final refused = {
+      for (final entry in cloud.queue.entries)
+        if ((entry, cloud.views[entry.id]?.state)
+            case (
+              PendingOp(op: PageRestoreOp(:final pagePublicId)),
+              NeedsUser()
+            ))
+          pagePublicId,
+    };
+    final listed = [
+      for (final page in trashOffered(cloud.queue.shown, drawn, now))
+        if (!refused.contains(page.publicId)) page,
+    ];
     final listedIds = {for (final page in listed) page.publicId};
     return [
       for (final page in listed)
@@ -291,7 +303,9 @@ class StorePageStructure {
           deletedBy: page.deletedBy,
         ),
       for (final page in drawn)
-        if (page is TrashedPage && !listedIds.contains(page.publicId))
+        if (page is TrashedPage &&
+            !listedIds.contains(page.publicId) &&
+            !refused.contains(page.publicId))
           OfferedPage(
             page.publicId,
             page.name,

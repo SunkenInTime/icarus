@@ -1,4 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/const/settings.dart';
+import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show storeOwnedOpenProvider;
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart'
+    show storeUndoBlockedProvider;
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/services/debug_breadcrumbs.dart';
 import 'package:icarus/collab/canonical_json.dart';
@@ -11,6 +19,8 @@ import 'package:icarus/providers/action_history_models.dart';
 import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
+import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
+import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/drawing_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/interaction_state_provider.dart';
@@ -19,6 +29,15 @@ import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
 import 'package:uuid/uuid.dart';
+
+final shownLineupGroupOfProvider =
+    Provider<String? Function(String itemId)>((ref) => (itemId) {
+          final pageId = ref.read(strategyPageSessionProvider).activePageId;
+          if (pageId == null) return null;
+          return ref
+              .read(activePageLiveSyncProvider.notifier)
+              .lineupGroupOf(pageId, itemId);
+        });
 
 enum ActionGroup {
   agent,
@@ -177,7 +196,9 @@ class ActionProvider extends Notifier<List<UserAction>> {
   /// is left to redo. Each pass takes a step off the stack, so this ends.
   void redoAction() {
     if (!ref.canEditPages) return;
+    if (_afterHeldRead(redoAction)) return;
     while (poppedItems.isNotEmpty) {
+      if (_heldOffThePage(poppedItems.last)) return;
       final action = poppedItems.removeLast();
       final undo = _redo(action);
       if (undo == null) continue;
@@ -191,7 +212,9 @@ class ActionProvider extends Notifier<List<UserAction>> {
   /// steps on the way that no longer can, as [redoAction] does.
   void undoAction() {
     if (!ref.canEditPages) return;
+    if (_afterHeldRead(undoAction)) return;
     while (state.isNotEmpty) {
+      if (_heldOffThePage(state.last)) return;
       final action = state.last;
       state = state.sublist(0, state.length - 1);
       final redo = _undo(action);
@@ -200,6 +223,65 @@ class ActionProvider extends Notifier<List<UserAction>> {
       poppedItems.add(redo);
       return;
     }
+  }
+
+  bool _afterHeldRead(void Function() press) {
+    if (!ref.read(storeOwnedOpenProvider)) return false;
+    final held = ref.read(storeUndoBlockedProvider);
+    if (held == null || held.settled) return false;
+    final pressedOn = _history;
+    unawaited(held.whenSettled.then((read) {
+      if (read && _history == pressedOn) press();
+    }));
+    return true;
+  }
+
+  ({
+    List<UserAction> undo,
+    List<UserAction> redo,
+    int redoCount
+  }) get _history =>
+      (undo: state, redo: poppedItems, redoCount: poppedItems.length);
+
+  bool _heldOffThePage(UserAction action) {
+    final held = ref.read(storeUndoBlockedProvider);
+    if (held == null || !held.settled) return false;
+    final blocked = held.value;
+    if (blocked == null) {
+      _sayWhyNot(ref.read(l10nProvider).storeHeldUnreadableBody);
+      return true;
+    }
+    if (blocked.isEmpty) return false;
+    final parts = {
+      for (final each in [action, ...action.changes]) ...[
+        each.id,
+        if (each is LineUpEditAction) each.targetId,
+        if (each is LineUpGraphAction)
+          for (final graph in [each.before, each.after]) ...[
+            for (final origin in graph.origins) origin.id,
+            for (final landing in graph.landings) landing.id,
+            for (final link in graph.links) link.id,
+          ],
+      ],
+    };
+    final groupOf = ref.read(shownLineupGroupOfProvider);
+    final ids = {
+      ...parts,
+      for (final part in parts)
+        if (groupOf(part) case final group?) group,
+    };
+    if (!ids.any(blocked.contains)) return false;
+    _sayWhyNot(ref.read(l10nProvider).storeUndoHeld);
+    return true;
+  }
+
+  void _sayWhyNot(String message) {
+    try {
+      Settings.showToast(
+        message: message,
+        backgroundColor: Settings.tacticalVioletTheme.destructive,
+      );
+    } catch (_) {}
   }
 
   /// Undoes [action] against the page as it is now. Returns the entry that

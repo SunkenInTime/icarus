@@ -1,3 +1,5 @@
+import 'dart:math' show min;
+
 import 'package:icarus/strategy/store_save_facts.dart';
 
 sealed class StoreSyncFace {
@@ -106,6 +108,22 @@ final class HeldForYou extends StoreSyncFace {
   String toString() => 'HeldForYou($held)';
 }
 
+final class AwaitingRead extends StoreSyncFace {
+  const AwaitingRead(this.changes);
+
+  final int changes;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AwaitingRead && other.changes == changes;
+
+  @override
+  int get hashCode => Object.hash(AwaitingRead, changes);
+
+  @override
+  String toString() => 'AwaitingRead($changes)';
+}
+
 final class SavingStopped extends StoreSyncFace {
   const SavingStopped();
 
@@ -151,6 +169,7 @@ final class StoreSyncFacts {
     this.connected = true,
     this.session = CloudSession.ready,
     this.showsCopy = false,
+    this.pageBack = 0,
   });
 
   final bool storeStopped;
@@ -168,6 +187,7 @@ final class StoreSyncFacts {
   final bool connected;
   final CloudSession session;
   final bool showsCopy;
+  final int? pageBack;
 }
 
 StoreSyncFace storeSyncFaceOf(StoreSyncFacts facts) {
@@ -180,14 +200,22 @@ StoreSyncFace storeSyncFaceOf(StoreSyncFacts facts) {
   final held = <HeldFor, int>{};
   void hold(HeldFor why, int count) => held[why] = (held[why] ?? 0) + count;
   if (facts.writeUnconfirmed) hold(HeldFor.notConfirmedHere, 0);
-  if (facts.workUnreadable) hold(HeldFor.unreadable, 0);
+  if (facts.workUnreadable || facts.pageBack == null) {
+    hold(HeldFor.unreadable, 0);
+  }
   if (facts.upgradeRequired) hold(HeldFor.upgradeRequired, openOps);
   if (open case StoreNeedsUser(:final held)) {
     for (final MapEntry(key: why, value: count) in held.entries) {
-      hold(
-        why == HeldFor.accessLost && facts.viewOnly ? HeldFor.viewOnly : why,
-        count,
-      );
+      switch (why) {
+        case HeldFor.accessLost when facts.viewOnly:
+          hold(HeldFor.viewOnly, count);
+        case HeldFor.pageDeleted when (facts.pageBack ?? 0) > 0:
+          final back = min(facts.pageBack!, count);
+          hold(HeldFor.pageBack, back);
+          if (count > back) hold(HeldFor.pageDeleted, count - back);
+        case _:
+          hold(why, count);
+      }
     }
   }
   if (facts.uploadsFailed > 0)
@@ -205,8 +233,12 @@ StoreSyncFace storeSyncFaceOf(StoreSyncFacts facts) {
     return HeldForYou({HeldFor.signInAgain: openOps});
   }
   if (facts.typing) return const StillTyping();
-  if (open case StoreSending(:final ops, answerUnknown: true)) {
+  if (open case StoreSending(:final ops, how: SendingHow.answerUnknown)) {
     return AnswerUnknown(ops);
+  }
+  if (open case StoreSending(:final ops, how: SendingHow.awaitingRead)
+      when !facts.canvasAheadOfStore && facts.uploadsWaiting == 0) {
+    return AwaitingRead(ops);
   }
   if (facts.canvasAheadOfStore ||
       open is StoreSending ||
@@ -221,3 +253,14 @@ StoreSyncFace storeSyncFaceOf(StoreSyncFacts facts) {
   }
   return const AllOnServer();
 }
+
+enum HeldAction { discardMine, dontSend, discardPageBack, retryPictures }
+
+List<HeldAction> heldActionsOf(Map<HeldFor, int> held) => [
+      if (held.containsKey(HeldFor.conflict))
+        HeldAction.discardMine
+      else if (held.containsKey(HeldFor.unsentConflict))
+        HeldAction.dontSend,
+      if (held.containsKey(HeldFor.pageBack)) HeldAction.discardPageBack,
+      if (held.containsKey(HeldFor.picturesFailed)) HeldAction.retryPictures,
+    ];

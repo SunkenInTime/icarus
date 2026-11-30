@@ -10,23 +10,23 @@ final class StoreMatchesServer extends StoreAheadOfServer {
   const StoreMatchesServer();
 }
 
+enum SendingHow { sending, answerUnknown, awaitingRead }
+
 final class StoreSending extends StoreAheadOfServer {
-  const StoreSending(this.ops, {this.answerUnknown = false});
+  const StoreSending(this.ops, {this.how = SendingHow.sending});
 
   final int ops;
-  final bool answerUnknown;
+  final SendingHow how;
 
   @override
   bool operator ==(Object other) =>
-      other is StoreSending &&
-      other.ops == ops &&
-      other.answerUnknown == answerUnknown;
+      other is StoreSending && other.ops == ops && other.how == how;
 
   @override
-  int get hashCode => Object.hash(StoreSending, ops, answerUnknown);
+  int get hashCode => Object.hash(StoreSending, ops, how);
 
   @override
-  String toString() => 'StoreSending($ops, answerUnknown: $answerUnknown)';
+  String toString() => 'StoreSending($ops, ${how.name})';
 }
 
 enum HeldFor {
@@ -39,10 +39,13 @@ enum HeldFor {
   replaced,
   otherAccount,
   pageDeleted,
+  pageBack,
   pageDeleteWaits,
   conflict,
+  unsentConflict,
   refused,
   cannotTell,
+  waitingBehind,
   picturesFailed,
   signInAgain,
   elsewhere,
@@ -115,13 +118,14 @@ StoreAheadOfServer storeAheadOfServerOf(SummarySync sync, SignedIn signedIn) =>
 StoreAheadOfServer storeAheadOf(SyncState state) => switch (state) {
       AllSaved() => const StoreMatchesServer(),
       Outstanding(:final face, :final tally) => switch (face) {
-          Face.offline ||
-          Face.sending ||
-          Face.awaitingResult =>
-            StoreSending(tally.unsentWork),
+          Face.offline || Face.sending => StoreSending(tally.unsentWork),
+          Face.awaitingResult => StoreSending(
+              tally.unsentWork,
+              how: SendingHow.awaitingRead,
+            ),
           Face.answerUnknown => StoreSending(
               tally.unsentWork,
-              answerUnknown: true,
+              how: SendingHow.answerUnknown,
             ),
           Face.ownerUnreadable ||
           Face.unreadableWork =>
@@ -153,7 +157,8 @@ Map<HeldFor, int> _attentionHeld(Tally tally) {
   final held = <HeldFor, int>{};
   for (final MapEntry(key: reason, value: count) in tally.attention.entries) {
     final why = switch (reason) {
-      Attention.changedUnseen || Attention.rejectedByServer => HeldFor.conflict,
+      Attention.rejectedByServer => HeldFor.conflict,
+      Attention.changedUnseen => HeldFor.unsentConflict,
       Attention.refusedAsPageDeleted => HeldFor.pageDeleted,
       Attention.heldPageDelete => HeldFor.pageDeleteWaits,
       Attention.failedOnServer ||
@@ -164,9 +169,9 @@ Map<HeldFor, int> _attentionHeld(Tally tally) {
       Attention.serverForgotAnswer ||
       Attention.writtenLongAgo =>
         HeldFor.cannotTell,
-      Attention.waitingOnRefused => null,
+      Attention.waitingOnRefused => HeldFor.waitingBehind,
     };
-    if (why != null) held[why] = (held[why] ?? 0) + count;
+    held[why] = (held[why] ?? 0) + count;
   }
   return held;
 }
@@ -185,6 +190,19 @@ StoreAheadOfServer storeAheadOfServerIn(
   }
   return const StoreUnverified();
 }
+
+bool storeChangeTouches(StoreChange change, String strategyPublicId) =>
+    switch (change) {
+      StrategyEdited(:final summary) ||
+      StrategyRefreshed(:final summary) =>
+        summary.publicId == strategyPublicId,
+      LibraryEdited(:final summaries, :final removedStrategies) =>
+        summaries.any((summary) => summary.publicId == strategyPublicId) ||
+            removedStrategies.contains(strategyPublicId),
+      StrategyRefused(strategyPublicId: final refused) =>
+        refused == strategyPublicId,
+      StoredResultsDropped() || StoredTrashUnreadable() => false,
+    };
 
 StreamSubscription<StoreChange> feedStoreAheadOfServer(
   LibraryStore store,
