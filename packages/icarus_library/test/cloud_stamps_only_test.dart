@@ -139,4 +139,88 @@ void main() {
     );
     expect(refreshes.count, greaterThan(0));
   });
+
+  test('a page list that changes only the account\'s role refreshes', () async {
+    final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+    final rows = initialRows();
+    savedValue(
+      await store.addCloudStrategy(
+        testAccount,
+        stamped(listWithRole(rows, const RoleKnown(CloudRole.editor))),
+        stampedPages(pageReadsOf(rows)),
+      ),
+    );
+    await settled();
+    final refreshes = Refreshes(store);
+
+    await recordAll(store, [
+      await arrivalIn(
+        store,
+        listWithRole(rows, const RoleKnown(CloudRole.viewer)),
+      ),
+    ]);
+    await settled();
+
+    expect(
+      (await syncOf(store)).roleOf(testAccount),
+      const RoleKnown(CloudRole.viewer),
+    );
+    expect(refreshes.count, greaterThan(0));
+  });
+
+  test('a page result whose rows are unchanged and whose picture finished '
+      'uploading refreshes', () async {
+    final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+    final rows = initialRows();
+    savedValue(
+      await store.addCloudStrategy(testAccount, stamped(headerReadOf(rows)), [
+        stamped(withPictures(rows, 'page-a', {'p1': upload('pending')})),
+        stamped(pageReadOf(rows, 'page-b') as PageRead),
+      ]),
+    );
+    await settled();
+    final refreshes = Refreshes(store);
+
+    await recordAll(store, [
+      await arrivalIn(
+        store,
+        withPictures(rows, 'page-a', {'p1': upload('active')}),
+      ),
+    ]);
+    await settled();
+
+    expect(switch (pageOf(await store.readPage(strategyId, 'page-a')).content) {
+      ContentShown(:final pictures) => pictures['p1']?.uploadStatus,
+      ContentNotRead() => null,
+    }, 'active');
+    expect(refreshes.count, greaterThan(0));
+  });
+}
+
+HeaderRead listWithRole(StrategyRowSet rows, StrategyRole role) => HeaderRead(
+  strategy: rows.strategy,
+  pages: rows.pages.toList(),
+  settings: rows.settings.toList(),
+  role: role,
+);
+
+PictureAsset upload(String status) => PictureAsset(
+  provider: 'r2',
+  uploadStatus: status,
+  fileExtension: 'png',
+  url: status == 'active' ? 'https://images.example/p1.png' : null,
+);
+
+PageRead withPictures(
+  StrategyRowSet rows,
+  String page,
+  Map<String, PictureAsset> pictures,
+) {
+  final read = pageReadOf(rows, page) as PageRead;
+  return PageRead(
+    page: read.page,
+    elements: read.elements,
+    lineupGroups: read.lineupGroups,
+    pictures: pictures,
+  );
 }
