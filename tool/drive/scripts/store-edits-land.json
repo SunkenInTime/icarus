@@ -21,6 +21,7 @@
   {"expectItem": "a1-{run}", "seconds": 20},
   {"dragAgent": "a1-{run}", "by": [160, 40]},
   {"waitCanvasInStore": 30},
+  {"writePositions": "{out}/after-drag.json"},
   {"addAgent": "a2-{run}", "agent": "sova"},
   {"waitCanvasInStore": 30},
   {"removeAgent": "a2-{run}"},
@@ -35,6 +36,7 @@
   {"wait": 4},
   {"expectAgents": 2},
   {"expectCanvasIsTheStores": true},
+  {"expectPositions": "{out}/after-drag.json"},
   {"storeSyncState": true},
   {"shot": "{out}/end.png"},
   {"exit": 1}

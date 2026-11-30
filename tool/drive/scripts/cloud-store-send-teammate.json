@@ -12,9 +12,11 @@
   {"storeExpect": true},
   {"dragAgent": "o1-{run}", "by": [0, 80]},
   {"waitSettled": 60},
+  {"writePositions": "{out}/mate-drag.json"},
   {"signal": "mate-edited"},
   {"waitSignal": "owner-done", "seconds": 300},
   {"wait": 6},
   {"shot": "{out}/teammate-end.png"},
+  {"expectPositions": "{out}/mate-drag.json"},
   {"exit": 1}
 ]

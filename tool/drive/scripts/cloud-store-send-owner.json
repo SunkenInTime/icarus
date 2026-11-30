@@ -28,6 +28,7 @@
   {"storeSyncState": true},
   {"storeUseCloud": "o1-{run}"},
   {"waitStoreSent": 60},
+  {"waitPositions": "{out}/mate-drag.json", "seconds": 20},
   {"storeSyncState": true},
   {"signal": "owner-done"},
   {"wait": 3},

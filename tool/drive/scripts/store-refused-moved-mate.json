@@ -16,11 +16,13 @@
   {"dragAgent": "a1-{run}", "by": [120, 30]},
   {"waitCanvasInStore": 30},
   {"waitStoreSent": 60, "landed": "may wait"},
+  {"writePositions": "{out}/mate-moved.json"},
   {"signal": "mate-moved"},
   {"waitSignal": "owner-done", "seconds": 400},
   {"wait": 5},
   {"expectItem": "a1-{run}", "seconds": 30},
   {"expectItem": "b1-{run}", "seconds": 30},
+  {"expectPositions": "{out}/mate-moved.json"},
   {"shot": "{out}/mate-end.png"},
   {"exit": 1}
 ]

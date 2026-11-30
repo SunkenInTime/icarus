@@ -13,10 +13,13 @@
   {"waitSignal": "deleted", "seconds": 300},
   {"storeMove": "o1-{run}", "by": [0, 80]},
   {"waitStoreSent": 60, "landed": "may wait"},
+  {"wait": 4},
+  {"writePositions": "{out}/mate-moved.json"},
   {"signal": "mate-moved"},
   {"waitSignal": "owner-done", "seconds": 400},
   {"wait": 6},
   {"storeSyncState": true},
   {"expectItem": "o1-{run}"},
+  {"expectPositions": "{out}/mate-moved.json"},
   {"exit": 1}
 ]

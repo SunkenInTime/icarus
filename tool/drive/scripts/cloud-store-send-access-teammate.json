@@ -40,6 +40,8 @@
   {"reconnect": true},
   {"waitStoreSent": 120},
   {"storeSyncState": true},
+  {"wait": 4},
+  {"writePositions": "{out}/mate-end.json"},
   {"signal": "mate-done"},
   {"exit": 1}
 ]
