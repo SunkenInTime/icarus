@@ -15,6 +15,7 @@ import 'package:icarus/collab/convex_client.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/line_provider.dart';
+import 'package:icarus/const/page_copy_id.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/library_rows/page_items.dart';
 import 'package:icarus/library_store/call_governor.dart' show WordFrom;
@@ -481,8 +482,9 @@ Future<String> storeExpectPageOrder(
     final shell =
         await c.read(editorSubscriptionsProvider).readShell(strategyId);
     final onServer = [
-      for (final page in [...shell.pages]
-        ..sort((a, b) => a.sortIndex.compareTo(b.sortIndex)))
+      for (final page in [
+        ...shell.pages
+      ]..sort((a, b) => a.sortIndex.compareTo(b.sortIndex)))
         page.name,
     ];
     final drawn = c.read(drawnCloudPagesProvider)?.pages ?? const [];
@@ -501,6 +503,85 @@ Future<String> storeExpectPageOrder(
     }
     await Future<void>.delayed(const Duration(milliseconds: 250));
   }
+}
+
+final _copiesRemembered = <String, Map<String, Object?>>{};
+
+Future<String> storeCopiesOf(
+  ProviderContainer c,
+  String itemId, {
+  required String pageName,
+  required bool server,
+  String? remember,
+  String? expect,
+}) async {
+  final strategyId = storedCloudStrategy(c);
+  final store = _storeOf(c);
+  final read = await store.readStrategy(strategyId);
+  if (read is! Found<StrategyContent>) {
+    throw StateError('the store could not read $strategyId: $read');
+  }
+  final page = _livePages(read.value)
+      .where((page) => page.name == pageName)
+      .singleOrNull;
+  if (page == null) {
+    throw StateError('the store has no single live page "$pageName"');
+  }
+  bool copyOf(String id) => id != itemId && pageCopyRoot(id) == itemId;
+  final content = await store.readPage(strategyId, page.publicId);
+  if (content is! Found<PageContent>) {
+    throw StateError('the store could not read "$pageName": $content');
+  }
+  final inStore = {
+    for (final element in content.value.elements)
+      if (element case LiveElement(:final publicId, :final payload)
+          when copyOf(publicId))
+        publicId: payload.data.toJson()['position'],
+  };
+  final onScreen =
+      c.read(strategyPageSessionProvider).activePageId == page.publicId
+          ? {
+              for (final agent in c.read(agentProvider))
+                if (copyOf(agent.id))
+                  agent.id: {
+                    'dx': agent.position.dx,
+                    'dy': agent.position.dy,
+                  },
+            }
+          : null;
+  final onServer = server
+      ? {
+          for (final element
+              in (await c.read(editorSubscriptionsProvider).readPage(
+                        strategyPublicId: strategyId,
+                        pagePublicId: page.publicId,
+                      ))
+                  .elements)
+            if (!element.deleted && copyOf(element.publicId))
+              element.publicId: (element.payload['data'] as Map?)?['position'],
+        }
+      : null;
+  final words = 'CLOUDSTORE copies of $itemId on "$pageName": store $inStore, '
+      'canvas ${onScreen ?? 'not shown'}, server ${onServer ?? 'not read'}';
+  String key(Object? map) => jsonEncode(map);
+  if (inStore.length != 1) {
+    throw StateError('$words; expected exactly one copy');
+  }
+  if (onScreen != null && key(onScreen) != key(inStore)) {
+    throw StateError('$words; the canvas is not the store');
+  }
+  if (onServer != null && key(onServer) != key(inStore)) {
+    throw StateError('$words; the server is not the store');
+  }
+  if (remember != null) _copiesRemembered[remember] = inStore;
+  if (expect != null) {
+    final remembered = _copiesRemembered[expect] ??
+        (throw StateError('nothing remembered as $expect'));
+    if (key(remembered) != key(inStore)) {
+      throw StateError('$words; remembered as $expect: $remembered');
+    }
+  }
+  return words;
 }
 
 typedef ExpectedStrategy = ({String id, String name});
