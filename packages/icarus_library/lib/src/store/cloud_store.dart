@@ -116,6 +116,31 @@ String? _pageHolding(Row? row) => switch (row) {
   _ => null,
 };
 
+Inapplicable? _keepRefusedOver(
+  String opId,
+  StrategyOp op,
+  Row? base,
+  Version? held,
+) => switch ((op, base)) {
+  (
+    ElementPatchOp(merge: _?) || LineupGroupPatchOp(merge: _?),
+    UnreadableElement() || UnreadableLineupGroup(),
+  ) =>
+    NotInThatState(opId, 'its row cannot be read to merge its fields over'),
+  (
+    ElementPatchOp(merge: _?) || LineupGroupPatchOp(merge: _?),
+    null || DeletedElement() || DeletedLineupGroup(),
+  ) ||
+  (
+    ElementPatchOp() ||
+        ElementReorderOp() ||
+        LineupGroupPatchOp() ||
+        LineupGroupReorderOp(),
+    DeletedElement() || DeletedLineupGroup(),
+  ) => KeptItemGone(opId, held: held),
+  _ => null,
+};
+
 sealed class _KeepAnswer {
   const _KeepAnswer();
 }
@@ -2557,6 +2582,9 @@ extension _CloudStore on LibraryStore {
     if (named != null && (held == null || held < named)) {
       return Done(notYet);
     }
+    if (_keepRefusedOver(kept.opId, replacement, base, held) case final why?) {
+      return Done(_KeepRefused(why));
+    }
     final over = switch ((held, expectedOf(replacement))) {
       (final held?, _?) => (
         op: rebased(replacement, held.revisionOnTheWire),
@@ -2575,17 +2603,9 @@ extension _CloudStore on LibraryStore {
         withFieldBase(_rowsHolding(cloud, base), over.op),
       (final op, _) => op,
     };
-    return switch (filled) {
-      ElementPatchOp(merge: FieldMerge(base: null)) ||
-      LineupGroupPatchOp(merge: FieldMerge(base: null)) => Done(
-        _KeepRefused(
-          NotInThatState(kept.opId, 'no readable row to merge its fields over'),
-        ),
-      ),
-      _ => Done(
-        _KeepAsked(UserKeptMine(kept.opId, filled, authored: over.authored)),
-      ),
-    };
+    return Done(
+      _KeepAsked(UserKeptMine(kept.opId, filled, authored: over.authored)),
+    );
   }
 
   StrategyRowSet _rowsHolding(_CloudReady cloud, Row base) => StrategyRowSet(

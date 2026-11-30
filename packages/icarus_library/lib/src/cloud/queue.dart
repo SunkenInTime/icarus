@@ -1098,6 +1098,16 @@ final class RowNotReadYet extends Inapplicable {
   String toString() => 'RowNotReadYet($opId: named $named, held $held)';
 }
 
+final class KeptItemGone extends Inapplicable {
+  const KeptItemGone(this.opId, {required this.held});
+
+  final String opId;
+  final Version? held;
+
+  @override
+  String toString() => 'KeptItemGone($opId: held $held)';
+}
+
 final class StartedInAnotherLife extends Inapplicable {
   const StartedInAnotherLife();
 

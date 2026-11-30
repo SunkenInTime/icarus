@@ -112,6 +112,30 @@ Future<(LibraryStore, Server)> myDragRefused() async {
   return (store, server);
 }
 
+const contentUnread = DeviceFailure('page content is unreadable for this test');
+
+final class ContentFailingLease extends ForwardingLease {
+  ContentFailingLease(super.inner, this.failing);
+
+  final bool Function() failing;
+
+  @override
+  Future<Stored<List<StoredEntry>>> entries(String area, String prefix) async =>
+      prefix.startsWith('content/') && failing()
+      ? const StorageFailed(contentUnread)
+      : super.entries(area, prefix);
+}
+
+final refusedAsFieldConflict = isA<NeedsUser>().having(
+  (state) => state.reason,
+  'reason',
+  isA<RefusedByServer>().having(
+    (reason) => (reason.refusal as RejectedByServer).reason,
+    'reason',
+    RejectionReason.fieldConflict,
+  ),
+);
+
 Matcher notYet({required int named, required int held}) => isA<RowNotReadYet>()
     .having((why) => why.opId, 'opId', 'mine')
     .having((why) => why.named?.revisionOnTheWire, 'named', named)
@@ -176,41 +200,61 @@ void main() {
       expect(await queued(store), isEmpty);
     });
 
-    test(
-      'a later move of the same field queued behind the held one does not '
-      'supply the base: keep mine lands over the teammate\'s position',
-      () async {
-        final (store, server) = await myDragRefused();
-        await readServer(store, server.rows, pages: ['page-a']);
-        await commit(
+    test('a later move of the same field queued behind the held one does not '
+        'supply the base: keep mine lands over the teammate\'s position, and '
+        'the later move, made on their position, is sent on its own and asked '
+        'about with its own face', () async {
+      final (store, server) = await myDragRefused();
+      await readServer(store, server.rows, pages: ['page-a']);
+      await commit(
+        store,
+        movePatch('next', x: 5, expected: 2, merge: drag),
+        made: MadeChecked(),
+      );
+      expect(await queued(store), ['mine', 'next']);
+      expect(
+        await keepMine(
           store,
-          movePatch('next', x: 5, expected: 2, merge: drag),
-          made: MadeChecked(),
-        );
-        expect(await queued(store), ['mine', 'next']);
-        expect(
-          await keepMine(
-            store,
-            movePatch('kept', x: 30, expected: 2, merge: drag),
-          ),
-          isNull,
-        );
-        expect(await queued(store), ['kept', 'next']);
-        expect(await entryOf(store, 'kept'), keptAt(2, base: 70));
-        final sent = await claimAll(store);
-        expect(sent.ops.first.opId, 'kept');
-        final answer = server.apply(clientId, sent.ops.first);
-        expect(answer, isA<AppliedAnswer>());
-        expect(xOf(server.rows.element('e1')), 30);
-        await recordAll(store, [
-          OpAnswered(sent.attempt, answer, point: tick()),
-          for (final op in sent.ops.skip(1))
-            OpAnswered(sent.attempt, server.apply(clientId, op), point: tick()),
-        ]);
-        expect(server.landed('kept'), isTrue);
-        expect(await queued(store), isNot(contains('kept')));
-      },
-    );
+          movePatch('kept', x: 30, expected: 2, merge: drag),
+        ),
+        isNull,
+      );
+      expect(await queued(store), ['kept', 'next']);
+      expect(await entryOf(store, 'kept'), keptAt(2, base: 70));
+      final sent = await claimAll(store);
+      expect(sent.ops.map((op) => op.opId), ['kept']);
+      await recordAll(store, [
+        OpAnswered(
+          sent.attempt,
+          server.apply(clientId, sent.ops.single),
+          point: tick(),
+        ),
+      ]);
+      expect(server.landed('kept'), isTrue);
+      expect(xOf(server.rows.element('e1')), 30);
+      expect(await queued(store), ['next']);
+      expect(await stateOf(store, 'next'), const Waiting());
+      expect(await sendable(store), ['next']);
+      final after = await claimAll(store);
+      expect(after.ops.map((op) => op.opId), ['next']);
+      await recordAll(store, [
+        OpAnswered(
+          after.attempt,
+          server.apply(clientId, after.ops.single),
+          point: tick(),
+        ),
+      ]);
+      expect(
+        ((after.ops.single as ElementPatchOp).merge!.base!['position']!
+            as JsonObject)['dx'],
+        70,
+      );
+      expect(server.landed('next'), isFalse);
+      expect(xOf(server.rows.element('e1')), 30);
+      expect(await queued(store), ['next']);
+      expect(await stateOf(store, 'next'), refusedAsFieldConflict);
+      expect(await sendable(store), isEmpty);
+    });
 
     test('a page result earlier in the same record call is the base keep mine '
         'reads', () async {
@@ -304,6 +348,8 @@ void main() {
       expect(why, notYet(named: 2, held: 1));
       expect(await queued(store), ['mine']);
       expect(await entryOf(store, 'mine'), before);
+      expect(await stateOf(store, 'mine'), refusedAsFieldConflict);
+      expect(await sendable(store), isEmpty);
       await store.close();
       store = await openCloudStore(MemoryEngine(storage));
       expect(await entryOf(store, 'mine'), before);
@@ -315,6 +361,7 @@ void main() {
         ),
         notYet(named: 2, held: 1),
       );
+      expect(await stateOf(store, 'mine'), refusedAsFieldConflict);
       await readServer(store, server.rows, pages: ['page-a']);
       expect(
         await keepMine(
@@ -325,6 +372,185 @@ void main() {
       );
       expect(await queued(store), ['kept']);
     });
+
+    test('a page read that fails once while keep mine looks for its base '
+        'answers with the store\'s failure and writes nothing', () async {
+      final storage = MemoryStorage();
+      var failures = 0;
+      Future<LibraryStore> open() => openCloudStore(
+        WrappingEngine(
+          MemoryEngine(storage),
+          (lease) => ContentFailingLease(lease, () {
+            if (failures == 0) return false;
+            failures--;
+            return true;
+          }),
+        ),
+      );
+      var store = await open();
+      await addCloud(store, startRows());
+      await commit(
+        store,
+        movePatch('mine', x: 30, merge: drag),
+        made: MadeChecked(),
+      );
+      final server = Server()
+        ..rows = withOp(startRows(), movePatch('their-move', x: 70));
+      await sendTo(store, server);
+      await readServer(store, server.rows, pages: ['page-a']);
+      final before = await entryOf(store, 'mine');
+      await store.close();
+      store = await open();
+      failures = 1;
+      final result = await store.record(testAccount, strategyId, [
+        UserKeptMine(
+          'mine',
+          movePatch('kept', x: 30, expected: 2, merge: drag),
+          authored: const AuthoredNoRow(),
+        ),
+      ]);
+      expect(failures, 0);
+      expect(
+        result,
+        isA<NotSaved<Recorded, CommitRefusal>>().having(
+          (saved) => saved.failure,
+          'failure',
+          contentUnread,
+        ),
+      );
+      expect(await queued(store), ['mine']);
+      expect(await entryOf(store, 'mine'), before);
+      expect(await stateOf(store, 'mine'), refusedAsFieldConflict);
+      expect(
+        await keepMine(
+          store,
+          movePatch('kept', x: 30, expected: 2, merge: drag),
+        ),
+        isNull,
+      );
+      expect(await entryOf(store, 'kept'), keptAt(2, base: 70));
+    });
+  });
+
+  group('keep mine over an item the read shows deleted answers that the item '
+      'is gone and writes nothing', () {
+    final linkNotes = FieldMerge(fields: const ['links/g1-k']);
+    LineupGroupPatchOp notes(String opId, String text, {int expected = 1}) =>
+        LineupGroupPatchOp(
+          opId: opId,
+          lineupPublicId: 'g1',
+          expectedLineupRevision: expected,
+          payload: lineupPayload('g1', notes: text),
+          merge: linkNotes,
+        );
+    final kinds =
+        <
+          String,
+          ({
+            StrategyOp mine,
+            StrategyOp theirs,
+            StrategyOp deleted,
+            StrategyOp kept,
+          })
+        >{
+          'an item dragged': (
+            mine: movePatch('mine', x: 30, merge: drag),
+            theirs: movePatch('their', x: 70),
+            deleted: elementDelete('their-delete', expected: 2),
+            kept: movePatch('kept', x: 30, expected: 3, merge: drag),
+          ),
+          'an item moved whole': (
+            mine: movePatch('mine', x: 30),
+            theirs: movePatch('their', x: 70),
+            deleted: elementDelete('their-delete', expected: 2),
+            kept: movePatch('kept', x: 30, expected: 3),
+          ),
+          'an item reordered': (
+            mine: const ElementReorderOp(
+              opId: 'mine',
+              elementPublicId: 'e1',
+              pagePublicId: 'page-a',
+              sortIndex: 5,
+              expectedElementRevision: 1,
+            ),
+            theirs: movePatch('their', x: 70),
+            deleted: elementDelete('their-delete', expected: 2),
+            kept: const ElementReorderOp(
+              opId: 'kept',
+              elementPublicId: 'e1',
+              pagePublicId: 'page-a',
+              sortIndex: 5,
+              expectedElementRevision: 3,
+            ),
+          ),
+          'a lineup edited by field': (
+            mine: notes('mine', 'mine'),
+            theirs: LineupGroupPatchOp(
+              opId: 'their',
+              lineupPublicId: 'g1',
+              expectedLineupRevision: 1,
+              payload: lineupPayload('g1', notes: 'theirs'),
+            ),
+            deleted: const LineupGroupDeleteOp(
+              opId: 'their-delete',
+              lineupPublicId: 'g1',
+              pagePublicId: 'page-a',
+              expectedLineupRevision: 2,
+            ),
+            kept: notes('kept', 'mine', expected: 3),
+          ),
+          'a lineup reordered': (
+            mine: const LineupGroupReorderOp(
+              opId: 'mine',
+              lineupPublicId: 'g1',
+              pagePublicId: 'page-a',
+              sortIndex: 5,
+              expectedLineupRevision: 1,
+            ),
+            theirs: LineupGroupPatchOp(
+              opId: 'their',
+              lineupPublicId: 'g1',
+              expectedLineupRevision: 1,
+              payload: lineupPayload('g1', notes: 'theirs'),
+            ),
+            deleted: const LineupGroupDeleteOp(
+              opId: 'their-delete',
+              lineupPublicId: 'g1',
+              pagePublicId: 'page-a',
+              expectedLineupRevision: 2,
+            ),
+            kept: const LineupGroupReorderOp(
+              opId: 'kept',
+              lineupPublicId: 'g1',
+              pagePublicId: 'page-a',
+              sortIndex: 5,
+              expectedLineupRevision: 3,
+            ),
+          ),
+        };
+    for (final MapEntry(key: name, value: kind) in kinds.entries) {
+      test(name, () async {
+        final store = await drawn(startRows());
+        await commit(store, kind.mine, made: MadeChecked());
+        final server = Server()..rows = withOp(startRows(), kind.theirs);
+        await sendTo(store, server);
+        expect(server.landed('mine'), isFalse);
+        server.rows = withOp(server.rows, kind.deleted);
+        await readServer(store, server.rows, pages: ['page-a']);
+        final before = await entryOf(store, 'mine');
+        final why = await keepMine(store, kind.kept);
+        expect(
+          why,
+          isA<KeptItemGone>()
+              .having((why) => why.opId, 'opId', 'mine')
+              .having((why) => why.held?.revisionOnTheWire, 'held', 3),
+        );
+        expect(await queued(store), ['mine']);
+        expect(await entryOf(store, 'mine'), before);
+        expect(await sendable(store), isEmpty);
+        expect(server.landed('kept'), isFalse);
+      });
+    }
   });
 
   group('keep mine on a refused whole write is named at the revision the '
