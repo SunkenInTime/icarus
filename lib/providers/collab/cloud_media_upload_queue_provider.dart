@@ -18,6 +18,7 @@ import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/library_store/store_pictures.dart';
 import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/providers/canvas_pictures.dart';
 import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
 import 'package:icarus/providers/collab/cloud_collab_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
@@ -1212,6 +1213,7 @@ class CloudMediaUploadQueueNotifier
           job,
           when: (current) => _owns(attempt) && _unreferenced(current),
           unlessTheStoreHolds: true,
+          unlessTheCanvasNeeds: true,
         );
         if (removed) {
           _logMedia(
@@ -1321,6 +1323,7 @@ class CloudMediaUploadQueueNotifier
       job,
       when: (current) => identical(current, job) && _unreferenced(current),
       unlessTheStoreHolds: true,
+      unlessTheCanvasNeeds: true,
     );
     if (!deleted) return null;
     _refreshState();
@@ -1580,6 +1583,7 @@ class CloudMediaUploadQueueNotifier
             when: (current) =>
                 identical(current, job) && _unreferenced(current),
             unlessTheStoreHolds: true,
+            unlessTheCanvasNeeds: true,
           );
         }
       }
@@ -1613,6 +1617,14 @@ class CloudMediaUploadQueueNotifier
     if (!open.isOpen || open.strategyId != strategyPublicId) return false;
     final save = ref.container.read(strategySaveStateProvider);
     return save.storeOwned?.canvasAheadOfStore ?? save.isDirty;
+  }
+
+  bool _openCanvasNeeds(CloudMediaUploadJob job) {
+    final open = ref.read(strategyProvider);
+    if (!open.isOpen || open.strategyId != job.strategyPublicId) return false;
+    return ref.read(cloudStoreSwitchProvider) is CloudStoreOff
+        ? picturesOnCanvas(ref.read).contains(job.assetPublicId)
+        : _canvasAheadOn(job.strategyPublicId);
   }
 
   bool _opReferencesAsset(StrategyOp op, String assetPublicId) {
@@ -1800,23 +1812,40 @@ class CloudMediaUploadQueueNotifier
     required bool Function(CloudMediaUploadJob current) when,
     bool attached = false,
     bool unlessTheStoreHolds = false,
+    bool unlessTheCanvasNeeds = false,
     void Function()? keptForTheStore,
   }) async {
+    final key = durableCloudMediaOutboxStorageKey(job);
     final removed = await _removeJobRecord(
-      durableCloudMediaOutboxStorageKey(job),
+      key,
       when,
       unlessTheStoreHolds: unlessTheStoreHolds,
+      unlessTheCanvasNeeds: unlessTheCanvasNeeds,
       keptForTheStore: keptForTheStore,
     );
     if (removed == null) return false;
+    if (unlessTheCanvasNeeds && _openCanvasNeeds(removed)) {
+      await _writeJobs([removed], () => _store.put(removed));
+      _keepForRecheck(key, removed);
+      return false;
+    }
     await _releaseMediaBytes(_bytesKey(removed), attached: attached);
     return true;
+  }
+
+  void _keepForRecheck(String key, CloudMediaUploadJob job) {
+    if (job.referenceDurable) return;
+    _stagedJobsToRecheck.add(key);
+    if (!(_retryTimer?.isActive ?? false)) {
+      _scheduleRetryForNextEligibleJob();
+    }
   }
 
   Future<CloudMediaUploadJob?> _removeJobRecord(
     String key,
     bool Function(CloudMediaUploadJob current) when, {
     required bool unlessTheStoreHolds,
+    required bool unlessTheCanvasNeeds,
     void Function()? keptForTheStore,
   }) =>
       _serializeWrite(() async {
@@ -1831,14 +1860,13 @@ class CloudMediaUploadQueueNotifier
           }
           if (store.holds(current.assetPublicId) != false) {
             keptForTheStore?.call();
-            if (!current.referenceDurable) {
-              _stagedJobsToRecheck.add(key);
-              if (!(_retryTimer?.isActive ?? false)) {
-                _scheduleRetryForNextEligibleJob();
-              }
-            }
+            _keepForRecheck(key, current);
             return null;
           }
+        }
+        if (unlessTheCanvasNeeds && _openCanvasNeeds(current)) {
+          _keepForRecheck(key, current);
+          return null;
         }
         try {
           await _store.remove(current);

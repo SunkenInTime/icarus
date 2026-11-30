@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/material.dart' show MaterialApp, SizedBox;
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,20 +14,26 @@ import 'package:icarus/collab/durable_cloud_media_outbox.dart';
 import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/collab/generated/convex_error_codes.dart';
 import 'package:icarus/collab/pending_media_bytes_store.dart';
+import 'package:icarus/const/image_scale_policy.dart';
 import 'package:icarus/const/line_provider.dart';
+import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/library_store/store_pictures.dart';
+import 'package:icarus/providers/action_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/cloud_collab_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/media_bytes_source.dart';
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
+import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:toastification/toastification.dart';
 
 class _SignedOutAuthProvider extends AuthProvider {
@@ -90,6 +97,10 @@ class _SettledOpQueue extends StrategyOpQueueNotifier {
         clientId: 'client-a',
         durableLoaded: true,
       );
+}
+
+class _DrainingOpQueue extends _SettledOpQueue {
+  void drained() => state = state.copyWith();
 }
 
 class _MutableMediaQueue extends CloudMediaUploadQueueNotifier {
@@ -1892,6 +1903,401 @@ void main() {
       expect(repository.uploadedAssetIds, isEmpty);
     });
   });
+
+  group('a picture back on the canvas before the old queue hears of it', () {
+    const assetId = 'page-image';
+    const key = (
+      accountId: 'account-a',
+      strategyPublicId: 'strategy-a',
+      assetPublicId: assetId,
+    );
+    final picture = PlacedImage(
+      id: assetId,
+      position: const Offset(360, 380),
+      aspectRatio: 1.0,
+      scale: ImageScalePolicy.defaultWidth,
+      fileExtension: '.png',
+    );
+
+    setUp(() {
+      final binding = TestWidgetsFlutterBinding.instance;
+      binding.attachRootWidget(binding.wrapWithDefaultView(
+        const ToastificationWrapper(
+          child: MaterialApp(home: SizedBox.shrink()),
+        ),
+      ));
+    });
+
+    CloudMediaUploadJob restored({required bool referenceDurable}) =>
+        CloudMediaUploadJob(
+          jobId: assetId,
+          accountId: 'account-a',
+          strategyPublicId: 'strategy-a',
+          assetPublicId: assetId,
+          fileExtension: '.png',
+          mimeType: 'image/png',
+          referenceDurable: referenceDurable,
+          updatedAt: DateTime.utc(2026, 9, 3),
+        );
+
+    ProviderContainer oldModeContainer({
+      required MemoryDurableCloudMediaOutboxStore mediaStore,
+      required MemoryDurableStrategyOutboxStore strategyStore,
+      required _UploadRecordingRepository repository,
+      required CloudMediaReferenceLoader referenceLoader,
+      _SettledOpQueue Function() opQueue = _SettledOpQueue.new,
+    }) =>
+        ProviderContainer(overrides: [
+          durableCloudMediaOutboxStoreProvider.overrideWithValue(mediaStore),
+          convexStrategyRepositoryProvider.overrideWithValue(repository),
+          durableStrategyOutboxStoreProvider.overrideWithValue(strategyStore),
+          authProvider.overrideWith(_CloudReadyAuthProvider.new),
+          cloudMediaAccountIdProvider.overrideWithValue('account-a'),
+          cloudCollabModeProvider.overrideWith(_EnabledCloudCollabMode.new),
+          convexConnectionSnapshotProvider.overrideWithValue(true),
+          convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
+          strategyProvider.overrideWith(_ActiveCloudStrategy.new),
+          currentStrategyCapabilitiesProvider
+              .overrideWithValue(StrategyCapabilities.fullAccess()),
+          strategyOpQueueProvider.overrideWith(opQueue),
+          imageFilesOnDeviceProvider.overrideWithValue(false),
+          pendingMediaBytesStoreProvider
+              .overrideWithValue(MemoryPendingMediaBytesStore()),
+          cloudMediaReferenceLoaderProvider.overrideWithValue(referenceLoader),
+        ]);
+
+    Future<
+        ({
+          ProviderContainer container,
+          MemoryDurableCloudMediaOutboxStore mediaStore,
+          _UploadRecordingRepository repository,
+          Completer<Set<String>?> serverAnswer,
+          Future<void> checking,
+        })> restoredUploadWhoseCheckWaits() async {
+      final mediaStore = MemoryDurableCloudMediaOutboxStore();
+      await mediaStore.put(restored(referenceDurable: true));
+      final serverAnswer = Completer<Set<String>?>();
+      final asked = Completer<void>();
+      final repository = _UploadRecordingRepository();
+      final container = oldModeContainer(
+        mediaStore: mediaStore,
+        strategyStore: MemoryDurableStrategyOutboxStore(),
+        repository: repository,
+        referenceLoader: (_, __) {
+          if (!asked.isCompleted) asked.complete();
+          return serverAnswer.future;
+        },
+      );
+      await container
+          .read(pendingMediaBytesProvider.notifier)
+          .put(key, Uint8List.fromList([1, 2, 3]));
+      final checking = container
+          .read(cloudMediaUploadQueueProvider.notifier)
+          .retryNow(ignoreBackoff: true);
+      await asked.future;
+      return (
+        container: container,
+        mediaStore: mediaStore,
+        repository: repository,
+        serverAnswer: serverAnswer,
+        checking: checking,
+      );
+    }
+
+    Future<void> expectUploadKept(
+      ProviderContainer container,
+      MemoryDurableCloudMediaOutboxStore mediaStore,
+      _UploadRecordingRepository repository,
+    ) async {
+      expect(
+        [
+          for (final image in container.read(placedImageProvider).images)
+            image.pictureId
+        ],
+        [assetId],
+      );
+      expect(container.read(strategySaveStateProvider.notifier).canvasHeld,
+          isTrue);
+      expect(
+        {
+          'jobs': [for (final job in mediaStore.load().jobs) job.assetPublicId],
+          'bytes':
+              container.read(pendingMediaBytesProvider.notifier).bytesFor(key),
+        },
+        {
+          'jobs': [assetId],
+          'bytes': [1, 2, 3],
+        },
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(repository.uploadedAssetIds, [assetId]);
+    }
+
+    test('an Undo of its delete keeps its upload', () async {
+      final (:container, :mediaStore, :repository, :serverAnswer, :checking) =
+          await restoredUploadWhoseCheckWaits();
+      addTearDown(container.dispose);
+      final images = container.read(placedImageProvider.notifier);
+      images.fromHive([picture]);
+      images.removeImageAsAction(assetId);
+
+      container.read(actionProvider.notifier).undoAction();
+      serverAnswer.complete(<String>{});
+      await checking;
+
+      await expectUploadKept(container, mediaStore, repository);
+    });
+
+    test('a paste of it keeps its upload', () async {
+      final (:container, :mediaStore, :repository, :serverAnswer, :checking) =
+          await restoredUploadWhoseCheckWaits();
+      addTearDown(container.dispose);
+
+      container.read(placedImageProvider.notifier).addImageCopy(PlacedImage(
+            id: 'pasted-copy',
+            position: const Offset(400, 420),
+            aspectRatio: 1.0,
+            scale: ImageScalePolicy.defaultWidth,
+            fileExtension: '.png',
+            assetId: assetId,
+          ));
+      serverAnswer.complete(<String>{});
+      await checking;
+
+      await expectUploadKept(container, mediaStore, repository);
+    });
+
+    test(
+        'a paste the queue settles around, then handed over with no page '
+        'read as nothing to hand over, keeps its upload', () async {
+      final mediaStore = MemoryDurableCloudMediaOutboxStore();
+      await mediaStore.put(restored(referenceDurable: true));
+      final serverAnswer = Completer<Set<String>?>();
+      final asked = Completer<void>();
+      final container = oldModeContainer(
+        mediaStore: mediaStore,
+        strategyStore: MemoryDurableStrategyOutboxStore(),
+        repository: _UploadRecordingRepository(),
+        opQueue: _DrainingOpQueue.new,
+        referenceLoader: (_, __) {
+          if (!asked.isCompleted) asked.complete();
+          return serverAnswer.future;
+        },
+      );
+      addTearDown(container.dispose);
+      final bytes = container.read(pendingMediaBytesProvider.notifier);
+      await bytes.put(key, Uint8List.fromList([1, 2, 3]));
+      final checking = container
+          .read(cloudMediaUploadQueueProvider.notifier)
+          .retryNow(ignoreBackoff: true);
+      await asked.future;
+
+      container.read(placedImageProvider.notifier).addImageCopy(PlacedImage(
+            id: 'pasted-copy',
+            position: const Offset(400, 420),
+            aspectRatio: 1.0,
+            scale: ImageScalePolicy.defaultWidth,
+            fileExtension: '.png',
+            assetId: assetId,
+          ));
+      (container.read(strategyOpQueueProvider.notifier) as _DrainingOpQueue)
+          .drained();
+      expect(container.read(strategySaveStateProvider).isDirty, isFalse,
+          reason: 'the queue settling cleared the mark');
+      expect(
+        await container
+            .read(strategyPageSessionProvider.notifier)
+            .flushCurrentPage(),
+        isA<NothingToHandOver>(),
+      );
+      serverAnswer.complete(<String>{});
+      await checking;
+
+      expect(
+        {
+          'jobs': [for (final job in mediaStore.load().jobs) job.assetPublicId],
+          'bytes': bytes.bytesFor(key),
+        },
+        {
+          'jobs': [assetId],
+          'bytes': [1, 2, 3],
+        },
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+
+    test('a paste during the removal of its upload keeps the upload', () async {
+      final mediaStore = _HeldRemoveStore();
+      await mediaStore.put(restored(referenceDurable: true));
+      final repository = _UploadRecordingRepository();
+      final container = oldModeContainer(
+        mediaStore: mediaStore,
+        strategyStore: MemoryDurableStrategyOutboxStore(),
+        repository: repository,
+        referenceLoader: (_, __) async => <String>{},
+      );
+      addTearDown(container.dispose);
+      final bytes = container.read(pendingMediaBytesProvider.notifier);
+      await bytes.put(key, Uint8List.fromList([1, 2, 3]));
+      final removing = mediaStore.removing = Completer<void>();
+
+      final checking = container
+          .read(cloudMediaUploadQueueProvider.notifier)
+          .retryNow(ignoreBackoff: true);
+      await mediaStore.removeStarted.future;
+      container.read(placedImageProvider.notifier).addImageCopy(PlacedImage(
+            id: 'pasted-copy',
+            position: const Offset(400, 420),
+            aspectRatio: 1.0,
+            scale: ImageScalePolicy.defaultWidth,
+            fileExtension: '.png',
+            assetId: assetId,
+          ));
+      removing.complete();
+      await checking;
+
+      expect(
+        {
+          'jobs': [for (final job in mediaStore.load().jobs) job.assetPublicId],
+          'bytes': bytes.bytesFor(key),
+        },
+        {
+          'jobs': [assetId],
+          'bytes': [1, 2, 3],
+        },
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(repository.uploadedAssetIds, [assetId]);
+    });
+
+    test(
+        'a Discard after access is lost removes the upload of a picture the '
+        'canvas still shows', () async {
+      final mediaStore = MemoryDurableCloudMediaOutboxStore();
+      await mediaStore.put(restored(referenceDurable: true));
+      final container = oldModeContainer(
+        mediaStore: mediaStore,
+        strategyStore: MemoryDurableStrategyOutboxStore(),
+        repository: _UploadRecordingRepository(),
+        referenceLoader: (_, __) async => <String>{},
+      );
+      addTearDown(container.dispose);
+      final bytes = container.read(pendingMediaBytesProvider.notifier);
+      await bytes.put(key, Uint8List.fromList([1, 2, 3]));
+      container.read(placedImageProvider.notifier).fromHive([picture]);
+      container.read(strategyProvider.notifier).setUnsaved();
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(strategySaveStateProvider.notifier).canvasHeld,
+          isTrue);
+
+      final discarded = await container
+          .read(cloudMediaUploadQueueProvider.notifier)
+          .discardUnreferencedJobs('strategy-a', accountId: 'account-a');
+
+      expect(discarded, isTrue);
+      expect(
+        {
+          'jobs': [for (final job in mediaStore.load().jobs) job.assetPublicId],
+          'bytes': bytes.bytesFor(key),
+          'uploads waiting': container
+              .read(cloudMediaUploadQueueProvider)
+              .jobsForStrategy('strategy-a')
+              .length,
+          'media sync pending':
+              container.read(strategySaveStateProvider).hasPendingMediaSync,
+        },
+        {
+          'jobs': [],
+          'bytes': null,
+          'uploads waiting': 0,
+          'media sync pending': false,
+        },
+      );
+    });
+
+    for (final referencedOnceSaved in [true, false]) {
+      test(
+          'a staged upload kept while the canvas shows its picture '
+          '${referencedOnceSaved ? 'uploads once a change refers to it' : 'goes, with its bytes, once the picture is off the canvas'}, '
+          'without a restart', () {
+        fakeAsync((async) {
+          final mediaStore = MemoryDurableCloudMediaOutboxStore();
+          final strategyStore = MemoryDurableStrategyOutboxStore();
+          final repository = _UploadRecordingRepository();
+          final container = oldModeContainer(
+            mediaStore: mediaStore,
+            strategyStore: strategyStore,
+            repository: repository,
+            referenceLoader: (_, __) async => <String>{},
+          );
+          addTearDown(container.dispose);
+          unawaited(mediaStore.put(restored(referenceDurable: false)));
+          async.flushMicrotasks();
+          final bytes = container.read(pendingMediaBytesProvider.notifier);
+          unawaited(bytes.put(key, Uint8List.fromList([1, 2, 3])));
+          container.read(placedImageProvider.notifier).fromHive([picture]);
+          container.read(strategyProvider.notifier).setUnsaved();
+          async.flushMicrotasks();
+          final queue = container.read(cloudMediaUploadQueueProvider.notifier);
+          unawaited(queue.retryNow(ignoreBackoff: true));
+          async.elapse(const Duration(seconds: 1));
+          expect(
+            [
+              for (final job in mediaStore.load().jobs)
+                (job.assetPublicId, job.referenceDurable)
+            ],
+            [(assetId, false)],
+          );
+
+          if (referencedOnceSaved) {
+            unawaited(strategyStore.put(_durableRecord(const ElementAddOp(
+              opId: 'placed',
+              elementPublicId: assetId,
+              pagePublicId: 'page-a',
+              sortIndex: 0,
+              payload: {'id': assetId},
+            ))));
+          } else {
+            container.read(placedImageProvider.notifier).removeImage(assetId);
+          }
+          async.elapse(const Duration(seconds: 31));
+
+          expect(
+            {
+              'jobs': [
+                for (final job in mediaStore.load().jobs)
+                  (job.assetPublicId, job.referenceDurable)
+              ],
+              'bytes': bytes.bytesFor(key),
+              'uploads': repository.uploadedAssetIds,
+            },
+            referencedOnceSaved
+                ? {
+                    'jobs': [(assetId, true)],
+                    'bytes': [1, 2, 3],
+                    'uploads': [assetId],
+                  }
+                : {'jobs': [], 'bytes': null, 'uploads': []},
+          );
+        });
+      });
+    }
+  });
+}
+
+class _HeldRemoveStore extends MemoryDurableCloudMediaOutboxStore {
+  Completer<void>? removing;
+  final removeStarted = Completer<void>();
+
+  @override
+  Future<void> remove(CloudMediaUploadJob job) async {
+    final held = removing;
+    if (held != null) {
+      if (!removeStarted.isCompleted) removeStarted.complete();
+      await held.future;
+    }
+    await super.remove(job);
+  }
 }
 
 /// Records each upload the queue starts and refuses it, as if the network
