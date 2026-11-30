@@ -2525,7 +2525,7 @@ Future<String> waitPositions(
                   0.5 =>
             null,
           ([final num dx, final num dy], final now) =>
-            '$id: written at ($dx, $dy), now ${now ?? 'not on the page'}',
+            '$id: written at ($dx, $dy), now ${now == null ? 'not on the page' : '(${now.dx}, ${now.dy})'}',
           _ => '$id: $at is not a position',
         },
     ].nonNulls.toList();

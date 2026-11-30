@@ -3697,7 +3697,8 @@ Future<void> _run(Map<String, dynamic> step) async {
             Offset((at[0] as num).toDouble(), (at[1] as num).toDouble());
         final now = onPage[id];
         if (now == null || (now - expected).distance >= 0.5) {
-          wrong.add('$id: written at $expected, now ${now ?? 'not on the page'}');
+          wrong.add('$id: written at (${expected.dx}, ${expected.dy}), now '
+              '${now == null ? 'not on the page' : '(${now.dx}, ${now.dy})'}');
         }
       }
       if (wrong.isNotEmpty) throw StateError(wrong.join('; '));
