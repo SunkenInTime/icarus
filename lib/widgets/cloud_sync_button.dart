@@ -196,10 +196,17 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       _isResolving = true;
       _resolutionError = null;
     });
-    final kept = await ref.read(storeOwnedProvider.notifier).inTurn(
-          () => putMineBack(owned.store, owned.reader, owned.strategyId, rows),
-        );
-    if (!mounted) return;
+    KeepOutcome kept = const KeepInDoubt();
+    try {
+      kept = await ref.read(storeOwnedProvider.notifier).inTurn(
+            () => putMineBack(owned.store, owned.reader, owned.strategyId, rows),
+          );
+    } finally {
+      if (mounted) _keepAnswered(kept, connected);
+    }
+  }
+
+  void _keepAnswered(KeepOutcome kept, bool? connected) {
     final l10n = context.l10n;
     if (kept case KeepOutOfScope(:final why)) {
       AppErrorReporter.reportWarning(
@@ -210,7 +217,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     setState(() {
       _isResolving = false;
       _choice = (_choice ?? KeepChoice(_drawnRows))
-          .answered(kept, _drawnRows, connected: connected);
+          .answered(kept, _drawnRows, connected: connected ?? false);
       switch (kept) {
         case Kept():
           _popoverController.hide();
@@ -535,10 +542,12 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         resolutionError: _resolutionError,
         onRetry: _retry,
         onRetryPictures: _retryPictures,
-        goneOps: ref.watch(storeHeldGoneProvider).valueOrNull ?? const {},
         onDiscardMine: () => _storeChoice(discardMine),
         onDiscardPageBack: () => _storeChoice(discardPageBack),
-        choice: _choice ?? KeepChoice(conflictRows),
+        offer: keepOfferOf(
+          _choice ?? KeepChoice(conflictRows),
+          ref.watch(storeHeldGoneProvider).valueOrNull ?? const {},
+        ),
         onKeep: (rows) => _keep(rows),
         onGoToPage: (pageId) {
           _popoverController.hide();
@@ -725,10 +734,9 @@ class _SyncStatusPopover extends StatelessWidget {
     required this.resolutionError,
     required this.onRetry,
     required this.onRetryPictures,
-    required this.goneOps,
     required this.onDiscardMine,
     required this.onDiscardPageBack,
-    required this.choice,
+    required this.offer,
     required this.onKeep,
     required this.onGoToPage,
     required this.onUseCloudVersions,
@@ -774,10 +782,9 @@ class _SyncStatusPopover extends StatelessWidget {
   final String? resolutionError;
   final Future<void> Function() onRetry;
   final Future<void> Function() onRetryPictures;
-  final Set<String> goneOps;
   final Future<void> Function() onDiscardMine;
   final Future<void> Function() onDiscardPageBack;
-  final KeepChoice choice;
+  final KeepOffer offer;
   final Future<void> Function(List<ConflictRow> rows) onKeep;
   final void Function(String pageId) onGoToPage;
   final Future<void> Function() onUseCloudVersions;
@@ -861,31 +868,22 @@ class _SyncStatusPopover extends StatelessWidget {
               storeSyncExplanation(
                 l10n,
                 face,
-                canKeep: keepableRows(choice.rows, gone: goneOps).isNotEmpty,
+                canKeep: offer.button != KeepButton.none,
               ),
               if (held.containsKey(HeldFor.conflict) &&
                   held.containsKey(HeldFor.unsentConflict))
                 l10n.storeHeldBothConflicts,
-              if (choice.rows.any((row) => goneOps.contains(row.opId)) ||
-                  choice.waiting == KeepWaiting.gone)
-                l10n.storeHeldItemGone,
-              if (choice.rows.any((row) => row.onScreen && row.coveredByMine))
-                l10n.storeHeldChangedAgainAfter,
-              if (keepableRows(choice.rows, gone: goneOps).isNotEmpty &&
-                  keepableRows(choice.rows, gone: goneOps).length <
-                      choice.rows.length)
-                l10n.storeHeldSomeKeepable,
-              if (choice.rows.isNotEmpty &&
-                  !choice.rows.any((row) => row.onScreen))
-                l10n.storeHeldOnOtherPage,
-              if (switch (choice.waiting) {
-                KeepWaiting.forRead => l10n.storeKeepNotYet,
-                KeepWaiting.forConnection => l10n.storeKeepNotYetOffline,
-                KeepWaiting.changedAgain => l10n.storeKeepChangedAgain,
-                KeepWaiting.gone || KeepWaiting.nothing => null,
-              }
-                  case final note?)
-                note,
+              for (final note in offer.notes)
+                switch (note) {
+                  KeepNote.itemGone => l10n.storeHeldItemGone,
+                  KeepNote.changedAgainAfter =>
+                    l10n.storeHeldChangedAgainAfter,
+                  KeepNote.someKeepable => l10n.storeHeldSomeKeepable,
+                  KeepNote.onOtherPage => l10n.storeHeldOnOtherPage,
+                  KeepNote.notYet => l10n.storeKeepNotYet,
+                  KeepNote.notYetOffline => l10n.storeKeepNotYetOffline,
+                  KeepNote.changedAgain => l10n.storeKeepChangedAgain,
+                },
             ].join(l10n.commonSentenceSpace),
           _ => storeSyncExplanation(l10n, face),
         },
@@ -920,30 +918,26 @@ class _SyncStatusPopover extends StatelessWidget {
                         child: Text(l10n.syncButtonRetrySync),
                       ),
                   },
-                if (choice.rows.isNotEmpty &&
-                    !choice.rows.any((row) => row.onScreen) &&
-                    choice.rows.first.pageId != null)
+                if (offer.goToPage case final pageId?)
                   ShadButton(
                     size: ShadButtonSize.sm,
                     expands: false,
-                    onPressed: isResolving
-                        ? null
-                        : () => onGoToPage(choice.rows.first.pageId!),
+                    onPressed: isResolving ? null : () => onGoToPage(pageId),
                     child: Text(l10n.syncButtonGoToPage),
                   ),
-                if (keepableRows(choice.rows, gone: goneOps) case final keepable
-                    when keepable.isNotEmpty)
+                if (offer.button != KeepButton.none)
                   ShadButton(
                     size: ShadButtonSize.sm,
                     expands: false,
-                    onPressed: isResolving || choice.waitsForRead
+                    onPressed: isResolving || !offer.enabled
                         ? null
-                        : () => onKeep(keepable),
-                    child: Text(
-                      keepable.every((row) => !row.unsent && !row.pageBack)
-                          ? l10n.syncButtonPutMineBack
-                          : l10n.syncButtonSendMine,
-                    ),
+                        : () => onKeep(offer.rows),
+                    child: Text(switch (offer.button) {
+                      KeepButton.putMineBack => l10n.syncButtonPutMineBack,
+                      KeepButton.sendMine ||
+                      KeepButton.none =>
+                        l10n.syncButtonSendMine,
+                    }),
                   ),
               ],
             ),
