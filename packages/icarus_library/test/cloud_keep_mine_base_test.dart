@@ -542,6 +542,52 @@ void main() {
     });
   });
 
+  test('while the refusal\'s read is owed, another edit on its page is drawn '
+      'at once and waits for the read, shown as waiting or offline and never '
+      'as sending, and goes once the read arrives', () async {
+    final (store, server) = await myDragRefused();
+    await commit(
+      store,
+      movePatch('other', elementId: 'e2', x: 40),
+      made: MadeChecked(),
+    );
+    final other = (await syncOf(store)).views['other']!;
+    expect(other.holds, [const AwaitingResult(PageResult('page-a'))]);
+    expect(other.sendable, isFalse);
+    expect(
+      xOf(
+        pageOf(
+          await store.readPage(strategyId, 'page-a'),
+        ).elements.firstWhere((row) => row.publicId == 'e2'),
+      ),
+      40,
+    );
+    Face? face(CloudStrategy cloud, Network network) => switch (syncStateOf(
+      OwnedBy(testAccount),
+      cloud.tally,
+      network: network,
+      signedIn: SignedInAs(testAccount),
+    )) {
+      Outstanding(:final face) => face,
+      AllSaved() => null,
+    };
+    var cloud = await syncOf(store);
+    expect(cloud.tally.waiting, {Underway.awaitingResult: 1});
+    expect(face(cloud, Network.online), Face.needsYou);
+    await recordAll(store, [const UserDiscarded('mine')]);
+    cloud = await syncOf(store);
+    expect(cloud.tally.waiting, {Underway.awaitingResult: 1});
+    expect(face(cloud, Network.online), Face.awaitingResult);
+    expect(face(cloud, Network.offline), Face.offline);
+    expect(await sendable(store), isEmpty);
+    await recordAll(store, [
+      await arrivalIn(store, pageReadOf(server.rows, 'page-a')),
+    ]);
+    expect(await sendable(store), ['other']);
+    await sendTo(store, server);
+    expect(server.landed('other'), isTrue);
+  });
+
   test('a purged item: once the read the refusal owes arrives without the '
       'row, keep mine answers that the item is gone, the same after a '
       'reopen', () async {
