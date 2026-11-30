@@ -859,10 +859,23 @@ class StorePageSource extends CloudStrategyPageSource {
         : ref
             .read(remoteEditorSnapshotProvider.notifier)
             .storeReadOf(batch.drawnFrom);
-    if (batch == null || seen == null) {
+    if (batch == null ||
+        seen == null ||
+        snapshot.activePage?.page.publicId != pageId ||
+        !identical(
+          ref.read(remoteEditorSnapshotProvider.notifier).storeOfRead(snapshot),
+          owned.store,
+        )) {
       return const _Ended(HeldOnCanvas(HeldReason.noServerRead), false);
     }
     final made = [for (final edit in batch.edits) edit.op];
+    if (made.isEmpty &&
+        ref.read(activePageLiveSyncProvider.notifier).sentInDoubtOn(pageId)) {
+      return _Ended(
+        _told(const SaveInDoubtFace(), HeldReason.saveInDoubt),
+        false,
+      );
+    }
     if (made.isEmpty) return const _Ended(NothingToHandOver(), true);
     final ops = <store.StrategyOp>[];
     for (final op in made) {
@@ -897,6 +910,9 @@ class StorePageSource extends CloudStrategyPageSource {
       );
     } catch (error, stackTrace) {
       if (!_stillOwned(session)) return dropped;
+      ref
+          .read(activePageLiveSyncProvider.notifier)
+          .storeInDoubt(batch, owned.store);
       _reportError(
         'Committing the canvas of $strategyId to the store threw.',
         error: error,
@@ -963,6 +979,9 @@ class StorePageSource extends CloudStrategyPageSource {
           false,
         );
       case SaveInDoubt(:final failure):
+        ref
+            .read(activePageLiveSyncProvider.notifier)
+            .storeInDoubt(batch, owned.store);
         _reportWarning(
             'The store lost the answer to the canvas of $strategyId: $failure.');
         return _Ended(

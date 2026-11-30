@@ -36,6 +36,7 @@ import 'package:icarus_library/icarus_library.dart'
         PutFolder,
         ReadableFolder,
         CouldNotRead,
+        digestOf,
         DeletedElement,
         OpAnswer,
         DeletedLineupGroup,
@@ -57,9 +58,12 @@ import 'package:icarus_library/icarus_library.dart' as store
         ElementPatchOp,
         ElementPayload,
         MemoryStorage,
+        OpRefusal,
         PageDeleteOp,
         PagePatchOp,
         ReadablePageRow,
+        Rejected,
+        RejectionReason,
         Row,
         StrategyOp,
         StrategyPatchOp;
@@ -68,6 +72,7 @@ import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/services/cloud_work_sent.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
+import 'package:icarus/strategy/cloud_page_rows.dart' show NormalizedEntity;
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
@@ -596,12 +601,13 @@ OpAnswer _teammateMovesTo(
   double dx,
   double dy, {
   double? rotation,
+  String? opId,
 }) {
   final onServer = world.server.rows[strategyId]!.element(id)! as LiveElement;
   return world.server.teammate(
     strategyId,
     store.ElementPatchOp(
-      opId: 'teammate-moves-$id',
+      opId: opId ?? 'teammate-moves-$id',
       elementPublicId: id,
       expectedElementRevision: onServer.revision,
       payload: store.ElementPayload(
@@ -2506,4 +2512,587 @@ void main() {
       editor.dispose();
     }, addStrategy: false);
   });
+  for (final (order, senderFirst) in [
+    ('before the sender sends it', false),
+    ('after the sender\'s answer lands', true),
+  ]) {
+    test(
+        'an item added in a commit that lands but is reported in doubt, then '
+        'moved while the store is stopped, is saved where the player moved it '
+        'when the editor saves $order after the reopen, with nothing undone '
+        'and nobody blamed', () {
+      final storage = store.MemoryStorage();
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        world.settle(const Duration(seconds: 30));
+        editor.addThenMoveWhileStopped(world.lease..landsInDoubtNext = 1);
+
+        final reopened = editor.reopen(
+          storage,
+          before: senderFirst
+              ? (reopened) => expect(
+                    _positionIn(reopened.server.rows[strategyId]!.element('x')),
+                    const Offset(500, 500),
+                  )
+              : null,
+        );
+
+        expect(editor.agentAt('x'), const Offset(961, 456));
+        expect(_undoneReports(), isEmpty);
+        expect(editor.told, [SaveInDoubtFace]);
+        editor.expectSaved();
+        expect(_positionIn(reopened.storeRowOf('x')), const Offset(961, 456));
+        expect(
+          _positionIn(reopened.server.rows[strategyId]!.element('x')),
+          const Offset(961, 456),
+        );
+        reopened.sender.dispose();
+        reopened.store.close();
+        editor.dispose();
+      }, addStrategy: false, storage: storage);
+    });
+  }
+
+  test(
+      'an item moved in a commit that lands but is reported in doubt, then '
+      'moved again while the store is stopped, is saved at its last place '
+      'after the reopen, with nothing undone or held', () {
+    final storage = store.MemoryStorage();
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      world.settle(const Duration(seconds: 30));
+      editor.saveAnItemFirst();
+      world.lease.landsInDoubtNext = 1;
+      editor.edit(
+          (agents) => agents.updatePosition(const Offset(300, 400), 'a1'));
+      world.settle(const Duration(seconds: 5));
+      expect(editor.saveState.storeOwned?.canvasAheadOfStore, isTrue);
+      editor.edit(
+          (agents) => agents.updatePosition(const Offset(600, 700), 'a1'));
+      world.settle(const Duration(seconds: 5));
+
+      final reopened = editor.reopen(storage);
+
+      expect(editor.agentAt('a1'), const Offset(600, 700));
+      expect(_undoneReports(), isEmpty);
+      expect(editor.heldForPlayer(reopened), isEmpty);
+      expect(editor.told, [SaveInDoubtFace]);
+      editor.expectSaved();
+      expect(_positionIn(reopened.storeRowOf('a1')), const Offset(600, 700));
+      expect(
+        _positionIn(reopened.server.rows[strategyId]!.element('a1')),
+        const Offset(600, 700),
+      );
+      reopened.sender.dispose();
+      reopened.store.close();
+      editor.dispose();
+    }, addStrategy: false, storage: storage);
+  });
+
+  test(
+      'an item added in a commit whose answer is lost and which never '
+      'landed, then moved while the store is stopped, is added once where '
+      'the player moved it after the reopen, with nothing undone', () {
+    final storage = store.MemoryStorage();
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      world.settle(const Duration(seconds: 30));
+      editor.addThenMoveWhileStopped(world.lease..inDoubtNext = 1);
+
+      final reopened = editor.reopen(storage);
+
+      expect(editor.agentAt('x'), const Offset(961, 456));
+      expect(_undoneReports(), isEmpty);
+      expect(editor.heldForPlayer(reopened), isEmpty);
+      editor.expectSaved();
+      final onServer = reopened.server.rows[strategyId]!.element('x');
+      expect(_positionIn(onServer), const Offset(961, 456));
+      expect((onServer!.toJson()! as Map)['revision'], 1);
+      expect(_positionIn(reopened.storeRowOf('x')), const Offset(961, 456));
+      reopened.sender.dispose();
+      reopened.store.close();
+      editor.dispose();
+    }, addStrategy: false, storage: storage);
+  });
+
+  test(
+      'an item added in a commit that lands but is reported in doubt, moved '
+      'by a teammate before the editor saves again, and moved by the player '
+      'while the store was stopped, is not taken as the player\'s: it is '
+      'refused twice, undone to where the teammate put it, and the player '
+      'is told someone else changed it first', () {
+    final storage = store.MemoryStorage();
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      world.settle(const Duration(seconds: 30));
+      editor.addThenMoveWhileStopped(world.lease..landsInDoubtNext = 1);
+
+      final reopened = editor.reopen(storage, before: (reopened) {
+        _teammateMovesTo(reopened, 'x', 700, 700);
+        editor.server.push(pageId);
+        reopened.settle(const Duration(seconds: 30));
+        expect(_positionIn(reopened.storeRowOf('x')), const Offset(700, 700));
+      });
+
+      expect(editor.agentAt('x'), const Offset(700, 700));
+      expect(_undoneReports(), [
+        contains('refused twice: OpRefusal(Rejected(revision_mismatch))'),
+      ]);
+      expect(_refusalsBeforeTheUndo(), 2);
+      expect(
+        undoneWhyOf(const store.OpRefusal(
+          store.Rejected(store.RejectionReason.revisionMismatch),
+        )),
+        UndoneWhy.changed,
+      );
+      editor.expectSaved();
+      expect(_positionIn(reopened.storeRowOf('x')), const Offset(700, 700));
+      expect(
+        _positionIn(reopened.server.rows[strategyId]!.element('x')),
+        const Offset(700, 700),
+      );
+      reopened.sender.dispose();
+      reopened.store.close();
+      editor.dispose();
+    }, addStrategy: false, storage: storage);
+  });
+
+  test(
+      'an item added in a commit that lands but is reported in doubt, then '
+      'deleted while the store is stopped, is deleted in the store and on the '
+      'server after the reopen, and is never drawn back', () {
+    final storage = store.MemoryStorage();
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      world.settle(const Duration(seconds: 30));
+      editor.saveAnItemFirst();
+      world.lease.landsInDoubtNext = 1;
+      editor.edit((agents) => agents.addAgent(
+            _agent('x', const Offset(500, 500)),
+          ));
+      world.settle(const Duration(seconds: 5));
+      editor.edit((agents) => agents.removeAgent('x'));
+      world.settle(const Duration(seconds: 5));
+      expect(editor.saveState.storeOwned?.canvasAheadOfStore, isTrue);
+
+      final reopened = editor.reopen(
+        storage,
+        rightAfterRebind: (_) => expect(editor.agents, isNot(contains('x'))),
+      );
+
+      expect(editor.agents, isNot(contains('x')));
+      expect(_undoneReports(), isEmpty);
+      expect(editor.told, [SaveInDoubtFace]);
+      editor.expectSaved();
+      expect(reopened.storeRowOf('x'), anyOf(isNull, isA<DeletedElement>()));
+      expect(
+        reopened.server.rows[strategyId]!.element('x'),
+        anyOf(isNull, isA<DeletedElement>()),
+      );
+      reopened.sender.dispose();
+      reopened.store.close();
+      editor.dispose();
+    }, addStrategy: false, storage: storage);
+  });
+
+  test(
+      'an item moved in a commit that lands but is reported in doubt, then '
+      'moved back to where it started while the store is stopped, is back '
+      'there in the store and on the server after the reopen', () {
+    final storage = store.MemoryStorage();
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      world.settle(const Duration(seconds: 30));
+      editor.saveAnItemFirst();
+      final start = editor.agentAt('a1')!;
+      world.lease.landsInDoubtNext = 1;
+      editor.edit(
+          (agents) => agents.updatePosition(const Offset(300, 400), 'a1'));
+      world.settle(const Duration(seconds: 5));
+      editor.edit((agents) => agents.updatePosition(start, 'a1'));
+      world.settle(const Duration(seconds: 5));
+      expect(editor.saveState.storeOwned?.canvasAheadOfStore, isTrue);
+
+      final reopened = editor.reopen(storage);
+
+      expect(editor.agentAt('a1'), start);
+      expect(_undoneReports(), isEmpty);
+      expect(editor.told, [SaveInDoubtFace]);
+      editor.expectSaved();
+      expect(_positionIn(reopened.storeRowOf('a1')), start);
+      expect(
+        _positionIn(reopened.server.rows[strategyId]!.element('a1')),
+        start,
+      );
+      reopened.sender.dispose();
+      reopened.store.close();
+      editor.dispose();
+    }, addStrategy: false, storage: storage);
+  });
+
+  test(
+      'after an item added in a doubted commit is moved by the player, moved '
+      'by a teammate and undone to the teammate\'s place, the teammate moving '
+      'it back to where it was added stays saved through the player\'s next '
+      'save of something else', () {
+    final storage = store.MemoryStorage();
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      world.settle(const Duration(seconds: 30));
+      editor.addThenMoveWhileStopped(world.lease..landsInDoubtNext = 1);
+      final reopened = editor.reopen(storage, before: (reopened) {
+        _teammateMovesTo(reopened, 'x', 700, 700);
+        editor.server.push(pageId);
+        reopened.settle(const Duration(seconds: 30));
+      });
+      expect(editor.agentAt('x'), const Offset(700, 700));
+      expect(_undoneReports(), hasLength(1));
+
+      editor.container
+          .read(agentProvider.notifier)
+          .updatePosition(const Offset(50, 50), 'first');
+      _teammateMovesTo(reopened, 'x', 500, 500, opId: 'teammate-moves-x-back');
+      editor.server.push(pageId);
+      reopened.settle(const Duration(seconds: 30));
+
+      editor.expectSaved();
+      expect(_positionIn(reopened.storeRowOf('x')), const Offset(500, 500));
+      expect(
+        _positionIn(reopened.server.rows[strategyId]!.element('x')),
+        const Offset(500, 500),
+      );
+      expect(
+        _positionIn(reopened.server.rows[strategyId]!.element('first')),
+        const Offset(50, 50),
+      );
+      reopened.sender.dispose();
+      reopened.store.close();
+      editor.dispose();
+    }, addStrategy: false, storage: storage);
+  });
+
+  test(
+      'a move the player saves between the reopen and the first read of the '
+      'reopened store is saved where they put it, after an item moved in a '
+      'doubted commit, with nothing held or undone', () {
+    final storage = store.MemoryStorage();
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      world.settle(const Duration(seconds: 30));
+      editor.saveAnItemFirst();
+      world.lease.landsInDoubtNext = 1;
+      editor.edit(
+          (agents) => agents.updatePosition(const Offset(300, 400), 'a1'));
+      world.settle(const Duration(seconds: 5));
+      expect(editor.saveState.storeOwned?.canvasAheadOfStore, isTrue);
+
+      final reopened = editor.reopen(storage, rightAfterRebind: (_) {
+        editor.container
+            .read(agentProvider.notifier)
+            .updatePosition(const Offset(600, 700), 'a1');
+        unawaited(editor.container
+            .read(strategyPageSessionProvider.notifier)
+            .handOverForSyncStatus(flushImmediately: true));
+      });
+
+      expect(editor.agentAt('a1'), const Offset(600, 700));
+      expect(_undoneReports(), isEmpty);
+      expect(editor.heldForPlayer(reopened), isEmpty);
+      expect(editor.told, [SaveInDoubtFace]);
+      editor.expectSaved();
+      expect(_positionIn(reopened.storeRowOf('a1')), const Offset(600, 700));
+      expect(
+        _positionIn(reopened.server.rows[strategyId]!.element('a1')),
+        const Offset(600, 700),
+      );
+      reopened.sender.dispose();
+      reopened.store.close();
+      editor.dispose();
+    }, addStrategy: false, storage: storage);
+  });
+
+  group(
+      'after a reopen, a save whose answer was lost is decided from what was '
+      'sent, the base it was sent over, and the reopened store\'s row', () {
+    NormalizedEntity at(double dx, {int revision = 1, bool deleted = false}) =>
+        NormalizedEntity(
+          key: const EntitySyncKey.element(pageId, 'x'),
+          overlayEntityType: ActivePageOverlayEntityType.element,
+          payload: {
+            'position': {'dx': dx, 'dy': 0.0},
+          },
+          sortIndex: 1,
+          revision: revision,
+          deleted: deleted,
+        );
+    for (final (name, sent, base, row, outcome) in [
+      ('an add that landed', at(1), null, at(1), DoubtResolved.landed),
+      (
+        'a delete that landed',
+        at(1, deleted: true),
+        at(1),
+        at(1, revision: 2, deleted: true),
+        DoubtResolved.landed,
+      ),
+      ('an add that never landed', at(1), null, null, DoubtResolved.notLanded),
+      (
+        'a move that never landed',
+        at(2),
+        at(1),
+        at(1, revision: 2),
+        DoubtResolved.notLanded,
+      ),
+      (
+        'a move after which someone else moved it',
+        at(2),
+        at(1),
+        at(3, revision: 3),
+        DoubtResolved.changedSince,
+      ),
+      (
+        'an add under which someone else put a row',
+        at(1),
+        null,
+        at(3),
+        DoubtResolved.changedSince,
+      ),
+    ]) {
+      test(name, () {
+        expect(resolvedDoubt(sent: sent, base: base, row: row), outcome);
+      });
+    }
+  });
+
+  test(
+      'an item added in a commit that lands but is reported in doubt, deleted '
+      'while the store is stopped, and moved by a teammate before the '
+      'reopened store is first read, is refused twice and undone to where '
+      'the teammate put it, and the player is told someone else changed it '
+      'first', () {
+    final storage = store.MemoryStorage();
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      world.settle(const Duration(seconds: 30));
+      editor.saveAnItemFirst();
+      world.lease.landsInDoubtNext = 1;
+      editor.edit(
+          (agents) => agents.addAgent(_agent('x', const Offset(500, 500))));
+      world.settle(const Duration(seconds: 5));
+      editor.edit((agents) => agents.removeAgent('x'));
+      world.settle(const Duration(seconds: 5));
+
+      final reopened = editor.reopen(storage, before: (reopened) {
+        _teammateMovesTo(reopened, 'x', 700, 700);
+        editor.server.push(pageId);
+        reopened.settle(const Duration(seconds: 30));
+      });
+
+      expect(_undoneReports(), [contains('refused twice')]);
+      expect(_refusalsBeforeTheUndo(), 2);
+      expect(_undoneReports().single, contains('Rejected('));
+      expect(editor.agentAt('x'), const Offset(700, 700));
+      editor.expectSaved();
+      expect(_positionIn(reopened.storeRowOf('x')), const Offset(700, 700));
+      expect(
+        _positionIn(reopened.server.rows[strategyId]!.element('x')),
+        const Offset(700, 700),
+      );
+      reopened.sender.dispose();
+      reopened.store.close();
+      editor.dispose();
+    }, addStrategy: false, storage: storage);
+  });
+
+  test(
+      'an item moved in a commit that lands but is reported in doubt, moved '
+      'back to where it started while the store is stopped, and turned by a '
+      'teammate before the reopened store is first read, is refused twice '
+      'and undone to the teammate\'s, and the player is told someone else '
+      'changed it first', () {
+    final storage = store.MemoryStorage();
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      world.settle(const Duration(seconds: 30));
+      editor.saveAnItemFirst();
+      final start = editor.agentAt('a1')!;
+      world.lease.landsInDoubtNext = 1;
+      editor.edit(
+          (agents) => agents.updatePosition(const Offset(300, 400), 'a1'));
+      world.settle(const Duration(seconds: 5));
+      editor.edit((agents) => agents.updatePosition(start, 'a1'));
+      world.settle(const Duration(seconds: 5));
+
+      final reopened = editor.reopen(storage, before: (reopened) {
+        _teammateMovesTo(reopened, 'a1', 300, 400, rotation: 90);
+        editor.server.push(pageId);
+        reopened.settle(const Duration(seconds: 30));
+      });
+
+      expect(_undoneReports(), [contains('refused twice')]);
+      expect(_refusalsBeforeTheUndo(), 2);
+      expect(editor.agentAt('a1'), const Offset(300, 400));
+      editor.expectSaved();
+      expect(_positionIn(reopened.storeRowOf('a1')), const Offset(300, 400));
+      expect(
+        _positionIn(reopened.server.rows[strategyId]!.element('a1')),
+        const Offset(300, 400),
+      );
+      reopened.sender.dispose();
+      reopened.store.close();
+      editor.dispose();
+    }, addStrategy: false, storage: storage);
+  });
+
+  test(
+      'after a doubted move, a move saved while the reopened store\'s page '
+      'cannot be read is held with nothing committed, and is saved once the '
+      'page is read', () {
+    final storage = store.MemoryStorage();
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      world.settle(const Duration(seconds: 30));
+      editor.saveAnItemFirst();
+      world.lease.landsInDoubtNext = 1;
+      editor.edit(
+          (agents) => agents.updatePosition(const Offset(300, 400), 'a1'));
+      world.settle(const Duration(seconds: 5));
+      editor.edit(
+          (agents) => agents.updatePosition(const Offset(600, 700), 'a1'));
+      world.settle(const Duration(seconds: 5));
+
+      late int commitsBefore;
+      final reopened =
+          editor.reopen(storage, before: (_) {}, rightAfterRebind: (reopened) {
+        reopened.lease.failEntriesUnder = digestOf(pageId);
+        reopened.store.unload(strategyId);
+        reopened.settle(const Duration(seconds: 5));
+        final shown =
+            editor.container.read(remoteEditorSnapshotProvider).valueOrNull;
+        expect(shown?.activePage, isNull);
+        expect(
+          editor.container
+              .read(remoteEditorSnapshotProvider.notifier)
+              .storeReadOf(shown!),
+          isNotNull,
+        );
+        reopened.lease.failEntriesUnder = null;
+        commitsBefore = reopened.lease.commits;
+        unawaited(editor.container
+            .read(strategyPageSessionProvider.notifier)
+            .handOverForSyncStatus(flushImmediately: true));
+        reopened.settle(const Duration(seconds: 5));
+        expect(reopened.lease.commits, commitsBefore);
+        expect(editor.saveState.storeOwned?.canvasAheadOfStore, isTrue);
+        unawaited(editor.container
+            .read(strategyPageSessionProvider.notifier)
+            .retakeStoreBase());
+      });
+
+      expect(editor.agentAt('a1'), const Offset(600, 700));
+      expect(_undoneReports(), isEmpty);
+      expect(editor.heldForPlayer(reopened), isEmpty);
+      editor.expectSaved();
+      expect(_positionIn(reopened.storeRowOf('a1')), const Offset(600, 700));
+      expect(
+        _positionIn(reopened.server.rows[strategyId]!.element('a1')),
+        const Offset(600, 700),
+      );
+      reopened.sender.dispose();
+      reopened.store.close();
+      editor.dispose();
+    }, addStrategy: false, storage: storage);
+  });
+}
+
+Offset? _positionIn(Object? row) => switch (row) {
+      LiveElement(:final payload) => switch (
+            payload.data.toJson()['position']) {
+          {'dx': final num dx, 'dy': final num dy} =>
+            Offset(dx.toDouble(), dy.toDouble()),
+          _ => null,
+        },
+      _ => null,
+    };
+
+extension on World {
+  ElementRow? storeRowOf(String id) {
+    Reading<PageContent>? read;
+    this.store.readPage(strategyId, pageId).then((value) => read = value);
+    async.flushMicrotasks();
+    return (read! as Found<PageContent>)
+        .value
+        .elements
+        .where((row) => row.publicId == id)
+        .firstOrNull;
+  }
+}
+
+extension on _Editor {
+  void saveAnItemFirst() {
+    container
+        .read(agentProvider.notifier)
+        .addAgent(_agent('first', const Offset(200, 200)));
+    world.settle(const Duration(seconds: 30));
+    expectSaved();
+  }
+
+  void addThenMoveWhileStopped(RefusingLease lease) {
+    final doubt = (lease.landsInDoubtNext, lease.inDoubtNext);
+    lease
+      ..landsInDoubtNext = 0
+      ..inDoubtNext = 0;
+    saveAnItemFirst();
+    lease
+      ..landsInDoubtNext = doubt.$1
+      ..inDoubtNext = doubt.$2;
+    container
+        .read(agentProvider.notifier)
+        .addAgent(_agent('x', const Offset(500, 500)));
+    world.settle(const Duration(seconds: 5));
+    expect(saveState.storeOwned?.canvasAheadOfStore, isTrue);
+    container
+        .read(agentProvider.notifier)
+        .updatePosition(const Offset(961, 456), 'x');
+    world.settle(const Duration(seconds: 5));
+    expect(agentAt('x'), const Offset(961, 456));
+    expect(saveState.storeOwned?.canvasAheadOfStore, isTrue);
+  }
+
+  World reopen(
+    store.MemoryStorage storage, {
+    void Function(World reopened)? before,
+    void Function(World reopened)? rightAfterRebind,
+  }) {
+    world.sender.dispose();
+    world.settle();
+    final reopened = World.open(
+      world.async,
+      storage: storage,
+      server: world.server,
+    );
+    container.read(storeLiveResultsProvider).attach(reopened.sender);
+    reopened.openInEditor(strategyId);
+    if (before != null) {
+      reopened.settle(const Duration(seconds: 30));
+      before(reopened);
+      reopened.settle(const Duration(seconds: 30));
+    }
+    (container.read(cloudSenderProvider.notifier) as _Running)
+        .replace(reopened.sender);
+    rightAfterRebind?.call(reopened);
+    reopened.settle(const Duration(seconds: 30));
+    expect(owned?.store, same(reopened.store));
+    return reopened;
+  }
 }
