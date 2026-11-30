@@ -1,8 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/collab/collab_models.dart' show pageTrashRetentionDays;
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
+import 'package:icarus/strategy/store_page_structure.dart';
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show storeOwnedOpenProvider;
 
 /// How long after a failed read the trash is read again.
 const trashRecheckDelay = Duration(seconds: 15);
@@ -31,14 +35,26 @@ final hasTrashedPagesProvider = FutureProvider.autoDispose<bool>((ref) async {
     ),
   );
   if (strategyId == null) return false;
+  final fromStore = ref.watch(storeOwnedOpenProvider);
   try {
-    final pages = await ref
-        .read(convexStrategyRepositoryProvider)
-        .listTrashedPages(strategyId);
-    if (pages.isEmpty) return false;
-    final firstExpiry = pages
-        .map((page) => page.restorableUntil)
-        .reduce((a, b) => a.isBefore(b) ? a : b);
+    final untils = fromStore
+        ? [
+            for (final page in await ref
+                    .read(storePageStructureProvider)
+                    .trash() ??
+                (throw StateError('The store could not be read.')))
+              page.restorableUntil ??
+                  page.deletedAt
+                      .add(const Duration(days: pageTrashRetentionDays)),
+          ]
+        : [
+            for (final page in await ref
+                .read(convexStrategyRepositoryProvider)
+                .listTrashedPages(strategyId))
+              page.restorableUntil,
+          ];
+    if (untils.isEmpty) return false;
+    final firstExpiry = untils.reduce((a, b) => a.isBefore(b) ? a : b);
     final untilExpiry = firstExpiry.difference(DateTime.now());
     // A deadline already past here may not be on the server's clock yet:
     // wait the usual delay rather than read again at once, over and over.

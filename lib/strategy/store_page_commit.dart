@@ -202,6 +202,72 @@ final class SaveInDoubtFace extends StoreCommitFace {
   String words(AppLocalizations l10n) => l10n.storeEditSaveInDoubt;
 }
 
+final class PagesChangedMeanwhileFace extends StoreCommitFace {
+  const PagesChangedMeanwhileFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storePagesChangedMeanwhile;
+}
+
+final class PageChangePageGoneFace extends StoreCommitFace {
+  const PageChangePageGoneFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storePageChangePageGone;
+}
+
+final class PageChangeNotSavedFace extends StoreCommitFace {
+  const PageChangeNotSavedFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storePageChangeNotSaved;
+}
+
+final class PageChangeInDoubtFace extends StoreCommitFace {
+  const PageChangeInDoubtFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storePageChangeInDoubt;
+}
+
+final class CopyNeedsContentFace extends StoreCommitFace {
+  const CopyNeedsContentFace(this.pageName);
+
+  final String pageName;
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeCopyNeedsContent(pageName);
+}
+
+final class CopyCannotCopyFace extends StoreCommitFace {
+  const CopyCannotCopyFace(this.pageName);
+
+  final String pageName;
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeCopyCannotCopy(pageName);
+}
+
+StoreCommitFace pageChangeFaceOf(
+  CommitRefusal refusal, {
+  required String Function(String pageId) nameOf,
+}) =>
+    switch (refusal) {
+      CopyNeedsContent(:final pagePublicId) =>
+        CopyNeedsContentFace(nameOf(pagePublicId)),
+      CopyStopped(:final pagePublicId) ||
+      CopyLeavesRowsBehind(:final pagePublicId) =>
+        CopyCannotCopyFace(nameOf(pagePublicId)),
+      _ => switch (faceOfRefusal(refusal)) {
+          ChangedMeanwhileFace() => const PagesChangedMeanwhileFace(),
+          ItemGoneFace() || PageGoneFace() => const PageChangePageGoneFace(),
+          final StrategyReplacedFace face => face,
+          final OtherAccountFace face => face,
+          final StrategyGoneFace face => face,
+          _ => const PageChangeNotSavedFace(),
+        },
+    };
+
 enum UndoneWhat { item, lineup, side, settings, mapOrTheme }
 
 enum UndoneWhy { gone, changed, pageGone, tooBig, notSaved }

@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:archive/archive.dart';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/painting.dart' show Offset;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/collab/cloud_results.dart';
@@ -34,6 +35,7 @@ import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
+import 'package:icarus/providers/collab/drawn_cloud_pages_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
@@ -137,29 +139,39 @@ String expectStoreEditable(ProviderContainer c) {
   final facts = c.read(strategySaveStateProvider).storeOwned;
   final can = c.read(currentStrategyCapabilitiesProvider);
   final viewOnly = c.read(isViewOnlyStrategyProvider);
-  final structure = {
-    'change every page': can.canChangeEveryPage,
+  final pageControls = {
     'add a page': can.canAddPage,
     'rename a page': can.canRenamePage,
     'delete a page': can.canDeletePage,
     'reorder pages': can.canReorderPages,
+  };
+  final strategyWide = {
+    'change every page': can.canChangeEveryPage,
     'rename the strategy': can.canRenameStrategy,
   };
   if (open == null || owner != open || facts == null) {
     throw StateError('$open is not store-owned with save facts (the store '
         'owns $owner, facts $facts)');
   }
+  final missing = [
+    for (final MapEntry(:key, :value) in pageControls.entries)
+      if (!value) key,
+  ];
   final allowed = [
-    for (final MapEntry(:key, :value) in structure.entries)
+    for (final MapEntry(:key, :value) in strategyWide.entries)
       if (value) key,
   ];
-  if (!can.canEditPages || viewOnly || allowed.isNotEmpty) {
+  if (!can.canEditPages ||
+      viewOnly ||
+      missing.isNotEmpty ||
+      allowed.isNotEmpty) {
     throw StateError('the store-owned $open '
         '${can.canEditPages ? 'can' : 'cannot'} edit its page, is '
-        '${viewOnly ? '' : 'not '}view-only, and can $allowed');
+        '${viewOnly ? '' : 'not '}view-only, cannot $missing and can '
+        '$allowed');
   }
-  return 'CLOUDSTORE $open is store-owned and its page is editable; page '
-      'structure is off';
+  return 'CLOUDSTORE $open is store-owned; its page and its pages are '
+      'editable, and the strategy-wide controls are off';
 }
 
 String expectStoreViewOnly(ProviderContainer c) {
@@ -452,6 +464,43 @@ Future<String> waitRefusedChangeSettled(
   }
   return 'CLOUDSTORE the store holds the canvas after ${refusals.length} '
       'refusals and ${undid.length} undone: ${[...refusals, ...undid]}';
+}
+
+Future<String> storeExpectPageOrder(
+  ProviderContainer c,
+  List<String> names,
+  Duration within,
+) async {
+  final strategyId = storedCloudStrategy(c);
+  final until = DateTime.now().add(within);
+  while (true) {
+    final read = await _storeOf(c).readStrategy(strategyId);
+    final inStore = read is Found<StrategyContent>
+        ? [for (final page in _livePages(read.value)) page.name]
+        : const <String>[];
+    final shell =
+        await c.read(editorSubscriptionsProvider).readShell(strategyId);
+    final onServer = [
+      for (final page in [...shell.pages]
+        ..sort((a, b) => a.sortIndex.compareTo(b.sortIndex)))
+        page.name,
+    ];
+    final drawn = c.read(drawnCloudPagesProvider)?.pages ?? const [];
+    final onScreen = [for (final page in drawn) page.name];
+    final listed = c.read(strategyPageSessionProvider).availablePageIds;
+    final words = 'store $inStore, server $onServer, pages bar $onScreen';
+    if (listEquals(inStore, names) &&
+        listEquals(onServer, names) &&
+        listEquals(onScreen, names) &&
+        listEquals(listed, [for (final page in drawn) page.publicId])) {
+      return 'CLOUDSTORE pages in order $names: $words';
+    }
+    if (DateTime.now().isAfter(until)) {
+      throw StateError('the pages were not $names within '
+          '${within.inSeconds} s: $words, session lists $listed');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+  }
 }
 
 typedef ExpectedStrategy = ({String id, String name});

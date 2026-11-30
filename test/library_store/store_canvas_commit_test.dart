@@ -46,6 +46,9 @@ import 'package:icarus_library/icarus_library.dart'
         LiveElement,
         LivePage,
         NeedsUser,
+        FromNewerBuild,
+        StrategyContent,
+        UnreadableElement,
         PageContent,
         Read,
         ReadableStrategy,
@@ -61,8 +64,10 @@ import 'package:icarus_library/icarus_library.dart' as store
         OpRefusal,
         PageDeleteOp,
         PagePatchOp,
+        PageRow,
         ReadablePageRow,
         Rejected,
+        TrashedPage,
         RejectionReason,
         Row,
         StrategyOp,
@@ -313,13 +318,21 @@ class _Strategies extends StrategyProvider {
 }
 
 final class _Editor {
-  _Editor._(this.world, this.server, this.oldQueue, this.container, this.told);
+  _Editor._(
+    this.world,
+    this.server,
+    this.oldQueue,
+    this.container,
+    this.told,
+    this.faces,
+  );
 
   final World world;
   final _TwoStrategiesServer server;
   final _OldQueueServer oldQueue;
   final ProviderContainer container;
   final List<Type> told;
+  final List<StoreCommitFace> faces;
 
   static _Editor over(World world, {bool pictures = false}) {
     const cloud = CloudStoreSend(ownsEditor: true);
@@ -328,9 +341,10 @@ final class _Editor {
     final oldQueue = _OldQueueServer(IcarusConvexApi(server));
     final store = MemoryDurableStrategyOutboxStore();
     final told = <Type>[];
+    final faces = <StoreCommitFace>[];
     final container = ProviderContainer(overrides: [
-      storeEditNoticeProvider
-          .overrideWithValue((face) => told.add(face.runtimeType)),
+      storeEditNoticeProvider.overrideWithValue(
+          (face) => told.add((faces..add(face)).last.runtimeType)),
       libraryStoreSwitchProvider.overrideWithValue(const StoreSwitchStore()),
       cloudStoreSwitchProvider.overrideWithValue(cloud),
       convexStrategyRepositoryProvider.overrideWithValue(oldQueue),
@@ -377,7 +391,7 @@ final class _Editor {
     container.read(strategyOpQueueProvider);
     container.read(remoteEditorSnapshotProvider);
     world.settle();
-    return _Editor._(world, server, oldQueue, container, told);
+    return _Editor._(world, server, oldQueue, container, told, faces);
   }
 
   StrategyProvider get strategies => container.read(strategyProvider.notifier);
@@ -3012,6 +3026,228 @@ void main() {
       reopened.store.close();
       editor.dispose();
     }, addStrategy: false, storage: storage);
+  });
+
+  group('the pages of a store-owned strategy', () {
+    List<store.PageRow> storePages(World world) {
+      Reading<StrategyContent>? read;
+      world.store.readStrategy(strategyId).then((value) => read = value);
+      world.async.flushMicrotasks();
+      return (read! as Found<StrategyContent>).value.pages;
+    }
+
+    List<String> live(Iterable<store.PageRow> pages) => [
+          for (final page in [
+            ...pages.whereType<LivePage>()
+          ]..sort((a, b) => a.sortIndex.compareTo(b.sortIndex)))
+            page.publicId,
+        ];
+
+    List<String> serverPages(World world) =>
+        live(world.server.rows[strategyId]!.pages);
+
+    void settle(World world) => world.settle(const Duration(seconds: 30));
+
+    test(
+        'a page deleted from the pages bar is in the trash in the store and on '
+        'the server, and the editor moves off it', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        editor.switchTo('p2');
+
+        bool? deleted;
+        editor.strategies.deletePage('p2').then((value) => deleted = value);
+        settle(world);
+
+        expect(deleted, isTrue);
+        expect(live(storePages(world)), [pageId]);
+        expect(serverPages(world), [pageId]);
+        expect(world.server.rows[strategyId]!.page('p2'),
+            isA<store.TrashedPage>());
+        expect(editor.shownPage, pageId);
+        expect(editor.told, isEmpty);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a page renamed from the pages bar has its name in the store and on '
+        'the server', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+
+        editor.strategies.renamePage('p2', '  Retake B  ');
+        settle(world);
+
+        LivePage named(Iterable<store.PageRow> pages) =>
+            pages.whereType<LivePage>().firstWhere((p) => p.publicId == 'p2');
+        expect(named(storePages(world)).name, 'Retake B');
+        expect(named(storePages(world)).isAutoNamed, isFalse);
+        final onServer = named(world.server.rows[strategyId]!.pages);
+        expect(onServer.name, 'Retake B');
+        expect(onServer.isAutoNamed, isFalse);
+        expect(editor.told, isEmpty);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a page dragged to the front of the pages bar is first in the store '
+        'and on the server', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+
+        editor.strategies.reorderPage(1, 0);
+        settle(world);
+
+        expect(live(storePages(world)), ['p2', pageId]);
+        expect(serverPages(world), ['p2', pageId]);
+        expect(
+          editor.container.read(strategyPageSessionProvider).availablePageIds,
+          ['p2', pageId],
+        );
+        expect(editor.told, isEmpty);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a page deleted and restored while offline is live in the store at '
+        'once, and on the server once the connection is back', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        world.connection = null;
+        world.settle();
+
+        bool? deleted;
+        editor.strategies.deletePage('p2').then((value) => deleted = value);
+        settle(world);
+        expect(deleted, isTrue);
+        expect(live(storePages(world)), [pageId]);
+
+        DeletedPageRestore? restored;
+        editor.container
+            .read(strategyPageSessionProvider.notifier)
+            .restorePageFromTrash('p2')
+            .then((value) => restored = value);
+        settle(world);
+        expect(restored, DeletedPageRestore.restored);
+        expect(live(storePages(world)), [pageId, 'p2']);
+
+        world.connection = 1;
+        settle(world);
+        expect(serverPages(world), [pageId, 'p2']);
+        expect(
+          editor.container.read(strategyPageSessionProvider).availablePageIds,
+          [pageId, 'p2'],
+        );
+        expect(editor.told, isEmpty);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a page duplicated from the pages bar is after its source in the store '
+        'and on the server, with a copy of every item on it, and the editor '
+        'opens it', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        List<Object?> positions(String page) => [
+              for (final row in world.server.rows[strategyId]!.elementsOn(page))
+                if (row case LiveElement(:final payload))
+                  payload.data.toJson()['position'],
+            ];
+        final source = positions(pageId);
+
+        NewPageGaps? gaps;
+        editor.strategies.addPage().then((value) => gaps = value);
+        settle(world);
+
+        expect(gaps, (
+          unsavedEdits: false,
+          waitingForCloud: false,
+          notSaved: false,
+        ));
+        final added = live(storePages(world)).last;
+        expect(live(storePages(world)), [pageId, added]);
+        expect(serverPages(world), [pageId, added]);
+        expect(editor.shownPage, added);
+        expect(positions(added), source);
+        expect(source, isNotEmpty);
+        expect(editor.told, isEmpty);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a page holding an item this build cannot send is not duplicated: '
+        'nothing is added and the player is told which page', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        final rows = world.server.rows[strategyId]!;
+        final first =
+            rows.elementsOn(pageId).first.toJson()! as Map<String, Object?>;
+        world.server.rows[strategyId] = rows.withRows([
+          UnreadableElement(
+            publicId: 'from-a-newer-build',
+            pagePublicId: pageId,
+            stored: {
+              ...first,
+              'publicId': 'from-a-newer-build',
+              'sortIndex': 70,
+              'createdAt': firstLife + 70,
+              'payload': {
+                'kind': 'agent',
+                'payloadVersion': 1,
+                'data': 'not an object',
+              },
+            },
+            problem: 'its data is not an object',
+            reason: const FromNewerBuild(),
+          ),
+        ]);
+        final read = (world.server.answerNow(
+          ReadCall(strategyId, pageId, servedAccount),
+        ) as StoreReadAnswered)
+            .base;
+        final session = world.cloud().queue.session.number;
+        world.store.readStrategy(strategyId).then((_) {
+          world.store.record(servedAccount, strategyId, [
+            BaseArrived(read, session: session, point: world.server.stamp()),
+          ]);
+        });
+        settle(world);
+        expect(
+          editor.storeElement('from-a-newer-build'),
+          isA<UnreadableElement>(),
+        );
+
+        NewPageGaps? gaps;
+        editor.strategies.addPage().then((value) => gaps = value);
+        settle(world);
+
+        expect(gaps, isNotNull);
+        expect(live(storePages(world)), [pageId]);
+        expect(serverPages(world), [pageId]);
+        expect(editor.shownPage, pageId);
+        expect(
+          editor.faces.single,
+          isA<CopyCannotCopyFace>()
+              .having((face) => face.pageName, 'page', 'Page 1'),
+        );
+        editor.dispose();
+      }, addStrategy: false);
+    });
   });
 }
 

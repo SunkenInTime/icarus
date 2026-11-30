@@ -52,6 +52,9 @@ import 'package:icarus/strategy/strategy_page_apply.dart';
 import 'package:icarus/strategy/lineup_group_changes.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
+import 'package:icarus/strategy/store_page_commit.dart'
+    show PageChangeInDoubtFace;
+import 'package:icarus/strategy/store_page_structure.dart';
 
 enum PageTransitionState {
   idle,
@@ -91,6 +94,8 @@ enum DeletedPageRestore {
   /// The page could not be restored, or not loaded once it was. Nothing on
   /// this device changed; trying again is safe.
   failed,
+
+  inDoubt,
 }
 
 class StrategyPageSessionState {
@@ -2015,6 +2020,22 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   Future<DeletedPageRestore> restorePageFromTrash(String pageId) async {
     final strategyId = ref.read(strategyProvider).strategyId;
     if (strategyId == null) return DeletedPageRestore.failed;
+    if (ref.read(storeOwnedOpenProvider)) {
+      final restored =
+          await ref.read(storePageStructureProvider).restorePage(pageId);
+      switch (restored) {
+        case PageRestored():
+          return DeletedPageRestore.restored;
+        case PageNotRestorable():
+          return DeletedPageRestore.gone;
+        case RestoreNotSaved():
+          return DeletedPageRestore.failed;
+        case RestoreInDoubt():
+          ref.read(storeEditNoticeProvider)(const PageChangeInDoubtFace());
+          unawaited(ref.read(remoteEditorSnapshotProvider.notifier).refresh());
+          return DeletedPageRestore.inDoubt;
+      }
+    }
     final outcome = await _restoreOnServer(strategyId, pageId);
     if (outcome != DeletedPageRestore.restored) return outcome;
     final queue = ref.read(strategyOpQueueProvider.notifier);

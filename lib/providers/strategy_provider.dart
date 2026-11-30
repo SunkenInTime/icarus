@@ -25,6 +25,7 @@ import 'package:icarus/strategy/autosave_before_exit.dart';
 import 'package:icarus/strategy/open_seen.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/l10n/page_names.dart';
 import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/action_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
@@ -73,6 +74,15 @@ import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
+import 'package:icarus/strategy/store_page_commit.dart'
+    show
+        PageChangeInDoubtFace,
+        PageChangeNotSavedFace,
+        PageChangePageGoneFace,
+        StoreCommitFace,
+        faceOfHeld,
+        pageChangeFaceOf;
+import 'package:icarus/strategy/store_page_structure.dart';
 import 'package:icarus/services/image_file_name.dart';
 
 export 'package:icarus/strategy/strategy_models.dart'
@@ -1070,6 +1080,13 @@ class StrategyProvider extends Notifier<StrategyState> {
       final targetIndex = newIndex.clamp(0, ordered.length);
       ordered.insert(targetIndex, moved);
 
+      if (ref.container.read(storeOwnedOpenProvider)) {
+        _toldOfPageChange(await ref
+            .read(storePageStructureProvider)
+            .reorder(moved.publicId, targetIndex));
+        return;
+      }
+
       final ack = await _enqueueCloudPageDescriptorOp(PageReorderOp(
         opId: const Uuid().v4(),
         pagePublicId: moved.publicId,
@@ -1925,6 +1942,9 @@ class StrategyProvider extends Notifier<StrategyState> {
   Future<NewPageGaps> addPage([String? name]) async {
     const none = (unsavedEdits: false, waitingForCloud: false, notSaved: false);
     if (!_currentStrategyCanEditPages()) return none;
+    if (_currentStrategyIsCloud() && ref.container.read(storeOwnedOpenProvider)) {
+      return _addPageThroughStore(name);
+    }
     if (_currentStrategyIsCloud()) {
       final strategyId = state.strategyId;
       final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
@@ -2107,6 +2127,75 @@ class StrategyProvider extends Notifier<StrategyState> {
     return none;
   }
 
+  Future<NewPageGaps> _addPageThroughStore(String? name) async {
+    const none = (unsavedEdits: false, waitingForCloud: false, notSaved: false);
+    final strategyId = state.strategyId;
+    final sourcePageId = ref.read(strategyPageSessionProvider).activePageId;
+    if (strategyId == null || sourcePageId == null) return none;
+    final handover =
+        await ref.read(strategyPageSessionProvider.notifier).flushCurrentPage();
+    if (state.strategyId != strategyId) return none;
+    final pageId = const Uuid().v4();
+    final added = _toldOfPageChange(
+      await ref.read(storePageStructureProvider).addCopy(
+            newPageId: pageId,
+            sourcePageId: sourcePageId,
+            name: name,
+          ),
+      nameOf: _shownPageName,
+    );
+    if (!added || state.strategyId != strategyId) return none;
+    await ref.read(strategyPageSessionProvider.notifier).setActivePageAnimated(
+          pageId,
+          direction: PageTransitionDirection.forward,
+        );
+    return (
+      unsavedEdits: switch (handover) {
+        HeldOnCanvas() || NothingShown() => true,
+        SavedToLibrary() || QueuedForServer() || NothingToHandOver() => false,
+      },
+      waitingForCloud: false,
+      notSaved: false,
+    );
+  }
+
+  String _shownPageName(String pageId) {
+    final page = ref.read(drawnCloudPagesProvider)?.byId(pageId);
+    if (page == null) return pageId;
+    return shownPageName(
+      ref.read(l10nProvider),
+      name: page.name,
+      isAutoNamed: page.isAutoNamed,
+    );
+  }
+
+  bool _toldOfPageChange(
+    PageChange change, {
+    StoreCommitFace? notMade = const PageChangePageGoneFace(),
+    String Function(String pageId)? nameOf,
+  }) {
+    final StoreCommitFace? face;
+    switch (change) {
+      case PageChangeWritten():
+        return true;
+      case PageChangeAlreadyStored() || PageChangeNotOwned():
+        return false;
+      case PageChangeNotMade():
+        face = notMade;
+      case PageChangeHeld(:final reason):
+        face = faceOfHeld(reason);
+      case PageChangeRefused(:final refusal):
+        face = pageChangeFaceOf(refusal, nameOf: nameOf ?? _shownPageName);
+      case PageChangeNotSaved():
+        face = const PageChangeNotSavedFace();
+      case PageChangeInDoubt():
+        face = const PageChangeInDoubtFace();
+    }
+    if (face != null) ref.read(storeEditNoticeProvider)(face);
+    unawaited(ref.read(remoteEditorSnapshotProvider.notifier).refresh());
+    return false;
+  }
+
   /// The ops that put a copy of the cloud page on screen, [pageId], onto
   /// [newPageId] (see pageCopyContentOps), or null when the canvas does not
   /// show it.
@@ -2144,6 +2233,12 @@ class StrategyProvider extends Notifier<StrategyState> {
       return;
     }
 
+    if (_currentStrategyIsCloud() && ref.container.read(storeOwnedOpenProvider)) {
+      _toldOfPageChange(
+        await ref.read(storePageStructureProvider).rename(pageId, trimmed),
+      );
+      return;
+    }
     if (_currentStrategyIsCloud()) {
       final page = ref.read(drawnCloudPagesProvider)?.byId(pageId);
       if (page == null) return;
@@ -2206,6 +2301,25 @@ class StrategyProvider extends Notifier<StrategyState> {
         await ref
             .read(strategyPageSessionProvider.notifier)
             .handOverForSyncStatus(flushImmediately: true);
+      }
+
+      if (ref.container.read(storeOwnedOpenProvider)) {
+        final strategyId = state.strategyId;
+        final deleted = _toldOfPageChange(
+          await ref.read(storePageStructureProvider).delete(pageId),
+          notMade: null,
+        );
+        if (deleted &&
+            state.strategyId == strategyId &&
+            nextActivePageId != activePageId) {
+          await ref
+              .read(strategyPageSessionProvider.notifier)
+              .setActivePageAnimated(
+                nextActivePageId,
+                direction: PageTransitionDirection.forward,
+              );
+        }
+        return deleted;
       }
 
       final ack = await _enqueueCloudPageDescriptorOp(
