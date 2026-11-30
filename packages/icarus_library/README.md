@@ -1554,11 +1554,14 @@ records the trashed page row it was made against on its queue row
 (`AuthoredRow.restoredRow`, stored as `restoredRow`), and its landed work
 carries the same row. It is drawn at once, and from one source each time
 (`restoringFrom`): the drawn rows when they hold any form of the page, or
-else the row it recorded, so a result that takes the page away (a page read
-that finds it gone, or a list without it) leaves the restore drawn, before and
-after a reopen. A restore stored without a recorded row is drawn from the
-trash the page list carries, and is not drawn when that list does not hold
-the page. Nothing else reads the recorded row: settling, asking, the judge,
+else the later of the recorded row and the row the page list's trash holds,
+by the order the queue gives two versions of one row (life, then revision; on
+a tie, the listed row). A result that takes the page away (a page read that
+finds it gone, or a list without it) leaves the restore drawn, before and
+after a reopen, and a newer trash list (a teammate restored, renamed and
+deleted the page again) draws the page as the server last had it. A restore
+stored without a recorded row is drawn from the page list's trash, and is not
+drawn when that list does not hold the page. Nothing else reads the recorded row: settling, asking, the judge,
 `contentKnown` and `trashOffered` read the results as they would without it,
 so a restored page whose results took it away still reads as not read, and a
 restore refused as gone is not drawn and the page is offered only if the page
