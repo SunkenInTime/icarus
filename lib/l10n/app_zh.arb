@@ -1503,7 +1503,7 @@
   "storeHeldOtherAccountBody": "这些更改是在登录另一个账号时做出的。请登录该账号以发送它们。",
   "storeHeldPageDeletedBody": "你更改过的页面已被删除，因此其中的{count, plural, other{{count} 项更改}}没有保存。这些更改会保留在这台电脑上。",
   "storeHeldPageDeleteWaitsBody": "你删除的页面在你上次查看后有改动，因此删除尚未发送。",
-  "storeHeldConflictBody": "队友先修改了同一内容。页面显示队友的版本，你的{count, plural, other{{count} 项更改}}保存在这里。你可以恢复你的更改来替换队友的版本，或放弃它。",
+  "storeHeldConflictBody": "队友先修改了同一内容。页面显示队友的版本，你的{count, plural, other{{count} 项更改}}会保存在这里，直到你放弃。",
   "storeHeldRefusedBody": "服务器没有接受{count, plural, other{{count} 项更改}}。这些更改会保留在这台电脑上。",
   "storeHeldCannotTellBody": "Icarus 已发送{count, plural, other{{count} 项更改}}，但无法确认是否送达。这些更改会保留在这台电脑上。",
   "storeHeldSignInBody": "你的会话已结束。重新登录后会发送你的更改。",
@@ -1519,7 +1519,7 @@
   "storeHeldWaitingBehind": "后续更改正在等待",
   "storeHeldWaitingBehindBody": "你之后对它所做的更改也在等待，并仍然显示。放弃会同时放弃这些更改。",
   "storeHeldUnsentConflict": "在你的更改发送之前，这里已被修改",
-  "storeHeldUnsentConflictBody": "{count, plural, other{在你的 {count} 项更改发送之前，这里已被修改。页面显示的是你的版本，但尚未发送。你可以发送，或者不发送，页面将显示已保存的版本。}}",
+  "storeHeldUnsentConflictBody": "{count, plural, other{在你的 {count} 项更改发送之前，这里已被修改。页面显示的是你的版本，但尚未发送。不发送的话，页面将显示已保存的版本。}}",
   "storeEditUnsentConflict": "在你的更改发送之前，这里已被修改。页面上仍是你的版本，同步按钮会询问是否发送。",
   "storeHeldBothConflicts": "你的部分更改已不在页面上，部分仍在页面上；你的选择会应用于全部更改。",
   "storeHeldItemGone": "你更改的内容已被删除，因此你的更改只能放弃。",
@@ -1529,7 +1529,7 @@
   "syncButtonDontSend": "不发送",
   "deletedPageRestoreQueued": "正在恢复页面。你在其中的更改正在同步按钮中等待。",
   "storeHeldPageBack": "此页面已恢复，你的更改正在等待发送",
-  "storeHeldPageBackBody": "{count, plural, other{你更改过的页面曾被删除，现已恢复。你在其中的 {count} 项更改尚未发送，在你发送或丢弃之前会保留在这台电脑上。丢弃后，页面会显示已保存的版本。}}",
+  "storeHeldPageBackBody": "{count, plural, other{你更改过的页面曾被删除，现已恢复。你在其中的 {count} 项更改尚未发送，在你丢弃之前会保留在这台电脑上。丢弃后，页面会显示已保存的版本。}}",
   "syncButtonPutMineBack": "恢复我的更改",
   "syncButtonSendMine": "发送我的版本",
   "syncButtonGoToPage": "前往该页面",
@@ -1538,5 +1538,8 @@
   "storeKeepChangedAgain": "在你选择时它又被修改了。页面显示的是较新的版本，请重新选择。",
   "storeHeldOnOtherPage": "它在另一个页面上。前往该页面，对照着内容进行选择。",
   "storeHeldChangedAgainAfter": "你在此之后又修改过它。丢弃我的更改会放弃两次更改；之后请重新修改。",
-  "storeHeldSomeKeepable": "其中一些可以放回，另一些不能。丢弃我的更改会放弃全部更改，包括可以放回的那些。"
+  "storeHeldSomeKeepable": "其中一些可以放回，另一些不能。丢弃我的更改会放弃全部更改，包括可以放回的那些。",
+  "storeHeldConflictKeepBody": "队友先修改了同一内容。页面显示队友的版本，你的{count, plural, other{{count} 项更改}}保存在这里。你可以恢复你的更改来替换队友的版本，或放弃它。",
+  "storeHeldUnsentConflictSendBody": "{count, plural, other{在你的 {count} 项更改发送之前，这里已被修改。页面显示的是你的版本，但尚未发送。你可以发送，或者不发送，页面将显示已保存的版本。}}",
+  "storeHeldPageBackSendBody": "{count, plural, other{你更改过的页面曾被删除，现已恢复。你在其中的 {count} 项更改尚未发送，在你发送或丢弃之前会保留在这台电脑上。丢弃后，页面会显示已保存的版本。}}"
 }

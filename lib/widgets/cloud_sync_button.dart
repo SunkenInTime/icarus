@@ -454,15 +454,14 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     final activePage = ref.watch(
       strategyPageSessionProvider.select((state) => state.activePageId),
     );
-    List<ConflictRow> rowsOf(RemoteEditorSnapshot? snapshot) =>
-        snapshot == null
-            ? const <ConflictRow>[]
-            : conflictRowsAsDrawn(
-                ref
-                    .read(remoteEditorSnapshotProvider.notifier)
-                    .storeReadOf(snapshot),
-                activePage,
-              );
+    List<ConflictRow> rowsOf(RemoteEditorSnapshot? snapshot) => snapshot == null
+        ? const <ConflictRow>[]
+        : conflictRowsAsDrawn(
+            ref
+                .read(remoteEditorSnapshotProvider.notifier)
+                .storeReadOf(snapshot),
+            activePage,
+          );
     ref.listen(remoteEditorSnapshotProvider, (_, next) {
       if (_choice case final choice? when choice.waitsForRead) {
         setState(() => _choice = choice.redrawn(rowsOf(next.valueOrNull)));
@@ -859,7 +858,11 @@ class _SyncStatusPopover extends StatelessWidget {
         context,
         explanation: switch (face) {
           HeldForYou(:final held) => [
-              storeSyncExplanation(l10n, face),
+              storeSyncExplanation(
+                l10n,
+                face,
+                canKeep: keepableRows(choice.rows, gone: goneOps).isNotEmpty,
+              ),
               if (held.containsKey(HeldFor.conflict) &&
                   held.containsKey(HeldFor.unsentConflict))
                 l10n.storeHeldBothConflicts,
@@ -928,8 +931,8 @@ class _SyncStatusPopover extends StatelessWidget {
                         : () => onGoToPage(choice.rows.first.pageId!),
                     child: Text(l10n.syncButtonGoToPage),
                   ),
-                if (keepableRows(choice.rows, gone: goneOps)
-                    case final keepable when keepable.isNotEmpty)
+                if (keepableRows(choice.rows, gone: goneOps) case final keepable
+                    when keepable.isNotEmpty)
                   ShadButton(
                     size: ShadButtonSize.sm,
                     expands: false,
