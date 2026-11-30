@@ -1022,6 +1022,16 @@ final class OpIdTaken extends Inapplicable {
   String toString() => 'OpIdTaken($opId)';
 }
 
+final class AlreadyHeld extends Inapplicable {
+  const AlreadyHeld(this.opId, this.heldAs);
+
+  final String opId;
+  final String heldAs;
+
+  @override
+  String toString() => 'AlreadyHeld($opId as $heldAs)';
+}
+
 final class NotJson extends Inapplicable {
   const NotJson(this.opId);
 
@@ -2311,6 +2321,17 @@ Step _setAsideEdit(
     (generation) =>
         generation.writtenIn == madeOn && generation.replacedBy == recordLife,
   );
+  if (joins != -1) {
+    final aside = [
+      for (final each in kept[joins].entries)
+        if (each case final PendingOp held
+            when targetOf(held.op) == targetOf(op))
+          held,
+    ].lastOrNull;
+    if (aside != null && sameChange(aside.op, op)) {
+      return NotApplicable(queue, AlreadyHeld(op.opId, aside.id));
+    }
+  }
   edit.strategy = edit.strategy.copyWith(
     setAside: SetAside([
       for (final (at, generation) in kept.indexed)
@@ -2355,6 +2376,12 @@ Step _userEdited(
   }
   final target = targetOf(op);
   final onRow = queue._index.under[target] ?? const <_Slot>[];
+  if ((conflict, queue.entry(onRow.lastOrNull?.$2 ?? '')) case (
+    _?,
+    final PendingOp last,
+  ) when last.refusal is ConflictedAtCommit && sameChange(last.op, op)) {
+    return NotApplicable(queue, AlreadyHeld(op.opId, last.id));
+  }
   if ((change, queue.entry(onRow.lastOrNull?.$2 ?? '')) case (
     PlainEdit(),
     final PendingOp last,

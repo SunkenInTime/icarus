@@ -1978,6 +1978,23 @@ extension _CloudStore on LibraryStore {
         ...pagesOf(entry),
   };
 
+  Set<String> _pagesOfAll(
+    LoadedStrategy strategy,
+    CloudQueue queue,
+    List<StrategyOp> asked,
+  ) => {for (final op in asked) ..._ownPages(strategy, queue, op)};
+
+  Future<Stored<StrategyRowSet>> _rowsFor(
+    _CloudReady cloud,
+    CloudQueue queue,
+    List<StrategyOp> asked,
+    Set<String> pages,
+  ) => asked.every(_itemOp) && !_copiesAPage(queue)
+      ? _drawnRows(cloud.strategy, cloud.header, queue, {
+          for (final op in asked) targetOf(op),
+        })
+      : _visibleFor(cloud.strategy, cloud.header, queue, SomePages(pages));
+
   Future<AnsweredBatch> _commitOfAnotherLife(
     _CloudReady cloud,
     CloudQueue start,
@@ -1986,25 +2003,51 @@ extension _CloudStore on LibraryStore {
     DateTime now,
   ) async {
     var queue = start;
+    final alreadyHeld = <String>{};
     for (final op in asked) {
       switch (transition(
         queue,
         EditOfAnotherLife(editOfAnotherLife(op), madeOn: madeOn),
         now: now,
       )) {
+        case NotApplicable(why: AlreadyHeld()):
+          alreadyHeld.add(op.opId);
         case NotApplicable(:final why):
           return Refused(QueueRefusal(why));
         case Stepped(queue: final stepped):
           queue = stepped;
       }
     }
-    return switch (await _finishCloud(
-      cloud,
-      queue,
-      const [],
-      const {},
-      (summary) => const <ChangeAnswer>[],
-    )) {
+    if (alreadyHeld.length == asked.length) {
+      return switch (await _rowsFor(
+        cloud,
+        start,
+        asked,
+        _pagesOfAll(cloud.strategy, start, asked),
+      )) {
+        StorageFailed(:final failure) => NotSaved(failure),
+        Done(value: final rows) => Saved([
+          for (final op in asked)
+            ChangeAlreadyStored(op.opId, rowAt(rows, targetOf(op))),
+        ]),
+      };
+    }
+    StrategySummary? summaryAfter;
+    final result = await _finishCloud(cloud, queue, const [], const {}, (
+      summary,
+    ) {
+      summaryAfter = summary;
+      return const <ChangeAnswer>[];
+    });
+    if ((result, summaryAfter) case (Saved(), final summary?)) {
+      _emit(
+        StrategyRefreshed(
+          strategyPublicId: cloud.header.publicId,
+          summary: summary,
+        ),
+      );
+    }
+    return switch (result) {
       Saved() => Refused(
         EditOfAReplacedStrategy(cloud.header.publicId, [
           for (final op in asked) op.opId,
@@ -2033,13 +2076,9 @@ extension _CloudStore on LibraryStore {
         when recordLife != madeOn) {
       return _commitOfAnotherLife(cloud, queue, asked, madeOn, now);
     }
-    final pages = {for (final op in asked) ..._ownPages(strategy, queue, op)};
+    final pages = _pagesOfAll(strategy, queue, asked);
     StrategyRowSet rows;
-    switch (await (asked.every(_itemOp) && !_copiesAPage(queue)
-        ? _drawnRows(strategy, cloud.header, queue, {
-            for (final op in asked) targetOf(op),
-          })
-        : _visibleFor(strategy, cloud.header, queue, SomePages(pages)))) {
+    switch (await _rowsFor(cloud, queue, asked, pages)) {
       case StorageFailed(:final failure):
         return NotSaved(failure);
       case Done(:final value):
@@ -2105,13 +2144,22 @@ extension _CloudStore on LibraryStore {
               ),
             );
           }
-          if (queued(edit, reason) case final refusal?) return Refused(refusal);
-          edited.addAll(pagesNeeded(op));
-          notWritten[op.opId] = ChangeHeldForUser(
-            op.opId,
-            reason,
-            rowAt(rows, targetOf(op)),
-          );
+          switch (queued(edit, reason)) {
+            case QueueRefusal(why: AlreadyHeld()):
+              notWritten[op.opId] = ChangeAlreadyStored(
+                op.opId,
+                rowAt(rows, targetOf(op)),
+              );
+            case final refusal?:
+              return Refused(refusal);
+            case null:
+              edited.addAll(pagesNeeded(op));
+              notWritten[op.opId] = ChangeHeldForUser(
+                op.opId,
+                reason,
+                rowAt(rows, targetOf(op)),
+              );
+          }
           continue;
         case AppliedAs(op: final applying):
           form = applying;
