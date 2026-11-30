@@ -1,4 +1,5 @@
 import 'package:icarus/collab/collab_models.dart';
+import 'package:icarus/const/sort_index_order.dart';
 import 'package:icarus_library/icarus_library.dart';
 
 final class StoreRowsConverted {
@@ -166,11 +167,11 @@ RemotePageSnapshot? storePageOf(
     elements: [
       for (final row in content.elements)
         if (rows.element(row, strategyPublicId) case final element?) element,
-    ],
+    ]..sortBySortIndex((element) => element.sortIndex),
     lineups: [
       for (final row in content.lineupGroups)
         if (rows.lineup(row) case final lineup?) lineup,
-    ],
+    ]..sortBySortIndex((lineup) => lineup.sortIndex),
     assetsById: {
       for (final MapEntry(key: id, value: asset) in shown.pictures.entries)
         id: RemoteImageAsset(

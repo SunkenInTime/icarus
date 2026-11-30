@@ -18,6 +18,7 @@ import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/page_copy_id.dart';
+import 'package:icarus/const/sort_index_order.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/library_rows/page_items.dart';
@@ -119,6 +120,14 @@ Future<String> expectCanvasIsTheStores(ProviderContainer c) async {
           _ => null,
         },
   };
+  final storedOrder = [
+    for (final row in content.elements)
+      if (row case LiveElement(:final payload, :final sortIndex)
+          when payload.kind == ElementKind.agent)
+        (id: row.publicId, sortIndex: sortIndex),
+  ]..sortBySortIndex((row) => row.sortIndex);
+  final stacked = [for (final row in storedOrder) row.id];
+  final drawnOrder = [for (final agent in c.read(agentProvider)) agent.id];
   final drawn = {
     for (final agent in c.read(agentProvider)) agent.id: agent.position,
   };
@@ -132,6 +141,10 @@ Future<String> expectCanvasIsTheStores(ProviderContainer c) async {
   if (!loading && apart.isNotEmpty) {
     throw StateError(
         'the canvas is not the store\'s page: ${apart.join('; ')}');
+  }
+  if (!loading && !listEquals(drawnOrder, stacked)) {
+    throw StateError('the canvas stacks the agents $drawnOrder, the store '
+        'stacks them $stacked');
   }
   if (loading && drawn.isNotEmpty) {
     throw StateError('page $page is loading, and the canvas draws $drawn');
