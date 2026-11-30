@@ -68,25 +68,28 @@ class _RecentlyDeletedDialogState extends ConsumerState<RecentlyDeletedDialog> {
           .read(convexStrategyRepositoryProvider)
           .listTrashedPages(widget.strategyPublicId);
     }
-    final offered = await ref.read(storePageStructureProvider).trash();
+    final offered =
+        await ref.read(storePageStructureProvider).offeredForRestore();
     if (offered == null) throw StateError('The store could not be read.');
+    final now = clock.now();
     return [
       for (final page in offered)
-        TrashedPage(
-          pageId: page.publicId,
-          name: page.name,
-          deletedAt: page.deletedAt,
-          restorableUntil: page.restorableUntil ??
-              page.deletedAt.add(const Duration(days: pageTrashRetentionDays)),
-          deletedByName: switch (page.deletedBy) {
-            DeletedByName(:final name) => name,
-            DeletedByYou() || DeleterUnknown() => null,
-          },
-          deletedByYou: switch (page.deletedBy) {
-            DeletedByYou() => true,
-            DeletedByName() || DeleterUnknown() => false,
-          },
-        ),
+        if (page.deletedAt ?? now case final deletedAt)
+          TrashedPage(
+            pageId: page.publicId,
+            name: page.name,
+            deletedAt: deletedAt,
+            restorableUntil: page.restorableUntil ??
+                deletedAt.add(const Duration(days: pageTrashRetentionDays)),
+            deletedByName: switch (page.deletedBy) {
+              DeletedByName(:final name) => name,
+              DeletedByYou() || DeleterUnknown() => null,
+            },
+            deletedByYou: switch (page.deletedBy) {
+              DeletedByYou() => true,
+              DeletedByName() || DeleterUnknown() => false,
+            },
+          ),
     ]..sort((a, b) => b.deletedAt.compareTo(a.deletedAt));
   }
 
@@ -120,11 +123,11 @@ class _RecentlyDeletedDialogState extends ConsumerState<RecentlyDeletedDialog> {
           _rows[page.pageId] = _RowState.gone;
         case DeletedPageRestore.failed:
           _rows[page.pageId] = _RowState.failed;
-        case DeletedPageRestore.inDoubt:
+        case DeletedPageRestore.toldWhy:
           _rows.remove(page.pageId);
       }
     });
-    if (outcome == DeletedPageRestore.inDoubt) await _load();
+    if (outcome == DeletedPageRestore.toldWhy) await _load();
   }
 
   @override

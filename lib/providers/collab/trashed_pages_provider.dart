@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:icarus/collab/collab_models.dart' show pageTrashRetentionDays;
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/strategy/store_page_structure.dart';
@@ -26,6 +25,9 @@ const trashExpiryWaitLimit = Duration(days: 1);
 /// It is also read again when the first page's 30 days run out, so the button
 /// goes with the last restorable page.
 final hasTrashedPagesProvider = FutureProvider.autoDispose<bool>((ref) async {
+  if (ref.watch(storeOwnedOpenProvider)) {
+    return (await ref.watch(storeOfferedPagesProvider.future)).isNotEmpty;
+  }
   final (strategyId, _) = ref.watch(
     remoteEditorSnapshotProvider.select(
       (snapshot) => (
@@ -35,26 +37,14 @@ final hasTrashedPagesProvider = FutureProvider.autoDispose<bool>((ref) async {
     ),
   );
   if (strategyId == null) return false;
-  final fromStore = ref.watch(storeOwnedOpenProvider);
   try {
-    final untils = fromStore
-        ? [
-            for (final page in await ref
-                    .read(storePageStructureProvider)
-                    .trash() ??
-                (throw StateError('The store could not be read.')))
-              page.restorableUntil ??
-                  page.deletedAt
-                      .add(const Duration(days: pageTrashRetentionDays)),
-          ]
-        : [
-            for (final page in await ref
-                .read(convexStrategyRepositoryProvider)
-                .listTrashedPages(strategyId))
-              page.restorableUntil,
-          ];
-    if (untils.isEmpty) return false;
-    final firstExpiry = untils.reduce((a, b) => a.isBefore(b) ? a : b);
+    final pages = await ref
+        .read(convexStrategyRepositoryProvider)
+        .listTrashedPages(strategyId);
+    if (pages.isEmpty) return false;
+    final firstExpiry = pages
+        .map((page) => page.restorableUntil)
+        .reduce((a, b) => a.isBefore(b) ? a : b);
     final untilExpiry = firstExpiry.difference(DateTime.now());
     // A deadline already past here may not be on the server's clock yet:
     // wait the usual delay rather than read again at once, over and over.
@@ -73,4 +63,32 @@ final hasTrashedPagesProvider = FutureProvider.autoDispose<bool>((ref) async {
     ref.onDispose(recheck.cancel);
     return false;
   }
+});
+
+final storeOfferedPagesProvider =
+    FutureProvider.autoDispose<List<OfferedPage>>((ref) async {
+  ref.watch(remoteEditorSnapshotProvider);
+  final offered =
+      await ref.read(storePageStructureProvider).offeredForRestore() ??
+          const <OfferedPage>[];
+  final firstExpiry = [
+    for (final page in offered)
+      if (page.restorableUntil case final until?) until,
+  ].fold<DateTime?>(
+    null,
+    (first, until) => first == null || until.isBefore(first) ? until : first,
+  );
+  if (firstExpiry != null) {
+    final untilExpiry = firstExpiry.difference(DateTime.now());
+    final expire = Timer(
+      untilExpiry.isNegative
+          ? trashRecheckDelay
+          : untilExpiry > trashExpiryWaitLimit
+              ? trashExpiryWaitLimit
+              : untilExpiry,
+      ref.invalidateSelf,
+    );
+    ref.onDispose(expire.cancel);
+  }
+  return offered;
 });

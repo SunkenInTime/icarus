@@ -64,6 +64,7 @@ import 'package:icarus_library/icarus_library.dart' as store
         OpRefusal,
         PageDeleteOp,
         PagePatchOp,
+        PageReorderOp,
         PageRow,
         ReadablePageRow,
         Rejected,
@@ -89,6 +90,7 @@ import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
+import 'package:icarus/providers/collab/trashed_pages_provider.dart';
 import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
@@ -3263,6 +3265,184 @@ void main() {
           isA<CopyCannotCopyFace>()
               .having((face) => face.pageName, 'page', 'Page 1'),
         );
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'deleting the page on screen after its last edit was not saved '
+        'deletes nothing and tells the player the edit was not saved', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        world.connection = null;
+        world.settle();
+        editor.edit((agents) {
+          world.lease.refuseNext = 1;
+          agents.updatePosition(const Offset(300, 400), 'a1');
+        });
+        settle(world);
+        expect(editor.saveState.storeOwned?.canvasAheadOfStore, isTrue);
+        editor.told.clear();
+
+        world.lease.refuseNext = 1;
+        bool? deleted;
+        editor.strategies.deletePage(pageId).then((value) => deleted = value);
+        settle(world);
+
+        expect(deleted, isFalse);
+        expect(live(storePages(world)), [pageId, 'p2']);
+        expect(editor.shownPage, pageId);
+        expect(editor.agentAt('a1'), const Offset(300, 400));
+        expect(editor.told, contains(NotSavedHereFace));
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'deleting the page on screen after a teammate moved an item on it that '
+        'the canvas has not drawn yet asks the player before it goes', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        final before = editor.agentAt('a1');
+        editor.pressOffCanvas();
+        editor.teammateSeen((world) => _teammateMovesTo(world, 'a1', 900, 900));
+        expect(
+          editor.storePosition('a1'),
+          const Offset(900, 900),
+          reason: 'the store holds the teammate\'s move',
+        );
+        expect(editor.agentAt('a1'), before,
+            reason: 'the canvas has not drawn it');
+
+        editor.strategies.deletePage(pageId);
+        settle(world);
+        editor.releaseOffCanvas();
+        settle(world);
+
+        expect(world.server.rows[strategyId]!.page(pageId), isA<LivePage>());
+        expect(editor.heldForPlayer(world), isNotEmpty);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a page dragged after another lands after it even when a teammate '
+        'reordered the pages before the drag was saved', () {
+      inWorld((world) {
+        world.pagesOnServer(['p2', 'p3']);
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        expect(live(storePages(world)), [pageId, 'p2', 'p3']);
+        final listed = world.server.rows[strategyId]!;
+        world.server.teammate(
+          strategyId,
+          store.PageReorderOp(
+            opId: 'teammate-puts-p3-first',
+            pagePublicId: 'p3',
+            sortIndex: 0,
+            expectedStrategyRevision:
+                (listed.strategy as ReadableStrategy).revision,
+          ),
+        );
+        world.store.record(servedAccount, strategyId, [
+          BaseArrived(
+            world.server.headerOf(strategyId),
+            session: world.cloud().queue.session.number,
+            point: world.server.stamp(),
+          ),
+        ]);
+
+        editor.strategies.reorderPage(0, 2);
+        settle(world);
+
+        expect(serverPages(world), ['p3', pageId, 'p2']);
+        expect(live(storePages(world)), ['p3', pageId, 'p2']);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a page whose delete is still waiting to be sent is offered in '
+        'Recently deleted', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        world.connection = null;
+        world.settle();
+        editor.strategies.deletePage('p2');
+        settle(world);
+        expect(live(storePages(world)), [pageId]);
+
+        final offered = editor.container.listen(
+          hasTrashedPagesProvider,
+          (_, __) {},
+        );
+        settle(world);
+        expect(offered.read().valueOrNull, isTrue);
+        offered.close();
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'with the page on screen not read yet, renaming another page saves, '
+        'and + says the page has not loaded', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        world.connection = null;
+        world.settle();
+        editor.switchTo('p2');
+        expect(editor.notRead?.pagePublicId, 'p2');
+
+        editor.strategies.renamePage(pageId, 'Default');
+        settle(world);
+        expect(
+          storePages(world)
+              .whereType<LivePage>()
+              .firstWhere((page) => page.publicId == pageId)
+              .name,
+          'Default',
+        );
+
+        editor.strategies.addPage();
+        settle(world);
+        expect(live(storePages(world)), [pageId, 'p2']);
+        expect(editor.told, contains(CopyNeedsContentFace));
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a restore this computer could not save tells the player why, in the '
+        'store\'s words', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        world.connection = null;
+        world.settle();
+        editor.strategies.deletePage('p2');
+        settle(world);
+        editor.told.clear();
+
+        world.lease.refuseNext = 1;
+        DeletedPageRestore? restored;
+        editor.container
+            .read(strategyPageSessionProvider.notifier)
+            .restorePageFromTrash('p2')
+            .then((value) => restored = value);
+        settle(world);
+
+        expect(restored, isNot(DeletedPageRestore.restored));
+        expect(live(storePages(world)), [pageId]);
+        expect(editor.told, contains(PageChangeNotSavedFace));
         editor.dispose();
       }, addStrategy: false);
     });

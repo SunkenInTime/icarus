@@ -69,6 +69,22 @@ final class PageChangeNotMade extends PageChange {
 
 typedef LivePages = List<LivePage>;
 
+final class OfferedPage {
+  const OfferedPage(
+    this.publicId,
+    this.name, {
+    required this.deletedAt,
+    required this.restorableUntil,
+    required this.deletedBy,
+  });
+
+  final String publicId;
+  final String name;
+  final DateTime? deletedAt;
+  final DateTime? restorableUntil;
+  final PageDeleter deletedBy;
+}
+
 final storePageStructureProvider = Provider<StorePageStructure>(
   StorePageStructure.new,
 );
@@ -98,7 +114,7 @@ class StorePageStructure {
     required String sourcePageId,
     required String? name,
   }) =>
-      _commit((read) {
+      _commitOp((read) {
         final pages = livePagesOf(read);
         final at = pages.indexWhere((page) => page.publicId == sourcePageId);
         final revision = _strategyRevision(read);
@@ -120,7 +136,11 @@ class StorePageStructure {
         );
       });
 
-  Future<PageChange> delete(String pageId) => _commit((read) {
+  Future<PageChange> delete(
+    String pageId, {
+    required ContentSeen? Function(PageContent stored) asDrawn,
+  }) =>
+      _commit((read, owned) async {
         final pages = livePagesOf(read);
         final revision = _strategyRevision(read);
         if (pages.length <= 1 ||
@@ -128,14 +148,25 @@ class StorePageStructure {
             !pages.any((page) => page.publicId == pageId)) {
           return null;
         }
-        return PageDeleteOp(
-          opId: const Uuid().v4(),
-          pagePublicId: pageId,
-          expectedStrategyRevision: revision,
+        final seen =
+            switch (await owned.store.readPage(owned.strategyId, pageId)) {
+          Found(:final value) => switch (asDrawn(value)) {
+              final content? => seenPageOf(value.page, content),
+              null => null,
+            },
+          _ => null,
+        };
+        return (
+          op: PageDeleteOp(
+            opId: const Uuid().v4(),
+            pagePublicId: pageId,
+            expectedStrategyRevision: revision,
+          ),
+          made: seen == null ? null : MadeChecked(pagesAsSeen: {pageId: seen}),
         );
       });
 
-  Future<PageChange> rename(String pageId, String name) => _commit((read) {
+  Future<PageChange> rename(String pageId, String name) => _commitOp((read) {
         final page = livePagesOf(
           read,
         ).where((page) => page.publicId == pageId).firstOrNull;
@@ -149,16 +180,25 @@ class StorePageStructure {
         );
       });
 
-  Future<PageChange> reorder(String pageId, int toIndex) => _commit((read) {
+  Future<PageChange> reorder(
+    String pageId, {
+    required List<String> after,
+  }) =>
+      _commitOp((read) {
         final pages = livePagesOf(read);
         final revision = _strategyRevision(read);
         if (revision == null || !pages.any((page) => page.publicId == pageId)) {
           return null;
         }
+        final others = [
+          for (final page in pages)
+            if (page.publicId != pageId) page.publicId,
+        ];
+        final anchor = after.where(others.contains).firstOrNull;
         return PageReorderOp(
           opId: const Uuid().v4(),
           pagePublicId: pageId,
-          sortIndex: toIndex.clamp(0, pages.length - 1),
+          sortIndex: anchor == null ? 0 : others.indexOf(anchor) + 1,
           expectedStrategyRevision: revision,
         );
       });
@@ -166,7 +206,7 @@ class StorePageStructure {
   Future<StoreRestore> restorePage(
     String pageId,
   ) async =>
-      switch (await _commit(
+      switch (await _commitOp(
         (_) => PageRestoreOp(opId: const Uuid().v4(), pagePublicId: pageId),
       )) {
         PageChangeWritten() ||
@@ -185,19 +225,69 @@ class StorePageStructure {
         PageChangeInDoubt() => const RestoreInDoubt(),
       };
 
-  Future<List<ConfirmedTrashedPage>?> trash() async {
+  Future<List<OfferedPage>?> offeredForRestore() async {
     final owned = _ref.read(storeOwnedProvider);
     if (owned == null) return null;
+    final now = DateTime.now();
     return switch (await owned.store.readStrategy(owned.strategyId)) {
       Found(
         value: StrategyContent(:final pages, sync: final CloudStrategy cloud),
       ) =>
-        trashOffered(cloud.queue.shown, pages, DateTime.now()),
+        offeredIn(cloud, pages, now),
       _ => null,
     };
   }
 
-  Future<PageChange> _commit(StrategyOp? Function(StrategyContent read) made) {
+  static List<OfferedPage> offeredIn(
+    CloudStrategy cloud,
+    List<PageRow> drawn,
+    DateTime now,
+  ) {
+    final listed = trashOffered(cloud.queue.shown, drawn, now);
+    final listedIds = {for (final page in listed) page.publicId};
+    return [
+      for (final page in listed)
+        OfferedPage(
+          page.publicId,
+          page.name,
+          deletedAt: page.deletedAt,
+          restorableUntil: page.restorableUntil,
+          deletedBy: page.deletedBy,
+        ),
+      for (final page in drawn)
+        if (page is TrashedPage && !listedIds.contains(page.publicId))
+          OfferedPage(
+            page.publicId,
+            page.name,
+            deletedAt: switch (page) {
+              ConfirmedTrashedPage(:final deletedAt) => deletedAt,
+              PendingTrashedPage() => null,
+            },
+            restorableUntil: switch (page) {
+              ConfirmedTrashedPage(:final restorableUntil) => restorableUntil,
+              PendingTrashedPage() => null,
+            },
+            deletedBy: switch (page) {
+              ConfirmedTrashedPage(:final deletedBy) => deletedBy,
+              PendingTrashedPage() => const DeletedByYou(),
+            },
+          ),
+    ];
+  }
+
+  Future<PageChange> _commitOp(
+          StrategyOp? Function(StrategyContent read) made) =>
+      _commit((read, _) async => switch (made(read)) {
+            final op? => (op: op, made: null),
+            null => null,
+          });
+
+  Future<PageChange> _commit(
+    Future<({StrategyOp op, HowMade? made})?> Function(
+      StrategyContent read,
+      StoreOwned owned,
+    ) build,
+  ) {
     final ownership = _ref.read(storeOwnedProvider.notifier);
     final session = ownership.session;
     return ownership.inTurn(() async {
@@ -216,8 +306,10 @@ class StorePageStructure {
             _report('The store could not read ${owned.strategyId}: $read.');
             return const PageChangeNotSaved();
         }
-        final op = made(seen);
-        if (op == null) return const PageChangeNotMade();
+        final made = await build(seen, owned);
+        if (ownership.session != session) return const PageChangeNotOwned();
+        if (made == null) return const PageChangeNotMade();
+        final op = made.op;
         final AnsweredBatch result;
         try {
           result = await owned.store.commitEachAs(
@@ -225,6 +317,7 @@ class StorePageStructure {
             owned.strategyId,
             [op],
             seen: seen,
+            made: made.made,
           );
         } catch (error) {
           _report(

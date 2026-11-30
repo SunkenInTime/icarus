@@ -95,7 +95,7 @@ enum DeletedPageRestore {
   /// this device changed; trying again is safe.
   failed,
 
-  inDoubt,
+  toldWhy,
 }
 
 class StrategyPageSessionState {
@@ -2028,12 +2028,13 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
           return DeletedPageRestore.restored;
         case PageNotRestorable():
           return DeletedPageRestore.gone;
-        case RestoreNotSaved():
-          return DeletedPageRestore.failed;
+        case RestoreNotSaved(:final face):
+          ref.read(storeEditNoticeProvider)(face);
+          return DeletedPageRestore.toldWhy;
         case RestoreInDoubt():
           ref.read(storeEditNoticeProvider)(const PageChangeInDoubtFace());
           unawaited(ref.read(remoteEditorSnapshotProvider.notifier).refresh());
-          return DeletedPageRestore.inDoubt;
+          return DeletedPageRestore.toldWhy;
       }
     }
     final outcome = await _restoreOnServer(strategyId, pageId);

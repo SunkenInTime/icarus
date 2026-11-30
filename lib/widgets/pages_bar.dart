@@ -356,7 +356,7 @@ class _PagesBarState extends ConsumerState<PagesBar> {
     final session = ref.read(strategyPageSessionProvider.notifier);
     final strategyName = ref.read(strategyProvider).strategyName;
     final outcome = await session.restorePageFromTrash(page.id);
-    if (outcome == DeletedPageRestore.inDoubt) return;
+    if (outcome == DeletedPageRestore.toldWhy) return;
     if (outcome != DeletedPageRestore.restored) {
       // Said even after leaving, so no one thinks Undo worked.
       Settings.showToast(

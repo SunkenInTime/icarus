@@ -50,6 +50,7 @@ const allowed = {
     'ConvexStrategyRepository._pageList',
   },
   'lib/dev/drive/drive_cloud_store.dart': {'storeRestorePage'},
+  'lib/strategy/store_page_structure.dart': {'StorePageStructure.offeredIn'},
 };
 
 final _classLike = RegExp(r'\b(?:class|enum|extension|mixin)\s+(\w+)');

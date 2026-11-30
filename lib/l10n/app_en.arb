@@ -6791,9 +6791,9 @@
   "@storePageChangeNotSaved": {
     "description": "Draft for Dara. Toast when a change to the pages could not be saved because of a problem with this computer's copy of the library. Nothing changed."
   },
-  "storePageChangeInDoubt": "Icarus isn't sure your change to the pages was saved. The pages show what this computer holds; check them before you go on.",
+  "storePageChangeInDoubt": "Icarus isn't sure your change to the pages was saved. The pages will be right again once your library reopens.",
   "@storePageChangeInDoubt": {
-    "description": "Draft for Dara. Toast when saving a change to the pages stopped without an answer, so it may or may not have been saved. The pages bar is drawn again from what is stored."
+    "description": "Draft for Dara. Toast when saving a change to the pages stopped without an answer, so it may or may not have been saved. Until the library reopens the pages bar shows the pages from before the change; once it reopens they are drawn from what was stored."
   },
   "storeCopyNeedsContent": "'{name}' hasn't loaded on this computer yet, so it can't be duplicated. Open it while you're online, then try again.",
   "@storeCopyNeedsContent": {
