@@ -3155,9 +3155,9 @@ void main() {
     });
 
     test(
-        'a page duplicated from the pages bar is after its source in the store '
-        'and on the server, with a copy of every item on it, and the editor '
-        'opens it', () {
+        'a page duplicated from the pages bar while offline is opened at '
+        'once with a copy of every item on it, and is after its source on the '
+        'server once the connection is back', () {
       inWorld((world) {
         final editor = _Editor.over(world);
         expect(editor.open(), isTrue);
@@ -3167,6 +3167,12 @@ void main() {
                   payload.data.toJson()['position'],
             ];
         final source = positions(pageId);
+        final shownBefore = [
+          for (final agent in editor.container.read(agentProvider))
+            agent.position,
+        ];
+        world.connection = null;
+        world.settle();
 
         NewPageGaps? gaps;
         editor.strategies.addPage().then((value) => gaps = value);
@@ -3179,6 +3185,18 @@ void main() {
         ));
         final added = live(storePages(world)).last;
         expect(live(storePages(world)), [pageId, added]);
+        expect(editor.shownPage, added);
+        expect(editor.notRead, isNull);
+        expect(
+          [
+            for (final agent in editor.container.read(agentProvider))
+              agent.position,
+          ],
+          shownBefore,
+        );
+
+        world.connection = 1;
+        settle(world);
         expect(serverPages(world), [pageId, added]);
         expect(editor.shownPage, added);
         expect(positions(added), source);
