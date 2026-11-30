@@ -836,6 +836,22 @@ final class Model {
           _ => (null, null),
         };
         if (target == null || onPage != pageId) continue;
+        final heldOn = switch (target) {
+          ElementTarget(:final elementPublicId) =>
+            visible.element(elementPublicId)?.pagePublicId,
+          LineupTarget(:final lineupPublicId) =>
+            visible.lineupGroup(lineupPublicId)?.pagePublicId,
+          _ => null,
+        };
+        final takenByAnEarlierDelete = queued
+            .take(at)
+            .any(
+              (earlier) =>
+                  earlier is PageDeleteOp &&
+                  earlier.pagePublicId != pageId &&
+                  earlier.pagePublicId == heldOn,
+            );
+        if (takenByAnEarlierDelete) continue;
         final touchedLater = queued
             .skip(at + 1)
             .any(
