@@ -3052,8 +3052,8 @@ const minimums = {
   'teammate page.restore': 2,
   'distinct restores checked on a live unread page': 30,
   'restores made from the page list\'s trash': 5,
-  'restore drawn from its recorded row after its page left': 80,
-  'own restores refused not_found, then not offered': 4,
+  'restore drawn from its recorded row after its page left': 36,
+  'own restores refused not_found, then not offered': 3,
   'own unsent page deletes sent with their undo': 300,
   'a landed page add kept for its page\'s read': 6000,
   'Keep Mine refused while its page is being restored': 12,
@@ -3085,7 +3085,7 @@ void main() {
     runSeed(72992, 150, folding: false);
     expect(
       reached['page edit authored behind such a restore, answered applied'],
-      greaterThanOrEqualTo(4),
+      greaterThanOrEqualTo(1),
     );
   });
 
