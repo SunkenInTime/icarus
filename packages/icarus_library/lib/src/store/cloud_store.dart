@@ -2890,7 +2890,12 @@ extension _CloudStore on LibraryStore {
       )) {
         (true, final stored?) => ContentShown(pictures: stored.pictures),
         (false, _) when contentKnown(loaded.current, pagePublicId) =>
-          ContentShown(),
+          ContentShown(
+            pictures: {
+              for (final stored in loaded.disk.pictures.values.nonNulls)
+                ...stored.pictures,
+            },
+          ),
         _ => const ContentNotRead(),
       };
 
