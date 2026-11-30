@@ -2078,6 +2078,7 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
       };
       if (work.own &&
           !work.shownWithout &&
+          work.answeredAt != LandedWork.answeredBeforeAnyResult &&
           added == page.publicId &&
           !held.contains(targetOf(work.op)) &&
           work.answeredAt.reachedBy(arrival)) {
@@ -2273,6 +2274,9 @@ void _settleLanded(_Edit edit, Shown before) {
 
 bool _settles(_Edit edit, LandedWork work) {
   if (_ownPageAwaitingItsRead(edit.shown, work)) return false;
+  if (work.shownWithoutSinceAnswer && !_queuedOn(edit, targetOf(work.op))) {
+    return true;
+  }
   final leftWithItsRow = _leftWithItsRow(edit.shown, work);
   final settles =
       _alreadyShown(edit.shown, work) ||
@@ -2283,6 +2287,10 @@ bool _settles(_Edit edit, LandedWork work) {
   }
   return settles;
 }
+
+bool _queuedOn(_Edit edit, Target target) => edit.entries.any(
+  (entry) => entry is PendingOp && targetOf(entry.op) == target,
+);
 
 bool _ownPageAwaitingItsRead(Shown shown, LandedWork work) => switch (work.op) {
   PageAddOp(:final pagePublicId) =>
@@ -2841,7 +2849,7 @@ _Verdict _wholeBehindOwn(
       return current ? const _AskUser() : _AwaitRow(page);
     case _NotKnown():
       final left = queue.landed.any(
-        (work) => targetOf(work.op) == row && work.shownWithout,
+        (work) => targetOf(work.op) == row && work.shownWithoutSinceAnswer,
       );
       final pageCurrent = switch (row) {
         PageTarget() || SettingsTarget() => shown.listCurrentFor(page!),

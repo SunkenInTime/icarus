@@ -908,6 +908,9 @@ final class LandedWork {
     ResultOrder.beforeAnyResult,
   );
 
+  bool get shownWithoutSinceAnswer =>
+      shownWithout && answeredAt != answeredBeforeAnyResult;
+
   LandedWork withoutProduced() => LandedWork(
     attempt: attempt,
     position: position,

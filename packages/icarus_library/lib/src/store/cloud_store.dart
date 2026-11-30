@@ -1157,6 +1157,23 @@ extension _CloudStore on LibraryStore {
     CloudQueue? queue,
     Pages pages,
   ) async {
+    switch (await _baseFor(strategy, header, queue, pages)) {
+      case StorageFailed(:final failure):
+        return StorageFailed(failure);
+      case Done(value: final base):
+        storeWork.rowsMadeVisible +=
+            base.elements.length + base.lineupGroups.length;
+        if (queue == null) return Done(base);
+        return Done(_throughReader(base, visibleOver(base, queue, pages)));
+    }
+  }
+
+  Future<Stored<StrategyRowSet>> _baseFor(
+    LoadedStrategy strategy,
+    ReadableStrategy header,
+    CloudQueue? queue,
+    Pages pages,
+  ) async {
     final digests = [
       for (final digest in _wantedPages(strategy, queue, pages))
         if (strategy.hasPageRow(digest)) digest,
@@ -1167,11 +1184,34 @@ extension _CloudStore on LibraryStore {
     if (loaded case StorageFailed(:final failure)) {
       return StorageFailed(failure);
     }
-    final base = _baseRows(strategy, header, digests);
-    storeWork.rowsMadeVisible +=
-        base.elements.length + base.lineupGroups.length;
-    if (queue == null) return Done(base);
-    return Done(_throughReader(base, visibleOver(base, queue, pages)));
+    return Done(_baseRows(strategy, header, digests));
+  }
+
+  Future<Stored<Set<String>>> _copiedNotAllDrawn(
+    _CloudReady cloud,
+    CloudQueue queue,
+    List<StrategyOp> asked,
+  ) async {
+    final sources = {
+      for (final op in asked)
+        if (op case PageAddOp(copyContentFromPagePublicId: final source?))
+          source,
+    };
+    final notAllDrawn = <String>{};
+    for (final source in sources) {
+      switch (await _baseFor(
+        cloud.strategy,
+        cloud.header,
+        queue,
+        SomePages([source]),
+      )) {
+        case StorageFailed(:final failure):
+          return StorageFailed(failure);
+        case Done(value: final base):
+          if (!drawsAllQueuedOn(base, queue, source)) notAllDrawn.add(source);
+      }
+    }
+    return Done(notAllDrawn);
   }
 
   Future<Stored<StrategyRowSet>> _drawnRows(
@@ -2133,6 +2173,13 @@ extension _CloudStore on LibraryStore {
       case Done(:final value):
         rows = value;
     }
+    final Set<String> notAllDrawn;
+    switch (await _copiedNotAllDrawn(cloud, queue, asked)) {
+      case StorageFailed(:final failure):
+        return NotSaved(failure);
+      case Done(:final value):
+        notAllDrawn = value;
+    }
     for (final op in asked) {
       rows = restoringFrom(rows, op, queue.shown);
       switch (op) {
@@ -2236,7 +2283,7 @@ extension _CloudStore on LibraryStore {
       final List<(StrategyOp, StrategyOp)> ops;
       switch (op) {
         case PageAddOp(copyContentFromPagePublicId: final source?)
-            when !contentKnown(queue, source):
+            when !contentKnown(queue, source) || notAllDrawn.contains(source):
           return Refused(CopyNeedsContent(source));
         case PageAddOp(copyContentFromPagePublicId: final source?):
           if (_copyStop(rows, source) case final stop?) return Refused(stop);
