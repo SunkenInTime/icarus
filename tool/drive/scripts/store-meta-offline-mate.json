@@ -12,8 +12,8 @@
   {"storeExpectMapTheme": "bind", "theme": "immutable-default-map-theme", "seconds": 60},
   {"signal": "mate-ready"},
   {"waitSignal": "owner-done", "seconds": 300},
-  {"storeExpectMapTheme": "split", "theme": "immutable-lotus-moss-map-theme", "seconds": 60},
-  {"shot": "{out}/g1-mate-sees-split-lotus-moss.png"},
+  {"storeExpectMapTheme": "haven", "theme": "immutable-lotus-moss-map-theme", "seconds": 60},
+  {"shot": "{out}/g1-mate-sees-haven-lotus-moss.png"},
   {"signal": "mate-done"},
   {"exit": 1}
 ]
