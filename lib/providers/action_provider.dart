@@ -1,4 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/const/settings.dart';
+import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart'
+    show storeUndoBlockedProvider;
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/services/debug_breadcrumbs.dart';
 import 'package:icarus/collab/canonical_json.dart';
@@ -177,6 +181,7 @@ class ActionProvider extends Notifier<List<UserAction>> {
   /// is left to redo. Each pass takes a step off the stack, so this ends.
   void redoAction() {
     if (!ref.canEditPages) return;
+    if (poppedItems.isNotEmpty && _heldOffThePage(poppedItems.last)) return;
     while (poppedItems.isNotEmpty) {
       final action = poppedItems.removeLast();
       final undo = _redo(action);
@@ -191,6 +196,7 @@ class ActionProvider extends Notifier<List<UserAction>> {
   /// steps on the way that no longer can, as [redoAction] does.
   void undoAction() {
     if (!ref.canEditPages) return;
+    if (state.isNotEmpty && _heldOffThePage(state.last)) return;
     while (state.isNotEmpty) {
       final action = state.last;
       state = state.sublist(0, state.length - 1);
@@ -200,6 +206,23 @@ class ActionProvider extends Notifier<List<UserAction>> {
       poppedItems.add(redo);
       return;
     }
+  }
+
+  bool _heldOffThePage(UserAction action) {
+    final blocked = ref.read(storeUndoBlockedProvider).valueOrNull ?? const {};
+    if (blocked.isEmpty) return false;
+    final ids = {
+      action.id,
+      for (final change in action.changes) change.id,
+    };
+    if (!ids.any(blocked.contains)) return false;
+    try {
+      Settings.showToast(
+        message: ref.read(l10nProvider).storeUndoHeld,
+        backgroundColor: Settings.tacticalVioletTheme.destructive,
+      );
+    } catch (_) {}
+    return true;
   }
 
   /// Undoes [action] against the page as it is now. Returns the entry that

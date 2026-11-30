@@ -12,7 +12,10 @@ import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/text_draft_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
+import 'package:icarus/strategy/store_choices.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show storeOwnedProvider;
 import 'package:icarus/strategy/store_sync_face.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus_library/icarus_library.dart'
@@ -153,11 +156,43 @@ final storeSyncFaceProvider = Provider<StoreSyncFace?>((ref) {
   ));
 });
 
+final storeUndoBlockedProvider = FutureProvider<Set<String>>((ref) async {
+  final face = ref.watch(storeSyncFaceProvider);
+  final owned = ref.watch(storeOwnedProvider);
+  if (owned == null ||
+      face is! HeldForYou ||
+      !face.held.containsKey(HeldFor.conflict)) {
+    return const {};
+  }
+  return undoBlockedRows(owned.store, owned.strategyId);
+});
+
+final storeWorkPagesProvider = FutureProvider<Set<String>>((ref) async {
+  ref.watch(storeSyncFaceProvider);
+  final owned = ref.watch(storeOwnedProvider);
+  if (owned == null) return const {};
+  return pagesWithStoreWork(owned.store, owned.strategyId);
+});
+
+final storeHeldGoneProvider = FutureProvider.autoDispose<bool>((ref) async {
+  final face = ref.watch(storeSyncFaceProvider);
+  final owned = ref.watch(storeOwnedProvider);
+  if (owned == null ||
+      face is! HeldForYou ||
+      !(face.held.containsKey(HeldFor.conflict) ||
+          face.held.containsKey(HeldFor.unsentConflict))) {
+    return false;
+  }
+  return (await heldConflicts(owned.store, owned.strategyId))
+      .any((conflict) => conflict.itemGone);
+});
+
 CloudSyncStatus cloudSyncStatusOf(StoreSyncFace face) => switch (face) {
       AllOnServer() => CloudSyncStatus.synced,
       StillTyping() => CloudSyncStatus.editing,
       SendingWork() ||
       AnswerUnknown() ||
+      AwaitingRead() ||
       CannotTellYet() =>
         CloudSyncStatus.syncing,
       WaitingOffline() => CloudSyncStatus.offline,

@@ -106,6 +106,22 @@ final class HeldForYou extends StoreSyncFace {
   String toString() => 'HeldForYou($held)';
 }
 
+final class AwaitingRead extends StoreSyncFace {
+  const AwaitingRead(this.changes);
+
+  final int changes;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AwaitingRead && other.changes == changes;
+
+  @override
+  int get hashCode => Object.hash(AwaitingRead, changes);
+
+  @override
+  String toString() => 'AwaitingRead($changes)';
+}
+
 final class SavingStopped extends StoreSyncFace {
   const SavingStopped();
 
@@ -205,8 +221,12 @@ StoreSyncFace storeSyncFaceOf(StoreSyncFacts facts) {
     return HeldForYou({HeldFor.signInAgain: openOps});
   }
   if (facts.typing) return const StillTyping();
-  if (open case StoreSending(:final ops, answerUnknown: true)) {
+  if (open case StoreSending(:final ops, how: SendingHow.answerUnknown)) {
     return AnswerUnknown(ops);
+  }
+  if (open case StoreSending(:final ops, how: SendingHow.awaitingRead)
+      when !facts.canvasAheadOfStore && facts.uploadsWaiting == 0) {
+    return AwaitingRead(ops);
   }
   if (facts.canvasAheadOfStore ||
       open is StoreSending ||

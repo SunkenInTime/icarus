@@ -256,6 +256,12 @@ String expectOldQueueEmpty(ProviderContainer c) {
   return 'CLOUDSTORE nothing in the old queue for $open';
 }
 
+Map<String, Offset> placedPositions(ProviderContainer c) => {
+      for (final agent in c.read(agentProvider)) agent.id: agent.position,
+      for (final origin in c.read(lineUpProvider).origins)
+        origin.id: origin.agent.position,
+    };
+
 Future<String> expectChipTellsServer(
   ProviderContainer c,
   String? tooltip,
@@ -1822,6 +1828,33 @@ final class CloudStoreLog {
   final _comparedBeforeDeleting = <String>{};
   final _heldForLostAccess = <String>{};
 
+  final _leftHeld = <String>{};
+
+  Future<CloudStoreLine> leavesHeld(ProviderContainer c, String itemId) async {
+    final strategyId = storedCloudStrategy(c);
+    final cloud = switch (await _storeOf(c).readStrategy(strategyId)) {
+      Found(value: StrategyContent(sync: final CloudStrategy cloud)) => cloud,
+      final other => throw StateError('$strategyId could not be read: $other'),
+    };
+    final held = [
+      for (final entry in cloud.queue.entries)
+        if (entry case PendingOp(:final op)
+            when op.toJson().values.contains(itemId) &&
+                cloud.views[entry.id]?.state is NeedsUser)
+          entry.id,
+    ];
+    if (held.isEmpty) {
+      throw StateError('nothing in the queue of $strategyId for $itemId '
+          'waits on the player');
+    }
+    _leftHeld.addAll(held);
+    return CloudStoreLine(
+      'CLOUDSTORE ${held.join(', ')} for $itemId wait on the player; the run '
+      'may end with them held',
+      problem: false,
+    );
+  }
+
   Future<CloudStoreLine> heldForLostAccess(ProviderContainer c) async {
     final strategyId = storedCloudStrategy(c);
     final cloud = switch (await _storeOf(c).readStrategy(strategyId)) {
@@ -2101,6 +2134,12 @@ final class CloudStoreLog {
                 'CLOUDSTORE work left in the queue of $strategyId:')))
           CloudStoreLine(
             '${line.text}, held for lost edit access as the script expects',
+            problem: false,
+          )
+        else if (line.problem &&
+            _leftHeld.any((opId) => line.text.contains(': $opId ')))
+          CloudStoreLine(
+            '${line.text}, held for the player as the script expects',
             problem: false,
           )
         else
@@ -2751,7 +2790,7 @@ Future<String> waitPositions(
   final watch = Stopwatch()..start();
   List<String> wrong() {
     final onPage = {
-      for (final agent in c.read(agentProvider)) agent.id: agent.position,
+      ...placedPositions(c),
     };
     return [
       for (final MapEntry(key: id, value: at) in written.entries)

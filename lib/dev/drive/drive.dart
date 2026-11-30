@@ -159,6 +159,10 @@ import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/library_migration_start.dart'
     show tryStoreAgainProvider;
 import 'package:icarus/library_store/library_store_open.dart';
+import 'package:icarus/library_store/held_reads.dart';
+import 'package:icarus/strategy/store_choices.dart';
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show storeOwnedProvider;
 import 'package:icarus/widgets/store_waits_gate.dart';
 import 'package:icarus_library/icarus_library.dart'
     show KeptHere, LibraryOpen, LibraryStore, ResultPoint;
@@ -3086,6 +3090,30 @@ Future<void> _run(Map<String, dynamic> step) async {
       _log(await waitPageWatchHeld(c, value as num));
     case 'storeCompareBeforeLosingAccess':
       _logCloudStore(await _cloudStore.beforeLosingAccess(c));
+    case 'storeChoose':
+      final owned = c.read(storeOwnedProvider)!;
+      final chosen = await discardMine(
+          owned.store, owned.reader, owned.strategyId);
+      _log('CLOUDSTORE $value: ${switch (chosen) {
+        ChoiceSaved(:final changes) => 'saved for $changes held changes',
+        NothingHeld() => 'nothing was held',
+        ChoiceNotSaved(:final why) => 'not saved: $why',
+        ChoiceInDoubt() => 'in doubt',
+      }}');
+    case 'storeTimeWire':
+      HeldReads.timing = value == true ? _log : null;
+      _log('CLOUDSTORE wire timing ${value == true ? 'on' : 'off'}');
+    case 'storeHoldReads':
+      HeldReads.hold();
+      _log('CLOUDSTORE reads held: live results wait until released, in the '
+          'order they arrive; answers to sends go through');
+    case 'storeReleaseReads':
+      final waiting = HeldReads.waiting;
+      HeldReads.release();
+      _log('CLOUDSTORE reads released: $waiting waiting live results go in, '
+          'in the order they arrived');
+    case 'storeLeavesHeld':
+      _logCloudStore([await _cloudStore.leavesHeld(c, value as String)]);
     case 'storeHeldForLostAccess':
       _logCloudStore([await _cloudStore.heldForLostAccess(c)]);
     case 'deleteCloudFolder':
@@ -3720,14 +3748,13 @@ Future<void> _run(Map<String, dynamic> step) async {
       await _host.writeText(
           value as String,
           jsonEncode({
-            for (final agent in c.read(agentProvider))
-              agent.id: [agent.position.dx, agent.position.dy],
+            for (final MapEntry(key: id, value: at)
+                in placedPositions(c).entries)
+              id: [at.dx, at.dy],
           }));
     case 'expectPositions':
       final written = jsonDecode(await _host.readText(value as String)) as Map;
-      final onPage = {
-        for (final agent in c.read(agentProvider)) agent.id: agent.position,
-      };
+      final onPage = placedPositions(c);
       final wrong = <String>[];
       for (final MapEntry(key: id, value: at) in written.entries) {
         final expected =
@@ -3824,6 +3851,12 @@ Future<void> _run(Map<String, dynamic> step) async {
           '${dot.dy.toStringAsFixed(2)} away=${away.toStringAsFixed(3)}');
       if (away > 0.5) throw StateError('$id is $away off the nearest line');
     case 'expectAgents':
+      final agentsBy = DateTime.now().add(Duration(
+          milliseconds: (((step['seconds'] ?? 0) as num) * 1000).round()));
+      while (c.read(agentProvider).length != value &&
+          DateTime.now().isBefore(agentsBy)) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
       final agents = c.read(agentProvider).length;
       if (agents != value) throw StateError('$agents agents, expected $value');
     case 'expectInView':

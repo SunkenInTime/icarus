@@ -25,7 +25,11 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/lineup_group_changes.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+import 'package:icarus/strategy/store_choices.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show storeOwnedProvider;
+import 'package:icarus_library/icarus_library.dart' show Account, LibraryStore;
 import 'package:icarus/strategy/store_sync_face.dart';
 import 'package:icarus/widgets/store_sync_words.dart';
 import 'package:icarus/widgets/client_upgrade_button.dart';
@@ -175,6 +179,36 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     } finally {
       if (mounted) setState(() => _isResolving = false);
     }
+  }
+
+  Future<void> _storeChoice(
+    Future<HeldChoice> Function(
+      LibraryStore store,
+      Account reader,
+      String strategyId,
+    ) choose,
+  ) async {
+    final owned = ref.read(storeOwnedProvider);
+    if (_isResolving || owned == null) return;
+    final l10n = context.l10n;
+    setState(() {
+      _isResolving = true;
+      _resolutionError = null;
+    });
+    final ownership = ref.read(storeOwnedProvider.notifier);
+    final chosen = await ownership.inTurn(
+      () => choose(owned.store, owned.reader, owned.strategyId),
+    );
+    if (!mounted) return;
+    setState(() {
+      _isResolving = false;
+      _resolutionError = switch (chosen) {
+        ChoiceSaved() || NothingHeld() => null,
+        ChoiceNotSaved() => l10n.storeChoiceFailed,
+        ChoiceInDoubt() => l10n.storeChoiceInDoubt,
+      };
+    });
+    if (_resolutionError == null) _popoverController.hide();
   }
 
   Future<void> _retryPictures() async {
@@ -369,6 +403,8 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       shownPageListeningProvider.select((listening) => listening.onChip),
     );
     final storeFace = ref.watch(storeSyncFaceProvider);
+    ref.watch(storeUndoBlockedProvider);
+    ref.watch(storeWorkPagesProvider);
     final syncTooltip = storeFace != null
         ? _storeTooltip(
             context,
@@ -433,6 +469,8 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         resolutionError: _resolutionError,
         onRetry: _retry,
         onRetryPictures: _retryPictures,
+        heldGone: ref.watch(storeHeldGoneProvider).valueOrNull ?? false,
+        onDiscardMine: () => _storeChoice(discardMine),
         onUseCloudVersions: _useCloudVersions,
         onKeepBoth: _keepBoth,
         onKeepHeldPages: () => _keepHeldPages(heldDeletes),
@@ -549,6 +587,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       StillTyping() => l10n.syncButtonEditNotSynced,
       SendingWork() => l10n.syncButtonSyncingTooltip,
       AnswerUnknown() => l10n.storeSyncAnswerUnknownTooltip,
+      AwaitingRead() => l10n.storeSyncAwaitingReadTooltip,
       CannotTellYet() => l10n.storeSyncCheckingTooltip,
       WaitingOffline(:final changes) => shownCopy != null
           ? _copyTooltip(context, shownCopy.copiedAt, waiting: changes)
@@ -608,6 +647,8 @@ class _SyncStatusPopover extends StatelessWidget {
     required this.resolutionError,
     required this.onRetry,
     required this.onRetryPictures,
+    required this.heldGone,
+    required this.onDiscardMine,
     required this.onUseCloudVersions,
     required this.onKeepBoth,
     required this.onKeepHeldPages,
@@ -651,6 +692,8 @@ class _SyncStatusPopover extends StatelessWidget {
   final String? resolutionError;
   final Future<void> Function() onRetry;
   final Future<void> Function() onRetryPictures;
+  final bool heldGone;
+  final Future<void> Function() onDiscardMine;
   final Future<void> Function() onUseCloudVersions;
   final Future<void> Function() onKeepBoth;
   final Future<void> Function() onKeepHeldPages;
@@ -727,19 +770,48 @@ class _SyncStatusPopover extends StatelessWidget {
     if (storeFace case final face?) {
       return _layout(
         context,
-        explanation: storeSyncExplanation(l10n, face),
-        actions:
-            face is HeldForYou && face.held.containsKey(HeldFor.picturesFailed)
-                ? Align(
-                    alignment: Alignment.centerRight,
-                    child: ShadButton(
-                      size: ShadButtonSize.sm,
-                      expands: false,
-                      onPressed: isResolving ? null : onRetryPictures,
-                      child: Text(l10n.syncButtonRetrySync),
-                    ),
-                  )
-                : null,
+        explanation: switch (face) {
+          HeldForYou(:final held) => [
+              storeSyncExplanation(l10n, face),
+              if (held.containsKey(HeldFor.conflict) &&
+                  held.containsKey(HeldFor.unsentConflict))
+                l10n.storeHeldBothConflicts,
+              if (heldGone) l10n.storeHeldItemGone,
+            ].join(l10n.commonSentenceSpace),
+          _ => storeSyncExplanation(l10n, face),
+        },
+        actions: switch (face) {
+          HeldForYou(:final held)
+              when held.containsKey(HeldFor.conflict) ||
+                  held.containsKey(HeldFor.unsentConflict) =>
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ShadButton.secondary(
+                  size: ShadButtonSize.sm,
+                  expands: false,
+                  onPressed: isResolving ? null : onDiscardMine,
+                  child: Text(held.containsKey(HeldFor.conflict)
+                      ? l10n.syncButtonDiscardMine
+                      : l10n.syncButtonDontSend),
+                ),
+              ],
+            ),
+          HeldForYou(:final held)
+              when held.containsKey(HeldFor.picturesFailed) =>
+            Align(
+              alignment: Alignment.centerRight,
+              child: ShadButton(
+                size: ShadButtonSize.sm,
+                expands: false,
+                onPressed: isResolving ? null : onRetryPictures,
+                child: Text(l10n.syncButtonRetrySync),
+              ),
+            ),
+          _ => null,
+        },
       );
     }
     final acts = status == _SyncStatus.attention &&
@@ -896,6 +968,7 @@ class _SyncStatusPopover extends StatelessWidget {
       return l10n.storeSyncAnswerUnknownTooltip;
     }
     if (storeFace case CannotTellYet()) return l10n.storeSyncCheckingTooltip;
+    if (storeFace case AwaitingRead()) return l10n.storeSyncAwaitingReadTooltip;
     switch (status) {
       case _SyncStatus.synced:
         return l10n.syncButtonSyncedTitle;

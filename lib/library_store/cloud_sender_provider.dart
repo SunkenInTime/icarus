@@ -13,6 +13,7 @@ import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/library_store/live_results.dart';
+import 'package:icarus/library_store/held_reads.dart';
 import 'package:icarus/library_store/sender_store.dart';
 import 'package:icarus/library_store/store_sessions.dart';
 import 'package:icarus/providers/auth_provider.dart';
@@ -148,8 +149,11 @@ final class LiveResultsToSender implements LiveResults {
     ReadOf subject,
     Account account,
     StoreReadOutcome outcome,
-  ) =>
-      _to.liveArrived(strategyId, subject, account, outcome);
+  ) {
+    void arrive() => _to.liveArrived(strategyId, subject, account, outcome);
+    if (driveBuild && HeldReads.keep(arrive)) return;
+    arrive();
+  }
 
   @override
   void livePageArrived(
@@ -157,8 +161,11 @@ final class LiveResultsToSender implements LiveResults {
     ReadOfPage subject,
     Account account,
     LivePageAnswer answer,
-  ) =>
-      _to.livePageArrived(strategyId, subject, account, answer);
+  ) {
+    void arrive() => _to.livePageArrived(strategyId, subject, account, answer);
+    if (driveBuild && HeldReads.keep(arrive)) return;
+    arrive();
+  }
 
   @override
   void liveClosed(String strategyId, ReadOf subject) {
@@ -194,7 +201,7 @@ class CloudSenderNotifier extends Notifier<CloudSender?> {
   CloudSender begin(LibraryStore store, {required String build}) {
     if (state case final running?) return running;
     final sender = CloudSender(
-      store: SenderStore(store, keepsAllReports: driveBuild),
+      store: driveBuild ? WireTimingSenderStore(store) : SenderStore(store),
       send: ref.read(storeBatchSendProvider),
       reads: ref.read(storeReadsProvider),
       generation: ref.read(storeGenerationProvider),
