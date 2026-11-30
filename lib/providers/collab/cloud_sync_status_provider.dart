@@ -10,6 +10,8 @@ import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
+import 'package:icarus/providers/strategy_page_session_provider.dart'
+    show canvasSnapshotProvider, strategyPageSessionProvider;
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/text_draft_provider.dart';
@@ -257,17 +259,9 @@ final storeWorkPagesProvider = StreamProvider<Set<String>?>(
 final storeHeldGoneProvider = StreamProvider.autoDispose<Set<String>?>(
   (ref) => _storeRows(
     ref,
-    (owned) async =>
-        switch (await heldConflicts(owned.store, owned.strategyId)) {
-      null => null,
-      final held => {
-          for (final conflict in held)
-            if (conflict.itemGone) conflict.entry.id,
-        },
-    },
+    (owned) => heldGone(owned.store, owned.strategyId),
   ),
 );
-
 final storePageBackProvider = StreamProvider<int?>((ref) {
   final owned = ref.watch(storeOwnedProvider);
   if (owned == null) return Stream.value(0);
@@ -413,3 +407,28 @@ final openStrategyUnsentChangesProvider = Provider<int>((ref) {
 String offlineSyncLabel(AppLocalizations l10n, int waiting) => waiting == 0
     ? l10n.syncStatusOfflineNothingWaiting
     : l10n.syncStatusOfflineChangesSaved(waiting);
+
+final storeConflictRowsProvider = Provider<List<ConflictRow>>((ref) {
+  final applied = ref.watch(canvasSnapshotProvider);
+  final page = ref.watch(
+    strategyPageSessionProvider.select((state) => state.activePageId),
+  );
+  if (applied == null || applied.activePage?.page.publicId != page) {
+    return const [];
+  }
+  return conflictRowsAsDrawn(
+    ref.read(remoteEditorSnapshotProvider.notifier).storeReadOf(applied),
+    page,
+  );
+});
+
+final storeKeepProvider =
+    Provider<Future<KeepOutcome> Function(List<ConflictRow> rows)>(
+  (ref) => (rows) async {
+    final owned = ref.read(storeOwnedProvider);
+    if (owned == null) return const KeepNotSaved('the store owns no strategy');
+    return ref.read(storeOwnedProvider.notifier).inTurn(
+          () => putMineBack(owned.store, owned.reader, owned.strategyId, rows),
+        );
+  },
+);

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/strategy/store_choices.dart';
+import 'package:icarus_library/icarus_library.dart' show Version;
 
 ConflictRow _row(
   String opId, {
@@ -7,6 +8,7 @@ ConflictRow _row(
   bool onScreen = true,
   bool covered = false,
   String pageId = 'p1',
+  Version? shown,
 }) =>
     (
       opId: opId,
@@ -14,174 +16,230 @@ ConflictRow _row(
       onScreen: onScreen,
       kind: kind,
       coveredByMine: covered,
-      shown: null,
+      shown: shown,
     );
+
+KeepChoice _opened(List<ConflictRow> rows, [LastKeepAnswer? answer]) {
+  final seen = const KeepChoice().seen(rows);
+  return answer == null
+      ? seen
+      : KeepChoice(shown: seen.shown, lastAnswer: answer);
+}
 
 void main() {
   test('what the popover offers for each held change and each last answer', () {
-    for (final (name, choice, gone, button, enabled, goTo, notes, keep) in [
+    for (final (name, drawn, choice, gone, button, kinds, enabled, goTo, notes)
+        in [
       (
         'a conflict on screen',
-        KeepChoice([_row('a')]),
+        [_row('a')],
+        _opened([_row('a')]),
         <String>{},
         KeepButton.putMineBack,
+        {HeldKind.conflict},
         true,
         null,
         <KeepNote>[],
-        1,
       ),
       (
         'a conflict on another page',
-        KeepChoice([_row('a', onScreen: false, pageId: 'p2')]),
+        [_row('a', onScreen: false, pageId: 'p2')],
+        _opened([_row('a', onScreen: false, pageId: 'p2')]),
         <String>{},
         KeepButton.none,
+        <HeldKind>{},
         true,
         'p2',
         [KeepNote.onOtherPage],
-        0,
       ),
       (
-        'a conflict my later change is drawn over',
-        KeepChoice([_row('a', covered: true)]),
+        'the page switched while the popover was open',
+        [_row('a', onScreen: false)],
+        _opened([_row('a')]),
         <String>{},
         KeepButton.none,
+        <HeldKind>{},
+        true,
+        'p1',
+        [KeepNote.onOtherPage],
+      ),
+      (
+        'the item edited again while the popover was open',
+        [_row('a', covered: true)],
+        _opened([_row('a')]),
+        <String>{},
+        KeepButton.none,
+        <HeldKind>{},
         true,
         null,
         [KeepNote.changedAgainAfter],
-        0,
+      ),
+      (
+        'a page restored while the popover was open',
+        [_row('a', kind: HeldKind.pageBack)],
+        _opened(const []),
+        <String>{},
+        KeepButton.sendMine,
+        {HeldKind.pageBack},
+        true,
+        null,
+        <KeepNote>[],
       ),
       (
         'a conflict whose item is gone',
-        KeepChoice([_row('a')]),
+        [_row('a')],
+        _opened([_row('a')]),
         {'a'},
         KeepButton.none,
+        <HeldKind>{},
         true,
         null,
         [KeepNote.itemGone],
-        0,
       ),
       (
         'a change that changed before it was sent',
-        KeepChoice([_row('a', kind: HeldKind.unsentConflict)]),
+        [_row('a', kind: HeldKind.unsentConflict)],
+        _opened([_row('a', kind: HeldKind.unsentConflict)]),
         <String>{},
         KeepButton.sendMine,
+        {HeldKind.unsentConflict},
         true,
         null,
         <KeepNote>[],
-        1,
       ),
       (
         'a change on a page that came back',
-        KeepChoice([_row('a', kind: HeldKind.pageBack)]),
+        [_row('a', kind: HeldKind.pageBack)],
+        _opened([_row('a', kind: HeldKind.pageBack)]),
         <String>{},
         KeepButton.sendMine,
+        {HeldKind.pageBack},
         true,
         null,
         <KeepNote>[],
-        1,
       ),
       (
         'one gone and one live',
-        KeepChoice([_row('a'), _row('b')]),
+        [_row('a'), _row('b')],
+        _opened([_row('a'), _row('b')]),
         {'a'},
         KeepButton.putMineBack,
+        {HeldKind.conflict},
         true,
         null,
         [KeepNote.itemGone, KeepNote.someKeepable],
-        1,
       ),
       (
-        'one on screen and one on another page',
-        KeepChoice([_row('a'), _row('b', onScreen: false, pageId: 'p2')]),
+        'a conflict on screen and an unsent change on another page',
+        [
+          _row('a'),
+          _row('b',
+              kind: HeldKind.unsentConflict, onScreen: false, pageId: 'p2'),
+        ],
+        _opened(const []),
         <String>{},
         KeepButton.putMineBack,
+        {HeldKind.conflict},
         true,
-        null,
-        [KeepNote.someKeepable],
-        1,
+        'p2',
+        [KeepNote.someKeepable, KeepNote.onOtherPage],
       ),
       (
         'a conflict and an unsent change on screen: the stronger label',
-        KeepChoice([_row('a'), _row('b', kind: HeldKind.unsentConflict)]),
+        [_row('a'), _row('b', kind: HeldKind.unsentConflict)],
+        _opened(const []),
         <String>{},
         KeepButton.putMineBack,
+        {HeldKind.conflict, HeldKind.unsentConflict},
         true,
         null,
         <KeepNote>[],
-        2,
       ),
       (
         'a page-back change and an unsent change: Send mine',
-        KeepChoice([
+        [
           _row('a', kind: HeldKind.pageBack),
           _row('b', kind: HeldKind.unsentConflict),
-        ]),
+        ],
+        _opened(const []),
         <String>{},
         KeepButton.sendMine,
+        {HeldKind.pageBack, HeldKind.unsentConflict},
         true,
         null,
         <KeepNote>[],
-        2,
       ),
       (
         'waiting for the read',
-        KeepChoice([_row('a')], lastAnswer: LastKeepAnswer.notYet),
+        [_row('a')],
+        _opened([_row('a')], LastKeepAnswer.notYet),
         <String>{},
         KeepButton.putMineBack,
+        {HeldKind.conflict},
         false,
         null,
         [KeepNote.notYet],
-        1,
       ),
       (
         'waiting for the connection',
-        KeepChoice([_row('a')], lastAnswer: LastKeepAnswer.notYetOffline),
+        [_row('a')],
+        _opened([_row('a')], LastKeepAnswer.notYetOffline),
         <String>{},
         KeepButton.putMineBack,
+        {HeldKind.conflict},
         false,
         null,
         [KeepNote.notYetOffline],
-        1,
       ),
       (
         'changed again while choosing',
-        KeepChoice([_row('a')], lastAnswer: LastKeepAnswer.changedAgain),
+        [_row('a')],
+        _opened([_row('a')], LastKeepAnswer.changedAgain),
         <String>{},
         KeepButton.putMineBack,
+        {HeldKind.conflict},
         true,
         null,
         [KeepNote.changedAgain],
-        1,
       ),
       (
         'answered gone, though the gone set does not say so: only the discard',
-        KeepChoice([_row('a')], lastAnswer: LastKeepAnswer.gone),
+        [_row('a')],
+        _opened([_row('a')], LastKeepAnswer.gone),
         <String>{},
         KeepButton.none,
+        <HeldKind>{},
         true,
         null,
         [KeepNote.itemGone],
-        0,
       ),
     ]) {
-      final offer = keepOfferOf(choice, gone);
+      final offer = keepOfferOf(drawn, choice, gone);
       expect(offer.button, button, reason: name);
+      expect(offer.kinds, kinds, reason: name);
       expect(offer.enabled, enabled, reason: name);
       expect(offer.goToPage, goTo, reason: name);
       expect(offer.notes, notes, reason: name);
-      expect(offer.rows, hasLength(keep), reason: name);
     }
   });
 
   test(
-      'after a gone answer the rows are the ones drawn, so a change kept in '
-      'the same press is not offered again, and only the discard is', () {
-    final before = [_row('kept'), _row('gone')];
-    final drawn = [_row('gone')];
-    final choice =
-        KeepChoice(before).answered(const KeepGone(), drawn, connected: true);
-    expect(choice.rows.map((row) => row.opId), ['gone']);
-    final offer = keepOfferOf(choice, const {});
+      'the version a press sends is the one frozen when the row first '
+      'appeared, though a newer one is drawn now', () {
+    final offer = keepOfferOf(
+      [_row('a', shown: const Version(2))],
+      _opened([_row('a', shown: const Version(1))]),
+      const {},
+    );
+    expect(offer.rows.single.shown, const Version(1));
+  });
+
+  test(
+      'after a gone answer, only the discard is offered, from the rows drawn '
+      'now', () {
+    final choice = _opened([_row('kept'), _row('gone')])
+        .answered(const KeepGone(), connected: true);
+    final offer = keepOfferOf([_row('gone')], choice, const {});
     expect(offer.button, KeepButton.none);
     expect(offer.notes, [KeepNote.itemGone]);
   });

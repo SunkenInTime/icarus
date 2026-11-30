@@ -1,6 +1,7 @@
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/store_sync_face.dart';
+import 'package:icarus/strategy/store_choices.dart' show HeldKind;
 
 String heldReasonWords(AppLocalizations l10n, HeldFor why) => switch (why) {
       HeldFor.notConfirmedHere => l10n.storeHeldNotConfirmed,
@@ -28,7 +29,7 @@ String heldBody(
   AppLocalizations l10n,
   HeldFor why,
   int count, {
-  bool canKeep = false,
+  Set<HeldKind> offered = const {},
 }) =>
     switch (why) {
       HeldFor.notConfirmedHere => l10n.storeHeldNotConfirmedBody,
@@ -40,14 +41,14 @@ String heldBody(
       HeldFor.replaced => l10n.storeHeldReplacedBody(count),
       HeldFor.otherAccount => l10n.storeHeldOtherAccountBody,
       HeldFor.pageDeleted => l10n.storeHeldPageDeletedBody(count),
-      HeldFor.pageBack => canKeep
+      HeldFor.pageBack => offered.contains(HeldKind.pageBack)
           ? l10n.storeHeldPageBackSendBody(count)
           : l10n.storeHeldPageBackBody(count),
       HeldFor.pageDeleteWaits => l10n.storeHeldPageDeleteWaitsBody,
-      HeldFor.conflict => canKeep
+      HeldFor.conflict => offered.contains(HeldKind.conflict)
           ? l10n.storeHeldConflictKeepBody(count)
           : l10n.storeHeldConflictBody(count),
-      HeldFor.unsentConflict => canKeep
+      HeldFor.unsentConflict => offered.contains(HeldKind.unsentConflict)
           ? l10n.storeHeldUnsentConflictSendBody(count)
           : l10n.storeHeldUnsentConflictBody(count),
       HeldFor.refused => l10n.storeHeldRefusedBody(count),
@@ -61,7 +62,7 @@ String heldBody(
 String storeSyncExplanation(
   AppLocalizations l10n,
   StoreSyncFace face, {
-  bool canKeep = false,
+  Set<HeldKind> offered = const {},
 }) =>
     switch (face) {
       AllOnServer() => l10n.syncButtonSyncedExplanation,
@@ -74,6 +75,6 @@ String storeSyncExplanation(
       SavingStopped() => l10n.storeSavingStoppedBody,
       HeldForYou(:final held) => [
           for (final MapEntry(key: why, value: count) in held.entries)
-            heldBody(l10n, why, count, canKeep: canKeep),
+            heldBody(l10n, why, count, offered: offered),
         ].join(l10n.commonSentenceSpace),
     };

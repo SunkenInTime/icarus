@@ -155,7 +155,9 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
 
   Future<void> _handlePressed(_SyncStatus status) async {
     if (status == _SyncStatus.attention) {
-      _choice = _popoverController.isOpen ? null : KeepChoice(_drawnRows);
+      _choice = _popoverController.isOpen
+          ? null
+          : const KeepChoice().seen(_drawnRows);
       _popoverController.toggle();
       return;
     }
@@ -189,8 +191,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
   }
 
   Future<void> _keep(List<ConflictRow> rows) async {
-    final owned = ref.read(storeOwnedProvider);
-    if (_isResolving || owned == null) return;
+    if (_isResolving) return;
     final connected = ref.read(convexConnectionSnapshotProvider);
     setState(() {
       _isResolving = true;
@@ -198,9 +199,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     });
     KeepOutcome kept = const KeepInDoubt();
     try {
-      kept = await ref.read(storeOwnedProvider.notifier).inTurn(
-            () => putMineBack(owned.store, owned.reader, owned.strategyId, rows),
-          );
+      kept = await ref.read(storeKeepProvider)(rows);
     } finally {
       if (mounted) _keepAnswered(kept, connected);
     }
@@ -216,8 +215,8 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     }
     setState(() {
       _isResolving = false;
-      _choice = (_choice ?? KeepChoice(_drawnRows))
-          .answered(kept, _drawnRows, connected: connected ?? false);
+      _choice = (_choice ?? const KeepChoice().seen(_drawnRows))
+          .answered(kept, connected: connected ?? false);
       switch (kept) {
         case Kept():
           _popoverController.hide();
@@ -458,24 +457,12 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       shownPageListeningProvider.select((listening) => listening.onChip),
     );
     final storeFace = ref.watch(storeSyncFaceProvider);
-    final activePage = ref.watch(
-      strategyPageSessionProvider.select((state) => state.activePageId),
-    );
-    List<ConflictRow> rowsOf(RemoteEditorSnapshot? snapshot) => snapshot == null
-        ? const <ConflictRow>[]
-        : conflictRowsAsDrawn(
-            ref
-                .read(remoteEditorSnapshotProvider.notifier)
-                .storeReadOf(snapshot),
-            activePage,
-          );
-    ref.listen(remoteEditorSnapshotProvider, (_, next) {
-      if (_choice case final choice? when choice.waitsForRead) {
-        setState(() => _choice = choice.redrawn(rowsOf(next.valueOrNull)));
+    ref.listen(storeConflictRowsProvider, (_, next) {
+      if (_choice case final choice?) {
+        setState(() => _choice = choice.redrawn(next));
       }
     });
-    final conflictRows = _drawnRows =
-        rowsOf(ref.watch(remoteEditorSnapshotProvider).valueOrNull);
+    final conflictRows = _drawnRows = ref.watch(storeConflictRowsProvider);
     ref.watch(storeUndoBlockedProvider);
     ref.watch(storeWorkPagesProvider);
     final syncTooltip = storeFace != null
@@ -545,7 +532,8 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         onDiscardMine: () => _storeChoice(discardMine),
         onDiscardPageBack: () => _storeChoice(discardPageBack),
         offer: keepOfferOf(
-          _choice ?? KeepChoice(conflictRows),
+          conflictRows,
+          _choice ?? const KeepChoice().seen(conflictRows),
           ref.watch(storeHeldGoneProvider).valueOrNull ?? const {},
         ),
         onKeep: (rows) => _keep(rows),
@@ -868,7 +856,7 @@ class _SyncStatusPopover extends StatelessWidget {
               storeSyncExplanation(
                 l10n,
                 face,
-                canKeep: offer.button != KeepButton.none,
+                offered: offer.kinds,
               ),
               if (held.containsKey(HeldFor.conflict) &&
                   held.containsKey(HeldFor.unsentConflict))
@@ -876,8 +864,7 @@ class _SyncStatusPopover extends StatelessWidget {
               for (final note in offer.notes)
                 switch (note) {
                   KeepNote.itemGone => l10n.storeHeldItemGone,
-                  KeepNote.changedAgainAfter =>
-                    l10n.storeHeldChangedAgainAfter,
+                  KeepNote.changedAgainAfter => l10n.storeHeldChangedAgainAfter,
                   KeepNote.someKeepable => l10n.storeHeldSomeKeepable,
                   KeepNote.onOtherPage => l10n.storeHeldOnOtherPage,
                   KeepNote.notYet => l10n.storeKeepNotYet,

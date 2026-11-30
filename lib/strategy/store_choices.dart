@@ -64,6 +64,33 @@ typedef HeldConflict = ({PendingOp entry, bool itemGone});
 Future<List<HeldConflict>?> heldConflicts(
   LibraryStore store,
   String strategyId,
+) =>
+    _held(store, strategyId, _conflict);
+
+Future<Set<String>?> heldGone(LibraryStore store, String strategyId) async =>
+    switch (await _held(store, strategyId, _offered)) {
+      null => null,
+      final held => {
+          for (final row in held)
+            if (row.itemGone) row.entry.id,
+        },
+    };
+
+bool _conflict(UserReason reason) => switch (reason) {
+      ChangedUnseen() ||
+      ChangedSinceDrawn() ||
+      RefusedByServer(refusal: RejectedByServer()) =>
+        true,
+      _ => false,
+    };
+
+bool _offered(UserReason reason) =>
+    _conflict(reason) || reason is RefusedAsPageDeleted;
+
+Future<List<HeldConflict>?> _held(
+  LibraryStore store,
+  String strategyId,
+  bool Function(UserReason reason) counts,
 ) async {
   final StrategyContent content;
   switch (await store.readStrategy(strategyId)) {
@@ -94,16 +121,8 @@ Future<List<HeldConflict>?> heldConflicts(
   final held = <HeldConflict>[];
   for (final entry in cloud.queue.entries) {
     if (entry is! PendingOp) continue;
-    final conflict = switch (cloud.views[entry.id]?.state) {
-      NeedsUser(
-        reason: ChangedUnseen() ||
-            ChangedSinceDrawn() ||
-            RefusedByServer(refusal: RejectedByServer())
-      ) =>
-        true,
-      _ => false,
-    };
-    if (!conflict) continue;
+    final state = cloud.views[entry.id]?.state;
+    if (state is! NeedsUser || !counts(state.reason)) continue;
     for (final pageId in pagesNeeded(entry.op)) {
       if (read.add(pageId)) await readRows(pageId);
     }
@@ -390,36 +409,60 @@ List<ConflictRow> keepableRows(
 enum LastKeepAnswer { none, notYet, notYetOffline, changedAgain, gone }
 
 final class KeepChoice {
-  const KeepChoice(this.rows, {this.lastAnswer = LastKeepAnswer.none});
+  const KeepChoice({
+    this.shown = const {},
+    this.lastAnswer = LastKeepAnswer.none,
+    this.retakeOnDraw = false,
+  });
 
-  final List<ConflictRow> rows;
+  final Map<String, Version?> shown;
   final LastKeepAnswer lastAnswer;
+  final bool retakeOnDraw;
 
   bool get waitsForRead =>
       lastAnswer == LastKeepAnswer.notYet ||
       lastAnswer == LastKeepAnswer.notYetOffline;
 
-  KeepChoice answered(
-    KeepOutcome outcome,
-    List<ConflictRow> drawn, {
-    required bool connected,
-  }) =>
+  KeepChoice seen(List<ConflictRow> rows) {
+    final fresh = [
+      for (final row in rows)
+        if (!shown.containsKey(row.opId)) row,
+    ];
+    if (fresh.isEmpty) return this;
+    return KeepChoice(
+      shown: {
+        ...shown,
+        for (final row in fresh) row.opId: row.shown,
+      },
+      lastAnswer: lastAnswer,
+      retakeOnDraw: retakeOnDraw,
+    );
+  }
+
+  KeepChoice answered(KeepOutcome outcome, {required bool connected}) =>
       switch (outcome) {
-        Kept() => KeepChoice(drawn),
+        Kept() => const KeepChoice(),
         KeepNotYet() => KeepChoice(
-            rows,
+            shown: shown,
             lastAnswer: connected
                 ? LastKeepAnswer.notYet
                 : LastKeepAnswer.notYetOffline,
+            retakeOnDraw: true,
           ),
-        KeepChangedAgain() =>
-          KeepChoice(drawn, lastAnswer: LastKeepAnswer.changedAgain),
-        KeepGone() => KeepChoice(drawn, lastAnswer: LastKeepAnswer.gone),
+        KeepChangedAgain() => KeepChoice(
+            shown: shown,
+            lastAnswer: LastKeepAnswer.changedAgain,
+            retakeOnDraw: true,
+          ),
+        KeepGone() => KeepChoice(shown: shown, lastAnswer: LastKeepAnswer.gone),
         KeepNotSaved() || KeepOutOfScope() || KeepInDoubt() => this,
       };
 
-  KeepChoice redrawn(List<ConflictRow> drawn) =>
-      waitsForRead ? KeepChoice(drawn) : this;
+  KeepChoice redrawn(List<ConflictRow> rows) => retakeOnDraw
+      ? KeepChoice(
+          lastAnswer: waitsForRead ? LastKeepAnswer.none : lastAnswer,
+        ).seen(rows)
+      : seen(rows);
 }
 
 enum KeepButton { none, putMineBack, sendMine }
@@ -436,20 +479,39 @@ enum KeepNote {
 
 typedef KeepOffer = ({
   List<ConflictRow> rows,
+  Set<HeldKind> kinds,
   KeepButton button,
   bool enabled,
   String? goToPage,
   List<KeepNote> notes,
 });
 
-KeepOffer keepOfferOf(KeepChoice choice, Set<String> gone) {
+KeepOffer keepOfferOf(
+  List<ConflictRow> drawn,
+  KeepChoice choice,
+  Set<String> gone,
+) {
+  final rows = [
+    for (final row in drawn)
+      if (choice.shown.containsKey(row.opId))
+        (
+          opId: row.opId,
+          pageId: row.pageId,
+          onScreen: row.onScreen,
+          kind: row.kind,
+          coveredByMine: row.coveredByMine,
+          shown: choice.shown[row.opId],
+        )
+      else
+        row,
+  ];
   final keepable = choice.lastAnswer == LastKeepAnswer.gone
       ? const <ConflictRow>[]
-      : keepableRows(choice.rows, gone: gone);
-  final offScreen =
-      choice.rows.isNotEmpty && !choice.rows.any((row) => row.onScreen);
+      : keepableRows(rows, gone: gone);
+  final offScreen = rows.where((row) => !row.onScreen).firstOrNull;
   return (
     rows: keepable,
+    kinds: {for (final row in keepable) row.kind},
     button: switch (keepable) {
       [] => KeepButton.none,
       _ when keepable.any((row) => row.kind == HeldKind.conflict) =>
@@ -457,16 +519,16 @@ KeepOffer keepOfferOf(KeepChoice choice, Set<String> gone) {
       _ => KeepButton.sendMine,
     },
     enabled: !choice.waitsForRead,
-    goToPage: offScreen ? choice.rows.first.pageId : null,
+    goToPage: offScreen?.pageId,
     notes: [
-      if (choice.rows.any((row) => gone.contains(row.opId)) ||
+      if (rows.any((row) => gone.contains(row.opId)) ||
           choice.lastAnswer == LastKeepAnswer.gone)
         KeepNote.itemGone,
-      if (choice.rows.any((row) => row.onScreen && row.coveredByMine))
+      if (rows.any((row) => row.onScreen && row.coveredByMine))
         KeepNote.changedAgainAfter,
-      if (keepable.isNotEmpty && keepable.length < choice.rows.length)
+      if (keepable.isNotEmpty && keepable.length < rows.length)
         KeepNote.someKeepable,
-      if (offScreen) KeepNote.onOtherPage,
+      if (offScreen != null) KeepNote.onOtherPage,
       ...switch (choice.lastAnswer) {
         LastKeepAnswer.notYet => [KeepNote.notYet],
         LastKeepAnswer.notYetOffline => [KeepNote.notYetOffline],
@@ -530,7 +592,7 @@ Future<KeepOutcome> putMineBack(
     final entry = cloud.queue.entry(row.opId);
     if (entry is! PendingOp) return const KeepChangedAgain();
     if (cloud.views[entry.id]?.state
-            case NeedsUser(reason: RefusedAsPageDeleted())
+        case NeedsUser(reason: RefusedAsPageDeleted())
         when !readSinceRefusal(cloud.queue, entry)) {
       return const KeepNotYet();
     }
@@ -597,4 +659,3 @@ KeepOutcome _keepOutcomeOfOne(Inapplicable why) => switch (why) {
       FromAnEndedSession() =>
         KeepNotSaved('$why'),
     };
-
