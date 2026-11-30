@@ -818,7 +818,8 @@ final class StoreModel {
       Read(:final value) => value,
       CouldNotRead(:final problem) => throw StateError(problem),
     };
-    final before = (await sync()).queue;
+    final unchanged = await snapshot();
+    final before = unchanged.$1;
     final sent = await sendChecked(again);
     log.add(
       '${drag.opId} sent again as ${again.opId} -> ${describeSaving(sent)}',
@@ -826,6 +827,11 @@ final class StoreModel {
     if (sent case SaveInDoubt() when between) {
       count('save in doubt');
       await reopen('${again.opId} was in doubt');
+      return;
+    }
+    if (sent case NotSaved() when between) {
+      await memoryAsBefore(unchanged, '${again.opId} sent again');
+      count('held changes sent again and not stored');
       return;
     }
     if (sent is! Saved<List<ChangeAnswer>, CommitRefusal>) {
