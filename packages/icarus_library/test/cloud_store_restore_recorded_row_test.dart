@@ -123,6 +123,29 @@ void main() {
     expect(await livePages(await reopened(store)), ['page-a', 'page-b']);
   });
 
+  test('a page-gone result taken after my landed restore\'s answer, the page '
+      'deleted again by a teammate, takes the page away at once, before and '
+      'after a reopen, and its recorded row does not draw it back', () async {
+    final store = await opened(MemoryStorage());
+    await addCloud(store, initialRows());
+    await commit(store, dropOp);
+    await answer(store, (op) => applied(op, before));
+    await commit(store, restoreOf('page-b'));
+    await recordAll(store, [await arrivalIn(store, const PageGone('page-b'))]);
+    await answer(store, (op) => applied(op, before + 1));
+    expect(await livePages(store), ['page-a', 'page-b']);
+    expect(
+      (await syncOf(store)).queue.landed.single.restoredRow,
+      isA<TrashedPage>(),
+    );
+    await recordAll(store, [await arrivalIn(store, const PageGone('page-b'))]);
+    expect(await livePages(store), ['page-a']);
+    expect((await syncOf(store)).queue.landed, isEmpty);
+    final again = await reopened(store);
+    expect(await livePages(again), ['page-a']);
+    expect((await syncOf(again)).queue.landed, isEmpty);
+  });
+
   group('a page in the server\'s trash whose restore is refused for a '
       'reason other than the page being gone', () {
     Future<LibraryStore> refusedRestore() async {
