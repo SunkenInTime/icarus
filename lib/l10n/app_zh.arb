@@ -1529,7 +1529,7 @@
   "syncButtonDontSend": "不发送",
   "deletedPageRestoreQueued": "正在恢复页面。你在其中的更改正在同步按钮中等待。",
   "storeHeldPageBack": "此页面已恢复，你的更改正在等待发送",
-  "storeHeldPageBackBody": "{count, plural, other{你更改过的页面曾被删除，现已恢复。你在其中的 {count} 项更改尚未发送，在你丢弃之前会保留在这台电脑上。丢弃后，页面会显示已保存的版本。}}",
+  "storeHeldPageBackBody": "{count, plural, other{你更改过的页面曾被删除，现已恢复。你在其中的 {count} 项更改尚未发送，在你发送或丢弃之前会保留在这台电脑上。丢弃后，页面会显示已保存的版本。}}",
   "syncButtonPutMineBack": "恢复我的更改",
   "syncButtonSendMine": "发送我的版本",
   "syncButtonGoToPage": "前往该页面",

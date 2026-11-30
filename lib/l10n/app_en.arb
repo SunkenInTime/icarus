@@ -7262,7 +7262,7 @@
   "@storeHeldPageBack": {
     "description": "Draft for Dara. Why work is held: the page it was on was deleted and then restored, and the change has not been sent since."
   },
-  "storeHeldPageBackBody": "{count, plural, =1{A page you changed was deleted and has come back. Your change on it wasn't sent; it stays on this computer until you discard it, and then the page shows the saved version.} other{A page you changed was deleted and has come back. Your {count} changes on it weren't sent; they stay on this computer until you discard them, and then the page shows the saved version.}}",
+  "storeHeldPageBackBody": "{count, plural, =1{A page you changed was deleted and has come back. Your change on it wasn't sent; it stays on this computer until you send it or discard it. Discard it and the page shows the saved version.} other{A page you changed was deleted and has come back. Your {count} changes on it weren't sent; they stay on this computer until you send them or discard them. Discard them and the page shows the saved version.}}",
   "@storeHeldPageBackBody": {
     "description": "Draft for Dara. Sync popover body: changes on a page that was deleted and has come back, not sent.",
     "placeholders": {

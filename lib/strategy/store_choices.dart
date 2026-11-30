@@ -469,6 +469,11 @@ Future<KeepOutcome> putMineBack(
     if (!row.onScreen) continue;
     final entry = cloud.queue.entry(row.opId);
     if (entry is! PendingOp) return const KeepChangedAgain();
+    if (cloud.views[entry.id]?.state
+            case NeedsUser(reason: RefusedAsPageDeleted())
+        when !readSinceRefusal(cloud.queue, entry)) {
+      return const KeepNotYet();
+    }
     final written = encodeJson({
       for (final MapEntry(:key, :value) in entry.op.toJson().entries)
         key: switch ((key, value)) {
