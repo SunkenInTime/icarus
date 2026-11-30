@@ -143,7 +143,7 @@ PictureAsset _picture(RemoteImageAsset asset) => PictureAsset(
       width: asset.width,
       height: asset.height,
       byteSize: asset.byteSize,
-      uploadedAt: asset.uploadedAt,
+      uploadedAt: asset.uploadedAt?.toUtc(),
       url: asset.url,
       legacyStoragePath: asset.legacyStoragePath,
     );
