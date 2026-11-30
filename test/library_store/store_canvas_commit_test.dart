@@ -4018,8 +4018,9 @@ void main() {
     test(
         'every page\'s side switched while a teammate renamed another page '
         'the store had not read: the page on screen lands, the other page is '
-        'held for the player and shows the server\'s side, and nothing says '
-        'the switch was not saved', () {
+        'held for the player and shows the server\'s side, and the player is '
+        'told once that a change is held, never that the switch was not '
+        'saved', () {
       inWorld((world) {
         world.secondPageOnServer();
         final editor = _Editor.over(world);
@@ -4045,7 +4046,7 @@ void main() {
           editor.container.read(cloudSyncStatusProvider),
           CloudSyncStatus.attention,
         );
-        expect(editor.faces, isEmpty);
+        expect(editor.faces, [isA<HeldChangedMeanwhileFace>()]);
         editor.dispose();
       }, addStrategy: false);
     });
@@ -4053,8 +4054,8 @@ void main() {
     test(
         'every page\'s side switched while a teammate renamed the page on '
         'screen the store had not read: the other page lands, the page on '
-        'screen is held for the player, and each page shows what the store '
-        'holds', () {
+        'screen is held for the player, each page shows what the store '
+        'holds, and the player is told once that a change is held', () {
       inWorld((world) {
         world.secondPageOnServer();
         final editor = _Editor.over(world);
@@ -4080,7 +4081,7 @@ void main() {
           editor.container.read(cloudSyncStatusProvider),
           CloudSyncStatus.attention,
         );
-        expect(editor.faces, isEmpty);
+        expect(editor.faces, [isA<HeldChangedMeanwhileFace>()]);
         editor.dispose();
       }, addStrategy: false);
     });
