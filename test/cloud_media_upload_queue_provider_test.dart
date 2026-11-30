@@ -1127,8 +1127,8 @@ void main() {
       ];
     }
 
-    final held = PicturesHeld({'store-image'}, everyPageRead: false);
-    final notHeld = PicturesHeld(const {}, everyPageRead: true);
+    final held = PicturesHeld({'store-image'}, complete: false);
+    final notHeld = PicturesHeld(const {}, complete: true);
 
     test('a staged upload is promoted after a restart, not removed', () async {
       expect(
@@ -1254,7 +1254,7 @@ void main() {
         },
         storePictures: (_, pictures) async => PicturesHeld(
           {older.assetPublicId}.intersection(pictures),
-          everyPageRead: true,
+          complete: true,
         ),
       );
       addTearDown(container.dispose);
@@ -1287,7 +1287,8 @@ void main() {
         overrides: [
           cloudMediaUploadQueueProvider,
           storePicturesHeldProvider,
-          libraryStoreSwitchProvider.overrideWithValue(const StoreSwitchStore()),
+          libraryStoreSwitchProvider
+              .overrideWithValue(const StoreSwitchStore()),
           cloudStoreSwitchProvider.overrideWithValue(const CloudStoreOff()),
         ],
       );
@@ -1297,6 +1298,90 @@ void main() {
           .retryNow(ignoreBackoff: true);
       await Future<void>.delayed(const Duration(milliseconds: 30));
       expect(mediaStore.load().jobs, isEmpty);
+    });
+
+    test(
+        'discarding a lost strategy\'s uploads reports one kept while the '
+        'store could not tell', () async {
+      final mediaStore = MemoryDurableCloudMediaOutboxStore();
+      await mediaStore.put(job(referenceDurable: true));
+      final answers = [PicturesHeld.unknown, notHeld];
+      final container = _container(
+        mediaStore,
+        strategyOpen: false,
+        storePictures: (_, __) async =>
+            answers.length > 1 ? answers.removeAt(0) : answers.single,
+      );
+      addTearDown(container.dispose);
+      final discarded = await container
+          .read(cloudMediaUploadQueueProvider.notifier)
+          .discardUnreferencedJobs('strategy-a', accountId: 'account-a');
+      expect(mediaStore.load().jobs, hasLength(1));
+      expect(discarded, isFalse);
+    });
+
+    test(
+        'a saved upload is kept while the open canvas is ahead of the store, '
+        'then uploads once the store holds the picture', () async {
+      final binding = TestWidgetsFlutterBinding.instance;
+      binding.attachRootWidget(binding.wrapWithDefaultView(
+        const ToastificationWrapper(
+          child: MaterialApp(home: SizedBox.shrink()),
+        ),
+      ));
+      const id = 'undone-image';
+      final source = await PlacedImageProvider.getImageFile(
+        strategyID: 'strategy-a',
+        imageID: id,
+        fileExtension: '.png',
+      );
+      await source.create(recursive: true);
+      await source.writeAsBytes([1, 2, 3]);
+      addTearDown(() async {
+        if (await source.exists()) await source.delete();
+      });
+      final mediaStore = MemoryDurableCloudMediaOutboxStore();
+      await mediaStore.put(CloudMediaUploadJob(
+        jobId: id,
+        accountId: 'account-a',
+        strategyPublicId: 'strategy-a',
+        assetPublicId: id,
+        fileExtension: '.png',
+        mimeType: 'image/png',
+        updatedAt: DateTime.utc(2026, 11, 29),
+      ));
+      var store = notHeld;
+      final repository = _UploadAskingRepository();
+      final container = ProviderContainer(
+        parent: _container(
+          mediaStore,
+          cloudReady: true,
+          cloudEnabled: true,
+          repository: repository,
+          referenceLoader: (_, __) async => <String>{},
+          storePictures: (_, __) async => store,
+        ),
+        overrides: [
+          cloudMediaUploadQueueProvider,
+          strategySaveStateProvider,
+          cloudStoreSwitchProvider
+              .overrideWithValue(const CloudStoreSend(ownsEditor: true)),
+        ],
+      );
+      addTearDown(container.dispose);
+      final save = container.read(strategySaveStateProvider.notifier)
+        ..beginStoreOwned()
+        ..markDirty();
+      final queue = container.read(cloudMediaUploadQueueProvider.notifier);
+      await queue.recheckAfterDiscardedWork('strategy-a');
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(mediaStore.load().jobs, hasLength(1));
+
+      store = PicturesHeld({id}, complete: true);
+      save.noteStoreHoldsCanvas(marksBefore: save.dirtyMarks);
+      await queue.retryNow(ignoreBackoff: true);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(repository.uploadsAsked, contains(id));
     });
 
     test(

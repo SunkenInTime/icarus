@@ -25,6 +25,7 @@ import 'package:icarus/providers/collab/media_bytes_source.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/services/image_file_name.dart';
@@ -806,19 +807,12 @@ class CloudMediaUploadQueueNotifier
     try {
       var keptForTheStore = false;
       for (final job in jobs) {
-        if (await _deleteJob(job,
-            when: _unreferenced, unlessTheStoreHolds: true)) {
-          continue;
-        }
-        final current =
-            _jobsByStorageKey[durableCloudMediaOutboxStorageKey(job)];
-        if (current != null &&
-            _unreferenced(current) &&
-            (await _storeHolds(strategyPublicId, [current]))
-                    .holds(current.assetPublicId) !=
-                false) {
-          keptForTheStore = true;
-        }
+        await _deleteJob(
+          job,
+          when: _unreferenced,
+          unlessTheStoreHolds: true,
+          keptForTheStore: () => keptForTheStore = true,
+        );
       }
       return !keptForTheStore;
     } catch (_) {
@@ -1599,15 +1593,26 @@ class CloudMediaUploadQueueNotifier
   ) async {
     if (jobs.isEmpty) return PicturesHeld.nothing;
     try {
-      return await ref.read(storePicturesHeldProvider)(
+      final answer = await ref.read(storePicturesHeldProvider)(
         strategyPublicId,
         {for (final job in jobs) job.assetPublicId},
       );
+      return _canvasAheadOn(strategyPublicId)
+          ? PicturesHeld(answer.held, complete: false)
+          : answer;
     } catch (error) {
       _logMedia('store_reference.unknown strategy=$strategyPublicId '
           'error=$error');
       return PicturesHeld.unknown;
     }
+  }
+
+  bool _canvasAheadOn(String strategyPublicId) {
+    if (ref.read(cloudStoreSwitchProvider) is CloudStoreOff) return false;
+    final open = ref.read(strategyProvider);
+    if (!open.isOpen || open.strategyId != strategyPublicId) return false;
+    final save = ref.container.read(strategySaveStateProvider);
+    return save.storeOwned?.canvasAheadOfStore ?? save.isDirty;
   }
 
   bool _opReferencesAsset(StrategyOp op, String assetPublicId) {
@@ -1795,11 +1800,13 @@ class CloudMediaUploadQueueNotifier
     required bool Function(CloudMediaUploadJob current) when,
     bool attached = false,
     bool unlessTheStoreHolds = false,
+    void Function()? keptForTheStore,
   }) async {
     final removed = await _removeJobRecord(
       durableCloudMediaOutboxStorageKey(job),
       when,
       unlessTheStoreHolds: unlessTheStoreHolds,
+      keptForTheStore: keptForTheStore,
     );
     if (removed == null) return false;
     await _releaseMediaBytes(_bytesKey(removed), attached: attached);
@@ -1810,6 +1817,7 @@ class CloudMediaUploadQueueNotifier
     String key,
     bool Function(CloudMediaUploadJob current) when, {
     required bool unlessTheStoreHolds,
+    void Function()? keptForTheStore,
   }) =>
       _serializeWrite(() async {
         final current = _jobsByStorageKey[key];
@@ -1817,9 +1825,12 @@ class CloudMediaUploadQueueNotifier
         if (unlessTheStoreHolds) {
           final store = await _storeHolds(current.strategyPublicId, [current]);
           if (_disposed ||
-              store.holds(current.assetPublicId) != false ||
               !identical(_jobsByStorageKey[key], current) ||
               !when(current)) {
+            return null;
+          }
+          if (store.holds(current.assetPublicId) != false) {
+            keptForTheStore?.call();
             return null;
           }
         }

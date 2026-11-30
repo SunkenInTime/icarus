@@ -2215,8 +2215,8 @@ void main() {
   });
 
   test(
-      'a change the store holds for the player that names a picture counts '
-      'as the store referring to it, though no row it shows does', () {
+      'with a change the store holds for the player, whether it names a '
+      'picture is "can\'t tell", though no row the store shows names it', () {
     inWorld((world) {
       final editor = _Editor.over(world);
       expect(editor.open(), isTrue);
@@ -2247,7 +2247,83 @@ void main() {
       picturesHeld(world.store, strategyId, {'pic-held'})
           .then((value) => answer = value);
       world.async.flushMicrotasks();
-      expect(answer?.holds('pic-held'), isTrue);
+      expect(answer?.holds('pic-held'), isNull);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a change held at commit while the store is being asked about a '
+      'picture it names leaves the answer "can\'t tell"', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      final before =
+          world.server.rows[strategyId]!.element('a1')! as LiveElement;
+      editor.pressOffCanvas();
+      editor.teammateSeen((world) {
+        world.server.teammate(
+          strategyId,
+          store.ElementPatchOp(
+            opId: 'teammate-captions-a1',
+            elementPublicId: 'a1',
+            expectedElementRevision: before.revision,
+            payload: store.ElementPayload(
+              kind: before.payload.kind,
+              payloadVersion: before.payload.payloadVersion,
+              data: {...before.payload.data.toJson(), 'caption': 'theirs'},
+            ),
+          ),
+        );
+      });
+
+      editor.container
+          .read(agentProvider.notifier)
+          .setCaption('a1', 'pic-between');
+      PicturesHeld? answer;
+      picturesHeld(world.store, strategyId, {'pic-between'})
+          .then((value) => answer = value);
+      world.async.flushMicrotasks();
+      editor.releaseOffCanvas();
+      expect(editor.heldForPlayer(world), hasLength(1));
+      expect(answer?.holds('pic-between'), isNull);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a paste, an undo of a delete and a redo of an add each put a picture '
+      'back on the canvas ahead of the store at once', () {
+    _mountToastOverlay();
+    inWorld((world) {
+      final editor = _Editor.over(world, pictures: true);
+      expect(editor.open(), isTrue);
+      final c = editor.container;
+      bool ahead() => editor.saveState.storeOwned?.canvasAheadOfStore ?? false;
+      expect(ahead(), isFalse);
+      c.read(placedImageProvider.notifier).addImageCopy(PlacedImage(
+            fileExtension: '.png',
+            position: const Offset(400, 400),
+            id: 'copy-1',
+            assetId: 'pic-back',
+            aspectRatio: 1,
+            scale: 200,
+          ));
+      expect(ahead(), isTrue, reason: 'paste');
+      world.settle(const Duration(seconds: 5));
+      expect(ahead(), isFalse);
+      c.read(placedImageProvider.notifier).removeImageAsAction('copy-1');
+      world.settle(const Duration(seconds: 5));
+      expect(ahead(), isFalse);
+      c.read(actionProvider.notifier).undoAction();
+      expect(ahead(), isTrue, reason: 'undo of the delete');
+      world.settle(const Duration(seconds: 5));
+      c.read(actionProvider.notifier).undoAction();
+      world.settle(const Duration(seconds: 5));
+      expect(c.read(placedImageProvider).images, isEmpty);
+      c.read(actionProvider.notifier).redoAction();
+      expect(ahead(), isTrue, reason: 'redo of the add');
+      world.settle(const Duration(seconds: 5));
       editor.dispose();
     }, addStrategy: false);
   });

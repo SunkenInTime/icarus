@@ -74,17 +74,17 @@ PagePictures picturesOf(PageContent page) {
 }
 
 final class PicturesHeld {
-  PicturesHeld(Set<String> held, {required this.everyPageRead})
+  PicturesHeld(Set<String> held, {required this.complete})
       : held = Set.unmodifiable(held);
 
-  static final nothing = PicturesHeld(const {}, everyPageRead: true);
-  static final unknown = PicturesHeld(const {}, everyPageRead: false);
+  static final nothing = PicturesHeld(const {}, complete: true);
+  static final unknown = PicturesHeld(const {}, complete: false);
 
   final Set<String> held;
-  final bool everyPageRead;
+  final bool complete;
 
   bool? holds(String pictureId) =>
-      held.contains(pictureId) ? true : (everyPageRead ? false : null);
+      held.contains(pictureId) ? true : (complete ? false : null);
 }
 
 Future<PicturesHeld> picturesHeld(
@@ -93,51 +93,48 @@ Future<PicturesHeld> picturesHeld(
   Set<String> pictureIds,
 ) async {
   final List<PageRow> pages;
-  final held = <String>{};
   switch (await store.readStrategy(strategyPublicId)) {
     case Found(:final value):
       pages = value.pages;
-      switch (value.sync) {
-        case CloudStrategy(:final queue):
-          for (final entry in [
-            ...queue.entries,
-            if (queue.strategy.setAside case SetAside(:final entries))
-              ...entries,
-          ]) {
-            final json = switch (entry) {
-              PendingOp(:final op) => op.toJson(),
-              RetiredOp(:final stored) => stored,
-            };
-            held.addAll(pictureIds.where((id) => _mentions(json, id)));
-          }
-        case CloudHeld():
-          return PicturesHeld.unknown;
-        case _:
-          break;
-      }
     case NotFound():
       return PicturesHeld.nothing;
     case NotRead() || InUnreadableStrategy():
       return PicturesHeld.unknown;
   }
-  var everyPageRead = true;
+  final held = <String>{};
+  var complete = true;
   for (final page in pages) {
-    if (held.length == pictureIds.length) break;
     switch (await store.readPage(strategyPublicId, page.publicId)) {
       case Found(value: PageContent(content: ContentShown()) && final shown):
         final seen = _picturesShownBy(shown, pictureIds);
         held.addAll(seen.held);
-        everyPageRead &= seen.everyRowRead;
+        complete &= seen.everyRowRead;
       case Found():
-        everyPageRead = false;
+        complete = false;
       case NotFound():
         break;
       case NotRead() || InUnreadableStrategy():
-        everyPageRead = false;
+        complete = false;
     }
   }
-  return PicturesHeld(held, everyPageRead: everyPageRead);
+  return PicturesHeld(
+    held,
+    complete: complete && await _keepsNoChange(store, strategyPublicId),
+  );
 }
+
+Future<bool> _keepsNoChange(
+        LibraryStore store, String strategyPublicId) async =>
+    switch (await store.readStrategy(strategyPublicId)) {
+      Found(value: StrategyContent(sync: CloudStrategy(:final queue))) =>
+        queue.entries.isEmpty &&
+            queue.landed.isEmpty &&
+            queue.strategy.setAside is NothingSetAside,
+      Found(value: StrategyContent(sync: LocalStrategy())) ||
+      NotFound() =>
+        true,
+      _ => false,
+    };
 
 ({Set<String> held, bool everyRowRead}) _picturesShownBy(
   PageContent page,
