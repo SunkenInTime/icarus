@@ -6,6 +6,7 @@ import 'package:icarus/collab/cloud_library_copy.dart';
 import 'package:icarus/collab/cloud_strategy_copy_box.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
+import 'package:icarus/collab/page_slices.dart';
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
@@ -24,21 +25,27 @@ import 'collab/stamped_over.dart';
 import 'collab/strategy_copy_fixtures.dart';
 import 'collab/subscribe_together_from_each.dart';
 
-const todaysCalls = [
+const _pageAItems = 20;
+
+final _pageAParts = [
+  'page:getFrame',
+  for (final _ in pageSliceStarts(_pageAItems)) 'page:getElementSlice',
+].join(',');
+
+final todaysCalls = [
   'query strategy:getShell',
   'query page:getSnapshot',
   'subscribe strategy:getShell',
   'subscribe page:getSnapshot',
-  'subscribeTogether page:getFrame,page:getElementSlice,page:getElementSlice',
+  'subscribeTogether $_pageAParts',
 ];
 
-const stampedCalls = [
+final stampedCalls = [
   'query strategy:getPageList',
   'query page:getSnapshot',
   'subscribeStamped strategy:getPageList',
   'subscribeStamped page:getSnapshot',
-  'subscribeTogetherStamped page:getFrame,page:getElementSlice,'
-      'page:getElementSlice',
+  'subscribeTogetherStamped $_pageAParts',
 ];
 
 typedef Outcome = ({int recoveries, String rereads, bool upgradeAsked});
@@ -97,7 +104,7 @@ void main() {
         .read(remoteEditorSnapshotProvider.notifier)
         .openStrategy('strategy', activePagePublicId: 'a');
     await pumpEventQueue();
-    server.publishPage('a', _agents(20, moved: {_id(1)}));
+    server.publishPage('a', _agents(_pageAItems, moved: {_id(1)}));
     await pumpEventQueue();
     return shownIn(container);
   }
@@ -105,7 +112,7 @@ void main() {
   Future<RemoteEditorSnapshot?> thenTeammateEditsAgainAndAddsAPage(
     ProviderContainer container,
   ) async {
-    server.publishPage('a', _agents(20, moved: {_id(1), _id(12)}));
+    server.publishPage('a', _agents(_pageAItems, moved: {_id(1), _id(12)}));
     server.publishShell(['a', 'b', 'c']);
     await pumpEventQueue();
     return shownIn(container);
@@ -287,7 +294,11 @@ void main() {
       (
         'UNAUTHENTICATED',
         'page',
-        (recoveries: 3, rereads: '', upgradeAsked: false)
+        (
+          recoveries: 1 + pageSliceStarts(_pageAItems).length,
+          rereads: '',
+          upgradeAsked: false
+        )
       ),
       (
         'FORBIDDEN',
@@ -362,7 +373,7 @@ final class _TwoPageServer
   var _shellPages = ['a', 'b'];
   var _shellRevision = 1;
   final _elements = <String, List<Map<String, Object?>>>{
-    'a': _agents(20),
+    'a': _agents(_pageAItems),
     'b': const [],
     'c': const [],
   };

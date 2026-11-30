@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/collab_models.dart';
@@ -12,13 +13,82 @@ import 'strategy_copy_fixtures.dart';
 import 'subscribe_together_from_each.dart';
 
 void main() {
-  test('slices hold about ten elements each, from 1 to 16 slices', () {
+  test('slices hold about five elements each, from 1 to 32 slices', () {
     expect(pageSliceStarts(0), ['']);
-    expect(pageSliceStarts(15), ['']);
-    expect(pageSliceStarts(16), ['', '8']);
-    expect(pageSliceStarts(42), ['', '4', '8', 'c']);
-    expect(pageSliceStarts(87), ['', '2', '4', '6', '8', 'a', 'c', 'e']);
-    expect(pageSliceStarts(500), ['', ...'123456789abcdef'.split('')]);
+    expect(pageSliceStarts(7), ['']);
+    expect(pageSliceStarts(8), ['', '80']);
+    expect(pageSliceStarts(20), ['', '40', '80', 'c0']);
+    expect(pageSliceStarts(60), hasLength(12));
+    expect(pageSliceStarts(157), hasLength(31));
+    expect(pageSliceStarts(158), hasLength(32));
+    expect(pageSliceStarts(500), [
+      '',
+      for (var index = 1; index < 32; index++)
+        (index * 8).toRadixString(16).padLeft(2, '0'),
+    ]);
+  });
+
+  test('every id is in exactly one slice, as the server bounds them', () {
+    final random = Random(7);
+    String uuid() => [
+          for (var index = 0; index < 32; index++)
+            random.nextInt(16).toRadixString(16),
+        ].join();
+    final ids = [
+      for (var index = 0; index < 2000; index++) uuid(),
+      '',
+      '0',
+      '00',
+      '07',
+      '07ff',
+      '08',
+      '0800',
+      '0f',
+      '1',
+      '7f',
+      '8',
+      '80',
+      'f8',
+      'ff',
+      'fff',
+      'g',
+      'A0',
+      '-',
+      '~',
+    ];
+    for (var count = 0; count <= 200; count++) {
+      final starts = pageSliceStarts(count);
+      expect(starts.first, '');
+      for (var index = 1; index < starts.length; index++) {
+        expect(starts[index - 1].compareTo(starts[index]), lessThan(0));
+      }
+      bool holds(int slice, String id) =>
+          id.compareTo(starts[slice]) >= 0 &&
+          (slice == starts.length - 1 ||
+              id.compareTo(starts[slice + 1]) < 0);
+      for (final id in ids) {
+        expect(
+          [
+            for (var slice = 0; slice < starts.length; slice++)
+              if (holds(slice, id)) slice,
+          ],
+          hasLength(1),
+          reason: '$id with ${starts.length} slices',
+        );
+      }
+    }
+  });
+
+  test('random ids fill the 32 slices of a large page evenly', () {
+    final random = Random(11);
+    final starts = pageSliceStarts(300);
+    final held = List.filled(starts.length, 0);
+    for (var index = 0; index < 32000; index++) {
+      final id = random.nextInt(1 << 16).toRadixString(16).padLeft(4, '0');
+      held[starts.lastIndexWhere((start) => id.compareTo(start) >= 0)]++;
+    }
+    expect(held.reduce(min), greaterThan(850));
+    expect(held.reduce(max), lessThan(1150));
   });
 
   group('a page watched stamped', () {
@@ -72,8 +142,8 @@ void main() {
 
     Future<void> watchSlicedPage() async {
       await watch();
-      server.publish(agents(20));
-      server.publish(agents(20, moved: _id(1)));
+      server.publish(agents(10));
+      server.publish(agents(10, moved: _id(1)));
       await pumpEventQueue();
     }
 
@@ -113,8 +183,8 @@ void main() {
         'the stamp it came with, and it stays live', () async {
       await watch();
       server.refuseParts = true;
-      server.publish(agents(20));
-      server.publish(agents(20, moved: _id(1)));
+      server.publish(agents(10));
+      server.publish(agents(10, moved: _id(1)));
       await pumpEventQueue();
 
       expect(answers.length, greaterThan(2));
@@ -123,7 +193,7 @@ void main() {
         expect(revisionOf(replay, _id(1)), 2);
       }
 
-      server.publish(agents(20, moved: _id(2)));
+      server.publish(agents(10, moved: _id(2)));
       await pumpEventQueue();
       expect(answers.last.stamp, at(3));
       expect(revisionOf(answers.last, _id(2)), 2);
@@ -164,7 +234,7 @@ void main() {
         'read then goes to the server', () async {
       await watchSlicedPage();
       server.fail(
-        'page:getElementSlice from "8"',
+        'page:getElementSlice from "80"',
         const ConvexTransportError(rawCode: 'FORBIDDEN', message: 'slice'),
       );
       await pumpEventQueue();
@@ -228,7 +298,7 @@ void main() {
 
     test('is watched whole while it does not change', () async {
       await watch();
-      server.publish(agents(20));
+      server.publish(agents(10));
       await pumpEventQueue();
 
       expect(server.watched, ['page:getSnapshot']);
@@ -238,8 +308,8 @@ void main() {
     test('the same answer again is no change', () async {
       // The web client hands over its cached answer, then the server's.
       await watch();
-      server.publish(agents(20));
-      server.publish(agents(20));
+      server.publish(agents(10));
+      server.publish(agents(10));
       await pumpEventQueue();
 
       expect(server.watched, ['page:getSnapshot']);
@@ -247,8 +317,8 @@ void main() {
 
     test('a small page stays whole when it changes', () async {
       await watch();
-      server.publish(agents(10));
-      server.publish(agents(10, moved: _id(1)));
+      server.publish(agents(7));
+      server.publish(agents(7, moved: _id(1)));
       await pumpEventQueue();
 
       expect(server.watched, ['page:getSnapshot']);
@@ -256,16 +326,16 @@ void main() {
     });
 
     test('once it changes, is watched in slices covering every id', () async {
-      await watchSlicedPage(20);
+      await watchSlicedPage(10);
 
       expect(server.watched, [
         'page:getSnapshot',
         'page:getFrame',
         'page:getElementSlice from ""',
-        'page:getElementSlice from "8"',
+        'page:getElementSlice from "80"',
       ]);
       expect(server.slices.map((args) => args.value['toPublicId']?.toDart()),
-          ['8', null]);
+          ['80', null]);
       for (final args in server.watchedArgs) {
         expect(
           args.value['clientProtocolVersion']?.toDart(),
@@ -278,7 +348,7 @@ void main() {
 
     test('put together from its slices, it is the page one read sends',
         () async {
-      await watchSlicedPage(20);
+      await watchSlicedPage(10);
 
       expect(pages, hasLength(3));
       // Ties in sortIndex (every agent here) by id, as the offline copy
@@ -299,9 +369,9 @@ void main() {
     });
 
     test('one slice changing shows the page again', () async {
-      await watchSlicedPage(20);
+      await watchSlicedPage(10);
 
-      server.publish(agents(20, moved: _id(3)));
+      server.publish(agents(10, moved: _id(3)));
       await pumpEventQueue();
 
       expect(pages, hasLength(4));
@@ -312,12 +382,12 @@ void main() {
     });
 
     test('a write touching two slices shows the page once', () async {
-      await watchSlicedPage(20);
+      await watchSlicedPage(10);
       final before = pages.length;
 
       // Ids 0 and 9 sit in different slices.
       server.publish([
-        for (final row in agents(20))
+        for (final row in agents(10))
           row['publicId'] == _id(0) || row['publicId'] == _id(9)
               ? agentRow(row['publicId']! as String, 'p', revision: 3)
               : row,
@@ -329,8 +399,8 @@ void main() {
 
     test('read once while sliced, it answers with the latest live page',
         () async {
-      await watchSlicedPage(20);
-      server.publish(agents(20, moved: _id(5)));
+      await watchSlicedPage(10);
+      server.publish(agents(10, moved: _id(5)));
       await pumpEventQueue();
       server.reads.clear();
 
@@ -358,8 +428,8 @@ void main() {
       );
       expect(server.reads, ['page:getSnapshot']);
 
-      server.publish(agents(20));
-      server.publish(agents(20, moved: _id(1)));
+      server.publish(agents(10));
+      server.publish(agents(10, moved: _id(1)));
       await pumpEventQueue();
       await watching!.cancel();
       watching = null;
@@ -372,7 +442,7 @@ void main() {
     });
 
     test('stopping it stops every slice', () async {
-      await watchSlicedPage(20);
+      await watchSlicedPage(10);
       await watching!.cancel();
       watching = null;
 
@@ -382,7 +452,7 @@ void main() {
           'page:getSnapshot',
           'page:getFrame',
           'page:getElementSlice from ""',
-          'page:getElementSlice from "8"',
+          'page:getElementSlice from "80"',
         ]),
       );
     });
@@ -391,14 +461,14 @@ void main() {
         () async {
       await watch();
       server.holdParts = true;
-      server.publish(agents(20));
-      server.publish(agents(20, moved: _id(1)));
+      server.publish(agents(10));
+      server.publish(agents(10, moved: _id(1)));
       await pumpEventQueue();
       final shown = pages.length;
 
       // The whole page answers before the slices do: on desktop the two
       // arrive apart, and the slices' first answer may be the older one.
-      server.publish(agents(20, moved: _id(2)));
+      server.publish(agents(10, moved: _id(2)));
       await pumpEventQueue();
       expect(pages.length, shown);
 
@@ -415,13 +485,13 @@ void main() {
         () async {
       await watch();
       server.refuseParts = true;
-      server.publish(agents(20));
-      server.publish(agents(20, moved: _id(1)));
+      server.publish(agents(10));
+      server.publish(agents(10, moved: _id(1)));
       await pumpEventQueue();
       expect(errors, isEmpty);
 
       // A teammate's edit still shows, through the whole page.
-      server.publish(agents(20, moved: _id(2)));
+      server.publish(agents(10, moved: _id(2)));
       await pumpEventQueue();
       expect(
         pages.last.elements.singleWhere((e) => e.publicId == _id(2)).revision,
@@ -430,7 +500,7 @@ void main() {
 
       // Once the slices can be watched, the next change moves to them.
       server.refuseParts = false;
-      server.publish(agents(20, moved: _id(3)));
+      server.publish(agents(10, moved: _id(3)));
       await pumpEventQueue();
       expect(server.watched, contains('page:getFrame'));
       expect(server.cancelled, contains('page:getSnapshot'));
@@ -444,7 +514,7 @@ void main() {
     test('a page watched whole whose watch ends ends the page\'s watch',
         () async {
       await watch();
-      server.publish(agents(20));
+      server.publish(agents(10));
       await pumpEventQueue();
 
       await server.end('page:getSnapshot');
@@ -455,9 +525,9 @@ void main() {
 
     test('a page watched in slices whose slice ends ends the page\'s watch',
         () async {
-      await watchSlicedPage(20);
+      await watchSlicedPage(10);
 
-      await server.end('page:getElementSlice from "8"');
+      await server.end('page:getElementSlice from "80"');
       await pumpEventQueue();
 
       expect(ended, isTrue);
@@ -468,8 +538,8 @@ void main() {
         'yet goes on in the slices once they answer', () async {
       await watch();
       server.holdParts = true;
-      server.publish(agents(20));
-      server.publish(agents(20, moved: _id(1)));
+      server.publish(agents(10));
+      server.publish(agents(10, moved: _id(1)));
       await pumpEventQueue();
       final shownBefore = pages.length;
 
@@ -481,7 +551,7 @@ void main() {
 
       expect(ended, isFalse);
       expect(pages.length, greaterThan(shownBefore));
-      server.publish(agents(20, moved: _id(2)));
+      server.publish(agents(10, moved: _id(2)));
       await pumpEventQueue();
       expect(
         pages.last.elements.singleWhere((e) => e.publicId == _id(2)).revision,
@@ -494,8 +564,8 @@ void main() {
         'yet ends once the slices fail', () async {
       await watch();
       server.holdParts = true;
-      server.publish(agents(20));
-      server.publish(agents(20, moved: _id(1)));
+      server.publish(agents(10));
+      server.publish(agents(10, moved: _id(1)));
       await pumpEventQueue();
 
       await server.end('page:getSnapshot');
@@ -507,9 +577,9 @@ void main() {
     });
 
     test('a slice that fails fails the page', () async {
-      await watchSlicedPage(20);
+      await watchSlicedPage(10);
 
-      server.fail('page:getElementSlice from "8"', StateError('refused'));
+      server.fail('page:getElementSlice from "80"', StateError('refused'));
       await pumpEventQueue();
 
       expect(errors.single, isA<StateError>());
@@ -518,9 +588,9 @@ void main() {
     test(
         'while a slice fails, no page is put together and reads go to the '
         'server', () async {
-      await watchSlicedPage(20);
+      await watchSlicedPage(10);
       server.fail(
-          'page:getElementSlice from "8"',
+          'page:getElementSlice from "80"',
           const ConvexTransportError(
             rawCode: 'TRANSIENT',
             message: 'refused',
@@ -540,7 +610,7 @@ void main() {
       expect(server.reads, ['page:getSnapshot']);
 
       // Once every slice answers again, the page is live again.
-      server.publish(agents(20, moved: _id(9)));
+      server.publish(agents(10, moved: _id(9)));
       await pumpEventQueue();
       expect(pages.length, shown + 1);
       server.reads.clear();
@@ -635,10 +705,10 @@ void tapTests() {
         'slices fall back to included', () async {
       await watch();
       server.holdParts = true;
-      server.publish(agents(20));
-      server.publish(agents(20, moved: _id(1)));
+      server.publish(agents(10));
+      server.publish(agents(10, moved: _id(1)));
       await pumpEventQueue();
-      server.publish(agents(20, moved: _id(2)));
+      server.publish(agents(10, moved: _id(2)));
       await pumpEventQueue();
       server.fail('page:getFrame', StateError('the slices failed'));
       await pumpEventQueue();
@@ -654,8 +724,8 @@ void tapTests() {
     test('a read answered from the live slices is not heard of again',
         () async {
       await watch();
-      server.publish(agents(20));
-      server.publish(agents(20, moved: _id(1)));
+      server.publish(agents(10));
+      server.publish(agents(10, moved: _id(1)));
       await pumpEventQueue();
       final heard = tap.pages.length;
 
