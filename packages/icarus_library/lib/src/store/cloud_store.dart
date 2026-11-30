@@ -2579,7 +2579,7 @@ extension _CloudStore on LibraryStore {
     if (named != null && (held == null || held < named)) {
       return Done(
         _KeepRefused(
-          held == null && !readOwedFor(queue, entry)
+          held == null && readSinceRefusal(queue, entry)
               ? RowGone(kept.opId, held: null)
               : RowNotReadYet(kept.opId, named: named, held: held),
         ),

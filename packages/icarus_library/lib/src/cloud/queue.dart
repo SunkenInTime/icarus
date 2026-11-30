@@ -3099,10 +3099,6 @@ Step _answered(_Edit edit, int attempt, OpAnswer answer, ResultPoint point) {
         landed(snapshot.revision, life: snapshot.life, ours: false);
         edit.remove(entry.id, const Delivered(Delivery.alreadyAsWritten));
       } else {
-        if (current case final ServerSnapshot snapshot
-            when _newerThanKnown(queue, entry, snapshot)) {
-          _oweTheRowsRead(edit, entry, point, current);
-        }
         edit.put(
           entry.copyWith(
             refusal: RefusedWith(RejectedByServer(reason, current)),
@@ -3139,22 +3135,6 @@ bool _alreadyAsWritten(StrategyOp op, ServerSnapshot snapshot) {
           (isAutoNamed == null || same('isAutoNamed', isAutoNamed)) &&
           (isAttack == null || same('isAttack', isAttack)),
     _ => false,
-  };
-}
-
-bool _newerThanKnown(
-  CloudQueue queue,
-  PendingOp entry,
-  ServerSnapshot snapshot,
-) {
-  final named = Version(snapshot.revision, life: snapshot.life);
-  return switch (_knownRow(queue, checkTargetOf(entry.op))) {
-    _KnownRow(:final revision, :final life) ||
-    _NotKnown(
-      :final revision,
-      :final life,
-    ) => named > Version(revision, life: life),
-    null => true,
   };
 }
 
@@ -3326,17 +3306,20 @@ Inapplicable? keepMineRefusal(
   return null;
 }
 
-bool readOwedFor(CloudQueue queue, PendingOp entry) =>
-    switch (targetOf(entry.op)) {
-      StrategyTarget() ||
-      PageTarget() ||
-      SettingsTarget() => isDebt(queue.shown.list),
-      final row => switch (queue.shown.rows[row]?.page ??
-          _pagesOf(entry).firstOrNull) {
-        final page? => isDebt(queue.shown.pageRead(page)),
-        null => false,
-      },
-    };
+bool readSinceRefusal(CloudQueue queue, PendingOp entry) {
+  final shown = queue.shown;
+  return switch ((targetOf(entry.op), entry.scope)) {
+    (ElementTarget() || LineupTarget(), OnPage(:final pagePublicId)) =>
+      shown.pageRead(pagePublicId) is ReadThisSession &&
+          shown.pageResultCurrent(pagePublicId),
+    (
+      PageTarget(:final pagePublicId) || SettingsTarget(:final pagePublicId),
+      _,
+    ) =>
+      shown.list is ReadThisSession && shown.listCurrentFor(pagePublicId),
+    _ => false,
+  };
+}
 
 Version? serverVersionAsDrawn(CloudQueue drawnFrom, Target target) =>
     _shownRow(drawnFrom.shown, target)?.version;

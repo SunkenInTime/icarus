@@ -2567,8 +2567,7 @@ final class CloudSender implements LiveResults {
     switch (written) {
       case WrittenWith(:final effects, :final notApplied):
         _holdsFrom(effects, snap);
-        final evidence =
-            _evidenceOf(batch, outcome, effects, _lastSeen[id]?.queue.shown);
+        final evidence = _evidenceOf(batch, outcome, effects);
         if (evidence.isNotEmpty) _governor.newEvidence(id, evidence);
         retiring.active(id, _clock());
         _note(
@@ -2589,7 +2588,6 @@ final class CloudSender implements LiveResults {
     ClaimedBatch batch,
     StoreBatchOutcome outcome,
     List<QueueEffect> effects,
-    Shown? shown,
   ) {
     final admitted = {
       for (final effect in effects)
@@ -2605,7 +2603,7 @@ final class CloudSender implements LiveResults {
           for (final answer in answers)
             if (_refusesAnEdit(answer) && admitted.contains(answer.opId))
               for (final op in batch.ops)
-                if (op.opId == answer.opId) _subjectOf(op, shown),
+                if (op.opId == answer.opId) _subjectOf(op),
         },
       _ => const {},
     };
@@ -2628,14 +2626,12 @@ final class CloudSender implements LiveResults {
     return holds;
   }
 
-  static ReadOf _subjectOf(StrategyOp op, Shown? shown) =>
-      switch (targetOf(op)) {
+  static ReadOf _subjectOf(StrategyOp op) => switch (targetOf(op)) {
         StrategyTarget() ||
         PageTarget() ||
         SettingsTarget() =>
           const ReadOfList(),
-        final row => switch (
-              pagesNeeded(op).firstOrNull ?? shown?.rows[row]?.page) {
+        _ => switch (pagesNeeded(op).firstOrNull) {
             final page? => ReadOfPage(page),
             null => const ReadOfList(),
           },

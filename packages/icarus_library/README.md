@@ -2004,13 +2004,15 @@ and `_judge` is the only place an outgoing revision is chosen.
   always match and check nothing. It is a check, never a source. Nothing is
   written unless the keep goes ahead, and each other answer is typed:
   - `RowNotReadYet`: the refusal named a newer row than the store holds, and
-    the read it is owed (`ReadOwed` on the row's page, or on the list for the
-    strategy, a page or its settings) has not arrived. A refusal naming a row
-    newer than the store holds owes that read whether or not the strategy is
-    open, so this always ends.
-  - `RowGone`: the base row is a tombstone, or the owed read has arrived and
-    the row is not there (purged). A merge with no row to merge over is gone
-    too.
+    no read since has brought it. The refusal owes no read of its own: the
+    page open in the editor records its live results into the store, and the
+    next one ends the wait.
+  - `RowGone`: the base row is a tombstone, or the row is missing and this
+    session has read the held change's page (the list, for a page or its
+    settings) at or after the refusal (`readSinceRefusal`). After a reopen it
+    is not yet until the page is read again. A merge with no row to merge
+    over is gone too. An item a teammate moved to another page reads as gone
+    from this page.
   - `RowChangedAgain`: the base row is not the one shown, `null` included when
     the store holds a row. The page draws the newer row and the player
     chooses again.

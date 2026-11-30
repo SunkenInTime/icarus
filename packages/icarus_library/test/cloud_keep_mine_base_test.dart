@@ -428,10 +428,9 @@ void main() {
       expect(xOf(server.rows.element('e1')), 90);
     });
 
-    test('the not-yet answer is typed and stores nothing; the refusal owes '
-        'its page a read, which is still owed after a reopen with the '
-        'strategy never opened, and keep mine goes ahead once that read '
-        'alone arrives', () async {
+    test('the not-yet answer is typed and stores nothing, is the same after a '
+        'reopen, and keep mine goes ahead once the page\'s own read '
+        'arrives', () async {
       final storage = MemoryStorage();
       var store = await openCloudStore(MemoryEngine(storage));
       await addCloud(store, startRows());
@@ -443,10 +442,6 @@ void main() {
       final server = Server()
         ..rows = withOp(startRows(), movePatch('their-move', x: 70));
       await sendTo(store, server);
-      expect(
-        owedReads((await syncOf(store)).queue),
-        contains(const PageResult('page-a')),
-      );
       final before = await entryOf(store, 'mine');
       expect(
         await keepMine(
@@ -463,9 +458,6 @@ void main() {
       store = await openCloudStore(MemoryEngine(storage));
       expect(await entryOf(store, 'mine'), before);
       await recordAll(store, [const AppRestarted(build: build)]);
-      final queue = (await syncOf(store)).queue;
-      expect(owedReads(queue), contains(const PageResult('page-a')));
-      expect(resultsNeeded(queue, now), contains(const PageResult('page-a')));
       expect(
         await keepMine(
           store,
@@ -477,7 +469,6 @@ void main() {
       await recordAll(store, [
         await arrivalIn(store, pageReadOf(server.rows, 'page-a')),
       ]);
-      expect(owedReads((await syncOf(store)).queue), isEmpty);
       expect(
         await keepMine(
           store,
@@ -571,136 +562,9 @@ void main() {
     });
   });
 
-  test('while the refusal\'s read is owed, another edit on its page is drawn '
-      'at once and waits for the read, shown as waiting or offline and never '
-      'as sending, and goes once the read arrives', () async {
-    final (store, server) = await myDragRefused();
-    await commit(
-      store,
-      movePatch('other', elementId: 'e2', x: 40),
-      made: MadeChecked(),
-    );
-    final other = (await syncOf(store)).views['other']!;
-    expect(other.holds, [const AwaitingResult(PageResult('page-a'))]);
-    expect(other.sendable, isFalse);
-    expect(
-      xOf(
-        pageOf(
-          await store.readPage(strategyId, 'page-a'),
-        ).elements.firstWhere((row) => row.publicId == 'e2'),
-      ),
-      40,
-    );
-    Face? face(CloudStrategy cloud, Network network) => switch (syncStateOf(
-      OwnedBy(testAccount),
-      cloud.tally,
-      network: network,
-      signedIn: SignedInAs(testAccount),
-    )) {
-      Outstanding(:final face) => face,
-      AllSaved() => null,
-    };
-    var cloud = await syncOf(store);
-    expect(cloud.tally.waiting, {Underway.awaitingResult: 1});
-    expect(face(cloud, Network.online), Face.needsYou);
-    await recordAll(store, [const UserDiscarded('mine')]);
-    cloud = await syncOf(store);
-    expect(cloud.tally.waiting, {Underway.awaitingResult: 1});
-    expect(face(cloud, Network.online), Face.awaitingResult);
-    expect(face(cloud, Network.offline), Face.offline);
-    expect(await sendable(store), isEmpty);
-    await recordAll(store, [
-      await arrivalIn(store, pageReadOf(server.rows, 'page-a')),
-    ]);
-    expect(await sendable(store), ['other']);
-    await sendTo(store, server);
-    expect(server.landed('other'), isTrue);
-  });
-
-  test('a second refusal on the same page while its read is owed adds to the '
-      'one debt: a read taken before the second refusal that does not show '
-      'its row does not pay it, one read after both does; an edit on that '
-      'page cannot be sent meanwhile, so only work already in flight can be '
-      'refused again', () async {
-    final store = await drawn(startRows());
-    await commit(
-      store,
-      movePatch('mine', x: 30, merge: drag),
-      made: MadeChecked(),
-    );
-    await commit(
-      store,
-      movePatch('second', elementId: 'e2', x: 40, merge: drag),
-      made: MadeChecked(),
-    );
-    final server = Server()
-      ..rows = withOp(
-        withOp(startRows(), movePatch('their-move', x: 70)),
-        movePatch('their-e2', elementId: 'e2', x: 80),
-      );
-    final sent = await claimAll(store);
-    expect(sent.ops.map((op) => op.opId), ['mine', 'second']);
-    final answers = [for (final op in sent.ops) server.apply(clientId, op)];
-    await recordAll(store, [
-      OpAnswered(sent.attempt, answers.first, point: tick()),
-    ]);
-    expect(owedReads((await syncOf(store)).queue), {
-      const PageResult('page-a'),
-    });
-    final early = tick();
-    await recordAll(store, [
-      OpAnswered(sent.attempt, answers.last, point: tick()),
-    ]);
-    expect(owedReads((await syncOf(store)).queue), {
-      const PageResult('page-a'),
-    });
-    await commit(store, movePatch('third', elementId: 'e1', x: 5, expected: 2));
-    final third = (await syncOf(store)).views['third']!;
-    expect(third.holds, contains(const AwaitingResult(PageResult('page-a'))));
-    expect(third.sendable, isFalse);
-    final session = (await syncOf(store)).queue.session.number;
-    await recordAll(store, [
-      BaseArrived(
-        pageReadOf(
-          withOp(startRows(), movePatch('their-move', x: 70)),
-          'page-a',
-        ),
-        session: session,
-        point: early,
-      ),
-    ]);
-    expect(owedReads((await syncOf(store)).queue), {
-      const PageResult('page-a'),
-    });
-    expect(
-      await keepMine(
-        store,
-        movePatch('kept-second', elementId: 'e2', x: 40, expected: 2),
-        opId: 'second',
-      ),
-      isA<RowNotReadYet>(),
-    );
-    await recordAll(store, [
-      await arrivalIn(store, pageReadOf(server.rows, 'page-a')),
-    ]);
-    expect(owedReads((await syncOf(store)).queue), isEmpty);
-    expect(
-      await keepMine(
-        store,
-        movePatch('kept-second', elementId: 'e2', x: 40, expected: 2),
-        opId: 'second',
-      ),
-      isNull,
-    );
-    expect(
-      await keepMine(store, movePatch('kept', x: 30, expected: 2)),
-      isNull,
-    );
-  });
-
-  test('a purged item: once the read the refusal owes arrives without the '
-      'row, keep mine answers that the item is gone, the same after a '
-      'reopen', () async {
+  test('a purged item: once this session reads the page after the refusal '
+      'without the row, keep mine answers that the item is gone; after a '
+      'reopen it is not yet until the page is read again', () async {
     final storage = MemoryStorage();
     var store = await openCloudStore(MemoryEngine(storage));
     await addCloud(store, startRows());
@@ -738,6 +602,12 @@ void main() {
     await store.close();
     store = await openCloudStore(MemoryEngine(storage));
     await recordAll(store, [const AppRestarted(build: build)]);
+    expect(
+      await keepMine(store, movePatch('kept', x: 30, expected: 2, merge: drag)),
+      isA<RowNotReadYet>().having((why) => why.held, 'held', isNull),
+    );
+    expect(await queued(store), ['mine']);
+    await readServer(store, server.rows, pages: ['page-a']);
     expect(
       await keepMine(store, movePatch('kept', x: 30, expected: 2, merge: drag)),
       gone,
