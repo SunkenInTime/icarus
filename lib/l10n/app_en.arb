@@ -7137,7 +7137,7 @@
   },
   "storeBannerHeld": "{strategyName}: {reason}",
   "@storeBannerHeld": {
-    "description": "Draft for Dara. Library banner button for a strategy whose work the store holds for the player. {reason} is one of the storeHeld\u2026 phrases.",
+    "description": "Draft for Dara. Library banner button for a strategy whose work the store holds for the player. {reason} is one of the storeHeld… phrases.",
     "placeholders": {
       "strategyName": {
         "type": "String"
@@ -7193,7 +7193,7 @@
       }
     }
   },
-  "storeEditUnsentConflict": "This changed before your change was sent. Yours is still on the page and waits in the sync button.",
+  "storeEditUnsentConflict": "This changed before your change was sent. Yours is still on the page; the sync button asks whether to send it.",
   "@storeEditUnsentConflict": {
     "description": "Draft for Dara. Toast when a change is held before it was sent because a teammate changed the same thing."
   },
@@ -7222,6 +7222,34 @@
       }
     }
   },
+  "syncButtonPutMineBack": "Put mine back",
+  "@syncButtonPutMineBack": {
+    "description": "Draft for Dara. Sync popover button: send the player's held change over the teammate's version the page shows, and draw it."
+  },
+  "syncButtonSendMine": "Send mine",
+  "@syncButtonSendMine": {
+    "description": "Draft for Dara. Sync popover button: send the player's unsent change over the teammate's."
+  },
+  "syncButtonGoToPage": "Go to that page",
+  "@syncButtonGoToPage": {
+    "description": "Draft for Dara. Sync popover button when the held change is on another page: open that page so the player can see what they are choosing between."
+  },
+  "storeKeepNotYet": "Waiting for the latest version of this page. You can put yours back once it arrives.",
+  "@storeKeepNotYet": {
+    "description": "Draft for Dara. Sync popover sentence when Put mine back has to wait for the page's latest version; the button is disabled until it arrives."
+  },
+  "storeKeepNotYetOffline": "Waiting for the connection to come back. You can put yours back once the page's latest version arrives.",
+  "@storeKeepNotYetOffline": {
+    "description": "Draft for Dara. Sync popover sentence when Put mine back waits for the page's latest version while offline."
+  },
+  "storeKeepChangedAgain": "It changed again while you were choosing. The page shows the newer version; choose again.",
+  "@storeKeepChangedAgain": {
+    "description": "Draft for Dara. Sync popover sentence when a teammate changed the item again after the popover showed it; nothing was written."
+  },
+  "storeHeldOnOtherPage": "It's on another page. Go to that page to choose with it in front of you.",
+  "@storeHeldOnOtherPage": {
+    "description": "Draft for Dara. Sync popover sentence when the held change is on a page the player is not looking at."
+  },
   "syncButtonDontSend": "Don't send",
   "@syncButtonDontSend": {
     "description": "Draft for Dara. Sync popover button for a change held before it was sent: drop it; the page will show the saved version."
@@ -7237,6 +7265,41 @@
   "storeHeldPageBackBody": "{count, plural, =1{A page you changed was deleted and has come back. Your change on it wasn't sent; it stays on this computer until you discard it, and then the page shows the saved version.} other{A page you changed was deleted and has come back. Your {count} changes on it weren't sent; they stay on this computer until you discard them, and then the page shows the saved version.}}",
   "@storeHeldPageBackBody": {
     "description": "Draft for Dara. Sync popover body: changes on a page that was deleted and has come back, not sent.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "storeHeldChangedAgainAfter": "You changed it again after this. Discard mine gives up both; then make your change again.",
+  "@storeHeldChangedAgainAfter": {
+    "description": "Draft for Dara. Sync popover sentence when the player's own later change to the held item is drawn over it, so Put mine back is not offered."
+  },
+  "storeHeldSomeKeepable": "Some of these can be put back and some can't. Discard mine gives up all of them, including the ones you could put back.",
+  "@storeHeldSomeKeepable": {
+    "description": "Draft for Dara. Sync popover sentence when only some of the held changes can be put back; Discard mine applies to all of them."
+  },
+  "storeHeldConflictKeepBody": "{count, plural, =1{A teammate changed the same thing first. The page shows their version; yours is kept here. Put yours back to replace theirs, or discard it.} other{A teammate changed the same things first. The page shows their versions; your {count} changes are kept here. Put yours back to replace theirs, or discard them.}}",
+  "@storeHeldConflictKeepBody": {
+    "description": "Draft for Dara. Sync popover body for a change a teammate changed first, when Put mine back is offered for it.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "storeHeldUnsentConflictSendBody": "{count, plural, =1{This changed before yours was sent. The page shows yours; it hasn't been sent. Send yours, or don't send it and the page will show the saved version.} other{This changed before your {count} changes were sent. The page shows yours; they haven't been sent. Send yours, or don't send them and the page will show the saved version.}}",
+  "@storeHeldUnsentConflictSendBody": {
+    "description": "Draft for Dara. Sync popover body, when Send mine is offered, for a change held before it was sent because a teammate changed the same thing; the page still shows the player's version.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "storeHeldPageBackSendBody": "{count, plural, =1{A page you changed was deleted and has come back. Your change on it wasn't sent; it stays on this computer until you send it or discard it. Discard it and the page shows the saved version.} other{A page you changed was deleted and has come back. Your {count} changes on it weren't sent; they stay on this computer until you send them or discard them. Discard them and the page shows the saved version.}}",
+  "@storeHeldPageBackSendBody": {
+    "description": "Draft for Dara. Sync popover body for changes on a page that was deleted and has come back, when Send mine is offered for them.",
     "placeholders": {
       "count": {
         "type": "int"

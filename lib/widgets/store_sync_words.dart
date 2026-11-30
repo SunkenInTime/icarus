@@ -1,6 +1,7 @@
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/store_sync_face.dart';
+import 'package:icarus/strategy/store_choices.dart' show HeldKind;
 
 String heldReasonWords(AppLocalizations l10n, HeldFor why) => switch (why) {
       HeldFor.notConfirmedHere => l10n.storeHeldNotConfirmed,
@@ -24,7 +25,13 @@ String heldReasonWords(AppLocalizations l10n, HeldFor why) => switch (why) {
       HeldFor.elsewhere => l10n.storeHeldElsewhere,
     };
 
-String heldBody(AppLocalizations l10n, HeldFor why, int count) => switch (why) {
+String heldBody(
+  AppLocalizations l10n,
+  HeldFor why,
+  int count, {
+  Set<HeldKind> offered = const {},
+}) =>
+    switch (why) {
       HeldFor.notConfirmedHere => l10n.storeHeldNotConfirmedBody,
       HeldFor.unreadable => l10n.storeHeldUnreadableBody,
       HeldFor.upgradeRequired => l10n.storeHeldUpgradeBody,
@@ -34,10 +41,16 @@ String heldBody(AppLocalizations l10n, HeldFor why, int count) => switch (why) {
       HeldFor.replaced => l10n.storeHeldReplacedBody(count),
       HeldFor.otherAccount => l10n.storeHeldOtherAccountBody,
       HeldFor.pageDeleted => l10n.storeHeldPageDeletedBody(count),
-      HeldFor.pageBack => l10n.storeHeldPageBackBody(count),
+      HeldFor.pageBack => offered.contains(HeldKind.pageBack)
+          ? l10n.storeHeldPageBackSendBody(count)
+          : l10n.storeHeldPageBackBody(count),
       HeldFor.pageDeleteWaits => l10n.storeHeldPageDeleteWaitsBody,
-      HeldFor.conflict => l10n.storeHeldConflictBody(count),
-      HeldFor.unsentConflict => l10n.storeHeldUnsentConflictBody(count),
+      HeldFor.conflict => offered.contains(HeldKind.conflict)
+          ? l10n.storeHeldConflictKeepBody(count)
+          : l10n.storeHeldConflictBody(count),
+      HeldFor.unsentConflict => offered.contains(HeldKind.unsentConflict)
+          ? l10n.storeHeldUnsentConflictSendBody(count)
+          : l10n.storeHeldUnsentConflictBody(count),
       HeldFor.refused => l10n.storeHeldRefusedBody(count),
       HeldFor.cannotTell => l10n.storeHeldCannotTellBody(count),
       HeldFor.waitingBehind => l10n.storeHeldWaitingBehindBody,
@@ -46,7 +59,11 @@ String heldBody(AppLocalizations l10n, HeldFor why, int count) => switch (why) {
       HeldFor.elsewhere => l10n.syncButtonOtherStrategyNeedsAttention,
     };
 
-String storeSyncExplanation(AppLocalizations l10n, StoreSyncFace face) =>
+String storeSyncExplanation(
+  AppLocalizations l10n,
+  StoreSyncFace face, {
+  Set<HeldKind> offered = const {},
+}) =>
     switch (face) {
       AllOnServer() => l10n.syncButtonSyncedExplanation,
       StillTyping() => l10n.syncButtonEditingExplanation,
@@ -58,6 +75,6 @@ String storeSyncExplanation(AppLocalizations l10n, StoreSyncFace face) =>
       SavingStopped() => l10n.storeSavingStoppedBody,
       HeldForYou(:final held) => [
           for (final MapEntry(key: why, value: count) in held.entries)
-            heldBody(l10n, why, count),
+            heldBody(l10n, why, count, offered: offered),
         ].join(l10n.commonSentenceSpace),
     };

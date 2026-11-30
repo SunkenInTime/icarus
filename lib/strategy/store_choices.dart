@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:icarus_library/icarus_library.dart';
+import 'package:uuid/uuid.dart';
 
 sealed class HeldChoice {
   const HeldChoice();
@@ -63,6 +64,33 @@ typedef HeldConflict = ({PendingOp entry, bool itemGone});
 Future<List<HeldConflict>?> heldConflicts(
   LibraryStore store,
   String strategyId,
+) =>
+    _held(store, strategyId, _conflict);
+
+Future<Set<String>?> heldGone(LibraryStore store, String strategyId) async =>
+    switch (await _held(store, strategyId, _offered)) {
+      null => null,
+      final held => {
+          for (final row in held)
+            if (row.itemGone) row.entry.id,
+        },
+    };
+
+bool _conflict(UserReason reason) => switch (reason) {
+      ChangedUnseen() ||
+      ChangedSinceDrawn() ||
+      RefusedByServer(refusal: RejectedByServer()) =>
+        true,
+      _ => false,
+    };
+
+bool _offered(UserReason reason) =>
+    _conflict(reason) || reason is RefusedAsPageDeleted;
+
+Future<List<HeldConflict>?> _held(
+  LibraryStore store,
+  String strategyId,
+  bool Function(UserReason reason) counts,
 ) async {
   final StrategyContent content;
   switch (await store.readStrategy(strategyId)) {
@@ -93,16 +121,8 @@ Future<List<HeldConflict>?> heldConflicts(
   final held = <HeldConflict>[];
   for (final entry in cloud.queue.entries) {
     if (entry is! PendingOp) continue;
-    final conflict = switch (cloud.views[entry.id]?.state) {
-      NeedsUser(
-        reason: ChangedUnseen() ||
-            ChangedSinceDrawn() ||
-            RefusedByServer(refusal: RejectedByServer())
-      ) =>
-        true,
-      _ => false,
-    };
-    if (!conflict) continue;
+    final state = cloud.views[entry.id]?.state;
+    if (state is! NeedsUser || !counts(state.reason)) continue;
     for (final pageId in pagesNeeded(entry.op)) {
       if (read.add(pageId)) await readRows(pageId);
     }
@@ -315,3 +335,284 @@ Future<HeldChoice> discardPageBack(
     back.length,
   );
 }
+
+enum HeldKind { conflict, unsentConflict, pageBack }
+
+typedef ConflictRow = ({
+  String opId,
+  String? pageId,
+  bool onScreen,
+  HeldKind kind,
+  bool coveredByMine,
+  Version? shown,
+});
+
+List<ConflictRow> conflictRowsAsDrawn(
+  StrategyRead? drawn,
+  String? activePageId,
+) {
+  if (drawn
+      case StrategyContent(
+        :final pages,
+        sync: CloudStrategy(:final queue, :final views),
+      )) {
+    final entries = queue.entries.toList(growable: false);
+    bool coveredAfter(int index, PendingOp held) => [
+          for (final later in entries.skip(index + 1))
+            if (later case final PendingOp mine
+                when targetOf(mine.op) == targetOf(held.op) &&
+                    views[mine.id]?.state is! NeedsUser)
+              mine,
+        ].isNotEmpty;
+    bool live(String pageId) =>
+        pages.any((page) => page.publicId == pageId && page is! TrashedPage);
+    return [
+      for (final (index, entry) in entries.indexed)
+        if (entry case final PendingOp pending)
+          if (views[pending.id]?.state case NeedsUser(:final reason)
+              when switch (reason) {
+                ChangedUnseen() ||
+                ChangedSinceDrawn() ||
+                RefusedByServer(refusal: RejectedByServer()) =>
+                  true,
+                RefusedAsPageDeleted() => pagesNeeded(pending.op).isNotEmpty &&
+                    pagesNeeded(pending.op).every(live),
+                _ => false,
+              })
+            (
+              opId: pending.id,
+              pageId: pagesNeeded(pending.op).firstOrNull,
+              onScreen: pagesNeeded(pending.op).isEmpty ||
+                  pagesNeeded(pending.op).contains(activePageId),
+              kind: switch (reason) {
+                ChangedUnseen() => HeldKind.unsentConflict,
+                RefusedAsPageDeleted() => HeldKind.pageBack,
+                _ => HeldKind.conflict,
+              },
+              coveredByMine: coveredAfter(index, pending),
+              shown: serverVersionAsDrawn(queue, targetOf(pending.op)),
+            ),
+    ];
+  }
+  return const [];
+}
+
+List<ConflictRow> keepableRows(
+  List<ConflictRow> rows, {
+  Set<String> gone = const {},
+}) =>
+    [
+      for (final row in rows)
+        if (row.onScreen && !row.coveredByMine && !gone.contains(row.opId)) row,
+    ];
+
+enum LastKeepAnswer { none, notYet, notYetOffline, changedAgain, gone }
+
+final class KeepChoice {
+  const KeepChoice(this.rows, {this.lastAnswer = LastKeepAnswer.none});
+
+  final List<ConflictRow> rows;
+  final LastKeepAnswer lastAnswer;
+
+  bool get waitsForRead =>
+      lastAnswer == LastKeepAnswer.notYet ||
+      lastAnswer == LastKeepAnswer.notYetOffline;
+
+  bool shows(List<ConflictRow> drawn) =>
+      drawn.length == rows.length &&
+      [
+        for (final (index, row) in rows.indexed) row == drawn[index],
+      ].every((same) => same);
+
+  KeepChoice answered(KeepOutcome outcome, {required bool connected}) =>
+      switch (outcome) {
+        KeepNotYet() => KeepChoice(
+            rows,
+            lastAnswer: connected
+                ? LastKeepAnswer.notYet
+                : LastKeepAnswer.notYetOffline,
+          ),
+        KeepChangedAgain() =>
+          KeepChoice(rows, lastAnswer: LastKeepAnswer.changedAgain),
+        KeepGone() => KeepChoice(rows, lastAnswer: LastKeepAnswer.gone),
+        Kept() || KeepNotSaved() || KeepOutOfScope() || KeepInDoubt() => this,
+      };
+}
+
+enum KeepButton { none, putMineBack, sendMine }
+
+enum KeepNote {
+  itemGone,
+  changedAgainAfter,
+  someKeepable,
+  onOtherPage,
+  notYet,
+  notYetOffline,
+  changedAgain,
+}
+
+typedef KeepOffer = ({
+  List<ConflictRow> rows,
+  Set<HeldKind> kinds,
+  KeepButton button,
+  bool enabled,
+  String? goToPage,
+  List<KeepNote> notes,
+});
+
+KeepOffer keepOfferOf(KeepChoice choice, Set<String> gone) {
+  final rows = choice.rows;
+  final keepable = choice.lastAnswer == LastKeepAnswer.gone
+      ? const <ConflictRow>[]
+      : keepableRows(rows, gone: gone);
+  final offScreen = rows.where((row) => !row.onScreen).firstOrNull;
+  return (
+    rows: keepable,
+    kinds: {for (final row in keepable) row.kind},
+    button: switch (keepable) {
+      [] => KeepButton.none,
+      _ when keepable.any((row) => row.kind == HeldKind.conflict) =>
+        KeepButton.putMineBack,
+      _ => KeepButton.sendMine,
+    },
+    enabled: !choice.waitsForRead,
+    goToPage: offScreen?.pageId,
+    notes: [
+      if (rows.any((row) => gone.contains(row.opId)) ||
+          choice.lastAnswer == LastKeepAnswer.gone)
+        KeepNote.itemGone,
+      if (rows.any((row) => row.onScreen && row.coveredByMine))
+        KeepNote.changedAgainAfter,
+      if (keepable.isNotEmpty && keepable.length < rows.length)
+        KeepNote.someKeepable,
+      if (offScreen != null) KeepNote.onOtherPage,
+      ...switch (choice.lastAnswer) {
+        LastKeepAnswer.notYet => [KeepNote.notYet],
+        LastKeepAnswer.notYetOffline => [KeepNote.notYetOffline],
+        LastKeepAnswer.changedAgain => [KeepNote.changedAgain],
+        LastKeepAnswer.gone || LastKeepAnswer.none => const <KeepNote>[],
+      },
+    ],
+  );
+}
+
+sealed class KeepOutcome {
+  const KeepOutcome();
+}
+
+final class Kept extends KeepOutcome {
+  const Kept();
+}
+
+final class KeepNotYet extends KeepOutcome {
+  const KeepNotYet();
+}
+
+final class KeepChangedAgain extends KeepOutcome {
+  const KeepChangedAgain();
+}
+
+final class KeepGone extends KeepOutcome {
+  const KeepGone();
+}
+
+final class KeepNotSaved extends KeepOutcome {
+  const KeepNotSaved(this.why);
+
+  final String why;
+}
+
+final class KeepOutOfScope extends KeepOutcome {
+  const KeepOutOfScope(this.why);
+
+  final String why;
+}
+
+final class KeepInDoubt extends KeepOutcome {
+  const KeepInDoubt();
+}
+
+Future<KeepOutcome> putMineBack(
+  LibraryStore store,
+  Account reader,
+  String strategyId,
+  List<ConflictRow> rows,
+) async {
+  final cloud = switch (await store.readStrategy(strategyId)) {
+    Found(value: StrategyContent(sync: final CloudStrategy cloud)) => cloud,
+    _ => null,
+  };
+  if (cloud == null) return const KeepNotSaved('the strategy is not stored');
+  final events = <QueueEvent>[];
+  for (final row in rows) {
+    if (!row.onScreen) continue;
+    final entry = cloud.queue.entry(row.opId);
+    if (entry is! PendingOp) return const KeepChangedAgain();
+    if (cloud.views[entry.id]?.state
+        case NeedsUser(reason: RefusedAsPageDeleted())
+        when !readSinceRefusal(cloud.queue, entry)) {
+      return const KeepNotYet();
+    }
+    events.add(UserKeptMine(
+      row.opId,
+      renamed(entry.op, const Uuid().v4()),
+      authored: const AuthoredNoRow(),
+      shownVersion: row.shown,
+    ));
+  }
+  if (events.isEmpty) return const KeepNotSaved('nothing held is on screen');
+  return switch (await store.record(reader, strategyId, events)) {
+    Saved(:final value) => _keepOutcomeOf([
+        for (final outcome in value.outcomes)
+          if (outcome case ReportNotApplicable(:final why)) why,
+      ]),
+    NothingToSave() => const KeepNotSaved('nothing to save'),
+    Refused(:final reason) => KeepNotSaved('$reason'),
+    NotSaved(:final failure) => KeepNotSaved('$failure'),
+    SaveInDoubt() => const KeepInDoubt(),
+  };
+}
+
+KeepOutcome _keepOutcomeOf(List<Inapplicable> why) {
+  final outcomes = why.map(_keepOutcomeOfOne).toList();
+  for (final first in [
+    (KeepOutcome outcome) => outcome is KeepOutOfScope,
+    (KeepOutcome outcome) => outcome is KeepGone,
+    (KeepOutcome outcome) => outcome is KeepChangedAgain,
+    (KeepOutcome outcome) => outcome is KeepNotYet,
+    (KeepOutcome outcome) => outcome is KeepNotSaved,
+  ]) {
+    if (outcomes.where(first).firstOrNull case final outcome?) return outcome;
+  }
+  return const Kept();
+}
+
+KeepOutcome _keepOutcomeOfOne(Inapplicable why) => switch (why) {
+      RowNotReadYet() => const KeepNotYet(),
+      RowChangedAgain() => const KeepChangedAgain(),
+      RowGone() => const KeepGone(),
+      ReplacementOutOfScope() => KeepOutOfScope('$why'),
+      NoSuchOp() ||
+      NotInThatState() ||
+      HeldBack() ||
+      NoSuchAttempt() ||
+      NotInAttempt() ||
+      NotOfAnotherLife() ||
+      OpIdTaken() ||
+      AlreadyHeld() ||
+      NotJson() ||
+      StandingBlocks() ||
+      OutOfOrder() ||
+      OtherClient() ||
+      OtherEntity() ||
+      PageBeingRestored() ||
+      StartedInAnotherLife() ||
+      OlderResult() ||
+      SameResult() ||
+      AnswerAlreadyHandled() ||
+      NothingSetAsideToDiscard() ||
+      NothingClaimed() ||
+      ConnectionAlreadyEnded() ||
+      FromAnEndedSession() =>
+        KeepNotSaved('$why'),
+    };

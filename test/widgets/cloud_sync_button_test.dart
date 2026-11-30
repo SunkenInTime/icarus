@@ -36,7 +36,10 @@ import 'package:icarus/strategy/store_page_structure.dart'
     show OfferedPage, StorePageStructure, storePageStructureProvider;
 import 'package:icarus/strategy/strategy_page_source.dart'
     show storeOwnedOpenProvider;
-import 'package:icarus_library/icarus_library.dart' show DeletedByYou;
+import 'package:icarus_library/icarus_library.dart' show DeletedByYou, Version;
+import 'package:icarus/strategy/store_sync_face.dart' show HeldForYou;
+import 'package:icarus/strategy/store_choices.dart'
+    show ConflictRow, HeldKind, Kept;
 import 'package:icarus/widgets/client_upgrade_button.dart';
 import 'package:icarus/widgets/cloud_sync_button.dart';
 import 'package:icarus/widgets/editor_toolbar.dart';
@@ -2607,6 +2610,90 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('This page was deleted'), findsOneWidget);
+    });
+  });
+
+  group('a held change the store owns', () {
+    ConflictRow held({bool onScreen = true, int shown = 1}) => (
+          opId: 'held-move',
+          pageId: 'page-1',
+          onScreen: onScreen,
+          kind: HeldKind.conflict,
+          coveredByMine: false,
+          shown: Version(shown),
+        );
+
+    Future<(StateController<List<ConflictRow>>, List<List<ConflictRow>>)>
+        pumpHeld(WidgetTester tester) async {
+      final rows = StateProvider<List<ConflictRow>>((ref) => [held()]);
+      final kept = <List<ConflictRow>>[];
+      final container = ProviderContainer(overrides: [
+        strategyProvider.overrideWith(_CloudStrategyProvider.new),
+        strategyOpQueueProvider.overrideWith(_SettledOpQueue.new),
+        strategyPageSessionProvider
+            .overrideWith(() => _DeletedPageSession(leaves: true)),
+        cloudMediaUploadQueueProvider.overrideWith(_EmptyMediaQueue.new),
+        convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
+        storeSyncFaceProvider.overrideWithValue(
+          HeldForYou(const {HeldFor.conflict: 1}),
+        ),
+        storeConflictRowsProvider.overrideWith((ref) => ref.watch(rows)),
+        storeHeldGoneProvider.overrideWith((ref) => Stream.value(<String>{})),
+        convexConnectionSnapshotProvider.overrideWithValue(true),
+        storeKeepProvider.overrideWithValue((pressed) async {
+          kept.add(pressed);
+          return const Kept();
+        }),
+      ]);
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const ShadApp(
+            home: Scaffold(
+              body: CloudSyncButton(style: kEditorToolbarButtonStyle),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(_syncButton('attention'));
+      await tester.pumpAndSettle();
+      return (container.read(rows.notifier), kept);
+    }
+
+    testWidgets(
+        'a held change on screen offers Put mine back, and the press hands '
+        'that change to the keep', (tester) async {
+      final (_, kept) = await pumpHeld(tester);
+      expect(find.text('Put mine back'), findsOneWidget);
+      await tester.tap(find.text('Put mine back'));
+      await tester.pumpAndSettle();
+      expect(kept.single.single.opId, 'held-move');
+    });
+
+    testWidgets(
+        'a page switch while the popover is open closes it, and nothing is '
+        'kept', (tester) async {
+      final (rows, kept) = await pumpHeld(tester);
+      expect(find.text('Discard mine'), findsOneWidget);
+      rows.state = [held(onScreen: false)];
+      await tester.pumpAndSettle();
+      expect(find.text('Discard mine'), findsNothing);
+      expect(find.text('Put mine back'), findsNothing);
+      expect(kept, isEmpty);
+    });
+
+    testWidgets(
+        'a press after the rows changed under the open popover keeps nothing',
+        (tester) async {
+      final (rows, kept) = await pumpHeld(tester);
+      final button = find.text('Put mine back');
+      expect(button, findsOneWidget);
+      rows.state = [held(shown: 2)];
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(kept, isEmpty);
     });
   });
 }

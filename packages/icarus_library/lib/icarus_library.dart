@@ -93,6 +93,7 @@ export 'src/cloud/op_facts.dart'
         sendForm,
         expectedOf,
         pagesNeeded,
+        renamed,
         checkKindOf,
         CheckKind,
         entityOf,
