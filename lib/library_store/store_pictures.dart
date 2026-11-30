@@ -127,9 +127,7 @@ Future<bool> _keepsNoChange(
         LibraryStore store, String strategyPublicId) async =>
     switch (await store.readStrategy(strategyPublicId)) {
       Found(value: StrategyContent(sync: CloudStrategy(:final queue))) =>
-        queue.entries.isEmpty &&
-            queue.landed.isEmpty &&
-            queue.strategy.setAside is NothingSetAside,
+        queue.entries.isEmpty && queue.strategy.setAside is NothingSetAside,
       Found(value: StrategyContent(sync: LocalStrategy())) ||
       NotFound() =>
         true,
