@@ -2673,27 +2673,27 @@ void main() {
     });
 
     testWidgets(
-        'a page switch while the popover is open leaves no keep button, and '
-        'offers Go to that page', (tester) async {
+        'a page switch while the popover is open closes it, and nothing is '
+        'kept', (tester) async {
       final (rows, kept) = await pumpHeld(tester);
+      expect(find.text('Discard mine'), findsOneWidget);
       rows.state = [held(onScreen: false)];
       await tester.pumpAndSettle();
+      expect(find.text('Discard mine'), findsNothing);
       expect(find.text('Put mine back'), findsNothing);
-      expect(find.text('Go to that page'), findsOneWidget);
       expect(kept, isEmpty);
     });
 
     testWidgets(
-        'the canvas applying a newer version while the popover is open '
-        'redraws it, and the press keeps the version shown when it opened',
+        'a press after the rows changed under the open popover keeps nothing',
         (tester) async {
       final (rows, kept) = await pumpHeld(tester);
+      final button = find.text('Put mine back');
+      expect(button, findsOneWidget);
       rows.state = [held(shown: 2)];
+      await tester.tap(button);
       await tester.pumpAndSettle();
-      expect(find.text('Put mine back'), findsOneWidget);
-      await tester.tap(find.text('Put mine back'));
-      await tester.pumpAndSettle();
-      expect(kept.single.single.shown, const Version(1));
+      expect(kept, isEmpty);
     });
   });
 }

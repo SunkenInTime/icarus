@@ -11,7 +11,7 @@ import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart'
-    show canvasSnapshotProvider, strategyPageSessionProvider;
+    show strategyPageSessionProvider;
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/text_draft_provider.dart';
@@ -409,16 +409,13 @@ String offlineSyncLabel(AppLocalizations l10n, int waiting) => waiting == 0
     : l10n.syncStatusOfflineChangesSaved(waiting);
 
 final storeConflictRowsProvider = Provider<List<ConflictRow>>((ref) {
-  final applied = ref.watch(canvasSnapshotProvider);
-  final page = ref.watch(
-    strategyPageSessionProvider.select((state) => state.activePageId),
-  );
-  if (applied == null || applied.activePage?.page.publicId != page) {
-    return const [];
-  }
+  final drawn = ref.watch(remoteEditorSnapshotProvider).valueOrNull;
+  if (drawn == null) return const [];
   return conflictRowsAsDrawn(
-    ref.read(remoteEditorSnapshotProvider.notifier).storeReadOf(applied),
-    page,
+    ref.read(remoteEditorSnapshotProvider.notifier).storeReadOf(drawn),
+    ref.watch(
+      strategyPageSessionProvider.select((state) => state.activePageId),
+    ),
   );
 });
 

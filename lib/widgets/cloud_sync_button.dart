@@ -155,9 +155,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
 
   Future<void> _handlePressed(_SyncStatus status) async {
     if (status == _SyncStatus.attention) {
-      _choice = _popoverController.isOpen
-          ? null
-          : const KeepChoice().seen(_drawnRows);
+      _choice = _popoverController.isOpen ? null : KeepChoice(_drawnRows);
       _popoverController.toggle();
       return;
     }
@@ -191,7 +189,10 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
   }
 
   Future<void> _keep(List<ConflictRow> rows) async {
-    if (_isResolving) return;
+    if (_isResolving ||
+        !(_choice?.shows(ref.read(storeConflictRowsProvider)) ?? false)) {
+      return;
+    }
     final connected = ref.read(convexConnectionSnapshotProvider);
     setState(() {
       _isResolving = true;
@@ -215,7 +216,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     }
     setState(() {
       _isResolving = false;
-      _choice = (_choice ?? const KeepChoice().seen(_drawnRows))
+      _choice = (_choice ?? KeepChoice(_drawnRows))
           .answered(kept, connected: connected ?? false);
       switch (kept) {
         case Kept():
@@ -458,8 +459,9 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     );
     final storeFace = ref.watch(storeSyncFaceProvider);
     ref.listen(storeConflictRowsProvider, (_, next) {
-      if (_choice case final choice?) {
-        setState(() => _choice = choice.redrawn(next));
+      if (_choice case final choice? when !choice.shows(next)) {
+        _popoverController.hide();
+        setState(() => _choice = null);
       }
     });
     final conflictRows = _drawnRows = ref.watch(storeConflictRowsProvider);
@@ -532,8 +534,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         onDiscardMine: () => _storeChoice(discardMine),
         onDiscardPageBack: () => _storeChoice(discardPageBack),
         offer: keepOfferOf(
-          conflictRows,
-          _choice ?? const KeepChoice().seen(conflictRows),
+          _choice ?? KeepChoice(conflictRows),
           ref.watch(storeHeldGoneProvider).valueOrNull ?? const {},
         ),
         onKeep: (rows) => _keep(rows),

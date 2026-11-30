@@ -1,19 +1,8 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icarus/collab/collab_models.dart'
-    show
-        RemoteEditorSnapshot,
-        RemotePageSnapshot,
-        RemoteStrategyHeader,
-        RemoteStrategyShell;
-import 'package:icarus/providers/collab/cloud_sync_status_provider.dart'
-    show storeConflictRowsProvider;
-import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
-import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/strategy/store_choices.dart';
 import 'package:icarus_library/icarus_library.dart';
 
-import 'live_pages.dart' show deliver, remotePageOf;
+import 'live_pages.dart' show deliver;
 import 'sender_world.dart';
 import 'server_fixtures.dart' show pageId, servedAccount, strategyId;
 
@@ -70,21 +59,20 @@ void main() {
       );
 
   test(
-      '"not yet" waits only for the read: the drawing it brings ends the wait '
-      'and the version is taken again from it, as a reopened popover takes it',
+      '"not yet" leaves the button waiting until the read changes the rows, '
+      'which closes the popover; reopened, it offers the version that read drew',
       () {
     final open = [row('held', shown: const Version(1))];
     final read = [row('held', shown: const Version(2))];
-    var choice = const KeepChoice()
-        .seen(open)
-        .answered(const KeepNotYet(), connected: true);
-    expect(choice.waitsForRead, isTrue);
-    expect(keepOfferOf(open, choice, const {}).enabled, isFalse);
+    final choice =
+        KeepChoice(open).answered(const KeepNotYet(), connected: true);
+    expect(keepOfferOf(choice, const {}).enabled, isFalse);
+    expect(choice.shows(open), isTrue);
+    expect(choice.shows(read), isFalse);
 
-    choice = choice.redrawn(read);
-    expect(choice.waitsForRead, isFalse);
-    expect(choice.shown, {'held': const Version(2)});
-    expect(const KeepChoice().seen(read).shown, {'held': const Version(2)});
+    final reopened = keepOfferOf(KeepChoice(read), const {});
+    expect(reopened.enabled, isTrue);
+    expect(reopened.rows.single.shown, const Version(2));
   });
 
   test(
@@ -109,23 +97,21 @@ void main() {
       world.sender.release();
       world.settle(const Duration(seconds: 30));
       final open = conflictRowsAsDrawn(world.seenNow(), null);
-      var choice = const KeepChoice()
-          .seen(open)
-          .answered(const KeepNotYet(), connected: true);
-      expect(keepOfferOf(open, choice, const {}).rows, isNotEmpty);
+      final choice =
+          KeepChoice(open).answered(const KeepNotYet(), connected: true);
+      expect(keepOfferOf(choice, const {}).rows, isNotEmpty);
       expect(choice.waitsForRead, isTrue);
 
       deliver(world);
       final drawn = conflictRowsAsDrawn(world.seenNow(), null);
-      choice = choice.redrawn(drawn);
-      expect(choice.waitsForRead, isFalse);
+      expect(choice.shows(drawn), isFalse);
 
       KeepOutcome? kept;
       putMineBack(
         world.store,
         servedAccount,
         strategyId,
-        keepOfferOf(drawn, choice, const {}).rows,
+        keepOfferOf(KeepChoice(drawn), const {}).rows,
       ).then((value) => kept = value);
       world.settle(const Duration(seconds: 30));
       expect(kept, isA<Kept>());
@@ -191,8 +177,9 @@ void main() {
   });
 
   test(
-      'a press with the version frozen when the popover opened, after a '
-      'newer one was drawn, writes nothing and answers changed again', () {
+      'a keep answered changed again closes the popover once the newer '
+      'version is drawn, and the keep from the reopened popover goes through '
+      'with it', () {
     inWorld((world) {
       world.settle();
       world.sender.hold('the move waits');
@@ -202,107 +189,34 @@ void main() {
       world.settle(const Duration(seconds: 30));
       deliver(world);
       final open = conflictRowsAsDrawn(world.seenNow(), null);
-      final choice = const KeepChoice().seen(open);
-
       world.teammateMoves(2);
       deliver(world);
+
+      KeepOutcome? first;
+      putMineBack(
+        world.store,
+        servedAccount,
+        strategyId,
+        keepOfferOf(KeepChoice(open), const {}).rows,
+      ).then((value) => first = value);
+      world.settle(const Duration(seconds: 30));
+      expect(first, isA<KeepChangedAgain>());
+
       final drawn = conflictRowsAsDrawn(world.seenNow(), null);
-      final offer = keepOfferOf(drawn, choice, const {});
       expect(
-        offer.rows.map((row) => row.shown),
-        open.map((row) => row.shown),
-      );
-      expect(
-        drawn.map((row) => row.shown),
-        isNot(open.map((row) => row.shown)),
+        KeepChoice(open).answered(first!, connected: true).shows(drawn),
+        isFalse,
       );
 
-      KeepOutcome? kept;
-      putMineBack(world.store, servedAccount, strategyId, offer.rows)
-          .then((value) => kept = value);
+      KeepOutcome? again;
+      putMineBack(
+        world.store,
+        servedAccount,
+        strategyId,
+        keepOfferOf(KeepChoice(drawn), const {}).rows,
+      ).then((value) => again = value);
       world.settle(const Duration(seconds: 30));
-      expect(kept, isA<KeepChangedAgain>());
+      expect(again, isA<Kept>());
     });
   });
-
-  test(
-      'the rows the popover offers come from the snapshot the canvas applied, '
-      'not a newer one, and change when the canvas applies that one', () {
-    inWorld((world) {
-      world.settle();
-      world.sender.hold('the move waits');
-      world.commitMove(1);
-      world.teammateMoves(1);
-      world.sender.release();
-      world.settle(const Duration(seconds: 30));
-      deliver(world);
-      final readA = world.seenNow();
-      world.teammateMoves(2);
-      deliver(world);
-      final readB = world.seenNow();
-      RemoteEditorSnapshot snapshotOf(RemotePageSnapshot page) =>
-          RemoteEditorSnapshot(
-            shell: RemoteStrategyShell(
-              header: RemoteStrategyHeader(
-                publicId: strategyId,
-                name: 'Strategy',
-                mapData: 'ascent',
-                revision: 1,
-                createdAt: page.page.createdAt,
-                updatedAt: page.page.updatedAt,
-              ),
-              pages: [page.page],
-            ),
-            activePage: page,
-          );
-      final applied = snapshotOf(remotePageOf(world));
-      final newer = snapshotOf(remotePageOf(world));
-      final container = ProviderContainer(overrides: [
-        canvasSnapshotProvider.overrideWith((ref) => applied),
-        strategyPageSessionProvider.overrideWith(_OnPage.new),
-        remoteEditorSnapshotProvider.overrideWith(
-          () => _Drawn(newer, {applied: readA, newer: readB}),
-        ),
-      ]);
-      addTearDown(container.dispose);
-      final shownA =
-          conflictRowsAsDrawn(readA, pageId).map((row) => row.shown).toList();
-      final shownB =
-          conflictRowsAsDrawn(readB, pageId).map((row) => row.shown).toList();
-      expect(shownA, isNot(shownB));
-
-      expect(
-        container.read(storeConflictRowsProvider).map((row) => row.shown),
-        shownA,
-      );
-      container.read(canvasSnapshotProvider.notifier).state = newer;
-      expect(
-        container.read(storeConflictRowsProvider).map((row) => row.shown),
-        shownB,
-      );
-    });
-  });
-}
-
-class _OnPage extends StrategyPageSessionNotifier {
-  @override
-  StrategyPageSessionState build() => const StrategyPageSessionState(
-        activePageId: pageId,
-        availablePageIds: [pageId],
-        transitionState: PageTransitionState.idle,
-        isApplyingPage: false,
-      );
-}
-
-class _Drawn extends RemoteEditorSnapshotNotifier {
-  _Drawn(this.latest, this.reads);
-
-  final RemoteEditorSnapshot latest;
-  final Map<RemoteEditorSnapshot, StrategyRead> reads;
-
-  @override
-  Future<RemoteEditorSnapshot?> build() async => latest;
-
-  @override
-  StrategyRead? storeReadOf(RemoteEditorSnapshot snapshot) => reads[snapshot];
 }

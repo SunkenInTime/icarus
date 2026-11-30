@@ -409,60 +409,34 @@ List<ConflictRow> keepableRows(
 enum LastKeepAnswer { none, notYet, notYetOffline, changedAgain, gone }
 
 final class KeepChoice {
-  const KeepChoice({
-    this.shown = const {},
-    this.lastAnswer = LastKeepAnswer.none,
-    this.retakeOnDraw = false,
-  });
+  const KeepChoice(this.rows, {this.lastAnswer = LastKeepAnswer.none});
 
-  final Map<String, Version?> shown;
+  final List<ConflictRow> rows;
   final LastKeepAnswer lastAnswer;
-  final bool retakeOnDraw;
 
   bool get waitsForRead =>
       lastAnswer == LastKeepAnswer.notYet ||
       lastAnswer == LastKeepAnswer.notYetOffline;
 
-  KeepChoice seen(List<ConflictRow> rows) {
-    final fresh = [
-      for (final row in rows)
-        if (!shown.containsKey(row.opId)) row,
-    ];
-    if (fresh.isEmpty) return this;
-    return KeepChoice(
-      shown: {
-        ...shown,
-        for (final row in fresh) row.opId: row.shown,
-      },
-      lastAnswer: lastAnswer,
-      retakeOnDraw: retakeOnDraw,
-    );
-  }
+  bool shows(List<ConflictRow> drawn) =>
+      drawn.length == rows.length &&
+      [
+        for (final (index, row) in rows.indexed) row == drawn[index],
+      ].every((same) => same);
 
   KeepChoice answered(KeepOutcome outcome, {required bool connected}) =>
       switch (outcome) {
-        Kept() => const KeepChoice(),
         KeepNotYet() => KeepChoice(
-            shown: shown,
+            rows,
             lastAnswer: connected
                 ? LastKeepAnswer.notYet
                 : LastKeepAnswer.notYetOffline,
-            retakeOnDraw: true,
           ),
-        KeepChangedAgain() => KeepChoice(
-            shown: shown,
-            lastAnswer: LastKeepAnswer.changedAgain,
-            retakeOnDraw: true,
-          ),
-        KeepGone() => KeepChoice(shown: shown, lastAnswer: LastKeepAnswer.gone),
-        KeepNotSaved() || KeepOutOfScope() || KeepInDoubt() => this,
+        KeepChangedAgain() =>
+          KeepChoice(rows, lastAnswer: LastKeepAnswer.changedAgain),
+        KeepGone() => KeepChoice(rows, lastAnswer: LastKeepAnswer.gone),
+        Kept() || KeepNotSaved() || KeepOutOfScope() || KeepInDoubt() => this,
       };
-
-  KeepChoice redrawn(List<ConflictRow> rows) => retakeOnDraw
-      ? KeepChoice(
-          lastAnswer: waitsForRead ? LastKeepAnswer.none : lastAnswer,
-        ).seen(rows)
-      : seen(rows);
 }
 
 enum KeepButton { none, putMineBack, sendMine }
@@ -486,25 +460,8 @@ typedef KeepOffer = ({
   List<KeepNote> notes,
 });
 
-KeepOffer keepOfferOf(
-  List<ConflictRow> drawn,
-  KeepChoice choice,
-  Set<String> gone,
-) {
-  final rows = [
-    for (final row in drawn)
-      if (choice.shown.containsKey(row.opId))
-        (
-          opId: row.opId,
-          pageId: row.pageId,
-          onScreen: row.onScreen,
-          kind: row.kind,
-          coveredByMine: row.coveredByMine,
-          shown: choice.shown[row.opId],
-        )
-      else
-        row,
-  ];
+KeepOffer keepOfferOf(KeepChoice choice, Set<String> gone) {
+  final rows = choice.rows;
   final keepable = choice.lastAnswer == LastKeepAnswer.gone
       ? const <ConflictRow>[]
       : keepableRows(rows, gone: gone);

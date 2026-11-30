@@ -102,9 +102,6 @@ enum DeletedPageRestore {
   toldWhy,
 }
 
-final canvasSnapshotProvider =
-    StateProvider<RemoteEditorSnapshot?>((ref) => null);
-
 sealed class RestoreResult {
   const RestoreResult();
 }
@@ -206,11 +203,7 @@ final strategyPageSessionProvider =
 
 class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   _RemotePageHydrationKey? _lastHydratedRemotePageKey;
-  RemoteEditorSnapshot? get _lastAppliedRemoteSnapshot =>
-      ref.read(canvasSnapshotProvider);
-
-  set _lastAppliedRemoteSnapshot(RemoteEditorSnapshot? applied) =>
-      ref.read(canvasSnapshotProvider.notifier).state = applied;
+  RemoteEditorSnapshot? _lastAppliedRemoteSnapshot;
   bool _pendingRemoteReapply = false;
   bool _isResolvingConflicts = false;
   bool _remoteReapplyInFlight = false;
