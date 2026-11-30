@@ -106,6 +106,11 @@ void main() {
         StoreNeedsUser(1, const {HeldFor.otherAccount: 1}),
       ),
       (
+        'a read refused, with nothing unsent',
+        stored(Tally(standing: Standing.good, readsRefused: 1)),
+        StoreNeedsUser(0, const {HeldFor.unreadable: 0}),
+      ),
+      (
         'not read yet',
         storeAheadOfServerOf(CloudUnverified(OwnedBy(me)), SignedInAs(me)),
         const StoreUnverified(),
@@ -190,6 +195,11 @@ void main() {
         const StoreSyncFacts(
             open: StoreMatchesServer(), elsewhere: [StoreSending(4)]),
         const SendingWork(0),
+      ),
+      (
+        'held with nothing unsent',
+        StoreSyncFacts(open: StoreNeedsUser(0, const {HeldFor.unreadable: 0})),
+        HeldForYou(const {HeldFor.unreadable: 0}),
       ),
       (
         'held work',

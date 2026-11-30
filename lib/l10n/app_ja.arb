@@ -1484,7 +1484,7 @@
   "storeHeldOtherAccountBody": "これらの変更は別のアカウントでサインイン中に行われました。送信するにはそのアカウントでサインインしてください。",
   "storeHeldPageDeletedBody": "変更したページが削除されたため、そのページの{count, plural, other{{count}件の変更}}は保存されていません。変更はこのPCに残ります。",
   "storeHeldPageDeleteWaitsBody": "削除したページが最後に見た後に変更されたため、削除はまだ送信されていません。",
-  "storeHeldConflictBody": "チームメイトが先に同じものを変更したため、{count, plural, other{{count}件の変更}}は送信されていません。ページにはチームメイトの版が表示され、あなたの変更はこのPCに残ります。",
+  "storeHeldConflictBody": "チームメイトが先に同じものを変更したため、{count, plural, other{{count}件の変更}}は送信されていません。変更はこのPCに残ります。",
   "storeHeldRefusedBody": "サーバーが{count, plural, other{{count}件の変更}}を受け付けませんでした。変更はこのPCに残ります。",
   "storeHeldCannotTellBody": "Icarusは{count, plural, other{{count}件の変更}}を送信しましたが、届いたか確認できません。変更はこのPCに残ります。",
   "storeHeldSignInBody": "セッションが終了しました。再度サインインすると変更が送信されます。",

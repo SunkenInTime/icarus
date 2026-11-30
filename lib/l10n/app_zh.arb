@@ -1484,7 +1484,7 @@
   "storeHeldOtherAccountBody": "这些更改是在登录另一个账号时做出的。请登录该账号以发送它们。",
   "storeHeldPageDeletedBody": "你更改过的页面已被删除，因此其中的{count, plural, other{{count} 项更改}}没有保存。这些更改会保留在这台电脑上。",
   "storeHeldPageDeleteWaitsBody": "你删除的页面在你上次查看后有改动，因此删除尚未发送。",
-  "storeHeldConflictBody": "队友先修改了同一内容，因此{count, plural, other{{count} 项更改}}没有发送。页面显示队友的版本，你的更改会保留在这台电脑上。",
+  "storeHeldConflictBody": "队友先修改了同一内容，因此{count, plural, other{{count} 项更改}}没有发送。这些更改会保留在这台电脑上。",
   "storeHeldRefusedBody": "服务器没有接受{count, plural, other{{count} 项更改}}。这些更改会保留在这台电脑上。",
   "storeHeldCannotTellBody": "Icarus 已发送{count, plural, other{{count} 项更改}}，但无法确认是否送达。这些更改会保留在这台电脑上。",
   "storeHeldSignInBody": "你的会话已结束。重新登录后会发送你的更改。",

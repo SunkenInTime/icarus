@@ -177,6 +177,22 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     }
   }
 
+  Future<void> _retryPictures() async {
+    if (_isResolving) return;
+    setState(() {
+      _isResolving = true;
+      _resolutionError = null;
+    });
+    _popoverController.hide();
+    try {
+      await ref
+          .read(cloudMediaUploadQueueProvider.notifier)
+          .retryNow(ignoreBackoff: true);
+    } finally {
+      if (mounted) setState(() => _isResolving = false);
+    }
+  }
+
   Future<void> _useCloudVersions() async {
     if (_isResolving) return;
     final l10n = context.l10n;
@@ -416,6 +432,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         isResolving: _isResolving,
         resolutionError: _resolutionError,
         onRetry: _retry,
+        onRetryPictures: _retryPictures,
         onUseCloudVersions: _useCloudVersions,
         onKeepBoth: _keepBoth,
         onKeepHeldPages: () => _keepHeldPages(heldDeletes),
@@ -590,6 +607,7 @@ class _SyncStatusPopover extends StatelessWidget {
     required this.isResolving,
     required this.resolutionError,
     required this.onRetry,
+    required this.onRetryPictures,
     required this.onUseCloudVersions,
     required this.onKeepBoth,
     required this.onKeepHeldPages,
@@ -632,6 +650,7 @@ class _SyncStatusPopover extends StatelessWidget {
   final bool isResolving;
   final String? resolutionError;
   final Future<void> Function() onRetry;
+  final Future<void> Function() onRetryPictures;
   final Future<void> Function() onUseCloudVersions;
   final Future<void> Function() onKeepBoth;
   final Future<void> Function() onKeepHeldPages;
@@ -709,7 +728,18 @@ class _SyncStatusPopover extends StatelessWidget {
       return _layout(
         context,
         explanation: storeSyncExplanation(l10n, face),
-        actions: null,
+        actions:
+            face is HeldForYou && face.held.containsKey(HeldFor.picturesFailed)
+                ? Align(
+                    alignment: Alignment.centerRight,
+                    child: ShadButton(
+                      size: ShadButtonSize.sm,
+                      expands: false,
+                      onPressed: isResolving ? null : onRetryPictures,
+                      child: Text(l10n.syncButtonRetrySync),
+                    ),
+                  )
+                : null,
       );
     }
     final acts = status == _SyncStatus.attention &&

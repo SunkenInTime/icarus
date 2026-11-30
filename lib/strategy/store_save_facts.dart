@@ -51,7 +51,7 @@ final class StoreNeedsUser extends StoreAheadOfServer {
   StoreNeedsUser(this.ops, Map<HeldFor, int> held)
       : held = Map.unmodifiable({
           for (final why in HeldFor.values)
-            if ((held[why] ?? 0) > 0) why: held[why]!,
+            if (held[why] case final count?) why: count,
         });
 
   final int ops;
@@ -154,7 +154,9 @@ Map<HeldFor, int> _heldOf(Tally tally) {
     };
     if (why != null) held[why] = (held[why] ?? 0) + count;
   }
-  return held.isEmpty ? {HeldFor.refused: tally.needingYou} : held;
+  return held.isEmpty && tally.needingYou > 0
+      ? {HeldFor.refused: tally.needingYou}
+      : held;
 }
 
 StoreAheadOfServer storeAheadOfServerIn(

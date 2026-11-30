@@ -6851,7 +6851,7 @@
   "@storeSyncAnswerUnknownTooltip": {
     "description": "Draft for Dara. Sync button tooltip when changes were sent but the server's answer was lost, and Icarus is asking again."
   },
-  "storeSyncAnswerUnknownBody": "Icarus sent {count, plural, =1{1 change} other{{count} changes}} but didn't hear back. It's checking with the server. Keep Icarus open until this says synced.",
+  "storeSyncAnswerUnknownBody": "{count, plural, =1{Icarus sent 1 change but didn't hear back.} other{Icarus sent {count} changes but didn't hear back.}} It's checking with the server. Keep Icarus open until this says synced.",
   "@storeSyncAnswerUnknownBody": {
     "description": "Draft for Dara. Sync popover body when changes were sent but the server's answer was lost.",
     "placeholders": {
@@ -6933,7 +6933,7 @@
   "@storeHeldUnreadableBody": {
     "description": "Draft for Dara. Sync popover body: changes saved on this computer can't be read."
   },
-  "storeHeldStrategyDeletedBody": "This strategy was deleted, so {count, plural, =1{1 change} other{{count} changes}} can't be saved to it. They stay on this computer.",
+  "storeHeldStrategyDeletedBody": "{count, plural, =1{This strategy was deleted, so 1 change can't be saved to it. It stays on this computer.} other{This strategy was deleted, so {count} changes can't be saved to it. They stay on this computer.}}",
   "@storeHeldStrategyDeletedBody": {
     "description": "Draft for Dara. Sync popover body: the strategy was deleted on the server.",
     "placeholders": {
@@ -6942,7 +6942,7 @@
       }
     }
   },
-  "storeHeldAccessLostBody": "You no longer have access to this strategy, so {count, plural, =1{1 change} other{{count} changes}} weren't saved. They stay on this computer and are sent if you get access back.",
+  "storeHeldAccessLostBody": "{count, plural, =1{You no longer have access to this strategy, so 1 change wasn't saved. It stays on this computer and is sent if you get access back.} other{You no longer have access to this strategy, so {count} changes weren't saved. They stay on this computer and are sent if you get access back.}}",
   "@storeHeldAccessLostBody": {
     "description": "Draft for Dara. Sync popover body: the player was removed from the strategy.",
     "placeholders": {
@@ -6955,7 +6955,7 @@
   "@storeHeldViewOnlyBody": {
     "description": "Draft for Dara. Sync popover body: the player was made a viewer. Draft from #1001."
   },
-  "storeHeldReplacedBody": "This strategy was replaced in the cloud, so {count, plural, =1{1 change} other{{count} changes}} were set aside. They stay on this computer.",
+  "storeHeldReplacedBody": "{count, plural, =1{This strategy was replaced in the cloud, so 1 change was set aside. It stays on this computer.} other{This strategy was replaced in the cloud, so {count} changes were set aside. They stay on this computer.}}",
   "@storeHeldReplacedBody": {
     "description": "Draft for Dara. Sync popover body: the strategy was deleted and made again in the cloud.",
     "placeholders": {
@@ -6968,7 +6968,7 @@
   "@storeHeldOtherAccountBody": {
     "description": "Draft for Dara. Sync popover body: the work belongs to another account."
   },
-  "storeHeldPageDeletedBody": "A page you changed was deleted, so {count, plural, =1{1 change} other{{count} changes}} on it weren't saved. They stay on this computer.",
+  "storeHeldPageDeletedBody": "{count, plural, =1{A page you changed was deleted, so 1 change on it wasn't saved. It stays on this computer.} other{A page you changed was deleted, so {count} changes on it weren't saved. They stay on this computer.}}",
   "@storeHeldPageDeletedBody": {
     "description": "Draft for Dara. Sync popover body: the page the work was on was deleted.",
     "placeholders": {
@@ -6981,7 +6981,7 @@
   "@storeHeldPageDeleteWaitsBody": {
     "description": "Draft for Dara. Sync popover body: a page delete waits because the page changed."
   },
-  "storeHeldConflictBody": "A teammate changed the same thing first, so {count, plural, =1{1 change} other{{count} changes}} weren't sent. The page shows their version; yours stay on this computer.",
+  "storeHeldConflictBody": "{count, plural, =1{A teammate changed the same thing first, so 1 change wasn't sent. It stays on this computer.} other{A teammate changed the same thing first, so {count} changes weren't sent. They stay on this computer.}}",
   "@storeHeldConflictBody": {
     "description": "Draft for Dara. Sync popover body: a teammate changed the same thing first.",
     "placeholders": {
@@ -6990,7 +6990,7 @@
       }
     }
   },
-  "storeHeldRefusedBody": "The server didn't accept {count, plural, =1{1 change} other{{count} changes}}. They stay on this computer.",
+  "storeHeldRefusedBody": "{count, plural, =1{The server didn't accept 1 change. It stays on this computer.} other{The server didn't accept {count} changes. They stay on this computer.}}",
   "@storeHeldRefusedBody": {
     "description": "Draft for Dara. Sync popover body: the server refused the work.",
     "placeholders": {
@@ -6999,7 +6999,7 @@
       }
     }
   },
-  "storeHeldCannotTellBody": "Icarus sent {count, plural, =1{1 change} other{{count} changes}} but can't tell whether they arrived. They stay on this computer.",
+  "storeHeldCannotTellBody": "{count, plural, =1{Icarus sent 1 change but can't tell whether it arrived. It stays on this computer.} other{Icarus sent {count} changes but can't tell whether they arrived. They stay on this computer.}}",
   "@storeHeldCannotTellBody": {
     "description": "Draft for Dara. Sync popover body: Icarus can't tell whether the work reached the server.",
     "placeholders": {
