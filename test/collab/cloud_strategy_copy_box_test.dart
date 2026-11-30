@@ -162,6 +162,96 @@ void main() {
     );
   });
 
+  group('an answer the copy already holds', () {
+    late _CountingStore counting;
+
+    setUp(() => store = counting = _CountingStore());
+
+    test('is not written again for ten minutes after it was last written',
+        () async {
+      for (final second in [0, 60, 120, 300, 599]) {
+        await keepPage('a',
+            askedAt: second, elements: [agentRow('agent', 'a')]);
+        await store.writeShell(_scope, shellAnswer(['a']),
+            askedAt: _at(second), arrivedAt: _at(second));
+      }
+      expect(counting.writes, 2);
+      expect(
+        store.readPage(_scope, 'strategy', 'a')!.copiedAt!.isAtSameMomentAs(
+              _at(599),
+            ),
+        isTrue,
+      );
+      final restarted = MemoryCloudStrategyCopyStore(counting.values);
+      expect(
+        restarted
+            .readPage(_scope, 'strategy', 'a')!
+            .copiedAt!
+            .isAtSameMomentAs(_at(0)),
+        isTrue,
+      );
+    });
+
+    test('is written again after ten minutes, so the copy says when it was '
+        'seen', () async {
+      for (final second in [0, 300, 600, 900, 1200]) {
+        await keepPage('a',
+            askedAt: second, elements: [agentRow('agent', 'a')]);
+      }
+      expect(counting.writes, 3);
+      final restarted = MemoryCloudStrategyCopyStore(counting.values);
+      expect(
+        restarted
+            .readPage(_scope, 'strategy', 'a')!
+            .copiedAt!
+            .isAtSameMomentAs(_at(1200)),
+        isTrue,
+      );
+    });
+
+    test('is written at once when anything in it changed', () async {
+      await keepPage('a', askedAt: 0, elements: [agentRow('agent', 'a')]);
+      await keepPage('a',
+          askedAt: 5, elements: [agentRow('agent', 'a', revision: 2, x: 9)]);
+      await keepPage('a', askedAt: 6, elements: [
+        agentRow('agent', 'a', revision: 2, x: 9),
+        agentRow('other', 'a'),
+      ]);
+      await store.writeShell(_scope, shellAnswer(['a']),
+          askedAt: _at(0), arrivedAt: _at(0));
+      await store.writeShell(_scope, shellAnswer(['a', 'b'], revision: 2),
+          askedAt: _at(5), arrivedAt: _at(5));
+      expect(counting.writes, 5);
+      expect(store.readPage(_scope, 'strategy', 'a')!.elements, hasLength(2));
+      expect(store.readShell(_scope, 'strategy')!.pages, hasLength(2));
+    });
+
+    test('still counts as the last answer, so a slower one asked before it '
+        'drops nothing', () async {
+      final both = [agentRow('kept', 'a'), agentRow('other', 'a')];
+      await keepPage('a', askedAt: 0, elements: both);
+      await keepPage('a', askedAt: 10, elements: both);
+      final askedWhileOtherWasDeleted = [agentRow('kept', 'a')];
+      await keepPage('a',
+          askedAt: 5, arrivedAt: 12, elements: askedWhileOtherWasDeleted);
+      expect(
+        store.readPage(_scope, 'strategy', 'a')!.elements.map((e) => e.publicId),
+        ['kept', 'other'],
+      );
+    });
+
+    test('still lets an answer asked after it drop a row it lacks', () async {
+      final both = [agentRow('kept', 'a'), agentRow('other', 'a')];
+      await keepPage('a', askedAt: 0, elements: both);
+      await keepPage('a', askedAt: 10, elements: both);
+      await keepPage('a', askedAt: 15, elements: [agentRow('kept', 'a')]);
+      expect(
+        store.readPage(_scope, 'strategy', 'a')!.elements.map((e) => e.publicId),
+        ['kept'],
+      );
+    });
+  });
+
   for (final (name, open)
       in <(String, Future<CloudStrategyCopyStore> Function())>[
     ('memory', () async => MemoryCloudStrategyCopyStore()),
@@ -298,4 +388,14 @@ Future<CloudStrategyCopyStore> _openHiveStore() async {
     await dir.delete(recursive: true);
   });
   return HiveCloudStrategyCopyStore();
+}
+
+class _CountingStore extends MemoryCloudStrategyCopyStore {
+  var writes = 0;
+
+  @override
+  Future<void> writeEntry(String key, String value) {
+    writes++;
+    return super.writeEntry(key, value);
+  }
 }

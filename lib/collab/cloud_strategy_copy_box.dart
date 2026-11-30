@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce_flutter/adapters.dart';
 import 'package:icarus/collab/cloud_library_copy.dart';
@@ -13,6 +14,8 @@ import 'package:icarus/const/hive_boxes.dart';
 /// The version of every entry in the copy. An entry at any other version,
 /// older or newer, is read as absent: the copy is a cache, never a record.
 const cloudStrategyCopyVersion = 1;
+
+const _rewriteUnchangedPageAfter = Duration(minutes: 10);
 
 /// A copy on this computer of the cloud strategies the signed-in account
 /// can open, read when the server can't answer.
@@ -40,6 +43,8 @@ abstract class CloudStrategyCopyStore implements CloudAccountCopy {
   Future<void> deleteEntries(Iterable<String> keys);
   Iterable<String> get entryKeys;
 
+  final _confirmedAt = <String, int>{};
+
   /// The strategy's shell as last kept, or null when none is kept or it
   /// does not decode.
   RemoteStrategyShell? readShell(CloudCopyScope scope, String strategyId) {
@@ -60,16 +65,17 @@ abstract class CloudStrategyCopyStore implements CloudAccountCopy {
     String strategyId,
     String pageId,
   ) {
-    final raw = readEntry(_pageKey(scope, strategyId, pageId));
+    final key = _pageKey(scope, strategyId, pageId);
+    final raw = readEntry(key);
     final answer = _answer(raw);
     if (answer == null) return null;
-    final arrivedAt = _entry(raw)?['arrivedAt'];
+    final arrivedAt = _later(_storedArrival(raw), _confirmedAt[key]);
     try {
       final page = pageSnapshotFromCopy(
         ConvexValue.fromDart(answer),
-        copiedAt: arrivedAt is num
-            ? DateTime.fromMillisecondsSinceEpoch(arrivedAt.toInt())
-            : null,
+        copiedAt: arrivedAt == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(arrivedAt),
       );
       return page.page.publicId == pageId &&
               page.page.strategyPublicId == strategyId
@@ -277,9 +283,7 @@ abstract class CloudStrategyCopyStore implements CloudAccountCopy {
 
   Future<void> deleteStrategy(CloudCopyScope scope, String strategyId) {
     final prefix = _strategyPrefix(scope, strategyId);
-    return deleteEntries(
-      entryKeys.where((key) => key.startsWith(prefix)).toList(),
-    );
+    return _delete(entryKeys.where((key) => key.startsWith(prefix)).toList());
   }
 
   /// Deletes every entry that isn't [keep]'s deployment and account, or
@@ -287,7 +291,7 @@ abstract class CloudStrategyCopyStore implements CloudAccountCopy {
   /// touched.
   @override
   Future<void> deleteAllExcept(CloudCopyScope? keep) {
-    return deleteEntries([
+    return _delete([
       for (final key in entryKeys)
         if (keep == null || !key.startsWith(keep.storageKeyPrefix)) key,
     ]);
@@ -295,6 +299,11 @@ abstract class CloudStrategyCopyStore implements CloudAccountCopy {
 
   // Each merge reads the entry and writes the result with no await in
   // between, so two writes of one entry can never interleave.
+
+  Future<void> _delete(List<String> keys) {
+    keys.forEach(_confirmedAt.remove);
+    return deleteEntries(keys);
+  }
 
   Future<void> _mergeShell(
     CloudCopyScope scope,
@@ -325,8 +334,8 @@ abstract class CloudStrategyCopyStore implements CloudAccountCopy {
             key,
     ];
     return Future.wait([
-      writeEntry(key, _encodeEntry(merged)),
-      if (gone.isNotEmpty) deleteEntries(gone),
+      if (!_same(existing, merged)) writeEntry(key, _encodeEntry(merged)),
+      if (gone.isNotEmpty) _delete(gone),
     ]);
   }
 
@@ -340,9 +349,9 @@ abstract class CloudStrategyCopyStore implements CloudAccountCopy {
   }) {
     final key = _pageKey(scope, strategyId, pageId);
     final raw = readEntry(key);
-    final entry = _entry(raw);
     final existing = _answer(raw);
-    final previousArrival = (entry?['arrivedAt'] as num?)?.toInt();
+    final stored = _storedArrival(raw);
+    final previousArrival = _later(stored, _confirmedAt[key]);
     final trustAbsence = previousArrival == null ||
         askedAt.millisecondsSinceEpoch >= previousArrival;
     final merged = _mergedOrIncoming(
@@ -369,15 +378,14 @@ abstract class CloudStrategyCopyStore implements CloudAccountCopy {
       },
     );
     final arrived = arrivedAt.millisecondsSinceEpoch;
-    return writeEntry(
-      key,
-      _encodeEntry(
-        merged,
-        arrivedAt: previousArrival != null && previousArrival > arrived
-            ? previousArrival
-            : arrived,
-      ),
-    );
+    final latest = _later(previousArrival, arrived)!;
+    _confirmedAt[key] = latest;
+    if (stored != null &&
+        arrived - stored < _rewriteUnchangedPageAfter.inMilliseconds &&
+        _same(existing, merged)) {
+      return Future.value();
+    }
+    return writeEntry(key, _encodeEntry(merged, arrivedAt: latest));
   }
 }
 
@@ -505,6 +513,15 @@ Map<String, dynamic>? _entry(String? raw) {
     return null;
   }
 }
+
+int? _storedArrival(String? raw) =>
+    (_entry(raw)?['arrivedAt'] as num?)?.toInt();
+
+int? _later(int? one, int? other) =>
+    one == null || (other != null && other > one) ? other : one;
+
+bool _same(Map<String, dynamic>? existing, Map<String, dynamic> merged) =>
+    existing != null && const DeepCollectionEquality().equals(existing, merged);
 
 Map<String, dynamic>? _answer(String? raw) {
   final answer = _entry(raw)?['answer'];
