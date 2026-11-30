@@ -3132,6 +3132,9 @@ Future<void> _run(Map<String, dynamic> step) async {
       );
     case 'expectOldQueueEmpty':
       _log(expectOldQueueEmpty(c));
+    case 'expectChipTellsServer':
+      _log(await expectChipTellsServer(
+          c, shownSyncTooltip(), _cloudStore.lagging));
     case 'expectServerUnchanged':
       _log(await expectServerUnchanged(c, value as String));
     case 'expectCanvasIsTheStores':
@@ -3995,6 +3998,12 @@ Future<void> _run(Map<String, dynamic> step) async {
           .length;
       if (dead != value) throw StateError('$dead dead agents, expected $value');
     case 'expectImages':
+      final imagesBy = DateTime.now().add(Duration(
+          milliseconds: (((step['seconds'] ?? 0) as num) * 1000).round()));
+      while (c.read(placedImageProvider).images.length != value &&
+          DateTime.now().isBefore(imagesBy)) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
       final images = c.read(placedImageProvider).images.length;
       final inLineups = [
         for (final link in c.read(lineUpProvider).links) ...link.images,

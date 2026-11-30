@@ -11,15 +11,65 @@ final class StoreMatchesServer extends StoreAheadOfServer {
 }
 
 final class StoreSending extends StoreAheadOfServer {
-  const StoreSending(this.ops);
+  const StoreSending(this.ops, {this.answerUnknown = false});
 
   final int ops;
+  final bool answerUnknown;
+
+  @override
+  bool operator ==(Object other) =>
+      other is StoreSending &&
+      other.ops == ops &&
+      other.answerUnknown == answerUnknown;
+
+  @override
+  int get hashCode => Object.hash(StoreSending, ops, answerUnknown);
+
+  @override
+  String toString() => 'StoreSending($ops, answerUnknown: $answerUnknown)';
+}
+
+enum HeldFor {
+  notConfirmedHere,
+  unreadable,
+  upgradeRequired,
+  strategyDeleted,
+  accessLost,
+  viewOnly,
+  replaced,
+  otherAccount,
+  pageDeleted,
+  pageDeleteWaits,
+  conflict,
+  refused,
+  cannotTell,
+  picturesFailed,
+  signInAgain,
+  elsewhere,
 }
 
 final class StoreNeedsUser extends StoreAheadOfServer {
-  const StoreNeedsUser(this.ops);
+  StoreNeedsUser(this.ops, Map<HeldFor, int> held)
+      : held = Map.unmodifiable({
+          for (final why in HeldFor.values)
+            if (held[why] case final count?) why: count,
+        });
 
   final int ops;
+  final Map<HeldFor, int> held;
+
+  @override
+  bool operator ==(Object other) =>
+      other is StoreNeedsUser &&
+      other.ops == ops &&
+      other.held.length == held.length &&
+      held.entries.every((entry) => other.held[entry.key] == entry.value);
+
+  @override
+  int get hashCode => Object.hash(StoreNeedsUser, ops, held.length);
+
+  @override
+  String toString() => 'StoreNeedsUser($ops, $held)';
 }
 
 final class StoreUnverified extends StoreAheadOfServer {
@@ -56,25 +106,59 @@ StoreAheadOfServer storeAheadOfServerOf(SummarySync sync, SignedIn signedIn) =>
           AllSaved() => const StoreMatchesServer(),
           Outstanding(:final face, :final tally) => switch (face) {
               Face.offline ||
-              Face.answerUnknown ||
               Face.sending ||
               Face.awaitingResult =>
                 StoreSending(tally.unsentWork),
+              Face.answerUnknown => StoreSending(
+                  tally.unsentWork,
+                  answerUnknown: true,
+                ),
               Face.ownerUnreadable ||
+              Face.unreadableWork =>
+                _heldAll(tally, HeldFor.unreadable),
               Face.signedOut ||
               Face.heldForAnotherAccount ||
-              Face.notThisAccount ||
-              Face.deletedOnServer ||
-              Face.editAccessLost ||
-              Face.unreadableWork ||
-              Face.strategyReplaced ||
-              Face.needsYou ||
-              Face.upgradeRequired =>
-                StoreNeedsUser(tally.unsentWork),
+              Face.notThisAccount =>
+                _heldAll(tally, HeldFor.otherAccount),
+              Face.deletedOnServer => _heldAll(tally, HeldFor.strategyDeleted),
+              Face.editAccessLost => _heldAll(tally, HeldFor.accessLost),
+              Face.upgradeRequired => _heldAll(tally, HeldFor.upgradeRequired),
+              Face.strategyReplaced => StoreNeedsUser(tally.unsentWork, {
+                  ..._heldOf(tally),
+                  HeldFor.replaced: tally.setAside,
+                }),
+              Face.needsYou => StoreNeedsUser(tally.unsentWork, _heldOf(tally)),
             },
         },
       CloudUnverified() || KeptHere() => const StoreUnverified(),
     };
+
+StoreNeedsUser _heldAll(Tally tally, HeldFor why) =>
+    StoreNeedsUser(tally.unsentWork, {why: tally.unsentWork});
+
+Map<HeldFor, int> _heldOf(Tally tally) {
+  final held = <HeldFor, int>{};
+  for (final MapEntry(key: reason, value: count) in tally.attention.entries) {
+    final why = switch (reason) {
+      Attention.changedUnseen || Attention.rejectedByServer => HeldFor.conflict,
+      Attention.refusedAsPageDeleted => HeldFor.pageDeleted,
+      Attention.heldPageDelete => HeldFor.pageDeleteWaits,
+      Attention.failedOnServer ||
+      Attention.oversized ||
+      Attention.retiredFormat ||
+      Attention.retriesExhausted =>
+        HeldFor.refused,
+      Attention.serverForgotAnswer ||
+      Attention.writtenLongAgo =>
+        HeldFor.cannotTell,
+      Attention.waitingOnRefused => null,
+    };
+    if (why != null) held[why] = (held[why] ?? 0) + count;
+  }
+  return held.isEmpty && tally.needingYou > 0
+      ? {HeldFor.refused: tally.needingYou}
+      : held;
+}
 
 StoreAheadOfServer storeAheadOfServerIn(
   LibraryStore store,

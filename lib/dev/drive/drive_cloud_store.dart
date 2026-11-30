@@ -15,6 +15,7 @@ import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/placed_classes.dart';
+import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/library_rows/page_items.dart';
 import 'package:icarus/library_store/call_governor.dart' show WordFrom;
 import 'package:icarus/library_store/cloud_sender.dart';
@@ -46,6 +47,7 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_image_source.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
+import 'package:icarus/strategy/store_sync_face.dart';
 import 'package:icarus/strategy/strategy_import_export.dart'
     show cloudStrategyExporterProvider;
 import 'package:icarus/strategy/strategy_page_source.dart'
@@ -236,6 +238,62 @@ String expectOldQueueEmpty(ProviderContainer c) {
         '${queue.pending.length} pending, refused writes $refused');
   }
   return 'CLOUDSTORE nothing in the old queue for $open';
+}
+
+Future<String> expectChipTellsServer(
+  ProviderContainer c,
+  String? tooltip,
+  List<LaggingRow> lagging,
+) async {
+  final owner = c.read(storeOwnedProvider);
+  final open = c.read(strategyProvider).strategyId;
+  if (owner == null || owner.strategyId != open) {
+    throw StateError('$open is not store-owned');
+  }
+  final face = c.read(storeSyncFaceProvider);
+  final repository = c.read(convexStrategyRepositoryProvider);
+  final verdict = await _againstServer(
+    owner.store,
+    open!,
+    owner.reader,
+    (
+      pageList: (strategyId) => repository.readPageListAs(
+            strategyId,
+            accountSubject: owner.reader.subject,
+          ),
+      page: (strategyId, pageId) => repository.readPageAs(
+            strategyPublicId: strategyId,
+            pagePublicId: pageId,
+            accountSubject: owner.reader.subject,
+          ),
+    ),
+  );
+  final server = switch (verdict) {
+    Compared(:final differences, :final unjudged) => switch ([
+        for (final difference in differences ?? const <String>[])
+          if (excusedBy(difference, lagging) == null) difference,
+        ...unjudged,
+      ]) {
+        [] when differences != null => null,
+        final unexcused => 'differs: ${unexcused.join('; ')}',
+      },
+    NotCompared(:final why) => 'not compared: $why',
+  };
+  final l10n = c.read(l10nProvider);
+  final viewOnly = l10n.syncButtonViewOnlyTooltip('');
+  final shown = switch (tooltip) {
+    final shown? when shown.startsWith(viewOnly) =>
+      shown.substring(viewOnly.length),
+    final shown => shown,
+  };
+  final saysSynced = shown == l10n.syncButtonSyncedTooltip ||
+      (shown?.startsWith(l10n.syncButtonSyncedAtTooltip('')) ?? false);
+  final words = 'CHIP "${tooltip ?? 'no sync chip'}" as $face; the server '
+      '${server ?? 'holds what the store shows'}';
+  if ((face is AllOnServer || saysSynced) && server != null) {
+    throw StateError('the chip says synced and $words');
+  }
+  return words;
 }
 
 Future<String> expectServerUnchanged(ProviderContainer c, String name) async {

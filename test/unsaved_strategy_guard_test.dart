@@ -1186,7 +1186,10 @@ void main() {
 
       testWidgets('says refused work is chosen later from the sync button',
           (tester) async {
-        final guard = await leaving(tester, ahead: const StoreNeedsUser(1));
+        final guard = await leaving(
+          tester,
+          ahead: StoreNeedsUser(1, const {HeldFor.refused: 1}),
+        );
         expect(find.textContaining('choose what to keep'), findsOneWidget);
         await tester.tap(find.text('Stay here'));
         await tester.pumpAndSettle();

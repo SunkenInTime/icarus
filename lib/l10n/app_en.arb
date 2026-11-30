@@ -6838,5 +6838,190 @@
   "storeEditUndoneMapOrTheme": "the map or theme",
   "@storeEditUndoneMapOrTheme": {
     "description": "Draft for Dara. The {what} of storeEditUndone for the strategy's map or theme."
+  },
+  "storeSyncCheckingTooltip": "Checking what's saved…",
+  "@storeSyncCheckingTooltip": {
+    "description": "Draft for Dara. Sync button tooltip while Icarus can't yet tell whether the open strategy's work is on the server."
+  },
+  "storeSyncCheckingBody": "Icarus is checking what the server has. Keep Icarus open until this says synced.",
+  "@storeSyncCheckingBody": {
+    "description": "Draft for Dara. Sync popover body while Icarus can't yet tell whether the open strategy's work is on the server."
+  },
+  "storeSyncAnswerUnknownTooltip": "Sent · checking it arrived",
+  "@storeSyncAnswerUnknownTooltip": {
+    "description": "Draft for Dara. Sync button tooltip when changes were sent but the server's answer was lost, and Icarus is asking again."
+  },
+  "storeSyncAnswerUnknownBody": "{count, plural, =1{Icarus sent 1 change but didn't hear back.} other{Icarus sent {count} changes but didn't hear back.}} It's checking with the server. Keep Icarus open until this says synced.",
+  "@storeSyncAnswerUnknownBody": {
+    "description": "Draft for Dara. Sync popover body when changes were sent but the server's answer was lost.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "storeSyncHeldTooltip": "Sync needs attention · {reason}",
+  "@storeSyncHeldTooltip": {
+    "description": "Draft for Dara. Sync button tooltip when the store holds work for the player. {reason} is one of the storeHeld… phrases.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "storeHeldUnreadable": "some changes on this computer can't be read",
+  "@storeHeldUnreadable": {
+    "description": "Draft for Dara. Why work is held: changes saved on this computer can't be read."
+  },
+  "storeHeldUpgrade": "update Icarus to keep saving",
+  "@storeHeldUpgrade": {
+    "description": "Draft for Dara. Why work is held: the server needs a newer Icarus."
+  },
+  "storeHeldStrategyDeleted": "this strategy was deleted",
+  "@storeHeldStrategyDeleted": {
+    "description": "Draft for Dara. Why work is held: the strategy was deleted on the server."
+  },
+  "storeHeldAccessLost": "you no longer have access",
+  "@storeHeldAccessLost": {
+    "description": "Draft for Dara. Why work is held: the player was removed from the strategy."
+  },
+  "storeHeldViewOnly": "you can only view this strategy now",
+  "@storeHeldViewOnly": {
+    "description": "Draft for Dara. Why work is held: the player was made a viewer."
+  },
+  "storeHeldReplaced": "this strategy was replaced",
+  "@storeHeldReplaced": {
+    "description": "Draft for Dara. Why work is held: the strategy was deleted and made again in the cloud."
+  },
+  "storeHeldOtherAccount": "these changes belong to another account",
+  "@storeHeldOtherAccount": {
+    "description": "Draft for Dara. Why work is held: it was made while signed in to another account."
+  },
+  "storeHeldPageDeleted": "a page you changed was deleted",
+  "@storeHeldPageDeleted": {
+    "description": "Draft for Dara. Why work is held: its page was deleted."
+  },
+  "storeHeldPageDeleteWaits": "a page delete is waiting for you",
+  "@storeHeldPageDeleteWaits": {
+    "description": "Draft for Dara. Why work is held: a page delete waits because the page changed since the player last saw it."
+  },
+  "storeHeldConflict": "a teammate changed the same thing first",
+  "@storeHeldConflict": {
+    "description": "Draft for Dara. Why work is held: a teammate changed the same thing first."
+  },
+  "storeHeldRefused": "some changes couldn't be saved",
+  "@storeHeldRefused": {
+    "description": "Draft for Dara. Why work is held: the server refused it."
+  },
+  "storeHeldCannotTell": "Icarus can't tell if some changes were saved",
+  "@storeHeldCannotTell": {
+    "description": "Draft for Dara. Why work is held: Icarus can't tell whether it reached the server."
+  },
+  "storeHeldPictures": "some pictures couldn't be uploaded",
+  "@storeHeldPictures": {
+    "description": "Draft for Dara. Why work is held: picture uploads failed."
+  },
+  "storeHeldSignIn": "sign in again to keep saving",
+  "@storeHeldSignIn": {
+    "description": "Draft for Dara. Why work is held: the session ended."
+  },
+  "storeHeldElsewhere": "another strategy needs attention",
+  "@storeHeldElsewhere": {
+    "description": "Draft for Dara. Why work is held: work in another strategy needs the player."
+  },
+  "storeHeldUnreadableBody": "Icarus can't read some changes saved on this computer, so it can't send them. They stay on this computer.",
+  "@storeHeldUnreadableBody": {
+    "description": "Draft for Dara. Sync popover body: changes saved on this computer can't be read."
+  },
+  "storeHeldStrategyDeletedBody": "{count, plural, =1{This strategy was deleted, so 1 change can't be saved to it. It stays on this computer.} other{This strategy was deleted, so {count} changes can't be saved to it. They stay on this computer.}}",
+  "@storeHeldStrategyDeletedBody": {
+    "description": "Draft for Dara. Sync popover body: the strategy was deleted on the server.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "storeHeldAccessLostBody": "{count, plural, =1{You no longer have access to this strategy, so 1 change wasn't saved. It stays on this computer and is sent if you get access back.} other{You no longer have access to this strategy, so {count} changes weren't saved. They stay on this computer and are sent if you get access back.}}",
+  "@storeHeldAccessLostBody": {
+    "description": "Draft for Dara. Sync popover body: the player was removed from the strategy.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "storeHeldViewOnlyBody": "You can only view this strategy now, so your latest changes weren't saved. They stay on this computer and are sent if you can edit again.",
+  "@storeHeldViewOnlyBody": {
+    "description": "Draft for Dara. Sync popover body: the player was made a viewer. Draft from #1001."
+  },
+  "storeHeldReplacedBody": "{count, plural, =1{This strategy was replaced in the cloud, so 1 change was set aside. It stays on this computer.} other{This strategy was replaced in the cloud, so {count} changes were set aside. They stay on this computer.}}",
+  "@storeHeldReplacedBody": {
+    "description": "Draft for Dara. Sync popover body: the strategy was deleted and made again in the cloud.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "storeHeldOtherAccountBody": "These changes were made while signed in to another account. Sign in to that account to send them.",
+  "@storeHeldOtherAccountBody": {
+    "description": "Draft for Dara. Sync popover body: the work belongs to another account."
+  },
+  "storeHeldPageDeletedBody": "{count, plural, =1{A page you changed was deleted, so 1 change on it wasn't saved. It stays on this computer.} other{A page you changed was deleted, so {count} changes on it weren't saved. They stay on this computer.}}",
+  "@storeHeldPageDeletedBody": {
+    "description": "Draft for Dara. Sync popover body: the page the work was on was deleted.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "storeHeldPageDeleteWaitsBody": "A page you deleted changed since you last saw it, so the delete hasn't been sent.",
+  "@storeHeldPageDeleteWaitsBody": {
+    "description": "Draft for Dara. Sync popover body: a page delete waits because the page changed."
+  },
+  "storeHeldConflictBody": "{count, plural, =1{A teammate changed the same thing first, so 1 change wasn't sent. It stays on this computer.} other{A teammate changed the same thing first, so {count} changes weren't sent. They stay on this computer.}}",
+  "@storeHeldConflictBody": {
+    "description": "Draft for Dara. Sync popover body: a teammate changed the same thing first.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "storeHeldRefusedBody": "{count, plural, =1{The server didn't accept 1 change. It stays on this computer.} other{The server didn't accept {count} changes. They stay on this computer.}}",
+  "@storeHeldRefusedBody": {
+    "description": "Draft for Dara. Sync popover body: the server refused the work.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "storeHeldCannotTellBody": "{count, plural, =1{Icarus sent 1 change but can't tell whether it arrived. It stays on this computer.} other{Icarus sent {count} changes but can't tell whether they arrived. They stay on this computer.}}",
+  "@storeHeldCannotTellBody": {
+    "description": "Draft for Dara. Sync popover body: Icarus can't tell whether the work reached the server.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "storeHeldSignInBody": "Your session ended. Sign in again and your changes are sent.",
+  "@storeHeldSignInBody": {
+    "description": "Draft for Dara. Sync popover body: the session ended."
+  },
+  "storeHeldUpgradeBody": "The server needs a newer Icarus. Your changes stay on this computer until you update.",
+  "@storeHeldUpgradeBody": {
+    "description": "Draft for Dara. Sync popover body: the server needs a newer Icarus."
+  },
+  "storeHeldNotConfirmed": "Icarus couldn't confirm some changes were saved on this computer",
+  "@storeHeldNotConfirmed": {
+    "description": "Draft for Dara. Why work is held: a write to this computer was never confirmed."
+  },
+  "storeHeldNotConfirmedBody": "Icarus couldn't confirm that some changes were saved on this computer. Keep Icarus open.",
+  "@storeHeldNotConfirmedBody": {
+    "description": "Draft for Dara. Sync popover body: a write to this computer was never confirmed. Makes no promise the work stays."
   }
 }

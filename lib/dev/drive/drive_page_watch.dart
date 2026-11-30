@@ -259,7 +259,7 @@ String expectNoNewPageWatch(String tag) {
   return words;
 }
 
-String? _syncTooltip() {
+String? shownSyncTooltip() {
   String? tooltip;
   void visit(Element element) {
     if (element.widget
@@ -281,11 +281,11 @@ Future<String> expectSyncTooltip(String text, num seconds) async {
   final until = DateTime.now().add(
     Duration(milliseconds: (seconds * 1000).round()),
   );
-  while (!(_syncTooltip()?.startsWith(text) ?? false) &&
+  while (!(shownSyncTooltip()?.startsWith(text) ?? false) &&
       DateTime.now().isBefore(until)) {
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
-  final shown = _syncTooltip();
+  final shown = shownSyncTooltip();
   final words = 'SYNCTOOLTIP "${shown ?? 'no sync chip'}"';
   if (!(shown?.startsWith(text) ?? false)) {
     throw StateError('$words; expected it to start with "$text"');

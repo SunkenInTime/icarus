@@ -1,0 +1,223 @@
+import 'package:icarus/strategy/store_save_facts.dart';
+
+sealed class StoreSyncFace {
+  const StoreSyncFace();
+}
+
+final class AllOnServer extends StoreSyncFace {
+  const AllOnServer();
+
+  @override
+  bool operator ==(Object other) => other is AllOnServer;
+
+  @override
+  int get hashCode => (AllOnServer).hashCode;
+
+  @override
+  String toString() => 'AllOnServer';
+}
+
+final class StillTyping extends StoreSyncFace {
+  const StillTyping();
+
+  @override
+  bool operator ==(Object other) => other is StillTyping;
+
+  @override
+  int get hashCode => (StillTyping).hashCode;
+
+  @override
+  String toString() => 'StillTyping';
+}
+
+final class SendingWork extends StoreSyncFace {
+  const SendingWork(this.changes);
+
+  final int changes;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SendingWork && other.changes == changes;
+
+  @override
+  int get hashCode => Object.hash(SendingWork, changes);
+
+  @override
+  String toString() => 'SendingWork($changes)';
+}
+
+final class WaitingOffline extends StoreSyncFace {
+  const WaitingOffline(this.changes);
+
+  final int changes;
+
+  @override
+  bool operator ==(Object other) =>
+      other is WaitingOffline && other.changes == changes;
+
+  @override
+  int get hashCode => Object.hash(WaitingOffline, changes);
+
+  @override
+  String toString() => 'WaitingOffline($changes)';
+}
+
+final class AnswerUnknown extends StoreSyncFace {
+  const AnswerUnknown(this.changes);
+
+  final int changes;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AnswerUnknown && other.changes == changes;
+
+  @override
+  int get hashCode => Object.hash(AnswerUnknown, changes);
+
+  @override
+  String toString() => 'AnswerUnknown($changes)';
+}
+
+final class HeldForYou extends StoreSyncFace {
+  HeldForYou(Map<HeldFor, int> held)
+      : held = Map.unmodifiable({
+          for (final why in HeldFor.values)
+            if (held.containsKey(why)) why: held[why]!,
+        });
+
+  final Map<HeldFor, int> held;
+
+  HeldFor get leading => held.keys.first;
+
+  int get changes => held.values.fold(0, (sum, count) => sum + count);
+
+  @override
+  bool operator ==(Object other) =>
+      other is HeldForYou &&
+      other.held.length == held.length &&
+      held.entries.every((entry) => other.held[entry.key] == entry.value);
+
+  @override
+  int get hashCode => Object.hashAll([
+        for (final MapEntry(:key, :value) in held.entries) ...[key, value],
+      ]);
+
+  @override
+  String toString() => 'HeldForYou($held)';
+}
+
+final class SavingStopped extends StoreSyncFace {
+  const SavingStopped();
+
+  @override
+  bool operator ==(Object other) => other is SavingStopped;
+
+  @override
+  int get hashCode => (SavingStopped).hashCode;
+
+  @override
+  String toString() => 'SavingStopped';
+}
+
+final class CannotTellYet extends StoreSyncFace {
+  const CannotTellYet();
+
+  @override
+  bool operator ==(Object other) => other is CannotTellYet;
+
+  @override
+  int get hashCode => (CannotTellYet).hashCode;
+
+  @override
+  String toString() => 'CannotTellYet';
+}
+
+enum CloudSession { ready, offline, needsSignIn, starting }
+
+final class StoreSyncFacts {
+  const StoreSyncFacts({
+    this.storeStopped = false,
+    this.writeUnconfirmed = false,
+    this.workUnreadable = false,
+    this.upgradeRequired = false,
+    this.open,
+    this.viewOnly = false,
+    this.canvasAheadOfStore = false,
+    this.typing = false,
+    this.elsewhere = const [],
+    this.uploadsWaiting = 0,
+    this.uploadsFailed = 0,
+    this.queuesLoaded = true,
+    this.connected = true,
+    this.session = CloudSession.ready,
+    this.showsCopy = false,
+  });
+
+  final bool storeStopped;
+  final bool writeUnconfirmed;
+  final bool workUnreadable;
+  final bool upgradeRequired;
+  final StoreAheadOfServer? open;
+  final bool viewOnly;
+  final bool canvasAheadOfStore;
+  final bool typing;
+  final List<StoreAheadOfServer> elsewhere;
+  final int uploadsWaiting;
+  final int uploadsFailed;
+  final bool queuesLoaded;
+  final bool connected;
+  final CloudSession session;
+  final bool showsCopy;
+}
+
+StoreSyncFace storeSyncFaceOf(StoreSyncFacts facts) {
+  if (facts.storeStopped) return const SavingStopped();
+  final open = facts.open;
+  final openOps = switch (open) {
+    StoreSending(:final ops) || StoreNeedsUser(:final ops) => ops,
+    StoreMatchesServer() || StoreUnverified() || null => 0,
+  };
+  final held = <HeldFor, int>{};
+  void hold(HeldFor why, int count) => held[why] = (held[why] ?? 0) + count;
+  if (facts.writeUnconfirmed) hold(HeldFor.notConfirmedHere, 0);
+  if (facts.workUnreadable) hold(HeldFor.unreadable, 0);
+  if (facts.upgradeRequired) hold(HeldFor.upgradeRequired, openOps);
+  if (open case StoreNeedsUser(:final held)) {
+    for (final MapEntry(key: why, value: count) in held.entries) {
+      hold(
+        why == HeldFor.accessLost && facts.viewOnly ? HeldFor.viewOnly : why,
+        count,
+      );
+    }
+  }
+  if (facts.uploadsFailed > 0)
+    hold(HeldFor.picturesFailed, facts.uploadsFailed);
+  for (final other in facts.elsewhere.whereType<StoreNeedsUser>()) {
+    hold(HeldFor.elsewhere, other.ops);
+  }
+  if (held.isNotEmpty) return HeldForYou(held);
+  if (!facts.connected ||
+      facts.session == CloudSession.offline ||
+      facts.showsCopy) {
+    return WaitingOffline(openOps + facts.uploadsWaiting);
+  }
+  if (facts.session == CloudSession.needsSignIn) {
+    return HeldForYou({HeldFor.signInAgain: openOps});
+  }
+  if (facts.typing) return const StillTyping();
+  if (open case StoreSending(:final ops, answerUnknown: true)) {
+    return AnswerUnknown(ops);
+  }
+  if (facts.canvasAheadOfStore ||
+      open is StoreSending ||
+      facts.uploadsWaiting > 0 ||
+      facts.elsewhere.any((other) => other is StoreSending)) {
+    return SendingWork(openOps + facts.uploadsWaiting);
+  }
+  if (open is StoreUnverified ||
+      !facts.queuesLoaded ||
+      facts.session == CloudSession.starting) {
+    return const CannotTellYet();
+  }
+  return const AllOnServer();
+}
