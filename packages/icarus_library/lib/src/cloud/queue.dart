@@ -1087,6 +1087,47 @@ final class PageBeingRestored extends Inapplicable {
   String toString() => 'PageBeingRestored($pagePublicId)';
 }
 
+final class RowNotReadYet extends Inapplicable {
+  const RowNotReadYet(this.opId, {required this.named, required this.held});
+
+  final String opId;
+  final Version? named;
+  final Version? held;
+
+  @override
+  String toString() => 'RowNotReadYet($opId: named $named, held $held)';
+}
+
+final class RowGone extends Inapplicable {
+  const RowGone(this.opId, {required this.held});
+
+  final String opId;
+  final Version? held;
+
+  @override
+  String toString() => 'RowGone($opId: held $held)';
+}
+
+final class RowChangedAgain extends Inapplicable {
+  const RowChangedAgain(this.opId, {required this.shown, required this.held});
+
+  final String opId;
+  final Version? shown;
+  final Version? held;
+
+  @override
+  String toString() => 'RowChangedAgain($opId: shown $shown, held $held)';
+}
+
+final class ReplacementOutOfScope extends Inapplicable {
+  const ReplacementOutOfScope(this.opId);
+
+  final String opId;
+
+  @override
+  String toString() => 'ReplacementOutOfScope($opId)';
+}
+
 final class StartedInAnotherLife extends Inapplicable {
   const StartedInAnotherLife();
 
@@ -3234,6 +3275,55 @@ bool _putsBackDeleted(PendingOp entry, StrategyOp replacement) =>
       _ => false,
     };
 
+Inapplicable? keepMineRefusal(
+  CloudQueue queue,
+  String opId,
+  StrategyOp replacement,
+  DateTime now,
+) {
+  final entry = queue.entry(opId);
+  if (entry is! PendingOp) return NoSuchOp(opId);
+  final view = entryViews(queue, now)[opId]!;
+  if (!_userMayReplace(view)) return NotInThatState(opId, '${view.state}');
+  if (replacement is PageRestoreOp ||
+      entityOf(replacement) != entityOf(entry.op) ||
+      (replacement.type != entry.op.type &&
+          !_putsBackDeleted(entry, replacement))) {
+    return OtherEntity(replacement.opId);
+  }
+  if (!isJson(replacement.toJson())) return NotJson(replacement.opId);
+  final pages = {...pagesNeeded(entry.op), ...pagesNeeded(replacement)};
+  for (final queued in queue.entries) {
+    if (queued case PendingOp(
+      op: PageRestoreOp(:final pagePublicId),
+    ) when pages.contains(pagePublicId)) {
+      return PageBeingRestored(pagePublicId);
+    }
+  }
+  if (queue.entry(replacement.opId) != null) {
+    return OpIdTaken(replacement.opId);
+  }
+  return null;
+}
+
+bool readSinceRefusal(CloudQueue queue, PendingOp entry) {
+  final shown = queue.shown;
+  return switch ((targetOf(entry.op), entry.scope)) {
+    (ElementTarget() || LineupTarget(), OnPage(:final pagePublicId)) =>
+      shown.pageRead(pagePublicId) is ReadThisSession &&
+          shown.pageResultCurrent(pagePublicId),
+    (
+      PageTarget(:final pagePublicId) || SettingsTarget(:final pagePublicId),
+      _,
+    ) =>
+      shown.list is ReadThisSession && shown.listCurrentFor(pagePublicId),
+    _ => false,
+  };
+}
+
+Version? serverVersionAsDrawn(CloudQueue drawnFrom, Target target) =>
+    _shownRow(drawnFrom.shown, target)?.version;
+
 Step _keepMine(
   _Edit edit,
   String opId,
@@ -3242,31 +3332,12 @@ Step _keepMine(
   DateTime now,
 ) {
   final queue = edit.original;
-  final entry = queue.entry(opId);
-  if (entry is! PendingOp) return NotApplicable(queue, NoSuchOp(opId));
-  final view = entryViews(queue, now)[opId]!;
-  if (!_userMayReplace(view)) {
-    return NotApplicable(queue, NotInThatState(opId, '${view.state}'));
+  if (keepMineRefusal(queue, opId, replacement, now) case final why?) {
+    return NotApplicable(queue, why);
   }
-  if (replacement is PageRestoreOp ||
-      entityOf(replacement) != entityOf(entry.op) ||
-      (replacement.type != entry.op.type &&
-          !_putsBackDeleted(entry, replacement))) {
-    return NotApplicable(queue, OtherEntity(replacement.opId));
-  }
-  if (!isJson(replacement.toJson())) {
-    return NotApplicable(queue, NotJson(replacement.opId));
-  }
-  final pages = {...pagesNeeded(entry.op), ...pagesNeeded(replacement)};
-  for (final queued in queue.entries) {
-    if (queued case PendingOp(
-      op: PageRestoreOp(:final pagePublicId),
-    ) when pages.contains(pagePublicId)) {
-      return NotApplicable(queue, PageBeingRestored(pagePublicId));
-    }
-  }
-  if (edit.indexOf(replacement.opId) != -1) {
-    return NotApplicable(queue, OpIdTaken(replacement.opId));
+  final entry = queue.entry(opId)! as PendingOp;
+  if (!scopeFits(replacement, entry.scope)) {
+    return NotApplicable(queue, ReplacementOutOfScope(replacement.opId));
   }
   final kept = PendingOp(
     place: entry.place,
@@ -3276,8 +3347,9 @@ Step _keepMine(
       _ => OpWork(replacement),
     },
     scope: entry.scope,
-    authored: switch (expectedOf(replacement)) {
-      final revision? => KeptOverServer(
+    authored: switch ((authored, expectedOf(replacement))) {
+      (final KeptOverServer over, _?) => over,
+      (_, final revision?) => KeptOverServer(
         revision,
         life: switch (entry.refusal) {
           RefusedWith(
@@ -3288,7 +3360,7 @@ Step _keepMine(
           _ => null,
         },
       ),
-      null => authored,
+      (_, null) => authored,
     },
     authoredIn: edit.session.number,
     authoredAt: now,

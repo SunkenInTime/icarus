@@ -1287,9 +1287,10 @@ void main() {
     await recordAll(store, [const ConnectionLost()]);
     await commit(store, pageDelete('drop', 'page-b'));
     await commit(store, restoreOf('page-b'));
-    expect([
-      for (final entry in (await syncOf(store)).queue.entries) entry.id,
-    ], ['drop', 'restore']);
+    expect(
+      [for (final entry in (await syncOf(store)).queue.entries) entry.id],
+      ['drop', 'restore'],
+    );
     expect(await livePages(store), ['page-a', 'page-b']);
   });
 
@@ -1867,6 +1868,10 @@ void main() {
           ),
         );
         everyEntryAccountedFor(await syncOf(store));
+        final shown = serverVersionAsDrawn(
+          (await syncOf(store)).queue,
+          const StrategyTarget(),
+        );
         await recordAll(store, [
           UserKeptMine(
             'drop-b',
@@ -1876,6 +1881,7 @@ void main() {
               expected: server.rows.strategy.revision,
             ),
             authored: const AuthoredNoRow(),
+            shownVersion: shown,
           ),
         ]);
         expect(await sendRound(store, server), ['drop-b-again AppliedAnswer']);

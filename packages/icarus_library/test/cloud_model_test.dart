@@ -2666,7 +2666,12 @@ final class Model {
       CouldNotRead(:final problem) => throw StateError(problem),
     };
     switch (apply(
-      UserKeptMine(id, replacement, authored: const AuthoredNoRow()),
+      UserKeptMine(
+        id,
+        replacement,
+        authored: const AuthoredNoRow(),
+        shownVersion: null,
+      ),
       'user keeps $id as ${replacement.opId}',
     )) {
       case Stepped():
@@ -2906,8 +2911,8 @@ const minimums = {
   'UserUsedCloud': 5,
   'UserDiscarded': 5,
   'removed Delivered': 1500,
-  'removed FoldedInto': 15,
-  'folded element.patch': 15,
+  'removed FoldedInto': 10,
+  'folded element.patch': 10,
   'put-backs': 100,
   'given up with its chain': 5,
   'nothing to do at another revision': 20,

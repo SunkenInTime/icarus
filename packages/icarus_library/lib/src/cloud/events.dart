@@ -5,6 +5,7 @@ import '../outcome.dart';
 import '../rows.dart';
 import 'pending.dart';
 import 'pictures.dart';
+import 'version.dart';
 
 sealed class QueueEvent {
   const QueueEvent();
@@ -351,10 +352,16 @@ final class UserRetried extends UserAction {
 }
 
 final class UserKeptMine extends UserAction {
-  const UserKeptMine(super.opId, this.replacement, {required this.authored});
+  const UserKeptMine(
+    super.opId,
+    this.replacement, {
+    required this.authored,
+    required this.shownVersion,
+  });
 
   final StrategyOp replacement;
   final Authored authored;
+  final Version? shownVersion;
 }
 
 final class UserUsedCloud extends UserAction {
@@ -596,3 +603,17 @@ final class PageGone extends ArrivedBase {
 final class StrategyGone extends ArrivedBase {
   const StrategyGone();
 }
+
+bool scopeFits(StrategyOp op, Scope scope) => switch (editOf(
+  op,
+  authored: const AuthoredNoRow(),
+  rowPage: switch (scope) {
+    OnPage(:final pagePublicId) => pagePublicId,
+    Moving(:final from) => from,
+    StrategyWide() => null,
+  },
+)) {
+  EditMade(:final edit) => edit.scope == scope,
+  NeedsPageDeleteEdit(:final op) => scope == OnPage(op.pagePublicId),
+  NeedsRowPage() || NeedsFieldBase() || CopyMustBeExpanded() => false,
+};

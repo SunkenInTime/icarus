@@ -1994,7 +1994,30 @@ and `_judge` is the only place an outgoing revision is chosen.
   (by the delete's prediction, or by a result of this session), within 29
   days of first sending that delete. Until the tombstone is justified it
   waits for its row's result; anything else needs the user.
-- Keep mine names the revision the user chose theirs over.
+- Keep mine is bound to the server row the player was shown. The store, not
+  the caller, takes the replacement's revision and field base from its base
+  row for the item: what the server held at the last read, with any page
+  result earlier in the same `record` call in place and none of the queued
+  changes. The caller passes `shownVersion`, the server row's version as the
+  page was drawn, read with `serverVersionAsDrawn` from the queue the page was
+  drawn from and held until the press. Reading it again at the press would
+  always match and check nothing. It is a check, never a source. Nothing is
+  written unless the keep goes ahead, and each other answer is typed:
+  - `RowNotReadYet`: the refusal named a newer row than the store holds, and
+    no read since has brought it. The refusal owes no read of its own: the
+    page open in the editor records its live results into the store, and the
+    next one ends the wait.
+  - `RowGone`: the base row is a tombstone, or the row is missing and this
+    session has read the held change's page (the list, for a page or its
+    settings) at or after the refusal (`readSinceRefusal`). After a reopen it
+    is not yet until the page is read again. A merge with no row to merge
+    over is gone too. An item a teammate moved to another page reads as gone
+    from this page.
+  - `RowChangedAgain`: the base row is not the one shown, `null` included when
+    the store holds a row. The page draws the newer row and the player
+    chooses again.
+  - `ReplacementOutOfScope`: the replacement names another page than the held
+    change's.
 - A revision means something only within a row's lifetime, and a purged
   tombstone can come back at revision 1. So an entry that carries a revision
   check and was written more than 29 days ago needs the user before it is

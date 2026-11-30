@@ -270,6 +270,7 @@ void main() {
       'move',
       movePatch('mine', x: 55, expected: 1),
       authored: const KeptOverServer(1, life: fixtureLife),
+      shownVersion: null,
     );
 
     test('after STRATEGY_REPLACED the edit waits for the list: nothing asks '

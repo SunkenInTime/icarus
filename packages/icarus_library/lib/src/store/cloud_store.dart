@@ -108,6 +108,55 @@ RowKey _keyOf(Target target, String strategyId) => switch (target) {
   _ => throw StateError('$target is not an item'),
 };
 
+String? _pageHolding(Row? row) => switch (row) {
+  ElementRow(:final pagePublicId) ||
+  LineupGroupRow(:final pagePublicId) ||
+  PageSettingsRow(:final pagePublicId) => pagePublicId,
+  PageRow(:final publicId) => publicId,
+  _ => null,
+};
+
+Inapplicable? _keepRefusedOver(
+  String opId,
+  StrategyOp op,
+  Row? base,
+  Version? held,
+) => switch ((op, base)) {
+  (
+    ElementPatchOp(merge: _?) || LineupGroupPatchOp(merge: _?),
+    UnreadableElement() || UnreadableLineupGroup(),
+  ) =>
+    NotInThatState(opId, 'its row cannot be read to merge its fields over'),
+  (
+    ElementPatchOp(merge: _?) || LineupGroupPatchOp(merge: _?),
+    null || DeletedElement() || DeletedLineupGroup(),
+  ) ||
+  (
+    ElementPatchOp() ||
+        ElementReorderOp() ||
+        LineupGroupPatchOp() ||
+        LineupGroupReorderOp(),
+    DeletedElement() || DeletedLineupGroup(),
+  ) => RowGone(opId, held: held),
+  _ => null,
+};
+
+sealed class _KeepAnswer {
+  const _KeepAnswer();
+}
+
+final class _KeepAsked extends _KeepAnswer {
+  const _KeepAsked(this.kept);
+
+  final UserKeptMine kept;
+}
+
+final class _KeepRefused extends _KeepAnswer {
+  const _KeepRefused(this.why);
+
+  final Inapplicable why;
+}
+
 Row? _drawnRowOf(StrategyRowSet rows, Target target) => switch (target) {
   ElementTarget(:final elementPublicId) => rows.element(elementPublicId),
   LineupTarget(:final lineupPublicId) => rows.lineupGroup(lineupPublicId),
@@ -2422,9 +2471,24 @@ extension _CloudStore on LibraryStore {
         outcomes.add(const EditsGoThroughCommit());
         continue;
       }
+      final QueueEvent asked;
+      switch (event) {
+        case final UserKeptMine kept:
+          switch (await _keptOverBase(cloud, queue, decisions, kept, now)) {
+            case StorageFailed(:final failure):
+              return NotSaved(failure);
+            case Done(value: _KeepRefused(:final why)):
+              outcomes.add(ReportNotApplicable(why));
+              continue;
+            case Done(value: _KeepAsked(:final kept)):
+              asked = kept;
+          }
+        case _:
+          asked = event;
+      }
       final Step step;
       try {
-        step = transition(queue, event, now: now);
+        step = transition(queue, asked, now: now);
       } on TakesDiffer catch (differs) {
         final page = differs.differingPage;
         if (page == null) rethrow;
@@ -2476,6 +2540,150 @@ extension _CloudStore on LibraryStore {
       );
     }
     return result;
+  }
+
+  Future<Stored<_KeepAnswer>> _keptOverBase(
+    _CloudReady cloud,
+    CloudQueue queue,
+    List<RowDecision> decidedEarlier,
+    UserKeptMine kept,
+    DateTime now,
+  ) async {
+    if (keepMineRefusal(queue, kept.opId, kept.replacement, now)
+        case final why?) {
+      return Done(_KeepRefused(why));
+    }
+    final entry = queue.entry(kept.opId)! as PendingOp;
+    final replacement = withoutFieldBase(kept.replacement);
+    final Row? base;
+    switch (await _baseRowOf(
+      cloud,
+      decidedEarlier,
+      checkTargetOf(replacement),
+    )) {
+      case StorageFailed(:final failure):
+        return StorageFailed(failure);
+      case Done(:final value):
+        base = value;
+    }
+    final held = base == null ? null : versionOfRow(base);
+    final named = switch (entry.refusal) {
+      RefusedWith(
+        refusal: RejectedByServer(
+          current: ServerSnapshot(:final revision, :final life),
+        ),
+      ) =>
+        Version(revision, life: life),
+      _ => null,
+    };
+    if (named != null && (held == null || held < named)) {
+      return Done(
+        _KeepRefused(
+          held == null && readSinceRefusal(queue, entry)
+              ? RowGone(kept.opId, held: null)
+              : RowNotReadYet(kept.opId, named: named, held: held),
+        ),
+      );
+    }
+    if (_keepRefusedOver(kept.opId, replacement, base, held) case final why?) {
+      return Done(_KeepRefused(why));
+    }
+    if (kept.shownVersion != held) {
+      return Done(
+        _KeepRefused(
+          RowChangedAgain(kept.opId, shown: kept.shownVersion, held: held),
+        ),
+      );
+    }
+    final over = switch ((held, expectedOf(replacement))) {
+      (final held?, _?) => (
+        op: rebased(replacement, held.revisionOnTheWire),
+        authored: KeptOverServer(
+          held.revisionOnTheWire,
+          life: held.lifeOnTheWire,
+        ),
+      ),
+      _ => (op: replacement, authored: kept.authored),
+    };
+    final filled = switch ((over.op, base)) {
+      (
+        ElementPatchOp(merge: _?) || LineupGroupPatchOp(merge: _?),
+        final base?,
+      ) =>
+        withFieldBase(_rowsHolding(cloud, base), over.op),
+      (final op, _) => op,
+    };
+    return Done(
+      _KeepAsked(
+        UserKeptMine(
+          kept.opId,
+          filled,
+          authored: over.authored,
+          shownVersion: kept.shownVersion,
+        ),
+      ),
+    );
+  }
+
+  StrategyRowSet _rowsHolding(_CloudReady cloud, Row base) => StrategyRowSet(
+    strategy: _baseHeader(cloud.strategy, cloud.header),
+    pages: cloud.strategy.pages,
+    settings: cloud.strategy.allSettings,
+    elements: [if (base case final ElementRow row) row],
+    lineupGroups: [if (base case final LineupGroupRow row) row],
+  );
+
+  Future<Stored<Row?>> _baseRowOf(
+    _CloudReady cloud,
+    List<RowDecision> decidedEarlier,
+    Target target,
+  ) async {
+    final strategy = cloud.strategy;
+    if (await _checkedPages(strategy, switch (target) {
+          ElementTarget(:final elementPublicId) => strategy.pagesOfElement(
+            elementPublicId,
+          ),
+          LineupTarget(:final lineupPublicId) => strategy.pagesOfLineupGroup(
+            lineupPublicId,
+          ),
+          _ => const <String>[],
+        })
+        case StorageFailed(:final failure)) {
+      return StorageFailed(failure);
+    }
+    var row = switch (target) {
+      StrategyTarget() => switch (strategy.header) {
+        HeaderPlaced(:final row) => row,
+        HeaderUnplaced() || HeaderAbsent() => null,
+      },
+      PageTarget(:final pagePublicId) => strategy.page(pagePublicId),
+      SettingsTarget(:final pagePublicId) => strategy.settingsOf(pagePublicId),
+      ElementTarget(:final elementPublicId) => strategy.element(
+        elementPublicId,
+      ),
+      LineupTarget(:final lineupPublicId) => strategy.lineupGroup(
+        lineupPublicId,
+      ),
+    };
+    final key = switch (target) {
+      StrategyTarget() => StrategyKey(cloud.header.publicId),
+      PageTarget(:final pagePublicId) => PageKey(pagePublicId),
+      SettingsTarget(:final pagePublicId) => PageSettingsKey(pagePublicId),
+      ElementTarget() ||
+      LineupTarget() => _keyOf(target, cloud.header.publicId),
+    };
+    for (final decision in decidedEarlier) {
+      row = switch (decision) {
+        RowTaken(row: final taken) when taken.key == key => taken,
+        ItemLeft(target: final left, :final page)
+            when left == target && _pageHolding(row) == page =>
+          null,
+        PageLeft(:final page) when _pageHolding(row) == page => null,
+        SettingsLeft(:final page) when key == PageSettingsKey(page) => null,
+        _ => row,
+      };
+    }
+    return Done(row);
   }
 
   String? _disagreement(

@@ -405,6 +405,7 @@ final events = <String, QueueEvent Function(Client)>{
     'x',
     movePatch('x2', expected: 1),
     authored: authoredFor(c.base, movePatch('x2')),
+    shownVersion: null,
   ),
   'user: use cloud': (c) => const UserUsedCloud('x'),
   'user: delete anyway': (c) => const UserDeletedAnyway('x'),

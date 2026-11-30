@@ -1074,6 +1074,7 @@ void main() {
               'refused',
               movePatch('fresh', elementId: 'e2', expected: 3),
               authored: const AuthoredNoRow(),
+              shownVersion: null,
             ),
           ),
         ),
@@ -1084,6 +1085,7 @@ void main() {
           'refused',
           movePatch('fresh', expected: 3, x: 40),
           authored: const AuthoredNoRow(),
+          shownVersion: null,
         ),
       );
       expect(client.queue.entries.single.id, 'fresh');
@@ -2024,6 +2026,7 @@ void main() {
           'back',
           rebasedForTest(putBackOf('mine', drawn, 'e1'), tombstone.revision),
           authored: const AuthoredNoRow(),
+          shownVersion: null,
         ),
       );
       expect(client.view('mine').sendable, isTrue);

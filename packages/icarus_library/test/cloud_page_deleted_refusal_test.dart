@@ -60,12 +60,14 @@ Future<LibraryStore> refusedOnB([MemoryStorage? storage]) async {
 }
 
 Future<void> keepMine(LibraryStore store, String opId, String newId) async {
-  final entry = (await syncOf(store)).queue.entry(opId)! as PendingOp;
+  final queue = (await syncOf(store)).queue;
+  final entry = queue.entry(opId)! as PendingOp;
   await recordAll(store, [
     UserKeptMine(
       opId,
       renamed(entry.op, newId),
       authored: const AuthoredNoRow(),
+      shownVersion: serverVersionAsDrawn(queue, targetOf(entry.op)),
     ),
   ]);
 }

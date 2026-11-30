@@ -1011,6 +1011,7 @@ Future<List<String>> storeKeepMine(ProviderContainer c) async {
           pending.id,
           replacement,
           authored: const AuthoredNoRow(),
+          shownVersion: serverVersionAsDrawn(cloud.queue, targetOf(pending.op)),
         ),
       ]);
       if (recorded case Saved(:final value)) {
