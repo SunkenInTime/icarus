@@ -17,7 +17,9 @@ import 'package:icarus/collab/page_changes.dart';
 import 'package:icarus/collab/field_merge.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/generated/generated.dart';
+import 'package:icarus/collab/durable_cloud_media_outbox.dart';
 import 'package:icarus/collab/durable_strategy_outbox.dart';
+import 'package:icarus/collab/pending_media_bytes_store.dart';
 import 'package:icarus/const/drawing_element.dart';
 import 'package:icarus/const/traversal_speed.dart';
 import 'package:icarus/const/image_scale_policy.dart';
@@ -48,6 +50,7 @@ import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/cloud_collab_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
+import 'package:icarus/providers/collab/media_bytes_source.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/collab/lineup_conflicts_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
@@ -73,6 +76,7 @@ import 'package:icarus/strategy/strategy_import_export.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:icarus/const/page_copy_id.dart';
+import 'package:toastification/toastification.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 import 'package:uuid/uuid.dart';
 
@@ -9266,6 +9270,8 @@ void main() {
       Map<String, List<RemoteLineup>> otherLineups = const {},
       String? themeProfileId,
       bool online = true,
+      CloudMediaUploadQueueNotifier Function()? mediaQueue,
+      List<Override> overrides = const [],
     }) async {
       final others = {
         for (final other in otherPages)
@@ -9340,7 +9346,8 @@ void main() {
             .overrideWith((ref) => ref.watch(_online)),
         cloudMediaAccountIdProvider.overrideWithValue('account-a'),
         cloudMediaUploadQueueProvider
-            .overrideWith(() => _RecordingMediaQueue()),
+            .overrideWith(mediaQueue ?? () => _RecordingMediaQueue()),
+        ...overrides,
       ]);
       addTearDown(container.dispose);
       container.read(_online.notifier).state = online;
@@ -14701,6 +14708,228 @@ void main() {
       );
       expect(container.read(strategyConflictProvider), hasLength(1));
       expect(sentFor(batches, key), hasLength(1));
+    });
+
+    group('a restored upload whose picture the canvas shows', () {
+      const assetId = 'page-image';
+      const key = (
+        accountId: 'account-a',
+        strategyPublicId: 'cloud-strategy',
+        assetPublicId: assetId,
+      );
+
+      List<String> queuedAdds(ProviderContainer container) => [
+            for (final pending
+                in container.read(strategyOpQueueProvider).pending)
+              if (pending.op case ElementAddOp(:final elementPublicId))
+                elementPublicId,
+          ];
+
+      void placeText(ProviderContainer container, String id) {
+        container.read(textProvider.notifier).fromHive([
+          ...container.read(textProvider),
+          PlacedText(id: id, position: const Offset(5, 5))..text = id,
+        ]);
+        container.read(strategyProvider.notifier).setUnsaved();
+      }
+
+      void paste(ProviderContainer container) =>
+          container.read(placedImageProvider.notifier).addImageCopy(PlacedImage(
+                id: 'pasted-copy',
+                position: const Offset(400, 420),
+                aspectRatio: 1.0,
+                scale: ImageScalePolicy.defaultWidth,
+                fileExtension: '.png',
+                assetId: assetId,
+              ));
+
+      Future<
+          ({
+            ProviderContainer container,
+            List<List<StrategyOp>> batches,
+            MemoryDurableCloudMediaOutboxStore mediaStore,
+            Completer<Set<String>?> serverAnswer,
+            Completer<void> asked,
+          })> openWithRestoredUpload({
+        DurableStrategyOutboxStore? store,
+        Completer<void>? hold,
+      }) async {
+        final binding = TestWidgetsFlutterBinding.instance;
+        binding.attachRootWidget(binding.wrapWithDefaultView(
+          const ToastificationWrapper(
+            child: MaterialApp(home: SizedBox.shrink()),
+          ),
+        ));
+        final page = _page('page-1', 0);
+        server = _FakeServer(page.publicId);
+        final mediaStore = MemoryDurableCloudMediaOutboxStore();
+        await mediaStore.put(CloudMediaUploadJob(
+          jobId: assetId,
+          accountId: 'account-a',
+          strategyPublicId: 'cloud-strategy',
+          assetPublicId: assetId,
+          fileExtension: '.png',
+          mimeType: 'image/png',
+          updatedAt: DateTime.utc(2026, 9, 3),
+        ));
+        final serverAnswer = Completer<Set<String>?>();
+        final asked = Completer<void>();
+        final (container, batches) = await openOnRealQueue(
+          page,
+          store: store,
+          mediaQueue: CloudMediaUploadQueueNotifier.new,
+          overrides: [
+            durableCloudMediaOutboxStoreProvider.overrideWithValue(mediaStore),
+            pendingMediaBytesStoreProvider
+                .overrideWithValue(MemoryPendingMediaBytesStore()),
+            imageFilesOnDeviceProvider.overrideWithValue(false),
+            cloudMediaReferenceLoaderProvider.overrideWithValue((_, __) {
+              if (!asked.isCompleted) asked.complete();
+              return serverAnswer.future;
+            }),
+          ],
+        );
+        await container
+            .read(pendingMediaBytesProvider.notifier)
+            .put(key, Uint8List.fromList([1, 2, 3]));
+        for (var i = 0; i < 10; i++) {
+          await _settle();
+        }
+        return (
+          container: container,
+          batches: batches,
+          mediaStore: mediaStore,
+          serverAnswer: serverAnswer,
+          asked: asked,
+        );
+      }
+
+      Future<void> serverAnswersNoReferences(
+        ProviderContainer container,
+        Completer<Set<String>?> serverAnswer,
+        Completer<void> asked,
+      ) async {
+        final checking = container
+            .read(cloudMediaUploadQueueProvider.notifier)
+            .retryNow(ignoreBackoff: true);
+        await asked.future;
+        serverAnswer.complete(<String>{});
+        await checking;
+      }
+
+      Future<void> expectKept(
+        ProviderContainer container,
+        MemoryDurableCloudMediaOutboxStore mediaStore,
+      ) async {
+        expect(
+          [
+            for (final image in container.read(placedImageProvider).images)
+              image.pictureId
+          ],
+          [assetId],
+        );
+        expect(
+          {
+            'jobs': [
+              for (final job in mediaStore.load().jobs) job.assetPublicId
+            ],
+            'bytes': container
+                .read(pendingMediaBytesProvider.notifier)
+                .bytesFor(key),
+          },
+          {
+            'jobs': [assetId],
+            'bytes': [1, 2, 3],
+          },
+        );
+        await _until(
+            () => !container.read(cloudMediaUploadQueueProvider).isProcessing);
+      }
+
+      test(
+          'is kept when the server answers while the paste waits behind an '
+          'outbox write', () async {
+        final store = _GatedOutboxStore();
+        final (:container, :batches, :mediaStore, :serverAnswer, :asked) =
+            await openWithRestoredUpload(store: store);
+        final write = store.gate = Completer<void>();
+        placeText(container, 'earlier-text');
+        await _until(() => store.waited == 1);
+        paste(container);
+        for (var i = 0; i < 10; i++) {
+          await _settle();
+        }
+        expect(queuedAdds(container), isNot(contains('pasted-copy')));
+
+        await serverAnswersNoReferences(container, serverAnswer, asked);
+
+        expect(queuedAdds(container), isNot(contains('pasted-copy')),
+            reason: 'the server answered before the queue heard of the paste');
+        await expectKept(container, mediaStore);
+        store.gate = null;
+        write.complete();
+        await _until(() => queuedAdds(container).contains('pasted-copy'));
+        expect([for (final job in mediaStore.load().jobs) job.assetPublicId],
+            [assetId]);
+      });
+
+      test('is kept when the strategy turns view-only while the paste is held',
+          () async {
+        final (:container, :batches, :mediaStore, :serverAnswer, :asked) =
+            await openWithRestoredUpload();
+        final editable = liveRead.initialSnapshot;
+        paste(container);
+        liveRead.failRead();
+        for (var i = 0; i < 10; i++) {
+          await _settle();
+        }
+        liveRead.setSnapshot(_editorSnapshot(
+          pages: editable.shell.pages,
+          activePage: editable.activePage!,
+          role: 'viewer',
+        ));
+        for (var i = 0; i < 10; i++) {
+          await _settle();
+        }
+        expect(
+          await container
+              .read(strategyPageSessionProvider.notifier)
+              .flushCurrentPage(),
+          isA<NothingToHandOver>(),
+        );
+
+        await serverAnswersNoReferences(container, serverAnswer, asked);
+
+        expect(queuedAdds(container), isEmpty);
+        await expectKept(container, mediaStore);
+      });
+
+      test(
+          'is kept when the paste lands and leaves the outbox before an older '
+          'server answer arrives', () async {
+        final (:container, :batches, :mediaStore, :serverAnswer, :asked) =
+            await openWithRestoredUpload();
+        final checking = container
+            .read(cloudMediaUploadQueueProvider.notifier)
+            .retryNow(ignoreBackoff: true);
+        await asked.future;
+        paste(container);
+        await _until(() => queuedAdds(container).contains('pasted-copy'));
+        await container.read(strategyOpQueueProvider.notifier).flushNow();
+        await _until(() =>
+            container.read(strategyOpQueueProvider).pending.isEmpty &&
+            batches.any((batch) => batch.any((op) =>
+                op is ElementAddOp && op.elementPublicId == 'pasted-copy')));
+        expect(
+          container.read(durableStrategyOutboxStoreProvider).load().records,
+          isEmpty,
+        );
+
+        serverAnswer.complete(<String>{});
+        await checking;
+
+        await expectKept(container, mediaStore);
+      });
     });
   });
 

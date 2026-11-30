@@ -29,6 +29,7 @@ import 'package:icarus/providers/collab/media_bytes_source.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
+import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
@@ -96,6 +97,10 @@ class _SettledOpQueue extends StrategyOpQueueNotifier {
         clientId: 'client-a',
         durableLoaded: true,
       );
+}
+
+class _DrainingOpQueue extends _SettledOpQueue {
+  void drained() => state = state.copyWith();
 }
 
 class _MutableMediaQueue extends CloudMediaUploadQueueNotifier {
@@ -1940,6 +1945,7 @@ void main() {
       required MemoryDurableStrategyOutboxStore strategyStore,
       required _UploadRecordingRepository repository,
       required CloudMediaReferenceLoader referenceLoader,
+      _SettledOpQueue Function() opQueue = _SettledOpQueue.new,
     }) =>
         ProviderContainer(overrides: [
           durableCloudMediaOutboxStoreProvider.overrideWithValue(mediaStore),
@@ -1953,7 +1959,7 @@ void main() {
           strategyProvider.overrideWith(_ActiveCloudStrategy.new),
           currentStrategyCapabilitiesProvider
               .overrideWithValue(StrategyCapabilities.fullAccess()),
-          strategyOpQueueProvider.overrideWith(_SettledOpQueue.new),
+          strategyOpQueueProvider.overrideWith(opQueue),
           imageFilesOnDeviceProvider.overrideWithValue(false),
           pendingMediaBytesStoreProvider
               .overrideWithValue(MemoryPendingMediaBytesStore()),
@@ -2061,11 +2067,159 @@ void main() {
       await expectUploadKept(container, mediaStore, repository);
     });
 
+    test(
+        'a paste the queue settles around, then handed over with no page '
+        'read as nothing to hand over, keeps its upload', () async {
+      final mediaStore = MemoryDurableCloudMediaOutboxStore();
+      await mediaStore.put(restored(referenceDurable: true));
+      final serverAnswer = Completer<Set<String>?>();
+      final asked = Completer<void>();
+      final container = oldModeContainer(
+        mediaStore: mediaStore,
+        strategyStore: MemoryDurableStrategyOutboxStore(),
+        repository: _UploadRecordingRepository(),
+        opQueue: _DrainingOpQueue.new,
+        referenceLoader: (_, __) {
+          if (!asked.isCompleted) asked.complete();
+          return serverAnswer.future;
+        },
+      );
+      addTearDown(container.dispose);
+      final bytes = container.read(pendingMediaBytesProvider.notifier);
+      await bytes.put(key, Uint8List.fromList([1, 2, 3]));
+      final checking = container
+          .read(cloudMediaUploadQueueProvider.notifier)
+          .retryNow(ignoreBackoff: true);
+      await asked.future;
+
+      container.read(placedImageProvider.notifier).addImageCopy(PlacedImage(
+            id: 'pasted-copy',
+            position: const Offset(400, 420),
+            aspectRatio: 1.0,
+            scale: ImageScalePolicy.defaultWidth,
+            fileExtension: '.png',
+            assetId: assetId,
+          ));
+      (container.read(strategyOpQueueProvider.notifier) as _DrainingOpQueue)
+          .drained();
+      expect(container.read(strategySaveStateProvider).isDirty, isFalse,
+          reason: 'the queue settling cleared the mark');
+      expect(
+        await container
+            .read(strategyPageSessionProvider.notifier)
+            .flushCurrentPage(),
+        isA<NothingToHandOver>(),
+      );
+      serverAnswer.complete(<String>{});
+      await checking;
+
+      expect(
+        {
+          'jobs': [for (final job in mediaStore.load().jobs) job.assetPublicId],
+          'bytes': bytes.bytesFor(key),
+        },
+        {
+          'jobs': [assetId],
+          'bytes': [1, 2, 3],
+        },
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+
+    test('a paste during the removal of its upload keeps the upload', () async {
+      final mediaStore = _HeldRemoveStore();
+      await mediaStore.put(restored(referenceDurable: true));
+      final repository = _UploadRecordingRepository();
+      final container = oldModeContainer(
+        mediaStore: mediaStore,
+        strategyStore: MemoryDurableStrategyOutboxStore(),
+        repository: repository,
+        referenceLoader: (_, __) async => <String>{},
+      );
+      addTearDown(container.dispose);
+      final bytes = container.read(pendingMediaBytesProvider.notifier);
+      await bytes.put(key, Uint8List.fromList([1, 2, 3]));
+      final removing = mediaStore.removing = Completer<void>();
+
+      final checking = container
+          .read(cloudMediaUploadQueueProvider.notifier)
+          .retryNow(ignoreBackoff: true);
+      await mediaStore.removeStarted.future;
+      container.read(placedImageProvider.notifier).addImageCopy(PlacedImage(
+            id: 'pasted-copy',
+            position: const Offset(400, 420),
+            aspectRatio: 1.0,
+            scale: ImageScalePolicy.defaultWidth,
+            fileExtension: '.png',
+            assetId: assetId,
+          ));
+      removing.complete();
+      await checking;
+
+      expect(
+        {
+          'jobs': [for (final job in mediaStore.load().jobs) job.assetPublicId],
+          'bytes': bytes.bytesFor(key),
+        },
+        {
+          'jobs': [assetId],
+          'bytes': [1, 2, 3],
+        },
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(repository.uploadedAssetIds, [assetId]);
+    });
+
+    test(
+        'a Discard after access is lost removes the upload of a picture the '
+        'canvas still shows', () async {
+      final mediaStore = MemoryDurableCloudMediaOutboxStore();
+      await mediaStore.put(restored(referenceDurable: true));
+      final container = oldModeContainer(
+        mediaStore: mediaStore,
+        strategyStore: MemoryDurableStrategyOutboxStore(),
+        repository: _UploadRecordingRepository(),
+        referenceLoader: (_, __) async => <String>{},
+      );
+      addTearDown(container.dispose);
+      final bytes = container.read(pendingMediaBytesProvider.notifier);
+      await bytes.put(key, Uint8List.fromList([1, 2, 3]));
+      container.read(placedImageProvider.notifier).fromHive([picture]);
+      container.read(strategyProvider.notifier).setUnsaved();
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(strategySaveStateProvider.notifier).canvasHeld,
+          isTrue);
+
+      final discarded = await container
+          .read(cloudMediaUploadQueueProvider.notifier)
+          .discardUnreferencedJobs('strategy-a', accountId: 'account-a');
+
+      expect(discarded, isTrue);
+      expect(
+        {
+          'jobs': [for (final job in mediaStore.load().jobs) job.assetPublicId],
+          'bytes': bytes.bytesFor(key),
+          'uploads waiting': container
+              .read(cloudMediaUploadQueueProvider)
+              .jobsForStrategy('strategy-a')
+              .length,
+          'media sync pending':
+              container.read(strategySaveStateProvider).hasPendingMediaSync,
+        },
+        {
+          'jobs': [],
+          'bytes': null,
+          'uploads waiting': 0,
+          'media sync pending': false,
+        },
+      );
+    });
+
     for (final referencedOnceSaved in [true, false]) {
       test(
-          'a staged upload kept while the canvas was unsaved '
-          '${referencedOnceSaved ? 'uploads' : 'goes, with its bytes,'} '
-          'once the canvas is handed over, without a restart', () {
+          'a staged upload kept while the canvas shows its picture '
+          '${referencedOnceSaved ? 'uploads once a change refers to it' : 'goes, with its bytes, once the picture is off the canvas'}, '
+          'without a restart', () {
         fakeAsync((async) {
           final mediaStore = MemoryDurableCloudMediaOutboxStore();
           final strategyStore = MemoryDurableStrategyOutboxStore();
@@ -2106,12 +2260,6 @@ void main() {
           } else {
             container.read(placedImageProvider.notifier).removeImage(assetId);
           }
-          async.flushMicrotasks();
-          final save = container.read(strategySaveStateProvider.notifier);
-          save.noteCanvasHandover(
-            const QueuedForServer(),
-            marksBefore: save.dirtyMarks,
-          );
           async.elapse(const Duration(seconds: 31));
 
           expect(
@@ -2135,6 +2283,21 @@ void main() {
       });
     }
   });
+}
+
+class _HeldRemoveStore extends MemoryDurableCloudMediaOutboxStore {
+  Completer<void>? removing;
+  final removeStarted = Completer<void>();
+
+  @override
+  Future<void> remove(CloudMediaUploadJob job) async {
+    final held = removing;
+    if (held != null) {
+      if (!removeStarted.isCompleted) removeStarted.complete();
+      await held.future;
+    }
+    await super.remove(job);
+  }
 }
 
 /// Records each upload the queue starts and refuses it, as if the network

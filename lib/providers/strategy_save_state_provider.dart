@@ -145,7 +145,6 @@ class StrategySaveStateNotifier extends Notifier<StrategySaveState> {
 
   void reset() {
     _canvasHeld = false;
-    _marksHandedOver = _dirtyMarks;
     state = const StrategySaveState(
       isDirty: false,
       isSaving: false,
@@ -207,9 +206,6 @@ class StrategySaveStateNotifier extends Notifier<StrategySaveState> {
   bool get canvasHeld => _canvasHeld;
   bool _canvasHeld = false;
 
-  bool get canvasAheadOfQueue => _canvasHeld || _dirtyMarks != _marksHandedOver;
-  int _marksHandedOver = 0;
-
   /// Records how a handover that started when [dirtyMarks] was
   /// [marksBefore] ended.
   ///
@@ -222,7 +218,6 @@ class StrategySaveStateNotifier extends Notifier<StrategySaveState> {
   void noteCanvasHandover(PageHandover handover, {required int marksBefore}) {
     final wasHeld = _canvasHeld;
     _canvasHeld = handover is HeldOnCanvas || handover is NothingShown;
-    if (!_canvasHeld) _marksHandedOver = marksBefore;
     if (_canvasHeld && (!state.isDirty || !state.hasPendingCloudSync)) {
       state = state.copyWith(isDirty: true, hasPendingCloudSync: true);
     }
@@ -252,7 +247,6 @@ class StrategySaveStateNotifier extends Notifier<StrategySaveState> {
   /// so it no longer counts as held, even while other work keeps the mark.
   void clearStaleCloudMark() {
     _canvasHeld = false;
-    _marksHandedOver = _dirtyMarks;
     final queue = ref.read(strategyOpQueueProvider);
     if (!state.isDirty ||
         state.hasPendingMediaSync ||
