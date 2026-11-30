@@ -594,7 +594,15 @@ void main() {
         expectedElementRevision: tombstone.revision,
       );
       await recordAll(store, [
-        UserKeptMine('mine', putBack, authored: const AuthoredNoRow()),
+        UserKeptMine(
+          'mine',
+          putBack,
+          authored: const AuthoredNoRow(),
+          shownVersion: serverVersionAsDrawn(
+            (await syncOf(store)).queue,
+            targetOf(putBack),
+          ),
+        ),
       ]);
       expect(liveIn(await shownPage(store)), {'e1', 'e2'});
       expect(await shownPosition(store), editedTo);

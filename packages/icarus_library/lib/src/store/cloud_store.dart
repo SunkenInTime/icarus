@@ -137,7 +137,7 @@ Inapplicable? _keepRefusedOver(
         LineupGroupPatchOp() ||
         LineupGroupReorderOp(),
     DeletedElement() || DeletedLineupGroup(),
-  ) => KeptItemGone(opId, held: held),
+  ) => RowGone(opId, held: held),
   _ => null,
 };
 
@@ -2549,11 +2549,11 @@ extension _CloudStore on LibraryStore {
     UserKeptMine kept,
     DateTime now,
   ) async {
-    final entry = queue.entry(kept.opId);
-    if (entry is! PendingOp ||
-        transition(queue, kept, now: now) is NotApplicable) {
-      return Done(_KeepAsked(kept));
+    if (keepMineRefusal(queue, kept.opId, kept.replacement, now)
+        case final why?) {
+      return Done(_KeepRefused(why));
     }
+    final entry = queue.entry(kept.opId)! as PendingOp;
     final replacement = withoutFieldBase(kept.replacement);
     final Row? base;
     switch (await _baseRowOf(
@@ -2576,14 +2576,24 @@ extension _CloudStore on LibraryStore {
         Version(revision, life: life),
       _ => null,
     };
-    final notYet = _KeepRefused(
-      RowNotReadYet(kept.opId, named: named, held: held),
-    );
     if (named != null && (held == null || held < named)) {
-      return Done(notYet);
+      return Done(
+        _KeepRefused(
+          held == null && !readOwedFor(queue, entry)
+              ? RowGone(kept.opId, held: null)
+              : RowNotReadYet(kept.opId, named: named, held: held),
+        ),
+      );
     }
     if (_keepRefusedOver(kept.opId, replacement, base, held) case final why?) {
       return Done(_KeepRefused(why));
+    }
+    if (kept.shownVersion != held) {
+      return Done(
+        _KeepRefused(
+          RowChangedAgain(kept.opId, shown: kept.shownVersion, held: held),
+        ),
+      );
     }
     final over = switch ((held, expectedOf(replacement))) {
       (final held?, _?) => (
@@ -2604,7 +2614,14 @@ extension _CloudStore on LibraryStore {
       (final op, _) => op,
     };
     return Done(
-      _KeepAsked(UserKeptMine(kept.opId, filled, authored: over.authored)),
+      _KeepAsked(
+        UserKeptMine(
+          kept.opId,
+          filled,
+          authored: over.authored,
+          shownVersion: kept.shownVersion,
+        ),
+      ),
     );
   }
 

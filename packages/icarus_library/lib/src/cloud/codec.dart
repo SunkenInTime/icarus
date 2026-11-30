@@ -268,7 +268,7 @@ Decoded<QueueEntry> decodeEntry(
         _ => null,
       };
       if (work == null) fields.reject('work that does not fit its op');
-      if (sendable && op != null && scope != null && !_scopeFits(op, scope)) {
+      if (sendable && op != null && scope != null && !scopeFits(op, scope)) {
         fields.reject('a scope or field base that does not fit its op');
       }
       final strategyLife = fields.has('strategyLife')
@@ -321,20 +321,6 @@ Decoded<QueueEntry> decodeEntry(
       return () => throw StateError('rejected');
   }
 });
-
-bool _scopeFits(StrategyOp op, Scope scope) => switch (editOf(
-  op,
-  authored: const AuthoredNoRow(),
-  rowPage: switch (scope) {
-    OnPage(:final pagePublicId) => pagePublicId,
-    Moving(:final from) => from,
-    StrategyWide() => null,
-  },
-)) {
-  EditMade(:final edit) => edit.scope == scope,
-  NeedsPageDeleteEdit(:final op) => scope == OnPage(op.pagePublicId),
-  NeedsRowPage() || NeedsFieldBase() || CopyMustBeExpanded() => false,
-};
 
 Decoded<Scope> _scope(Object? json) => JsonFields.read(json, 'scope', (fields) {
   if (fields.has('page')) {

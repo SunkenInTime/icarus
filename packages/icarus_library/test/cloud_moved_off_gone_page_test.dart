@@ -61,6 +61,7 @@ String confirmedIf(Client client, {required bool behindOwn}) {
       'drop',
       renamed(entry.op, 'drop-kept'),
       authored: const AuthoredNoRow(),
+      shownVersion: null,
     ),
   );
   return 'drop-kept';

@@ -72,14 +72,38 @@ double xOf(Row? row) => switch (row) {
   _ => fail('not a live element: $row'),
 };
 
+const asDrawnNow = Object();
+
+Future<Version?> drawnVersion(LibraryStore store, StrategyOp op) async =>
+    serverVersionAsDrawn((await syncOf(store)).queue, checkTargetOf(op));
+
+Version born(int revision) => Version(revision, life: fixtureLife);
+
+FieldMerge dragFrom(double x) => FieldMerge(
+  fields: const ['position'],
+  base: {
+    'position': {'dx': x, 'dy': 0},
+  },
+);
+
 Future<Inapplicable?> keepMine(
   LibraryStore store,
   StrategyOp replacement, {
+  String opId = 'mine',
+  Object? shown = asDrawnNow,
   List<QueueEvent> before = const [],
 }) async {
+  final shownVersion = identical(shown, asDrawnNow)
+      ? await drawnVersion(store, replacement)
+      : shown as Version?;
   final recorded = await recordAll(store, [
     ...before,
-    UserKeptMine('mine', replacement, authored: const AuthoredNoRow()),
+    UserKeptMine(
+      opId,
+      replacement,
+      authored: const AuthoredNoRow(),
+      shownVersion: shownVersion,
+    ),
   ]);
   return switch (recorded.outcomes.last) {
     ReportNotApplicable(:final why) => why,
@@ -165,8 +189,9 @@ void main() {
   group('keep mine on a refused field merge takes its base from the row the '
       'store holds from the server', () {
     test('the teammate moves the item back to the old value: before the page '
-        'is read again keep mine is not yet allowed and writes nothing; after '
-        'it, mine lands over the row the player sees', () async {
+        'is read again keep mine is not yet allowed and writes nothing, even '
+        'with the screen\'s base supplied; after it, mine lands over the row '
+        'the player sees', () async {
       final (store, server) = await myDragRefused();
       server.rows = withOp(
         server.rows,
@@ -176,7 +201,7 @@ void main() {
       expect(
         await keepMine(
           store,
-          movePatch('kept', x: 30, expected: 2, merge: drag),
+          movePatch('kept', x: 30, expected: 2, merge: dragFrom(0)),
         ),
         notYet(named: 2, held: 1),
       );
@@ -188,7 +213,7 @@ void main() {
       expect(
         await keepMine(
           store,
-          movePatch('kept', x: 30, expected: 2, merge: drag),
+          movePatch('kept', x: 30, expected: 2, merge: dragFrom(0)),
         ),
         isNull,
       );
@@ -215,7 +240,7 @@ void main() {
       expect(
         await keepMine(
           store,
-          movePatch('kept', x: 30, expected: 2, merge: drag),
+          movePatch('kept', x: 30, expected: 2, merge: dragFrom(5)),
         ),
         isNull,
       );
@@ -234,7 +259,6 @@ void main() {
       expect(xOf(server.rows.element('e1')), 30);
       expect(await queued(store), ['next']);
       expect(await stateOf(store, 'next'), const Waiting());
-      expect(await sendable(store), ['next']);
       final after = await claimAll(store);
       expect(after.ops.map((op) => op.opId), ['next']);
       await recordAll(store, [
@@ -257,7 +281,7 @@ void main() {
     });
 
     test('a page result earlier in the same record call is the base keep mine '
-        'reads', () async {
+        'reads, when it is the row the player was shown', () async {
       final (store, server) = await myDragRefused();
       await recordAll(store, [
         await arrivalIn(store, headerReadOf(server.rows)),
@@ -265,7 +289,8 @@ void main() {
       expect(
         await keepMine(
           store,
-          movePatch('kept', x: 30, expected: 2, merge: drag),
+          movePatch('kept', x: 30, expected: 2, merge: dragFrom(0)),
+          shown: born(2),
           before: [await arrivalIn(store, pageReadOf(server.rows, 'page-a'))],
         ),
         isNull,
@@ -276,15 +301,76 @@ void main() {
       expect(xOf(server.rows.element('e1')), 30);
     });
 
-    test('keep mine is never accepted over a revision the store had not read: '
-        'a teammate move after the read is refused by the server\'s field '
-        'check, and asking again waits for the next read', () async {
+    test('a newer teammate edit taken earlier in the same record call is not '
+        'written over: keep mine answers that the row changed again, and goes '
+        'ahead once the player is shown it', () async {
+      final store = await drawn(startRows());
+      await commit(store, movePatch('mine', x: 30));
+      final server = Server()
+        ..rows = withOp(startRows(), movePatch('their-move', x: 70));
+      await sendTo(store, server);
+      await readServer(store, server.rows, pages: ['page-a']);
+      final shown = await drawnVersion(store, movePatch('kept'));
+      expect(shown, born(2));
+      server.rows = withOp(
+        server.rows,
+        movePatch('their-again', x: 90, expected: 2),
+      );
+      final before = (await syncOf(store)).queue.entries;
+      expect(
+        await keepMine(
+          store,
+          movePatch('kept', x: 30, expected: 2),
+          shown: shown,
+          before: [await arrivalIn(store, pageReadOf(server.rows, 'page-a'))],
+        ),
+        isA<RowChangedAgain>()
+            .having((why) => why.opId, 'opId', 'mine')
+            .having((why) => why.shown, 'shown', born(2))
+            .having((why) => why.held, 'held', born(3)),
+      );
+      expect((await syncOf(store)).queue.entries, before);
+      expect(await sendable(store), isEmpty);
+      expect(xOf(server.rows.element('e1')), 90);
+      expect(
+        await keepMine(store, movePatch('kept', x: 30, expected: 2)),
+        isNull,
+      );
+      final kept = await entryOf(store, 'kept');
+      expect(expectedOf(kept.op), 3);
+      await sendTo(store, server);
+      expect(server.landed('kept'), isTrue);
+      expect(xOf(server.rows.element('e1')), 30);
+    });
+
+    test('a keep that says nothing was shown is refused while the store holds '
+        'a row', () async {
+      final (store, server) = await myDragRefused();
+      await readServer(store, server.rows, pages: ['page-a']);
+      final before = (await syncOf(store)).queue.entries;
+      expect(
+        await keepMine(
+          store,
+          movePatch('kept', x: 30, expected: 2, merge: dragFrom(70)),
+          shown: null,
+        ),
+        isA<RowChangedAgain>()
+            .having((why) => why.shown, 'shown', isNull)
+            .having((why) => why.held, 'held', born(2)),
+      );
+      expect((await syncOf(store)).queue.entries, before);
+      expect(await sendable(store), isEmpty);
+    });
+
+    test('after a teammate moves the item again past the read, the kept move '
+        'is refused by the server\'s field check, and pressing again waits '
+        'for the read that refusal owes', () async {
       final (store, server) = await myDragRefused();
       await readServer(store, server.rows, pages: ['page-a']);
       expect(
         await keepMine(
           store,
-          movePatch('kept', x: 30, expected: 2, merge: drag),
+          movePatch('kept', x: 30, expected: 2, merge: dragFrom(70)),
         ),
         isNull,
       );
@@ -296,30 +382,16 @@ void main() {
       await sendTo(store, server);
       expect(server.landed('kept'), isFalse);
       expect(xOf(server.rows.element('e1')), 90);
+      expect(await stateOf(store, 'kept'), refusedAsFieldConflict);
       expect(
-        await stateOf(store, 'kept'),
-        isA<NeedsUser>().having(
-          (state) => state.reason,
-          'reason',
-          isA<RefusedByServer>().having(
-            (reason) => (reason.refusal as RejectedByServer).reason,
-            'reason',
-            RejectionReason.fieldConflict,
-          ),
+        await keepMine(
+          store,
+          movePatch('again', x: 30, expected: 3, merge: dragFrom(70)),
+          opId: 'kept',
         ),
-      );
-      final recorded = await recordAll(store, [
-        UserKeptMine(
-          'kept',
-          movePatch('again', x: 30, expected: 3, merge: drag),
-          authored: const AuthoredNoRow(),
-        ),
-      ]);
-      expect(
-        (recorded.outcomes.single as ReportNotApplicable).why,
         isA<RowNotReadYet>()
-            .having((why) => why.named?.revisionOnTheWire, 'named', 3)
-            .having((why) => why.held?.revisionOnTheWire, 'held', 2),
+            .having((why) => why.named, 'named', born(3))
+            .having((why) => why.held, 'held', born(2)),
       );
       expect(await queued(store), ['kept']);
       expect(await sendable(store), isEmpty);
@@ -327,8 +399,10 @@ void main() {
       expect(xOf(server.rows.element('e1')), 90);
     });
 
-    test('the not-yet answer is typed, stores nothing, and survives a '
-        'reopen as the same question', () async {
+    test('the not-yet answer is typed and stores nothing; the refusal owes '
+        'its page a read, which is still owed after a reopen with the '
+        'strategy never opened, and keep mine goes ahead once that read '
+        'alone arrives', () async {
       final storage = MemoryStorage();
       var store = await openCloudStore(MemoryEngine(storage));
       await addCloud(store, startRows());
@@ -340,12 +414,18 @@ void main() {
       final server = Server()
         ..rows = withOp(startRows(), movePatch('their-move', x: 70));
       await sendTo(store, server);
-      final before = await entryOf(store, 'mine');
-      final why = await keepMine(
-        store,
-        movePatch('kept', x: 30, expected: 2, merge: drag),
+      expect(
+        owedReads((await syncOf(store)).queue),
+        contains(const PageResult('page-a')),
       );
-      expect(why, notYet(named: 2, held: 1));
+      final before = await entryOf(store, 'mine');
+      expect(
+        await keepMine(
+          store,
+          movePatch('kept', x: 30, expected: 2, merge: dragFrom(0)),
+        ),
+        notYet(named: 2, held: 1),
+      );
       expect(await queued(store), ['mine']);
       expect(await entryOf(store, 'mine'), before);
       expect(await stateOf(store, 'mine'), refusedAsFieldConflict);
@@ -354,23 +434,31 @@ void main() {
       store = await openCloudStore(MemoryEngine(storage));
       expect(await entryOf(store, 'mine'), before);
       await recordAll(store, [const AppRestarted(build: build)]);
+      final queue = (await syncOf(store)).queue;
+      expect(owedReads(queue), contains(const PageResult('page-a')));
+      expect(resultsNeeded(queue, now), contains(const PageResult('page-a')));
       expect(
         await keepMine(
           store,
-          movePatch('kept', x: 30, expected: 2, merge: drag),
+          movePatch('kept', x: 30, expected: 2, merge: dragFrom(0)),
         ),
         notYet(named: 2, held: 1),
       );
       expect(await stateOf(store, 'mine'), refusedAsFieldConflict);
-      await readServer(store, server.rows, pages: ['page-a']);
+      await recordAll(store, [
+        await arrivalIn(store, pageReadOf(server.rows, 'page-a')),
+      ]);
+      expect(owedReads((await syncOf(store)).queue), isEmpty);
       expect(
         await keepMine(
           store,
-          movePatch('kept', x: 30, expected: 2, merge: drag),
+          movePatch('kept', x: 30, expected: 2, merge: dragFrom(0)),
         ),
         isNull,
       );
-      expect(await queued(store), ['kept']);
+      expect(await entryOf(store, 'kept'), keptAt(2, base: 70));
+      await sendTo(store, server);
+      expect(server.landed('kept'), isTrue);
     });
 
     test('a page read that fails once while keep mine looks for its base '
@@ -405,8 +493,9 @@ void main() {
       final result = await store.record(testAccount, strategyId, [
         UserKeptMine(
           'mine',
-          movePatch('kept', x: 30, expected: 2, merge: drag),
+          movePatch('kept', x: 30, expected: 2, merge: dragFrom(70)),
           authored: const AuthoredNoRow(),
+          shownVersion: born(2),
         ),
       ]);
       expect(failures, 0);
@@ -424,12 +513,80 @@ void main() {
       expect(
         await keepMine(
           store,
-          movePatch('kept', x: 30, expected: 2, merge: drag),
+          movePatch('kept', x: 30, expected: 2, merge: dragFrom(70)),
         ),
         isNull,
       );
       expect(await entryOf(store, 'kept'), keptAt(2, base: 70));
     });
+
+    test('a replacement that names another page is refused before anything '
+        'is written', () async {
+      final (store, server) = await myDragRefused();
+      await readServer(store, server.rows, pages: ['page-a']);
+      final before = (await syncOf(store)).queue.entries;
+      expect(
+        await keepMine(
+          store,
+          movePatch(
+            'kept',
+            x: 30,
+            expected: 2,
+            pageId: 'page-b',
+            merge: dragFrom(70),
+          ),
+        ),
+        isA<ReplacementOutOfScope>().having((why) => why.opId, 'opId', 'kept'),
+      );
+      expect((await syncOf(store)).queue.entries, before);
+    });
+  });
+
+  test('a purged item: once the read the refusal owes arrives without the '
+      'row, keep mine answers that the item is gone, the same after a '
+      'reopen', () async {
+    final storage = MemoryStorage();
+    var store = await openCloudStore(MemoryEngine(storage));
+    await addCloud(store, startRows());
+    await commit(
+      store,
+      movePatch('mine', x: 30, merge: drag),
+      made: MadeChecked(),
+    );
+    final server = Server()
+      ..rows = withOp(startRows(), movePatch('their-move', x: 70));
+    await sendTo(store, server);
+    server.rows = withOp(
+      server.rows,
+      elementDelete('their-delete', expected: 2),
+    );
+    server.purgeTombstone('e1');
+    expect(server.rows.element('e1'), isNull);
+    expect(
+      await keepMine(
+        store,
+        movePatch('kept', x: 30, expected: 2, merge: dragFrom(0)),
+      ),
+      notYet(named: 2, held: 1),
+    );
+    await readServer(store, server.rows, pages: ['page-a']);
+    final before = await entryOf(store, 'mine');
+    final gone = isA<RowGone>()
+        .having((why) => why.opId, 'opId', 'mine')
+        .having((why) => why.held, 'held', isNull);
+    expect(
+      await keepMine(store, movePatch('kept', x: 30, expected: 2, merge: drag)),
+      gone,
+    );
+    expect(await entryOf(store, 'mine'), before);
+    await store.close();
+    store = await openCloudStore(MemoryEngine(storage));
+    await recordAll(store, [const AppRestarted(build: build)]);
+    expect(
+      await keepMine(store, movePatch('kept', x: 30, expected: 2, merge: drag)),
+      gone,
+    );
+    expect(await queued(store), ['mine']);
   });
 
   group('keep mine over an item the read shows deleted answers that the item '
@@ -457,7 +614,7 @@ void main() {
             mine: movePatch('mine', x: 30, merge: drag),
             theirs: movePatch('their', x: 70),
             deleted: elementDelete('their-delete', expected: 2),
-            kept: movePatch('kept', x: 30, expected: 3, merge: drag),
+            kept: movePatch('kept', x: 30, expected: 3, merge: dragFrom(70)),
           ),
           'an item moved whole': (
             mine: movePatch('mine', x: 30),
@@ -541,7 +698,7 @@ void main() {
         final why = await keepMine(store, kind.kept);
         expect(
           why,
-          isA<KeptItemGone>()
+          isA<RowGone>()
               .having((why) => why.opId, 'opId', 'mine')
               .having((why) => why.held?.revisionOnTheWire, 'held', 3),
         );
@@ -737,26 +894,5 @@ void main() {
         expect(await queued(store), isEmpty);
       });
     }
-  });
-
-  test('a page restore is never taken as a keep-mine replacement', () async {
-    final store = await drawn(startRows());
-    await commit(
-      store,
-      movePatch('mine', x: 30, merge: drag),
-      made: MadeChecked(),
-    );
-    final server = Server()
-      ..rows = withOp(startRows(), movePatch('their-move', x: 70));
-    await sendTo(store, server);
-    await readServer(store, server.rows, pages: ['page-a']);
-    expect(
-      await keepMine(
-        store,
-        const PageRestoreOp(opId: 'kept', pagePublicId: 'page-a'),
-      ),
-      isA<OtherEntity>(),
-    );
-    expect(await queued(store), ['mine']);
   });
 }

@@ -2666,7 +2666,12 @@ final class Model {
       CouldNotRead(:final problem) => throw StateError(problem),
     };
     switch (apply(
-      UserKeptMine(id, replacement, authored: const AuthoredNoRow()),
+      UserKeptMine(
+        id,
+        replacement,
+        authored: const AuthoredNoRow(),
+        shownVersion: null,
+      ),
       'user keeps $id as ${replacement.opId}',
     )) {
       case Stepped():
