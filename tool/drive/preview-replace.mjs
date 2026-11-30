@@ -69,6 +69,7 @@ function convex(args) {
     {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "inherit"],
+      maxBuffer: 256 * 1024 * 1024,
       env,
     },
   );

@@ -38,7 +38,13 @@ wait_for() {
 }
 
 wait_for ready
-subject=$(grep -oE 'for SignedInAs\([^)]+\)' "$out/main.log" | head -1 | sed -E 's/for SignedInAs\((.*)\)/\1/')
+subject=""
+for _ in $(seq 1 50); do
+  subject=$(grep -m1 -oE 'for SignedInAs\([^)]+\)' "$out/main.log" | sed -nE '1s/for SignedInAs\((.*)\)/\1/p') || true
+  [ -n "$subject" ] && break
+  sleep 0.2
+done
+[ -n "$subject" ] || { say "the teammate's log never named its account"; exit 1; }
 name="Replaced $(cat "$out/run-id")"
 say "the teammate is $subject; recording the server's calls for 150 s"
 ssh -o BatchMode=yes "$pc" "cd /d $checkout && $replace logs 150" \
