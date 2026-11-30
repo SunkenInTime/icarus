@@ -7,13 +7,16 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/remote_library_provider.dart';
 import 'package:icarus/providers/collab/replay_capture_queue_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
+import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+import 'package:icarus/widgets/store_sync_words.dart';
 import 'package:icarus/strategy_view.dart';
 import 'package:icarus/widgets/client_upgrade_button.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -54,13 +57,29 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
             capture.failure == CaptureFailureKind.refused)
           capture.id,
     ];
+    final storeWork = ref.watch(storeAccountWorkProvider);
+    final storeHeld = {
+      for (final work in storeWork)
+        if (work.ahead case final StoreNeedsUser held) work.strategyId: held,
+    };
     final strategyIds = <String>{
       ...opQueue.accountOutbox.strategies.keys,
+      for (final work in storeWork) work.strategyId,
       for (final job in mediaJobs) job.strategyPublicId,
       for (final capture in captures) capture.strategyId,
     };
-    final workCount =
-        opQueue.accountOutbox.workCount + mediaJobs.length + captures.length;
+    final workCount = opQueue.accountOutbox.workCount +
+        mediaJobs.length +
+        captures.length +
+        storeWork.fold<int>(
+          0,
+          (sum, work) =>
+              sum +
+              switch (work.ahead) {
+                StoreSending(:final ops) || StoreNeedsUser(:final ops) => ops,
+                StoreMatchesServer() || StoreUnverified() => 0,
+              },
+        );
     final failedMediaByStrategy = <String, int>{};
     for (final job in mediaJobs.where((job) => job.isFailed)) {
       failedMediaByStrategy.update(
@@ -73,6 +92,7 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
       for (final summary in opQueue.accountOutbox.strategies.values)
         if (summary.needsAttention) summary.strategyPublicId,
       ...failedMediaByStrategy.keys,
+      ...storeHeld.keys,
     };
     // Unsent changes to strategies the server no longer has: never sent,
     // only discarded (each is a separate action below).
@@ -91,7 +111,10 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
     final heldForUpgrade = workCount > 0 &&
         !hasDurabilityProblem &&
         ref.watch(clientUpgradeRequiredProvider);
-    if (workCount == 0 && !hasDurabilityProblem && deletedStrategies.isEmpty) {
+    if (workCount == 0 &&
+        storeHeld.isEmpty &&
+        !hasDurabilityProblem &&
+        deletedStrategies.isEmpty) {
       return const SizedBox.shrink();
     }
     final l10n = context.l10n;
@@ -149,13 +172,26 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
             onPressed: () => _openStrategy(context, ref, strategyId),
             child: Flexible(
               child: Text(
-                _attentionLabel(
-                  l10n,
-                  strategyId,
-                  strategyNames[strategyId],
-                  opQueue.accountOutbox.strategies[strategyId]?.reason,
-                  failedMediaByStrategy[strategyId] ?? 0,
-                ),
+                switch (storeHeld[strategyId]) {
+                  final held? => l10n.storeBannerHeld(
+                      _shownName(
+                        l10n,
+                        strategyNames[strategyId] ??
+                            storeWork
+                                .firstWhere(
+                                    (work) => work.strategyId == strategyId)
+                                .name,
+                      ),
+                      heldReasonWords(l10n, held.leading),
+                    ),
+                  null => _attentionLabel(
+                      l10n,
+                      strategyId,
+                      strategyNames[strategyId],
+                      opQueue.accountOutbox.strategies[strategyId]?.reason,
+                      failedMediaByStrategy[strategyId] ?? 0,
+                    ),
+                },
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -324,6 +360,11 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
     }
   }
 
+  String _shownName(AppLocalizations l10n, String? strategyName) =>
+      strategyName?.trim().isNotEmpty == true
+          ? strategyName!.trim()
+          : l10n.outboxBannerUnnamedStrategy;
+
   String _attentionLabel(
     AppLocalizations l10n,
     String id,
@@ -331,9 +372,7 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
     String? reason,
     int failedMediaCount,
   ) {
-    final label = strategyName?.trim().isNotEmpty == true
-        ? strategyName!.trim()
-        : l10n.outboxBannerUnnamedStrategy;
+    final label = _shownName(l10n, strategyName);
     if (reason != null && reason.isNotEmpty) {
       return l10n.outboxBannerReviewSync(label);
     }

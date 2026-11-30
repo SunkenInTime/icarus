@@ -4,6 +4,7 @@ import 'package:icarus/strategy/open_seen.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/collab/remote_library_provider.dart';
 import 'package:icarus/providers/collab/replay_capture_queue_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
@@ -11,6 +12,7 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/text_draft_provider.dart';
 import 'package:icarus/services/guarded_sign_out.dart';
+import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -118,15 +120,26 @@ Future<bool> _requestCloudSafeSignOut(
     return false;
   }
 
+  final storeWork = ref.read(storeAccountWorkProvider);
   final strategyIds = <String>{
     ...opQueue.accountOutbox.strategies.keys,
+    for (final work in storeWork) work.strategyId,
     for (final job in mediaQueue.jobs)
       if (job.accountId == accountId) job.strategyPublicId,
     for (final capture in captures) capture.strategyId,
   };
   final workCount = opQueue.accountOutbox.workCount +
       mediaQueue.jobs.where((job) => job.accountId == accountId).length +
-      captures.length;
+      captures.length +
+      storeWork.fold<int>(
+        0,
+        (sum, work) =>
+            sum +
+            switch (work.ahead) {
+              StoreSending(:final ops) || StoreNeedsUser(:final ops) => ops,
+              StoreMatchesServer() || StoreUnverified() => 0,
+            },
+      );
   if (!context.mounted) return false;
   final confirmed = await _showSignOutConfirmation(
     context,
@@ -137,6 +150,7 @@ Future<bool> _requestCloudSafeSignOut(
     strategyNames: {
       // A replay capture's strategy may not be in the cloud yet.
       for (final capture in captures) capture.strategyId: capture.strategyName,
+      for (final work in storeWork) work.strategyId: work.name,
       ...ref.read(cloudStrategyNamesProvider),
     },
   );

@@ -1490,5 +1490,8 @@
   "storeHeldSignInBody": "你的会话已结束。重新登录后会发送你的更改。",
   "storeHeldUpgradeBody": "服务器需要更新版本的 Icarus。在你更新之前，这些更改会保留在这台电脑上。",
   "storeHeldNotConfirmed": "无法确认部分更改是否已保存在这台电脑上",
-  "storeHeldNotConfirmedBody": "Icarus 无法确认部分更改已保存在这台电脑上。请保持 Icarus 打开。"
+  "storeHeldNotConfirmedBody": "Icarus 无法确认部分更改已保存在这台电脑上。请保持 Icarus 打开。",
+  "storeBannerHeld": "{strategyName}：{reason}",
+  "storeGuardHeldTitle": "有等待你处理的更改",
+  "storeGuardHeldLeave": "{reason} 你可以离开，稍后回来处理。"
 }
