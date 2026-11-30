@@ -167,9 +167,9 @@ void main() {
 
     setUp(() => store = counting = _CountingStore());
 
-    test('is not written again for a minute after it was last written',
+    test('is not written again for ten minutes after it was last written',
         () async {
-      for (final second in [0, 10, 20, 30, 59]) {
+      for (final second in [0, 60, 120, 300, 599]) {
         await keepPage('a',
             askedAt: second, elements: [agentRow('agent', 'a')]);
         await store.writeShell(_scope, shellAnswer(['a']),
@@ -178,23 +178,33 @@ void main() {
       expect(counting.writes, 2);
       expect(
         store.readPage(_scope, 'strategy', 'a')!.copiedAt!.isAtSameMomentAs(
-              _at(0),
+              _at(599),
             ),
+        isTrue,
+      );
+      final restarted = MemoryCloudStrategyCopyStore(counting.values);
+      expect(
+        restarted
+            .readPage(_scope, 'strategy', 'a')!
+            .copiedAt!
+            .isAtSameMomentAs(_at(0)),
         isTrue,
       );
     });
 
-    test('is written again after a minute, so the copy says when it was seen',
-        () async {
-      for (final second in [0, 30, 60, 90, 120]) {
+    test('is written again after ten minutes, so the copy says when it was '
+        'seen', () async {
+      for (final second in [0, 300, 600, 900, 1200]) {
         await keepPage('a',
             askedAt: second, elements: [agentRow('agent', 'a')]);
       }
       expect(counting.writes, 3);
+      final restarted = MemoryCloudStrategyCopyStore(counting.values);
       expect(
-        store.readPage(_scope, 'strategy', 'a')!.copiedAt!.isAtSameMomentAs(
-              _at(120),
-            ),
+        restarted
+            .readPage(_scope, 'strategy', 'a')!
+            .copiedAt!
+            .isAtSameMomentAs(_at(1200)),
         isTrue,
       );
     });
@@ -214,6 +224,31 @@ void main() {
       expect(counting.writes, 5);
       expect(store.readPage(_scope, 'strategy', 'a')!.elements, hasLength(2));
       expect(store.readShell(_scope, 'strategy')!.pages, hasLength(2));
+    });
+
+    test('still counts as the last answer, so a slower one asked before it '
+        'drops nothing', () async {
+      final both = [agentRow('kept', 'a'), agentRow('other', 'a')];
+      await keepPage('a', askedAt: 0, elements: both);
+      await keepPage('a', askedAt: 10, elements: both);
+      final askedWhileOtherWasDeleted = [agentRow('kept', 'a')];
+      await keepPage('a',
+          askedAt: 5, arrivedAt: 12, elements: askedWhileOtherWasDeleted);
+      expect(
+        store.readPage(_scope, 'strategy', 'a')!.elements.map((e) => e.publicId),
+        ['kept', 'other'],
+      );
+    });
+
+    test('still lets an answer asked after it drop a row it lacks', () async {
+      final both = [agentRow('kept', 'a'), agentRow('other', 'a')];
+      await keepPage('a', askedAt: 0, elements: both);
+      await keepPage('a', askedAt: 10, elements: both);
+      await keepPage('a', askedAt: 15, elements: [agentRow('kept', 'a')]);
+      expect(
+        store.readPage(_scope, 'strategy', 'a')!.elements.map((e) => e.publicId),
+        ['kept'],
+      );
     });
   });
 
