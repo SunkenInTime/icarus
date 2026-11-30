@@ -3239,6 +3239,10 @@ void _landed(
       AuthoredRow(:final movedRow) => movedRow,
       _ => null,
     },
+    restoredRow: switch (entry.authored) {
+      AuthoredRow(:final restoredRow) => restoredRow,
+      _ => null,
+    },
     answeredAt: answeredAt,
   );
   if (_settles(edit, work)) {

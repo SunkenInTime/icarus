@@ -123,6 +123,7 @@ Map<String, Object?> _rowToJson(AuthoredRow row) => {
   'payloadVersion': ?row.payloadVersion,
   if (row.produces case final produces?) 'produces': _producedToJson(produces),
   if (row.movedRow case final moved?) 'movedRow': moved.toJson(),
+  if (row.restoredRow case final restored?) 'restoredRow': restored.toJson(),
 };
 
 Row? Function() _movedRowOf(JsonFields fields) {
@@ -148,6 +149,21 @@ Row? Function() _movedRowOf(JsonFields fields) {
     },
   };
   if (row == null) fields.reject('an unreadable moved row');
+  return () => row;
+}
+
+TrashedPage? Function() _restoredRowOf(JsonFields fields) {
+  if (!fields.has('restoredRow')) return () => null;
+  final everywhere = RowSpot(names: (_) => true);
+  final row = switch (PageRow.parse(
+    admit(canonicalJson(fields.json['restoredRow'])),
+    spot: everywhere,
+    strategy: everywhere,
+  )) {
+    Placed(row: final TrashedPage row) => row,
+    _ => null,
+  };
+  if (row == null) fields.reject('an unreadable restored row');
   return () => row;
 }
 
@@ -363,6 +379,7 @@ AuthoredRow Function() _authoredRowOf(JsonFields fields) {
       : null;
   final produces = _producesOfKey(fields, 'produces');
   final movedRow = _movedRowOf(fields);
+  final restoredRow = _restoredRowOf(fields);
   return () => AuthoredRow(
     revision: revision,
     life: life,
@@ -370,6 +387,7 @@ AuthoredRow Function() _authoredRowOf(JsonFields fields) {
     payloadVersion: payloadVersion,
     produces: produces(),
     movedRow: movedRow(),
+    restoredRow: restoredRow(),
   );
 }
 
@@ -901,6 +919,7 @@ Map<String, Object?> landedToJson(LandedWork work) => {
   'firstSentAt': _millis(work.firstSentAt),
   if (work.produced case final produced?) 'produced': _producedToJson(produced),
   if (work.movedRow case final moved?) 'movedRow': moved.toJson(),
+  if (work.restoredRow case final restored?) 'restoredRow': restored.toJson(),
   if (work.shownWithout) 'shownWithout': true,
   if (work.answeredAt != LandedWork.answeredBeforeAnyResult)
     'answeredAt': _answerToJson(work.answeredAt),
@@ -929,6 +948,7 @@ CloudRowReading<LandedWork> landedFromText(
     };
     final firstSentAt = _timeAt(fields, 'firstSentAt');
     final movedRow = _movedRowOf(fields);
+    final restoredRow = _restoredRowOf(fields);
     final produced = _producesOfKey(fields, 'produced');
     final shownWithout = switch (fields.json['shownWithout']) {
       null => false,
@@ -947,6 +967,7 @@ CloudRowReading<LandedWork> landedFromText(
       own: own,
       firstSentAt: firstSentAt,
       movedRow: movedRow(),
+      restoredRow: restoredRow(),
       produced: produced(),
       shownWithout: shownWithout,
       attempt: attempt,

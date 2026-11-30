@@ -6,7 +6,7 @@ import 'package:collection/collection.dart';
 import 'package:icarus_library/icarus_library.dart';
 import 'package:icarus_library/src/cloud/op_facts.dart';
 import 'package:icarus_library/src/cloud/visible.dart'
-    show contentKnown, restoringFrom;
+    show contentKnown, restoringFrom, trashOffered;
 import 'package:icarus_library/stamp_source.dart';
 import 'package:test/test.dart';
 
@@ -291,6 +291,8 @@ final class Model {
   final seenDigest = <String, String>{};
   final everRead = <String>{};
   final restoresChecked = <String>{};
+  final restoresDrawnFromTheirRecord = <String>{};
+  final madeBehindARecordedRestore = <String>{};
   final history = <(Target, int?, int), String>{};
 
   void recordHistory() {
@@ -531,6 +533,31 @@ final class Model {
     }
     if (event is OpAnswered) leftByTheAnswer(result);
     if (event case OpAnswered(
+      answer: AppliedAnswer(:final opId),
+    ) when madeBehindARecordedRestore.contains(opId)) {
+      count('page edit authored behind such a restore, answered applied');
+    }
+    if (event case OpAnswered(
+      answer: RejectedAnswer(:final opId, reason: RejectionReason.notFound),
+    )) {
+      for (final entry in before.entries) {
+        if (entry case PendingOp(
+          op: PageRestoreOp(:final pagePublicId),
+        ) when entry.id == opId) {
+          final visible = client.visible;
+          final offered = trashOffered(
+            client.queue.shown,
+            visible.pages,
+            clock,
+          );
+          if (visible.page(pagePublicId) is! LivePage &&
+              !offered.any((page) => page.publicId == pagePublicId)) {
+            count('own restores refused not_found, then not offered');
+          }
+        }
+      }
+    }
+    if (event case OpAnswered(
       answer: AppliedAnswer(:final opId, :final revision, :final life) ||
           NoopAnswer(
             :final opId,
@@ -555,6 +582,9 @@ final class Model {
       checkRestoredContentWaitsForItsRead();
       checkItemsAgainstWhatIsKnown();
     }
+    if (event is! BaseArrived) {
+      restoresDrawnFromTheirRecord.addAll(restoresDrawnFromTheirRecordNow());
+    }
     checkPageAddsKeptForTheirRead();
     if (event is! BaseArrived && event is! ResultRefused) checkTaken();
     return result;
@@ -576,10 +606,7 @@ final class Model {
 
   void leftByTheAnswer(Step step) {
     if (step is! Stepped) return;
-    final left = {
-      for (final decision in step.decisions)
-        if (decision case PageLeft(:final page)) page,
-    };
+    final left = pagesLeftBy(step.decisions);
     final held = client.queue.shown.content.keys.toSet();
     client.base = StrategyRowSet(
       strategy: client.base.strategy,
@@ -729,6 +756,36 @@ final class Model {
         if (visible.page(pagePublicId) is LivePage) restoresChecked.add(opId);
       }
     }
+  }
+
+  Set<String> restoresDrawnFromTheirRecordNow() {
+    final queue = client.queue;
+    final recorded = {
+      for (final work in queue.landed)
+        if (work case LandedWork(
+          op: PageRestoreOp(:final opId, :final pagePublicId),
+          restoredRow: _?,
+        ))
+          opId: pagePublicId,
+      for (final entry in queue.entries.whereType<PendingOp>())
+        if (entry case PendingOp(
+          op: PageRestoreOp(:final opId, :final pagePublicId),
+          authored: AuthoredRow(restoredRow: _?),
+        ))
+          opId: pagePublicId,
+    };
+    if (recorded.isEmpty) return const {};
+    final visible = client.visible;
+    final live = {
+      for (final MapEntry(key: opId, value: page) in recorded.entries)
+        if (visible.page(page) is LivePage) opId: page,
+    };
+    if (live.isEmpty) return const {};
+    final unrecorded = visibleOf(client.base, withoutRestoredRows(queue));
+    return {
+      for (final MapEntry(key: opId, value: page) in live.entries)
+        if (unrecorded.page(page) is! LivePage) opId,
+    };
   }
 
   void checkPageAddsKeptForTheirRead() {
@@ -1373,8 +1430,12 @@ final class Model {
       },
       _ => [op],
     };
+    final behindARecordedRestore = restoresDrawnFromTheirRecordNow().isNotEmpty;
     var stepped = ops.isNotEmpty;
     for (final each in ops) {
+      if (behindARecordedRestore && each is PageAddOp) {
+        madeBehindARecordedRestore.add(each.opId);
+      }
       if (expectedOf(each) case final revision?) {
         (seen[checkTargetOf(each)] ??= {}).add(revision);
       }
@@ -2038,6 +2099,7 @@ final class Model {
       count('reads not taken on arrival: ${notTaken(result)}');
     }
     if (result case Stepped()) mirror(read.base, result);
+    restoresDrawnFromTheirRecord.addAll(restoresDrawnFromTheirRecordNow());
     checkRestoredContentWaitsForItsRead();
     checkItemsAgainstWhatIsKnown();
     checkDrawnStrategyHolds(label);
@@ -2214,10 +2276,14 @@ final class Model {
         HeaderRead() || PageGone() || StrategyGone() => client.base,
       };
     }
+    final left = switch (step) {
+      Stepped(:final decisions) => pagesLeftBy(decisions),
+      NotApplicable() => const <String>{},
+    };
     final held = client.queue.shown.content.keys.toSet();
     client.base = StrategyRowSet(
       strategy: client.base.strategy,
-      pages: client.base.pages,
+      pages: client.base.pages.where((page) => !left.contains(page.publicId)),
       settings: client.base.settings.where(
         (row) => client.queue.shown.settings.containsKey(row.pagePublicId),
       ),
@@ -2893,6 +2959,10 @@ void runSeed(int seed, int steps, {required bool folding}) {
       'distinct restores checked on a live unread page',
       model.restoresChecked.length,
     );
+    count(
+      'restore drawn from its recorded row after its page left',
+      model.restoresDrawnFromTheirRecord.length,
+    );
   } on StateError catch (error) {
     fail(
       'seed $seed (folding: $folding) failed: ${error.message}\n'
@@ -2982,6 +3052,8 @@ const minimums = {
   'teammate page.restore': 2,
   'distinct restores checked on a live unread page': 30,
   'restores made from the page list\'s trash': 5,
+  'restore drawn from its recorded row after its page left': 36,
+  'own restores refused not_found, then not offered': 3,
   'own unsent page deletes sent with their undo': 300,
   'a landed page add kept for its page\'s read': 6000,
   'Keep Mine refused while its page is being restored': 12,
@@ -3004,6 +3076,18 @@ void main() {
       runSeed(7, 150, folding: false);
     },
   );
+
+  test('seed 72992: a page added while a restore is drawn from the row it '
+      'recorded, its page taken away by a page-gone result, is answered '
+      'applied', () {
+    reached.clear();
+    runSeed(72992, 150, folding: true);
+    runSeed(72992, 150, folding: false);
+    expect(
+      reached['page edit authored behind such a restore, answered applied'],
+      greaterThanOrEqualTo(1),
+    );
+  });
 
   final sweepFrom = int.tryParse(environment['CLOUD_MODEL_FIRST_SEED'] ?? '');
   if (sweepFrom != null) {
@@ -3101,6 +3185,66 @@ void main() {
     ], isEmpty);
   });
 }
+
+Set<String> pagesLeftBy(List<RowDecision> decisions) {
+  final last = <String, RowDecision>{};
+  for (final decision in decisions) {
+    switch (decision) {
+      case PageLeft(:final page):
+        last[page] = decision;
+      case RowTaken(row: PageRow(:final publicId)):
+        last[publicId] = decision;
+      case _:
+        break;
+    }
+  }
+  return {
+    for (final MapEntry(:key, :value) in last.entries)
+      if (value is PageLeft) key,
+  };
+}
+
+CloudQueue withoutRestoredRows(CloudQueue queue) => CloudQueue(
+  entries: [
+    for (final entry in queue.entries)
+      switch (entry) {
+        PendingOp(authored: final AuthoredRow row) => entry.copyWith(
+          authored: AuthoredRow(
+            revision: row.revision,
+            life: row.life,
+            digest: row.digest,
+            payloadVersion: row.payloadVersion,
+            produces: row.produces,
+            movedRow: row.movedRow,
+          ),
+        ),
+        _ => entry,
+      },
+  ],
+  attempts: queue.attempts,
+  landed: [
+    for (final work in queue.landed)
+      LandedWork(
+        attempt: work.attempt,
+        position: work.position,
+        op: work.op,
+        revision: work.revision,
+        life: work.life,
+        shape: work.shape,
+        own: work.own,
+        firstSentAt: work.firstSentAt,
+        produced: work.produced,
+        movedRow: work.movedRow,
+        shownWithout: work.shownWithout,
+        answeredAt: work.answeredAt,
+      ),
+  ],
+  nextAttempt: queue.nextAttempt,
+  nextSession: queue.nextSession,
+  shown: queue.shown,
+  strategy: queue.strategy,
+  session: queue.session,
+);
 
 const knownFailuresFile = 'test/cloud_model_known_failures.json';
 

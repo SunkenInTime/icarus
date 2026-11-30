@@ -427,6 +427,7 @@ final class AuthoredRow extends Authored {
     this.payloadVersion,
     this.produces,
     this.movedRow,
+    this.restoredRow,
   });
 
   final int revision;
@@ -435,6 +436,7 @@ final class AuthoredRow extends Authored {
   final int? payloadVersion;
   final ProducedRow? produces;
   final Row? movedRow;
+  final TrashedPage? restoredRow;
 
   @override
   bool operator ==(Object other) =>
@@ -444,7 +446,8 @@ final class AuthoredRow extends Authored {
       other.digest == digest &&
       other.payloadVersion == payloadVersion &&
       other.produces == produces &&
-      other.movedRow == movedRow;
+      other.movedRow == movedRow &&
+      other.restoredRow == restoredRow;
 
   @override
   int get hashCode => Object.hash(
@@ -455,6 +458,7 @@ final class AuthoredRow extends Authored {
     payloadVersion,
     produces,
     movedRow,
+    restoredRow,
   );
 
   AuthoredRow withProduces(ProducedRow? produces) => AuthoredRow(
@@ -464,6 +468,7 @@ final class AuthoredRow extends Authored {
     payloadVersion: payloadVersion,
     produces: produces,
     movedRow: movedRow,
+    restoredRow: restoredRow,
   );
 
   @override
@@ -887,6 +892,7 @@ final class LandedWork {
     this.life,
     this.produced,
     this.movedRow,
+    this.restoredRow,
     this.shownWithout = false,
     required this.answeredAt,
   });
@@ -901,6 +907,7 @@ final class LandedWork {
   final DateTime firstSentAt;
   final ProducedRow? produced;
   final Row? movedRow;
+  final TrashedPage? restoredRow;
   final bool shownWithout;
   final AfterAnswer answeredAt;
 
@@ -921,6 +928,7 @@ final class LandedWork {
     own: own,
     firstSentAt: firstSentAt,
     movedRow: movedRow,
+    restoredRow: restoredRow,
     shownWithout: shownWithout,
     answeredAt: answeredAt,
   );
@@ -936,6 +944,7 @@ final class LandedWork {
     firstSentAt: firstSentAt,
     produced: produced,
     movedRow: movedRow,
+    restoredRow: restoredRow,
     shownWithout: true,
     answeredAt: answeredAt,
   );
@@ -953,6 +962,7 @@ final class LandedWork {
       other.firstSentAt == firstSentAt &&
       other.produced == produced &&
       other.movedRow == movedRow &&
+      other.restoredRow == restoredRow &&
       other.shownWithout == shownWithout &&
       other.answeredAt == answeredAt;
 

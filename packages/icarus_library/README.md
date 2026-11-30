@@ -1550,9 +1550,27 @@ views and tally, as recorded.
 
 **A page restore** (`PageRestoreOp`) is queued like any strategy edit and
 always sent, after the delete it undoes when that delete is still queued. It
-is drawn at once: from the drawn rows when they still hold the trashed page,
-or else from the trash the page list carries (`restoringFrom`). The page comes
-back as a listed page; its content arrives with the page's read. A page's
+records the trashed page row it was made against on its queue row
+(`AuthoredRow.restoredRow`, stored as `restoredRow`), and its landed work
+carries the same row. It is drawn at once, and from one source each time
+(`restoringFrom`): the drawn rows when they hold any form of the page, or
+else the later of the recorded row and the row the page list's trash holds,
+by the order the queue gives two versions of one row (life, then revision; on
+a tie, the listed row). A result that takes the page away (a page read that
+finds it gone, or a list without it) leaves the restore drawn, before and
+after a reopen, and a newer trash list (a teammate restored, renamed and
+deleted the page again) draws the page as the server last had it. A restore
+stored without a recorded row is drawn from the page list's trash, and is not
+drawn when that list does not hold the page. Nothing else reads the recorded row: settling, asking, the judge,
+`contentKnown` and `trashOffered` read the results as they would without it,
+so a restored page whose results took it away still reads as not read, and a
+restore refused as gone is not drawn and the page is offered only if the page
+list's trash holds it. The record leaves with its queue row or landed work.
+Only the page row is recorded: an edit of one of the page's items queued
+behind the restore is drawn once the page is read, and until then the page
+shows as not read.
+The page comes back as a listed page; its content arrives with the page's
+read. A page's
 content is known when it has been read or when the page's own add is still in
 this queue (`contentKnown`); a landed own page add stays in the queue until
 its page is read. Until its content is known, a put-back on the page (an item
@@ -2341,7 +2359,9 @@ knew it (content and sort index), so the element is drawn on its destination
 from the moment of the edit, before and after its answer, until a result of
 the destination replaces it; a source result removes it from the source page
 and nothing else. A queued edit of a row a teammate
-moved is drawn wherever the row now is.
+moved is drawn wherever the row now is. A landed restore is drawn from the
+page row its queue row recorded while no result holds the page, as a queued
+one is; a result taken before its answer does not end it.
 An edit of an item that names no page also ends when its answer applied this
 device's write, a result at or after that answer takes the item's row out of
 the store, and the row held was the revision just before the answer; the store then remembers the row as it left
