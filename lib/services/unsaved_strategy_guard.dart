@@ -23,6 +23,7 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/text_draft_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+import 'package:icarus/strategy/strategy_page_source.dart' show storeOwnedProvider;
 import 'package:icarus/strategy_view.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -420,6 +421,7 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
       return const Stay();
     }
   }
+  await ref.read(storeOwnedProvider.notifier).turnsDone();
   var leaveIfKept = false;
   while (true) {
     final saveState = ref.read(strategySaveStateProvider);

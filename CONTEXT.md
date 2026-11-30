@@ -127,6 +127,13 @@ _Avoid_: cache, database, offline copy
 A cloud strategy's rows as the server last confirmed them.
 _Avoid_: snapshot, server copy
 
+**Result**:
+What the server sends back when the store reads a cloud strategy: the page
+list, one page's content, or word that a page or the strategy is gone. A
+result is newer or older by the point the server read it at, not by when it
+arrived.
+_Avoid_: response, fetch, snapshot
+
 **Pending op**:
 In a cloud strategy, an op the store holds that the server has not accepted
 yet. What the user sees is the base with the pending ops applied. A local

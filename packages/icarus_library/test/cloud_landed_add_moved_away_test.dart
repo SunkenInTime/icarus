@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:icarus_library/icarus_library.dart';
+import 'package:icarus_library/src/store/layout.dart' show LandedName;
 import 'package:test/test.dart';
 
 import 'cloud_server.dart';
@@ -8,58 +11,159 @@ import 'store_support.dart';
 import 'support.dart';
 
 void main() {
-  test(
-    'my add lands on page B, a teammate moves the item to page A and '
-    'deletes page A before any read shows it, and a later read of page B '
-    'without the item takes it off page B',
-    () async {
-      final server = Server();
-      final store = await openCloudStore(MemoryEngine(MemoryStorage()));
-      await addCloud(store, server.rows);
-      savedValue(
-        await store.commitAs(
-          testAccount,
-          strategyId,
-          elementAdd('add', pageId: 'page-b'),
-          seen: await seenIn(store),
+  test('my add lands on page B, a teammate moves the item to page A and '
+      'deletes page A before any read shows it, and a later read of page B '
+      'without the item takes it off page B and out of the queue, and an undo '
+      'of the add then has nothing to remove', () async {
+    final server = Server();
+    final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+    await addCloud(store, server.rows);
+    savedValue(
+      await store.commitAs(
+        testAccount,
+        strategyId,
+        elementAdd('add', pageId: 'page-b'),
+        seen: await seenIn(store),
+      ),
+    );
+    final sent = await claimAll(store);
+    await recordAll(store, [
+      for (final op in sent.ops)
+        OpAnswered(sent.attempt, server.apply(clientId, op), point: tick()),
+    ]);
+    final added = server.rows.element('e9')! as LiveElement;
+    server.rows = withOp(
+      withOp(
+        server.rows,
+        ElementPatchOp(
+          opId: 'their-move',
+          elementPublicId: 'e9',
+          expectedElementRevision: added.revision,
+          pagePublicId: 'page-a',
+          payload: added.payload,
+          sortIndex: 0,
         ),
-      );
-      final sent = await claimAll(store);
-      await recordAll(store, [
-        for (final op in sent.ops)
-          OpAnswered(sent.attempt, server.apply(clientId, op), point: tick()),
-      ]);
-      final added = server.rows.element('e9')! as LiveElement;
-      server.rows = withOp(
-        withOp(
-          server.rows,
-          ElementPatchOp(
-            opId: 'their-move',
-            elementPublicId: 'e9',
-            expectedElementRevision: added.revision,
-            pagePublicId: 'page-a',
-            payload: added.payload,
-            sortIndex: 0,
-          ),
-        ),
-        pageDelete(
-          'their-drop',
-          'page-a',
-          expected: server.rows.strategy.revision,
-        ),
-      );
-      await recordAll(store, [
-        await arrivalIn(store, const PageGone('page-a')),
-      ]);
-      await readServer(store, server.rows, pages: ['page-b']);
-      expect(
-        pageOf(
-          await store.readPage(strategyId, 'page-b'),
-        ).elements.map((row) => row.publicId),
-        isNot(contains('e9')),
-      );
-    },
-    skip:
-        '#991: an own landed add a read shows missing is still drawn on its page; red until the fix',
-  );
+      ),
+      pageDelete(
+        'their-drop',
+        'page-a',
+        expected: server.rows.strategy.revision,
+      ),
+    );
+    await recordAll(store, [await arrivalIn(store, const PageGone('page-a'))]);
+    await readServer(store, server.rows, pages: ['page-b']);
+    expect(
+      pageOf(
+        await store.readPage(strategyId, 'page-b'),
+      ).elements.map((row) => row.publicId),
+      isNot(contains('e9')),
+    );
+    expect((await syncOf(store)).queue.landed, isEmpty);
+    final undo = await store.commitAs(
+      testAccount,
+      strategyId,
+      elementDelete(
+        'undo',
+        elementId: 'e9',
+        pageId: 'page-b',
+        expected: added.revision,
+      ),
+      seen: await seenIn(store),
+    );
+    expect(undo, isA<NothingToSave<Object?, Object?>>());
+    expect((await syncOf(store)).queue.entries, isEmpty);
+    expect(
+      pageOf(
+        await store.readPage(strategyId, 'page-b'),
+      ).elements.map((row) => row.publicId),
+      isNot(contains('e9')),
+    );
+  });
+
+  test('a read of page B taken before my add landed, arriving after the '
+      'answer, does not take the item off page B', () async {
+    final server = Server();
+    final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+    await addCloud(store, server.rows);
+    savedValue(
+      await store.commitAs(
+        testAccount,
+        strategyId,
+        elementAdd('add', pageId: 'page-b'),
+        seen: await seenIn(store),
+      ),
+    );
+    final before = server.rows;
+    final readAt = tick();
+    final sent = await claimAll(store);
+    await recordAll(store, [
+      for (final op in sent.ops)
+        OpAnswered(sent.attempt, server.apply(clientId, op), point: tick()),
+    ]);
+    final session = (await syncOf(store)).queue.session.number;
+    await recordAll(store, [
+      BaseArrived(
+        pageReadOf(before, 'page-b'),
+        session: session,
+        point: readAt,
+      ),
+    ]);
+    expect(
+      pageOf(
+        await store.readPage(strategyId, 'page-b'),
+      ).elements.map((row) => row.publicId),
+      contains('e9'),
+    );
+    expect(
+      (await syncOf(store)).queue.landed.where((work) => work.shownWithout),
+      isEmpty,
+    );
+  });
+
+  test('my add stored before answers carried their read point, with a mark '
+      'saying a read showed it missing, stays drawn and in the queue, and is '
+      'not taken away by a later read of another page', () async {
+    final server = Server();
+    final storage = MemoryStorage();
+    final store = await openCloudStore(MemoryEngine(storage));
+    await addCloud(store, server.rows);
+    savedValue(
+      await store.commitAs(
+        testAccount,
+        strategyId,
+        elementAdd('add', pageId: 'page-b'),
+        seen: await seenIn(store),
+      ),
+    );
+    final sent = await claimAll(store);
+    await recordAll(store, [
+      for (final op in sent.ops)
+        OpAnswered(sent.attempt, server.apply(clientId, op), point: tick()),
+    ]);
+    await store.close();
+    final area = strategyArea(strategyId);
+    final contents = {
+      for (final MapEntry(:key, :value) in storage.contents.entries)
+        key: {...value},
+    };
+    final landed = const LandedName(1, 0).name;
+    final stored = jsonDecode(contents[area]![landed]!) as Map;
+    contents[area]![landed] = jsonEncode({
+      for (final MapEntry(:key, :value) in stored.entries)
+        if (key != 'answeredAt') key: value,
+      'shownWithout': true,
+    });
+    final legacy = await openCloudStore(MemoryEngine(MemoryStorage(contents)));
+    expect((await syncOf(legacy)).queue.landed.single.shownWithout, isTrue);
+    Future<List<String>> onPageB() async => [
+      for (final row in pageOf(
+        await legacy.readPage(strategyId, 'page-b'),
+      ).elements)
+        if (row is LiveElement) row.publicId,
+    ];
+    expect(await onPageB(), contains('e9'));
+    await readServer(legacy, server.rows, pages: ['page-a']);
+    expect(await onPageB(), contains('e9'));
+    expect((await syncOf(legacy)).queue.landed, hasLength(1));
+  });
 }

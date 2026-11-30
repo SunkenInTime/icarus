@@ -1551,8 +1551,13 @@ back as a listed page; its content arrives with the page's read. A page's
 content is known when it has been read or when the page's own add is still in
 this queue (`contentKnown`); a landed own page add stays in the queue until
 its page is read. Until its content is known, a put-back on the page (an item
-add naming the revision it had) is not drawn, a settings edit is refused as
-`SettingsNeedContent(page)` and a copy of it as `CopyNeedsContent(page)`.
+add naming the revision it had), queued or landed, is not drawn unless the
+drawn rows still hold its item, as this device's own delete leaves it, by one
+check used for both; a settings edit is refused as
+`SettingsNeedContent(page)` and a copy of it as `CopyNeedsContent(page)`. A
+copy is also refused as `CopyNeedsContent(page)` when this device's queued
+work on its source page cannot be drawn there, so a copy is never made from a
+view that leaves out work the store holds.
 Work queued on a page after a restore of that page waits behind it, unless a
 later delete of the page sits between them; nothing queued before a restore
 waits for it. A restore the
@@ -2329,6 +2334,14 @@ at the edit's revision, so this device's next edit of it ends the same way.
 Any other such edit, with no row held, draws nothing and waits, without a read
 of its own, until a result shows the item again (the stall table's "accepted
 work waiting for its item to be shown").
+This device's landed item add is no longer drawn once a read of its page,
+at or after its answer, comes back without the item: the item has left that
+page by someone else's hand, and the read is newer than the add. The add
+stays in the queue only while a queued edit of the same item needs it to ask
+the user (the edit can no longer be drawn), and leaves at the next result
+after that. Landed work stored before answers carried their point cannot be
+placed after any read, so no read ends its drawing this way, and a mark a
+read left on it is ignored when drawing, settling and asking alike.
 Field merges, page adds, page reorders and page deletes land as partial (the
 server may have merged or renumbered rows the device has not seen);
 everything else lands whole.

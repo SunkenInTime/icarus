@@ -431,7 +431,8 @@ void main() {
   group('a write counts as shown only by a result at or after its answer in '
       'both snapshot and time', () {
     test('a page without our added element, at a later snapshot but an '
-        'earlier time than the answer, does not count as showing it gone', () {
+        'earlier time than the answer, does not count as showing it gone; a '
+        'later one retires the add', () {
       final client = Client();
       client.edit(elementAdd('add'));
       final attempt = client.claim(['add']);
@@ -444,6 +445,32 @@ void main() {
         ),
       );
       expect(client.queue.landed, hasLength(1));
+      client.arrive(
+        pageReadOf(initialRows(), 'page-a'),
+        at: at(answered.snapshot + 1, answered.serverTime! - 1),
+      );
+      expect(client.queue.landed.single.shownWithout, isFalse);
+      client.arrive(
+        pageReadOf(initialRows(), 'page-a'),
+        at: at(answered.snapshot + 2, answered.serverTime! + 1),
+      );
+      expect(client.queue.landed, isEmpty);
+    });
+
+    test('a later page without our added element, while an edit of it is '
+        'queued, marks the add shown without it and keeps it', () {
+      final client = Client();
+      client.edit(elementAdd('add'));
+      final attempt = client.claim(['add']);
+      final answered = tick();
+      client.must(
+        OpAnswered(
+          attempt,
+          const AppliedAnswer('add', revision: 1, life: fixtureLife),
+          point: answered,
+        ),
+      );
+      client.edit(movePatch('move', elementId: 'e9'));
       client.arrive(
         pageReadOf(initialRows(), 'page-a'),
         at: at(answered.snapshot + 1, answered.serverTime! - 1),

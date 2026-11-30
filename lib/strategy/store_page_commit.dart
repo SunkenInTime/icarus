@@ -216,6 +216,82 @@ final class MapThemeInDoubtFace extends StoreCommitFace {
   String words(AppLocalizations l10n) => l10n.storeMapThemeInDoubt;
 }
 
+final class StrategyNameInDoubtFace extends StoreCommitFace {
+  const StrategyNameInDoubtFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeStrategyNameInDoubt;
+}
+
+enum PageBlock { notLoaded, unreadable }
+
+final class EveryPageBlockedFace extends StoreCommitFace {
+  const EveryPageBlockedFace(this.pageName, this.why);
+
+  final String pageName;
+  final PageBlock why;
+
+  @override
+  String words(AppLocalizations l10n) => switch (why) {
+        PageBlock.notLoaded => l10n.storeEveryPageNotLoaded(pageName),
+        PageBlock.unreadable => l10n.storeEveryPageUnreadable(pageName),
+      };
+}
+
+final class EveryPagePartlyHeldFace extends StoreCommitFace {
+  EveryPagePartlyHeldFace(Iterable<String> pageNames)
+      : pageNames = List.unmodifiable(pageNames);
+
+  final List<String> pageNames;
+
+  @override
+  String words(AppLocalizations l10n) =>
+      l10n.storeEveryPagePartlyHeld(_quoted(l10n, pageNames));
+}
+
+final class LeftBeforeSavedFace extends StoreCommitFace {
+  const LeftBeforeSavedFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeLeftBeforeSaved;
+}
+
+final class OtherPagesChangedMeanwhileFace extends StoreCommitFace {
+  const OtherPagesChangedMeanwhileFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeOtherPagesChangedMeanwhile;
+}
+
+final class OtherPagesNotSavedFace extends StoreCommitFace {
+  const OtherPagesNotSavedFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeOtherPagesNotSaved;
+}
+
+final class OtherPagesInDoubtFace extends StoreCommitFace {
+  const OtherPagesInDoubtFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeOtherPagesInDoubt;
+}
+
+final class EveryPageMissedFace extends StoreCommitFace {
+  EveryPageMissedFace(Iterable<String> pageNames)
+      : pageNames = List.unmodifiable(pageNames);
+
+  final List<String> pageNames;
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeEveryPageMissed(
+        _quoted(l10n, pageNames),
+      );
+}
+
+String _quoted(AppLocalizations l10n, List<String> pageNames) =>
+    pageNames.map(l10n.storeQuotedPageName).join(l10n.storePageNameSeparator);
+
 final class PagesChangedMeanwhileFace extends StoreCommitFace {
   const PagesChangedMeanwhileFace();
 
@@ -282,7 +358,7 @@ StoreCommitFace pageChangeFaceOf(
         },
     };
 
-enum UndoneWhat { item, lineup, side, settings, mapOrTheme }
+enum UndoneWhat { item, lineup, side, settings, mapOrTheme, strategyName }
 
 enum UndoneWhy { gone, changed, pageGone, tooBig, notSaved }
 
@@ -319,6 +395,7 @@ final class UndoneFace extends StoreCommitFace {
           UndoneWhat.side => l10n.storeEditUndoneSide,
           UndoneWhat.settings => l10n.storeEditUndoneSettings,
           UndoneWhat.mapOrTheme => l10n.storeEditUndoneMapOrTheme,
+          UndoneWhat.strategyName => l10n.storeEditUndoneStrategyName,
         },
         switch (why) {
           UndoneWhy.gone => l10n.storeEditUndoneGone,

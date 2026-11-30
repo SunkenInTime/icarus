@@ -50,6 +50,7 @@ import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/strategy_image_source.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
@@ -145,13 +146,11 @@ String expectStoreEditable(ProviderContainer c) {
   final facts = c.read(strategySaveStateProvider).storeOwned;
   final can = c.read(currentStrategyCapabilitiesProvider);
   final viewOnly = c.read(isViewOnlyStrategyProvider);
-  final pageControls = {
+  final controls = {
     'add a page': can.canAddPage,
     'rename a page': can.canRenamePage,
     'delete a page': can.canDeletePage,
     'reorder pages': can.canReorderPages,
-  };
-  final strategyWide = {
     'change every page': can.canChangeEveryPage,
     'rename the strategy': can.canRenameStrategy,
   };
@@ -160,24 +159,16 @@ String expectStoreEditable(ProviderContainer c) {
         'owns $owner, facts $facts)');
   }
   final missing = [
-    for (final MapEntry(:key, :value) in pageControls.entries)
+    for (final MapEntry(:key, :value) in controls.entries)
       if (!value) key,
   ];
-  final allowed = [
-    for (final MapEntry(:key, :value) in strategyWide.entries)
-      if (value) key,
-  ];
-  if (!can.canEditPages ||
-      viewOnly ||
-      missing.isNotEmpty ||
-      allowed.isNotEmpty) {
+  if (!can.canEditPages || viewOnly || missing.isNotEmpty) {
     throw StateError('the store-owned $open '
         '${can.canEditPages ? 'can' : 'cannot'} edit its page, is '
-        '${viewOnly ? '' : 'not '}view-only, cannot $missing and can '
-        '$allowed');
+        '${viewOnly ? '' : 'not '}view-only, and cannot $missing');
   }
-  return 'CLOUDSTORE $open is store-owned; its page and its pages are '
-      'editable, and the strategy-wide controls are off';
+  return 'CLOUDSTORE $open is store-owned; its page, its pages, every page '
+      'at once and its name are editable';
 }
 
 String expectStoreViewOnly(ProviderContainer c) {
@@ -608,6 +599,111 @@ Future<String> storeExpectMapTheme(
     if (DateTime.now().isAfter(until)) {
       throw StateError('the map and theme were not $map and $theme within '
           '${within.inSeconds} s: $words');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+  }
+}
+
+Future<String> storeExpectStrategyName(
+  ProviderContainer c,
+  String name, {
+  required Duration within,
+}) async {
+  final strategyId = storedCloudStrategy(c);
+  final until = DateTime.now().add(within);
+  while (true) {
+    final stored = switch (await _storeOf(c).readStrategy(strategyId)) {
+      Found(value: StrategyContent(strategy: final ReadableStrategy row)) =>
+        row.name,
+      _ => null,
+    };
+    final onServer =
+        (await c.read(editorSubscriptionsProvider).readShell(strategyId))
+            .header
+            .name;
+    final onScreen = c.read(strategyProvider).strategyName;
+    final words = 'store "$stored", server "$onServer", title "$onScreen"';
+    if ([stored, onServer, onScreen].every((part) => part == name)) {
+      return 'CLOUDSTORE the strategy is named "$name": $words';
+    }
+    if (DateTime.now().isAfter(until)) {
+      throw StateError('the strategy was not named "$name" within '
+          '${within.inSeconds} s: $words');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+  }
+}
+
+Future<String> storeExpectEveryPage(
+  ProviderContainer c, {
+  required bool? attack,
+  required bool? neutral,
+  required Duration within,
+}) async {
+  final strategyId = storedCloudStrategy(c);
+  final store = _storeOf(c);
+  final subscriptions = c.read(editorSubscriptionsProvider);
+  final until = DateTime.now().add(within);
+  while (true) {
+    final apart = <String>[];
+    final read = await store.readStrategy(strategyId);
+    if (read is! Found<StrategyContent>) {
+      throw StateError('the store does not show $strategyId: $read');
+    }
+    final pages = _livePages(read.value);
+    final shell = await subscriptions.readShell(strategyId);
+    final listed = {for (final page in shell.pages) page.publicId: page};
+    for (final page in pages) {
+      final storedNeutral =
+          switch (await store.readPage(strategyId, page.publicId)) {
+        Found(
+          value: PageContent(
+            settings: SettingsStored(
+              row: ReadablePageSettings(:final settings?),
+            ),
+          ),
+        ) =>
+          settings.useNeutralTeamColors,
+        _ => null,
+      };
+      final served = await subscriptions.readPage(
+        strategyPublicId: strategyId,
+        pagePublicId: page.publicId,
+      );
+      final servedNeutral = served.content.settings?['useNeutralTeamColors'];
+      final servedAttack = listed[page.publicId]?.isAttack;
+      if (attack != null &&
+          (page.isAttack != attack || servedAttack != attack)) {
+        apart.add('"${page.name}" is ${page.isAttack ? 'attack' : 'defend'} '
+            'in the store and $servedAttack on the server');
+      }
+      if (neutral != null &&
+          (storedNeutral != neutral || servedNeutral != neutral)) {
+        apart.add('"${page.name}" has neutral colours $storedNeutral in the '
+            'store and $servedNeutral on the server');
+      }
+    }
+    if (listed.length != pages.length) {
+      apart.add('the store lists ${pages.length} pages and the server '
+          '${listed.length}');
+    }
+    final shownAttack = c.read(mapProvider).isAttack;
+    final shownNeutral = c.read(strategySettingsProvider).useNeutralTeamColors;
+    if (attack != null && shownAttack != attack) {
+      apart.add('the canvas is ${shownAttack ? 'attack' : 'defend'}');
+    }
+    if (neutral != null && shownNeutral != neutral) {
+      apart.add('the canvas has neutral colours $shownNeutral');
+    }
+    if (apart.isEmpty) {
+      return 'CLOUDSTORE all ${pages.length} pages are '
+          '${attack == null ? '' : attack ? 'attack ' : 'defend '}'
+          '${neutral == null ? '' : 'with neutral colours $neutral '}'
+          'in the store, on the server and on the canvas';
+    }
+    if (DateTime.now().isAfter(until)) {
+      throw StateError('every page was not as expected within '
+          '${within.inSeconds} s: ${apart.join('; ')}');
     }
     await Future<void>.delayed(const Duration(milliseconds: 250));
   }
