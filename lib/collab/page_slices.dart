@@ -8,26 +8,22 @@ import 'package:icarus/collab/generated/generated.dart';
 // the page put together from them is the whole page, as page:getSnapshot
 // sends it.
 
-const _hexDigits = '0123456789abcdef';
+const _elementsPerSlice = 5;
+const _mostSlices = 32;
 
 /// Where each slice of a page with about [elementCount] elements starts. The
 /// first starts at the empty id and each runs to the next one's start, the
 /// last to the end, so together they hold every id. Element ids are random
-/// UUIDs, so hexadecimal starts split a page evenly: about ten elements a
-/// slice, between 1 and 16 slices.
+/// UUIDs, so two-hex-digit starts split a page evenly: about five elements a
+/// slice, between 1 and 32 slices.
 List<String> pageSliceStarts(int elementCount) {
-  final count = elementCount < 16
-      ? 1
-      : elementCount < 32
-          ? 2
-          : elementCount < 64
-              ? 4
-              : elementCount < 128
-                  ? 8
-                  : 16;
+  final count =
+      (elementCount / _elementsPerSlice).round().clamp(1, _mostSlices);
   return [
     for (var index = 0; index < count; index++)
-      index == 0 ? '' : _hexDigits[index * 16 ~/ count],
+      index == 0
+          ? ''
+          : (index * 256 ~/ count).toRadixString(16).padLeft(2, '0'),
   ];
 }
 

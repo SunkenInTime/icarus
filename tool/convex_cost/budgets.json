@@ -36,8 +36,8 @@
           "budget": 1
         },
         "readBytes": {
-          "today": 12487,
-          "budget": 15609
+          "today": 8381,
+          "budget": 10477
         }
       }
     },
@@ -50,8 +50,8 @@
           "budget": 1
         },
         "pageReadBytes": {
-          "today": 16846,
-          "budget": 21058
+          "today": 7372,
+          "budget": 9215
         },
         "otherReruns": {
           "today": 0,
@@ -374,24 +374,24 @@
       "about": "A typical strategy open on its first page with My Library's tree and top-level list live behind the editor. The user moves 50 different items one at a time, each sent alone as the op queue sends an edit made more than 180 ms after the last: one live element.patch carrying the whole payload and the names of the moved fields. The first edit re-runs the whole page and the editor switches to watching it in slices, as watchPageSnapshot does.",
       "metrics": {
         "functionCalls": {
-          "today": 105,
-          "budget": 126
+          "today": 113,
+          "budget": 136
         },
         "readBytes": {
-          "today": 971572,
-          "budget": 1214465
+          "today": 593660,
+          "budget": 742075
         },
         "writeBytes": {
           "today": 115698,
           "budget": 144623
         },
         "sentBytes": {
-          "today": 48254,
-          "budget": 60318
+          "today": 49852,
+          "budget": 62315
         },
         "returnBytes": {
-          "today": 635223,
-          "budget": 794029
+          "today": 296004,
+          "budget": 370005
         },
         "queryReruns": {
           "today": 50,
@@ -412,8 +412,8 @@
           "budget": 4
         },
         "readBytes": {
-          "today": 272236,
-          "budget": 340295
+          "today": 269960,
+          "budget": 337450
         },
         "writeBytes": {
           "today": 54312,
@@ -424,8 +424,8 @@
           "budget": 123112
         },
         "returnBytes": {
-          "today": 104049,
-          "budget": 130062
+          "today": 102096,
+          "budget": 127620
         },
         "queryReruns": {
           "today": 1,
@@ -438,24 +438,24 @@
       "about": "A teammate with edit access has the typical strategy's first page open, with Shared's lists live behind their editor, while its owner moves 20 items one at a time. The owner's device holds no live queries here, so every re-run counted is the teammate's; the owner's own are soloSession's. Each edit waits until the teammate's page shows it.",
       "metrics": {
         "functionCalls": {
-          "today": 45,
-          "budget": 54
+          "today": 53,
+          "budget": 64
         },
         "readBytes": {
-          "today": 445791,
-          "budget": 557239
+          "today": 311452,
+          "budget": 389315
         },
         "writeBytes": {
           "today": 46275,
           "budget": 57844
         },
         "sentBytes": {
-          "today": 19821,
-          "budget": 24777
+          "today": 21422,
+          "budget": 26778
         },
         "returnBytes": {
-          "today": 294305,
-          "budget": 367882
+          "today": 166709,
+          "budget": 208387
         },
         "queryReruns": {
           "today": 20,
@@ -572,24 +572,24 @@
       "about": "soloSession's 50 moves, each sent 180 ms after it is made as the store sender sends it, opted in to ACCOUNT_MISMATCH, one applyBatch per move in the op's live form. It measures what the server spends on the cloud store's sender's call pattern; it does not run the Dart sender, whose own call count for these moves test/library_store/cloud_sender_test.dart checks.",
       "metrics": {
         "functionCalls": {
-          "today": 105,
-          "budget": 126
+          "today": 113,
+          "budget": 136
         },
         "readBytes": {
-          "today": 971362,
-          "budget": 1214203
+          "today": 537628,
+          "budget": 672035
         },
         "writeBytes": {
           "today": 115698,
           "budget": 144623
         },
         "sentBytes": {
-          "today": 52098,
-          "budget": 65123
+          "today": 53702,
+          "budget": 67128
         },
         "returnBytes": {
-          "today": 636555,
-          "budget": 795694
+          "today": 297459,
+          "budget": 371824
         },
         "queryReruns": {
           "today": 50,
@@ -660,8 +660,8 @@
           "budget": 414
         },
         "returnBytes": {
-          "today": 44195,
-          "budget": 55244
+          "today": 44196,
+          "budget": 55245
         },
         "queryReruns": {
           "today": 0,
@@ -678,20 +678,20 @@
           "budget": 63
         },
         "readBytes": {
-          "today": 307405,
-          "budget": 384257
+          "today": 307509,
+          "budget": 384387
         },
         "writeBytes": {
           "today": 115698,
           "budget": 144623
         },
         "sentBytes": {
-          "today": 51847,
-          "budget": 64809
+          "today": 51868,
+          "budget": 64835
         },
         "returnBytes": {
-          "today": 94476,
-          "budget": 118095
+          "today": 94506,
+          "budget": 118133
         },
         "queryReruns": {
           "today": 0,
@@ -716,16 +716,16 @@
           "budget": 15
         },
         "readBytes": {
-          "today": 47140,
-          "budget": 58925
+          "today": 47162,
+          "budget": 58953
         },
         "writeBytes": {
           "today": 25336,
           "budget": 31670
         },
         "sentBytes": {
-          "today": 12128,
-          "budget": 15160
+          "today": 12127,
+          "budget": 15159
         },
         "returnBytes": {
           "today": 2079,
@@ -768,24 +768,24 @@
       "about": "twoPeople's 20 moves by the owner, each sent 180 ms after it is made as the store sender sends it, opted in to ACCOUNT_MISMATCH, one applyBatch per move in the op's live form, while the teammate watches the page. Each op names its row's life and the batch the strategy's (sendsLives, strategyLife, expectedLife), so the server checks both before it applies. It measures the server's side of that call pattern, not the Dart sender, whose own call count test/library_store/cloud_sender_test.dart checks.",
       "metrics": {
         "functionCalls": {
-          "today": 45,
-          "budget": 54
+          "today": 53,
+          "budget": 64
         },
         "readBytes": {
-          "today": 444222,
-          "budget": 555278
+          "today": 309883,
+          "budget": 387354
         },
         "writeBytes": {
           "today": 46695,
           "budget": 58369
         },
         "sentBytes": {
-          "today": 22915,
-          "budget": 28644
+          "today": 24513,
+          "budget": 30642
         },
         "returnBytes": {
-          "today": 295461,
-          "budget": 369327
+          "today": 167900,
+          "budget": 209875
         },
         "queryReruns": {
           "today": 20,
@@ -810,8 +810,8 @@
           "budget": 30
         },
         "readBytes": {
-          "today": 211358,
-          "budget": 264198
+          "today": 127656,
+          "budget": 159570
         },
         "writeBytes": {
           "today": 30095,
@@ -822,8 +822,8 @@
           "budget": 15318
         },
         "returnBytes": {
-          "today": 128724,
-          "budget": 160905
+          "today": 55510,
+          "budget": 69388
         },
         "queryReruns": {
           "today": 12,
@@ -1020,24 +1020,24 @@
       "about": "A 5-page strategy open on its first page, one agent moved: one live element.patch, and the page watch re-run until the move shows, switching to slices as the first edit does.",
       "metrics": {
         "functionCalls": {
-          "today": 7,
-          "budget": 9
+          "today": 15,
+          "budget": 18
         },
         "readBytes": {
-          "today": 103635,
-          "budget": 129544
+          "today": 110939,
+          "budget": 138674
         },
         "writeBytes": {
           "today": 2199,
           "budget": 2749
         },
         "sentBytes": {
-          "today": 1730,
-          "budget": 2163
+          "today": 3328,
+          "budget": 4160
         },
         "returnBytes": {
-          "today": 85273,
-          "budget": 106592
+          "today": 85481,
+          "budget": 106852
         },
         "queryReruns": {
           "today": 1,
@@ -1050,24 +1050,24 @@
       "about": "The same move by the store's editor, sent 180 ms after it is made by the store's sender naming lives, the page watched with the account named. It measures the server's side of that call pattern; the Dart sender's own call count is checked in test/library_store/cloud_sender_test.dart.",
       "metrics": {
         "functionCalls": {
-          "today": 7,
-          "budget": 9
+          "today": 15,
+          "budget": 18
         },
         "readBytes": {
-          "today": 103678,
-          "budget": 129598
+          "today": 111038,
+          "budget": 138798
         },
         "writeBytes": {
           "today": 2220,
           "budget": 2775
         },
         "sentBytes": {
-          "today": 2092,
-          "budget": 2615
+          "today": 3930,
+          "budget": 4913
         },
         "returnBytes": {
-          "today": 85312,
-          "budget": 106640
+          "today": 85520,
+          "budget": 106900
         },
         "queryReruns": {
           "today": 1,
@@ -1092,20 +1092,20 @@
           "budget": 3
         },
         "readBytes": {
-          "today": 34842,
-          "budget": 43553
+          "today": 34846,
+          "budget": 43558
         },
         "writeBytes": {
-          "today": 3782,
-          "budget": 4728
+          "today": 3784,
+          "budget": 4730
         },
         "sentBytes": {
           "today": 375,
           "budget": 469
         },
         "returnBytes": {
-          "today": 160,
-          "budget": 200
+          "today": 161,
+          "budget": 202
         },
         "queryReruns": {
           "today": 0,
@@ -1164,8 +1164,8 @@
           "budget": 172
         },
         "returnBytes": {
-          "today": 3027,
-          "budget": 3784
+          "today": 3197,
+          "budget": 3997
         },
         "queryReruns": {
           "today": 0,
@@ -1194,8 +1194,8 @@
           "budget": 172
         },
         "returnBytes": {
-          "today": 15063,
-          "budget": 18829
+          "today": 16763,
+          "budget": 20954
         },
         "queryReruns": {
           "today": 0,
@@ -1224,8 +1224,8 @@
           "budget": 622
         },
         "returnBytes": {
-          "today": 47164,
-          "budget": 58955
+          "today": 47334,
+          "budget": 59168
         },
         "queryReruns": {
           "today": 0,
@@ -1238,24 +1238,24 @@
       "about": "The store's editor open on a strategy of 4 live pages (60 items on the first) and 0 in the trash, the page list watched with includeTrashed and the account named, then an agent on the first page moved (element.patch), sent as the store's sender sends it. Page list re-runs and the bytes they read are what the trash costs a live list on each edit.",
       "metrics": {
         "functionCalls": {
-          "today": 7,
-          "budget": 9
+          "today": 15,
+          "budget": 18
         },
         "readBytes": {
-          "today": 103739,
-          "budget": 129674
+          "today": 111131,
+          "budget": 138914
         },
         "writeBytes": {
           "today": 2219,
           "budget": 2774
         },
         "sentBytes": {
-          "today": 2093,
-          "budget": 2617
+          "today": 3931,
+          "budget": 4914
         },
         "returnBytes": {
-          "today": 85354,
-          "budget": 106693
+          "today": 85562,
+          "budget": 106953
         },
         "queryReruns": {
           "today": 1,
@@ -1276,24 +1276,24 @@
       "about": "The store's editor open on a strategy of 4 live pages (60 items on the first) and 5 in the trash, the page list watched with includeTrashed and the account named, then an agent on the first page moved (element.patch), sent as the store's sender sends it. Page list re-runs and the bytes they read are what the trash costs a live list on each edit.",
       "metrics": {
         "functionCalls": {
-          "today": 7,
-          "budget": 9
+          "today": 15,
+          "budget": 18
         },
         "readBytes": {
-          "today": 103742,
-          "budget": 129678
+          "today": 111134,
+          "budget": 138918
         },
         "writeBytes": {
           "today": 2222,
           "budget": 2778
         },
         "sentBytes": {
-          "today": 2094,
-          "budget": 2618
+          "today": 3932,
+          "budget": 4915
         },
         "returnBytes": {
-          "today": 85384,
-          "budget": 106730
+          "today": 85592,
+          "budget": 106990
         },
         "queryReruns": {
           "today": 1,
@@ -1314,24 +1314,24 @@
       "about": "The store's editor open on a strategy of 4 live pages (60 items on the first) and 50 in the trash, the page list watched with includeTrashed and the account named, then an agent on the first page moved (element.patch), sent as the store's sender sends it. Page list re-runs and the bytes they read are what the trash costs a live list on each edit.",
       "metrics": {
         "functionCalls": {
-          "today": 7,
-          "budget": 9
+          "today": 15,
+          "budget": 18
         },
         "readBytes": {
-          "today": 103719,
-          "budget": 129649
+          "today": 111119,
+          "budget": 138899
         },
         "writeBytes": {
           "today": 2220,
           "budget": 2775
         },
         "sentBytes": {
-          "today": 2094,
-          "budget": 2618
+          "today": 3932,
+          "budget": 4915
         },
         "returnBytes": {
-          "today": 85324,
-          "budget": 106655
+          "today": 85533,
+          "budget": 106917
         },
         "queryReruns": {
           "today": 1,
@@ -1352,24 +1352,24 @@
       "about": "The store's editor open on a strategy of 4 live pages (60 items on the first) and 0 in the trash, the page list watched with includeTrashed and the account named, then the first page's settings changed (pageContent.patch). Page list re-runs and the bytes they read are what the trash costs a live list on each edit.",
       "metrics": {
         "functionCalls": {
-          "today": 8,
-          "budget": 10
+          "today": 16,
+          "budget": 20
         },
         "readBytes": {
-          "today": 103839,
-          "budget": 129799
+          "today": 111263,
+          "budget": 139079
         },
         "writeBytes": {
           "today": 1314,
           "budget": 1643
         },
         "sentBytes": {
-          "today": 1672,
-          "budget": 2090
+          "today": 3510,
+          "budget": 4388
         },
         "returnBytes": {
-          "today": 87219,
-          "budget": 109024
+          "today": 87427,
+          "budget": 109284
         },
         "queryReruns": {
           "today": 2,
@@ -1390,24 +1390,24 @@
       "about": "The store's editor open on a strategy of 4 live pages (60 items on the first) and 5 in the trash, the page list watched with includeTrashed and the account named, then the first page's settings changed (pageContent.patch). Page list re-runs and the bytes they read are what the trash costs a live list on each edit.",
       "metrics": {
         "functionCalls": {
-          "today": 8,
-          "budget": 10
+          "today": 16,
+          "budget": 20
         },
         "readBytes": {
-          "today": 106348,
-          "budget": 132935
+          "today": 113772,
+          "budget": 142215
         },
         "writeBytes": {
           "today": 1314,
           "budget": 1643
         },
         "sentBytes": {
-          "today": 1672,
-          "budget": 2090
+          "today": 3510,
+          "budget": 4388
         },
         "returnBytes": {
-          "today": 88699,
-          "budget": 110874
+          "today": 88907,
+          "budget": 111134
         },
         "queryReruns": {
           "today": 2,
@@ -1428,24 +1428,24 @@
       "about": "The store's editor open on a strategy of 4 live pages (60 items on the first) and 50 in the trash, the page list watched with includeTrashed and the account named, then the first page's settings changed (pageContent.patch). Page list re-runs and the bytes they read are what the trash costs a live list on each edit.",
       "metrics": {
         "functionCalls": {
-          "today": 8,
-          "budget": 10
+          "today": 16,
+          "budget": 20
         },
         "readBytes": {
-          "today": 125001,
-          "budget": 156252
+          "today": 132433,
+          "budget": 165542
         },
         "writeBytes": {
           "today": 1314,
           "budget": 1643
         },
         "sentBytes": {
-          "today": 1672,
-          "budget": 2090
+          "today": 3510,
+          "budget": 4388
         },
         "returnBytes": {
-          "today": 102255,
-          "budget": 127819
+          "today": 102463,
+          "budget": 128079
         },
         "queryReruns": {
           "today": 2,
@@ -1466,24 +1466,24 @@
       "about": "The store's editor open on a strategy of 4 live pages (60 items on the first) and 0 in the trash, the page list watched with includeTrashed and the account named, then the first page renamed (page.patch). Page list re-runs and the bytes they read are what the trash costs a live list on each edit.",
       "metrics": {
         "functionCalls": {
-          "today": 8,
-          "budget": 10
+          "today": 16,
+          "budget": 20
         },
         "readBytes": {
-          "today": 111562,
-          "budget": 139453
+          "today": 118970,
+          "budget": 148713
         },
         "writeBytes": {
           "today": 1640,
           "budget": 2050
         },
         "sentBytes": {
-          "today": 1634,
-          "budget": 2043
+          "today": 3472,
+          "budget": 4340
         },
         "returnBytes": {
-          "today": 87012,
-          "budget": 108765
+          "today": 87220,
+          "budget": 109025
         },
         "queryReruns": {
           "today": 2,
@@ -1504,24 +1504,24 @@
       "about": "The store's editor open on a strategy of 4 live pages (60 items on the first) and 5 in the trash, the page list watched with includeTrashed and the account named, then the first page renamed (page.patch). Page list re-runs and the bytes they read are what the trash costs a live list on each edit.",
       "metrics": {
         "functionCalls": {
-          "today": 8,
-          "budget": 10
+          "today": 16,
+          "budget": 20
         },
         "readBytes": {
-          "today": 116128,
-          "budget": 145160
+          "today": 123536,
+          "budget": 154420
         },
         "writeBytes": {
           "today": 1640,
           "budget": 2050
         },
         "sentBytes": {
-          "today": 1634,
-          "budget": 2043
+          "today": 3472,
+          "budget": 4340
         },
         "returnBytes": {
-          "today": 88546,
-          "budget": 110683
+          "today": 88754,
+          "budget": 110943
         },
         "queryReruns": {
           "today": 2,
@@ -1542,24 +1542,24 @@
       "about": "The store's editor open on a strategy of 4 live pages (60 items on the first) and 50 in the trash, the page list watched with includeTrashed and the account named, then the first page renamed (page.patch). Page list re-runs and the bytes they read are what the trash costs a live list on each edit.",
       "metrics": {
         "functionCalls": {
-          "today": 8,
-          "budget": 10
+          "today": 16,
+          "budget": 20
         },
         "readBytes": {
-          "today": 153477,
-          "budget": 191847
+          "today": 160893,
+          "budget": 201117
         },
         "writeBytes": {
           "today": 1640,
           "budget": 2050
         },
         "sentBytes": {
-          "today": 1634,
-          "budget": 2043
+          "today": 3472,
+          "budget": 4340
         },
         "returnBytes": {
-          "today": 102098,
-          "budget": 127623
+          "today": 102306,
+          "budget": 127883
         },
         "queryReruns": {
           "today": 2,

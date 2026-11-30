@@ -224,8 +224,8 @@ export function batches(ops, size = 40) {
 }
 
 export function pageSliceStarts(elementCount) {
-  const count =
-    elementCount < 16 ? 1 : elementCount < 32 ? 2 : elementCount < 64 ? 4 : elementCount < 128 ? 8 : 16;
-  const hexDigits = "0123456789abcdef";
-  return Array.from({ length: count }, (_, i) => (i === 0 ? "" : hexDigits[(i * 16) / count]));
+  const count = Math.min(32, Math.max(1, Math.round(elementCount / 5)));
+  return Array.from({ length: count }, (_, i) =>
+    i === 0 ? "" : Math.floor((i * 256) / count).toString(16).padStart(2, "0"),
+  );
 }
