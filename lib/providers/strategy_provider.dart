@@ -77,8 +77,20 @@ import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:icarus/strategy/strategy_part_marks.dart';
 import 'package:icarus/strategy/store_page_commit.dart'
     show
+        ChangedMeanwhileFace,
         EveryPageBlockedFace,
+        EveryPageMissedFace,
         EveryPagePartlyHeldFace,
+        ItemGoneFace,
+        LeftBeforeSavedFace,
+        OtherAccountFace,
+        OtherPagesChangedMeanwhileFace,
+        OtherPagesInDoubtFace,
+        OtherPagesNotSavedFace,
+        PageGoneFace,
+        StrategyGoneFace,
+        StrategyReplacedFace,
+        faceOfRefusal,
         NotSavedHereFace,
         PageChangeInDoubtFace,
         PageChangeNotSavedFace,
@@ -528,9 +540,12 @@ class StrategyProvider extends Notifier<StrategyState> {
           ? null
           : (await opening.wait(setStorageDirectory(snapshot.header.publicId)))
               .path;
+      final drawnNow = ref.read(remoteEditorSnapshotProvider).valueOrNull;
       _becomeOpen(state.copyWith(
         strategyId: snapshot.header.publicId,
-        strategyName: snapshot.header.name,
+        strategyName: drawnNow?.header.publicId == snapshot.header.publicId
+            ? drawnNow!.header.name
+            : snapshot.header.name,
         source: StrategySource.cloud,
         storageDirectory: storageDirectory,
         isOpen: true,
@@ -2279,7 +2294,10 @@ class StrategyProvider extends Notifier<StrategyState> {
     switch (change) {
       case PageChangeWritten():
         return true;
-      case PageChangeAlreadyStored() || PageChangeNotOwned():
+      case PageChangeAlreadyStored():
+        return false;
+      case PageChangeNotOwned():
+        ref.read(storeEditNoticeProvider)(const LeftBeforeSavedFace());
         return false;
       case PageChangeNotMade():
         face = notMade;
@@ -2300,17 +2318,51 @@ class StrategyProvider extends Notifier<StrategyState> {
   }
 
   void _toldOfEveryPage(EveryPageChange change) {
+    final StoreCommitFace face;
     switch (change) {
-      case EveryPageSaved(held: final held) when held.isEmpty:
+      case EveryPageSaved(:final held, :final missed)
+          when held.isEmpty && missed.isEmpty:
         return;
-      case EveryPageSaved(:final held):
-        ref.read(storeEditNoticeProvider)(
-          EveryPagePartlyHeldFace(held.keys.map(_shownPageName)),
-        );
-        unawaited(ref.read(remoteEditorSnapshotProvider.notifier).refresh());
-      case EveryPageNotChanged(:final change):
-        _toldOfPageChange(change);
+      case EveryPageSaved(:final held, :final missed):
+        if (held.isNotEmpty) {
+          ref.read(storeEditNoticeProvider)(
+            EveryPagePartlyHeldFace(held.keys.map(_shownPageName)),
+          );
+        }
+        if (missed.isEmpty) {
+          unawaited(
+            ref.read(remoteEditorSnapshotProvider.notifier).refresh(),
+          );
+          return;
+        }
+        face = EveryPageMissedFace(missed.map(_shownPageName));
+      case EveryPageNotChanged(change: PageChangeNotOwned()):
+        ref.read(storeEditNoticeProvider)(const LeftBeforeSavedFace());
+        return;
+      case EveryPageNotChanged(
+          change: PageChangeBlocked(:final pagePublicId, :final why),
+        ):
+        face = EveryPageBlockedFace(_shownPageName(pagePublicId), why);
+      case EveryPageNotChanged(change: PageChangeRefused(:final refusal)):
+        face = switch (faceOfRefusal(refusal)) {
+          ChangedMeanwhileFace() ||
+          ItemGoneFace() ||
+          PageGoneFace() =>
+            const OtherPagesChangedMeanwhileFace(),
+          final StrategyReplacedFace face => face,
+          final OtherAccountFace face => face,
+          final StrategyGoneFace face => face,
+          _ => const OtherPagesNotSavedFace(),
+        };
+      case EveryPageNotChanged(
+          change: PageChangeNotSaved() || PageChangeNotMade(),
+        ):
+        face = const OtherPagesNotSavedFace();
+      case EveryPageNotChanged(change: PageChangeInDoubt()):
+        face = const OtherPagesInDoubtFace();
     }
+    ref.read(storeEditNoticeProvider)(face);
+    unawaited(ref.read(remoteEditorSnapshotProvider.notifier).refresh());
   }
 
   bool _toldOfStrategyRename(PageChange change) {
@@ -2319,6 +2371,7 @@ class StrategyProvider extends Notifier<StrategyState> {
       case PageChangeWritten() || PageChangeAlreadyStored():
         return true;
       case PageChangeNotOwned():
+        ref.read(storeEditNoticeProvider)(const LeftBeforeSavedFace());
         return false;
       case PageChangeHeld(:final reason):
         face = faceOfHeld(reason);

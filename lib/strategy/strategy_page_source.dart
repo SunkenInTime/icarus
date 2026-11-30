@@ -174,6 +174,8 @@ class StoreOwnership extends Notifier<StoreOwned?> {
     return run;
   }
 
+  Future<void> turnsDone() => _turn;
+
   List<String> get handoverReports => List.unmodifiable(_handoverReports);
   final List<String> _handoverReports = [];
 

@@ -6912,6 +6912,31 @@
       }
     }
   },
+  "storeLeftBeforeSaved": "You left the strategy before your change was saved, so it wasn't saved.",
+  "@storeLeftBeforeSaved": {
+    "description": "Draft for Dara. Toast when a change to the strategy's name or pages was still being saved on this computer when the player left the strategy, so it was not saved."
+  },
+  "storeOtherPagesChangedMeanwhile": "A teammate changed the other pages at the same time, so they didn't take your change. They show theirs now.",
+  "@storeOtherPagesChangedMeanwhile": {
+    "description": "Draft for Dara. Toast when a change to every page (side or neutral team colours) was refused for the pages other than the one on screen because a teammate changed them at the same time. The page on screen is saved on its own."
+  },
+  "storeOtherPagesNotSaved": "Icarus couldn't save your change to the other pages on this computer. Try again.",
+  "@storeOtherPagesNotSaved": {
+    "description": "Draft for Dara. Toast when this computer could not save a change to every page for the pages other than the one on screen."
+  },
+  "storeOtherPagesInDoubt": "Icarus isn't sure the other pages took your change. They'll be right again once your library reopens.",
+  "@storeOtherPagesInDoubt": {
+    "description": "Draft for Dara. Toast when saving a change to every page for the pages other than the one on screen ended without an answer. Nothing is sent again; once the library reopens the pages are drawn from what was stored."
+  },
+  "storeEveryPageMissed": "{names} changed while your change was being saved, so they don't have it. Try again to change them too.",
+  "@storeEveryPageMissed": {
+    "description": "Draft for Dara. Toast when, after a change to every page was saved, the pages named still did not have the value because a teammate changed them at the same time. {names} is a list of storeQuotedPageName joined by storePageNameSeparator.",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
   "storeQuotedPageName": "'{name}'",
   "@storeQuotedPageName": {
     "description": "Draft for Dara. One page's name as it is quoted inside a sentence.",

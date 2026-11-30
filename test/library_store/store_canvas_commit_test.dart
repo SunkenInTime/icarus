@@ -80,6 +80,8 @@ import 'package:icarus_library/icarus_library.dart' as store
         Row,
         SetValue,
         StrategyOp,
+        PageSettings,
+        PageSettingsPatchOp,
         StrategyPatchOp;
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/providers/map_provider.dart';
@@ -110,6 +112,7 @@ import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/store_page_commit.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
+import 'package:icarus/strategy/store_page_structure.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 import 'package:toastification/toastification.dart';
 
@@ -324,9 +327,13 @@ class _PendingBytesImages extends PlacedImageProvider {
 }
 
 class _Strategies extends StrategyProvider {
+  static Future<void>? storageHeld;
+
   @override
-  Future<Directory> setStorageDirectory(String strategyID) async =>
-      Directory.systemTemp;
+  Future<Directory> setStorageDirectory(String strategyID) async {
+    await storageHeld;
+    return Directory.systemTemp;
+  }
 }
 
 final class _Editor {
@@ -495,6 +502,18 @@ StrategyContent _storeRead(World world) {
   world.store.readStrategy(strategyId).then((value) => read = value);
   world.async.flushMicrotasks();
   return (read! as Found<StrategyContent>).value;
+}
+
+int _commitsWhileOffline(World world, void Function() tap) {
+  world.connection = null;
+  world.settle(const Duration(seconds: 30));
+  final before = world.lease.commits;
+  tap();
+  world.settle(const Duration(seconds: 30));
+  final made = world.lease.commits - before;
+  world.connection = 1;
+  world.settle(const Duration(seconds: 30));
+  return made;
 }
 
 void _neutralColours(_Editor editor, bool value) {
@@ -3645,9 +3664,11 @@ void main() {
         final editor = _Editor.over(world);
         expect(editor.open(), isTrue);
 
-        editor.strategies.renameStrategy(strategyId, 'Retake A');
-        settle(world);
+        final commits = _commitsWhileOffline(world, () {
+          editor.strategies.renameStrategy(strategyId, 'Retake A');
+        });
 
+        expect(commits, 1);
         expect(storeStrategy(world).name, 'Retake A');
         expect(world.server.rows[strategyId]!.strategy.name, 'Retake A');
         expect(
@@ -3703,9 +3724,11 @@ void main() {
         final side = !storeSide(world, 'p2')!;
         expect(storeSide(world, pageId), !side);
 
-        editor.strategies.switchSide(allPages: true);
-        settle(world);
+        final commits = _commitsWhileOffline(world, () {
+          editor.strategies.switchSide(allPages: true);
+        });
 
+        expect(commits, 2);
         for (final page in [pageId, 'p2']) {
           expect(storeSide(world, page), side, reason: page);
           expect(serverSide(world, page), side, reason: page);
@@ -3726,15 +3749,244 @@ void main() {
         expect(editor.open(), isTrue);
         expect(storeNeutral(world, 'p2'), isFalse);
 
-        _neutralColours(editor, true);
-        settle(world);
+        final commits = _commitsWhileOffline(world, () {
+          _neutralColours(editor, true);
+        });
 
+        expect(commits, 2);
         for (final page in [pageId, 'p2']) {
           expect(storeNeutral(world, page), isTrue, reason: page);
           expect(serverNeutral(world, page), isTrue, reason: page);
         }
         expect(editor.told, isEmpty);
         expect(editor.oldQueueHoldsWork, isFalse);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    void listRead(World world, {int? session}) =>
+        world.store.record(servedAccount, strategyId, [
+          BaseArrived(
+            world.server.headerOf(strategyId),
+            session: session ?? world.cloud().queue.session.number,
+            point: world.server.stamp(),
+          ),
+        ]);
+
+    void teammateSides(World world, String page, bool isAttack) =>
+        world.server.teammate(
+          strategyId,
+          store.PagePatchOp(
+            opId: 'teammate-side-$page-$isAttack-${world.server.stamp()}',
+            pagePublicId: page,
+            expectedPageRevision: switch (
+                world.server.rows[strategyId]!.page(page)) {
+              LivePage(:final revision) => revision,
+              _ => throw StateError('$page is not live'),
+            },
+            isAttack: isAttack,
+          ),
+        );
+
+    void teammateNeutral(World world, String page, bool value) {
+      final row = world.server.rows[strategyId]!.settingsOf(page)!
+          as ReadablePageSettings;
+      final settings = row.settings!;
+      world.server.teammate(
+        strategyId,
+        store.PageSettingsPatchOp(
+          opId: 'teammate-neutral-$page-$value-${world.server.stamp()}',
+          pagePublicId: page,
+          settings: store.PageSettings(
+            agentSize: settings.agentSize,
+            abilitySize: settings.abilitySize,
+            useNeutralTeamColors: value,
+          ),
+          expectedPageSettingsRevision: row.revision,
+        ),
+      );
+    }
+
+    List<String> faceTypes(_Editor editor) =>
+        [for (final face in editor.faces) '${face.runtimeType}'];
+
+    test(
+        'a strategy renamed and left before its turn ran is not lost without '
+        'a word: the player is told it was not saved', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        final waiting = Completer<void>();
+        editor.container
+            .read(storeOwnedProvider.notifier)
+            .inTurn(() => waiting.future);
+
+        editor.strategies.renameStrategy(strategyId, 'Retake A');
+        world.settle();
+        editor.close();
+        waiting.complete();
+        settle(world);
+
+        expect(storeStrategy(world).name, isNot('Retake A'));
+        expect(faceTypes(editor), ['LeftBeforeSavedFace']);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a page renamed from the pages bar and left before its turn ran is not '
+        'lost without a word: the player is told it was not saved', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        final waiting = Completer<void>();
+        editor.container
+            .read(storeOwnedProvider.notifier)
+            .inTurn(() => waiting.future);
+
+        editor.strategies.renamePage('p2', 'Retake B');
+        world.settle();
+        editor.close();
+        waiting.complete();
+        settle(world);
+
+        expect(
+          storePages(world).firstWhere((page) => page.publicId == 'p2').name,
+          isNot('Retake B'),
+        );
+        expect(faceTypes(editor), ['LeftBeforeSavedFace']);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a teammate\'s rename that reaches the store while the strategy is '
+        'still opening is the title once it opens', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        final storage = Completer<void>();
+        _Strategies.storageHeld = storage.future;
+        world.openInEditor(strategyId);
+        bool? opened;
+        editor.strategies
+            .openCloudStrategy(strategyId)
+            .then((value) => opened = value);
+        world.settle(const Duration(seconds: 2));
+        expect(opened, isNull);
+
+        world.server.teammate(
+          strategyId,
+          store.StrategyPatchOp(
+            opId: 'teammate-renames-while-opening',
+            expectedStrategyRevision:
+                world.server.rows[strategyId]!.strategy.revision,
+            name: 'Their name',
+          ),
+        );
+        listRead(world);
+        world.settle(const Duration(seconds: 2));
+        expect(storeStrategy(world).name, 'Their name');
+        storage.complete();
+        _Strategies.storageHeld = null;
+        settle(world);
+
+        expect(opened, isTrue);
+        expect(
+            editor.container.read(strategyProvider).strategyName, 'Their name');
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'every page\'s side switched while a teammate\'s change to a page it '
+        'skipped reaches the store between its read and its commit ends with '
+        'every other page on that side', () {
+      inWorld((world) {
+        world.pagesOnServer(['p2', 'p3']);
+        teammateSides(world, 'p3', true);
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        expect(storeSide(world, pageId), isTrue);
+        expect(storeSide(world, 'p2'), isFalse);
+        expect(storeSide(world, 'p3'), isTrue);
+
+        final session = world.cloud().queue.session.number;
+        final held = Completer<void>();
+        world.lease.holdNext = held;
+        listRead(world, session: session);
+        world.async.flushMicrotasks();
+        Object? result;
+        editor.container
+            .read(storePageStructureProvider)
+            .sideOfEveryPage(false, except: pageId)
+            .then((value) => result = value);
+        world.async.flushMicrotasks();
+        teammateSides(world, 'p2', true);
+        listRead(world, session: session);
+        held.complete();
+        settle(world);
+
+        for (final page in ['p2', 'p3']) {
+          expect(storeSide(world, page), isFalse, reason: page);
+          expect(serverSide(world, page), isFalse, reason: page);
+        }
+        expect(result, isA<EveryPageSaved>());
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'neutral colours turned on while a teammate\'s change to a page it '
+        'skipped reaches the store between its read and its commit end with '
+        'every other page neutral', () {
+      inWorld((world) {
+        world.pagesOnServer(['p2', 'p3']);
+        teammateNeutral(world, 'p2', true);
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        expect(storeNeutral(world, 'p2'), isTrue);
+        expect(storeNeutral(world, 'p3'), isFalse);
+
+        final session = world.cloud().queue.session.number;
+        final held = Completer<void>();
+        world.lease.holdNext = held;
+        listRead(world, session: session);
+        world.async.flushMicrotasks();
+        Object? result;
+        editor.container
+            .read(storePageStructureProvider)
+            .neutralColoursOfEveryPage(true, except: pageId)
+            .then((value) => result = value);
+        world.async.flushMicrotasks();
+        teammateNeutral(world, 'p2', false);
+        listRead(world, session: session);
+        held.complete();
+        settle(world);
+
+        for (final page in ['p2', 'p3']) {
+          expect(storeNeutral(world, page), isTrue, reason: page);
+          expect(serverNeutral(world, page), isTrue, reason: page);
+        }
+        expect(result, isA<EveryPageSaved>());
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'neutral colours this computer cannot save on the other pages say so '
+        'about the other pages, not about every page', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+
+        world.lease.refuseNext = 1;
+        editor.strategies.applyNeutralTeamColorsToAllPages(true);
+        settle(world);
+
+        expect(storeNeutral(world, 'p2'), isFalse);
+        expect(faceTypes(editor), ['OtherPagesNotSavedFace']);
         editor.dispose();
       }, addStrategy: false);
     });
@@ -3943,18 +4195,19 @@ void main() {
 
     test(
         'neutral colours turned on for every page while one page\'s settings '
-        'are ones this build cannot read change only the page on screen, and '
-        'the player is told which page and to update', () {
+        'are ones this build cannot read change only the page on screen, '
+        'write no other readable page, and tell the player which page and to '
+        'update', () {
       inWorld((world) {
-        world.secondPageOnServer();
+        world.pagesOnServer(['p2', 'p3']);
         final editor = _Editor.over(world);
         expect(editor.open(), isTrue);
         final rows = world.server.rows[strategyId]!;
         final settings =
-            rows.settingsOf('p2')!.toJson()! as Map<String, Object?>;
+            rows.settingsOf('p3')!.toJson()! as Map<String, Object?>;
         world.server.rows[strategyId] = rows.withRows([
           UnreadablePageSettings(
-            pagePublicId: 'p2',
+            pagePublicId: 'p3',
             stored: {...settings, 'settings': 'not an object'},
             problem: 'its settings are not an object',
           ),
@@ -3973,11 +4226,13 @@ void main() {
         expect(
           editor.faces.single,
           isA<EveryPageBlockedFace>()
-              .having((face) => face.pageName, 'page', 'Page 2')
+              .having((face) => face.pageName, 'page', 'Page p3')
               .having((face) => face.why, 'why', PageBlock.unreadable),
         );
         expect(serverNeutral(world, pageId), isTrue);
-        expect(serverNeutral(world, 'p2'), isNull);
+        expect(storeNeutral(world, 'p2'), isFalse);
+        expect(serverNeutral(world, 'p2'), isFalse);
+        expect(serverNeutral(world, 'p3'), isNull);
         editor.dispose();
       }, addStrategy: false);
     });

@@ -1116,6 +1116,7 @@ void main() {
         bool connected = true,
         CloudMediaUploadQueueState mediaState =
             const CloudMediaUploadQueueState(jobs: [], isProcessing: false),
+        Future<void>? storeWriteInTurn,
       }) async {
         media = _GuardMediaQueue(mediaState);
         notifier = _FakeGuardStrategyProvider(
@@ -1148,6 +1149,11 @@ void main() {
           ..beginStoreOwned()
           ..noteStoreAheadOfServer(ahead);
         if (canvasAhead) save.markDirty();
+        if (storeWriteInTurn != null) {
+          unawaited(container
+              .read(storeOwnedProvider.notifier)
+              .inTurn(() => storeWriteInTurn));
+        }
         await pumpHarness(tester);
         final guard = guardThenIgnoringWhatItSaw(
           context: context,
@@ -1165,6 +1171,26 @@ void main() {
             await leaving(tester, ahead: const StoreMatchesServer());
         expect(find.text('Leave anyway'), findsNothing);
         expect(await guard, isTrue);
+      });
+
+      testWidgets(
+          'a store write still in its turn, such as a rename just pressed, is '
+          'waited for, and the player leaves only once it ends',
+          (tester) async {
+        final write = Completer<void>();
+        final guard = await leaving(
+          tester,
+          ahead: const StoreMatchesServer(),
+          storeWriteInTurn: write.future,
+        );
+        bool? left;
+        unawaited(guard.then((value) => left = value));
+        await tester.pump();
+        expect(left, isNull);
+
+        write.complete();
+        await tester.pumpAndSettle();
+        expect(left, isTrue);
       });
 
       testWidgets(

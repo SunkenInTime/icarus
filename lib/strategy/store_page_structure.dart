@@ -83,13 +83,13 @@ sealed class EveryPageChange {
 
 final class EveryPageSaved extends EveryPageChange {
   EveryPageSaved({
-    required Iterable<String> saved,
     required Map<String, RejectionReason> held,
-  })  : saved = List.unmodifiable(saved),
-        held = Map.unmodifiable(held);
+    required Iterable<String> missed,
+  })  : held = Map.unmodifiable(held),
+        missed = List.unmodifiable(missed);
 
-  final List<String> saved;
   final Map<String, RejectionReason> held;
+  final List<String> missed;
 }
 
 final class EveryPageNotChanged extends EveryPageChange {
@@ -326,40 +326,54 @@ class StorePageStructure {
     bool isAttack, {
     required String? except,
   }) =>
-      _commitEvery((read, _) async => _Commit([
-            for (final page in livePagesOf(read))
-              if (page.publicId != except && page.isAttack != isAttack)
-                PagePatchOp(
-                  opId: const Uuid().v4(),
-                  pagePublicId: page.publicId,
-                  expectedPageRevision: page.revision,
-                  isAttack: isAttack,
-                ),
-          ]));
+      _commitEvery(
+        (read, _) async => _Commit([
+          for (final page in livePagesOf(read))
+            if (page.publicId != except && page.isAttack != isAttack)
+              PagePatchOp(
+                opId: const Uuid().v4(),
+                pagePublicId: page.publicId,
+                expectedPageRevision: page.revision,
+                isAttack: isAttack,
+              ),
+        ]),
+        lacking: (owned) async =>
+            switch (await owned.store.readStrategy(owned.strategyId)) {
+          Found(:final value) => [
+              for (final page in livePagesOf(value))
+                if (page.publicId != except && page.isAttack != isAttack)
+                  page.publicId,
+            ],
+          _ => const [],
+        },
+      );
 
   Future<EveryPageChange> neutralColoursOfEveryPage(
     bool useNeutralTeamColors, {
     required String? except,
-  }) =>
-      _commitEvery((read, owned) async {
+  }) {
+    Future<SettingsOnPage?> storedOn(StoreOwned owned, String pageId) async =>
+        switch (await owned.store.readPage(owned.strategyId, pageId)) {
+          Found(value: PageContent(:final settings)) => settings,
+          NotFound() || NotRead() || InUnreadableStrategy() => null,
+        };
+    bool has(SettingsOnPage? stored) => switch (stored) {
+          SettingsStored(
+            row: ReadablePageSettings(
+              settings: PageSettings(useNeutralTeamColors: final shown),
+            ),
+          ) =>
+            shown == useNeutralTeamColors,
+          SettingsStored() || NoSettingsStored() || null => false,
+        };
+    return _commitEvery(
+      (read, owned) async {
         final ops = <StrategyOp>[];
         for (final page in livePagesOf(read)) {
           if (page.publicId == except) continue;
-          final SettingsOnPage stored;
-          switch (await owned.store.readPage(owned.strategyId, page.publicId)) {
-            case Found(value: PageContent(:final settings)):
-              stored = settings;
-            case NotFound() || NotRead() || InUnreadableStrategy():
-              return _Block(page.publicId, PageBlock.notLoaded);
-          }
+          final stored = await storedOn(owned, page.publicId);
+          if (has(stored)) continue;
           switch (stored) {
-            case SettingsStored(
-                  row: ReadablePageSettings(
-                    settings: PageSettings(useNeutralTeamColors: final shown),
-                  ),
-                )
-                when shown == useNeutralTeamColors:
-              continue;
             case SettingsStored(
                 row: ReadablePageSettings(:final settings, :final revision),
               ):
@@ -382,42 +396,65 @@ class StorePageStructure {
               ));
             case SettingsStored(row: UnreadablePageSettings()):
               return _Block(page.publicId, PageBlock.unreadable);
-            case NoSettingsStored():
+            case NoSettingsStored() || null:
               return _Block(page.publicId, PageBlock.notLoaded);
           }
         }
         return _Commit(ops);
-      });
+      },
+      lacking: (owned) async =>
+          switch (await owned.store.readStrategy(owned.strategyId)) {
+        Found(:final value) => [
+            for (final page in livePagesOf(value))
+              if (page.publicId != except &&
+                  !has(await storedOn(owned, page.publicId)))
+                page.publicId,
+          ],
+        _ => const [],
+      },
+    );
+  }
 
   Future<EveryPageChange> _commitEvery(
-    Future<_Build?> Function(StrategyContent read, StoreOwned owned) made,
-  ) async {
+    Future<_Build?> Function(StrategyContent read, StoreOwned owned) made, {
+    required Future<List<String>> Function(StoreOwned owned) lacking,
+  }) async {
     final pageOf = <String, String>{};
+    Map<String, RejectionReason> heldIn(List<ChangeAnswer> answers) => {
+          for (final answer in answers)
+            if (answer case ChangeHeldForUser(:final opId, :final reason))
+              if (pageOf[opId] case final page?) page: reason,
+        };
     final turn = await _commit((read, owned) async {
       final built = await made(read, owned);
-      if (built case _Commit(:final ops)) {
-        pageOf
-          ..clear()
-          ..addAll({
-            for (final op in ops)
-              if (pageIdOf(op) case final page?) op.opId: page,
-          });
+      switch (built) {
+        case _Commit(:final ops, :final made):
+          pageOf
+            ..clear()
+            ..addAll({
+              for (final op in ops)
+                if (pageIdOf(op) case final page?) op.opId: page,
+            });
+          return _Commit(
+            ops,
+            made,
+            (owned, answers) async {
+              final held = heldIn(answers);
+              return [
+                for (final page in await lacking(owned))
+                  if (!held.containsKey(page)) page,
+              ];
+            },
+          );
+        case _Refuse() || _Block() || null:
+          return built;
       }
-      return built;
     });
     return switch (turn) {
       _Stopped(:final change) => EveryPageNotChanged(change),
-      _Answered(:final answers) => EveryPageSaved(
-          saved: [
-            for (final answer in answers)
-              if (answer is ChangeWritten || answer is ChangeAlreadyStored)
-                if (pageOf[answer.opId] case final page?) page,
-          ],
-          held: {
-            for (final answer in answers)
-              if (answer case ChangeHeldForUser(:final opId, :final reason))
-                if (pageOf[opId] case final page?) page: reason,
-          },
+      _Answered(:final answers, :final missed) => EveryPageSaved(
+          held: heldIn(answers),
+          missed: missed,
         ),
     };
   }
@@ -481,80 +518,94 @@ class StorePageStructure {
         }
         final List<StrategyOp> ops;
         final HowMade? how;
+        final _Check? check;
         switch (built) {
-          case _Commit(ops: []):
-            return _Answered(const []);
-          case _Commit(ops: final commit, :final made):
+          case _Commit(ops: final commit, :final made, check: final checking):
             ops = commit;
             how = made;
+            check = checking;
           case _Refuse(:final refusal):
-            _report(
-              'The pages of ${owned.strategyId} were not changed: '
-              '$refusal.',
-            );
+            _report('The pages of ${owned.strategyId} were not changed: '
+                '$refusal.');
             return _Stopped(PageChangeRefused(refusal));
           case _Block(:final pagePublicId, :final why):
-            _report(
-              'The pages of ${owned.strategyId} were not changed: '
-              '$pagePublicId is ${why.name}.',
-            );
+            _report('The pages of ${owned.strategyId} were not changed: '
+                '$pagePublicId is ${why.name}.');
             return _Stopped(PageChangeBlocked(pagePublicId, why));
           case null:
             return const _Stopped(PageChangeNotMade());
         }
-        final what = ops.map((op) => op.type.name).toSet().join(', ');
-        final AnsweredBatch result;
-        try {
-          result = await owned.store.commitEachAs(
-            owned.reader,
-            owned.strategyId,
-            ops,
-            seen: seen,
-            made: how,
-          );
-        } catch (error) {
-          _report('Committing $what to ${owned.strategyId} threw: $error.');
-          return const _Stopped(PageChangeInDoubt());
+        final List<ChangeAnswer> answers;
+        if (ops.isEmpty) {
+          answers = const [];
+        } else {
+          final what = ops.map((op) => op.type.name).toSet().join(', ');
+          final AnsweredBatch result;
+          try {
+            result = await owned.store.commitEachAs(
+              owned.reader,
+              owned.strategyId,
+              ops,
+              seen: seen,
+              made: how,
+            );
+          } catch (error) {
+            _report(
+              'Committing $what to ${owned.strategyId} threw: $error.',
+            );
+            return const _Stopped(PageChangeInDoubt());
+          }
+          if (ownership.session != session) {
+            return const _Stopped(PageChangeNotOwned());
+          }
+          switch (result) {
+            case Refused(
+                  reason: OpRefusal(
+                    refusal: Rejected(reason: RejectionReason.revisionMismatch),
+                  ),
+                )
+                when tries == 0:
+              continue;
+            case Saved(value: final saved):
+              answers = saved;
+            case NothingToSave():
+              answers = const [];
+            case Refused(reason: SettingsNeedContent(:final pagePublicId)):
+              _report('The store refused $what on ${owned.strategyId}: '
+                  '$pagePublicId has not loaded.');
+              return _Stopped(
+                PageChangeBlocked(pagePublicId, PageBlock.notLoaded),
+              );
+            case Refused(:final reason):
+              _report(
+                'The store refused $what on ${owned.strategyId}: $reason.',
+              );
+              return _Stopped(PageChangeRefused(reason));
+            case NotSaved(:final failure):
+              _report(
+                'The store did not save $what on ${owned.strategyId}: '
+                '$failure.',
+              );
+              return const _Stopped(PageChangeNotSaved());
+            case SaveInDoubt(:final failure):
+              _report(
+                'The store lost the answer to $what on '
+                '${owned.strategyId}: $failure.',
+              );
+              return const _Stopped(PageChangeInDoubt());
+          }
         }
+        if (check == null) return _Answered(answers);
+        final missed = await check(owned, answers);
         if (ownership.session != session) {
           return const _Stopped(PageChangeNotOwned());
         }
-        switch (result) {
-          case Refused(
-                reason: OpRefusal(
-                  refusal: Rejected(reason: RejectionReason.revisionMismatch),
-                ),
-              )
-              when tries == 0:
-            continue;
-          case Saved(value: final answers):
-            return _Answered(answers);
-          case NothingToSave():
-            return _Answered(const []);
-          case Refused(reason: SettingsNeedContent(:final pagePublicId)):
-            _report(
-              'The store refused $what on ${owned.strategyId}: '
-              '$pagePublicId has not loaded.',
-            );
-            return _Stopped(
-              PageChangeBlocked(pagePublicId, PageBlock.notLoaded),
-            );
-          case Refused(:final reason):
-            _report('The store refused $what on ${owned.strategyId}: $reason.');
-            return _Stopped(PageChangeRefused(reason));
-          case NotSaved(:final failure):
-            _report(
-              'The store did not save $what on ${owned.strategyId}: '
-              '$failure.',
-            );
-            return const _Stopped(PageChangeNotSaved());
-          case SaveInDoubt(:final failure):
-            _report(
-              'The store lost the answer to $what on '
-              '${owned.strategyId}: $failure.',
-            );
-            return const _Stopped(PageChangeInDoubt());
+        if (missed.isNotEmpty && tries == 0) continue;
+        if (missed.isNotEmpty) {
+          _report('After saving, ${missed.join(', ')} of ${owned.strategyId} '
+              'still did not have the change.');
         }
+        return _Answered(answers, missed: missed);
       }
     });
   }
@@ -567,11 +618,18 @@ sealed class _Build {
   const _Build();
 }
 
+typedef _Check = Future<List<String>> Function(
+  StoreOwned owned,
+  List<ChangeAnswer> answers,
+);
+
 final class _Commit extends _Build {
-  _Commit(List<StrategyOp> ops, [this.made]) : ops = List.unmodifiable(ops);
+  _Commit(List<StrategyOp> ops, [this.made, this.check])
+      : ops = List.unmodifiable(ops);
 
   final List<StrategyOp> ops;
   final HowMade? made;
+  final _Check? check;
 }
 
 final class _Refuse extends _Build {
@@ -592,9 +650,12 @@ sealed class _Turn {
 }
 
 final class _Answered extends _Turn {
-  _Answered(List<ChangeAnswer> answers) : answers = List.unmodifiable(answers);
+  _Answered(List<ChangeAnswer> answers, {List<String> missed = const []})
+      : answers = List.unmodifiable(answers),
+        missed = List.unmodifiable(missed);
 
   final List<ChangeAnswer> answers;
+  final List<String> missed;
 }
 
 final class _Stopped extends _Turn {
