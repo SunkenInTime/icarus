@@ -2333,6 +2333,14 @@ Field merges, page adds, page reorders and page deletes land as partial (the
 server may have merged or renumbered rows the device has not seen);
 everything else lands whole.
 
+**Held work.** A change recorded as a conflict (held at commit, or refused by
+the server as `RejectedByServer`) is not drawn: the page shows what the
+server holds and the sync button holds mine. Every other queued change is
+drawn as before, so one the queue is only asking about (`ChangedUnseen`) or
+whose answer was lost stays drawn. Drawing reads only what is stored, so it
+is the same before and after a restart. `test/cloud_held_undrawn_test.dart`
+holds these.
+
 **Giving up.** When the user takes the cloud's version of an entry or
 discards it, every later entry for the same row, page or strategy goes with
 it, because it was built on the work given up.

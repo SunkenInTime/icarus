@@ -67,6 +67,7 @@ bool _drawn(CloudQueue queue, StrategyRows rows, PendingOp entry) =>
     switch ((entry.strategyLife, queue.shown.strategy?.life, entry.refusal)) {
       (final written?, final shown?, _) when written != shown => false,
       (_, _, ConflictedAtCommit()) => false,
+      (_, _, RefusedWith(refusal: RejectedByServer())) => false,
       (_, _, RefusedWith()) when entry.op is PageRestoreOp => false,
       _ when _putBackOnAnUnreadPage(queue, entry.op) => false,
       _ => _ofTheRowsLife(rows, entry.op, expectedLifeOf(entry)),
