@@ -44,6 +44,11 @@ void main() {
         StoreNeedsUser(3, const {HeldFor.conflict: 2}),
       ),
       (
+        'needing the player with nothing counted',
+        storeAheadOf(Outstanding(Face.needsYou, Tally.empty)),
+        StoreNeedsUser(0, const {HeldFor.refused: 0}),
+      ),
+      (
         'only waiting behind a refusal',
         stored(tally(attention: {Attention.waitingOnRefused: 2})),
         StoreNeedsUser(2, const {HeldFor.refused: 2}),
@@ -276,6 +281,12 @@ void main() {
         const WaitingOffline(1),
       ),
     ];
+    faces.add((
+      'held by the store with nothing counted',
+      StoreSyncFacts(
+          open: storeAheadOf(Outstanding(Face.needsYou, Tally.empty))),
+      HeldForYou(const {HeldFor.refused: 0}),
+    ));
     for (final (name, facts, expected) in faces) {
       expect(storeSyncFaceOf(facts), expected, reason: name);
     }

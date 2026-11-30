@@ -50,13 +50,19 @@ enum HeldFor {
 
 final class StoreNeedsUser extends StoreAheadOfServer {
   StoreNeedsUser(this.ops, Map<HeldFor, int> held)
-      : held = Map.unmodifiable({
-          for (final why in HeldFor.values)
-            if (held[why] case final count?) why: count,
-        });
+      : held = Map.unmodifiable(
+          held.isEmpty
+              ? {HeldFor.refused: ops}
+              : {
+                  for (final why in HeldFor.values)
+                    if (held[why] case final count?) why: count,
+                },
+        );
 
   final int ops;
   final Map<HeldFor, int> held;
+
+  HeldFor get leading => held.keys.first;
 
   @override
   bool operator ==(Object other) =>
@@ -97,46 +103,53 @@ final class StoreOwnedSave {
 
 StoreAheadOfServer storeAheadOfServerOf(SummarySync sync, SignedIn signedIn) =>
     switch (sync) {
-      KeptInCloud(:final owner, :final tally) => switch (syncStateOf(
+      KeptInCloud(:final owner, :final tally) => storeAheadOf(syncStateOf(
           owner,
           tally,
           network: Network.online,
           signedIn: signedIn,
-        )) {
-          AllSaved() => const StoreMatchesServer(),
-          Outstanding(:final face, :final tally) => switch (face) {
-              Face.offline ||
-              Face.sending ||
-              Face.awaitingResult =>
-                StoreSending(tally.unsentWork),
-              Face.answerUnknown => StoreSending(
-                  tally.unsentWork,
-                  answerUnknown: true,
-                ),
-              Face.ownerUnreadable ||
-              Face.unreadableWork =>
-                _heldAll(tally, HeldFor.unreadable),
-              Face.signedOut => _heldAll(tally, HeldFor.signInAgain),
-              Face.heldForAnotherAccount ||
-              Face.notThisAccount =>
-                _heldAll(tally, HeldFor.otherAccount),
-              Face.deletedOnServer => _heldAll(tally, HeldFor.strategyDeleted),
-              Face.editAccessLost => _heldAll(tally, HeldFor.accessLost),
-              Face.upgradeRequired => _heldAll(tally, HeldFor.upgradeRequired),
-              Face.strategyReplaced => StoreNeedsUser(tally.unsentWork, {
-                  ..._heldOf(tally),
-                  HeldFor.replaced: tally.setAside,
-                }),
-              Face.needsYou => StoreNeedsUser(tally.unsentWork, _heldOf(tally)),
-            },
-        },
+        )),
       CloudUnverified() || KeptHere() => const StoreUnverified(),
+    };
+
+StoreAheadOfServer storeAheadOf(SyncState state) => switch (state) {
+      AllSaved() => const StoreMatchesServer(),
+      Outstanding(:final face, :final tally) => switch (face) {
+          Face.offline ||
+          Face.sending ||
+          Face.awaitingResult =>
+            StoreSending(tally.unsentWork),
+          Face.answerUnknown => StoreSending(
+              tally.unsentWork,
+              answerUnknown: true,
+            ),
+          Face.ownerUnreadable ||
+          Face.unreadableWork =>
+            _heldAll(tally, HeldFor.unreadable),
+          Face.signedOut => _heldAll(tally, HeldFor.signInAgain),
+          Face.heldForAnotherAccount ||
+          Face.notThisAccount =>
+            _heldAll(tally, HeldFor.otherAccount),
+          Face.deletedOnServer => _heldAll(tally, HeldFor.strategyDeleted),
+          Face.editAccessLost => _heldAll(tally, HeldFor.accessLost),
+          Face.upgradeRequired => _heldAll(tally, HeldFor.upgradeRequired),
+          Face.strategyReplaced => StoreNeedsUser(tally.unsentWork, {
+              ..._attentionHeld(tally),
+              HeldFor.replaced: tally.setAside,
+            }),
+          Face.needsYou => StoreNeedsUser(tally.unsentWork, _heldOf(tally)),
+        },
     };
 
 StoreNeedsUser _heldAll(Tally tally, HeldFor why) =>
     StoreNeedsUser(tally.unsentWork, {why: tally.unsentWork});
 
-Map<HeldFor, int> _heldOf(Tally tally) {
+Map<HeldFor, int> _heldOf(Tally tally) => switch (_attentionHeld(tally)) {
+      final held when held.isEmpty => {HeldFor.refused: tally.needingYou},
+      final held => held,
+    };
+
+Map<HeldFor, int> _attentionHeld(Tally tally) {
   final held = <HeldFor, int>{};
   for (final MapEntry(key: reason, value: count) in tally.attention.entries) {
     final why = switch (reason) {
@@ -155,9 +168,7 @@ Map<HeldFor, int> _heldOf(Tally tally) {
     };
     if (why != null) held[why] = (held[why] ?? 0) + count;
   }
-  return held.isEmpty && tally.needingYou > 0
-      ? {HeldFor.refused: tally.needingYou}
-      : held;
+  return held;
 }
 
 StoreAheadOfServer storeAheadOfServerIn(

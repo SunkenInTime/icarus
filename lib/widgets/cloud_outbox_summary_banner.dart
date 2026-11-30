@@ -182,7 +182,7 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
                                     (work) => work.strategyId == strategyId)
                                 .name,
                       ),
-                      heldReasonWords(l10n, held.held.keys.first),
+                      heldReasonWords(l10n, held.leading),
                     ),
                   null => _attentionLabel(
                       l10n,

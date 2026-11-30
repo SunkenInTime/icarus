@@ -133,7 +133,9 @@ final storeSyncFaceProvider = Provider<StoreSyncFace?>((ref) {
       for (final work in ref.watch(storeAccountWorkProvider))
         if (work.strategyId != openId) work.ahead,
       if (opQueue.needsAttention || opQueue.accountOutbox.needsAttention)
-        StoreNeedsUser(opQueue.accountOutbox.workCount, const {})
+        StoreNeedsUser(opQueue.accountOutbox.workCount, {
+          HeldFor.elsewhere: opQueue.accountOutbox.workCount,
+        })
       else if (opQueue.accountOutbox.hasWork)
         StoreSending(opQueue.accountOutbox.workCount),
     ],
