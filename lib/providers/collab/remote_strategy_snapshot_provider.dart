@@ -89,6 +89,8 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
     implements EditorDrawHost {
   EditorDrawSource? _source;
   var _disposed = false;
+  var _opens = 0;
+  String? _opening;
 
   /// The page last checked for images to upload, and the assets it had.
   ({String pageId, Map<String, RemoteImageAsset> assets})? _lastReconciled;
@@ -125,7 +127,7 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
     return null;
   }
 
-  String? get activeStrategyPublicId => _source?.strategyPublicId;
+  String? get activeStrategyPublicId => _source?.strategyPublicId ?? _opening;
   String? get activePagePublicId => _source?.pagePublicId;
 
   bool answeredOnCurrentConnection(RemotePageSnapshot? page) =>
@@ -145,16 +147,33 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
     String strategyPublicId, {
     String? activePagePublicId,
   }) async {
+    final open = ++_opens;
+    final linkView = ref.read(shareLinkViewProvider);
+    _opening = strategyPublicId;
     _source?.close();
+    _source = null;
     _lastReconciled = null;
-    ref.read(strategyOpQueueProvider.notifier).setActiveStrategy(
+    final waited = Stopwatch()..start();
+    if (!await ref
+        .read(strategyOpQueueProvider.notifier)
+        .setActiveStrategyWhenIdle(
           strategyPublicId,
-          accountId: ref.read(authProvider).user?.id,
-        );
+          accountId: () => ref.read(authProvider).user?.id,
+          stillWanted: () => !_disposed && open == _opens,
+        )) {
+      return;
+    }
+    _opening = null;
+    AppErrorReporter.reportInfo(
+      'Opening $strategyPublicId waited ${waited.elapsedMicroseconds} µs for '
+      'the old queue to be idle.',
+      source: 'remote_editor:open_wait',
+    );
     final server = ServerDrawSource(
       this,
       strategyPublicId: strategyPublicId,
       activePagePublicId: activePagePublicId,
+      linkView: linkView,
     );
     _source = server;
     final offline = server.serverCannotAnswer;
@@ -226,6 +245,8 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
       _source?.showRestoredPage(pagePublicId);
 
   void clear() {
+    _opens++;
+    _opening = null;
     _source?.close();
     _source = null;
     _lastReconciled = null;
@@ -354,10 +375,11 @@ final class ServerDrawSource implements EditorDrawSource {
     this._host, {
     required String strategyPublicId,
     String? activePagePublicId,
+    ShareLinkView? linkView,
   }) {
     _activeStrategyPublicId = strategyPublicId;
     _showPage(activePagePublicId);
-    final linkView = ref.read(shareLinkViewProvider);
+    linkView ??= ref.read(shareLinkViewProvider);
     _shareToken =
         linkView?.strategyPublicId == strategyPublicId ? linkView!.token : null;
   }
@@ -400,6 +422,7 @@ final class ServerDrawSource implements EditorDrawSource {
   /// Bumped by every read of the shell and page, and by a page selection:
   /// a read that finishes after a newer one started changes nothing.
   int _readEpoch = 0;
+  Future<void>? _firstRead;
 
   /// The connection each page answer was received on (see
   /// StrategyOpQueueNotifier.liveStamp), keyed by the answer itself:
@@ -465,7 +488,9 @@ final class ServerDrawSource implements EditorDrawSource {
         _host.tell(this, NotKeptOffline(strategyPublicId, StackTrace.current));
       }
     } else {
-      await _refreshFromServer();
+      final reading = _firstRead = _refreshFromServer();
+      await reading;
+      if (identical(_firstRead, reading)) _firstRead = null;
     }
   }
 
@@ -577,6 +602,7 @@ final class ServerDrawSource implements EditorDrawSource {
   Future<void> refresh() async {
     final strategyPublicId = _activeStrategyPublicId;
     if (strategyPublicId == null) return;
+    if (_firstRead case final reading?) return reading;
     await _refreshFromServer();
     if (!_closed) _watchShownPage();
   }

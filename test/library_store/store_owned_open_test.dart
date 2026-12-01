@@ -135,9 +135,12 @@ final class _TwoStrategiesServer extends LivePageServer {
     }
   }
 
+  Completer<void>? readsHeld;
+
   @override
   Future<ConvexValue> query(String name, ConvexObject args) async {
     calls.add('query $name');
+    await readsHeld?.future;
     if (refusing case final code?) {
       throw ConvexTransportError(rawCode: code, message: 'refused');
     }
@@ -153,6 +156,7 @@ final class _TwoStrategiesServer extends LivePageServer {
     ConvexObject args,
   ) async {
     calls.add('queryStamped $name');
+    await readsHeld?.future;
     if (refusing case final code?) {
       throw ConvexTransportError(rawCode: code, message: 'refused');
     }
@@ -2198,8 +2202,9 @@ void main() {
       const CloudStoreSend(ownsEditor: true),
     ]) {
       test(
-          'an old write held when the strategy opens: the open '
-          '${cloud.ownsEditor ? 'waits for it before deciding' : 'does not wait, where the store cannot own an editor'}',
+          'an old write held when the strategy opens: the open waits for it '
+          'before it moves the old queue, '
+          '${cloud.ownsEditor ? 'where the store can own the editor' : 'and where the store cannot own an editor too'}',
           () {
         inWorld((world) {
           final outbox = _GatedOutbox();
@@ -2221,7 +2226,7 @@ void main() {
           bool watching() => editor.server.calls
               .any((call) => call.startsWith('subscribeStamped'));
           expect(kept, isNull);
-          expect(watching(), !cloud.ownsEditor);
+          expect(watching(), isFalse);
 
           outbox.gate!.complete();
           world.settle(const Duration(seconds: 2));
@@ -2234,40 +2239,34 @@ void main() {
     }
 
     test(
-        'an old write that starts while the open is already waiting is waited '
-        'for too, and keeps the strategy on the old path', () {
+        'an old write for the strategy, taken after the open moved the queue '
+        'to it and before the open decides, is waited for and keeps the '
+        'strategy on the old path', () {
       inWorld((world) {
         final outbox = _GatedOutbox();
         final editor = _Editor.over(world, outboxStore: outbox);
         final queue = editor.container.read(strategyOpQueueProvider.notifier);
-        final first = Completer<void>();
-        outbox.gate = first;
-        queue.setActiveStrategy('hand-2', accountId: servedAccount.subject);
-        unawaited(queue.enqueueOffCanvas(
-          strategyPublicId: 'hand-2',
-          _oldOutboxRecord(strategy: 'hand-2', element: 'b1').pending.op,
-        ));
-        world.async.flushMicrotasks();
-
+        final read = Completer<void>();
+        editor.server.readsHeld = read;
         world.openInEditor(strategyId);
         unawaited(editor.strategies.openCloudStrategy(strategyId));
         world.settle(const Duration(seconds: 2));
-        expect(editor.owned, isNull);
+        expect(queue.state.strategyPublicId, strategyId);
 
+        final held = Completer<void>();
+        outbox.gate = held;
         bool? kept;
         queue
             .enqueueOffCanvas(
                 strategyPublicId: strategyId,
                 _oldOutboxRecord(element: 'c1').pending.op)
             .then((value) => kept = value);
-        final second = Completer<void>();
-        outbox.gate = second;
-        first.complete();
+        read.complete();
         world.settle(const Duration(seconds: 2));
         expect(kept, isNull);
         expect(editor.owned, isNull);
 
-        second.complete();
+        held.complete();
         world.settle(const Duration(seconds: 2));
         expect(kept, isTrue);
         expect(editor.owned, isNull);

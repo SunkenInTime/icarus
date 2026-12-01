@@ -1440,10 +1440,127 @@ void main() {
     });
 
     test(
-        'settings applied to every page, read while the editor\'s strategy '
-        'holds the queue, whose write waits its turn until the queue has moved '
-        'to another strategy, queue nothing there and say the change was not '
-        'saved', () async {
+        'an open waiting for the queue names the strategy it is opening, and '
+        'one cleared while it waits gives way and leaves the queue on no '
+        'strategy', () async {
+      final repository = _Repository();
+      final outbox = _HeldOutbox();
+      final (container, _) = await desktop(
+        repository,
+        queue: StrategyOpQueueNotifier.new,
+        overrides: [
+          durableStrategyOutboxStoreProvider.overrideWithValue(outbox)
+        ],
+      );
+      await container.read(remoteEditorSnapshotProvider.future);
+      final strategies = container.read(strategyProvider.notifier);
+      expect(await strategies.openCloudStrategy('strategy'), isTrue);
+      final remote = container.read(remoteEditorSnapshotProvider.notifier);
+
+      final written = Completer<void>();
+      outbox.gate = written;
+      container.read(agentProvider.notifier).addAgent(PlacedAgent(
+            type: AgentType.jett,
+            position: const Offset(300, 300),
+            id: 'edited-here',
+          ));
+      strategies.setUnsaved();
+      await pumpEventQueue();
+      final opening = remote.openStrategy('other');
+      await pumpEventQueue();
+      expect(remote.activeStrategyPublicId, 'other');
+      expect(
+          container.read(strategyOpQueueProvider).strategyPublicId, 'strategy');
+
+      remote.clear();
+      written.complete();
+      await opening;
+
+      expect(remote.activeStrategyPublicId, isNull);
+      expect(container.read(strategyOpQueueProvider).strategyPublicId, isNull);
+    });
+
+    test(
+        'an open waiting for the queue reads through the share link that was '
+        'open when it started, though the link is let go during the wait',
+        () async {
+      final repository = _Repository();
+      final outbox = _HeldOutbox();
+      final (container, _) = await desktop(
+        repository,
+        queue: StrategyOpQueueNotifier.new,
+        overrides: [
+          durableStrategyOutboxStoreProvider.overrideWithValue(outbox)
+        ],
+      );
+      await container.read(remoteEditorSnapshotProvider.future);
+      final strategies = container.read(strategyProvider.notifier);
+      expect(await strategies.openCloudStrategy('strategy'), isTrue);
+      final remote = container.read(remoteEditorSnapshotProvider.notifier);
+
+      final written = Completer<void>();
+      outbox.gate = written;
+      container.read(agentProvider.notifier).addAgent(PlacedAgent(
+            type: AgentType.jett,
+            position: const Offset(300, 300),
+            id: 'edited-here',
+          ));
+      strategies.setUnsaved();
+      await pumpEventQueue();
+      container.read(shareLinkViewProvider.notifier).state =
+          (strategyPublicId: 'other', token: 'ICR-OTHER');
+      final opening = remote.openStrategy('other');
+      await pumpEventQueue();
+      container.read(shareLinkViewProvider.notifier).state = null;
+      repository.readTokens.clear();
+      written.complete();
+      await opening;
+
+      expect(repository.readTokens, isNotEmpty);
+      expect(repository.readTokens, everyElement('ICR-OTHER'));
+    });
+
+    test(
+        'a refresh asked for while an open\'s first read is out waits for that '
+        'read, and the strategy opening is drawn', () async {
+      final repository = _Repository();
+      final (container, _) = await desktop(repository);
+      await container.read(remoteEditorSnapshotProvider.future);
+      final strategies = container.read(strategyProvider.notifier);
+      expect(await strategies.openCloudStrategy('strategy'), isTrue);
+
+      final otherRead = Completer<void>();
+      repository.pageReadGate = otherRead;
+      final opening = strategies.openCloud(
+        'other',
+        asked: strategies.askedByTheUserNow(),
+      );
+      await pumpEventQueue();
+      final refreshRead = Completer<void>();
+      repository.pageReadGate = refreshRead;
+      final refreshing =
+          container.read(remoteEditorSnapshotProvider.notifier).refresh();
+      otherRead.complete();
+      final opened = await opening;
+      refreshRead.complete();
+      await refreshing;
+
+      expect(opened, isA<Changed>());
+      expect(
+        container
+            .read(remoteEditorSnapshotProvider)
+            .valueOrNull
+            ?.header
+            .publicId,
+        'other',
+      );
+    });
+
+    test(
+        'settings applied to every page whose first page is still being '
+        'stored when another cloud strategy opens over it are stored on every '
+        'page for the strategy they were made on before the queue moves, and '
+        'nothing reaches the other', () async {
       final repository = _Repository();
       final outbox = _HeldOutbox();
       final told = <StoreCommitFace>[];
@@ -1461,37 +1578,30 @@ void main() {
 
       final written = Completer<void>();
       outbox.gate = written;
-      container.read(agentProvider.notifier).addAgent(PlacedAgent(
-            type: AgentType.jett,
-            position: const Offset(300, 300),
-            id: 'edited-here',
-          ));
-      strategies.setUnsaved();
-      await pumpEventQueue();
       final applying = strategies.applyNeutralTeamColorsToAllPages(true);
       await pumpEventQueue();
       expect(outbox.load().records, isEmpty);
 
-      final otherRead = Completer<void>();
-      repository.pageReadGate = otherRead;
       final opening =
           strategies.openCloud('other', asked: strategies.askedByTheUserNow());
       await pumpEventQueue();
-      expect(container.read(strategyOpQueueProvider).strategyPublicId, 'other');
+      final boundWhileStored =
+          container.read(strategyOpQueueProvider).strategyPublicId;
       written.complete();
       await applying;
-      otherRead.complete();
       await opening;
 
-      expect(told, [isA<PageChangeNotSavedFace>()]);
+      expect(told, isEmpty);
+      expect(container.read(strategyOpQueueProvider).strategyPublicId, 'other');
       expect(container.read(strategyOpQueueProvider).pending, isEmpty);
       expect(
-        [
+        {
           for (final record in outbox.load().records)
             (record.strategyPublicId, record.entityKey.toString()),
-        ],
-        [('strategy', 'element:a:edited-here')],
+        },
+        {('strategy', 'page:a:content'), ('strategy', 'page:b:content')},
       );
+      expect(boundWhileStored, 'strategy');
     });
 
     for (final (change, make, answered, toldOf) in <(
@@ -1515,8 +1625,8 @@ void main() {
     ]) {
       test(
           '$change, whose handover is still being stored when another cloud '
-          'strategy opens over it, queues nothing for that strategy and says '
-          'so', () async {
+          'strategy opens over it, comes after the open has moved the queue, '
+          'so it queues nothing for that strategy and says so', () async {
         final repository = _Repository();
         final outbox = _HeldOutbox();
         final told = <StoreCommitFace>[];
@@ -1551,8 +1661,8 @@ void main() {
           asked: strategies.askedByTheUserNow(),
         );
         await pumpEventQueue();
-        expect(
-            container.read(strategyOpQueueProvider).strategyPublicId, 'other');
+        expect(container.read(strategyOpQueueProvider).strategyPublicId,
+            'strategy');
         written.complete();
         final answer = await changing;
         otherRead.complete();
@@ -1570,59 +1680,6 @@ void main() {
         expect(told, toldOf);
       });
     }
-
-    test(
-        'deleting the page on screen, whose handover is still being stored '
-        'until another cloud strategy has finished opening over it, is named '
-        'for the strategy it was made on, so it queues nothing for the other '
-        'and says so', () async {
-      final repository = _Repository();
-      final outbox = _HeldOutbox();
-      final told = <StoreCommitFace>[];
-      final (container, _) = await desktop(
-        repository,
-        queue: StrategyOpQueueNotifier.new,
-        overrides: [
-          durableStrategyOutboxStoreProvider.overrideWithValue(outbox),
-          storeEditNoticeProvider.overrideWithValue(told.add),
-        ],
-      );
-      await container.read(remoteEditorSnapshotProvider.future);
-      final strategies = container.read(strategyProvider.notifier);
-      expect(await strategies.openCloudStrategy('strategy'), isTrue);
-
-      final written = Completer<void>();
-      outbox.gate = written;
-      container.read(agentProvider.notifier).addAgent(PlacedAgent(
-            type: AgentType.jett,
-            position: const Offset(300, 300),
-            id: 'edited-here',
-          ));
-      strategies.setUnsaved();
-      await pumpEventQueue();
-      final deleting = strategies.deletePage('a');
-      await pumpEventQueue();
-      expect(
-        await strategies.openCloud(
-          'other',
-          asked: strategies.askedByTheUserNow(),
-        ),
-        isA<Changed>(),
-      );
-      expect(container.read(strategyProvider).strategyId, 'other');
-      written.complete();
-
-      expect(await deleting, isFalse);
-      expect(told, [isA<PageChangeNotSavedFace>()]);
-      expect(
-        outbox.load().records.where(
-              (record) =>
-                  record.strategyPublicId == 'other' ||
-                  isPageChangeOp(record.pending.op),
-            ),
-        isEmpty,
-      );
-    });
 
     for (final (change, leave, leaving, make, answered, toldOf) in <(
       String,
