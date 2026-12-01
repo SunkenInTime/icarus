@@ -1585,50 +1585,6 @@ void main() {
     });
 
     testWidgets(
-        'a picture discarded during its PUT while its removal fails is neither '
-        'attached nor sent again, and a later pass removes it', (tester) async {
-      await pumpToasts(tester);
-      final mediaStore = _RemovalFailingStore();
-      await mediaStore.put(_job(_imageId));
-      final bytesStore = MemoryPendingMediaBytesStore([_record(_imageId)]);
-      final repository = _R2Repository();
-      final putGate = Completer<void>();
-      final puts = <String>[];
-      final client = MockClient((request) async {
-        puts.add(assetOf(request));
-        await putGate.future;
-        return http.Response('', 200, headers: {'etag': '"etag"'});
-      });
-
-      await http.runWithClient(() async {
-        final container = session(mediaStore, bytesStore, repository);
-        final queue = container.read(cloudMediaUploadQueueProvider.notifier);
-        unawaited(queue.retryNow(ignoreBackoff: true));
-        await tester.pump(const Duration(seconds: 1));
-        expect(puts, [_imageId]);
-
-        mediaStore.failRemove = true;
-        expect(
-          await queue.discardUnreferencedJobs(
-            'strategy-a',
-            accountId: 'account-a',
-          ),
-          UploadsDiscarded.removalFailed,
-        );
-        putGate.complete();
-        await tester.pump(const Duration(seconds: 5));
-        mediaStore.failRemove = false;
-        await tester.pump(const Duration(minutes: 2));
-
-        expect(repository.completedAssetIds, isEmpty);
-        expect(puts, [_imageId]);
-        expect(mediaStore.values, isEmpty);
-        container.dispose();
-      }, () => client);
-      await clearToasts(tester);
-    });
-
-    testWidgets(
         'a picture replaced during its PUT uploads the replacement, '
         'not the old answer', (tester) async {
       await pumpToasts(tester);
@@ -1890,14 +1846,4 @@ void main() {
       await directory.delete(recursive: true);
     }
   });
-}
-
-class _RemovalFailingStore extends MemoryDurableCloudMediaOutboxStore {
-  bool failRemove = false;
-
-  @override
-  Future<void> remove(CloudMediaUploadJob job) async {
-    if (failRemove) throw StateError('delete failed');
-    await super.remove(job);
-  }
 }
