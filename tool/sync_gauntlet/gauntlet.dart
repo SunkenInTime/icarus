@@ -185,7 +185,7 @@ final class SavePathGauntlet {
         ..seedStarted = true
         ..current = _newSeedReport(seed);
     }
-    _app.open(strategyId);
+    await _app.open(strategyId);
     final editor = Editor(_app, strategyId: strategyId, pageId: pageId);
     _editor = editor;
     if (_progress.editor case final saved?) editor.restore(saved);

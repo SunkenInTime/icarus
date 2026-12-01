@@ -174,7 +174,7 @@ final class GauntletApp {
 
   /// Opens [strategyPublicId] in the editor: the strategy the queue works
   /// on, and the one the save state and chip describe.
-  void open(String strategyPublicId) {
+  Future<void> open(String strategyPublicId) async {
     container.read(strategyProvider.notifier).setFromState(StrategyState(
           strategyId: strategyPublicId,
           strategyName: strategyPublicId,
@@ -182,7 +182,7 @@ final class GauntletApp {
           storageDirectory: null,
           isOpen: true,
         ));
-    queue.setActiveStrategy(strategyPublicId, accountId: auth.accountId);
+    await queue.moveWhenIdle(strategyPublicId, accountId: auth.accountId);
   }
 
   /// The outbox records for the account as the Hive box holds them, read

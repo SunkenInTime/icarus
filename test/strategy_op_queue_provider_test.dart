@@ -4522,14 +4522,29 @@ void main() {
           expectedElementRevision: 1,
         );
 
-    StrategyOpQueueNotifier open(DurableStrategyOutboxStore store) {
-      final container = ProviderContainer(overrides: [
+    late ProviderContainer opened;
+
+    StrategyOpQueueNotifier open(
+      DurableStrategyOutboxStore store, {
+      StateProvider<String?>? signedIn,
+    }) {
+      final container = opened = ProviderContainer(overrides: [
         durableStrategyOutboxStoreProvider.overrideWithValue(store),
         convexStrategyRepositoryProvider
             .overrideWithValue(_ScriptedRepository()),
         authProvider.overrideWith(_CloudReadyAuthProvider.new),
         convexConnectionSnapshotProvider.overrideWith((ref) => false),
+        if (signedIn != null)
+          strategyOutboxSessionProvider.overrideWith(
+            (ref) => StrategyOutboxSession(
+              accountId: ref.watch(signedIn),
+              isReady: ref.watch(signedIn) != null,
+              hasAuthIncident: false,
+            ),
+          ),
       ]);
+      if (signedIn != null)
+        container.read(signedIn.notifier).state = 'account-a';
       addTearDown(container.dispose);
       return container.read(strategyOpQueueProvider.notifier)
         ..setActiveStrategy('strategy-1', accountId: 'account-a');
@@ -4646,11 +4661,7 @@ void main() {
         },
         clearMissing: false,
       );
-      final moved = queue.setActiveStrategyWhenIdle(
-        'strategy-2',
-        accountId: () => 'account-a',
-        stillWanted: () => true,
-      );
+      final moved = queue.moveWhenIdle('strategy-2', accountId: 'account-a');
       await Future<void>.delayed(Duration.zero);
       expect(queue.state.strategyPublicId, 'strategy-1');
       gate.complete();
@@ -4678,51 +4689,97 @@ void main() {
       expect(queue.state.pending, isEmpty);
     });
 
-    test(
-        'the move takes the account signed in when it happens, not the one '
-        'signed in when it was asked for', () async {
-      final gate = Completer<void>();
-      final queue = open(_GatedPutStore(gate));
+    Future<StrategyOpQueueNotifier> heldWhile(
+      Completer<void> gate, {
+      StateProvider<String?>? signedIn,
+    }) async {
+      final queue = open(_GatedPutStore(gate), signedIn: signedIn);
+      await Future<void>.delayed(Duration.zero);
       unawaited(queue.syncDesiredOpsForPage(
         strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {key: patch('op-1')},
         clearMissing: false,
       ));
-      var signedIn = 'account-a';
-      final moved = queue.setActiveStrategyWhenIdle(
-        'strategy-2',
-        accountId: () => signedIn,
-        stillWanted: () => true,
-      );
-      signedIn = 'account-b';
+      return queue;
+    }
+
+    test(
+        'a close and then an open asked for before the queue is idle end on '
+        'the strategy opened, and the close does not stand', () async {
+      final gate = Completer<void>();
+      final queue = await heldWhile(gate);
+      final closing = queue.moveWhenIdle(null, accountId: 'account-a');
+      final opening = queue.moveWhenIdle('strategy-2', accountId: 'account-a');
       gate.complete();
 
-      expect(await moved, isTrue);
+      expect(await closing, isFalse);
+      expect(await opening, isTrue);
+      expect(queue.state.strategyPublicId, 'strategy-2');
+      expect(queue.state.accountId, 'account-a');
+    });
+
+    test(
+        'an open and then the session ending before the queue is idle end on '
+        'no strategy and no account', () async {
+      final gate = Completer<void>();
+      final signedIn = StateProvider<String?>((ref) => null);
+      final queue = await heldWhile(gate, signedIn: signedIn);
+      final opening = queue.moveWhenIdle('strategy-2', accountId: 'account-a');
+      opened.read(signedIn.notifier).state = null;
+      await Future<void>.delayed(Duration.zero);
+      gate.complete();
+
+      expect(await opening, isFalse);
+      await Future<void>.delayed(Duration.zero);
+      expect(queue.state.strategyPublicId, isNull);
+      expect(queue.state.accountId, isNull);
+    });
+
+    test(
+        'a move asked for while the mover applies another is applied after '
+        'it, and is the one that stands', () async {
+      final store = MemoryDurableStrategyOutboxStore();
+      final container = ProviderContainer(overrides: [
+        durableStrategyOutboxStoreProvider.overrideWithValue(store),
+        convexStrategyRepositoryProvider
+            .overrideWithValue(_ScriptedRepository()),
+        authProvider.overrideWith(_CloudReadyAuthProvider.new),
+        convexConnectionSnapshotProvider.overrideWith((ref) => false),
+        strategyOpQueueProvider.overrideWith(_AskingWhileApplied.new),
+      ]);
+      addTearDown(container.dispose);
+      final queue = container.read(strategyOpQueueProvider.notifier)
+          as _AskingWhileApplied
+        ..setActiveStrategy('strategy-1', accountId: 'account-a');
+
+      queue.askNext = () => queue.moveWhenIdle(null, accountId: 'account-b');
+      expect(await queue.moveWhenIdle('strategy-2', accountId: 'account-a'),
+          isFalse);
+      expect(await queue.askedWhileApplied, isTrue);
+
+      expect(queue.state.strategyPublicId, isNull);
       expect(queue.state.accountId, 'account-b');
     });
 
-    test('a move no longer asked for when the queue is idle does not happen',
-        () async {
+    test(
+        'a sign-out and a sign-in as another account before the queue is idle '
+        'end on that account and no strategy', () async {
       final gate = Completer<void>();
-      final queue = open(_GatedPutStore(gate));
-      unawaited(queue.syncDesiredOpsForPage(
-        strategyPublicId: 'strategy-1',
-        pageId: 'page-1',
-        desiredOpsByEntityKey: {key: patch('op-1')},
-        clearMissing: false,
-      ));
-      var wanted = true;
-      final moved = queue.setActiveStrategyWhenIdle(
-        'strategy-2',
-        accountId: () => 'account-a',
-        stillWanted: () => wanted,
-      );
-      wanted = false;
+      final signedIn = StateProvider<String?>((ref) => null);
+      final queue = await heldWhile(gate, signedIn: signedIn);
+      opened.read(signedIn.notifier).state = null;
+      await Future<void>.delayed(Duration.zero);
+      opened.read(signedIn.notifier).state = 'account-b';
+      await Future<void>.delayed(Duration.zero);
+      expect(queue.state.accountId, 'account-a');
       gate.complete();
+      await Future<void>.delayed(Duration.zero);
+      await queue.writesIdle;
+      await Future<void>.delayed(Duration.zero);
 
-      expect(await moved, isFalse);
-      expect(queue.state.strategyPublicId, 'strategy-1');
+      expect(queue.state.strategyPublicId, isNull);
+      expect(queue.state.accountId, 'account-b');
     });
 
     DurableOutboxRecord held(
@@ -4747,66 +4804,69 @@ void main() {
               status == DurableOutboxStatus.attention ? 7 : null,
         );
 
-    for (final (operation, status, run) in <(
-      String,
-      DurableOutboxStatus,
-      Future<Object?> Function(StrategyOpQueueNotifier),
-    )>[
-      (
-        'Retry sync',
-        DurableOutboxStatus.paused,
-        (queue) => queue.retryPaused(flushImmediately: false),
-      ),
-      (
-        'Keep mine',
-        DurableOutboxStatus.attention,
-        (queue) => queue.retryRejected(flushImmediately: false),
-      ),
-      (
-        'Keep the page',
-        DurableOutboxStatus.attention,
-        (queue) => queue.discardRejected({
-              const EntitySyncKey.element('page-1', 'element-1'),
-              const EntitySyncKey.element('page-1', 'element-2'),
-            }),
-      ),
+    for (final (moving, target) in const [
+      ('an open', 'strategy-2'),
+      ('a close', null),
     ]) {
-      test(
-          '$operation on two changes, with an open asking for the move while '
-          'its first record is stored, finishes for its own strategy before '
-          'the queue moves, and leaves nothing in the other\'s view', () async {
-        final gate = Completer<void>();
-        final store = _HeldStore(gate);
-        for (final element in ['element-1', 'element-2']) {
-          await store.putUnheld(held(element, status));
-        }
-        final queue = open(store);
+      for (final (operation, status, run) in <(
+        String,
+        DurableOutboxStatus,
+        Future<Object?> Function(StrategyOpQueueNotifier),
+      )>[
+        (
+          'Retry sync',
+          DurableOutboxStatus.paused,
+          (queue) => queue.retryPaused(flushImmediately: false),
+        ),
+        (
+          'Keep mine',
+          DurableOutboxStatus.attention,
+          (queue) => queue.retryRejected(flushImmediately: false),
+        ),
+        (
+          'Keep the page',
+          DurableOutboxStatus.attention,
+          (queue) => queue.discardRejected({
+                const EntitySyncKey.element('page-1', 'element-1'),
+                const EntitySyncKey.element('page-1', 'element-2'),
+              }),
+        ),
+      ]) {
+        test(
+            '$operation on two changes, with $moving asking for the move while '
+            'its first record is stored, finishes for its own strategy before '
+            'the queue moves, raises no storage failure, and leaves nothing in '
+            'the next view', () async {
+          final gate = Completer<void>();
+          final store = _HeldStore(gate);
+          for (final element in ['element-1', 'element-2']) {
+            await store.putUnheld(held(element, status));
+          }
+          final queue = open(store);
 
-        final operating = run(queue);
-        await Future<void>.delayed(Duration.zero);
-        final moved = queue.setActiveStrategyWhenIdle(
-          'strategy-2',
-          accountId: () => 'account-a',
-          stillWanted: () => true,
-        );
-        await Future<void>.delayed(Duration.zero);
-        final boundWhileStored = queue.state.strategyPublicId;
-        gate.complete();
-        await operating;
+          final operating = run(queue);
+          await Future<void>.delayed(Duration.zero);
+          final moved = queue.moveWhenIdle(target, accountId: 'account-a');
+          await Future<void>.delayed(Duration.zero);
+          final boundWhileStored = queue.state.strategyPublicId;
+          gate.complete();
+          await operating;
 
-        expect(await moved, isTrue);
-        expect(queue.state.strategyPublicId, 'strategy-2');
-        expect(
-          store.load().records.where(
-                (record) => record.strategyPublicId != 'strategy-1',
-              ),
-          isEmpty,
-        );
-        expect(queue.state.pending, isEmpty);
-        expect(queue.state.pausedByEntityKey, isEmpty);
-        expect(queue.state.attentionByEntityKey, isEmpty);
-        expect(boundWhileStored, 'strategy-1');
-      });
+          expect(await moved, isTrue);
+          expect(queue.state.strategyPublicId, target);
+          expect(queue.state.hasDurabilityFailure, isFalse);
+          expect(
+            store.load().records.where(
+                  (record) => record.strategyPublicId != 'strategy-1',
+                ),
+            isEmpty,
+          );
+          expect(queue.state.pending, isEmpty);
+          expect(queue.state.pausedByEntityKey, isEmpty);
+          expect(queue.state.attentionByEntityKey, isEmpty);
+          expect(boundWhileStored, 'strategy-1');
+        });
+      }
     }
   });
 }
@@ -5508,5 +5568,22 @@ class _HeldStore extends MemoryDurableStrategyOutboxStore {
   Future<void> remove(String storageKey) async {
     await gate.future;
     await super.remove(storageKey);
+  }
+}
+
+class _AskingWhileApplied extends StrategyOpQueueNotifier {
+  Future<bool> Function()? askNext;
+  late Future<bool> askedWhileApplied;
+
+  @override
+  void setActiveStrategy(
+    String? strategyPublicId, {
+    required String? accountId,
+  }) {
+    if (askNext case final ask?) {
+      askNext = null;
+      askedWhileApplied = ask();
+    }
+    super.setActiveStrategy(strategyPublicId, accountId: accountId);
   }
 }
