@@ -236,7 +236,45 @@ void main() {
       );
     });
 
-    for (final standing in Standing.values.where((s) => s != Standing.good)) {
+    for (final (standing, why) in [
+      (Standing.editAccessLost, HeldFor.accessLost),
+      (Standing.deletedOnServer, HeldFor.strategyDeleted),
+    ]) {
+      test(
+          'standing ${standing.name} with nothing waiting is not ahead of the '
+          'server', () {
+        final tally = Tally(standing: standing);
+        agreesWithThePackage(tally);
+        expect(
+          storeAheadOfServerOf(
+            KeptInCloud(OwnedBy(servedAccount), tally),
+            SignedInAs(servedAccount),
+          ),
+          isA<StoreMatchesServer>(),
+        );
+      });
+
+      test(
+          'standing ${standing.name} with work waiting is held for its reason '
+          'and counted', () {
+        final tally = Tally(
+          standing: standing,
+          waiting: {Underway.unsent: 2},
+        );
+        agreesWithThePackage(tally);
+        expect(
+          storeAheadOfServerOf(
+            KeptInCloud(OwnedBy(servedAccount), tally),
+            SignedInAs(servedAccount),
+          ),
+          isA<StoreNeedsUser>()
+              .having((ahead) => ahead.ops, 'ops', 2)
+              .having((ahead) => ahead.held, 'held', {why: 2}),
+        );
+      });
+    }
+
+    for (final standing in [Standing.upgradeRequired, Standing.held]) {
       test(
           'standing ${standing.name} with nothing waiting is not matching '
           'the server', () {
@@ -333,8 +371,7 @@ void main() {
     test(
         'a store-owned strategy whose list shows a page it has never read, '
         'with nothing else outstanding, matches the server (the chip shows it '
-        'synced)',
-        () {
+        'synced)', () {
       inWorld((world) {
         final c = container();
         addTearDown(c.dispose);

@@ -2477,8 +2477,12 @@ signed in (`signedOut`); another account's strategy, held
 (`heldForAnotherAccount`) or not (`notThisAccount`); and only then the
 signed-in owner's own states, from deleted on the server down to waiting for a
 result, offline among them. `AllSaved` is a promise made to the owner only:
-an empty queue reads as all saved only to its owner and only in good
-standing. Someone else's work cannot be sent even online, so ownership
+an empty queue reads as all saved only to its owner. A standing adds nothing
+once nothing is unsent: a strategy deleted on the server with nothing unsent
+is all saved, because no read of it will be answered, and one whose edit
+access was lost reads as the same tally would in good standing, so a viewer
+with a read owed waits for it. With unsent work, either standing shows with
+its reason and count. Someone else's work cannot be sent even online, so ownership
 outranks the connection. Waiting for a result counts as underway, not as
 unsent. `accountSyncState` is `SignedInSync` (with `mine`, the signed-in
 account's strategies only) or `SignedOutSync`; both list every other account

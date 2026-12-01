@@ -284,8 +284,10 @@ SyncState syncStateOf(
 }
 
 Face? _ownFace(Tally tally, Network network) => switch (tally) {
+  Tally(standing: Standing.deletedOnServer, unsentWork: 0) => null,
   Tally(standing: Standing.deletedOnServer) => Face.deletedOnServer,
-  Tally(standing: Standing.editAccessLost) => Face.editAccessLost,
+  Tally(standing: Standing.editAccessLost, unsentWork: > 0) =>
+    Face.editAccessLost,
   Tally(standing: Standing.held) => Face.unreadableWork,
   Tally(standing: Standing.upgradeRequired) => Face.upgradeRequired,
   Tally(unreadable: > 0) || Tally(readsRefused: > 0) => Face.unreadableWork,

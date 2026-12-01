@@ -41,14 +41,17 @@ Tally _random(Random random, {required bool outstanding}) {
   );
 }
 
-bool _anythingOutstanding(Tally tally) =>
-    tally.standing != Standing.good ||
+bool _anythingOutstanding(Tally tally) => switch (tally.standing) {
+  Standing.deletedOnServer => tally.unsentWork > 0,
+  Standing.held || Standing.upgradeRequired => true,
+  Standing.good || Standing.editAccessLost =>
     tally.waiting.isNotEmpty ||
-    tally.attention.isNotEmpty ||
-    tally.unreadable > 0 ||
-    tally.readsOwed > 0 ||
-    tally.readsRefused > 0 ||
-    tally.setAside > 0;
+        tally.attention.isNotEmpty ||
+        tally.unreadable > 0 ||
+        tally.readsOwed > 0 ||
+        tally.readsRefused > 0 ||
+        tally.setAside > 0,
+};
 
 void main() {
   group('pages the store has never read', () {
@@ -115,9 +118,16 @@ void main() {
       'one owed read': Tally(standing: Standing.good, readsOwed: 1),
       'one refused read': Tally(standing: Standing.good, readsRefused: 1),
       'one edit set aside': Tally(standing: Standing.good, setAside: 1),
-      for (final standing in Standing.values)
-        if (standing != Standing.good)
-          'standing ${standing.name}': Tally(standing: standing),
+      for (final standing in [Standing.upgradeRequired, Standing.held])
+        'standing ${standing.name}': Tally(standing: standing),
+      for (final standing in [
+        Standing.deletedOnServer,
+        Standing.editAccessLost,
+      ])
+        'standing ${standing.name} with one edit unsent': Tally(
+          standing: standing,
+          waiting: {Underway.unsent: 1},
+        ),
     };
     for (final MapEntry(key: name, value: tally) in single.entries) {
       test('$name, beside pages not yet read, is not saved', () {
@@ -125,6 +135,59 @@ void main() {
           Tally(standing: Standing.good, notYetRead: 4),
         );
         expect(_faceOf(beside), isA<Outstanding>());
+      });
+    }
+  });
+
+  group('a lost or deleted standing once nothing is unsent', () {
+    test('deleted on the server, nothing unsent: all saved, even with a read '
+        'owed', () {
+      for (final tally in [
+        Tally(standing: Standing.deletedOnServer),
+        Tally(standing: Standing.deletedOnServer, readsOwed: 1),
+      ]) {
+        expect(_faceOf(tally), const AllSaved(), reason: '$tally');
+      }
+    });
+
+    test('edit access lost, nothing unsent and no read owed: all saved', () {
+      expect(
+        _faceOf(Tally(standing: Standing.editAccessLost)),
+        const AllSaved(),
+      );
+    });
+
+    test('edit access lost, nothing unsent, a read owed: what good standing '
+        'shows for the same tally', () {
+      final owed = Tally(standing: Standing.editAccessLost, readsOwed: 1);
+      final good = Tally(standing: Standing.good, readsOwed: 1);
+      for (final network in Network.values) {
+        expect(
+          _faceOf(owed, network: network),
+          isA<Outstanding>().having(
+            (state) => state.face,
+            'face',
+            (_faceOf(good, network: network) as Outstanding).face,
+          ),
+          reason: '$network',
+        );
+      }
+      expect((_faceOf(owed) as Outstanding).face, Face.awaitingResult);
+    });
+
+    for (final (standing, face) in [
+      (Standing.deletedOnServer, Face.deletedOnServer),
+      (Standing.editAccessLost, Face.editAccessLost),
+    ]) {
+      test('${standing.name} with work unsent: outstanding with its reason '
+          'and count', () {
+        final tally = Tally(standing: standing, waiting: {Underway.unsent: 2});
+        expect(
+          _faceOf(tally),
+          isA<Outstanding>()
+              .having((state) => state.face, 'face', face)
+              .having((state) => state.tally.unsentWork, 'unsent', 2),
+        );
       });
     }
   });

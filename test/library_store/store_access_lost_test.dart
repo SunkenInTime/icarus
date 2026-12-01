@@ -7,6 +7,7 @@ import 'package:icarus/collab/cloud_media_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/const/maps.dart';
+import 'package:icarus/const/placed_classes.dart' show PlacedImage;
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/library_store/store_pictures.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
@@ -31,7 +32,7 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:toastification/toastification.dart';
 
 import 'sender_world.dart';
-import 'server_fixtures.dart' show strategyId;
+import 'server_fixtures.dart' show serverRows, strategyId;
 
 class _Removed extends RemoteEditorSnapshotNotifier {
   @override
@@ -131,9 +132,13 @@ CloudMediaUploadJob _upload(String strategy) => CloudMediaUploadJob(
       updatedAt: DateTime.utc(2026, 11, 30),
     );
 
-MemoryStorage _accessLostWithWorkHeld() {
+MemoryStorage _accessLostWithWorkHeld({List<PlacedImage> images = const []}) {
   final storage = MemoryStorage();
-  inWorld((world) => world.loseAccessWithWorkHeld(), storage: storage);
+  inWorld(
+    (world) => world.loseAccessWithWorkHeld(),
+    storage: storage,
+    server: FakeServer()..rows[strategyId] = serverRows(images: images),
+  );
   return storage;
 }
 
@@ -157,8 +162,9 @@ typedef _Opened = ({
 Future<_Opened> _open(
   WidgetTester tester, {
   List<CloudMediaUploadJob> Function()? uploads,
+  List<PlacedImage> images = const [],
 }) async {
-  final storage = _accessLostWithWorkHeld();
+  final storage = _accessLostWithWorkHeld(images: images);
   final store = (await tester.runAsync(() async {
     final opened = await LibraryStore.open(
       MemoryEngine(storage),
@@ -304,6 +310,56 @@ void main() {
       [otherStrategy],
     );
     expect(counted, 1);
+    expect(leaves, [1]);
+    await _clearToasts(tester);
+    await tester.runAsync(store.close);
+  });
+
+  testWidgets(
+      'an upload the strategy still uses stays queued after Discard, and the '
+      'toast says the strategy still uses it', (tester) async {
+    final (:container, :store, :leaves) = await _open(
+      tester,
+      images: [
+        PlacedImage(
+          id: 'kept-image',
+          position: const Offset(300, 300),
+          aspectRatio: 1,
+          scale: 100,
+          fileExtension: '.png',
+        ),
+      ],
+      uploads: () => [
+        CloudMediaUploadJob(
+          jobId: 'upload-kept',
+          accountId: 'account-a',
+          strategyPublicId: strategyId,
+          assetPublicId: 'kept-image',
+          fileExtension: '.png',
+          mimeType: 'image/png',
+          updatedAt: DateTime.utc(2026, 11, 30),
+        ),
+      ],
+    );
+
+    await _loseAccess(tester, container);
+    await _discard(tester);
+
+    expect(await _pending(tester, store, strategyId), isEmpty);
+    expect(
+      [
+        for (final job in container.read(cloudMediaUploadQueueProvider).jobs)
+          job.assetPublicId,
+      ],
+      ['kept-image'],
+    );
+    expect(
+      _toastContaining(
+        'Changes discarded. 1 image you added is kept because the strategy '
+        'still uses it.',
+      ),
+      findsOneWidget,
+    );
     expect(leaves, [1]);
     await _clearToasts(tester);
     await tester.runAsync(store.close);

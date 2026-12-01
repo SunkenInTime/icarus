@@ -12,8 +12,11 @@ import 'package:icarus/library_rows/strategy_as_rows.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus_library/icarus_library.dart';
 
-StrategyData handBuilt(
-        {Offset agentAt = const Offset(10, 20), bool agentAlly = true}) =>
+StrategyData handBuilt({
+  Offset agentAt = const Offset(10, 20),
+  bool agentAlly = true,
+  List<PlacedImage> images = const [],
+}) =>
     StrategyData(
       id: 'hand-1',
       name: 'B split',
@@ -36,7 +39,7 @@ StrategyData handBuilt(
           ],
           abilityData: const [],
           textData: const [],
-          imageData: const [],
+          imageData: images,
           utilityData: const [],
           sortIndex: 0,
           isAttack: true,
@@ -45,15 +48,16 @@ StrategyData handBuilt(
       ],
     );
 
-
-
 const strategyId = 'hand-1';
 const pageId = 'p1';
 final at = DateTime.utc(2026, 11, 1);
 final servedAccount = Account('account-a');
 
-StrategyRowSet serverRows({Offset agentAt = const Offset(10, 20)}) =>
-    switch (strategyToRows(handBuilt(agentAt: agentAt))) {
+StrategyRowSet serverRows({
+  Offset agentAt = const Offset(10, 20),
+  List<PlacedImage> images = const [],
+}) =>
+    switch (strategyToRows(handBuilt(agentAt: agentAt, images: images))) {
       StrategyRowsMade(:final rows) => rows,
       StrategyRowsRefused(:final problems) => throw StateError('$problems'),
     };
