@@ -77,6 +77,7 @@ String storeSyncExplanation(
       CannotTellYet() => l10n.storeSyncCheckingBody,
       AwaitingRead(:final changes) => l10n.storeSyncAwaitingReadBody(changes),
       SavingStopped() => l10n.storeSavingStoppedBody,
+      SendingStopped() => l10n.storeSendingStoppedBody,
       HeldForYou(:final held) => [
           for (final MapEntry(key: why, value: count) in held.entries)
             heldBody(l10n, why, count, offered: offered, givesUp: givesUp),

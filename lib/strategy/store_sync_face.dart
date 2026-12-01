@@ -137,6 +137,19 @@ final class SavingStopped extends StoreSyncFace {
   String toString() => 'SavingStopped';
 }
 
+final class SendingStopped extends StoreSyncFace {
+  const SendingStopped();
+
+  @override
+  bool operator ==(Object other) => other is SendingStopped;
+
+  @override
+  int get hashCode => (SendingStopped).hashCode;
+
+  @override
+  String toString() => 'SendingStopped';
+}
+
 final class CannotTellYet extends StoreSyncFace {
   const CannotTellYet();
 
@@ -155,6 +168,7 @@ enum CloudSession { ready, offline, needsSignIn, starting }
 final class StoreSyncFacts {
   const StoreSyncFacts({
     this.storeStopped = false,
+    this.sendingStopped = false,
     this.writeUnconfirmed = false,
     this.workUnreadable = false,
     this.upgradeRequired = false,
@@ -172,6 +186,7 @@ final class StoreSyncFacts {
   });
 
   final bool storeStopped;
+  final bool sendingStopped;
   final bool writeUnconfirmed;
   final bool workUnreadable;
   final bool upgradeRequired;
@@ -190,6 +205,7 @@ final class StoreSyncFacts {
 
 StoreSyncFace storeSyncFaceOf(StoreSyncFacts facts) {
   if (facts.storeStopped) return const SavingStopped();
+  if (facts.sendingStopped) return const SendingStopped();
   final open = facts.open;
   final openOps = switch (open) {
     StoreSending(:final ops) || StoreNeedsUser(:final ops) => ops,

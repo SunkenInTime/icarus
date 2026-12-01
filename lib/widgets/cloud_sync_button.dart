@@ -697,6 +697,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
           ? _copyTooltip(context, shownCopy.copiedAt, waiting: changes)
           : offlineSyncLabel(l10n, changes),
       SavingStopped() => l10n.storeSavingStoppedTooltip,
+      SendingStopped() => l10n.storeSendingStoppedTooltip,
       HeldForYou(:final leading) =>
         l10n.storeSyncHeldTooltip(heldReasonWords(l10n, leading)),
     };
@@ -1126,6 +1127,9 @@ class _SyncStatusPopover extends StatelessWidget {
 
   String _title(AppLocalizations l10n) {
     if (storeStopped) return l10n.storeSavingStoppedTitle;
+    if (storeFace case SendingStopped()) {
+      return l10n.storeSendingStoppedTitle;
+    }
     if (storeFace case AnswerUnknown()) {
       return l10n.storeSyncAnswerUnknownTooltip;
     }
