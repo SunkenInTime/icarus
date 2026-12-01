@@ -25,6 +25,7 @@ import 'package:icarus/library_rows/page_items.dart';
 import 'package:icarus/library_store/call_governor.dart' show WordFrom;
 import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
+import 'package:icarus/library_store/held_reads.dart' show SenderStepThrows;
 import 'package:icarus/library_store/landed_retiring.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/library_store/library_store_sqlite.dart';
@@ -1967,6 +1968,12 @@ final class CloudStoreLog {
 
   bool get _stoppedByTheScript =>
       (stopArmed && SlowedEngine.doubtedACommit) || recoversStops;
+
+  static bool _threwForTheScript(CloudSender sender) => switch (sender.threw) {
+        (error: StateError(:final message), stack: _) =>
+          message == SenderStepThrows.words,
+        _ => false,
+      };
   final _senderLines = <CloudStoreLine>[];
   int _senderReportsRead = 0;
   final expected = <ExpectedStrategy>[];
@@ -1997,6 +2004,40 @@ final class CloudStoreLog {
     return CloudStoreLine(
       'CLOUDSTORE ${held.join(', ')} for $itemId wait on the player; the run '
       'may end with them held',
+      problem: false,
+    );
+  }
+
+  final _leftUnsent = <String>{};
+  final _keptUnsentItems = <String>{};
+  bool Function() _stillStopped = () => false;
+
+  Future<CloudStoreLine> sendingStopped(
+    ProviderContainer c,
+    String itemId,
+  ) async {
+    final run = c.read(senderRunProvider);
+    if (run is! SenderStopped) throw StateError('sending runs: $run');
+    final strategyId = storedCloudStrategy(c);
+    final cloud = switch (await _storeOf(c).readStrategy(strategyId)) {
+      Found(value: StrategyContent(sync: final CloudStrategy cloud)) => cloud,
+      final other => throw StateError('$strategyId could not be read: $other'),
+    };
+    final unsent = [
+      for (final entry in cloud.queue.entries)
+        if (entry case PendingOp(:final op)
+            when op.toJson().values.contains(itemId))
+          entry.id,
+    ];
+    if (unsent.isEmpty) {
+      throw StateError('nothing in the queue of $strategyId for $itemId');
+    }
+    _leftUnsent.addAll(unsent);
+    _keptUnsentItems.add(itemId);
+    _stillStopped = () => c.read(senderRunProvider) is SenderStopped;
+    return CloudStoreLine(
+      'CLOUDSTORE sending stopped (${run.threw}); ${unsent.join(', ')} for '
+      '$itemId kept in the store unsent; the run may end with them there',
       problem: false,
     );
   }
@@ -2134,7 +2175,9 @@ final class CloudStoreLog {
         CloudStoreLine(
           'CLOUDSTORE sender at ${_clockTime(DateTime.now())}: '
           '${_viewWords(next)}',
-          problem: next.run.startsWith('ended') && !_stoppedByTheScript,
+          problem: next.run.startsWith('ended') &&
+              !_stoppedByTheScript &&
+              !_threwForTheScript(sender),
         ),
       ),
     );
@@ -2270,7 +2313,10 @@ final class CloudStoreLog {
     }
     return [
       if (sender.ended case final why?)
-        CloudStoreLine('CLOUDSTORE the sender ended: $why', problem: true),
+        CloudStoreLine(
+          'CLOUDSTORE the sender ended: $why',
+          problem: !_threwForTheScript(sender),
+        ),
     ];
   }
 
@@ -2316,6 +2362,14 @@ final class CloudStoreLog {
             '${line.text}, held for the player as the script expects',
             problem: false,
           )
+        else if (line.problem &&
+            _stillStopped() &&
+            _leftUnsent.any((opId) => line.text.contains(': $opId ')))
+          CloudStoreLine(
+            '${line.text}, kept unsent while sending is stopped, as the '
+            'script expects',
+            problem: false,
+          )
         else
           line,
     ];
@@ -2327,6 +2381,16 @@ final class CloudStoreLog {
             CloudStoreLine(
               '${line.text}, ahead with work held for lost edit access as '
               'the script expects',
+              problem: false,
+            )
+          else if (line.problem &&
+              _stillStopped() &&
+              _keptUnsentItems.any(
+                (item) => line.text.endsWith('item $item: only in the store'),
+              ))
+            CloudStoreLine(
+              '${line.text}, kept unsent while sending is stopped, as the '
+              'script expects',
               problem: false,
             )
           else

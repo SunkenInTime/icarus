@@ -6758,6 +6758,18 @@
   "@storeSavingStoppedTooltip": {
     "description": "Draft for Dara, from Gemini 4 Neon. Tooltip on the cloud sync button while saving on this device is stopped."
   },
+  "storeSendingStoppedTooltip": "Sync stopped · restart Icarus to resume",
+  "@storeSendingStoppedTooltip": {
+    "description": "Draft for Dara, from Gemini 4 Neon. Tooltip on the cloud sync button while changes are saved on this computer but no longer sent, until Icarus restarts."
+  },
+  "storeSendingStoppedTitle": "Sync stopped",
+  "@storeSendingStoppedTitle": {
+    "description": "Draft for Dara, from Gemini 4 Neon. Title of the sync popover while changes are saved on this computer but no longer sent, until Icarus restarts."
+  },
+  "storeSendingStoppedBody": "Your changes are still saved on this computer, but they aren't reaching the cloud. Close and reopen Icarus to send them.",
+  "@storeSendingStoppedBody": {
+    "description": "Draft for Dara, from Gemini 4 Neon. Body of the sync popover while changes are saved on this computer but no longer sent; restarting Icarus sends them."
+  },
   "storePageLoading": "Loading this page…",
   "@storePageLoading": {
     "description": "Draft for Dara. Shown over the canvas of a cloud strategy page whose content has not arrived yet: a page just brought back from the trash, or one opened for the first time."

@@ -21,6 +21,7 @@ import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
     show storeOwnedProvider;
@@ -35,6 +36,11 @@ final authChangesProvider = Provider<AuthChanges Function()>(
         authenticated: ConvexClient.instance.isAuthenticated,
         subject: ref.read(authProvider).user?.id,
       ),
+);
+
+final senderStoreProvider = Provider<SenderStore Function(LibraryStore)>(
+  (ref) =>
+      (store) => driveBuild ? WireTimingSenderStore(store) : SenderStore(store),
 );
 
 final cloudSenderTimingProvider = Provider<SenderTiming>(
@@ -110,6 +116,56 @@ final senderConnectionProvider = Provider<int? Function()>(
   },
 );
 
+sealed class SenderRun {
+  const SenderRun();
+}
+
+final class SenderRunning extends SenderRun {
+  const SenderRunning();
+}
+
+final class SenderRestarted extends SenderRun {
+  const SenderRestarted(this.threw);
+
+  final String threw;
+}
+
+final class SenderStopped extends SenderRun {
+  const SenderStopped(this.threw);
+
+  final String threw;
+}
+
+final senderRunProvider =
+    NotifierProvider<SenderRuns, SenderRun>(SenderRuns.new);
+
+class SenderRuns extends Notifier<SenderRun> {
+  @override
+  SenderRun build() => const SenderRunning();
+
+  void began() => state = const SenderRunning();
+
+  SenderRun threw(Object error, StackTrace stack) {
+    final next = switch (state) {
+      SenderRunning() => SenderRestarted('$error'),
+      SenderRestarted() || SenderStopped() => SenderStopped('$error'),
+    };
+    AppErrorReporter.reportError(
+      switch (next) {
+        SenderStopped() => 'The cloud sender threw a second time in this run, '
+            'so sending stopped until Icarus restarts: $error',
+        _ => 'The cloud sender threw, so a new one starts from what the store '
+            'holds: $error',
+      },
+      error: error,
+      stackTrace: stack,
+      source: 'cloud_sender:threw',
+      promptUser: false,
+    );
+    return state = next;
+  }
+}
+
 final cloudSenderProvider = NotifierProvider<CloudSenderNotifier, CloudSender?>(
   CloudSenderNotifier.new,
 );
@@ -126,7 +182,8 @@ final class LiveResultsToSender implements LiveResults {
     _to = sender;
     for (final MapEntry(key: (strategyId, subject), value: watches)
         in _open.entries) {
-      for (var watch = 0; watch < watches; watch++) {
+      sender.liveCarriedOver(strategyId, subject);
+      for (var watch = 1; watch < watches; watch++) {
         sender.liveOpened(strategyId, subject);
       }
     }
@@ -201,7 +258,7 @@ class CloudSenderNotifier extends Notifier<CloudSender?> {
   CloudSender begin(LibraryStore store, {required String build}) {
     if (state case final running?) return running;
     final sender = CloudSender(
-      store: driveBuild ? WireTimingSenderStore(store) : SenderStore(store),
+      store: ref.read(senderStoreProvider)(store),
       send: ref.read(storeBatchSendProvider),
       reads: ref.read(storeReadsProvider),
       generation: ref.read(storeGenerationProvider),

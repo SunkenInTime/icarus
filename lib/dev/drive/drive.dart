@@ -3195,6 +3195,10 @@ Future<void> _run(Map<String, dynamic> step) async {
       LostOldAnswers.lose((value as num).toInt());
       _log('OLDOUTBOX the next $value answer(s) to old outbox batches are '
           'lost after the server takes them');
+    case 'senderStepThrows':
+      SenderStepThrows.arm((value as num).toInt());
+      _log('CLOUDSTORE the store\'s sender throws at its next $value '
+          'look${value == 1 ? '' : 's'} at the store');
     case 'storeHoldReads':
       HeldReads.hold();
       _log('CLOUDSTORE reads held: live ${value == 'pages' ? 'page ' : ''}'
@@ -3207,6 +3211,8 @@ Future<void> _run(Map<String, dynamic> step) async {
           'in the order they arrived');
     case 'storeLeavesHeld':
       _logCloudStore([await _cloudStore.leavesHeld(c, value as String)]);
+    case 'expectSendingStopped':
+      _logCloudStore([await _cloudStore.sendingStopped(c, value as String)]);
     case 'storeHeldForLostAccess':
       _logCloudStore([await _cloudStore.heldForLostAccess(c)]);
     case 'storeNothingQueued':

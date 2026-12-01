@@ -17,6 +17,22 @@ abstract final class LostOldAnswers {
   }
 }
 
+abstract final class SenderStepThrows {
+  static const words = 'the driver made a sender step throw';
+
+  static var _left = 0;
+
+  static int get left => _left;
+
+  static void arm(int throws) => _left = throws;
+
+  static bool take() {
+    if (_left == 0) return false;
+    _left--;
+    return true;
+  }
+}
+
 abstract final class HeldReads {
   static var _holding = false;
   static final _waiting = <void Function()>[];
@@ -46,6 +62,14 @@ abstract final class HeldReads {
 
 final class WireTimingSenderStore extends SenderStore {
   WireTimingSenderStore(super.store) : super(keepsAllReports: true);
+
+  @override
+  List<StoredStrategy> strategies() {
+    if (SenderStepThrows.take()) {
+      throw StateError(SenderStepThrows.words);
+    }
+    return super.strategies();
+  }
 
   @override
   Future<Written> write(

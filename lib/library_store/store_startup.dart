@@ -54,11 +54,28 @@ void beginCloudSender(
     unawaited(
       container.read(cloudSenderProvider.notifier).noteOpening(opening),
     );
+    void begin(LibraryStore store) {
+      final sender = container
+          .read(cloudSenderProvider.notifier)
+          .begin(store, build: build);
+      unawaited(sender.done.then((_) {
+        if (sender.threw case (:final error, :final stack)
+            when identical(container.read(cloudSenderProvider), sender)) {
+          if (container.read(senderRunProvider.notifier).threw(error, stack)
+              case SenderRestarted()) {
+            container.invalidate(cloudSenderProvider);
+            begin(store);
+          }
+        }
+      }));
+    }
+
     void sendOn(LibraryStore store) {
       final running = container.read(cloudSenderProvider);
       if (running != null && identical(running.store.store, store)) return;
       if (running != null) container.invalidate(cloudSenderProvider);
-      container.read(cloudSenderProvider.notifier).begin(store, build: build);
+      container.read(senderRunProvider.notifier).began();
+      begin(store);
     }
 
     container.listen(

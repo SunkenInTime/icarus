@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/providers/auth_provider.dart';
@@ -186,6 +187,7 @@ final storeSyncFaceProvider = Provider<StoreSyncFace?>((ref) {
   final accountWork = ref.watch(storeAccountWorkProvider);
   return storeSyncFaceOf(StoreSyncFacts(
     storeStopped: ref.watch(libraryStoreStoppedProvider) != null,
+    sendingStopped: ref.watch(senderRunProvider) is SenderStopped,
     writeUnconfirmed:
         opQueue.hasDurabilityFailure || media.durabilityError != null,
     workUnreadable:
@@ -368,7 +370,10 @@ CloudSyncStatus cloudSyncStatusOf(StoreSyncFace face) => switch (face) {
       CannotTellYet() =>
         CloudSyncStatus.syncing,
       WaitingOffline() => CloudSyncStatus.offline,
-      HeldForYou() || SavingStopped() => CloudSyncStatus.attention,
+      HeldForYou() ||
+      SavingStopped() ||
+      SendingStopped() =>
+        CloudSyncStatus.attention,
     };
 
 typedef _QueueFacts = ({

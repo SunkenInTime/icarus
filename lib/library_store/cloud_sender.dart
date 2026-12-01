@@ -485,6 +485,7 @@ final class CloudSender implements LiveResults {
   String? held;
   String? ended;
   var disposed = false;
+  ({Object error, StackTrace stack})? threw;
   final bound = <String, Bound>{};
   final restarted = <String>{};
   final notBefore = <String, DateTime>{};
@@ -707,7 +708,7 @@ final class CloudSender implements LiveResults {
         StoredResultsDroppedReport(dropped.strategyPublicId, dropped),
       );
     }
-    _running ??= _loop();
+    _running ??= _runUntilEnded();
   }
 
   void wake() {
@@ -780,6 +781,14 @@ final class CloudSender implements LiveResults {
         ..deliveredOn = null;
     }
     live.watchers++;
+    wake();
+  }
+
+  void liveCarriedOver(String strategyId, ReadOf subject) {
+    if (disposed) return;
+    liveOpened(strategyId, subject);
+    _owedPastTheWatch.add((strategyId, subject));
+    _governor.written(strategyId, subject, late: true);
     wake();
   }
 
@@ -992,6 +1001,16 @@ final class CloudSender implements LiveResults {
     wake();
     _publish();
     unawaited(_views.close());
+  }
+
+  Future<void> _runUntilEnded() async {
+    try {
+      await _loop();
+    } catch (error, stack) {
+      inStep = false;
+      threw = (error: error, stack: stack);
+      _end('a step threw: $error');
+    }
   }
 
   Future<void> _loop() async {

@@ -155,6 +155,41 @@ void main() {
         const SavingStopped(),
       ),
       (
+        'sending stopped outranks held work and being offline',
+        StoreSyncFacts(sendingStopped: true, open: conflict, connected: false),
+        const SendingStopped(),
+      ),
+      (
+        'sending stopped waits while the canvas is ahead of the store',
+        const StoreSyncFacts(sendingStopped: true, canvasAheadOfStore: true),
+        const SendingWork(0),
+      ),
+      (
+        'sending stopped waits while text is being typed',
+        const StoreSyncFacts(sendingStopped: true, typing: true),
+        const StillTyping(),
+      ),
+      (
+        'sending stopped waits while a write here is unconfirmed',
+        const StoreSyncFacts(sendingStopped: true, writeUnconfirmed: true),
+        HeldForYou(const {HeldFor.notConfirmedHere: 0}),
+      ),
+      (
+        'sending stopped waits while the store could not be read',
+        const StoreSyncFacts(sendingStopped: true, pageBack: null),
+        HeldForYou(const {HeldFor.unreadable: 0}),
+      ),
+      (
+        'sending stopped waits while the queues here are not loaded',
+        const StoreSyncFacts(sendingStopped: true, queuesLoaded: false),
+        const CannotTellYet(),
+      ),
+      (
+        'a stopped store outranks sending stopped',
+        const StoreSyncFacts(storeStopped: true, sendingStopped: true),
+        const SavingStopped(),
+      ),
+      (
         'sending',
         const StoreSyncFacts(open: StoreSending(2)),
         const SendingWork(2)
