@@ -1,5 +1,10 @@
 [
   {
+    "seed": 560,
+    "cause": "#1037: a page delete whose answer was lost draws nothing once its page shows gone, so a page it renumbered is drawn at its old revision and a rename made there is asked as changed by someone else",
+    "failsWith": "the user was asked Instance of 'UserDiscarded' for op73: needs user: changed by someone else since the user saw it, []"
+  },
+  {
     "seed": 72928,
     "cause": "#1006 (D): the model stamps a replayed answer at a snapshot from before the write it reports",
     "failsWith": "the user was asked Instance of 'UserUsedCloud' for op21: needs user: changed by someone else since the user saw it, []"
