@@ -390,7 +390,8 @@ void _logReports(ProviderContainer c) {
     final before = _reports;
     for (final entry in entries) {
       if (entry.level == DebugLogLevel.info) continue;
-      final key = '${entry.timestamp.microsecondsSinceEpoch} ${entry.dedupeKey}';
+      final key =
+          '${entry.timestamp.microsecondsSinceEpoch} ${entry.dedupeKey}';
       final seen = _reportsSeen[key] ?? 0;
       if (entry.repeatCount <= seen) continue;
       _reportsSeen[key] = entry.repeatCount;
@@ -662,8 +663,8 @@ Future<void> _mapThenOpen(Map<String, dynamic> step) async {
   Future<String> serverMap(String id) async =>
       (await repository.fetchShell(id)).header.mapData;
   Future<void> openAndSettle(String id) async {
-    switch (await strategies.openCloud(id,
-        asked: strategies.askedByTheUserNow())) {
+    switch (
+        await strategies.openCloud(id, asked: strategies.askedByTheUserNow())) {
       case Changed():
         break;
       case GaveWay():
@@ -803,8 +804,8 @@ Future<void> _cloudOpenTime(Map<String, dynamic> step) async {
   final left = idOf(leftName)!;
   listing.close();
   Future<void> openAndSettle(String id) async {
-    switch (await strategies.openCloud(id,
-        asked: strategies.askedByTheUserNow())) {
+    switch (
+        await strategies.openCloud(id, asked: strategies.askedByTheUserNow())) {
       case Changed():
         break;
       case GaveWay():
@@ -2260,7 +2261,8 @@ Future<void> _run(Map<String, dynamic> step) async {
       }
 
       final until = DateTime.now().add(
-        Duration(milliseconds: (((step['seconds'] ?? 0) as num) * 1000).round()),
+        Duration(
+            milliseconds: (((step['seconds'] ?? 0) as num) * 1000).round()),
       );
       while (!matches() && DateTime.now().isBefore(until)) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -2293,7 +2295,8 @@ Future<void> _run(Map<String, dynamic> step) async {
         );
       }
       if (!wanted) _cloudStore.stopArmed = false;
-      _log('STORESTOPPED $wanted (${c.read(libraryStoreProvider).runtimeType})');
+      _log(
+          'STORESTOPPED $wanted (${c.read(libraryStoreProvider).runtimeType})');
     case 'expectLocalInStore':
       final named = value as String;
       final held = switch (c.read(libraryStoreProvider)) {
@@ -2894,9 +2897,16 @@ Future<void> _run(Map<String, dynamic> step) async {
       );
     case 'hoverAgent' || 'tapAgent':
       final id = value as String;
-      final at =
-          _centerOf((w) => w is AgentWidget && (w.id == id || w.lineUpId == id));
-      await (name == 'hoverAgent' ? _hover(at) : _tap(at));
+      final at = _centerOf(
+          (w) => w is AgentWidget && (w.id == id || w.lineUpId == id));
+      await (name == 'hoverAgent'
+          ? _hover(at)
+          : _tap(at, secondary: step['button'] == 'secondary'));
+    case 'tapItem':
+      await _tap(
+        _itemCenter(_itemId(value as String)),
+        secondary: step['button'] == 'secondary',
+      );
     case 'signOut':
       final signingOut = c.read(guardedSignOutRequestProvider)(
         appNavigatorKey.currentContext!,
@@ -3012,7 +3022,8 @@ Future<void> _run(Map<String, dynamic> step) async {
       _log(backupLine(times, bytes));
     case 'keysInARow':
       await _expectKeyFocus();
-      final gap = Duration(milliseconds: ((step['gapMs'] ?? 10) as num).toInt());
+      final gap =
+          Duration(milliseconds: ((step['gapMs'] ?? 10) as num).toInt());
       final combos = value as List;
       final pageAtFirstKey = c.read(strategyPageSessionProvider).activePageId;
       for (final (index, combo) in combos.indexed) {
@@ -3059,11 +3070,11 @@ Future<void> _run(Map<String, dynamic> step) async {
       ]..sort((a, b) => a.sortIndex.compareTo(b.sortIndex));
       final page = pages[(step['page'] ?? 0) as int];
       final holds = [
-        ...page.agentData,
-        ...page.abilityData,
-        ...page.textData,
-        ...page.utilityData,
-      ].any((item) => item.id == value) ||
+            ...page.agentData,
+            ...page.abilityData,
+            ...page.textData,
+            ...page.utilityData,
+          ].any((item) => item.id == value) ||
           page.drawingData.any((drawing) => drawing.id == value);
       final expected = step['expect'] != false;
       _log('STORED page ${page.name} ${holds ? 'holds' : 'does not hold'} '
@@ -3165,8 +3176,8 @@ Future<void> _run(Map<String, dynamic> step) async {
       _logCloudStore(await _cloudStore.beforeLosingAccess(c));
     case 'storeChoose':
       final owned = c.read(storeOwnedProvider)!;
-      final chosen = await discardMine(
-          owned.store, owned.reader, owned.strategyId);
+      final chosen =
+          await discardMine(owned.store, owned.reader, owned.strategyId);
       _log('CLOUDSTORE $value: ${switch (chosen) {
         ChoiceSaved(:final changes) => 'saved for $changes held changes',
         NothingHeld() => 'nothing was held',
@@ -3865,10 +3876,12 @@ Future<void> _run(Map<String, dynamic> step) async {
       _rememberedPages[value as String] = _pageItems(c);
     case 'expectPage':
       final remembered = _rememberedPages[value as String];
-      if (remembered == null) throw StateError('no page remembered as "$value"');
+      if (remembered == null)
+        throw StateError('no page remembered as "$value"');
       final same = _pageItems(c) == remembered;
       if (step['changed'] == true && same) {
-        throw StateError('the page\'s items are still as they were at "$value"');
+        throw StateError(
+            'the page\'s items are still as they were at "$value"');
       }
       if (step['changed'] != true && !same) {
         throw StateError('the page\'s items are not as they were at "$value"');
@@ -4104,11 +4117,7 @@ Future<void> _run(Map<String, dynamic> step) async {
           '${held() ? 'held' : 'gone'}');
     case 'expectItem':
       String? id() => value == 'lastImage'
-          ? appProviderContainer
-              .read(placedImageProvider)
-              .images
-              .lastOrNull
-              ?.id
+          ? appProviderContainer.read(placedImageProvider).images.lastOrNull?.id
           : value as String;
       final wantedAt = switch (step['at']) {
         [final num x, final num y] => Offset(x.toDouble(), y.toDouble()),
@@ -4185,6 +4194,17 @@ Future<void> _run(Map<String, dynamic> step) async {
           .where((agent) => agent.state == AgentState.dead)
           .length;
       if (dead != value) throw StateError('$dead dead agents, expected $value');
+    case 'expectLineups':
+      try {
+        await _waitFor(
+          () => c.read(lineUpProvider).links.length == value,
+          ((step['seconds'] ?? 0) as num).toInt(),
+        );
+      } on TimeoutException {
+        throw StateError(
+          '${c.read(lineUpProvider).links.length} lineups, expected $value',
+        );
+      }
     case 'expectImages':
       final imagesBy = DateTime.now().add(Duration(
           milliseconds: (((step['seconds'] ?? 0) as num) * 1000).round()));

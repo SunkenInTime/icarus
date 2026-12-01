@@ -78,6 +78,7 @@ import 'package:icarus/strategy/strategy_part_marks.dart';
 import 'package:icarus/strategy/store_page_commit.dart'
     show
         ChangedMeanwhileFace,
+        CopyNotLoadedFace,
         EveryPageBlockedFace,
         EveryPageMissedFace,
         EveryPagePartlyHeldFace,
@@ -96,6 +97,7 @@ import 'package:icarus/strategy/store_page_commit.dart'
         PageChangeInDoubtFace,
         PageChangeNotSavedFace,
         PageChangePageGoneFace,
+        PageBlock,
         StoreCommitFace,
         StrategyNameInDoubtFace,
         UndoneFace,
@@ -103,8 +105,11 @@ import 'package:icarus/strategy/store_page_commit.dart'
         UndoneWhy,
         faceOfHeld,
         pageChangeFaceOf,
+        storeOpOf,
         undoneWhyOf;
 import 'package:icarus/strategy/store_page_structure.dart';
+import 'package:icarus_library/icarus_library.dart' as store
+    show LiveElement, LiveLineupGroup, PageContent;
 import 'package:icarus/services/image_file_name.dart';
 
 export 'package:icarus/strategy/strategy_models.dart'
@@ -127,6 +132,8 @@ enum PageCopyResult {
 
   /// There was nothing to copy, or no page to copy it to.
   unavailable,
+
+  toldOnScreen,
 }
 
 /// What a new cloud page may lack, and whether it has reached the cloud
@@ -1336,6 +1343,11 @@ class StrategyProvider extends Notifier<StrategyState> {
   /// the page on screen is read, so whether a neighbour already has the item
   /// is checked when the copy is made.
   List<PageTransitionDirection> _cloudCopyDirections(String widgetId) {
+    if (_storeOwnsPages) {
+      return _currentStrategyCanEditPages() && _idsOnScreen().contains(widgetId)
+          ? _storeCopyDirections()
+          : const [];
+    }
     final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
     if (snapshot == null ||
         !_currentStrategyCanEditPages() ||
@@ -1368,6 +1380,60 @@ class StrategyProvider extends Notifier<StrategyState> {
 
   /// The page next to the one on screen, as the pages bar lists them. None
   /// when that page is not in the cloud yet (its add is still waiting).
+  List<PageTransitionDirection> _storeCopyDirections() => [
+        for (final direction in PageTransitionDirection.values)
+          if (_adjacentDrawnPageId(direction) != null) direction,
+      ];
+
+  String? _adjacentDrawnPageId(PageTransitionDirection direction) {
+    final pages = ref.read(drawnCloudPagesProvider)?.pages ?? const [];
+    final currentIndex = pages.indexWhere(
+      (page) =>
+          page.publicId == ref.read(strategyPageSessionProvider).activePageId,
+    );
+    if (currentIndex < 0) return null;
+    final targetIndex = switch (direction) {
+      PageTransitionDirection.backward => currentIndex - 1,
+      PageTransitionDirection.forward => currentIndex + 1,
+    };
+    if (targetIndex < 0 || targetIndex >= pages.length) return null;
+    return pages[targetIndex].publicId;
+  }
+
+  Future<PageCopyResult> _copyThroughStore(
+    PageTransitionDirection direction, {
+    required bool Function(store.PageContent page) holdsIt,
+    required int Function(store.PageContent page) lastSortIndex,
+    required StrategyOp Function(String pageId, int sortIndex) op,
+  }) async {
+    if (!_currentStrategyCanEditPages()) return PageCopyResult.unavailable;
+    final pageId = _adjacentDrawnPageId(direction);
+    if (pageId == null) {
+      ref.read(storeEditNoticeProvider)(const PageChangePageGoneFace());
+      return PageCopyResult.toldOnScreen;
+    }
+    final change = await ref.read(storePageStructureProvider).copyOnto(
+          pageId,
+          holdsIt: holdsIt,
+          lastSortIndex: lastSortIndex,
+          op: (sortIndex) => storeOpOf(op(pageId, sortIndex)),
+        );
+    switch (change) {
+      case PageChangeWritten():
+        return PageCopyResult.copied;
+      case PageChangeAlreadyStored():
+        return PageCopyResult.alreadyThere;
+      case PageChangeBlocked(:final pagePublicId, why: PageBlock.notLoaded):
+        ref.read(storeEditNoticeProvider)(
+          CopyNotLoadedFace(_shownPageName(pagePublicId)),
+        );
+        return PageCopyResult.toldOnScreen;
+      case _:
+        _toldOfPageChange(change);
+        return PageCopyResult.toldOnScreen;
+    }
+  }
+
   String? _adjacentCloudPageId(
     RemoteEditorSnapshot snapshot,
     PageTransitionDirection direction,
@@ -1463,6 +1529,27 @@ class StrategyProvider extends Notifier<StrategyState> {
     required String widgetId,
     required PageTransitionDirection direction,
   }) {
+    if (_storeOwnsPages) {
+      final element = _cloudElementOnScreen(widgetId);
+      if (element == null) return Future.value(PageCopyResult.unavailable);
+      final root = pageCopyRoot(widgetId);
+      final copyId = newPageCopyId(widgetId);
+      return _copyThroughStore(
+        direction,
+        holdsIt: (page) => page.elements.any(
+          (row) =>
+              row is store.LiveElement && pageCopyRoot(row.publicId) == root,
+        ),
+        lastSortIndex: StorePageStructure.lastElementSortIndex,
+        op: (pageId, sortIndex) => _elementCopyOp(
+          widgetId: widgetId,
+          copyId: copyId,
+          pageId: pageId,
+          element: element,
+          sortIndex: sortIndex,
+        ),
+      );
+    }
     final strategyId = state.strategyId;
     final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
     final element = _cloudElementOnScreen(widgetId);
@@ -1539,22 +1626,11 @@ class StrategyProvider extends Notifier<StrategyState> {
     // The canvas never draws the copy: its page shows it from the server.
     final queued =
         await ref.read(strategyOpQueueProvider.notifier).enqueueOffCanvas(
-              ElementAddOp(
-                opId: const Uuid().v4(),
-                elementPublicId: copyId,
-                pagePublicId: targetPageId,
-                payload: cloudElementPayload(
-                  kind: element.kind,
-                  data: {
-                    ...element.data,
-                    'id': copyId,
-                    // A copied image shows its original's picture: nothing
-                    // is copied or uploaded, and nothing waits on an upload
-                    // still under way (see PlacedImage.assetId).
-                    if (element.kind == 'image')
-                      'assetId': element.data['assetId'] ?? widgetId,
-                  },
-                ),
+              _elementCopyOp(
+                widgetId: widgetId,
+                copyId: copyId,
+                pageId: targetPageId,
+                element: element,
                 sortIndex: 1 + onTarget.values.fold<int>(-1, max),
               ),
               flushImmediately: true,
@@ -1566,6 +1642,32 @@ class StrategyProvider extends Notifier<StrategyState> {
       ..setCloudSyncError(null);
     return PageCopyResult.copied;
   }
+
+  static ElementAddOp _elementCopyOp({
+    required String widgetId,
+    required String copyId,
+    required String pageId,
+    required ({String kind, Map<String, dynamic> data}) element,
+    required int sortIndex,
+  }) =>
+      ElementAddOp(
+        opId: const Uuid().v4(),
+        elementPublicId: copyId,
+        pagePublicId: pageId,
+        payload: cloudElementPayload(
+          kind: element.kind,
+          data: {
+            ...element.data,
+            'id': copyId,
+            // A copied image shows its original's picture: nothing
+            // is copied or uploaded, and nothing waits on an upload
+            // still under way (see PlacedImage.assetId).
+            if (element.kind == 'image')
+              'assetId': element.data['assetId'] ?? widgetId,
+          },
+        ),
+        sortIndex: sortIndex,
+      );
 
   /// The items on [page] as the server has them with the work still queued
   /// for it laid over, refused work waiting for the user's choice included,
@@ -1616,6 +1718,9 @@ class StrategyProvider extends Notifier<StrategyState> {
     Set<String> linkIds,
   ) {
     if (linkIds.isEmpty) return const [];
+    if (_storeOwnsPages) {
+      return _currentStrategyCanEditPages() ? _storeCopyDirections() : const [];
+    }
     if (_currentStrategyIsCloud()) {
       final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
       if (snapshot == null || !_currentStrategyCanEditPages()) return const [];
@@ -1687,6 +1792,30 @@ class StrategyProvider extends Notifier<StrategyState> {
     if (strategyId == null || copy.links.isEmpty) {
       return PageCopyResult.unavailable;
     }
+    if (_storeOwnsPages) {
+      final rows = cloudLineupRows(copy).rows;
+      if (rows.length != 1) return PageCopyResult.unavailable;
+      final group = rows.single;
+      return _copyThroughStore(
+        direction,
+        holdsIt: (page) => _hasAnyOf(
+          [
+            for (final group
+                in page.lineupGroups.whereType<store.LiveLineupGroup>())
+              ..._linkIdsIn(group.payload.data.toJson()),
+          ],
+          copy,
+        ),
+        lastSortIndex: StorePageStructure.lastLineupSortIndex,
+        op: (pageId, sortIndex) => LineupAddOp(
+          opId: const Uuid().v4(),
+          lineupPublicId: group.publicId,
+          pagePublicId: pageId,
+          payload: group.payload,
+          sortIndex: sortIndex,
+        ),
+      );
+    }
     if (_currentStrategyIsCloud()) {
       final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
       final pageId =
@@ -1710,6 +1839,11 @@ class StrategyProvider extends Notifier<StrategyState> {
       lineUps: copy,
     );
   }
+
+  static Iterable<String> _linkIdsIn(Map<String, Object?> data) => [
+        for (final link in data['links'] as List? ?? const [])
+          if (link is Map && link['id'] is String) link['id'] as String,
+      ];
 
   static bool _hasAnyOf(Iterable<String> links, LineUpGraph lineUps) {
     final roots = {for (final link in lineUps.links) pageCopyRoot(link.id)};
@@ -1837,9 +1971,7 @@ class StrategyProvider extends Notifier<StrategyState> {
     final onTarget = _cloudLineupGroupsOn(targetPage);
     final linksThere = [
       for (final payload in onTarget.values.map((group) => group.payload))
-        if (payload != null)
-          for (final link in cloudPayloadData(payload)['links'] as List? ?? [])
-            if (link is Map && link['id'] is String) link['id'] as String,
+        if (payload != null) ..._linkIdsIn(cloudPayloadData(payload)),
     ];
     if (_hasAnyOf(linksThere, lineUps)) return PageCopyResult.alreadyThere;
 

@@ -6920,6 +6920,15 @@
   "@storeStrategyNameInDoubt": {
     "description": "Draft for Dara. Toast when saving a strategy rename on this computer ended without an answer, so it may or may not have been saved. The rename is not sent again; once the library reopens the name is drawn from what was stored."
   },
+  "storeCopyPageNotLoaded": "'{name}' hasn't loaded on this computer yet, so nothing was copied. Open it while you're online, then try again.",
+  "@storeCopyPageNotLoaded": {
+    "description": "Draft for Dara. Toast when copying an item or a lineup to the next or previous page was refused because this computer has not read that page yet. Nothing was copied.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "storeEveryPageNotLoaded": "'{name}' hasn't loaded on this computer yet, so the other pages weren't changed. Open it while you're online, then try again.",
   "@storeEveryPageNotLoaded": {
     "description": "Draft for Dara. Toast when a change to every page (the side of every page, or neutral team colours) was refused because this computer has not read that page yet. The page on screen took the change; no other page did.",

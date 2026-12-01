@@ -238,6 +238,15 @@ final class EveryPageBlockedFace extends StoreCommitFace {
       };
 }
 
+final class CopyNotLoadedFace extends StoreCommitFace {
+  const CopyNotLoadedFace(this.pageName);
+
+  final String pageName;
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeCopyPageNotLoaded(pageName);
+}
+
 final class EveryPagePartlyHeldFace extends StoreCommitFace {
   EveryPagePartlyHeldFace(Iterable<String> pageNames)
       : pageNames = List.unmodifiable(pageNames);

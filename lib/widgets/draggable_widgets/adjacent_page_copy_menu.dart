@@ -65,7 +65,9 @@ List<ShadContextMenuItem> _copyMenuItems(
           message: l10n.canvasItemCopyNotSaved,
           backgroundColor: Settings.tacticalVioletTheme.destructive,
         );
-      case PageCopyResult.copied || PageCopyResult.unavailable:
+      case PageCopyResult.copied ||
+            PageCopyResult.unavailable ||
+            PageCopyResult.toldOnScreen:
         break;
     }
   }
