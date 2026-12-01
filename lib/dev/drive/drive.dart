@@ -219,6 +219,7 @@ import 'package:icarus/providers/drawing_provider.dart';
 import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/providers/caption_card_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
+import 'package:icarus/providers/interrupted_placement.dart';
 import 'package:icarus/widgets/map_door_layer.dart';
 import 'package:icarus/widgets/draggable_widgets/caption_menu.dart';
 import 'package:icarus/widgets/canvas_selection_layer.dart';
@@ -446,6 +447,11 @@ Future<void> _play(DriveHost host) async {
       }
       final step = _expand(raw) as Map<String, dynamic>;
       if (step['exit'] != null) break;
+      if (step['ifCloudStore'] == true &&
+          !_cloudStore.isOn(appProviderContainer)) {
+        _log('NOT RUN without the cloud store ${jsonEncode(step)}');
+        continue;
+      }
       final started = DateTime.now();
       _steps++;
       try {
@@ -3356,6 +3362,41 @@ Future<void> _run(Map<String, dynamic> step) async {
       _log(await exportCloudIca(c));
     case 'expectPictureUploadsQueued':
       _log(await expectPictureUploadsQueued(c));
+    case 'interruptPlacement':
+      final strategy = c.read(strategyProvider);
+      final picture = await _host.readBytes(value as String);
+      InterruptedPlacement.interruptNext();
+      final bool stillArmed;
+      try {
+        await c.read(placedImageProvider.notifier).addImage(
+              imageBytes: picture,
+              strategyId: strategy.strategyId,
+              strategySource: strategy.source,
+              fileExtension: '.png',
+            );
+      } finally {
+        stillArmed = InterruptedPlacement.disarm();
+      }
+      if (stillArmed) {
+        throw StateError('the placement ended before its upload was staged, '
+            'so nothing was interrupted');
+      }
+      _log(uploadsQueued(
+          c,
+          'after a placement interrupted once its upload '
+          'was staged'));
+    case 'writeText':
+      await _host.writeText(step['file'] as String, value as String);
+      _log('WROTE ${step['file']}');
+    case 'continueRun':
+      _runId = (await _host.readText(value as String)).trim();
+      _log('RUN continues $_runId');
+    case 'expectUploadsQueued':
+      _log(await expectUploadsQueued(
+        c,
+        (value as num).toInt(),
+        Duration(seconds: ((step['seconds'] ?? 0) as num).toInt()),
+      ));
     case 'expectPicturesServed':
       _log(await expectPicturesServed(
         c,

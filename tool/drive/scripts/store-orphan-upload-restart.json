@@ -1,0 +1,22 @@
+[
+  {"continueRun": "{out}/store-main/earlier-run.txt"},
+  {"wait": 10},
+  {"tapIcon": "x", "optional": true},
+  {"resize": [1600, 900]},
+  {"signIn": true},
+  {"wait": 6},
+  {"storeExpect": "held", "ifCloudStore": true},
+  {"openCloudFolder": "Orphan folder {run}"},
+  {"wait": 3},
+  {"tapText": "Orphan upload {run}"},
+  {"wait": 12},
+  {"tapIcon": "x", "optional": true},
+  {"logPagesBar": "after the restart, the teammate's page still never opened"},
+  {"expectImages": 1},
+  {"expectUploadsQueued": 0, "seconds": 150},
+  {"waitSettled": 60},
+  {"expectSyncTooltip": "Synced", "seconds": 60},
+  {"shot": "{out}/r1-after.png"},
+  {"deleteCloudFolder": "Orphan folder {run}"},
+  {"exit": 1}
+]

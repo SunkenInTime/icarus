@@ -1,0 +1,20 @@
+[
+  {"wait": 10},
+  {"tapIcon": "x", "optional": true},
+  {"resize": [1600, 900]},
+  {"signIn": true},
+  {"wait": 4},
+  {"waitSignal": "owner-ready", "seconds": 300},
+  {"openShareLink": "{out}/edit-code.txt"},
+  {"wait": 10},
+  {"tapIcon": "x", "optional": true},
+  {"storeExpect": true, "ifCloudStore": true},
+  {"addPage": true},
+  {"wait": 4},
+  {"waitSettled": 90},
+  {"logPagesBar": "after adding the page"},
+  {"signal": "mate-added"},
+  {"waitSignal": "owner-done", "seconds": 600},
+  {"afterChecks": [{"signal": "mate-checked"}]},
+  {"exit": 1}
+]
