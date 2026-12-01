@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:math' show Random, max;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:flutter/material.dart' show Locale, MaterialApp, SizedBox;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -2112,6 +2112,130 @@ void main() {
             .map((entry) => entry.key)
             .toList();
 
+    Map<String, int>? placesTheDrawReads(_Editor editor, List<String> ids) =>
+        switch (editor.container
+            .read(remoteEditorSnapshotProvider)
+            .valueOrNull
+            ?.elementsByPage[pageId]) {
+          final rows? => {
+              for (final row in rows)
+                if (ids.contains(row.publicId)) row.publicId: row.sortIndex,
+            },
+          null => null,
+        };
+
+    Set<String> undoneRowsOf(List<String> reports) => {
+          for (final report in reports)
+            if (RegExp(r'undid element (\S+), refused').firstMatch(report)
+                case final undid?)
+              undid.group(1)!,
+        };
+
+    Set<String> rowsThatRose(List<String> before, List<String> after) => {
+          for (final (at, row) in before.indexed)
+            if (before
+                .skip(at + 1)
+                .any((over) => after.indexOf(over) < after.indexOf(row)))
+              row,
+        };
+
+    Set<String> heldAsConflict(World world) => {
+          for (final entry in world.cloud().queue.entries)
+            if (entry case store.PendingOp(:final op)
+                when world.cloud().views[entry.id]?.state is NeedsUser)
+              if (op
+                  case store.ElementPatchOp(:final elementPublicId) ||
+                      store.ElementReorderOp(:final elementPublicId))
+                elementPublicId,
+        };
+
+    ({
+      List<
+          ({
+            List<String> canvas,
+            Map<String, int>? places,
+            Set<String> recorded,
+            Set<String> rose,
+            Set<String> undone,
+            bool ahead,
+          })> draws,
+      void Function() stop,
+    }) ordersAtEachDraw(_Editor editor, List<String> ids, Set<String> rose) {
+      final undoneReports = <String>[];
+      final reports = appProviderContainer.listen(
+        inAppDebugProvider,
+        (before, after) {
+          if (after.isEmpty || identical(after.last, before?.lastOrNull)) {
+            return;
+          }
+          if (after.last.source == 'strategy_page_source:store' &&
+              after.last.message.contains('undid')) {
+            undoneReports.add(after.last.message);
+          }
+        },
+      );
+      final seen = <({
+        List<String> canvas,
+        Map<String, int>? places,
+        Set<String> recorded,
+        Set<String> rose,
+        Set<String> undone,
+        bool ahead,
+      })>[];
+      editor.container.listen(
+        strategyPageSessionProvider.select((session) => session.isApplyingPage),
+        (before, applying) {
+          if (applying && before == false) {
+            seen.add((
+              canvas: canvasOrderOf(editor, ids),
+              places: placesTheDrawReads(editor, ids),
+              recorded: {
+                ...editor.container
+                    .read(activePageLiveSyncProvider.notifier)
+                    .restackedOn(pageId),
+              },
+              rose: {...rose},
+              undone: undoneRowsOf(undoneReports),
+              ahead: editor.saveState.storeOwned?.canvasAheadOfStore ?? false,
+            ));
+          }
+          if (!applying && before == true && !seen.last.ahead) rose.clear();
+        },
+      );
+      return (draws: seen, stop: reports.close);
+    }
+
+    Set<String> theRowsTheTestRestacked(
+      Set<String> rose, {
+      required String? refusedRow,
+      required Set<String> undone,
+    }) =>
+        {
+          for (final row in rose)
+            if (row != refusedRow || !undone.contains(row)) row,
+        };
+
+    String? theRestackedRowsKeepTheirOrderAboveTheRowsBeneathThatBothHold(
+      List<String> canvas,
+      Map<String, int> places,
+      Iterable<String> restacked, {
+      required Set<String> teammateMovedNotDrawn,
+    }) {
+      for (final row in restacked) {
+        final at = canvas.indexOf(row);
+        final place = places[row];
+        if (at < 0 || place == null) continue;
+        for (final beneath in canvas.take(at)) {
+          if (teammateMovedNotDrawn.contains(beneath)) continue;
+          if (places[beneath] case final under? when under >= place) {
+            return '$beneath:$under is beneath $row:$place on the canvas '
+                'but not in the store (canvas $canvas)';
+          }
+        }
+      }
+      return null;
+    }
+
     List<Map<String, int>> storeAtEachApply(
       _Editor editor,
       World world,
@@ -2162,30 +2286,38 @@ void main() {
           final later = ids[random.nextInt(ids.length)];
 
           final actions = editor.container.read(actionProvider.notifier);
-          final applied = storeAtEachApply(editor, world, ids);
+          final rose = <String>{};
+          final (:draws, :stop) = ordersAtEachDraw(editor, ids, rose);
+          void watchingWhatRises(void Function() step) {
+            final before = canvasOrderOf(editor, ids);
+            step();
+            rose.addAll(rowsThatRose(before, canvasOrderOf(editor, ids)));
+          }
+
           void moveThem() {
             for (final id in moved) {
-              editor.container
+              watchingWhatRises(() => editor.container
                   .read(textProvider.notifier)
-                  .updatePosition(Offset(400, 300.0 + id.hashCode % 50), id);
+                  .updatePosition(Offset(400, 300.0 + id.hashCode % 50), id));
             }
           }
 
           void undoAndMaybeRedo() {
             if (moved.isEmpty || random.nextBool()) return;
-            actions.undoAction();
-            if (random.nextBool()) actions.redoAction();
+            watchingWhatRises(actions.undoAction);
+            if (random.nextBool()) watchingWhatRises(actions.redoAction);
           }
 
           final int from;
           late final int drawsBefore;
+          var teammateMovedNotDrawn = <String>{};
           if (random.nextInt(3) == 0) {
             moveThem();
             world.settle(const Duration(seconds: 30));
             teammateBringsToTheFront(editor, fronted);
             world.settle(const Duration(seconds: 30));
             from = world.server.calls.length;
-            drawsBefore = applied.length;
+            drawsBefore = draws.length;
             undoAndMaybeRedo();
             world.settle(const Duration(seconds: 30));
           } else {
@@ -2197,7 +2329,8 @@ void main() {
             world.async.flushMicrotasks();
             teammateBringsToTheFront(editor, fronted);
             from = world.server.calls.length;
-            drawsBefore = applied.length;
+            drawsBefore = draws.length;
+            teammateMovedNotDrawn = {...fronted};
             busy.complete();
             world.settle(const Duration(seconds: 30));
           }
@@ -2210,8 +2343,44 @@ void main() {
           if (places.toSet().length != places.length) {
             named.add('run $run: two rows share a place: $places');
           }
-          if (applied.skip(drawsBefore).contains(placesIn(world, ids))) {
-            named.add('run $run: the canvas was drawn after the saves landed');
+          final firstDraw =
+              draws.skip(drawsBefore).where((draw) => !draw.ahead).firstOrNull;
+          if (firstDraw == null) {
+            named.add('run $run: no draw came after the saves landed');
+          } else {
+            final restacked = theRowsTheTestRestacked(
+              firstDraw.rose,
+              refusedRow: refused ? touched : null,
+              undone: firstDraw.undone,
+            );
+            final heldBack = heldAsConflict(world);
+            if (heldBack.isNotEmpty &&
+                !editor.toldOf(const HeldChangedMeanwhileFace())) {
+              named.add('run $run: $heldBack held as a conflict with no '
+                  'word to the player');
+            }
+            if (!setEquals(firstDraw.recorded, restacked)) {
+              named.add('run $run: before the first draw after the saves '
+                  'landed, the app records ${firstDraw.recorded} as restacked '
+                  'where the test restacked $restacked; moved $moved, '
+                  'teammate fronted $fronted');
+            }
+            if (firstDraw.places case final places?) {
+              if (theRestackedRowsKeepTheirOrderAboveTheRowsBeneathThatBothHold(
+                firstDraw.canvas,
+                places,
+                restacked.difference(heldBack),
+                teammateMovedNotDrawn: teammateMovedNotDrawn,
+              )
+                  case final broken?) {
+                named.add('run $run: before the first draw after the saves '
+                    'landed, $broken; moved $moved, teammate fronted '
+                    '$fronted');
+              }
+            } else {
+              named.add('run $run: the first draw after the saves landed '
+                  'had no store read of the page');
+            }
           }
 
           final strays = [
@@ -2235,12 +2404,12 @@ void main() {
                 'moved $moved, teammate fronted $fronted, named $strays, '
                 'canvas $shown, server $stored');
           }
+          stop();
           editor.dispose();
         }, addStrategy: false);
       }
       expect(named, isEmpty);
     }, timeout: const Timeout(Duration(minutes: 10)));
-
 
     Set<String> restacked(_Editor editor) => editor.container
         .read(activePageLiveSyncProvider.notifier)
@@ -2571,7 +2740,7 @@ void main() {
         expect(
             _placesNamed(world.server.calls.skip(from)).toSet(), {'t0', 't1'});
         expect(applied,
-            isNot(contains(placesIn(world, ['t0', 't1', 't2', 't3', 't4']))),
+            isNot(contains(equals(placesIn(world, ['t0', 't1', 't2', 't3', 't4'])))),
             reason: 'nothing was drawn after the saves landed');
         expectNoSharedPlace(world);
         editor.dispose();
@@ -2615,7 +2784,7 @@ void main() {
           expect(_undoneReports(), hasLength(1));
           expect(_placesNamed(world.server.calls.skip(from)), ['b']);
           expect(storeOrderOf(world, ids).last, 'b');
-          expect(applied, isNot(contains(placesIn(world, ids))),
+          expect(applied, isNot(contains(equals(placesIn(world, ids)))),
               reason: 'nothing was drawn after the saves landed');
           expect(canvasOrderOf(editor, ids), storeOrderOf(world, ids));
           expectNoSharedPlace(world);
@@ -2827,6 +2996,8 @@ void main() {
         for (final id in ['a', 'b', 'c']) id: place(id)
       }}, '
           'sent for c ${[for (final op in sentForC) op.toJson()]}');
+      expect(_undoneReports(), hasLength(1));
+      expect(editor.saveState.storeOwned?.canvasAheadOfStore, isFalse);
       expect(sentForC, isEmpty);
       expect(place('c'), before['c']);
       editor.dispose();
