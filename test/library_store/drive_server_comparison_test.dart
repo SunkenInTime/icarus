@@ -280,4 +280,159 @@ void main() {
     );
     await store.close();
   });
+
+  group('a page no watch is open on at the comparison', () {
+    final strategy = serverRows().strategy.publicId;
+
+    Future<List<CloudStoreLine>> readBackWatching(
+      LibraryStore store,
+      ServerReads server,
+      Set<String> watched,
+    ) async =>
+        comparisonLines(
+          when: 'as the run left the store',
+          readAs: servedAccount.subject,
+          held: await compareStoreWithServer(
+            store,
+            signedIn: servedAccount,
+            server: server,
+            watched: {strategy: watched},
+          ),
+          expected: [(id: strategy, name: 'Hand')],
+          lagging: const [],
+        );
+
+    LiveElement a1Of(StrategyRowSet rows) =>
+        rows.elements.whereType<LiveElement>().first;
+
+    StrategyRowSet withTeammateItem(StrategyRowSet rows) {
+      final a1 = a1Of(rows);
+      return rows.withRows([
+        LiveElement(
+          publicId: 'teammate-item',
+          pagePublicId: a1.pagePublicId,
+          payload: a1.payload,
+          sortIndex: 5,
+          revision: 1,
+          unknownFields: a1.unknownFields,
+        ),
+      ]);
+    }
+
+    StrategyRowSet withA1At(StrategyRowSet rows, int revision) {
+      final a1 = a1Of(rows);
+      return rows.withRows([
+        LiveElement(
+          publicId: a1.publicId,
+          pagePublicId: a1.pagePublicId,
+          payload: a1.payload,
+          sortIndex: a1.sortIndex,
+          revision: revision,
+          unknownFields: a1.unknownFields,
+        ),
+      ]);
+    }
+
+    test(
+        'with a row the server added since the store read it, and nothing '
+        'of this side\'s on it, is not judged, counted and named', () async {
+      final store = await storeHolding(serverRows());
+      final lines = await readBackWatching(
+        store,
+        serving(withTeammateItem(serverRows())),
+        const {},
+      );
+      expect(problems(lines), isEmpty);
+      expect(
+        textOf(lines),
+        contains(endsWith('1 page not judged: read before a teammate\'s '
+            'change and not open since: p1')),
+      );
+      await store.close();
+    });
+
+    test('with a row the server holds at a newer revision is not judged',
+        () async {
+      final store = await storeHolding(serverRows());
+      final lines = await readBackWatching(
+        store,
+        serving(withA1At(serverRows(), 2)),
+        const {},
+      );
+      expect(problems(lines), isEmpty);
+      expect(textOf(lines), contains(contains('1 page not judged')));
+      await store.close();
+    });
+
+    test('a watched page behind the server is still a mismatch', () async {
+      final store = await storeHolding(serverRows());
+      final lines = await readBackWatching(
+        store,
+        serving(withTeammateItem(serverRows())),
+        {'p1'},
+      );
+      expect(
+          problems(lines), [contains('teammate-item: missing from the store')]);
+      await store.close();
+    });
+
+    test('a row the store holds and the server does not is a mismatch',
+        () async {
+      final store = await storeHolding(withTeammateItem(serverRows()));
+      final lines =
+          await readBackWatching(store, serving(serverRows()), const {});
+      expect(problems(lines), [contains('teammate-item: only in the store')]);
+      await store.close();
+    });
+
+    test('a store ahead of the server on a row is a mismatch', () async {
+      final store = await storeHolding(withA1At(serverRows(), 3));
+      final lines =
+          await readBackWatching(store, serving(serverRows()), const {});
+      expect(problems(lines), [matches(RegExp(r': item \S+: '))]);
+      await store.close();
+    });
+
+    test('a row that differs at the same revision is a mismatch', () async {
+      final store = await storeHolding(serverRows());
+      final lines = await readBackWatching(
+        store,
+        serving(serverRows(agentAt: const Offset(300, 400))),
+        const {},
+      );
+      expect(problems(lines), [matches(RegExp(r': item \S+: '))]);
+      await store.close();
+    });
+
+    test(
+        'a page this side has work queued on is a mismatch, even where a '
+        'teammate\'s later change leaves the store looking behind', () async {
+      final store = await storeHolding(serverRows());
+      final read = switch (await store.readStrategy(strategy)) {
+        Found(:final value) => value,
+        final other => throw StateError('$other'),
+      };
+      final a1 = a1Of(serverRows());
+      final saved = await store.commitAs(
+        servedAccount,
+        strategy,
+        ElementDeleteOp(
+          opId: 'queued-delete',
+          elementPublicId: a1.publicId,
+          pagePublicId: a1.pagePublicId,
+          expectedElementRevision: a1.revision,
+        ),
+        seen: read,
+      );
+      expect(saved, isA<Saved<Committed, CommitRefusal>>());
+      final lines = await readBackWatching(
+        store,
+        serving(withA1At(serverRows(), 3)),
+        const {},
+      );
+      expect(problems(lines), isNotEmpty);
+      expect(textOf(lines), isNot(contains(contains('not judged'))));
+      await store.close();
+    });
+  });
 }

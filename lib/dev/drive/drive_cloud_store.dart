@@ -2670,9 +2670,14 @@ Future<List<CloudStoreLine>> _compareWithServer(
     ];
   }
   final repository = c.read(convexStrategyRepositoryProvider);
+  final open = c.read(strategyProvider).strategyId;
+  final shown = c.read(strategyPageSessionProvider).activePageId;
   final held = await compareStoreWithServer(
     store,
     signedIn: signedIn,
+    watched: {
+      if ((open, shown) case (final open?, final shown?)) open: {shown},
+    },
     server: (
       pageList: (strategyId) => repository.readPageListAs(
             strategyId,
@@ -2704,6 +2709,7 @@ Future<List<ServerComparison>> compareStoreWithServer(
   LibraryStore store, {
   required Account signedIn,
   required ServerReads server,
+  Map<String, Set<String>>? watched,
 }) async {
   final library = store.library;
   final summaries = library is LibraryOpen
@@ -2723,7 +2729,14 @@ Future<List<ServerComparison>> compareStoreWithServer(
         strategyId: summary.publicId,
         name: summary.name,
         verdict: owner == signedIn
-            ? await _againstServer(store, summary.publicId, signedIn, server)
+            ? await _againstServer(
+                store,
+                summary.publicId,
+                signedIn,
+                server,
+                watched: watched?[summary.publicId] ?? const {},
+                watchesKnown: watched != null,
+              )
             : NotCompared(
                 'the work of ${owner.subject} while signed in as '
                 '${signedIn.subject}',
@@ -2738,8 +2751,10 @@ Future<StoreVerdict> _againstServer(
   LibraryStore store,
   String strategyId,
   Account signedIn,
-  ServerReads server,
-) async {
+  ServerReads server, {
+  Set<String> watched = const {},
+  bool watchesKnown = false,
+}) async {
   final rows = ServerRows();
   final unjudged = <String>[];
   final RemotePageList list;
@@ -2795,6 +2810,30 @@ Future<StoreVerdict> _againstServer(
   } catch (error) {
     return NotCompared('could not read the server\'s copy: $error');
   }
+  final behind = <String>[];
+  if (watchesKnown) {
+    final cloud = switch (await store.readStrategy(strategyId)) {
+      Found(value: StrategyContent(sync: final CloudStrategy cloud)) => cloud,
+      _ => null,
+    };
+    for (final pageId in rows.elements.keys) {
+      if (cloud == null || watched.contains(pageId)) continue;
+      if (_queueTouches(cloud.queue, pageId)) continue;
+      final sent = rows.pages[pageId];
+      if (sent == null) continue;
+      if (await store.readPage(strategyId, pageId)
+          case Found(value: final shown)
+          when storeBehindOnPage(
+            shown: shown,
+            page: sent,
+            settings: rows.settings[pageId],
+            elements: rows.elements[pageId] ?? const {},
+            lineupGroups: rows.lineupGroups[pageId] ?? const {},
+          )) {
+        behind.add(pageId);
+      }
+    }
+  }
   return Compared(
     pages: list.pages.length,
     unjudged: unjudged,
@@ -2803,12 +2842,25 @@ Future<StoreVerdict> _againstServer(
       strategyId,
       rows,
       account: signedIn,
-      pages: null,
+      pages: behind.isEmpty
+          ? null
+          : {
+              for (final pageId in rows.elements.keys)
+                if (!behind.contains(pageId)) pageId,
+            },
     ),
     neverHeld: neverHeld,
-    compared: compared,
+    behind: behind,
+    compared: compared - behind.length,
   );
 }
+
+bool _queueTouches(CloudQueue queue, String pageId) =>
+    owedReads(queue).contains(PageResult(pageId)) ||
+    queue.entries.any(
+      (entry) => entry is PendingOp && pagesOf(entry).contains(pageId),
+    ) ||
+    queue.strategy.setAside.count > 0;
 
 Future<List<String>> _pagesReadAsNotRead(
   LibraryStore store,
@@ -2854,12 +2906,14 @@ final class Compared extends StoreVerdict {
     required this.differences,
     required this.compared,
     this.neverHeld = const [],
+    this.behind = const [],
   });
 
   final int pages;
   final List<String> unjudged;
   final List<String>? differences;
   final List<String> neverHeld;
+  final List<String> behind;
   final int compared;
 }
 
@@ -2931,9 +2985,18 @@ List<CloudStoreLine> comparisonLines({
           :final unjudged,
           :final differences,
           :final neverHeld,
+          :final behind,
           :final compared,
         ) =>
           [
+            if (behind.isNotEmpty)
+              CloudStoreLine(
+                'CLOUDSTORE compared $when: $strategyId ${behind.length} '
+                '${behind.length == 1 ? 'page' : 'pages'} not judged: read '
+                'before a teammate\'s change and not open since: '
+                '${behind.join(', ')}',
+                problem: false,
+              ),
             if (neverHeld.isNotEmpty)
               CloudStoreLine(
                 'CLOUDSTORE compared $when: $strategyId ${neverHeld.length} '
