@@ -117,9 +117,9 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
   final Map<EntitySyncKey, NormalizedEntity> _hydratedBaseByEntityKey = {};
   final Set<EntitySyncKey> _remoteAdoptionPending = {};
 
-  /// Each element's place in its canvas list right after the page was last
-  /// hydrated, to tell a local restack from the order hydration drew.
-  final Map<EntitySyncKey, int> _hydratedPositionByKey = {};
+  /// Elements the player brought to the front of their canvas list since the
+  /// page was last hydrated, as each local edit made it.
+  final Set<EntitySyncKey> _restackedKeys = {};
 
   /// Items the user holds that the server deleted: still on screen until the
   /// hold ends, but no longer ordered against anything on the server.
@@ -225,7 +225,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
   void _forgetDrawnState() {
     _hydratedBaseByEntityKey.clear();
     _remoteAdoptionPending.clear();
-    _hydratedPositionByKey.clear();
+    _restackedKeys.clear();
     _heldDeletedKeys.clear();
     _drawnWorkByKey.clear();
     _landedLineupOps.clear();
@@ -365,13 +365,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
       remoteRevisions[entry.key] = entry.value.revision;
     }
     final canvas = canvasAsDrawn(ref, strategyPublicId, pageId);
-    _hydratedPositionByKey
-      ..removeWhere((key, _) => key.pageId == pageId)
-      ..addAll({
-        for (final (position, envelope)
-            in collectLocalElementEnvelopes(canvas).indexed)
-          EntitySyncKey.element(pageId, envelope.publicId): position,
-      });
+    _restackedKeys.removeWhere((key) => key.pageId == pageId);
     state = state.copyWith(
       hydratedPageId: pageId,
       hydratedEntityKeys: normalizedLocalEntities(
@@ -381,7 +375,8 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
         overlayKeys: () => state.overlayByEntityKey.keys,
         drawnWorkKeys: _drawnWorkByKey.keys,
         knownSortIndex: _knownSortIndex,
-        hydratedPositionByKey: _hydratedPositionByKey,
+        restackedKeys: _restackedKeys,
+        storedPlaces: _placesThisPageKnows(pageId, _knownSortIndex),
         heldDeletedKeys: _heldDeletedKeys,
         lineupGroupMemories: _lineupGroupMemories,
       ).keys.toSet(),
@@ -567,7 +562,8 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
       overlayKeys: () => state.overlayByEntityKey.keys,
       drawnWorkKeys: _drawnWorkByKey.keys,
       knownSortIndex: _knownSortIndex,
-      hydratedPositionByKey: _hydratedPositionByKey,
+      restackedKeys: _restackedKeys,
+      storedPlaces: _placesThisPageKnows(pageId, _knownSortIndex),
       heldDeletedKeys: _heldDeletedKeys,
       lineupGroupMemories: _lineupGroupMemories,
     );
@@ -616,7 +612,8 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
       overlayKeys: () => state.overlayByEntityKey.keys,
       drawnWorkKeys: _drawnWorkByKey.keys,
       knownSortIndex: _knownSortIndex,
-      hydratedPositionByKey: _hydratedPositionByKey,
+      restackedKeys: _restackedKeys,
+      storedPlaces: _placesThisPageKnows(pageId, _knownSortIndex),
       heldDeletedKeys: _heldDeletedKeys,
       lineupGroupMemories: _lineupGroupMemories,
     ).values) {
@@ -955,7 +952,8 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
       overlayKeys: () => state.overlayByEntityKey.keys,
       drawnWorkKeys: _drawnWorkByKey.keys,
       knownSortIndex: _knownSortIndex,
-      hydratedPositionByKey: _hydratedPositionByKey,
+      restackedKeys: _restackedKeys,
+      storedPlaces: _placesThisPageKnows(pageId, _knownSortIndex),
       heldDeletedKeys: _heldDeletedKeys,
       lineupGroupMemories: _lineupGroupMemories,
     );
@@ -1180,6 +1178,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
     required String strategyPublicId,
     required String pageId,
     required CanvasOf canvas,
+    required RemoteEditorSnapshot storeRead,
   }) {
     if (canvas.strategyId != strategyPublicId || canvas.pageId != pageId) {
       return null;
@@ -1198,7 +1197,8 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
       overlayKeys: () => const [],
       drawnWorkKeys: const [],
       knownSortIndex: (key) => _hydratedBaseByEntityKey[key]?.sortIndex,
-      hydratedPositionByKey: _hydratedPositionByKey,
+      restackedKeys: _restackedKeys,
+      storedPlaces: _placesTheStoreHolds(storeRead, pageId),
       heldDeletedKeys: _heldDeletedKeys,
       lineupGroupMemories: _lineupGroupMemories,
     );
@@ -1272,13 +1272,81 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
     return ContentSeen(digests);
   }
 
+  (RemoteEditorSnapshot, String, Map<EntitySyncKey, NormalizedEntity>)?
+      _lastRowsRead;
+
+  Map<EntitySyncKey, NormalizedEntity> _rowsOf(
+    RemoteEditorSnapshot read,
+    String pageId,
+  ) {
+    if (_lastRowsRead case (final last, final page, final rows)
+        when identical(last, read) && page == pageId) {
+      return rows;
+    }
+    final rows = normalizedRemoteEntities(read, pageId);
+    _lastRowsRead = (read, pageId, rows);
+    return rows;
+  }
+
+  Map<EntitySyncKey, StoredPlace> Function() _placesTheStoreHolds(
+    RemoteEditorSnapshot storeRead,
+    String pageId,
+  ) =>
+      () => {
+            for (final MapEntry(:key, value: row)
+                in _rowsOf(storeRead, pageId).entries)
+              if (key.kind == EntitySyncKeyKind.element && !row.deleted)
+                if (row.sortIndex case final sortIndex?)
+                  key: (kind: elementTypeOf(row.payload), sortIndex: sortIndex),
+          };
+
+  Map<EntitySyncKey, StoredPlace> Function() _placesThisPageKnows(
+    String pageId,
+    int? Function(EntitySyncKey key) drawnSortIndex,
+  ) =>
+      () => {
+            for (final key in {
+              ..._hydratedBaseByEntityKey.keys,
+              ...state.overlayByEntityKey.keys,
+              ..._drawnWorkByKey.keys,
+            })
+              if (key.pageId == pageId &&
+                  key.kind == EntitySyncKeyKind.element &&
+                  !(state.overlayByEntityKey[key]?.deletion ??
+                      _hydratedBaseByEntityKey[key]?.deleted ??
+                      false))
+                if (drawnSortIndex(key) case final sortIndex?)
+                  key: (
+                    kind: elementTypeOf(
+                        state.overlayByEntityKey[key]?.desiredPayload ??
+                            _drawnWorkByKey[key]?.drawn.payload ??
+                            _hydratedBaseByEntityKey[key]?.payload),
+                    sortIndex: sortIndex,
+                  ),
+          };
+
+  void restacked(String pageId, Iterable<String> elementIds) =>
+      _restackedKeys.addAll([
+        for (final id in elementIds) EntitySyncKey.element(pageId, id),
+      ]);
+
+  Set<String> restackedOn(String pageId) => {
+        for (final key in _restackedKeys)
+          if (key.pageId == pageId) key.entityId!,
+      };
+
   void takeStoreRow(RemoteEditorSnapshot drawn, EntitySyncKey key) {
     final pageId = key.pageId;
     if (pageId == null) return;
     _baseFromStore(key, normalizedRemoteEntities(drawn, pageId)[key]);
+    _restackedKeys.remove(key);
   }
 
-  bool canvasStillSends(CanvasOf canvas, StoreEdit edit) {
+  bool canvasStillSends(
+    CanvasOf canvas,
+    StoreEdit edit, {
+    required RemoteEditorSnapshot storeRead,
+  }) {
     final shown = normalizedLocalEntities(
       canvas.pageId,
       canvas,
@@ -1286,7 +1354,8 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
       overlayKeys: () => const [],
       drawnWorkKeys: const [],
       knownSortIndex: (key) => _hydratedBaseByEntityKey[key]?.sortIndex,
-      hydratedPositionByKey: _hydratedPositionByKey,
+      restackedKeys: _restackedKeys,
+      storedPlaces: _placesTheStoreHolds(storeRead, canvas.pageId),
       heldDeletedKeys: _heldDeletedKeys,
       lineupGroupMemories: _lineupGroupMemories,
     )[edit.key];
@@ -1315,7 +1384,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
       _sentInDoubt.removeWhere((key, _) => key.pageId == pageId);
       return;
     }
-    final rows = normalizedRemoteEntities(newest, pageId);
+    final rows = _rowsOf(newest, pageId);
     int? lifeIn(RemoteEditorSnapshot snapshot, EntitySyncKey key) =>
         drawnLivesOf(
           newest.header.publicId,

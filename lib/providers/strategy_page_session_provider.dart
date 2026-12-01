@@ -841,6 +841,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         },
       _ => const <String>{},
     };
+    final restacked = liveSync.restackedOn(pageId);
     List<T> swap<T>(
       List<T> shown,
       List<T> inStore,
@@ -862,7 +863,9 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         };
         final at = swapped.indexWhere(
           (each) =>
-              after.contains(idOf(each)) || !storeIds.contains(idOf(each)),
+              after.contains(idOf(each)) ||
+              !storeIds.contains(idOf(each)) ||
+              restacked.contains(idOf(each)),
         );
         swapped.insert(at < 0 ? swapped.length : at, item);
       }

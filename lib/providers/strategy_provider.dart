@@ -3,6 +3,7 @@ import 'dart:developer';
 import 'dart:io';
 import 'dart:math' show max;
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
+import 'package:icarus/strategy/cloud_page_rows.dart' show restackedIds;
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/providers/collab/move_to_cloud_provider.dart';
@@ -270,16 +271,18 @@ class StrategyProvider extends Notifier<StrategyState> {
   int _partChanges = 0;
 
   void _registerPersistenceTrackingListeners() {
-    _listenForPageBackedState(agentProvider);
-    _listenForPageBackedState(abilityProvider);
+    _listenForPageBackedState(agentProvider, idsOf: _idsOf);
+    _listenForPageBackedState(abilityProvider, idsOf: _idsOf);
     _listenForPageBackedState(
       drawingProvider.select((drawing) => drawing.elements),
+      idsOf: (drawings) => [for (final drawing in drawings) drawing.id],
     );
-    _listenForPageBackedState(textProvider);
+    _listenForPageBackedState(textProvider, idsOf: _idsOf);
     _listenForPageBackedState(
       placedImageProvider.select((images) => images.images),
+      idsOf: _idsOf,
     );
-    _listenForPageBackedState(utilityProvider);
+    _listenForPageBackedState(utilityProvider, idsOf: _idsOf);
     _listenForPageBackedState(
       lineUpProvider.select(
         (lineups) => (lineups.origins, lineups.landings, lineups.links),
@@ -295,10 +298,23 @@ class StrategyProvider extends Notifier<StrategyState> {
     _listenForStrategyBackedState(strategyThemeProvider, StrategyPart.theme);
   }
 
-  void _listenForPageBackedState<T>(ProviderListenable<T> provider) {
-    ref.listen<T>(provider, (_, __) {
+  static List<String> _idsOf(List<PlacedWidget> items) =>
+      [for (final item in items) item.id];
+
+  void _listenForPageBackedState<T>(
+    ProviderListenable<T> provider, {
+    List<String> Function(T items)? idsOf,
+  }) {
+    ref.listen<T>(provider, (before, after) {
       if (!_shouldTrackPersistedEditorMutation()) {
         return;
+      }
+      final pageId = ref.read(strategyPageSessionProvider).activePageId;
+      if (idsOf != null && before != null && pageId != null) {
+        ref.read(activePageLiveSyncProvider.notifier).restacked(
+              pageId,
+              restackedIds(idsOf(before), idsOf(after)),
+            );
       }
       setUnsaved();
     });
