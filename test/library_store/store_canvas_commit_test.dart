@@ -14,6 +14,7 @@ import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/collab/pending_media_bytes_store.dart';
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
+import 'package:icarus/const/settings.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/collab/store_reads.dart'
     show LivePageAnswer, StoreReadAnswered;
@@ -63,6 +64,7 @@ import 'package:icarus_library/icarus_library.dart'
         ReadableStrategy,
         Reading,
         StrategyRead;
+import 'package:icarus/providers/marker_sizes_sync.dart';
 import 'package:icarus_library/icarus_library.dart' as store
     show
         ElementAddOp,
@@ -74,6 +76,7 @@ import 'package:icarus_library/icarus_library.dart' as store
         LineupGroupReorderOp,
         MemoryStorage,
         OpRefusal,
+        PageAddOp,
         PageDeleteOp,
         PagePatchOp,
         PageReorderOp,
@@ -4065,6 +4068,134 @@ void main() {
         ),
       );
     }
+
+    Map<String, MarkerSizes> sizesInStore(World world) {
+      Map<String, MarkerSizes>? sizes;
+      storedPageSizes(world.store, strategyId).then((value) => sizes = value);
+      world.async.flushMicrotasks();
+      return sizes!;
+    }
+
+    test(
+        'the marker sizes the store holds per live page are each page\'s own, '
+        'the defaults for a page added with no settings, and nothing for a '
+        'page whose settings this build cannot read', () {
+      inWorld((world) {
+        world.pagesOnServer(['p2', 'p3']);
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        final rows = world.server.rows[strategyId]!;
+        final p3 = rows.settingsOf('p3')!.toJson()! as Map<String, Object?>;
+        world.server.rows[strategyId] = rows.withRows([
+          UnreadablePageSettings(
+            pagePublicId: 'p3',
+            stored: {...p3, 'settings': 'not an object'},
+            problem: 'its settings are not an object',
+          ),
+        ]);
+        world.store.record(servedAccount, strategyId, [
+          BaseArrived(
+            world.server.headerOf(strategyId),
+            session: world.cloud().queue.session.number,
+            point: world.server.stamp(),
+          ),
+        ]);
+        settle(world);
+        Reading<StrategyContent>? read;
+        world.store.readStrategy(strategyId).then((value) => read = value);
+        world.async.flushMicrotasks();
+        final seen = (read! as Found<StrategyContent>).value;
+        world.store.commitAllAs(
+          servedAccount,
+          strategyId,
+          [
+            store.PageAddOp(
+              opId: 'add-p4',
+              pagePublicId: 'p4',
+              sortIndex: seen.pages.length,
+              expectedStrategyRevision:
+                  (seen.strategy.toJson()! as Map)['revision']! as int,
+            ),
+          ],
+          seen: seen,
+        );
+        world.async.flushMicrotasks();
+
+        final sizes = sizesInStore(world);
+        expect(sizes.keys, unorderedEquals([pageId, 'p2', 'p4']));
+        expect(sizes[pageId]!.agentSize, storeAgentSize(world, pageId));
+        expect(
+          sizes['p4'],
+          (agentSize: Settings.agentSize, abilitySize: Settings.abilitySize),
+        );
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a page restored here whose settings have not been read is left out '
+        'of the sizes the store holds', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        restoredButNotRead(world, editor);
+        expect(sizesInStore(world).keys, [pageId]);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'the sizes the settings panel reads follow the store: a teammate\'s '
+        'size change on another page arrives and the pages differ, and once '
+        'Apply to all pages lands they agree again', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        final seen = <Map<String, MarkerSizes>>[];
+        editor.container.listen<AsyncValue<Map<String, MarkerSizes>>>(
+          storePageSizesProvider,
+          (_, next) {
+            if (next case AsyncData(:final value)) seen.add(value);
+          },
+          fireImmediately: true,
+        );
+        settle(world);
+        expect(seen, isNotEmpty);
+
+        final row = world.server.rows[strategyId]!.settingsOf('p2')!
+            as ReadablePageSettings;
+        world.server.teammate(
+          strategyId,
+          store.PageSettingsPatchOp(
+            opId: 'teammate-sizes-p2',
+            pagePublicId: 'p2',
+            settings: store.PageSettings(
+              agentSize: 44,
+              abilitySize: row.settings!.abilitySize,
+              useNeutralTeamColors: row.settings!.useNeutralTeamColors,
+            ),
+            expectedPageSettingsRevision: row.revision,
+          ),
+        );
+        listRead(world);
+        settle(world);
+        expect(seen.last['p2']!.agentSize, 44);
+        expect(markerSizesDifferAcrossPages(seen.last.values), isTrue);
+
+        editor.container
+            .read(strategySettingsProvider.notifier)
+            .updateAgentSize(44);
+        settle(world);
+        unawaited(editor.strategies.applyMarkerSizesToAllPages());
+        settle(world);
+        expect(markerSizesDifferAcrossPages(seen.last.values), isFalse);
+        expect(seen.last.values.map((sizes) => sizes.agentSize), everyElement(44));
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
 
     List<String> faceTypes(_Editor editor) =>
         [for (final face in editor.faces) '${face.runtimeType}'];

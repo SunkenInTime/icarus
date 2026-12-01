@@ -16,12 +16,26 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:icarus/widgets/settings_tab.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+
+import '../library_rows/generated_strategies.dart';
 
 class _SignedOut extends AuthProvider {
   @override
   AppAuthState build() => AppAuthState.fromSession(null);
+}
+
+class _OpenLocalStrategy extends StrategyProvider {
+  @override
+  StrategyState build() => const StrategyState(
+        strategyId: 'local-strategy',
+        strategyName: 'Local Strategy',
+        source: StrategySource.local,
+        storageDirectory: null,
+        isOpen: true,
+      );
 }
 
 class _OpenCloudStrategy extends StrategyProvider {
@@ -46,6 +60,7 @@ Future<StreamController<Map<String, MarkerSizes>>> _openSettings(
   WidgetTester tester, {
   required bool storeOwned,
   bool canChangeEveryPage = true,
+  bool local = false,
   Map<String, MarkerSizes> stored = const {},
 }) async {
   tester.view.physicalSize = const Size(1440, 2000);
@@ -61,12 +76,16 @@ Future<StreamController<Map<String, MarkerSizes>>> _openSettings(
     ProviderScope(
       overrides: [
         authProvider.overrideWith(_SignedOut.new),
-        strategyProvider.overrideWith(_OpenCloudStrategy.new),
-        currentStrategyCapabilitiesProvider.overrideWithValue(
-          StrategyCapabilities.fromCloudRole(
-            canChangeEveryPage ? 'owner' : 'viewer',
+        if (local)
+          strategyProvider.overrideWith(_OpenLocalStrategy.new)
+        else ...[
+          strategyProvider.overrideWith(_OpenCloudStrategy.new),
+          currentStrategyCapabilitiesProvider.overrideWithValue(
+            StrategyCapabilities.fromCloudRole(
+              canChangeEveryPage ? 'owner' : 'viewer',
+            ),
           ),
-        ),
+        ],
         storePageSizesProvider.overrideWith(
           (ref) async* {
             yield stored;
@@ -149,6 +168,33 @@ void main() {
       'own', (tester) async {
     await _openSettings(tester, storeOwned: true);
     expect(_applyButton, findsNothing);
+  });
+
+  testWidgets(
+      'a local strategy with two pages at different sizes still shows it, '
+      'through the real capabilities, which give every local strategy the '
+      'every-page gate', (tester) async {
+    final base = StrategyMigrator.migrateToCurrentVersion(
+      generatedStrategy(Optionals.unset),
+    );
+    final [first, second, ...rest] = base.pages;
+    await tester
+        .runAsync(() => Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
+              'local-strategy',
+              base.copyWith(
+                id: 'local-strategy',
+                pages: [
+                  first,
+                  second.copyWith(
+                    settings: second.settings
+                        .copyWith(agentSize: first.settings.agentSize + 6),
+                  ),
+                  ...rest,
+                ],
+              ),
+            ));
+    await _openSettings(tester, storeOwned: false, local: true);
+    expect(_applyButton, findsOneWidget);
   });
 
   testWidgets(
