@@ -285,6 +285,9 @@ void main() {
   group('a page no watch is open on at the comparison', () {
     final strategy = serverRows().strategy.publicId;
 
+    List<String> unjudgedOf(List<CloudStoreLine> lines) =>
+        [for (final line in lines) ...line.unjudgedPages];
+
     Future<List<CloudStoreLine>> readBackWatching(
       LibraryStore store,
       ServerReads server,
@@ -344,6 +347,7 @@ void main() {
         const {},
       );
       expect(problems(lines), isEmpty);
+      expect(unjudgedOf(lines), ['$strategy/p1']);
       expect(
         textOf(lines),
         contains(endsWith('1 page not judged: read before a teammate\'s '
@@ -361,6 +365,7 @@ void main() {
         const {},
       );
       expect(problems(lines), isEmpty);
+      expect(unjudgedOf(lines), ['$strategy/p1']);
       expect(textOf(lines), contains(contains('1 page not judged')));
       await store.close();
     });
@@ -374,6 +379,7 @@ void main() {
       );
       expect(
           problems(lines), [contains('teammate-item: missing from the store')]);
+      expect(unjudgedOf(lines), isEmpty);
       await store.close();
     });
 
@@ -383,6 +389,7 @@ void main() {
       final lines =
           await readBackWatching(store, serving(serverRows()), const {});
       expect(problems(lines), [contains('teammate-item: only in the store')]);
+      expect(unjudgedOf(lines), isEmpty);
       await store.close();
     });
 
@@ -391,6 +398,7 @@ void main() {
       final lines =
           await readBackWatching(store, serving(serverRows()), const {});
       expect(problems(lines), [matches(RegExp(r': item \S+: '))]);
+      expect(unjudgedOf(lines), isEmpty);
       await store.close();
     });
 
@@ -402,6 +410,7 @@ void main() {
         const {},
       );
       expect(problems(lines), [matches(RegExp(r': item \S+: '))]);
+      expect(unjudgedOf(lines), isEmpty);
       await store.close();
     });
 
@@ -501,6 +510,7 @@ void main() {
         const {},
       );
       expect(problems(lines), isEmpty);
+      expect(unjudgedOf(lines), ['$strategy/p1']);
       expect(textOf(lines), contains(contains('1 page not judged')));
       await store.close();
     });
@@ -516,8 +526,49 @@ void main() {
         const {},
       );
       expect(problems(lines), [contains('landed-item')]);
+      expect(unjudgedOf(lines), isEmpty);
       expect(textOf(lines), isNot(contains(contains('not judged'))));
       await store.close();
+    });
+
+    test(
+        'an unwatched page equal to the server is judged, and none is '
+        'counted as not judged', () async {
+      final store = await storeHolding(serverRows());
+      final lines =
+          await readBackWatching(store, serving(serverRows()), const {});
+      expect(problems(lines), isEmpty);
+      expect(textOf(lines), contains(contains('equal to the server')));
+      expect(unjudgedOf(lines), isEmpty);
+      await store.close();
+    });
+
+    test(
+        'two strategies each with a page not judged count two pages, '
+        'however many times they are compared', () {
+      ServerComparison behindOn(String strategyId) => (
+            strategyId: strategyId,
+            name: strategyId,
+            verdict: const Compared(
+              pages: 2,
+              unjudged: [],
+              differences: [],
+              compared: 1,
+              behind: ['p1'],
+            ),
+          );
+      List<CloudStoreLine> compared(String when) => comparisonLines(
+            when: when,
+            readAs: servedAccount.subject,
+            held: [behindOn('first'), behindOn('second')],
+            expected: const [],
+            lagging: const [],
+          );
+      final counted = {
+        ...unjudgedOf(compared('as the run left the store')),
+        ...unjudgedOf(compared('after reopening the store')),
+      };
+      expect(counted, {'first/p1', 'second/p1'});
     });
 
     test(
@@ -547,6 +598,7 @@ void main() {
         const {},
       );
       expect(problems(lines), isNotEmpty);
+      expect(unjudgedOf(lines), isEmpty);
       expect(textOf(lines), isNot(contains(contains('not judged'))));
       await store.close();
     });
