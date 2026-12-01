@@ -1,0 +1,22 @@
+[
+  {"wait": 10},
+  {"tapIcon": "x", "optional": true},
+  {"resize": [1600, 900]},
+  {"signIn": true},
+  {"wait": 4},
+  {"openShareLink": "{out}/../sender-stops/edit-code.txt"},
+  {"wait": 10},
+  {"tapIcon": "x", "optional": true},
+  {"waitSettled": 60},
+  {"storeExpect": true},
+  {"expectAgents": 2, "seconds": 20},
+  {"expectSyncTooltip": "Synced", "seconds": 60},
+  {"storeNothingQueued": true},
+  {"hoverAt": [28, 142]},
+  {"wait": 1},
+  {"shot": "{out}/1-sent-after-restart.png"},
+  {"tapIcon": "house300"},
+  {"wait": 4},
+  {"deleteStoredCloudFolder": true},
+  {"exit": 1}
+]

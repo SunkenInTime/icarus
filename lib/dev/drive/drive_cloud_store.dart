@@ -2001,6 +2001,36 @@ final class CloudStoreLog {
     );
   }
 
+  final _leftUnsent = <String>{};
+
+  Future<CloudStoreLine> sendingStopped(
+    ProviderContainer c,
+    String itemId,
+  ) async {
+    final run = c.read(senderRunProvider);
+    if (run is! SenderStopped) throw StateError('sending runs: $run');
+    final strategyId = storedCloudStrategy(c);
+    final cloud = switch (await _storeOf(c).readStrategy(strategyId)) {
+      Found(value: StrategyContent(sync: final CloudStrategy cloud)) => cloud,
+      final other => throw StateError('$strategyId could not be read: $other'),
+    };
+    final unsent = [
+      for (final entry in cloud.queue.entries)
+        if (entry case PendingOp(:final op)
+            when op.toJson().values.contains(itemId))
+          entry.id,
+    ];
+    if (unsent.isEmpty) {
+      throw StateError('nothing in the queue of $strategyId for $itemId');
+    }
+    _leftUnsent.addAll(unsent);
+    return CloudStoreLine(
+      'CLOUDSTORE sending stopped (${run.threw}); ${unsent.join(', ')} for '
+      '$itemId kept in the store unsent; the run may end with them there',
+      problem: false,
+    );
+  }
+
   Future<CloudStoreLine> heldForLostAccess(ProviderContainer c) async {
     final strategyId = storedCloudStrategy(c);
     final cloud = switch (await _storeOf(c).readStrategy(strategyId)) {
@@ -2314,6 +2344,13 @@ final class CloudStoreLog {
             stillHeld.any((opId) => line.text.contains(': $opId ')))
           CloudStoreLine(
             '${line.text}, held for the player as the script expects',
+            problem: false,
+          )
+        else if (line.problem &&
+            _leftUnsent.any((opId) => line.text.contains(': $opId ')))
+          CloudStoreLine(
+            '${line.text}, kept unsent while sending is stopped, as the '
+            'script expects',
             problem: false,
           )
         else
