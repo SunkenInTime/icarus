@@ -172,11 +172,14 @@ jobs:
             fi
           fi
 
-          # lane NAME FILES [guarded]
+          # lane NAME FILES [guarded [GUARD]]
           # FILES is a regex over changed paths; empty means the lane runs on
-          # every PR that doesn't name its lanes.
+          # every PR that doesn't name its lanes. A guarded lane also runs
+          # when its description names other lanes, if a changed path matches
+          # GUARD (FILES when there is no GUARD).
           lane() {
             local why=""
+            local guard="${4:-$2}"
             if [[ "$full" == true ]]; then
               why="every lane runs"
             elif [[ "$merged" == true ]]; then
@@ -186,7 +189,7 @@ jobs:
             elif [[ -n "$named" ]]; then
               if [[ "$named" == *" $1 "* ]]; then
                 why="named in the description"
-              elif [[ "${3:-}" == guarded && -n "$2" ]] && grep -qE "$2" <<<"$files"; then
+              elif [[ "${3:-}" == guarded && -n "$guard" ]] && grep -qE "$guard" <<<"$files"; then
                 why="guarded, and its files changed"
               fi
             elif [[ -z "$2" ]]; then
@@ -203,7 +206,9 @@ jobs:
             fi
           }
           lane analyze ''
-          lane test ''
+          # test/shipped_field_guard_test.dart reads the later fields the
+          # server keeps, so a change to them alone runs it.
+          lane test '' guarded '^(convex/lib/elementFields\.ts|packages/icarus_library/lib/src/field_rules\.dart)$'
           lane web ''
           lane replay '^native/replay/'
           # The contract scripts in tool/ run in this lane, against its preview.

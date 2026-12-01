@@ -23,6 +23,7 @@ analyzer:
     - packages/icarus_library/**
     - tool/convex_client_gauntlet/**
     - tool/icarus_convex_codegen/**
+    - tool/field_baseline/**
   errors:
     curly_braces_in_flow_control_structures: ignore
 include: package:flutter_lints/flutter.yaml
