@@ -23,11 +23,6 @@
 # - Presence: dev's worker and pass secret, so live presence works the same
 #   as on dev.
 #
-# A new preview also runs maintenance:backfillAssetReferences, which finishes
-# at once on its empty tables, so it answers images:listReferencedAssetIds
-# and reclaims pictures like a deployment whose backfill has run. Running the
-# script again on an existing preview does not backfill it.
-#
 # Each preview expires after -Hours (default 24) in case -Delete never runs.
 # The preview deploy key lives in the secrets file below and can only create,
 # deploy to and delete preview deployments. Reading dev's variables uses your
