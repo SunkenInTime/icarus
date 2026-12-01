@@ -59,6 +59,15 @@ List<String> _unexpected(List<ReportOutcome> outcomes) {
   return unexpected;
 }
 
+({String? drawnOn, Set<String> all}) _pagesHeldOn(PendingOp entry) => (
+      drawnOn: switch (entry.scope) {
+        OnPage(:final pagePublicId) => pagePublicId,
+        Moving(:final to) => to,
+        StrategyWide() => null,
+      },
+      all: pagesOf(entry),
+    );
+
 typedef HeldConflict = ({PendingOp entry, bool itemGone});
 
 Future<List<HeldConflict>?> heldConflicts(
@@ -123,10 +132,10 @@ Future<List<HeldConflict>?> _held(
     if (entry is! PendingOp) continue;
     final state = cloud.views[entry.id]?.state;
     if (state is! NeedsUser || !counts(state.reason)) continue;
-    for (final pageId in pagesNeeded(entry.op)) {
+    for (final pageId in _pagesHeldOn(entry).all) {
       if (read.add(pageId)) await readRows(pageId);
     }
-    final pageGone = pagesNeeded(entry.op).any((pageId) => content.pages
+    final pageGone = _pagesHeldOn(entry).all.any((pageId) => content.pages
         .any((page) => page.publicId == pageId && page is TrashedPage));
     final edits = switch (entry.op) {
       ElementAddOp() ||
@@ -224,8 +233,8 @@ Future<Set<String>?> pagesWithStoreWork(
     switch (await store.readStrategy(strategyId)) {
       Found(value: StrategyContent(sync: CloudStrategy(:final queue))) => {
           for (final entry in queue.entries)
-            if (entry case PendingOp(:final op) when op is! PageDeleteOp)
-              ...pagesNeeded(op),
+            if (entry case final PendingOp held when held.op is! PageDeleteOp)
+              ..._pagesHeldOn(held).all,
         },
       Found() || NotFound() => const {},
       NotRead() || InUnreadableStrategy() => null,
@@ -244,7 +253,8 @@ Future<HeldChoice> discardPageWork(
   if (cloud == null) return const ChoiceNotSaved('the strategy is not stored');
   final onPage = [
     for (final entry in cloud.queue.entries)
-      if (entry case PendingOp(:final op) when pagesNeeded(op).contains(pageId))
+      if (entry case final PendingOp held
+          when _pagesHeldOn(held).all.contains(pageId))
         entry.id,
   ];
   if (onPage.isEmpty) return const NothingHeld();
@@ -351,9 +361,9 @@ List<String> _pageBack(StrategyContent content) => switch (content.sync) {
                   final PendingOp pending,
                   NeedsUser(reason: RefusedAsPageDeleted()),
                 )
-                when pagesNeeded(pending.op).isNotEmpty &&
-                    pagesNeeded(pending.op).every((pageId) => content.pages.any(
-                        (page) =>
+                when _pagesHeldOn(pending).all.isNotEmpty &&
+                    _pagesHeldOn(pending).all.every((pageId) => content.pages
+                        .any((page) =>
                             page.publicId == pageId && page is! TrashedPage)) &&
                     readSinceRefusal(queue, pending))
               pending.id,
@@ -431,15 +441,18 @@ List<ConflictRow> conflictRowsAsDrawn(
                 ChangedSinceDrawn() ||
                 RefusedByServer(refusal: RejectedByServer()) =>
                   true,
-                RefusedAsPageDeleted() => pagesNeeded(pending.op).isNotEmpty &&
-                    pagesNeeded(pending.op).every(live),
+                RefusedAsPageDeleted() =>
+                  _pagesHeldOn(pending).all.isNotEmpty &&
+                      _pagesHeldOn(pending).all.every(live),
                 _ => false,
               })
             (
               opId: pending.id,
-              pageId: pagesNeeded(pending.op).firstOrNull,
-              onScreen: pagesNeeded(pending.op).isEmpty ||
-                  pagesNeeded(pending.op).contains(activePageId),
+              pageId: _pagesHeldOn(pending).drawnOn,
+              onScreen: switch (_pagesHeldOn(pending).drawnOn) {
+                null => true,
+                final drawnOn => drawnOn == activePageId,
+              },
               kind: switch (reason) {
                 ChangedUnseen() => HeldKind.unsentConflict,
                 RefusedAsPageDeleted() => HeldKind.pageBack,

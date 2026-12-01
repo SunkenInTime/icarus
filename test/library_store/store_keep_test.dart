@@ -96,14 +96,14 @@ void main() {
       world.teammateMoves(1);
       world.sender.release();
       world.settle(const Duration(seconds: 30));
-      final open = conflictRowsAsDrawn(world.seenNow(), null);
+      final open = conflictRowsAsDrawn(world.seenNow(), pageId);
       final choice =
           KeepChoice(open).answered(const KeepNotYet(), connected: true);
       expect(keepOfferOf(choice, const {}).rows, isNotEmpty);
       expect(choice.waitsForRead, isTrue);
 
       deliver(world);
-      final drawn = conflictRowsAsDrawn(world.seenNow(), null);
+      final drawn = conflictRowsAsDrawn(world.seenNow(), pageId);
       expect(choice.shows(drawn), isFalse);
 
       KeepOutcome? kept;
@@ -188,7 +188,7 @@ void main() {
       world.sender.release();
       world.settle(const Duration(seconds: 30));
       deliver(world);
-      final open = conflictRowsAsDrawn(world.seenNow(), null);
+      final open = conflictRowsAsDrawn(world.seenNow(), pageId);
       world.teammateMoves(2);
       deliver(world);
 
@@ -202,7 +202,7 @@ void main() {
       world.settle(const Duration(seconds: 30));
       expect(first, isA<KeepChangedAgain>());
 
-      final drawn = conflictRowsAsDrawn(world.seenNow(), null);
+      final drawn = conflictRowsAsDrawn(world.seenNow(), pageId);
       expect(
         KeepChoice(open).answered(first!, connected: true).shows(drawn),
         isFalse,
