@@ -255,8 +255,16 @@ class _Owned extends StoreOwnership {
 
   final LibraryStore store;
 
+  var storeAsked = 0;
+
   @override
   StoreOwned? build() => StoreOwned(strategyId, store, servedAccount);
+
+  @override
+  Future<T> inTurn<T>(Future<T> Function() task) {
+    storeAsked += 1;
+    return super.inTurn(task);
+  }
 
   void opens(String id) => state = StoreOwned(id, store, servedAccount);
 }
@@ -292,7 +300,7 @@ Future<List<String>> _pending(WidgetTester tester, LibraryStore store) async =>
       ];
     }))!;
 
-Future<void> _openChip(
+Future<_Owned> _openChip(
   WidgetTester tester,
   LibraryStore store,
   HeldFor why, {
@@ -300,6 +308,7 @@ Future<void> _openChip(
   StoreSyncFace? face,
 }) async {
   final container = ProviderContainer(overrides: [
+    authProvider.overrideWith(_SignedIn.new),
     strategyProvider.overrideWith(_OpenCloud.new),
     strategyOpQueueProvider.overrideWith(_NothingInTheOldQueue.new),
     strategyPageSessionProvider.overrideWith(_OnePage.new),
@@ -325,6 +334,7 @@ Future<void> _openChip(
   await _settle(tester);
   await tester.tap(find.byKey(const ValueKey('cloud-sync-button-attention')));
   await tester.pumpAndSettle();
+  return container.read(storeOwnedProvider.notifier) as _Owned;
 }
 
 class _SignedIn extends AuthProvider {
@@ -709,6 +719,8 @@ void main() {
         findsOneWidget,
       );
       await tester.tap(find.byKey(const ValueKey('view-only-discard')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
       await _settle(tester);
       await tester.pumpAndSettle();
 
@@ -740,6 +752,66 @@ void main() {
     });
   });
 
+  group('the popover discards ask first', () {
+    testWidgets(
+        'Discard changes on pages that came back asks before the store is '
+        'asked, and Cancel leaves it unasked', (tester) async {
+      final store = await _storeOn(tester, _demoted(roleRead: true));
+      final owned = await _openChip(tester, store, HeldFor.pageBack);
+
+      await tester.tap(find.text('Discard changes'));
+      await tester.pumpAndSettle();
+      await _settle(tester);
+
+      expect(owned.storeAsked, 0);
+      expect(
+        find.text(
+          "1 change that wasn't sent because its page was deleted will be "
+          "removed from this computer, and you'll see the saved version "
+          "there. This can't be undone.",
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-cancel')));
+      await tester.pumpAndSettle();
+      await _settle(tester);
+
+      expect(owned.storeAsked, 0);
+      expect(find.byKey(const ValueKey('page-back-discard')), findsOneWidget);
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
+        'Discard changes on a view-only strategy asks first: the press gives '
+        'nothing up, and Cancel leaves the held change where it was',
+        (tester) async {
+      final store = await _storeOn(tester, _demoted(roleRead: true));
+      final before = await _pending(tester, store);
+      expect(before, isNotEmpty);
+      await _openChip(tester, store, HeldFor.viewOnly);
+
+      await tester.tap(find.byKey(const ValueKey('view-only-discard')));
+      await tester.pumpAndSettle();
+      await _settle(tester);
+
+      expect(await _pending(tester, store), before);
+      expect(
+        find.text(
+          "${before.length} ${before.length == 1 ? "change that wasn't" : "changes that weren't"} "
+          "saved will be removed from this computer. This can't be undone.",
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-cancel')));
+      await tester.pumpAndSettle();
+      await _settle(tester);
+
+      expect(await _pending(tester, store), before);
+      expect(find.byKey(const ValueKey('view-only-discard')), findsOneWidget);
+      await tester.runAsync(store.close);
+    });
+  });
+
   group('Discard changes in the sync popover and the uploads of the change',
       () {
     testWidgets(
@@ -754,6 +826,8 @@ void main() {
       expect(container.read(storeSyncFaceProvider), isA<HeldForYou>());
 
       await tester.tap(find.byKey(const ValueKey('view-only-discard')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
       await _settle(tester);
       await tester.pump(const Duration(seconds: 1));
 
@@ -792,6 +866,8 @@ void main() {
           await _openLiveChip(tester, store, [_upload('kept-image')]);
 
       await tester.tap(find.byKey(const ValueKey('view-only-discard')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
       await _settle(tester);
       await tester.pump(const Duration(seconds: 1));
 

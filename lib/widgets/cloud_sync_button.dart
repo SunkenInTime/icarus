@@ -352,6 +352,29 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         thenUploads: _discardUnreferencedUploads,
       );
 
+  Future<void> _discardPageBack(int pageBack) => _discardOnConfirm(
+        title: context.l10n.storeDiscardChangesTitle,
+        body: context.l10n.storeDiscardPageBackBody(pageBack),
+        discard: (store, reader, strategyId) => discardPageBack(
+          store,
+          reader,
+          strategyId,
+          confirmed: pageBack,
+        ),
+      );
+
+  Future<void> _discardViewOnly(int givesUp) => _discardOnConfirm(
+        title: context.l10n.storeDiscardChangesTitle,
+        body: context.l10n.storeDiscardViewOnlyBody(givesUp),
+        discard: (store, reader, strategyId) => giveUpHeldWork(
+          store,
+          reader,
+          strategyId,
+          confirmed: givesUp,
+        ),
+        thenUploads: _discardUnreferencedUploads,
+      );
+
   static Future<UploadsDiscarded> _discardUnreferencedUploads(
     StoreOwned owned,
     CloudMediaUploadQueueNotifier uploadQueue,
@@ -637,13 +660,10 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         onRetry: _retry,
         onRetryPictures: _retryPictures,
         onDiscardMine: () => _storeChoice(discardMine),
-        onDiscardPageBack: () => _storeChoice(discardPageBack),
+        onDiscardPageBack: _discardPageBack,
         onDiscardSetAside: _discardSetAside,
         givesUp: givesUp,
-        onDiscardViewOnly: () => _storeChoice(
-          giveUpHeldWork,
-          thenUploads: _discardUnreferencedUploads,
-        ),
+        onDiscardViewOnly: _discardViewOnly,
         offer: keepOfferOf(
           _choice ?? KeepChoice(conflictRows),
           ref.watch(storeHeldGoneProvider).valueOrNull ?? const {},
@@ -887,10 +907,10 @@ class _SyncStatusPopover extends StatelessWidget {
   final Future<void> Function() onRetry;
   final Future<void> Function() onRetryPictures;
   final Future<void> Function() onDiscardMine;
-  final Future<void> Function() onDiscardPageBack;
+  final Future<void> Function(int pageBack) onDiscardPageBack;
   final Future<void> Function(int setAside) onDiscardSetAside;
   final int? givesUp;
-  final Future<void> Function() onDiscardViewOnly;
+  final Future<void> Function(int givesUp) onDiscardViewOnly;
   final KeepOffer offer;
   final Future<void> Function(List<ConflictRow> rows) onKeep;
   final void Function(String pageId) onGoToPage;
@@ -1016,16 +1036,23 @@ class _SyncStatusPopover extends StatelessWidget {
                             : l10n.syncButtonDontSend),
                       ),
                     HeldAction.discardPageBack => ShadButton.secondary(
+                        key: const ValueKey('page-back-discard'),
                         size: ShadButtonSize.sm,
                         expands: false,
-                        onPressed: isResolving ? null : onDiscardPageBack,
+                        onPressed: isResolving
+                            ? null
+                            : () => onDiscardPageBack(
+                                  held[HeldFor.pageBack] ?? 0,
+                                ),
                         child: Text(l10n.deletedPageDiscardChanges),
                       ),
                     HeldAction.discardViewOnly => ShadButton.secondary(
                         key: const ValueKey('view-only-discard'),
                         size: ShadButtonSize.sm,
                         expands: false,
-                        onPressed: isResolving ? null : onDiscardViewOnly,
+                        onPressed: isResolving
+                            ? null
+                            : () => onDiscardViewOnly(givesUp ?? 0),
                         child: Text(l10n.deletedPageDiscardChanges),
                       ),
                     HeldAction.discardSetAside => ShadButton.secondary(

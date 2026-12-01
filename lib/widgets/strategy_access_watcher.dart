@@ -157,7 +157,12 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
     }
     final given = switch (store) {
       final ready? => await ref.read(storeOwnedProvider.notifier).inTurn(
-            () => giveUpHeldWork(ready, Account(accountId), strategyId),
+            () => giveUpHeldWork(
+              ready,
+              Account(accountId),
+              strategyId,
+              confirmed: null,
+            ),
           ),
       null => const NothingHeld(),
     };

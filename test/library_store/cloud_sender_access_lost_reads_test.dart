@@ -79,7 +79,7 @@ List<String> pending(World world) => [
 
 void discardHeld(World world) {
   HeldChoice? chosen;
-  giveUpHeldWork(world.store, servedAccount, strategyId)
+  giveUpHeldWork(world.store, servedAccount, strategyId, confirmed: null)
       .then((value) => chosen = value);
   world.settle(const Duration(milliseconds: 1));
   expect(chosen, isA<ChoiceSaved>());

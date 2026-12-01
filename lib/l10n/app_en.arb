@@ -7169,6 +7169,28 @@
       }
     }
   },
+  "storeDiscardChangesTitle": "Discard changes?",
+  "@storeDiscardChangesTitle": {
+    "description": "Draft for Dara. Confirm dialog title before the sync popover discards changes that came back with a page, or that were held after the player could only view."
+  },
+  "storeDiscardPageBackBody": "{count, plural, =1{1 change that wasn't sent because its page was deleted will be removed from this computer, and you'll see the saved version there. This can't be undone.} other{{count} changes that weren't sent because their page was deleted will be removed from this computer, and you'll see the saved version there. This can't be undone.}}",
+  "@storeDiscardPageBackBody": {
+    "description": "Draft for Dara. Confirm dialog body: how many changes refused because their page was deleted (the page has since come back) the discard removes. True for one page or several.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "storeDiscardViewOnlyBody": "{count, plural, =1{1 change that wasn't saved will be removed from this computer. This can't be undone.} other{{count} changes that weren't saved will be removed from this computer. This can't be undone.}}",
+  "@storeDiscardViewOnlyBody": {
+    "description": "Draft for Dara. Confirm dialog body: how many held changes the discard removes after the player could only view the strategy.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "storeDiscardSetAsideTitle": "Discard set-aside changes?",
   "@storeDiscardSetAsideTitle": {
     "description": "Draft for Dara. Confirm dialog title before discarding the changes set aside when the strategy was replaced."

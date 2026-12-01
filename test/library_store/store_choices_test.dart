@@ -419,6 +419,26 @@ void main() {
         });
       });
     }
+
+    test(
+        'a page-back discard confirmed for a different count saves nothing '
+        'and keeps the change', () {
+      inWorld((world) {
+        refusedOnItsDeletedPage(world);
+        pageBackAndRead(world);
+        expect(awaited(world, pageBackWork(world.store, strategyId)), 1);
+
+        expect(
+          awaited(
+            world,
+            discardPageBack(world.store, servedAccount, strategyId,
+                confirmed: 2),
+          ),
+          isA<ChoiceNotSaved>(),
+        );
+        expect(world.queueLength(), 1);
+      });
+    });
   });
 
   test(
@@ -517,7 +537,7 @@ void main() {
         });
         expect(position(), {'dx': 102.0, 'dy': 52.0});
         HeldChoice? chosen;
-        giveUpHeldWork(world.store, servedAccount, strategyId)
+        giveUpHeldWork(world.store, servedAccount, strategyId, confirmed: null)
             .then((value) => chosen = value);
         world.settle();
         watching.cancel();
@@ -542,6 +562,23 @@ void main() {
     });
 
     test(
+        'a view-only discard confirmed for a different count saves nothing '
+        'and keeps the held change', () {
+      inWorld((world) {
+        world.loseAccessWithWorkHeld();
+        expect(pending(world), ['move-2']);
+
+        HeldChoice? chosen;
+        giveUpHeldWork(world.store, servedAccount, strategyId, confirmed: 2)
+            .then((value) => chosen = value);
+        world.settle();
+
+        expect(chosen, isA<ChoiceNotSaved>());
+        expect(pending(world), ['move-2']);
+      });
+    });
+
+    test(
         'gives up nothing while the strategy is in good standing, and says '
         'its waiting work was not given up', () {
       inWorld((world) {
@@ -554,7 +591,7 @@ void main() {
         heldFromServer(world.store, servedAccount, strategyId)
             .then((value) => counted = value);
         HeldChoice? chosen;
-        giveUpHeldWork(world.store, servedAccount, strategyId)
+        giveUpHeldWork(world.store, servedAccount, strategyId, confirmed: null)
             .then((value) => chosen = value);
         world.settle();
 
@@ -571,7 +608,7 @@ void main() {
         world.loseAccessWithWorkHeld();
 
         HeldChoice? chosen;
-        giveUpHeldWork(world.store, otherAccount, strategyId)
+        giveUpHeldWork(world.store, otherAccount, strategyId, confirmed: null)
             .then((value) => chosen = value);
         world.settle();
 
