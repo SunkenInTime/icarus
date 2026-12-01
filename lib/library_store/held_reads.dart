@@ -18,6 +18,8 @@ abstract final class LostOldAnswers {
 }
 
 abstract final class SenderStepThrows {
+  static const words = 'the driver made a sender step throw';
+
   static var _left = 0;
 
   static int get left => _left;
@@ -64,7 +66,7 @@ final class WireTimingSenderStore extends SenderStore {
   @override
   List<StoredStrategy> strategies() {
     if (SenderStepThrows.take()) {
-      throw StateError('the driver made a sender step throw');
+      throw StateError(SenderStepThrows.words);
     }
     return super.strategies();
   }

@@ -25,6 +25,7 @@ import 'package:icarus/library_rows/page_items.dart';
 import 'package:icarus/library_store/call_governor.dart' show WordFrom;
 import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
+import 'package:icarus/library_store/held_reads.dart' show SenderStepThrows;
 import 'package:icarus/library_store/landed_retiring.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/library_store/library_store_sqlite.dart';
@@ -1967,6 +1968,12 @@ final class CloudStoreLog {
 
   bool get _stoppedByTheScript =>
       (stopArmed && SlowedEngine.doubtedACommit) || recoversStops;
+
+  static bool _threwForTheScript(CloudSender sender) => switch (sender.threw) {
+        (error: StateError(:final message), stack: _) =>
+          message == SenderStepThrows.words,
+        _ => false,
+      };
   final _senderLines = <CloudStoreLine>[];
   int _senderReportsRead = 0;
   final expected = <ExpectedStrategy>[];
@@ -2164,7 +2171,9 @@ final class CloudStoreLog {
         CloudStoreLine(
           'CLOUDSTORE sender at ${_clockTime(DateTime.now())}: '
           '${_viewWords(next)}',
-          problem: next.run.startsWith('ended') && !_stoppedByTheScript,
+          problem: next.run.startsWith('ended') &&
+              !_stoppedByTheScript &&
+              !_threwForTheScript(sender),
         ),
       ),
     );
@@ -2300,7 +2309,10 @@ final class CloudStoreLog {
     }
     return [
       if (sender.ended case final why?)
-        CloudStoreLine('CLOUDSTORE the sender ended: $why', problem: true),
+        CloudStoreLine(
+          'CLOUDSTORE the sender ended: $why',
+          problem: !_threwForTheScript(sender),
+        ),
     ];
   }
 
