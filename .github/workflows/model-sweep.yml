@@ -43,6 +43,14 @@ jobs:
           night=$(( $(date -u +%s) / 86400 % 50 ))
           echo "first=${ASKED:-$(( 201 + 2000 * night ))}" >> "$GITHUB_OUTPUT"
 
+      - name: Get The Library Package's Dependencies
+        working-directory: packages/icarus_library
+        run: fvm dart pub get
+
+      - uses: ./.github/actions/sqlite3-library
+        with:
+          package-dir: packages/icarus_library
+
       - name: Sweep 2,000 Seeds
         working-directory: packages/icarus_library
         env:
@@ -50,7 +58,6 @@ jobs:
           CLOUD_MODEL_SEEDS: "2000"
         run: |
           set -o pipefail
-          fvm dart pub get
           fvm dart test test/cloud_model_test.dart --plain-name "a sweep of" \
             --reporter expanded 2>&1 | tee sweep.log
 
@@ -95,6 +102,14 @@ jobs:
           night=$(( $(date -u +%s) / 86400 % 50 ))
           echo "first=${ASKED:-$(( 1 + 500 * night ))}" >> "$GITHUB_OUTPUT"
 
+      - name: Get The Library Package's Dependencies
+        working-directory: packages/icarus_library
+        run: fvm dart pub get
+
+      - uses: ./.github/actions/sqlite3-library
+        with:
+          package-dir: packages/icarus_library
+
       - name: Sweep 500 Seeds
         working-directory: packages/icarus_library
         env:
@@ -102,7 +117,6 @@ jobs:
           CLOUD_STORE_MODEL_SEEDS: "500"
         run: |
           set -o pipefail
-          fvm dart pub get
           fvm dart test test/cloud_store_model_test.dart --plain-name "a sweep of" \
             --reporter expanded 2>&1 | tee sweep.log
 
