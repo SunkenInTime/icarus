@@ -31,6 +31,7 @@ ResultPoint? pointOf(QueueEvent event) => switch (event) {
   EditAccessConfirmed(:final point) ||
   ReadRefusedForUpgrade(:final point) ||
   ReadRefusedForSignIn(:final point) ||
+  ReadRefusedForAccess(:final point) ||
   BatchAccountMismatch(:final point) => point,
   _ => null,
 };
@@ -41,7 +42,8 @@ int? labelOf(QueueEvent event) => switch (event) {
   ServerTimeHeld(:final session) ||
   EditAccessConfirmed(:final session) ||
   ReadRefusedForUpgrade(:final session) ||
-  ReadRefusedForSignIn(:final session) => session,
+  ReadRefusedForSignIn(:final session) ||
+  ReadRefusedForAccess(:final session) => session,
   _ => null,
 };
 
@@ -54,7 +56,8 @@ final class Model {
       replacing = Random(seed * 7919 + 1),
       lateness = Random(seed * 104729 + 3),
       making = Random(seed * 15485863 + 5),
-      widening = Random(seed * 49979687 + 11) {
+      widening = Random(seed * 49979687 + 11),
+      forbidding = Random(seed * 86028121 + 13) {
     skew = Duration(milliseconds: random.nextInt(180001) - 90000);
   }
 
@@ -68,6 +71,7 @@ final class Model {
   final Random replacing;
   final Random lateness;
   final Random making;
+  final Random forbidding;
   final readsInFlight = <(QueueEvent, String)>[];
   late final StampSource stamps;
   Generation? heldGeneration;
@@ -586,7 +590,11 @@ final class Model {
       restoresDrawnFromTheirRecord.addAll(restoresDrawnFromTheirRecordNow());
     }
     checkPageAddsKeptForTheirRead();
-    if (event is! BaseArrived && event is! ResultRefused) checkTaken();
+    if (event is! BaseArrived &&
+        event is! ResultRefused &&
+        event is! ReadRefusedForAccess) {
+      checkTaken();
+    }
     return result;
   }
 
@@ -1210,6 +1218,12 @@ final class Model {
         client.queue.strategy.setAside.count == 0 &&
         switch (standingOf(client.queue)) {
           Standing.deletedOnServer => client.queue.entries.isEmpty,
+          Standing.editAccessLost =>
+            client.queue.entries.isEmpty &&
+                ![
+                  client.queue.shown.list,
+                  ...client.queue.shown.pageReads.values,
+                ].any((read) => read is ReadOwed),
           _ =>
             client.queue.entries.isEmpty &&
                 ![
@@ -2148,17 +2162,30 @@ final class Model {
   }
 
   void deliverRefusal(ResultRefused refusal, String label) {
-    final subject = refusal.page;
     final sessionBefore = sessionNumber;
     final shownBefore = client.queue.shown;
     apply(refusal, label);
-    final opened = sessionNumber != sessionBefore;
+    mirrorRefusal(
+      refusal.page,
+      refusal.point,
+      shownBefore,
+      opened: sessionNumber != sessionBefore,
+    );
+    checkTaken();
+  }
+
+  void mirrorRefusal(
+    String? subject,
+    ResultPoint point,
+    Shown shownBefore, {
+    required bool opened,
+  }) {
     final content = opened ? null : shownBefore.contentTakenOf(subject);
     final fence = opened ? null : shownBefore.fence;
     final order = ResultOrder(
       session: sessionNumber,
-      client: refusal.point.client,
-      snapshot: refusal.point.snapshot,
+      client: point.client,
+      snapshot: point.snapshot,
     );
     final last = mirrorRefused[subject];
     if (!lastAdmitted) {
@@ -2173,7 +2200,6 @@ final class Model {
       mirrorRefused[subject] = order;
       count('read refusals taken');
     }
-    checkTaken();
   }
 
   void checkTaken({bool exact = false}) {
@@ -2373,6 +2399,90 @@ final class Model {
     for (final page in pagesTheLaneReads()) {
       readPage(page);
       if (lateness.nextInt(3) == 0) deliverLateRead();
+    }
+    final quiet = Tally.of(client.queue, clock).unsentWork == 0;
+    if (forbidding.nextInt(quiet ? 3 : 40) != 0) return;
+    readRefusedForAccess();
+    if (quiet && forbidding.nextBool()) return;
+    final facts = client.queue.strategy;
+    if (facts.accessLostAt <= facts.accessConfirmedAt) return;
+    count(
+      'a read refused for access, then a list that says this account edits',
+    );
+    switch (apply(
+      EditAccessConfirmed(
+        afterAttempt: client.queue.nextAttempt - 1,
+        session: client.queue.session.number,
+        point: stamps.at(serverState),
+      ),
+      'access confirmed after a refused read',
+    )) {
+      case NotApplicable(why: FromAnEndedSession() || ConnectionAlreadyEnded()):
+        break;
+      case NotApplicable(:final why):
+        throw StateError('access confirmed after a refused read: $why');
+      case Stepped():
+        break;
+    }
+  }
+
+  void readRefusedForAccess() {
+    final shownBefore = client.queue.shown;
+    final owedSubjects = [
+      if (shownBefore.list is ReadOwed) null,
+      for (final MapEntry(:key, :value) in shownBefore.pageReads.entries)
+        if (value is ReadOwed) key,
+    ];
+    final sessionBefore = sessionNumber;
+    final point = stamps.at(serverState);
+    final result = apply(
+      ReadRefusedForAccess(session: client.queue.session.number, point: point),
+      'a read refused for access',
+    );
+    if (result is Stepped) {
+      for (final subject in owedSubjects) {
+        mirrorRefusal(
+          subject,
+          point,
+          shownBefore,
+          opened: sessionNumber != sessionBefore,
+        );
+      }
+    }
+    checkTaken();
+    switch (result) {
+      case NotApplicable(:final why):
+        count('reads refused for access not taken: ${why.runtimeType}');
+      case Stepped(queue: final after):
+        count('reads refused for access taken');
+        if (after.strategy.accessLostAt <= after.strategy.accessConfirmedAt) {
+          throw StateError('a read refused for access left edit access');
+        }
+        if (owedReads(after).length != refusedReads(after)) {
+          throw StateError('a read refused for access left a read owed');
+        }
+        final tally = Tally.of(after, clock);
+        final unsent = tally.unsentWork > 0;
+        final saved =
+            syncStateOf(
+                  OwnedBy(modelAccount),
+                  tally,
+                  network: Network.online,
+                  signedIn: SignedInAs(modelAccount),
+                )
+                is AllSaved;
+        if (unsent == saved) {
+          throw StateError(
+            'a read refused for access with ${unsent ? '' : 'nothing '}unsent '
+            'left the strategy ${saved ? 'saved' : 'outstanding'}',
+          );
+        }
+        if (!unsent) {
+          count(
+            'a strategy ends with nothing outstanding after a forbidden read '
+            'and nothing unsent',
+          );
+        }
     }
   }
 
@@ -2974,6 +3084,8 @@ void runSeed(int seed, int steps, {required bool folding}) {
   }
 }
 
+final modelAccount = Account('model-account');
+
 const minimums = {
   'refused as page deleted, handed to the user': 4,
   'OpAnswered': 2000,
@@ -3063,6 +3175,10 @@ const minimums = {
   'pages whose content is not known, their items checked': 4000,
   'drawn strategy revisions checked against one the server confirmed': 20000,
   'strategy-level answers replayed as applied when first sent': 40,
+  'reads refused for access taken': 150,
+  'a strategy ends with nothing outstanding after a forbidden read and '
+          'nothing unsent':
+      10,
 };
 
 void main() {

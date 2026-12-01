@@ -127,15 +127,23 @@ enum StallExit {
   viewerOnly(
     title: 'Edit access lost, and the page list says this account can view',
     waitsFor: 'a page list saying this account edits',
-    calls: 'the page list',
+    calls: 'the page list, and each page whose read is owed, once, on the '
+        'ladder of any read',
     onScreen: Face.editAccessLost,
     goesAgain: _accessAgain,
   ),
   forbidden(
     title: 'Edit access lost, and the page list is refused as FORBIDDEN '
-        '(a teammate not shared a replacement)',
+        '(a teammate not shared a replacement, or removed); any read refused '
+        'as FORBIDDEN marks edit access lost and every owed read refused, and '
+        'a read refused that was not the access check reads the page list at '
+        'once',
     waitsFor: 'a page list this account may read',
-    calls: 'the page list',
+    calls: 'the page list; a read refused as FORBIDDEN itself climbs its own '
+        'ladder and stops after six FORBIDDEN refusals with no answer of it '
+        'taken between (lost reads do not count), until an answer of it is '
+        'taken, a new connection, a retry, a sign-in or the app starting '
+        'again',
     onScreen: Face.editAccessLost,
     goesAgain: _accessAgain,
   ),

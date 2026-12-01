@@ -95,6 +95,15 @@ List<BaseArrived> listResultsAt(World world, ResultPoint point) => [
         if (event case BaseArrived(point: final at) when at == point) event,
     ];
 
+StoreBatchAnswered rowReplacedAll(ServerCall call) => StoreBatchAnswered(
+      [
+        for (final op in call.opIds)
+          RejectedAnswer(op, RejectionReason.rowReplaced, const NoServerCopy()),
+      ],
+      complete: true,
+      point: stampedWhenAnswered,
+    );
+
 StoreReadOutcome liveRefusal(World world) => StoreReadRefused(
       StoreReadRefusal.forbidden,
       'forbidden',
@@ -201,24 +210,31 @@ void main() {
         'a page read refused as FORBIDDEN, then a live viewer list: the owed '
         'page is read at once, not after the refusal\'s ten minutes', () {
       inWorld((world) {
-        world.server.answerReadWith(
-          strategyId,
-          const StoreReadRefused(StoreReadRefusal.forbidden, 'forbidden',
-              point: stampedWhenAnswered),
-        );
+        world.server.overrideRead = (call) => call.page == null
+            ? null
+            : const StoreReadLost(TransportFailure.network, 'lost');
+        world.server
+            .answerNext(strategyId, (call) async => rowReplacedAll(call));
         world.commitMove(1);
+        world.settle(const Duration(seconds: 30));
+        expect(owedReads(world.cloud().queue), {const PageResult(pageId)});
+        world.server.overrideRead = (call) => forbiddenRead;
         world.settle(const Duration(minutes: 1));
         expect(world.sender.cannotRead(strategyId), isNotNull);
-        world.server.roles[strategyId] = StoreReadRole.viewer;
+        expect(
+          world.cloud().queue.shown.pageRead(pageId),
+          isA<ReadRefused>(),
+        );
+        world.server
+          ..overrideRead = null
+          ..roles[strategyId] = StoreReadRole.viewer;
         ownerChangesTheStrategy(world, 'Shared again');
+        final from = world.async.elapsed;
         world.sender
           ..liveOpened(strategyId, theList)
           ..liveArrived(strategyId, theList, servedAccount, listNow(world));
-        world.settle();
-        expect(world.sender.cannotRead(strategyId), isNull);
-        final from = world.async.elapsed;
-        world.sender.owesFreshRead(strategyId, const ReadOfPage(pageId));
         world.settle(const Duration(seconds: 5));
+        expect(world.sender.cannotRead(strategyId), isNull);
         expect(
           [
             for (final call in world.server.readCalls)
@@ -227,6 +243,11 @@ void main() {
           ],
           hasLength(1),
         );
+        expect(
+          world.cloud().queue.shown.pageRead(pageId),
+          const ReadThisSession(),
+        );
+        expect(refusedReads(world.cloud().queue), 0);
       });
     });
 

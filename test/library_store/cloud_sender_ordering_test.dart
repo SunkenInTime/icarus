@@ -382,17 +382,15 @@ void main() {
   });
 
   test(
-      'a lost send that backs off is sent again at its retry time, not ten '
-      'minutes later when a page read refused as FORBIDDEN is tried again', () {
+      'a lost send that backs off is sent again at its retry time, not held '
+      'by a page read lost after it', () {
     inWorld((world) {
       sendLostThenRead(
         world,
         const ReadOfPage(pageId),
         'page $pageId',
-        const StoreReadRefused(StoreReadRefusal.forbidden, 'forbidden',
-            point: stampedWhenAnswered),
+        const StoreReadLost(TransportFailure.network, 'lost'),
       );
-      expect(world.sender.cannotRead(strategyId), isNotNull);
       final resend = sendRetryAt(world);
       world.settle(const Duration(seconds: 10));
       expect(world.server.calls, hasLength(2));

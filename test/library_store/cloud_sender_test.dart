@@ -1811,39 +1811,74 @@ void main() {
     });
 
     test(
-        'a read refused as FORBIDDEN is a fact beside the sync state, read '
-        'again after ten minutes and cleared by a read that is answered', () {
+        'a read refused as FORBIDDEN is checked at once against the page list: '
+        'a list that says the account edits clears it, and the read is made '
+        'again and answered', () {
       inWorld((world) {
         world.server.answerReadWith(
           strategyId,
           const StoreReadRefused(StoreReadRefusal.forbidden, 'forbidden',
               point: stampedWhenAnswered),
         );
+        final from = world.async.elapsed;
         world.commitMove(1);
-        world.settle();
-        expect(world.sender.cannotRead(strategyId), isNull);
         world.settle(const Duration(minutes: 1));
-        expect(world.sender.cannotRead(strategyId), isNotNull);
-        expect(world.cloud().queue.landed, isNotEmpty);
-        world.settle(const Duration(minutes: 11));
         expect(world.sender.cannotRead(strategyId), isNull);
+        expect(standingOf(world.cloud().queue), Standing.good);
         expect(world.cloud().queue.landed, isEmpty);
+        expect(
+          [
+            for (final call in world.server.readCalls)
+              if (call.at!.difference(start) >= from)
+                '${(call.at!.difference(start) - from).inMilliseconds} ms '
+                    '$call',
+          ],
+          ['30180 ms page p1', '30180 ms list', '32180 ms page p1'],
+        );
       });
     });
 
-    test('a read refused as FORBIDDEN does not hold back the next send', () {
+    test(
+        'a read refused as FORBIDDEN holds the next send until a page list '
+        'confirms edit access, and the send goes as the list is answered: a '
+        'list answered 5 s after the refusal sends at 35.18 s', () {
       inWorld((world) {
         world.server.answerReadWith(
           strategyId,
           const StoreReadRefused(StoreReadRefusal.forbidden, 'forbidden',
               point: stampedWhenAnswered),
         );
+        world.server.answerReadNext(strategyId, (call) async {
+          await Future<void>.delayed(const Duration(seconds: 5));
+          return world.server
+              .answerNow(ReadCall(strategyId, null, call.account));
+        });
+        final from = world.async.elapsed;
         world.commitMove(1);
-        world.settle(const Duration(minutes: 1));
-        expect(world.sender.cannotRead(strategyId), isNotNull);
+        world.settle(const Duration(seconds: 31));
+        expect(standingOf(world.cloud().queue), Standing.editAccessLost);
+        final sends = world.server.calls.length;
         world.commitMove(2);
-        world.settle();
+        world.settle(const Duration(seconds: 2));
+        expect(world.server.calls, hasLength(sends));
+        expect(standingOf(world.cloud().queue), Standing.editAccessLost);
+        world.settle(const Duration(seconds: 10));
+        expect(standingOf(world.cloud().queue), Standing.good);
+        expect(world.server.calls, hasLength(sends + 1));
         expect(world.server.calls.last.opIds, ['move-2']);
+        expect(
+          [
+            for (final call in world.server.readCalls)
+              if (call.at!.difference(start) >= from)
+                '${(call.at!.difference(start) - from).inMilliseconds} ms '
+                    '$call',
+          ].take(2),
+          ['30180 ms page p1', '30180 ms list'],
+        );
+        expect(
+          world.server.calls.last.at!.difference(start) - from,
+          const Duration(milliseconds: 35180),
+        );
       });
     });
 
@@ -3299,7 +3334,8 @@ void main() {
               'page $pageId': (
                 count: 3,
                 at: now,
-                why: StallExit.unsettledResult
+                why: StallExit.unsettledResult,
+                forbidden: 0,
               ),
             },
             retired: {

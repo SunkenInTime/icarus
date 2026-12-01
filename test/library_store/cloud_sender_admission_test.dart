@@ -245,37 +245,6 @@ void main() {
   });
 
   test(
-      'a batch refused whole on a connection that has ended keeps the read '
-      'backoff it found: a FORBIDDEN read is not forgotten', () {
-    inWorld((world) {
-      world.settle();
-      world.server.answerReadWith(
-        strategyId,
-        const StoreReadRefused(
-          StoreReadRefusal.forbidden,
-          'forbidden',
-          point: stampedWhenAnswered,
-        ),
-      );
-      world.sender.owesFreshRead(strategyId, const ReadOfList());
-      world.settle(const Duration(seconds: 5));
-      expect(world.sender.cannotRead(strategyId), isNotNull);
-      world.server.answerNext(strategyId, (call) async {
-        world.server.connection = 2;
-        return StoreBatchRefusedWhole(
-          BatchRefusal.strategyReplaced,
-          point: onConnection(world, 1),
-          currentLife: firstLife + 1,
-        );
-      });
-      world.commitMove(1);
-      world.settle(const Duration(milliseconds: 500));
-      expect(world.server.calls, hasLength(1));
-      expect(world.sender.cannotRead(strategyId), isNotNull);
-    });
-  });
-
-  test(
       'a batch refused whole on a connection that has ended leaves the read '
       'ladder where it was', () {
     inWorld((world) {

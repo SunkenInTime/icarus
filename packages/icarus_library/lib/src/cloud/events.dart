@@ -428,6 +428,13 @@ final class ReadRefusedForUpgrade extends QueueEvent {
   final ResultPoint point;
 }
 
+final class ReadRefusedForAccess extends QueueEvent {
+  const ReadRefusedForAccess({required this.session, required this.point});
+
+  final int session;
+  final ResultPoint point;
+}
+
 enum SignInRefusal { unauthenticated, accountMismatch }
 
 final class ReadRefusedForSignIn extends QueueEvent {
