@@ -306,8 +306,9 @@ Future<StrategyRole?> storedRoleOf(
 Future<HeldChoice> giveUpHeldWork(
   LibraryStore store,
   Account reader,
-  String strategyId,
-) async {
+  String strategyId, {
+  required int? confirmed,
+}) async {
   final CloudStrategy cloud;
   switch (await store.readStrategy(strategyId)) {
     case Found(value: StrategyContent(sync: final CloudStrategy found)):
@@ -325,6 +326,9 @@ Future<HeldChoice> giveUpHeldWork(
             cloud.queue.entries.any((entry) => entry is PendingOp)
         ? const ChoiceNotSaved('work is waiting that the store does not hold')
         : const NothingHeld();
+  }
+  if (confirmed != null && held.length != confirmed) {
+    return const ChoiceNotSaved('the held work is not what was confirmed');
   }
   return choiceOf(
     await store.record(reader, strategyId, [
@@ -393,8 +397,9 @@ Future<int?> pageBackWork(LibraryStore store, String strategyId) async =>
 Future<HeldChoice> discardPageBack(
   LibraryStore store,
   Account reader,
-  String strategyId,
-) async {
+  String strategyId, {
+  required int confirmed,
+}) async {
   final content = switch (await store.readStrategy(strategyId)) {
     Found(value: final StrategyContent content)
         when content.sync is CloudStrategy =>
@@ -406,6 +411,9 @@ Future<HeldChoice> discardPageBack(
   }
   final back = _pageBack(content);
   if (back.isEmpty) return const NothingHeld();
+  if (back.length != confirmed) {
+    return const ChoiceNotSaved('the page-back work is not what was confirmed');
+  }
   return choiceOf(
     await store.record(reader, strategyId, [
       for (final opId in back) UserDiscarded(opId),

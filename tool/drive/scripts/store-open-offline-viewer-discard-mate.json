@@ -49,6 +49,8 @@
   {"wait": 2},
   {"shot": "{out}/mate-popover.png"},
   {"tapKey": "view-only-discard"},
+  {"wait": 2},
+  {"tapKey": "confirm-alert-confirm"},
   {"wait": 5},
   {"storeNothingQueued": true},
   {"storeSyncState": true},
