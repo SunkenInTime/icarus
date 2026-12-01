@@ -358,7 +358,14 @@ final class _CloseAsked with WindowListener {
   }
 }
 
-Future<void> _flush() => _host.writeLog('${_entries.join('\n')}\n');
+Future<void> _flush() async {
+  final text = '${_entries.join('\n')}\n';
+  if (DriveHost.desktop) {
+    _host.writeLogNow(text);
+  } else {
+    await _host.writeLog(text);
+  }
+}
 
 /// What went wrong, in full: a release build's FlutterError prints only its
 /// first line.
@@ -386,6 +393,7 @@ void _logReports(ProviderContainer c) {
       if (entry.repeatCount <= seen) continue;
       _reportsSeen[key] = entry.repeatCount;
       _reports += entry.repeatCount - seen;
+      if (seen > 0) continue;
       _log(
         'REPORT ${entry.levelLabel} ${entry.source ?? '-'}: ${entry.message}'
         '${entry.errorText == null ? '' : ' (${entry.errorText})'}'
