@@ -2475,6 +2475,67 @@ void main() {
     }
 
     test(
+        'left by an earlier run, whose removal is undone because the canvas '
+        'comes to show its picture, still uploads in that run', () async {
+      _toastOverlay();
+      final mediaStore = _HeldRemoveStore();
+      await mediaStore.put(CloudMediaUploadJob(
+        jobId: 'shown-orphan',
+        accountId: 'account-a',
+        strategyPublicId: 'strategy-a',
+        assetPublicId: 'shown-orphan',
+        fileExtension: '.png',
+        mimeType: 'image/png',
+        referenceDurable: false,
+        updatedAt: DateTime.utc(2026, 11, 1),
+      ));
+      final repository = _UploadAskingRepository();
+      final container = _container(
+        mediaStore,
+        cloudReady: true,
+        cloudEnabled: true,
+        repository: repository,
+        referenceLoader: (_, __) async => <String>{},
+      );
+      addTearDown(container.dispose);
+      final queue = container.read(cloudMediaUploadQueueProvider.notifier);
+      mediaStore.removing = Completer<void>();
+      unawaited(queue.retryNow(ignoreBackoff: true));
+      await mediaStore.removeStarted.future;
+      container.read(placedImageProvider.notifier).fromHive([
+        PlacedImage(
+          id: 'shown-orphan',
+          position: const Offset(10, 10),
+          aspectRatio: 1,
+          scale: 1,
+          fileExtension: '.png',
+        ),
+      ]);
+      mediaStore.removing!.complete();
+      mediaStore.removing = null;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(
+        [for (final job in mediaStore.load().jobs) job.assetPublicId],
+        ['shown-orphan'],
+      );
+      expect(repository.uploadsAsked, isEmpty);
+
+      final source = await PlacedImageProvider.getImageFile(
+        strategyID: 'strategy-a',
+        imageID: 'shown-orphan',
+        fileExtension: '.png',
+      );
+      await source.create(recursive: true);
+      await source.writeAsBytes([1, 2, 3]);
+      addTearDown(() async {
+        if (await source.exists()) await source.delete();
+      });
+      await queue.retryNow(ignoreBackoff: true);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(repository.uploadsAsked, contains('shown-orphan'));
+    });
+
+    test(
         'left by an earlier run waits behind a newer picture whose placement '
         'is saved', () async {
       _toastOverlay();

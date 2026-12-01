@@ -1838,6 +1838,7 @@ class CloudMediaUploadQueueNotifier
     bool unlessTheCanvasNeeds = false,
   }) async {
     final key = durableCloudMediaOutboxStorageKey(job);
+    final leftByAnEarlierRun = _leftByAnEarlierRun.contains(key);
     final removed = await _removeJobRecord(
       key,
       when,
@@ -1847,6 +1848,7 @@ class CloudMediaUploadQueueNotifier
     if (removed == null) return false;
     if (unlessTheCanvasNeeds && _openCanvasNeeds(removed)) {
       await _writeJobs([removed], () => _store.put(removed));
+      if (leftByAnEarlierRun) _leftByAnEarlierRun.add(key);
       _tryAgainSoon(removed);
       return false;
     }
