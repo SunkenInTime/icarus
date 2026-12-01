@@ -26,6 +26,12 @@
   {"expectCanvasIsTheStores": true},
   {"logLineups": "page 2 after the copies"},
   {"shot": "{out}/m2-page-2-after.png"},
+  {"tapAt": [206, 857]},
+  {"wait": 2},
+  {"tapText": "Page 1"},
+  {"wait": 8},
+  {"waitSettled": 60},
+  {"expectItem": "a1-{run}", "seconds": 30},
   {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]
