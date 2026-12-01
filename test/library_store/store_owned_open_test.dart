@@ -1763,6 +1763,46 @@ void main() {
         editor.dispose();
       }, server: FakeServer()..rows[strategyId] = withOlderRows());
     });
+
+    test(
+        'the state the role check exists for: a viewer\'s canvas that differs '
+        'from the store with nothing the player changed hands nothing over',
+        () {
+      inWorld((world) {
+        final editor = _Editor.over(world, libraryReady: true);
+        expect(editor.open(), isTrue);
+        final list = viewerList(world);
+        world.sender
+            .liveArrived(strategyId, const ReadOfList(), servedAccount, list);
+        world.settle(const Duration(seconds: 5));
+        final sent = world.server.calls.length;
+
+        final agents = editor.container.read(agentProvider.notifier);
+        agents.fromHive([
+          for (final agent in editor.container.read(agentProvider))
+            agent.id == 'a1'
+                ? AgentProvider.fromJson(jsonEncode([
+                    {
+                      ...agent.toJson(),
+                      'position': {'dx': 300.0, 'dy': 400.0},
+                    },
+                  ])).single
+                : agent,
+        ]);
+        expect(editor.agentAt('a1'), const Offset(300, 400));
+        expect(editor.saveState.storeOwned?.canvasAheadOfStore, isFalse);
+
+        final session =
+            editor.container.read(strategyPageSessionProvider.notifier);
+        unawaited(session.flushCurrentPage(flushImmediately: true));
+        unawaited(session.handOverForSyncStatus(flushImmediately: true));
+        world.settle(const Duration(seconds: 30));
+
+        expect(pending(world), isEmpty);
+        expect(world.server.calls.length, sent);
+        editor.dispose();
+      });
+    });
   });
 
   group('the canvas of a store-owned strategy is the store\'s', () {
