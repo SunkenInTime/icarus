@@ -96,6 +96,16 @@ class _DeletedPageDialogState extends ConsumerState<DeletedPageDialog> {
           _isRestoring = false;
           _error = l10n.deletedPageRestoreFailed;
         });
+      case RestoreViewOnly():
+        setState(() {
+          _isRestoring = false;
+          _error = l10n.storePageRestoreViewOnly;
+        });
+      case RestoreAccessLost():
+        setState(() {
+          _isRestoring = false;
+          _error = l10n.storePageRestoreAccessLost;
+        });
     }
   }
 

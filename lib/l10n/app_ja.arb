@@ -1453,6 +1453,8 @@
   "storePagesChangedMeanwhile": "チームメイトが同時にページを変更したため、ページへの変更は保存されていません。ページにはチームメイトの変更が表示されています。",
   "storePageChangePageGone": "そのページは削除されたため、変更は保存されていません。",
   "storePageChangeNotSaved": "このコンピューターでページへの変更を保存できませんでした。もう一度お試しください。",
+  "storePageRestoreViewOnly": "この作戦は閲覧のみになったため、ページは復元されませんでした。",
+  "storePageRestoreAccessLost": "この作戦へのアクセス権がなくなったため、ページは復元されませんでした。",
   "storePageChangeInDoubt": "ページへの変更が保存されたか確認できません。ライブラリが再び開くと、ページは正しく表示されます。",
   "storeMapThemeInDoubt": "マップまたはテーマの変更が保存されたか確認できません。ライブラリが再び開くと、保存されたマップとテーマが表示されます。",
   "storeCopyNeedsContent": "「{name}」はまだこのコンピューターに読み込まれていないため、複製できません。オンラインのときに開いてから、もう一度お試しください。",
