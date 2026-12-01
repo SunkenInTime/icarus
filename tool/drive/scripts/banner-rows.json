@@ -1,0 +1,919 @@
+[
+ {
+  "wait": 10
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "resize": [
+   1280,
+   720
+  ]
+ },
+ {
+  "signIn": true
+ },
+ {
+  "wait": 4
+ },
+ {
+  "newCloudFolder": "Banner {run}"
+ },
+ {
+  "openCloudFolder": "Banner {run}"
+ },
+ {
+  "wait": 3
+ },
+ {
+  "newCloud": "{run} B split retake against a stacked site v1",
+  "map": "bind"
+ },
+ {
+  "wait": 4
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v1"
+ },
+ {
+  "wait": 10
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "waitSettled": 60
+ },
+ {
+  "storeExpect": true
+ },
+ {
+  "addAgent": "a1-{run}"
+ },
+ {
+  "waitCanvasInStore": 30
+ },
+ {
+  "waitStoreSent": 60,
+  "landed": "may wait"
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 3
+ },
+ {
+  "newCloud": "{run} B split retake against a stacked site v2",
+  "map": "bind"
+ },
+ {
+  "wait": 4
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v2"
+ },
+ {
+  "wait": 10
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "waitSettled": 60
+ },
+ {
+  "addAgent": "a2-{run}"
+ },
+ {
+  "waitCanvasInStore": 30
+ },
+ {
+  "waitStoreSent": 60,
+  "landed": "may wait"
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 3
+ },
+ {
+  "newCloud": "{run} B split retake against a stacked site v3",
+  "map": "bind"
+ },
+ {
+  "wait": 4
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v3"
+ },
+ {
+  "wait": 10
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "waitSettled": 60
+ },
+ {
+  "addAgent": "a3-{run}"
+ },
+ {
+  "waitCanvasInStore": 30
+ },
+ {
+  "waitStoreSent": 60,
+  "landed": "may wait"
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 3
+ },
+ {
+  "newCloud": "{run} B split retake against a stacked site v4",
+  "map": "bind"
+ },
+ {
+  "wait": 4
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v4"
+ },
+ {
+  "wait": 10
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "waitSettled": 60
+ },
+ {
+  "addAgent": "a4-{run}"
+ },
+ {
+  "waitCanvasInStore": 30
+ },
+ {
+  "waitStoreSent": 60,
+  "landed": "may wait"
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 3
+ },
+ {
+  "newCloud": "{run} B split retake against a stacked site v5",
+  "map": "bind"
+ },
+ {
+  "wait": 4
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v5"
+ },
+ {
+  "wait": 10
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "waitSettled": 60
+ },
+ {
+  "addAgent": "a5-{run}"
+ },
+ {
+  "waitCanvasInStore": 30
+ },
+ {
+  "waitStoreSent": 60,
+  "landed": "may wait"
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 3
+ },
+ {
+  "newCloud": "{run} B split retake against a stacked site v6",
+  "map": "bind"
+ },
+ {
+  "wait": 4
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v6"
+ },
+ {
+  "wait": 10
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "waitSettled": 60
+ },
+ {
+  "addAgent": "a6-{run}"
+ },
+ {
+  "waitCanvasInStore": 30
+ },
+ {
+  "waitStoreSent": 60,
+  "landed": "may wait"
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 3
+ },
+ {
+  "newCloud": "{run} B split retake against a stacked site v7",
+  "map": "bind"
+ },
+ {
+  "wait": 4
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v7"
+ },
+ {
+  "wait": 10
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "waitSettled": 60
+ },
+ {
+  "addAgent": "a7-{run}"
+ },
+ {
+  "waitCanvasInStore": 30
+ },
+ {
+  "waitStoreSent": 60,
+  "landed": "may wait"
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 3
+ },
+ {
+  "newCloud": "{run} B split retake against a stacked site v8",
+  "map": "bind"
+ },
+ {
+  "wait": 4
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v8"
+ },
+ {
+  "wait": 10
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "waitSettled": 60
+ },
+ {
+  "addAgent": "a8-{run}"
+ },
+ {
+  "waitCanvasInStore": 30
+ },
+ {
+  "waitStoreSent": 60,
+  "landed": "may wait"
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 3
+ },
+ {
+  "storeRefuseResults": true
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v8"
+ },
+ {
+  "wait": 8
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "expectSyncTooltip": "Sync needs attention · ",
+  "seconds": 180
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 4
+ },
+ {
+  "language": "en"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "shot": "{out}/rows1-en.png"
+ },
+ {
+  "language": "ja"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "shot": "{out}/rows1-ja.png"
+ },
+ {
+  "language": "zh"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "shot": "{out}/rows1-zh.png"
+ },
+ {
+  "language": "en"
+ },
+ {
+  "wait": 1
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v4"
+ },
+ {
+  "wait": 8
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "expectSyncTooltip": "Sync needs attention · ",
+  "seconds": 180
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 4
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v1"
+ },
+ {
+  "wait": 8
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "expectSyncTooltip": "Sync needs attention · ",
+  "seconds": 180
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 4
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v2"
+ },
+ {
+  "wait": 8
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "expectSyncTooltip": "Sync needs attention · ",
+  "seconds": 180
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 4
+ },
+ {
+  "language": "en"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "shot": "{out}/rows4-en.png"
+ },
+ {
+  "language": "ja"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "shot": "{out}/rows4-ja.png"
+ },
+ {
+  "language": "zh"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "shot": "{out}/rows4-zh.png"
+ },
+ {
+  "language": "en"
+ },
+ {
+  "wait": 1
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v3"
+ },
+ {
+  "wait": 8
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "expectSyncTooltip": "Sync needs attention · ",
+  "seconds": 180
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 4
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v7"
+ },
+ {
+  "wait": 8
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "expectSyncTooltip": "Sync needs attention · ",
+  "seconds": 180
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 4
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v6"
+ },
+ {
+  "wait": 8
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "expectSyncTooltip": "Sync needs attention · ",
+  "seconds": 180
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 4
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v5"
+ },
+ {
+  "wait": 8
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "expectSyncTooltip": "Sync needs attention · ",
+  "seconds": 180
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 4
+ },
+ {
+  "language": "en"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "shot": "{out}/rows8-en.png"
+ },
+ {
+  "language": "ja"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "shot": "{out}/rows8-ja.png"
+ },
+ {
+  "language": "zh"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "shot": "{out}/rows8-zh.png"
+ },
+ {
+  "language": "en"
+ },
+ {
+  "wait": 1
+ },
+ {
+  "storeRefuseResults": false
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v1"
+ },
+ {
+  "wait": 8
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "wait": 5
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 3
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v2"
+ },
+ {
+  "wait": 8
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "wait": 5
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 3
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v3"
+ },
+ {
+  "wait": 8
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "wait": 5
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 3
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v4"
+ },
+ {
+  "wait": 8
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "wait": 5
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 3
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v5"
+ },
+ {
+  "wait": 8
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "wait": 5
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 3
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v6"
+ },
+ {
+  "wait": 8
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "wait": 5
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 3
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v7"
+ },
+ {
+  "wait": 8
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "wait": 5
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 3
+ },
+ {
+  "tapText": "{run} B split retake against a stacked site v8"
+ },
+ {
+  "wait": 8
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "wait": 5
+ },
+ {
+  "tapIcon": "house300"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tapText": "Leave anyway",
+  "optional": true
+ },
+ {
+  "wait": 3
+ },
+ {
+  "waitStoreSent": 120
+ },
+ {
+  "afterChecks": [
+   {
+    "deleteCloudFolder": "Banner {run}"
+   }
+  ]
+ },
+ {
+  "exit": 1
+ }
+]

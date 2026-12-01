@@ -19,11 +19,14 @@ import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/widgets/store_sync_words.dart';
 import 'package:icarus/strategy_view.dart';
 import 'package:icarus/widgets/client_upgrade_button.dart';
+import 'package:icarus/widgets/overflow_tooltip_text.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:icarus/strategy/open_seen.dart';
 
 class CloudOutboxSummaryBanner extends ConsumerWidget {
   const CloudOutboxSummaryBanner({super.key, this.onOpenStrategy});
+
+  static const _windowShareLeftToTheLibrary = 0.5;
 
   final ValueChanged<String>? onOpenStrategy;
 
@@ -58,9 +61,15 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
           capture.id,
     ];
     final storeWork = ref.watch(storeAccountWorkProvider);
+    final sendingStopped = ref.watch(storeSendingStoppedProvider);
     final storeHeld = {
       for (final work in storeWork)
         if (work.ahead case final StoreNeedsUser held) work.strategyId: held,
+    };
+    final storeRows = {
+      for (final work in storeWork)
+        if (sendingStopped || work.ahead is StoreNeedsUser)
+          work.strategyId: work,
     };
     final strategyIds = <String>{
       ...opQueue.accountOutbox.strategies.keys,
@@ -92,7 +101,7 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
       for (final summary in opQueue.accountOutbox.strategies.values)
         if (summary.needsAttention) summary.strategyPublicId,
       ...failedMediaByStrategy.keys,
-      ...storeHeld.keys,
+      ...storeRows.keys,
     };
     // Unsent changes to strategies the server no longer has: never sent,
     // only discarded (each is a separate action below).
@@ -149,10 +158,14 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
             : workCount == 0 && deletedStrategies.isNotEmpty
                 ? l10n.outboxBannerDeletedStrategyDetail(deletedChangeCount)
                 : needsAttention
-                    ? l10n.outboxBannerAttentionDetail(
-                        workCount,
-                        strategyIds.length,
-                      )
+                    ? workCount == 0
+                        ? l10n.outboxBannerAttentionStrategies(
+                            strategyIds.length,
+                          )
+                        : l10n.outboxBannerAttentionDetail(
+                            workCount,
+                            strategyIds.length,
+                          )
                     : connected
                         ? l10n.outboxBannerSendingDetail(
                             workCount,
@@ -167,36 +180,52 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
       detail: detail,
       actions: [
         for (final strategyId in attentionIds)
-          ShadButton.secondary(
-            size: ShadButtonSize.sm,
-            onPressed: () => _openStrategy(context, ref, strategyId),
-            child: Flexible(
-              child: Text(
-                switch (storeHeld[strategyId]) {
-                  final held? => l10n.storeBannerHeld(
-                      _shownName(
-                        l10n,
-                        strategyNames[strategyId] ??
-                            storeWork
-                                .firstWhere(
-                                    (work) => work.strategyId == strategyId)
-                                .name,
-                      ),
-                      heldReasonWords(l10n, held.leading),
+          if (storeRows[strategyId] case final work?)
+            ShadButton.secondary(
+              size: ShadButtonSize.sm,
+              height: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              onPressed: () => _openStrategy(context, ref, strategyId),
+              child: Flexible(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    OverflowTooltipText(
+                      _shownName(l10n, strategyNames[strategyId] ?? work.name),
+                      textAlign: TextAlign.start,
                     ),
-                  null => _attentionLabel(
-                      l10n,
-                      strategyId,
-                      strategyNames[strategyId],
-                      opQueue.accountOutbox.strategies[strategyId]?.reason,
-                      failedMediaByStrategy[strategyId] ?? 0,
+                    Text(
+                      switch (work.ahead) {
+                        StoreNeedsUser(:final leading) when !sendingStopped =>
+                          heldReasonWords(l10n, leading),
+                        _ => l10n.storeSendingStoppedTooltip,
+                      },
+                      textAlign: TextAlign.start,
+                      style: _detailStyle(context),
                     ),
-                },
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                  ],
+                ),
+              ),
+            )
+          else
+            ShadButton.secondary(
+              size: ShadButtonSize.sm,
+              onPressed: () => _openStrategy(context, ref, strategyId),
+              child: Flexible(
+                child: Text(
+                  _attentionLabel(
+                    l10n,
+                    strategyId,
+                    strategyNames[strategyId],
+                    opQueue.accountOutbox.strategies[strategyId]?.reason,
+                    failedMediaByStrategy[strategyId] ?? 0,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ),
-          ),
         if (retryableCaptures.isNotEmpty)
           ShadButton.secondary(
             size: ShadButtonSize.sm,
@@ -258,7 +287,11 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
     final theme = ShadTheme.of(context);
     return Container(
       key: const ValueKey('cloud-outbox-summary'),
-      constraints: const BoxConstraints(maxWidth: 360),
+      constraints: BoxConstraints(
+        maxWidth: 360,
+        maxHeight:
+            MediaQuery.sizeOf(context).height * _windowShareLeftToTheLibrary,
+      ),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Settings.tacticalVioletTheme.popover,
@@ -298,17 +331,10 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  detail,
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.35,
-                    color: theme.colorScheme.mutedForeground,
-                  ),
-                ),
+                Text(detail, style: _detailStyle(context)),
                 if (actions.isNotEmpty) ...[
                   const SizedBox(height: 8),
-                  Wrap(spacing: 8, runSpacing: 8, children: actions),
+                  Flexible(child: _ScrollingRows(actions)),
                 ],
               ],
             ),
@@ -317,6 +343,12 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
       ),
     );
   }
+
+  TextStyle _detailStyle(BuildContext context) => TextStyle(
+        fontSize: 12,
+        height: 1.35,
+        color: ShadTheme.of(context).colorScheme.mutedForeground,
+      );
 
   Future<void> _discardCaptures(
     WidgetRef ref,
@@ -381,4 +413,33 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
     }
     return l10n.outboxBannerReview(label);
   }
+}
+
+class _ScrollingRows extends StatefulWidget {
+  const _ScrollingRows(this.rows);
+
+  final List<Widget> rows;
+
+  @override
+  State<_ScrollingRows> createState() => _ScrollingRowsState();
+}
+
+class _ScrollingRowsState extends State<_ScrollingRows> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scrollbar(
+        controller: _scroll,
+        thumbVisibility: true,
+        child: SingleChildScrollView(
+          controller: _scroll,
+          child: Wrap(spacing: 8, runSpacing: 8, children: widget.rows),
+        ),
+      );
 }

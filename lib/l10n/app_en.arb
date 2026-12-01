@@ -1781,6 +1781,15 @@
       }
     }
   },
+  "outboxBannerAttentionStrategies": "{strategyCount, plural, =1{1 strategy needs attention.} other{{strategyCount} strategies need attention.}}",
+  "@outboxBannerAttentionStrategies": {
+    "description": "Draft for Dara. Detail of the cloud-work card when strategies need attention but no saved change is counted. {strategyCount} is the number of strategies.",
+    "placeholders": {
+      "strategyCount": {
+        "type": "int"
+      }
+    }
+  },
   "outboxBannerSendingDetail": "{count, plural, =1{1 saved change is} other{{count} saved changes are}} being sent from {strategyCount, plural, =1{1 strategy} other{{strategyCount} strategies}}.",
   "@outboxBannerSendingDetail": {
     "description": "Detail of the cloud-work card while sending. {count} is the number of saved changes, {strategyCount} the number of strategies they belong to.",
@@ -7207,18 +7216,6 @@
   "storeHeldNotConfirmedBody": "Icarus couldn't confirm that some changes were saved on this computer. Keep Icarus open.",
   "@storeHeldNotConfirmedBody": {
     "description": "Draft for Dara. Sync popover body: a write to this computer was never confirmed. Makes no promise the work stays."
-  },
-  "storeBannerHeld": "{strategyName}: {reason}",
-  "@storeBannerHeld": {
-    "description": "Draft for Dara. Library banner button for a strategy whose work the store holds for the player. {reason} is one of the storeHeld… phrases.",
-    "placeholders": {
-      "strategyName": {
-        "type": "String"
-      },
-      "reason": {
-        "type": "String"
-      }
-    }
   },
   "storeGuardHeldTitle": "Changes waiting for you",
   "@storeGuardHeldTitle": {

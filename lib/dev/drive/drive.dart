@@ -186,6 +186,7 @@ import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/utilities.dart';
 import 'package:icarus/dev/drive/drive_checks.dart';
 import 'package:icarus/dev/drive/drive_frames.dart';
+import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/dev/drive/drive_cloud_store.dart';
 import 'package:icarus/library_store/slowed_engine.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
@@ -3196,6 +3197,11 @@ Future<void> _run(Map<String, dynamic> step) async {
         ChoiceNotSaved(:final why) => 'not saved: $why',
         ChoiceInDoubt() => 'in doubt',
       }}');
+    case 'language':
+      await c
+          .read(appPreferencesProvider.notifier)
+          .setLanguageCode(value as String?);
+      _log('LANGUAGE ${value ?? 'the system\'s'}');
     case 'storeTimeWire':
       HeldReads.timing = value == true ? _log : null;
       _log('CLOUDSTORE wire timing ${value == true ? 'on' : 'off'}');
