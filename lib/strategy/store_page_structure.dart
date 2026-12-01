@@ -175,6 +175,43 @@ class StorePageStructure {
         ]);
       });
 
+  Future<PageChange> copyOnto(
+    String pageId, {
+    required bool Function(PageContent page) holdsIt,
+    required int Function(PageContent page) lastSortIndex,
+    required StrategyOp? Function(int sortIndex) op,
+  }) =>
+      _commitOne((read, owned) async {
+        if (!livePagesOf(read).any((page) => page.publicId == pageId)) {
+          return null;
+        }
+        final PageContent target;
+        switch (await owned.store.readPage(owned.strategyId, pageId)) {
+          case Found(:final value):
+            target = value;
+          case NotFound() || NotRead() || InUnreadableStrategy():
+            return null;
+        }
+        if (target.content is ContentNotRead) {
+          return _Block(pageId, PageBlock.notLoaded);
+        }
+        if (holdsIt(target)) return _Commit(const []);
+        return switch (op(lastSortIndex(target) + 1)) {
+          final made? => _Commit([made]),
+          null => null,
+        };
+      });
+
+  static int lastElementSortIndex(PageContent page) => page.elements
+      .whereType<LiveElement>()
+      .map((row) => row.sortIndex)
+      .fold(-1, (a, b) => a > b ? a : b);
+
+  static int lastLineupSortIndex(PageContent page) => page.lineupGroups
+      .whereType<LiveLineupGroup>()
+      .map((row) => row.sortIndex)
+      .fold(-1, (a, b) => a > b ? a : b);
+
   Future<PageChange> delete(
     String pageId, {
     required ContentSeen? Function(PageContent stored) asDrawn,

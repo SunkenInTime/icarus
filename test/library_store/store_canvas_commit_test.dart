@@ -23,6 +23,7 @@ import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/library_store/store_pictures.dart';
 import 'package:icarus/const/agents.dart';
+import 'package:icarus/const/page_copy_id.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/action_provider.dart';
@@ -34,6 +35,7 @@ import 'package:icarus_library/icarus_library.dart'
     show
         BaseArrived,
         ConfirmedTrashedPage,
+        ContentNotRead,
         HeaderRead,
         TrashKnown,
         ChangedUnseen,
@@ -4936,6 +4938,165 @@ void main() {
         expect(restored, isNot(DeletedPageRestore.restored));
         expect(live(storePages(world)), [pageId]);
         expect(editor.told, contains(PageChangeNotSavedFace));
+        editor.dispose();
+      }, addStrategy: false);
+    });
+  });
+
+  group('a copy to the next page of a store-owned strategy', () {
+    PageContent storePage(World world, String page) {
+      Reading<PageContent>? read;
+      world.store.readPage(strategyId, page).then((value) => read = value);
+      world.async.flushMicrotasks();
+      return (read! as Found<PageContent>).value;
+    }
+
+    List<String> copiesOf(World world, String page, String id) => [
+          for (final row in storePage(world, page).elements)
+            if (row is LiveElement && pageCopyRoot(row.publicId) == id)
+              row.publicId,
+        ];
+
+    PageCopyResult? copyItem(_Editor editor, String id) {
+      PageCopyResult? result;
+      editor.strategies
+          .copyPlacedWidgetToAdjacentPage(
+            widgetId: id,
+            direction: PageTransitionDirection.forward,
+          )
+          .then((value) => result = value);
+      editor.world.settle(const Duration(seconds: 30));
+      return result;
+    }
+
+    _Editor onFirstPage(World world, {required bool nextPageRead}) {
+      world.secondPageOnServer();
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      if (nextPageRead) world.show('p2');
+      world.settle(const Duration(seconds: 30));
+      expect(editor.shownPage, pageId);
+      return editor;
+    }
+
+    test(
+        'an item is copied through the store, reaches the server, and the '
+        'old queue holds nothing', () {
+      inWorld((world) {
+        final editor = onFirstPage(world, nextPageRead: true);
+        expect(copyItem(editor, 'a1'), PageCopyResult.copied);
+        final copies = copiesOf(world, 'p2', 'a1');
+        expect(copies, hasLength(1));
+        world.settle(const Duration(seconds: 30));
+        expect(world.server.rows[strategyId]!.element(copies.single),
+            isA<LiveElement>());
+        expect(editor.oldQueueHoldsWork, isFalse);
+        expect(editor.shownPage, pageId);
+        expect(editor.agents, contains('a1'));
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a second copy of the same item finds it already there and adds '
+        'nothing', () {
+      inWorld((world) {
+        final editor = onFirstPage(world, nextPageRead: true);
+        expect(copyItem(editor, 'a1'), PageCopyResult.copied);
+        expect(copyItem(editor, 'a1'), PageCopyResult.alreadyThere);
+        expect(copiesOf(world, 'p2', 'a1'), hasLength(1));
+        expect(editor.oldQueueHoldsWork, isFalse);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'onto a page this computer has not read, nothing is copied and the '
+        'player is told the page has not loaded', () {
+      inWorld((world) {
+        final editor = onFirstPage(world, nextPageRead: false);
+        expect(storePage(world, 'p2').content, isA<ContentNotRead>());
+        final sends = world.server.calls.length;
+        expect(copyItem(editor, 'a1'), PageCopyResult.toldOnScreen);
+        expect(
+          editor.faces.single,
+          isA<CopyNotLoadedFace>()
+              .having((face) => face.pageName, 'page', 'Page 2'),
+        );
+        expect(copiesOf(world, 'p2', 'a1'), isEmpty);
+        expect(world.server.calls, hasLength(sends));
+        expect(editor.oldQueueHoldsWork, isFalse);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a lineup is copied through the store as one group, reaches the '
+        'server, and the old queue holds nothing', () {
+      inWorld((world) {
+        final editor = onFirstPage(world, nextPageRead: true);
+        final smoke = AgentData.agents[AgentType.brimstone]!.abilities[2];
+        editor.container.read(lineUpProvider.notifier).addCopies(LineUpGraph(
+              origins: [
+                LineUpOrigin(
+                  id: 'lo',
+                  agent: PlacedAgent(
+                    id: 'lo',
+                    type: AgentType.brimstone,
+                    position: const Offset(650, 700),
+                    lineUpID: 'lo',
+                  ),
+                ),
+              ],
+              landings: [
+                LineUpLanding(
+                  id: 'll',
+                  ability: PlacedAbility(
+                    id: 'll',
+                    data: smoke,
+                    position: const Offset(760, 560),
+                    lineUpID: 'll',
+                  ),
+                ),
+              ],
+              links: [
+                LineUpLink(id: 'lk', originId: 'lo', landingId: 'll'),
+              ],
+            ));
+        world.settle(const Duration(seconds: 30));
+        PageCopyResult? result;
+        editor.strategies
+            .copyLineUpsToAdjacentPage(
+              linkIds: {'lk'},
+              direction: PageTransitionDirection.forward,
+            )
+            .then((value) => result = value);
+        world.settle(const Duration(seconds: 30));
+        expect(result, PageCopyResult.copied);
+        final groups =
+            storePage(world, 'p2').lineupGroups.whereType<LiveLineupGroup>();
+        expect(groups, hasLength(1));
+        world.settle(const Duration(seconds: 30));
+        expect(
+          world.server.rows[strategyId]!.lineupGroup(groups.single.publicId),
+          isA<LiveLineupGroup>(),
+        );
+        expect(editor.oldQueueHoldsWork, isFalse);
+        expect(editor.shownPage, pageId);
+
+        result = null;
+        editor.strategies
+            .copyLineUpsToAdjacentPage(
+              linkIds: {'lk'},
+              direction: PageTransitionDirection.forward,
+            )
+            .then((value) => result = value);
+        world.settle(const Duration(seconds: 30));
+        expect(result, PageCopyResult.alreadyThere);
+        expect(
+          storePage(world, 'p2').lineupGroups.whereType<LiveLineupGroup>(),
+          hasLength(1),
+        );
         editor.dispose();
       }, addStrategy: false);
     });
