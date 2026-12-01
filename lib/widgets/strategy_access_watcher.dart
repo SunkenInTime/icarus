@@ -141,27 +141,31 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
         tell(l10n.strategyAccessDiscardNotSaved);
         return _AfterDiscard.stay;
     }
+    final given = switch (store) {
+      final ready? => await ref.read(storeOwnedProvider.notifier).inTurn(
+            () => giveUpHeldWork(ready, Account(accountId), strategyId),
+          ),
+      null => const NothingHeld(),
+    };
+    switch (given) {
+      case ChoiceSaved() || NothingHeld():
+        break;
+      case ChoiceNotSaved():
+        tell(l10n.strategyAccessDiscardNotSaved);
+        return _AfterDiscard.stay;
+      case ChoiceInDoubt():
+        tell(l10n.strategyAccessDiscardInDoubt);
+        return _AfterDiscard.leave;
+    }
     final removed = await ref
         .read(strategyOpQueueProvider.notifier)
         .discardUnsendableWork(strategyId, accountId: accountId);
     if (!removed) {
-      tell(l10n.strategyAccessDiscardNotSaved);
+      tell(switch (given) {
+        ChoiceSaved() => l10n.strategyAccessDiscardInDoubt,
+        _ => l10n.strategyAccessDiscardNotSaved,
+      });
       return _AfterDiscard.leave;
-    }
-    if (store case final ready?) {
-      final given = await ref.read(storeOwnedProvider.notifier).inTurn(
-            () => giveUpHeldWork(ready, Account(accountId), strategyId),
-          );
-      switch (given) {
-        case ChoiceSaved() || NothingHeld():
-          break;
-        case ChoiceNotSaved():
-          tell(l10n.strategyAccessDiscardNotSaved);
-          return _AfterDiscard.stay;
-        case ChoiceInDoubt():
-          tell(l10n.strategyAccessDiscardInDoubt);
-          return _AfterDiscard.leave;
-      }
     }
     switch (await ref
         .read(cloudMediaUploadQueueProvider.notifier)
@@ -247,7 +251,7 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
                       )
                     : body,
                 actions: [
-                  if (counted > 0)
+                  if (counted > 0 && !storeUnread)
                     ShadButton.destructive(
                       key: const ValueKey('access-lost-discard'),
                       enabled: !discarding,
