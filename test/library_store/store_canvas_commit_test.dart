@@ -68,6 +68,7 @@ import 'package:icarus_library/icarus_library.dart' as store
         ElementPatchOp,
         ElementPayload,
         KeepValue,
+        LineupGroupReorderOp,
         MemoryStorage,
         OpRefusal,
         PageDeleteOp,
@@ -2102,6 +2103,119 @@ void main() {
   });
 
   test(
+      'an item brought to the top over one with a later id is drawn on top '
+      'after the store redraws the canvas', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      world.settle(const Duration(seconds: 30));
+      final agents = editor.container.read(agentProvider.notifier);
+      agents.addAgent(_agent('x', const Offset(50, 60)));
+      agents.updatePosition(const Offset(300, 400), 'a1');
+      world.settle(const Duration(seconds: 30));
+      int sortIndexOf(String id) =>
+          (editor.storeElement(id)! as LiveElement).sortIndex;
+      expect(sortIndexOf('x'), lessThan(sortIndexOf('a1')));
+      expect(editor.agents, ['x', 'a1']);
+
+      editor.container
+          .read(strategyPageSessionProvider.notifier)
+          .redrawFromStore();
+      world.settle(const Duration(seconds: 30));
+
+      expect(editor.agents, ['x', 'a1']);
+      expect(sortIndexOf('x'), lessThan(sortIndexOf('a1')));
+      editor.expectSaved();
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a lineup a teammate brought to the top while the store was closed is '
+      'drawn on top once it reopens', () {
+    final storage = store.MemoryStorage();
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      final smoke = AgentData.agents[AgentType.brimstone]!.abilities[2];
+      void place(String id) {
+        editor.container.read(lineUpProvider.notifier).addCopies(LineUpGraph(
+              origins: [
+                LineUpOrigin(
+                  id: '${id}o',
+                  agent: PlacedAgent(
+                    id: '${id}o',
+                    type: AgentType.brimstone,
+                    position: const Offset(650, 700),
+                    lineUpID: '${id}o',
+                  ),
+                ),
+              ],
+              landings: [
+                LineUpLanding(
+                  id: '${id}l',
+                  ability: PlacedAbility(
+                    id: '${id}l',
+                    data: smoke,
+                    position: const Offset(760, 560),
+                    lineUpID: '${id}l',
+                  ),
+                ),
+              ],
+              links: [
+                LineUpLink(
+                  id: '${id}k',
+                  originId: '${id}o',
+                  landingId: '${id}l',
+                ),
+              ],
+            ));
+        world.settle(const Duration(seconds: 30));
+      }
+
+      place('z');
+      place('b');
+      List<String> links() => [
+            for (final link in editor.container.read(lineUpProvider).links)
+              link.id,
+          ];
+      expect(links(), ['zk', 'bk']);
+      LiveLineupGroup onServer(String id) =>
+          world.server.rows[strategyId]!.lineupGroup(id)! as LiveLineupGroup;
+
+      world.store.close();
+      world.settle();
+      world.server.teammate(
+        strategyId,
+        store.LineupGroupReorderOp(
+          opId: 'teammate-raises-zk',
+          lineupPublicId: 'zk',
+          pagePublicId: pageId,
+          sortIndex: onServer('bk').sortIndex + 1,
+          expectedLineupRevision: onServer('zk').revision,
+        ),
+      );
+      final reopened = editor.reopen(storage);
+
+      Reading<PageContent>? read;
+      reopened.store.readPage(strategyId, pageId).then((value) => read = value);
+      reopened.async.flushMicrotasks();
+      final stored = [
+        ...(read! as Found<PageContent>)
+            .value
+            .lineupGroups
+            .whereType<LiveLineupGroup>(),
+      ]..sort((a, b) => a.sortIndex.compareTo(b.sortIndex));
+      expect([for (final group in stored) group.publicId], ['bk', 'zk']);
+      expect(links(), ['bk', 'zk']);
+      editor.expectSaved();
+      reopened.sender.dispose();
+      reopened.store.close();
+      editor.dispose();
+    }, addStrategy: false, storage: storage);
+  });
+
+  test(
       'after a commit lands but is reported in doubt, a reopen re-takes the '
       'base, and the held canvas saves with each item once and nothing '
       'undone', () {
@@ -2188,6 +2302,12 @@ void main() {
         onServer.page(pageId)!.toJson(),
         containsPair('isAttack', false),
       );
+      final storedOrder = [
+        for (final row in inStore.elements.whereType<LiveElement>())
+          (row.sortIndex, row.publicId),
+      ]..sort((a, b) => a.$1.compareTo(b.$1));
+      expect(editor.agents, ['x', 'a1']);
+      expect([for (final (_, id) in storedOrder) id], editor.agents);
       reopened.sender.dispose();
       reopened.store.close();
       editor.dispose();
