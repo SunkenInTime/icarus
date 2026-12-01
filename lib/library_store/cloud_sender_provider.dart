@@ -145,15 +145,15 @@ class SenderRuns extends Notifier<SenderRun> {
 
   void began() => state = const SenderRunning();
 
-  SenderRun threw(CloudSender sender, Object error, StackTrace stack) {
+  SenderRun threw(Object error, StackTrace stack) {
     final next = switch (state) {
-      SenderRestarted() when sender.looks < 2 => SenderStopped('$error'),
-      _ => SenderRestarted('$error'),
+      SenderRunning() => SenderRestarted('$error'),
+      SenderRestarted() || SenderStopped() => SenderStopped('$error'),
     };
     AppErrorReporter.reportError(
       switch (next) {
-        SenderStopped() => 'The cloud sender threw again before it finished a '
-            'pass, so sending stopped until Icarus restarts: $error',
+        SenderStopped() => 'The cloud sender threw a second time in this run, '
+            'so sending stopped until Icarus restarts: $error',
         _ => 'The cloud sender threw, so a new one starts from what the store '
             'holds: $error',
       },

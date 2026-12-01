@@ -9,7 +9,7 @@
   {"tapIcon": "x", "optional": true},
   {"waitSettled": 60},
   {"storeExpect": true},
-  {"expectAgents": 2, "seconds": 20},
+  {"expectAgents": 4, "seconds": 20},
   {"expectSyncTooltip": "Synced", "seconds": 60},
   {"storeNothingQueued": true},
   {"hoverAt": [28, 142]},

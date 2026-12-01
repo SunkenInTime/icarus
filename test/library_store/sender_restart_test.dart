@@ -298,9 +298,8 @@ void main() {
   });
 
   test(
-      'a new sender that throws before it finishes a pass stops sending: '
-      'nothing more is sent, nothing leaves the queue, and the run says '
-      'stopped', () async {
+      'a new sender that throws straight away stops sending: nothing more is '
+      'sent, nothing leaves the queue, and the run says stopped', () async {
     await open();
     await adopted();
     final first = sender();
@@ -329,6 +328,51 @@ void main() {
       contains('move-2'),
     );
     expect(identical(sender(), second), isTrue);
+  });
+
+  test(
+      'a second throw stops sending even after the restarted sender has run '
+      'clean for many passes: no third sender, and no read or send after it',
+      () async {
+    await open();
+    await adopted();
+    final begun = <CloudSender>[];
+    container.listen<CloudSender?>(cloudSenderProvider, (_, next) {
+      if (next != null && !begun.contains(next)) begun.add(next);
+    }, fireImmediately: true);
+    final first = sender();
+    faults.left = 1;
+    first.wake();
+    await _until('a new sender', () => !identical(sender(), first));
+    final second = sender();
+    await commitMove('move-6', to: 6);
+    await _until('move-6 sent', () => server.log.contains('send move-6'));
+    while (second.looks < 12) {
+      second.wake();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(container.read(senderRunProvider), isA<SenderRestarted>());
+
+    faults.left = 1;
+    second.wake();
+    await _until('the second sender to end', () => second.ended != null);
+    expect(container.read(senderRunProvider), isA<SenderStopped>());
+    expect(_threwReports(), [
+      contains('a new one starts'),
+      contains('a second time in this run'),
+    ]);
+    final reads = server.readCalls.length;
+    final sends = server.log.length;
+    await commitMove('move-7', to: 7);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect(identical(sender(), second), isTrue);
+    expect(begun, hasLength(2));
+    expect(server.readCalls, hasLength(reads));
+    expect(server.log, hasLength(sends));
+    expect(
+      [for (final entry in (await queue()).queue.entries) entry.id],
+      contains('move-7'),
+    );
   });
 
   test(

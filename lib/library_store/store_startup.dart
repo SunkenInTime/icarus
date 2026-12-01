@@ -61,9 +61,7 @@ void beginCloudSender(
       unawaited(sender.done.then((_) {
         if (sender.threw case (:final error, :final stack)
             when identical(container.read(cloudSenderProvider), sender)) {
-          if (container
-                  .read(senderRunProvider.notifier)
-                  .threw(sender, error, stack)
+          if (container.read(senderRunProvider.notifier).threw(error, stack)
               case SenderRestarted()) {
             container.invalidate(cloudSenderProvider);
             begin(store);

@@ -615,6 +615,40 @@ void main() {
   });
 
   test(
+      'Try again with a page watched: the new sender on the reopened store '
+      'reads the watched page once, and nothing more until the watch answers',
+      () async {
+    await open(cloud: true);
+    final first = container.read(cloudSenderProvider)!;
+    first.adopt(strategyId);
+    await _until('the adoption', () => !first.adopting(strategyId));
+    await pageShown(first);
+    final page = ReadOfPage(serverRows().pages.first.publicId);
+    container.read(storeLiveResultsProvider)
+      ..liveOpened(strategyId, page)
+      ..liveArrived(
+        strategyId,
+        page,
+        servedAccount,
+        server.answerNow(ReadCall(strategyId, page.page, servedAccount)),
+      );
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    await loseASave();
+
+    final before = server.readCalls.length;
+    await (onStore()! as LibraryNotServed).tryAgain();
+    await _until(
+      'a new sender',
+      () => !identical(container.read(cloudSenderProvider), first),
+    );
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect(
+      [for (final call in server.readCalls.skip(before)) call.page],
+      [page.page],
+    );
+  });
+
+  test(
       'with the library store off and the cloud sender on, a sender write '
       'whose answer is lost leaves the Hive library served', () async {
     final stores = openStores(
