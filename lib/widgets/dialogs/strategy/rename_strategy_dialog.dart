@@ -68,7 +68,8 @@ class _RenameStrategyDialogState extends ConsumerState<RenameStrategyDialog> {
         error: redactSyncDiagnosticText(error),
         stackTrace: stackTrace,
       );
-      if (isTypedConvexForbiddenError(error)) {
+      if (isTypedConvexForbiddenError(error) ||
+          isTypedConvexNotFoundError(error)) {
         _close();
         _toast(l10n.quickSwitcherCannotRename);
       } else {
@@ -80,11 +81,14 @@ class _RenameStrategyDialogState extends ConsumerState<RenameStrategyDialog> {
     switch (answer) {
       case StrategyRenamed():
         _close();
-      case StrategyRenameRefused(why: final EditRefusedWithReason why):
-        _close();
+      case StrategyRenameRefused(:final why):
+        if (why is EditRefusedWithReason) {
+          _close();
+        } else {
+          _keepOpen();
+        }
         _toast(editRefusedWords(l10n, why));
-      case StrategyRenameRefused(why: EditRefusedWithoutReason()) ||
-            StrategyNotRenamed():
+      case StrategyNotRenamed():
         _keepOpen();
         _toast(l10n.renameStrategyFailed);
       case StrategyNotRenamedAndTold():

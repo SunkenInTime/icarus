@@ -32,6 +32,7 @@ final _at = DateTime.utc(2026, 12, 1);
 
 const _cannotRename = "You can't rename this strategy.";
 const _notRenamed = "The strategy wasn't renamed. Try again.";
+const _roleUnknown = "That change wasn't made. Try again.";
 const _viewOnly =
     "You can only view this strategy now, so that change wasn't made.";
 
@@ -215,6 +216,27 @@ void main() {
   });
 
   testWidgets(
+      'a rename of a strategy the owner deleted closes the dialog and says it '
+      'cannot be renamed', (tester) async {
+    await _openDialog(tester, overrides: [
+      strategyProvider.overrideWith(_InLibrary.new),
+      convexStrategyRepositoryProvider.overrideWithValue(_Server(
+        answer: () async => throw const ConvexFunctionException(
+          code: ConvexErrorCode.notFound,
+          rawCode: 'NOT_FOUND',
+          message: 'Strategy not found: strategy-a',
+        ),
+      )),
+    ]);
+    await _pressRename(tester);
+
+    expect(_dialogOpen(), isFalse);
+    expect(find.text(_cannotRename), findsOneWidget);
+    expect(_renameWarnings(), hasLength(1));
+    await _letToastsClose(tester);
+  });
+
+  testWidgets(
       'a rename that fails for any other reason keeps the dialog and the typed '
       'name, and says to try again', (tester) async {
     await _openDialog(tester, overrides: [
@@ -272,7 +294,8 @@ void main() {
 
   testWidgets(
       'a rename the library store refuses before the role is known keeps the '
-      'dialog and the typed name, and says to try again', (tester) async {
+      'dialog and the typed name, and says the change was not made',
+      (tester) async {
     final store = await _emptyStore(tester);
     await _openDialog(tester, overrides: [
       strategyProvider.overrideWith(_OpenInCloud.new),
@@ -283,7 +306,7 @@ void main() {
 
     expect(_dialogOpen(), isTrue);
     expect(_typedName(tester), 'Retake');
-    expect(find.text(_notRenamed), findsOneWidget);
+    expect(find.text(_roleUnknown), findsOneWidget);
     await _letToastsClose(tester);
   });
 
