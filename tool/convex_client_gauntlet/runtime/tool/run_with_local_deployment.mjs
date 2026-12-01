@@ -44,6 +44,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { deploy, startBackend } from "../../../convex_cost/lib/backend.mjs";
 
 const runtimeDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoDir = path.resolve(runtimeDir, "../../..");
@@ -63,15 +64,18 @@ const workDir = fs.mkdtempSync(
 );
 const reportPath = path.join(workDir, "report.json");
 let backend = null;
-// The deployment's own output and function logs, last part only, printed
-// when the gauntlet fails.
+let logs = null;
+// The deployment's function logs, last part only, printed when the gauntlet
+// fails.
 let backendLog = "";
 
 try {
   const { privateKey, jwks } = makeIssuerKey();
   makeProject(jwks);
-  backend = spawnDeployment();
-  await deploymentReady(backend);
+  backend = await startBackend({ port });
+  deploy({ url: backend.url, adminKey: backend.adminKey, projectDir: workDir });
+  logs = tailLogs(backend);
+  console.log(`Local deployment ready at ${deploymentUrl}`);
   const tokens = [mintToken(privateKey), mintToken(privateKey)];
   const report = await runGauntlet(tokens);
   if (process.env.GAUNTLET_REPORT) {
@@ -91,7 +95,8 @@ try {
   }
   throw error;
 } finally {
-  if (backend !== null) await stopDeployment(backend);
+  if (logs !== null) await stopProcess(logs);
+  if (backend !== null) await backend.stop();
   fs.rmSync(workDir, { recursive: true, force: true });
 }
 
@@ -154,42 +159,20 @@ function mintToken(privateKey, lifetimeSeconds = 2 * 60 * 60) {
   return `${header}.${payload}.${signature}`;
 }
 
-// Never let the copy reach a cloud deployment: anonymous mode, and no
-// deployment variables from the caller's environment.
-function deploymentEnv() {
-  const env = { ...process.env, CONVEX_AGENT_MODE: "anonymous" };
+// Streams the deployment's function logs into [backendLog] for the whole run.
+function tailLogs({ url, adminKey }) {
+  const env = { ...process.env, CONVEX_SELF_HOSTED_URL: url, CONVEX_SELF_HOSTED_ADMIN_KEY: adminKey };
   for (const name of Object.keys(env)) {
-    if (/^CONVEX_(DEPLOYMENT|DEPLOY_KEY|SELF_HOSTED_|URL$)/.test(name)) delete env[name];
+    if (/^CONVEX_(DEPLOYMENT|DEPLOY_KEY|URL$)/.test(name)) delete env[name];
   }
-  return env;
-}
-
-function spawnDeployment() {
-  const child = spawn(
-    process.execPath,
-    [
-      path.join(repoDir, "node_modules/convex/bin/main.js"),
-      "dev",
-      "--typecheck",
-      "disable",
-      "--codegen",
-      "disable",
-      "--tail-logs",
-      "always",
-      "--local-cloud-port",
-      String(port),
-      "--local-site-port",
-      String(port + 1),
-    ],
-    {
-      cwd: workDir,
-      env: deploymentEnv(),
-      stdio: ["ignore", "pipe", "pipe"],
-      detached: process.platform !== "win32",
-    },
-  );
+  const child = spawn(process.execPath, [path.join(repoDir, "node_modules/convex/bin/main.js"), "logs"], {
+    cwd: workDir,
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: process.platform !== "win32",
+  });
   // Keeps draining both pipes for the whole run: a full pipe would stall
-  // the deployment.
+  // the stream.
   const onData = (chunk) => {
     backendLog = (backendLog + chunk).slice(-40_000);
   };
@@ -198,19 +181,7 @@ function spawnDeployment() {
   return child;
 }
 
-async function deploymentReady(child) {
-  const deadline = Date.now() + 180_000;
-  while (!backendLog.includes("Convex functions ready!")) {
-    if (child.exitCode !== null) throw new Error(`convex dev exited with ${child.exitCode}`);
-    // convex dev marks a failed push with this cross and waits for edits.
-    if (backendLog.includes("✘")) throw new Error("convex dev could not push the functions");
-    if (Date.now() > deadline) throw new Error("convex dev was not ready after 180 s");
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  }
-  console.log(`Local deployment ready at ${deploymentUrl}`);
-}
-
-async function stopDeployment(child) {
+async function stopProcess(child) {
   const exited =
     child.exitCode !== null || child.signalCode !== null
       ? Promise.resolve()
@@ -218,7 +189,7 @@ async function stopDeployment(child) {
   if (process.platform === "win32") {
     spawnSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore" });
   } else {
-    // convex dev stops its backend on SIGINT; the group catches a straggler.
+    // The log stream stops on SIGINT; the group catches a straggler.
     try {
       process.kill(-child.pid, "SIGINT");
     } catch {}

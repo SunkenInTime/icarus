@@ -21,8 +21,9 @@ copy of the wire format. This package stays for comparing Convex clients.
 `tool/run_with_local_deployment.mjs` does the whole run, on Linux or macOS,
 with no Supabase project and no credentials. It copies `convex/` into a
 temporary directory, replaces the copy's `auth.config.ts` with one issuer
-whose key it generates and never writes down, starts an anonymous local
-deployment from the copy, mints two access tokens, and runs
+whose key it generates and never writes down, deploys the copy to the
+local backend release the cost lane pins (`tool/convex_cost/lib/backend.mjs`),
+mints two access tokens, and runs
 `test/live_deployment_test.dart` when `GAUNTLET_ADAPTER` names a client
 (`convex_flutter` or `dartvex`), starting it again after the checkpoint. The
 repository's `convex/auth.config.ts` is never touched. The test loads the
