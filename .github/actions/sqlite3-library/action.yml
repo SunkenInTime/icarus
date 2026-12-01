@@ -22,9 +22,14 @@ runs:
     # The file comes from the sqlite3 version in the lockfile and the runner's
     # OS and architecture; the SDK is in the key because the SDK's hooks
     # runner decides where the folder is.
-    - name: Cache The SQLite Library
+    #
+    # Restore and save are separate steps rather than one cache step: when
+    # this action runs inside another composite action, as it does from
+    # setup-flutter, the cache step's post-job save reports that the folder
+    # does not exist while it is still there, and saves nothing.
+    - name: Restore The SQLite Library
       id: cache
-      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: ${{ inputs.package-dir }}/.dart_tool/hooks_runner/shared/sqlite3/build/download-*
         key: sqlite3-library-${{ runner.os }}-${{ runner.arch }}-${{ inputs.package-dir }}-${{ hashFiles(format('{0}/pubspec.lock', inputs.package-dir), '.fvmrc') }}
@@ -71,3 +76,10 @@ runs:
           Write-Host "$($file.FullName)"
           Write-Host "  sha256 $sha, written $written"
         }
+
+    - name: Save The SQLite Library
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ inputs.package-dir }}/.dart_tool/hooks_runner/shared/sqlite3/build/download-*
+        key: ${{ steps.cache.outputs.cache-primary-key }}
