@@ -799,8 +799,8 @@ class CloudMediaUploadQueueNotifier
     final job = _getJob(assetPublicId);
     if (job == null || job.referenceDurable) return;
     if (!await _discardStaged(job) && identical(_getJob(job.jobId), job)) {
-      _discardOwed[durableCloudMediaOutboxStorageKey(job)] =
-          _OwedDiscard.cancelledPlacement;
+      _owe(durableCloudMediaOutboxStorageKey(job),
+          _OwedDiscard.cancelledPlacement);
     }
   }
 
@@ -877,7 +877,7 @@ class CloudMediaUploadQueueNotifier
     } finally {
       for (final key in owed) {
         if (_jobsByStorageKey.containsKey(key)) {
-          _discardOwed[key] = _OwedDiscard.discardedStrategy;
+          _owe(key, _OwedDiscard.discardedStrategy);
         }
       }
       _refreshState();
@@ -1534,6 +1534,9 @@ class CloudMediaUploadQueueNotifier
     if (minimumDelay != null && delay < minimumDelay) {
       delay = minimumDelay;
     }
+    if (jobs.length < allJobs.length && delay > _blockedRetryDelay) {
+      delay = _blockedRetryDelay;
+    }
     _logMedia(
         'retry.scheduled delayMs=${delay.inMilliseconds} jobs=${jobs.length}');
     _retryTimer = Timer(delay, () => unawaited(retryNow()));
@@ -1892,7 +1895,9 @@ class CloudMediaUploadQueueNotifier
             _jobsByStorageKey[key] = job;
             if (job.referenceDurable) {
               _leftByAnEarlierRun.remove(key);
-              _discardOwed.remove(key);
+              if (_discardOwed[key] == _OwedDiscard.cancelledPlacement) {
+                _discardOwed.remove(key);
+              }
             }
           }
           for (final key in keys) {
@@ -1994,6 +1999,15 @@ class CloudMediaUploadQueueNotifier
           throw _OutboxNotSaved(error);
         }
       });
+
+  void _owe(String key, _OwedDiscard owed) {
+    _discardOwed[key] = owed;
+    final attempt = _attempt;
+    if (attempt != null &&
+        durableCloudMediaOutboxStorageKey(attempt.job) == key) {
+      attempt.halt(_Stop.stopped);
+    }
+  }
 
   void _stopAttemptWhoseJobChanged() {
     final attempt = _attempt;
