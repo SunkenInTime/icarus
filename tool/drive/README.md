@@ -4,7 +4,7 @@ A driver build is the desktop app with `lib/dev/drive/drive.dart` compiled in. I
 
 A run passes only when every instance finished its script with `SUMMARY ... CLEAN` and quit before the timeout. The Linux runner also needs the app's exit code to be 0. `run.ps1` doesn't check it, because Windows builds don't report a trustworthy one. Flutter errors, items drawn away from their saved positions, failed steps and cloud work that never settles all fail it.
 
-Every error or warning the app reports to its in-app log during a run (`AppErrorReporter`) is written to the run's log as it happens, as a `REPORT` line with its source, message, error and the first lines of its stack, and a `REPORTS n` line just before `SUMMARY` counts them. They don't fail a run: some are expected in passing runs, such as a write the old queue refuses with no prompt. An uncaught error, including one that ends a loop like the store's sender, shows here and nowhere else in the log.
+Every error or warning the app reports to its in-app log during a run (`AppErrorReporter`) is written to the run's log as it happens, as a `REPORT` line with its source, message, error and the first lines of its stack, and a `REPORTS n` line just before `SUMMARY` counts them. They don't fail a run: some are expected in passing runs, such as a write the old queue refuses with no prompt. An uncaught error, including one that ends a loop like the store's sender, shows here and nowhere else in the log. On desktop the log file is written the moment a report is made, so a run the runner kills mid-step keeps it; on the web it waits for the end of the step, like every other line.
 
 ## Tapping by text, key or icon
 

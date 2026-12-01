@@ -378,6 +378,7 @@ final _reportsSeen = <String, int>{};
 
 void _logReports(ProviderContainer c) {
   void take(List<DebugLogEntry> entries) {
+    final before = _reports;
     for (final entry in entries) {
       if (entry.level == DebugLogLevel.info) continue;
       final key = '${entry.timestamp.microsecondsSinceEpoch} ${entry.dedupeKey}';
@@ -390,6 +391,9 @@ void _logReports(ProviderContainer c) {
         '${entry.errorText == null ? '' : ' (${entry.errorText})'}'
         '${entry.stackTrace == null ? '' : ' @ ${_lines(entry.stackTrace!, 8, ' | ')}'}',
       );
+    }
+    if (_reports != before && DriveHost.desktop) {
+      _host.writeLogNow('${_entries.join('\n')}\n');
     }
   }
 
