@@ -28,5 +28,10 @@
     "seed": 75805,
     "cause": "#1006 (F): a page delete that keeps the page's revision overwrites the model's server history at that (row, life, revision)",
     "failsWith": "op15 justified PageTarget(page-a) at 2 with content the server did not hold then"
+  },
+  {
+    "seed": 81670,
+    "cause": "#1054: a discarded page add whose answer may have landed draws the strategy below a revision the server confirmed",
+    "failsWith": "user UserDiscarded op4 drew the strategy at 1 of life 1767322800000, below 2 of life 1767322800000, which the server confirmed to this client"
   }
 ]
