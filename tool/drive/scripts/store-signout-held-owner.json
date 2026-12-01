@@ -42,7 +42,7 @@
   {"hoverAt": [800, 450]},
   {"tapIcon": "house300"},
   {"waitText": "Changes waiting for you", "seconds": 30},
-  {"waitText": "A teammate changed the same thing first, so 1 change wasn't sent. It stays on this computer. You can leave and come back to this later.", "seconds": 5},
+  {"waitText": "A teammate changed the same thing first. The page shows their version; yours is kept here until you discard it. You can leave and come back to this later.", "seconds": 5},
   {"expectText": "Retry sync", "count": 0},
   {"shot": "{out}/owner-3-leave-prompt.png"},
   {"tapText": "Leave anyway"},
