@@ -803,7 +803,7 @@
   "tool/convex_client_gauntlet/runtime/lib/transport.dart": 3,
   "tool/convex_client_gauntlet/runtime/lib/workload.dart": 21,
   "tool/convex_client_gauntlet/runtime/test/live_deployment_test.dart": 7,
-  "tool/convex_client_gauntlet/runtime/tool/run_with_local_deployment.mjs": 51,
+  "tool/convex_client_gauntlet/runtime/tool/run_with_local_deployment.mjs": 49,
   "tool/convex_client_gauntlet/test/full_spec_gate_test.dart": 3,
   "tool/convex_cost/lib/backend.mjs": 20,
   "tool/convex_cost/lib/content.mjs": 15,
