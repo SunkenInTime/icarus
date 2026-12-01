@@ -491,7 +491,7 @@
   "lib/widgets/sidebar_widgets/custom_shape_tools.dart": 6,
   "lib/widgets/sidebar_widgets/drawing_tools.dart": 1,
   "lib/widgets/sidebar_widgets/vision_cone_tools.dart": 1,
-  "lib/widgets/strategy_access_watcher.dart": 23,
+  "lib/widgets/strategy_access_watcher.dart": 19,
   "lib/widgets/strategy_edit_boundary.dart": 1,
   "lib/widgets/strategy_presence.dart": 32,
   "lib/widgets/strategy_quick_switcher.dart": 9,

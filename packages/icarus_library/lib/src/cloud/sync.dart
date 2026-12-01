@@ -154,6 +154,21 @@ final class Tally {
 
   static Standing _worse(Standing a, Standing b) => a.index >= b.index ? a : b;
 
+  Tally get forSync => switch (this) {
+    Tally(standing: Standing.deletedOnServer, unsentWork: 0) => Tally.empty,
+    Tally(standing: Standing.editAccessLost, unsentWork: 0) => Tally(
+      standing: Standing.good,
+      waiting: waiting,
+      attention: attention,
+      unreadable: unreadable,
+      readsOwed: readsOwed,
+      readsRefused: readsRefused,
+      setAside: setAside,
+      notYetRead: notYetRead,
+    ),
+    _ => this,
+  };
+
   Map<String, Object?> toJson() => {
     'standing': standing.name,
     if (waiting.isNotEmpty)
@@ -270,24 +285,23 @@ SyncState syncStateOf(
   required Network network,
   required SignedIn signedIn,
 }) {
+  final counted = tally.forSync;
   final face = switch ((owner, signedIn)) {
     (OwnerUnreadable(), _) => Face.ownerUnreadable,
     (_, SignedOut()) => Face.signedOut,
     (OwnedBy(account: final whose), SignedInAs(:final account))
         when whose != account =>
-      tally.standing == Standing.held
+      counted.standing == Standing.held
           ? Face.heldForAnotherAccount
           : Face.notThisAccount,
-    _ => _ownFace(tally, network),
+    _ => _ownFace(counted, network),
   };
-  return face == null ? const AllSaved() : Outstanding(face, tally);
+  return face == null ? const AllSaved() : Outstanding(face, counted);
 }
 
 Face? _ownFace(Tally tally, Network network) => switch (tally) {
-  Tally(standing: Standing.deletedOnServer, unsentWork: 0) => null,
   Tally(standing: Standing.deletedOnServer) => Face.deletedOnServer,
-  Tally(standing: Standing.editAccessLost, unsentWork: > 0) =>
-    Face.editAccessLost,
+  Tally(standing: Standing.editAccessLost) => Face.editAccessLost,
   Tally(standing: Standing.held) => Face.unreadableWork,
   Tally(standing: Standing.upgradeRequired) => Face.upgradeRequired,
   Tally(unreadable: > 0) || Tally(readsRefused: > 0) => Face.unreadableWork,
@@ -361,7 +375,8 @@ AccountSync accountSyncState(
   var mine = Tally.empty;
   var ownerUnreadable = Tally.empty;
   final others = <Account, Tally>{};
-  for (final (:owner, :tally) in strategies) {
+  for (final (:owner, tally: whole) in strategies) {
+    final tally = whole.forSync;
     switch (owner) {
       case OwnedBy(:final account) when account == signedInAs:
         mine = mine.plus(tally);

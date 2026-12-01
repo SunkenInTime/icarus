@@ -139,6 +139,8 @@ final cloudMediaAccountIdProvider = Provider<String?>(
   (ref) => ref.watch(authProvider.select((state) => state.user?.id)),
 );
 
+enum UploadsDiscarded { allRemoved, someKept, removalFailed }
+
 enum _MediaOutboxMutation { write, remove }
 
 final class CloudMediaDeadlines {
@@ -796,7 +798,7 @@ class CloudMediaUploadQueueNotifier
   /// the changes of a strategy that account lost. An upload a remaining
   /// change refers to stays. Nothing goes unless [accountId] is still the
   /// one signed in. Returns whether nothing failed.
-  Future<bool> discardUnreferencedJobs(
+  Future<UploadsDiscarded> discardUnreferencedJobs(
     String strategyPublicId, {
     required String accountId,
   }) async {
@@ -815,9 +817,11 @@ class CloudMediaUploadQueueNotifier
           keptForTheStore: () => keptForTheStore = true,
         );
       }
-      return !keptForTheStore;
+      return keptForTheStore
+          ? UploadsDiscarded.someKept
+          : UploadsDiscarded.allRemoved;
     } catch (_) {
-      return false;
+      return UploadsDiscarded.removalFailed;
     } finally {
       _refreshState();
     }

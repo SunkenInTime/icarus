@@ -295,7 +295,12 @@ Future<HeldChoice> giveUpHeldWork(
       return const ChoiceNotSaved('the store could not be read');
   }
   final held = _heldFromServer(cloud, reader);
-  if (held.isEmpty) return const NothingHeld();
+  if (held.isEmpty) {
+    return cloud.owner == reader &&
+            cloud.queue.entries.any((entry) => entry is PendingOp)
+        ? const ChoiceNotSaved('work is waiting that the store does not hold')
+        : const NothingHeld();
+  }
   return choiceOf(
     await store.record(reader, strategyId, [
       for (final opId in held) UserDiscarded(opId),

@@ -1209,8 +1209,7 @@ final class Model {
     final quiet =
         client.queue.strategy.setAside.count == 0 &&
         switch (standingOf(client.queue)) {
-          Standing.deletedOnServer =>
-            !client.queue.entries.any((entry) => entry is PendingOp),
+          Standing.deletedOnServer => client.queue.entries.isEmpty,
           _ =>
             client.queue.entries.isEmpty &&
                 ![

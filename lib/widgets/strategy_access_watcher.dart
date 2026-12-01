@@ -95,15 +95,15 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
       await ref.read(convexStrategyRepositoryProvider).fetchShell(strategyId);
       return _Recheck.openAgain;
     } catch (error) {
-      return isTypedConvexForbiddenError(error) && sameAccount()
+      return (isTypedConvexForbiddenError(error) ||
+                  isTypedConvexNotFoundError(error)) &&
+              sameAccount()
           ? _Recheck.refused
           : _Recheck.unsure;
     }
   }
 
-  /// Discards [accountId]'s unsent work for [strategyId] once the server
-  /// has refused it again, and says what happened otherwise.
-  Future<void> _discard(String strategyId, String accountId) async {
+  Future<_AfterDiscard> _discard(String strategyId, String accountId) async {
     final l10n = context.l10n;
     void tell(String message) => Settings.showToast(
           message: message,
@@ -112,10 +112,10 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
     switch (await _recheck(strategyId, accountId)) {
       case _Recheck.openAgain:
         tell(l10n.strategyAccessCanOpenAgain);
-        return;
+        return _AfterDiscard.leave;
       case _Recheck.unsure:
         tell(l10n.strategyAccessCouldNotConfirm);
-        return;
+        return _AfterDiscard.leave;
       case _Recheck.refused:
         break;
     }
@@ -124,7 +124,7 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
         .discardUnsendableWork(strategyId, accountId: accountId);
     if (!removed) {
       tell(l10n.strategyAccessDiscardNotSaved);
-      return;
+      return _AfterDiscard.leave;
     }
     final store = switch (ref.read(libraryStoreProvider)) {
       LibraryStoreReady(:final store) => store,
@@ -139,21 +139,28 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
           break;
         case ChoiceNotSaved():
           tell(l10n.strategyAccessDiscardNotSaved);
-          return;
+          return _AfterDiscard.stay;
         case ChoiceInDoubt():
           tell(l10n.strategyAccessDiscardInDoubt);
-          return;
+          return _AfterDiscard.leave;
       }
     }
-    await ref
+    switch (await ref
         .read(cloudMediaUploadQueueProvider.notifier)
-        .discardUnreferencedJobs(strategyId, accountId: accountId);
+        .discardUnreferencedJobs(strategyId, accountId: accountId)) {
+      case UploadsDiscarded.allRemoved:
+        return _AfterDiscard.leave;
+      case UploadsDiscarded.removalFailed:
+        tell(l10n.strategyAccessDiscardInDoubt);
+        return _AfterDiscard.leave;
+      case UploadsDiscarded.someKept:
+        break;
+    }
     final kept = {
       for (final job in ref.read(cloudMediaUploadQueueProvider).jobs)
         if (job.accountId == accountId && job.strategyPublicId == strategyId)
           job.assetPublicId,
     };
-    if (kept.isEmpty) return;
     final inUse = store != null &&
         (await picturesHeld(store, strategyId, kept)).held.containsAll(kept);
     Settings.showToast(
@@ -162,6 +169,23 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
           : l10n.strategyAccessDiscardImagesKept(kept.length),
       backgroundColor: Settings.tacticalVioletTheme.primary,
     );
+    return _AfterDiscard.leave;
+  }
+
+  Future<_AfterDiscard> _discardOrTell(
+    String strategyId,
+    String accountId,
+  ) async {
+    final l10n = context.l10n;
+    try {
+      return await _discard(strategyId, accountId);
+    } catch (_) {
+      Settings.showToast(
+        message: l10n.strategyAccessDiscardInDoubt,
+        backgroundColor: Settings.tacticalVioletTheme.destructive,
+      );
+      return _AfterDiscard.leave;
+    }
   }
 
   Future<void> _showAccessLost() async {
@@ -176,54 +200,57 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
         open.strategyId == strategyId ? open.strategyName?.trim() : null;
     final accountId = ref.read(strategyOpQueueProvider).accountId;
     final l10n = context.l10n;
-    bool? discard;
     try {
-      discard = await showShadDialog<bool>(
+      var discarding = false;
+      await showShadDialog<void>(
         context: context,
         barrierDismissible: false,
-        builder: (context) => Consumer(
-          builder: (context, ref, _) {
-            final unsent = _unsentChanges(ref, strategyId, accountId);
-            return ShadDialog.alert(
-              title: Text(l10n.strategyAccessLostTitle),
-              description: Text(
-                name == null || name.isEmpty
-                    ? l10n.strategyAccessLostBodyUnnamed(unsent)
-                    : l10n.strategyAccessLostBodyNamed(name, unsent),
-              ),
-              actions: [
-                if (unsent > 0)
-                  ShadButton.destructive(
-                    key: const ValueKey('access-lost-discard'),
-                    onPressed: () => Navigator.of(context).pop(true),
-                    child: Text(l10n.commonDiscard),
-                  ),
-                ShadButton(
-                  onPressed: () => Navigator.of(context).pop(false),
-                  child: Text(l10n.strategyAccessBackToLibrary),
+        builder: (context) => StatefulBuilder(
+          builder: (context, setDialog) => Consumer(
+            builder: (context, ref, _) {
+              final unsent = _unsentChanges(ref, strategyId, accountId);
+              return ShadDialog.alert(
+                title: Text(l10n.strategyAccessLostTitle),
+                description: Text(
+                  name == null || name.isEmpty
+                      ? l10n.strategyAccessLostBodyUnnamed(unsent)
+                      : l10n.strategyAccessLostBodyNamed(name, unsent),
                 ),
-              ],
-            );
-          },
+                actions: [
+                  if (unsent > 0)
+                    ShadButton.destructive(
+                      key: const ValueKey('access-lost-discard'),
+                      enabled: !discarding,
+                      onPressed: () async {
+                        setDialog(() => discarding = true);
+                        final after = strategyId == null || accountId == null
+                            ? _AfterDiscard.leave
+                            : await _discardOrTell(strategyId, accountId);
+                        if (!context.mounted) return;
+                        switch (after) {
+                          case _AfterDiscard.leave:
+                            Navigator.of(context).pop();
+                          case _AfterDiscard.stay:
+                            setDialog(() => discarding = false);
+                        }
+                      },
+                      child: Text(l10n.commonDiscard),
+                    ),
+                  ShadButton(
+                    enabled: !discarding,
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(l10n.strategyAccessBackToLibrary),
+                  ),
+                ],
+              );
+            },
+          ),
         ),
       );
     } finally {
       _showingAccessLost = false;
     }
     if (!mounted) return;
-    // Kept, they wait on this device: the library shows them, and leads
-    // back here.
-    if (discard == true && strategyId != null && accountId != null) {
-      try {
-        await _discard(strategyId, accountId);
-      } catch (_) {
-        Settings.showToast(
-          message: l10n.strategyAccessDiscardInDoubt,
-          backgroundColor: Settings.tacticalVioletTheme.destructive,
-        );
-      }
-      if (!mounted) return;
-    }
     // Whatever the reader had open over the editor (a lineup dialog, a
     // menu) goes first, so leaving takes the editor itself off the stack.
     final editorRoute = ModalRoute.of(context);
@@ -250,6 +277,8 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
     return widget.child;
   }
 }
+
+enum _AfterDiscard { leave, stay }
 
 /// What a second look at a refused strategy found.
 enum _Recheck {

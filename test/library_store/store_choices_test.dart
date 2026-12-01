@@ -306,7 +306,9 @@ void main() {
       });
     });
 
-    test('gives up nothing while the strategy is in good standing', () {
+    test(
+        'gives up nothing while the strategy is in good standing, and says '
+        'its waiting work was not given up', () {
       inWorld((world) {
         world.settle();
         world.sender.hold('the move waits');
@@ -322,7 +324,7 @@ void main() {
         world.settle();
 
         expect(counted, 0);
-        expect(chosen, isA<NothingHeld>());
+        expect(chosen, isA<ChoiceNotSaved>());
         expect(pending(world), ['move-1']);
         world.sender.release();
         world.settle(const Duration(seconds: 30));

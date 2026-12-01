@@ -5,6 +5,8 @@ import 'package:icarus/collab/collab_models.dart'
     show RemoteEditorSnapshot, RemoteStrategyHeader, RemoteStrategyShell;
 import 'package:icarus/collab/cloud_media_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
+import 'package:icarus/collab/store_batch.dart';
+import 'package:icarus/collab/store_reads.dart';
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart' show PlacedImage;
@@ -14,10 +16,14 @@ import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/strategy/store_save_facts.dart'
+    show StoreMatchesServer, storeAheadOfServerIn;
 import 'package:icarus/strategy/strategy_page_models.dart' show StrategySource;
 import 'package:icarus/widgets/strategy_access_watcher.dart';
 import 'package:icarus_library/icarus_library.dart'
     show
+        Account,
+        BatchRefusal,
         CloudStrategy,
         Found,
         LibraryStore,
@@ -25,9 +31,12 @@ import 'package:icarus_library/icarus_library.dart'
         MemoryStorage,
         PendingOp,
         Released,
+        SignedInAs,
+        Standing,
         StorageExisted,
         StoreOpened,
-        StoreNotOpened;
+        StoreNotOpened,
+        standingOf;
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:toastification/toastification.dart';
 
@@ -71,22 +80,25 @@ class _NothingInTheOldQueue extends StrategyOpQueueNotifier {
 }
 
 class _Refused extends Fake implements ConvexStrategyRepository {
+  _Refused(this.code);
+
+  final ConvexErrorCode code;
+
   @override
   Future<RemoteStrategyShell> fetchShell(
     String strategyPublicId, {
     String? shareToken,
   }) async =>
-      throw const ConvexFunctionException(
-        code: ConvexErrorCode.forbidden,
-        rawCode: 'FORBIDDEN',
-        message: 'Forbidden',
+      throw ConvexFunctionException(
+        code: code,
+        rawCode: code.wireName,
+        message: code.wireName,
       );
 }
 
 class _UploadsTheStoreDecides extends CloudMediaUploadQueueNotifier {
-  _UploadsTheStoreDecides(this.store, this.waiting);
+  _UploadsTheStoreDecides(this.waiting);
 
-  final LibraryStore store;
   final List<CloudMediaUploadJob> waiting;
 
   @override
@@ -94,10 +106,11 @@ class _UploadsTheStoreDecides extends CloudMediaUploadQueueNotifier {
       CloudMediaUploadQueueState(jobs: waiting, isProcessing: false);
 
   @override
-  Future<bool> discardUnreferencedJobs(
+  Future<UploadsDiscarded> discardUnreferencedJobs(
     String strategyPublicId, {
     required String accountId,
   }) async {
+    final store = (ref.read(libraryStoreProvider) as LibraryStoreReady).store;
     final kept = <CloudMediaUploadJob>[];
     for (final job in state.jobs) {
       if (job.strategyPublicId != strategyPublicId) {
@@ -109,18 +122,49 @@ class _UploadsTheStoreDecides extends CloudMediaUploadQueueNotifier {
       if (held.holds(job.assetPublicId) != false) kept.add(job);
     }
     state = CloudMediaUploadQueueState(jobs: kept, isProcessing: false);
-    return kept.every((job) => job.strategyPublicId != strategyPublicId);
+    return kept.every((job) => job.strategyPublicId != strategyPublicId)
+        ? UploadsDiscarded.allRemoved
+        : UploadsDiscarded.someKept;
   }
 }
 
-final class _Fixed extends LibraryStoreNotifier {
-  _Fixed(this.fixed);
+final class _Stores extends LibraryStoreNotifier {
+  _Stores(this.first);
 
-  final LibraryStoreState fixed;
+  final LibraryStore first;
 
   @override
-  LibraryStoreState build() => fixed;
+  LibraryStoreState build() => _ready(first);
+
+  void use(LibraryStore store) => state = _ready(store);
+
+  static LibraryStoreState _ready(LibraryStore store) => LibraryStoreReady(
+        const StoreDatabase('icarus-library'),
+        store,
+        const StorageExisted(),
+        const [],
+        () async => const Released(),
+      );
 }
+
+MemoryStorage _copyOf(MemoryStorage storage) => MemoryStorage({
+      for (final MapEntry(:key, :value) in storage.contents.entries)
+        key: {...value},
+    });
+
+Future<LibraryStore> _storeOn(
+        WidgetTester tester, MemoryStorage storage) async =>
+    (await tester.runAsync(() async {
+      final opened = await LibraryStore.open(
+        MemoryEngine(storage),
+        canRead: appCanRead,
+        build: 'test-build',
+      );
+      return switch (opened) {
+        StoreOpened(:final store) => store,
+        StoreNotOpened(:final problem) => throw StateError('$problem'),
+      };
+    }))!;
 
 CloudMediaUploadJob _upload(String strategy) => CloudMediaUploadJob(
       jobId: 'upload-$strategy',
@@ -163,35 +207,21 @@ Future<_Opened> _open(
   WidgetTester tester, {
   List<CloudMediaUploadJob> Function()? uploads,
   List<PlacedImage> images = const [],
+  MemoryStorage? storage,
+  ConvexErrorCode refusal = ConvexErrorCode.forbidden,
 }) async {
-  final storage = _accessLostWithWorkHeld(images: images);
-  final store = (await tester.runAsync(() async {
-    final opened = await LibraryStore.open(
-      MemoryEngine(storage),
-      canRead: appCanRead,
-      build: 'test-build',
-    );
-    return switch (opened) {
-      StoreOpened(:final store) => store,
-      StoreNotOpened(:final problem) => throw StateError('$problem'),
-    };
-  }))!;
+  final store = await _storeOn(
+    tester,
+    storage ?? _accessLostWithWorkHeld(images: images),
+  );
   final container = ProviderContainer(overrides: [
     remoteEditorSnapshotProvider.overrideWith(_Removed.new),
     strategyOpQueueProvider.overrideWith(_NothingInTheOldQueue.new),
     cloudMediaUploadQueueProvider.overrideWith(
-      () => _UploadsTheStoreDecides(store, uploads?.call() ?? const []),
+      () => _UploadsTheStoreDecides(uploads?.call() ?? const []),
     ),
-    convexStrategyRepositoryProvider.overrideWithValue(_Refused()),
-    libraryStoreProvider.overrideWith(
-      () => _Fixed(LibraryStoreReady(
-        const StoreDatabase('icarus-library'),
-        store,
-        const StorageExisted(),
-        const [],
-        () async => const Released(),
-      )),
-    ),
+    convexStrategyRepositoryProvider.overrideWithValue(_Refused(refusal)),
+    libraryStoreProvider.overrideWith(() => _Stores(store)),
   ]);
   addTearDown(container.dispose);
   await tester.runAsync(
@@ -363,5 +393,108 @@ void main() {
     expect(leaves, [1]);
     await _clearToasts(tester);
     await tester.runAsync(store.close);
+  });
+
+  testWidgets(
+      'a strategy deleted on the server, its edit held, is given up by '
+      'Discard and then reads as saved', (tester) async {
+    final storage = MemoryStorage();
+    inWorld((world) {
+      world.sender.hold('the move waits');
+      world.commitMove(1);
+      world.server.rows.remove(strategyId);
+      world.sender.release();
+      world.settle(const Duration(minutes: 2));
+      expect(standingOf(world.cloud().queue), Standing.deletedOnServer);
+    }, storage: storage);
+    final (:container, :store, :leaves) = await _open(
+      tester,
+      storage: storage,
+      refusal: ConvexErrorCode.notFound,
+    );
+    expect(await _pending(tester, store, strategyId), ['move-1']);
+
+    await _loseAccess(tester, container);
+    await _discard(tester);
+
+    expect(await _pending(tester, store, strategyId), isEmpty);
+    expect(
+      storeAheadOfServerIn(store, strategyId, SignedInAs(Account('account-a'))),
+      isA<StoreMatchesServer>(),
+    );
+    expect(_toastContaining("Couldn't"), findsNothing);
+    expect(leaves, [1]);
+    await _clearToasts(tester);
+    await tester.runAsync(store.close);
+  });
+
+  testWidgets(
+      'a press before the store records the refusal gives up nothing and '
+      'says so, and a press after it discards', (tester) async {
+    final later = MemoryStorage();
+    late final MemoryStorage early;
+    inWorld((world) {
+      world.settle();
+      world.sender.hold('the move waits');
+      world.commitMove(1);
+      world.settle();
+      early = _copyOf(later);
+      world.server
+        ..answerWith(
+          strategyId,
+          const StoreBatchRefusedWhole(BatchRefusal.editAccessRemoved,
+              point: stampedWhenAnswered),
+        )
+        ..overrideRead = (call) => const StoreReadRefused(
+              StoreReadRefusal.forbidden,
+              'forbidden',
+              point: stampedWhenAnswered,
+            );
+      world.sender.release();
+      world.settle(const Duration(minutes: 2));
+      expect(standingOf(world.cloud().queue), Standing.editAccessLost);
+    }, storage: later);
+    final (:container, :store, :leaves) = await _open(
+      tester,
+      storage: early,
+      uploads: () => [_upload(strategyId)],
+    );
+
+    await _loseAccess(tester, container);
+    await _discard(tester);
+    expect(
+      _toastContaining(
+        "Couldn't discard your changes. They're still on this computer.",
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Discard'), findsOneWidget);
+    expect(await _pending(tester, store, strategyId), ['move-1']);
+    expect(container.read(cloudMediaUploadQueueProvider).jobs, hasLength(1));
+    expect(leaves, isEmpty);
+    await _clearToasts(tester);
+
+    await tester.runAsync(store.close);
+    final refused = await _storeOn(tester, later);
+    (container.read(libraryStoreProvider.notifier) as _Stores).use(refused);
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(
+      find.text(
+        'The owner removed you from "Retake B", or stopped sharing it. '
+        "2 changes you made here haven't reached the cloud and can't be "
+        'saved.',
+      ),
+      findsOneWidget,
+    );
+    await _discard(tester);
+    expect(await _pending(tester, refused, strategyId), isEmpty);
+    expect(container.read(cloudMediaUploadQueueProvider).jobs, isEmpty);
+    expect(_toastContaining("Couldn't"), findsNothing);
+    expect(leaves, [1]);
+    await _clearToasts(tester);
+    await tester.runAsync(refused.close);
   });
 }
