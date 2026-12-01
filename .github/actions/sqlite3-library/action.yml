@@ -1,0 +1,85 @@
+name: Fetch The SQLite Library
+description: >-
+  Restore the prebuilt SQLite library that package:sqlite3's build hook
+  downloads, then run the hook once, retrying a failed download, so later
+  steps find the library in place. Expects FVM and the package's
+  dependencies to be set up already.
+
+inputs:
+  package-dir:
+    description: The package whose build hooks run, relative to the workspace.
+    default: .
+
+runs:
+  using: composite
+  steps:
+    # The hook keeps its download in the package's shared hook output,
+    # .dart_tool/hooks_runner/shared/sqlite3/build/download-<hash prefix>/,
+    # and reuses the file when its SHA-256 matches the hash the sqlite3
+    # release expects, downloading only otherwise. A restored file that is
+    # stale or damaged is therefore replaced, never used.
+    #
+    # The file comes from the sqlite3 version in the lockfile and the runner's
+    # OS and architecture; the SDK is in the key because the SDK's hooks
+    # runner decides where the folder is.
+    #
+    # Restore and save are separate steps rather than one cache step: when
+    # this action runs inside another composite action, as it does from
+    # setup-flutter, the cache step's post-job save reports that the folder
+    # does not exist while it is still there, and saves nothing.
+    - name: Restore The SQLite Library
+      id: cache
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ inputs.package-dir }}/.dart_tool/hooks_runner/shared/sqlite3/build/download-*
+        key: sqlite3-library-${{ runner.os }}-${{ runner.arch }}-${{ inputs.package-dir }}-${{ hashFiles(format('{0}/pubspec.lock', inputs.package-dir), '.fvmrc') }}
+        restore-keys: |
+          sqlite3-library-${{ runner.os }}-${{ runner.arch }}-${{ inputs.package-dir }}-
+
+    # Any dart run starts the hooks, so an empty program is enough. The
+    # download host sometimes answers with something that is not the library
+    # and the hook stops on the hash mismatch; trying again usually gets it.
+    - name: Run The SQLite Build Hook
+      shell: pwsh
+      working-directory: ${{ inputs.package-dir }}
+      run: |
+        $program = Join-Path $env:RUNNER_TEMP 'sqlite3-hook-warm-up.dart'
+        Set-Content -Path $program -Value 'void main() {}'
+        $attempts = 3
+        for ($attempt = 1; $attempt -le $attempts; $attempt++) {
+          fvm dart run $program
+          if ($LASTEXITCODE -eq 0) { exit 0 }
+          if ($attempt -lt $attempts) {
+            Write-Host "::warning::The SQLite build hook failed (attempt $attempt of $attempts); trying again in 15 seconds."
+            Start-Sleep -Seconds 15
+          }
+        }
+        Write-Host "::error::The SQLite build hook failed $attempts times."
+        exit 1
+
+    - name: Show The SQLite Library
+      shell: pwsh
+      working-directory: ${{ inputs.package-dir }}
+      env:
+        CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
+      run: |
+        $files = @(Get-ChildItem -File -Path .dart_tool/hooks_runner/shared/sqlite3/build/download-*/* -ErrorAction SilentlyContinue | Where-Object { $_.Extension -ne '.tmp' })
+        if ($files.Count -eq 0) {
+          Write-Host "::error::The SQLite build hook left no library in .dart_tool/hooks_runner/shared/sqlite3/build."
+          exit 1
+        }
+        $hit = if ($env:CACHE_HIT -eq 'true') { 'yes' } else { 'no' }
+        Write-Host "Exact cache hit: $hit"
+        foreach ($file in $files) {
+          $sha = (Get-FileHash -Algorithm SHA256 -Path $file.FullName).Hash.ToLower()
+          $written = $file.LastWriteTimeUtc.ToString('yyyy-MM-ddTHH:mm:ssZ')
+          Write-Host "$($file.FullName)"
+          Write-Host "  sha256 $sha, written $written"
+        }
+
+    - name: Save The SQLite Library
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ inputs.package-dir }}/.dart_tool/hooks_runner/shared/sqlite3/build/download-*
+        key: ${{ steps.cache.outputs.cache-primary-key }}

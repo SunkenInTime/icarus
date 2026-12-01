@@ -308,10 +308,17 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Get The Library Package's Dependencies
+        working-directory: packages/icarus_library
+        run: fvm dart pub get
+
+      - uses: ./.github/actions/sqlite3-library
+        with:
+          package-dir: packages/icarus_library
+
       - name: Analyze And Test The Library Package
         working-directory: packages/icarus_library
         run: |
-          fvm dart pub get
           fvm dart analyze --fatal-infos
           fvm dart test --exclude-tags timing
           fvm dart test --tags timing --concurrency 1
