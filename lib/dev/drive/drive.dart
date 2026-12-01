@@ -3196,6 +3196,10 @@ Future<void> _run(Map<String, dynamic> step) async {
         for (final later in value as List)
           (later as Map).cast<String, dynamic>(),
       ]);
+    case 'deleteStoredCloudFolder':
+      final folder = await folderHolding(c, storedCloudStrategy(c));
+      _logCloudStore(await _cloudStore.beforeDeleting(c, folder));
+      _log(await deleteCloudFolder(c, folder));
     case 'deleteCloudFolder':
       if (!_checked) {
         _logCloudStore(await _cloudStore.beforeDeleting(c, value as String));
