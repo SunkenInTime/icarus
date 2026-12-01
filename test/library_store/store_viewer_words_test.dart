@@ -49,6 +49,9 @@ import 'package:icarus_library/icarus_library.dart'
         StoreNotOpened,
         StoreOpened,
         StrategyOp;
+import 'package:icarus_library/icarus_library.dart' as kept;
+import 'package:icarus/collab/store_batch.dart' as batches;
+import 'package:icarus/collab/store_reads.dart' as reads;
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 import 'package:toastification/toastification.dart';
@@ -68,6 +71,55 @@ MemoryStorage _demoted({
     (world) => world.demoteWithWorkHeld(roleRead: roleRead, alsoHeld: alsoHeld),
     storage: storage,
     server: FakeServer()..rows[strategyId] = serverRows(images: served),
+  );
+  return storage;
+}
+
+MemoryStorage _resultRefused() {
+  final storage = MemoryStorage();
+  inWorld(
+    (world) {
+      final drawn = world.firstElement();
+      world.server.answerNext(
+        strategyId,
+        (call) => Future.value(
+          batches.StoreBatchAnswered(
+            [
+              kept.RejectedAnswer(
+                call.opIds.single,
+                kept.RejectionReason.rowReplaced,
+                const kept.NoServerCopy(),
+              ),
+            ],
+            complete: true,
+            point: stampedWhenAnswered,
+          ),
+        ),
+      );
+      final page = world.server.rows[strategyId]!.page(drawn.pagePublicId)!;
+      world.server.answerReadWith(
+        strategyId,
+        reads.StoreReadAnswered(
+          kept.PageRead(
+            page: lived(page),
+            elements: [
+              kept.LiveElement(
+                publicId: drawn.publicId,
+                pagePublicId: drawn.pagePublicId,
+                payload: drawn.payload,
+                sortIndex: drawn.sortIndex,
+                revision: 1,
+              ),
+            ],
+            lineupGroups: const [],
+          ),
+          point: stampedWhenAnswered,
+        ),
+      );
+      world.commitMove(1);
+      world.settle(const Duration(milliseconds: 1500));
+    },
+    storage: storage,
   );
   return storage;
 }
@@ -208,6 +260,7 @@ Future<void> _openChip(
   LibraryStore store,
   HeldFor why, {
   bool storeStopped = false,
+  StoreSyncFace? face,
 }) async {
   final container = ProviderContainer(overrides: [
     strategyProvider.overrideWith(_OpenCloud.new),
@@ -219,7 +272,7 @@ Future<void> _openChip(
     libraryStoreProvider
         .overrideWith(() => _Stores(store, stopped: storeStopped)),
     storeOwnedProvider.overrideWith(() => _Owned(store)),
-    storeSyncFaceProvider.overrideWithValue(HeldForYou({why: 1})),
+    storeSyncFaceProvider.overrideWithValue(face ?? HeldForYou({why: 1})),
     storeConflictRowsProvider.overrideWith((ref) => const []),
     storeHeldGoneProvider.overrideWith((ref) => Stream.value(<String>{})),
   ]);
@@ -424,6 +477,23 @@ Future<void> _clearToasts(WidgetTester tester) async {
 void main() {
   group('the library banner names why held work waits', () {
     testWidgets(
+        'a result from the server the store would not keep reads that Icarus '
+        'could not take the update, not that changes here cannot be read',
+        (tester) async {
+      final store = await _storeOn(tester, _resultRefused());
+      await _pumpBanner(tester, store);
+
+      expect(
+        find.text(
+          "B split: Icarus couldn't take the latest update from the server",
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining("can't be read"), findsNothing);
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
         'a player made a viewer, whose page list said so, reads that they can '
         'only view it', (tester) async {
       final store = await _storeOn(tester, _demoted(roleRead: true));
@@ -448,6 +518,53 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('only view'), findsNothing);
+      await tester.runAsync(store.close);
+    });
+  });
+
+  group('the sync button for a result from the server the store would not keep',
+      () {
+    final refused = storeSyncFaceOf(StoreSyncFacts(
+      open: storeAheadOfServerOf(
+        kept.KeptInCloud(
+          kept.OwnedBy(servedAccount),
+          kept.Tally(standing: kept.Standing.good, readsRefused: 1),
+        ),
+        SignedInAs(servedAccount),
+      ),
+    ));
+
+    testWidgets(
+        'its tooltip says Icarus could not take the update, not that changes '
+        'here cannot be read', (tester) async {
+      final store = await _storeOn(tester, _resultRefused());
+      await _openChip(tester, store, HeldFor.unreadable, face: refused);
+
+      expect(
+        tester
+            .widget<EditorToolbarButton>(find.byType(EditorToolbarButton))
+            .tooltip,
+        "Sync needs attention · Icarus couldn't take the latest update from "
+        'the server',
+      );
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
+        'its popover says what that means and what Icarus does about it',
+        (tester) async {
+      final store = await _storeOn(tester, _resultRefused());
+      await _openChip(tester, store, HeldFor.unreadable, face: refused);
+
+      expect(
+        find.text(
+          "Icarus couldn't take the latest update from the server for this "
+          'strategy, so this computer may be showing an older version of it. '
+          'Icarus keeps trying, and this clears once an update comes through.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining("can't read"), findsNothing);
       await tester.runAsync(store.close);
     });
   });

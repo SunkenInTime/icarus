@@ -26,7 +26,8 @@ import 'package:icarus/library_rows/page_items.dart';
 import 'package:icarus/library_store/call_governor.dart' show WordFrom;
 import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
-import 'package:icarus/library_store/held_reads.dart' show SenderStepThrows;
+import 'package:icarus/library_store/held_reads.dart'
+    show RefusedResults, SenderStepThrows;
 import 'package:icarus/library_store/landed_retiring.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/library_store/library_store_sqlite.dart';
@@ -2450,14 +2451,21 @@ final class CloudStoreLog {
       ..._senderLines,
       for (final report in senderReports)
         if (_senderReportLine(report) case final line?)
-          _stoppedByTheScript &&
-                  report is WriteNotMade &&
-                  report.trouble is StoreShut
-              ? CloudStoreLine(
-                  '${line.text} (the script stopped the store)',
-                  problem: false,
-                )
-              : line,
+          switch (report) {
+            WriteNotMade(trouble: StoreShut()) when _stoppedByTheScript =>
+              CloudStoreLine(
+                '${line.text} (the script stopped the store)',
+                problem: false,
+              ),
+            WriteNotMade(
+              trouble: ResultNotStored(why: RefusedResults.words),
+            ) =>
+              CloudStoreLine(
+                '${line.text} (the script refused it)',
+                problem: false,
+              ),
+            _ => line,
+          },
     ];
     _senderLines.clear();
     return lines;

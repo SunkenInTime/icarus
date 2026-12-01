@@ -130,7 +130,21 @@ void main() {
       (
         'a read refused, with nothing unsent',
         stored(Tally(standing: Standing.good, readsRefused: 1)),
-        StoreNeedsUser(0, const {HeldFor.unreadable: 0}),
+        StoreNeedsUser(0, const {HeldFor.resultRefused: 0}),
+      ),
+      (
+        'a read refused, with a change unsent',
+        stored(Tally(
+          standing: Standing.good,
+          waiting: const {Underway.unsent: 1},
+          readsRefused: 1,
+        )),
+        StoreNeedsUser(1, const {HeldFor.resultRefused: 1}),
+      ),
+      (
+        'a read refused beside unreadable work: the unreadable work leads',
+        stored(Tally(standing: Standing.good, unreadable: 1, readsRefused: 1)),
+        StoreNeedsUser(1, const {HeldFor.unreadable: 1}),
       ),
       (
         'not read yet',
