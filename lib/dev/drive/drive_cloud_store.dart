@@ -689,6 +689,7 @@ Future<String> storeExpectEveryPage(
   ProviderContainer c, {
   required bool? attack,
   required bool? neutral,
+  bool sameSizes = false,
   required Duration within,
 }) async {
   final strategyId = storedCloudStrategy(c);
@@ -704,8 +705,9 @@ Future<String> storeExpectEveryPage(
     final pages = _livePages(read.value);
     final shell = await subscriptions.readShell(strategyId);
     final listed = {for (final page in shell.pages) page.publicId: page};
+    final shownSizes = c.read(strategySettingsProvider);
     for (final page in pages) {
-      final storedNeutral =
+      final storedSettings =
           switch (await store.readPage(strategyId, page.publicId)) {
         Found(
           value: PageContent(
@@ -714,9 +716,10 @@ Future<String> storeExpectEveryPage(
             ),
           ),
         ) =>
-          settings.useNeutralTeamColors,
+          settings,
         _ => null,
       };
+      final storedNeutral = storedSettings?.useNeutralTeamColors;
       final served = await subscriptions.readPage(
         strategyPublicId: strategyId,
         pagePublicId: page.publicId,
@@ -732,6 +735,20 @@ Future<String> storeExpectEveryPage(
           (storedNeutral != neutral || servedNeutral != neutral)) {
         apart.add('"${page.name}" has neutral colours $storedNeutral in the '
             'store and $servedNeutral on the server');
+      }
+      final servedSizes = (
+        served.content.settings?['agentSize'],
+        served.content.settings?['abilitySize'],
+      );
+      if (sameSizes &&
+          (storedSettings?.agentSize != shownSizes.agentSize ||
+              storedSettings?.abilitySize != shownSizes.abilitySize ||
+              servedSizes.$1 != shownSizes.agentSize ||
+              servedSizes.$2 != shownSizes.abilitySize)) {
+        apart.add('"${page.name}" has marker sizes '
+            '${storedSettings?.agentSize}/${storedSettings?.abilitySize} in '
+            'the store and ${servedSizes.$1}/${servedSizes.$2} on the server, not the '
+            'canvas\'s ${shownSizes.agentSize}/${shownSizes.abilitySize}');
       }
     }
     if (listed.length != pages.length) {
@@ -750,6 +767,7 @@ Future<String> storeExpectEveryPage(
       return 'CLOUDSTORE all ${pages.length} pages are '
           '${attack == null ? '' : attack ? 'attack ' : 'defend '}'
           '${neutral == null ? '' : 'with neutral colours $neutral '}'
+          '${sameSizes ? 'with the canvas\'s marker sizes ${shownSizes.agentSize}/${shownSizes.abilitySize} ' : ''}'
           'in the store, on the server and on the canvas';
     }
     if (DateTime.now().isAfter(until)) {
