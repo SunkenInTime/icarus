@@ -94,6 +94,7 @@ try {
     throw "$devDeployment points at the production bucket $bucket; a preview would upload into it."
   }
 
+  $made = -not (Find-Preview)
   $env:CONVEX_DEPLOY_KEY = $key
   # --codegen disable: convex/_generated is committed, and codegen rewrites
   # its line endings on Windows.
@@ -112,6 +113,15 @@ try {
   if (-not $preview) { throw "Deployed, but no preview named $Name is listed." }
   $devEnv | npx convex env set --force --deployment $preview.name | Out-Host
   if ($LASTEXITCODE -ne 0) { throw "Could not copy dev's environment variables to $($preview.name)." }
+
+  if ($made) {
+    $backfill = '{"table":"elements","paginationOpts":{"numItems":50,"cursor":null}}'
+    $run = Start-Process -FilePath node -NoNewWindow -Wait -PassThru -ArgumentList @(
+      'node_modules\convex\bin\main.js', 'run', 'maintenance:backfillAssetReferences',
+      ('"' + $backfill.Replace('"', '\"') + '"'), '--preview-name', $Name
+    )
+    if ($run.ExitCode -ne 0) { throw "Could not run the asset-reference backfill on $($preview.name)." }
+  }
 
   Write-Host "Preview $Name is $($preview.name), bucket $bucket, expires in $Hours h."
   $preview.deploymentUrl
