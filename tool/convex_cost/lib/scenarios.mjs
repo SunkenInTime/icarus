@@ -48,6 +48,31 @@ function protocolVersion(projectDir) {
   return Number(match[1]);
 }
 
+function rerunCountingSocket(device) {
+  return class extends WebSocket {
+    constructor(...args) {
+      super(...args);
+      const answered = new Set();
+      let chunks = [];
+      this.addEventListener("message", ({ data }) => {
+        let message = JSON.parse(data);
+        if (message.type === "TransitionChunk") {
+          chunks.push(message.chunk);
+          if (chunks.length < message.totalParts) return;
+          message = JSON.parse(chunks.join(""));
+          chunks = [];
+        }
+        if (message.type !== "Transition") return;
+        for (const { type, queryId } of message.modifications) {
+          if (type !== "QueryUpdated" && type !== "QueryFailed") continue;
+          if (answered.has(queryId)) device.rerunsPushed++;
+          answered.add(queryId);
+        }
+      });
+    }
+  };
+}
+
 /// One signed-in device: a websocket client, as the app holds one.
 export class Device {
   constructor(env, user) {
@@ -58,8 +83,13 @@ export class Device {
     this.errors = [];
     this.sentBytes = 0;
     this.asked = 0;
+    this.rerunsPushed = 0;
     env.devices?.push(this);
-    this.client = new ConvexClient(env.url, { skipConvexDeploymentUrlCheck: true, unsavedChangesWarning: false });
+    this.client = new ConvexClient(env.url, {
+      skipConvexDeploymentUrlCheck: true,
+      unsavedChangesWarning: false,
+      webSocketConstructor: rerunCountingSocket(this),
+    });
     // The admin key acting as [user]: the backend treats the calls as that
     // user's, as it does a signed-in app's.
     this.client.setAdminAuth(env.adminKey, {

@@ -553,21 +553,26 @@ export async function seedTeam({ env, rng, projectDir }) {
   };
 }
 
+const rerunsPushed = (devices) => devices.reduce((sum, device) => sum + device.rerunsPushed, 0);
+
 async function metered(devices, env, work) {
+  const everyDevice = env.devices ?? devices;
   const asked = devices.reduce((sum, device) => sum + device.asked, 0);
   const sent = devices.reduce((sum, device) => sum + device.sentBytes, 0);
+  const pushedBefore = rerunsPushed(everyDevice);
   const measured = await measure(env.logs, env.http, work);
   const summary = summarize(measured.entries);
   return {
     summary,
     value: measured.value,
+    backendQueryReruns: summary.total.queryRuns - (devices.reduce((sum, device) => sum + device.asked, 0) - asked),
     metrics: {
       functionCalls: summary.total.runs + summary.total.cachedRuns,
       readBytes: summary.total.readBytes,
       writeBytes: summary.total.writeBytes,
       sentBytes: devices.reduce((sum, device) => sum + device.sentBytes, 0) - sent,
       returnBytes: summary.total.returnBytes,
-      queryReruns: summary.total.queryRuns - (devices.reduce((sum, device) => sum + device.asked, 0) - asked),
+      queryReruns: rerunsPushed(everyDevice) - pushedBefore,
     },
   };
 }
@@ -1112,7 +1117,9 @@ export const SESSIONS = {
       "A typical strategy open on its first page with My Library's tree and top-level list live behind the editor. The " +
       "user moves 50 different items one at a time, each sent alone as the op queue sends an edit made more than 180 ms " +
       "after the last: one live element.patch carrying the whole payload and the names of the moved fields. The first " +
-      "edit re-runs the whole page and the editor switches to watching it in slices, as watchPageSnapshot does.",
+      "edit re-runs the whole page and the editor switches to watching it in slices, as watchPageSnapshot does. " +
+      "Re-runs are counted on the wire, so a move that re-ran slices without changing what they return would show " +
+      "only in bytes read and function calls.",
     world: "team",
     run: (context) => soloSession(context, sendLive),
   },

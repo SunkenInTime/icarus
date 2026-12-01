@@ -179,6 +179,14 @@ async function main() {
         const times = entry.today > 0 ? ` (${(value / entry.today).toFixed(1)}x today's ${format(metric, entry.today)})` : ` (today ${format(metric, entry.today)})`;
         failures.push(`${scenario.title}: ${label} ${format(metric, value)}, over the budget of ${format(metric, entry.budget)}${times}`);
       }
+      if (metric === "queryReruns" && result.backendQueryReruns !== undefined) {
+        const backend = result.backendQueryReruns;
+        const unsent =
+          backend > value
+            ? `: ${backend - value} no client was sent, from the backend re-evaluating on its own under load or a write that re-ran a query without changing its result`
+            : "";
+        console.log(`       the backend's own count: ${backend}${unsent}`);
+      }
     }
   }
 
