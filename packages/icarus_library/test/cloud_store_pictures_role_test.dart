@@ -312,10 +312,12 @@ void main() {
       'a page with no pictures stores an empty map, which reads as read',
       () async {
         final storage = MemoryStorage();
-        var store = await adopted(storage);
+        var store = await adopted(storage, pictures: const {});
         expect(storage.contents[area]![assetsName('page-b')], isNotNull);
         store = await reopened(store, storage);
-        expect(picturesOn(await pageIn(store, 'page-b')), isEmpty);
+        final read = await pageIn(store, 'page-b');
+        expect(read.content, isA<ContentShown>());
+        expect(picturesOn(read), isEmpty);
       },
     );
 
@@ -524,6 +526,103 @@ void main() {
         final before = picturesOn(await pageIn(store, 'page-c'));
         store = await reopened(store, storage);
         expect(picturesOn(await pageIn(store, 'page-c')), before);
+      });
+    }
+
+    Future<LibraryStore> readWith(
+      MemoryStorage storage,
+      Map<String, Map<String, PictureAsset>> facts, {
+      required List<String> order,
+    }) async {
+      final store = await openCloudStore(MemoryEngine(storage));
+      final rows = withImage();
+      savedValue(
+        await store.addCloudStrategy(
+          testAccount,
+          stamped(listAs(rows, editor)),
+          stampedPages([
+            for (final page in order) pageWith(rows, page, facts[page]!),
+          ]),
+        ),
+      );
+      return store;
+    }
+
+    test('a read page that lacks a fact for a picture takes the one stored '
+        'for another page', () async {
+      final store = await readWith(
+        MemoryStorage(),
+        {
+          'page-a': {'p1': picture('png')},
+          'page-b': {'p2': picture('gif')},
+        },
+        order: ['page-a', 'page-b'],
+      );
+      expect(picturesOn(await pageIn(store, 'page-b')), {
+        'p1': picture('png'),
+        'p2': picture('gif'),
+      });
+    });
+
+    test(
+      "reading a page that takes another page's facts writes nothing",
+      () async {
+        final storage = MemoryStorage();
+        final store0 = await readWith(
+          storage,
+          {
+            'page-a': {'p1': picture('png')},
+            'page-b': {'p2': picture('gif')},
+          },
+          order: ['page-a', 'page-b'],
+        );
+        await store0.close();
+        final (engine, counts) = counting(MemoryEngine(storage));
+        final store = await openCloudStore(engine);
+        counts.reset();
+        for (var read = 0; read < 2; read++) {
+          expect(picturesOn(await pageIn(store, 'page-b')), hasLength(2));
+        }
+        expect(counts.commits, 0);
+        expect(counts.written, isEmpty);
+      },
+    );
+
+    test("a read page's own fact wins over another page's", () async {
+      final store = await readWith(
+        MemoryStorage(),
+        {
+          'page-a': {'p1': picture('png')},
+          'page-b': {'p1': picture('jpg')},
+        },
+        order: ['page-a', 'page-b'],
+      );
+      expect(picturesOn(await pageIn(store, 'page-a')), {'p1': picture('png')});
+      expect(picturesOn(await pageIn(store, 'page-b')), {'p1': picture('jpg')});
+    });
+
+    for (final order in [
+      ['page-a', 'page-b'],
+      ['page-b', 'page-a'],
+    ]) {
+      test('read pages show the same facts before and after a reopen, the '
+          'pages read in the order $order', () async {
+        final storage = MemoryStorage();
+        var store = await readWith(storage, {
+          'page-a': {'p1': picture('png'), 'p2': picture('gif')},
+          'page-b': {'p1': picture('jpg')},
+        }, order: order);
+        final expected = {
+          'page-a': {'p1': picture('png'), 'p2': picture('gif')},
+          'page-b': {'p1': picture('jpg'), 'p2': picture('gif')},
+        };
+        for (final MapEntry(key: page, value: pictures) in expected.entries) {
+          expect(picturesOn(await pageIn(store, page)), pictures);
+        }
+        store = await reopened(store, storage);
+        for (final MapEntry(key: page, value: pictures) in expected.entries) {
+          expect(picturesOn(await pageIn(store, page)), pictures);
+        }
       });
     }
 

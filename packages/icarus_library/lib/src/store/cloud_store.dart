@@ -2883,21 +2883,25 @@ extension _CloudStore on LibraryStore {
     role: loaded.disk.role,
   );
 
-  PageContentState _contentOf(_LoadedQueue loaded, String pagePublicId) =>
-      switch ((
-        loaded.current.shown.content.containsKey(pagePublicId),
-        loaded.disk.pictures[digestOf(pagePublicId)],
-      )) {
-        (true, final stored?) => ContentShown(pictures: stored.pictures),
-        (false, _) when contentKnown(loaded.current, pagePublicId) =>
-          ContentShown(
-            pictures: {
-              for (final digest in loaded.disk.pictures.keys.sorted())
-                ...?loaded.disk.pictures[digest]?.pictures,
-            },
-          ),
-        _ => const ContentNotRead(),
-      };
+  PageContentState _contentOf(_LoadedQueue loaded, String pagePublicId) {
+    final stored = loaded.disk.pictures;
+    final own = stored[digestOf(pagePublicId)];
+    return switch ((
+      loaded.current.shown.content.containsKey(pagePublicId),
+      own,
+    )) {
+      (true, _?) || (false, _)
+          when contentKnown(loaded.current, pagePublicId) =>
+        ContentShown(
+          pictures: {
+            for (final digest in stored.keys.sorted())
+              ...?stored[digest]?.pictures,
+            ...?own?.pictures,
+          },
+        ),
+      _ => const ContentNotRead(),
+    };
+  }
 
   Future<Reading<T>> _cloudReading<T>(
     LoadedStrategy loaded,
