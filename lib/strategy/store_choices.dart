@@ -417,8 +417,9 @@ Future<HeldChoice> discardPageBack(
 Future<HeldChoice> discardSetAside(
   LibraryStore store,
   Account reader,
-  String strategyId,
-) async {
+  String strategyId, {
+  required int confirmed,
+}) async {
   final setAside = switch (await store.readStrategy(strategyId)) {
     Found(value: StrategyContent(sync: CloudStrategy(:final queue))) =>
       queue.strategy.setAside.count,
@@ -426,6 +427,9 @@ Future<HeldChoice> discardSetAside(
   };
   if (setAside == null) {
     return const ChoiceNotSaved('the strategy is not stored');
+  }
+  if (setAside != confirmed) {
+    return const ChoiceNotSaved('the set-aside work is not what was confirmed');
   }
   return choiceOf(
     await store.record(reader, strategyId, const [UserDiscardedReplaced()]),

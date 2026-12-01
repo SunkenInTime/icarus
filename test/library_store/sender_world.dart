@@ -1291,10 +1291,13 @@ final class World {
     settle(const Duration(minutes: 2));
   }
 
-  void replaceStrategyOnServer({Duration later = const Duration(days: 1)}) {
-    final held = server.rows[strategyId]!;
+  void replaceStrategyOnServer({
+    Duration later = const Duration(days: 1),
+    String id = strategyId,
+  }) {
+    final held = server.rows[id]!;
     final old = held.strategy;
-    server.rows[strategyId] = StrategyRowSet(
+    server.rows[id] = StrategyRowSet(
       strategy: ReadableStrategy(
         publicId: old.publicId,
         name: old.name,

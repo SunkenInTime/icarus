@@ -9,6 +9,7 @@ import 'package:icarus/collab/page_changes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/cloud_sync_error_text.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
@@ -59,6 +60,8 @@ enum _SyncStatus { synced, editing, syncing, offline, attention }
 /// Unsaved work on a page a teammate deleted asks the user what to do with it.
 ///
 /// Renders nothing for local strategies; [AutoSaveButton] covers those.
+typedef _Shown = ({StoreOwned owned, String? signedIn});
+
 class CloudSyncButton extends ConsumerStatefulWidget {
   const CloudSyncButton({super.key, required this.style});
 
@@ -239,8 +242,9 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       String strategyId,
     ) choose, {
     Future<UploadsDiscarded> Function(StoreOwned owned)? thenUploads,
+    _Shown? shown,
   }) async {
-    final owned = ref.read(storeOwnedProvider);
+    final owned = shown?.owned ?? ref.read(storeOwnedProvider);
     if (_isResolving || owned == null) return;
     final l10n = context.l10n;
     setState(() {
@@ -252,7 +256,12 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     var uploads = UploadsDiscarded.allRemoved;
     try {
       chosen = await ownership.inTurn(
-        () => choose(owned.store, owned.reader, owned.strategyId),
+        () => shown == null || _stillShown(shown)
+            ? choose(owned.store, owned.reader, owned.strategyId)
+            : Future.value(
+                const ChoiceNotSaved(
+                    'the confirmed strategy or account changed'),
+              ),
       );
       if ((chosen, thenUploads) case (ChoiceSaved(), final discard?)) {
         uploads = UploadsDiscarded.removalFailed;
@@ -275,18 +284,62 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     }
   }
 
-  Future<void> _discardSetAside(int setAside) async {
-    final l10n = context.l10n;
+  _Shown? _shownNow() => switch (ref.read(storeOwnedProvider)) {
+        final owned? => (
+            owned: owned,
+            signedIn: ref.read(authProvider).user?.id,
+          ),
+        null => null,
+      };
+
+  bool _stillShown(_Shown shown) {
+    final now = ref.read(storeOwnedProvider);
+    return now != null &&
+        now.strategyId == shown.owned.strategyId &&
+        now.reader == shown.owned.reader &&
+        ref.read(authProvider).user?.id == shown.signedIn;
+  }
+
+  Future<void> _discardOnConfirm({
+    required String title,
+    required String body,
+    required Future<HeldChoice> Function(
+      LibraryStore store,
+      Account reader,
+      String strategyId,
+    ) discard,
+    Future<UploadsDiscarded> Function(StoreOwned owned)? thenUploads,
+  }) async {
+    final shown = _shownNow();
+    if (shown == null) return;
     final confirmed = await ConfirmAlertDialog.show(
       context: context,
-      title: l10n.storeDiscardSetAsideTitle,
-      content: l10n.storeDiscardSetAsideBody(setAside),
-      confirmText: l10n.commonDiscard,
+      title: title,
+      content: body,
+      confirmText: context.l10n.commonDiscard,
       isDestructive: true,
     );
     if (!confirmed || !mounted) return;
-    await _storeChoice(discardSetAside);
+    await _storeChoice(discard, thenUploads: thenUploads, shown: shown);
   }
+
+  Future<void> _discardSetAside(int setAside) => _discardOnConfirm(
+        title: context.l10n.storeDiscardSetAsideTitle,
+        body: context.l10n.storeDiscardSetAsideBody(setAside),
+        discard: (store, reader, strategyId) => discardSetAside(
+          store,
+          reader,
+          strategyId,
+          confirmed: setAside,
+        ),
+        thenUploads: _discardUnreferencedUploads,
+      );
+
+  Future<UploadsDiscarded> _discardUnreferencedUploads(StoreOwned owned) =>
+      ref.read(cloudMediaUploadQueueProvider.notifier).discardUnreferencedJobs(
+            owned.strategyId,
+            accountId: owned.reader.subject,
+          );
 
   Future<void> _retryPictures() async {
     if (_isResolving) return;
@@ -569,12 +622,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         givesUp: givesUp,
         onDiscardViewOnly: () => _storeChoice(
           giveUpHeldWork,
-          thenUploads: (owned) => ref
-              .read(cloudMediaUploadQueueProvider.notifier)
-              .discardUnreferencedJobs(
-                owned.strategyId,
-                accountId: owned.reader.subject,
-              ),
+          thenUploads: _discardUnreferencedUploads,
         ),
         offer: keepOfferOf(
           _choice ?? KeepChoice(conflictRows),

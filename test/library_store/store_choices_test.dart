@@ -594,10 +594,14 @@ void main() {
       expect(world.cloud().queue.strategy.setAside.count, 1);
     }
 
-    HeldChoice? discard(World world) {
+    HeldChoice? discard(World world, {int? confirmed}) {
       HeldChoice? chosen;
-      discardSetAside(world.store, servedAccount, strategyId)
-          .then((value) => chosen = value);
+      discardSetAside(
+        world.store,
+        servedAccount,
+        strategyId,
+        confirmed: confirmed ?? world.cloud().queue.strategy.setAside.count,
+      ).then((value) => chosen = value);
       world.settle();
       return chosen;
     }
@@ -653,6 +657,21 @@ void main() {
         expect(world.cloud().queue.strategy.setAside.count, 0);
 
         expect(discard(world), isA<ChoiceNotSaved>());
+      });
+    });
+
+    test(
+        'confirmed for one change while two are set aside, it removes '
+        'nothing', () {
+      inWorld((world) {
+        world.replaceStrategyOnServer();
+        world.commitMove(0);
+        world.commitMove(1);
+        world.settle(const Duration(minutes: 10));
+        expect(world.cloud().queue.strategy.setAside.count, 2);
+
+        expect(discard(world, confirmed: 1), isA<ChoiceNotSaved>());
+        expect(world.cloud().queue.strategy.setAside.count, 2);
       });
     });
 
