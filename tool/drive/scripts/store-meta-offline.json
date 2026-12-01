@@ -42,5 +42,6 @@
   {"shot": "{out}/f2-online-sent.png"},
   {"signal": "owner-done"},
   {"waitSignal": "mate-done", "seconds": 300},
+  {"afterChecks": [{"waitSignal": "mate-checked", "seconds": 300}, {"deleteCloudFolder": "Offline meta folder {run}"}]},
   {"exit": 1}
 ]

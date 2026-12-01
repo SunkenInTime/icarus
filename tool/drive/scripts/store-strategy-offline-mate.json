@@ -39,5 +39,6 @@
   {"logPagesBar": "after the owner's offline work"},
   {"shot": "{out}/g1-mate-sees-offline-work.png"},
   {"signal": "mate-done"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

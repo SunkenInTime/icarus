@@ -141,6 +141,20 @@ Future<String> deleteCloudFolder(ProviderContainer c, String name) async {
       '${deleted.isEmpty ? 'none' : deleted.join(', ')}';
 }
 
+Future<String> folderHolding(ProviderContainer c, String strategyId) async {
+  final repository = c.read(convexStrategyRepositoryProvider);
+  final holding = [
+    for (final entry in await repository.fetchFolders())
+      for (final listed
+          in await repository.fetchStrategiesForFolder(entry.folder.id))
+        if (listed.strategy.id == strategyId) entry.folder.name,
+  ];
+  if (holding.length != 1) {
+    throw StateError('${holding.length} folders hold $strategyId');
+  }
+  return holding.single;
+}
+
 final _screenPages = <String, String>{};
 
 String rememberScreenPage(ProviderContainer c, String tag) {

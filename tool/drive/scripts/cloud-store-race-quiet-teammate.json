@@ -32,5 +32,6 @@
   {"waitSignal": "owner-wrote", "seconds": 120},
   {"expectPositions": "{out}/owner-end.json"},
   {"wait": 3},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

@@ -67,5 +67,6 @@
   {"storeSyncState": true},
   {"signal": "owner-synced"},
   {"waitSignal": "mate-done", "seconds": 300},
+  {"afterChecks": [{"waitSignal": "mate-checked", "seconds": 300}, {"deleteCloudFolder": "Chip offline folder {run}"}]},
   {"exit": 1}
 ]

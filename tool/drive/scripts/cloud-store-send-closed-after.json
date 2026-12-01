@@ -19,5 +19,6 @@
   {"wait": 20},
   {"waitStoreSent": 180, "landed": "may wait"},
   {"storeSyncState": true},
+  {"deleteStoredCloudFolder": true},
   {"exit": 1}
 ]

@@ -39,5 +39,6 @@
   {"expectPositions": "{out}/after-drag.json"},
   {"storeSyncState": true},
   {"shot": "{out}/end.png"},
+  {"deleteCloudFolder": "Folder {run}"},
   {"exit": 1}
 ]

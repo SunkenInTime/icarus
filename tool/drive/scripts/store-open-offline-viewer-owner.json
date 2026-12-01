@@ -32,5 +32,6 @@
   {"waitPositions": "{out}/mate-moved.json", "seconds": 60},
   {"expectCanvasIsTheStores": true},
   {"shot": "{out}/owner-landed.png"},
+  {"afterChecks": [{"waitSignal": "mate-checked", "seconds": 300}, {"deleteCloudFolder": "Folder {run}"}]},
   {"exit": 1}
 ]

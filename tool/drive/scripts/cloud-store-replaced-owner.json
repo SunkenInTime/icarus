@@ -19,5 +19,6 @@
   {"shareLink": "editor", "file": "{out}/edit-code.txt"},
   {"signal": "owner-ready"},
   {"waitSignal": "teammate-done", "seconds": 900},
+  {"afterChecks": [{"waitSignal": "mate-checked", "seconds": 300}, {"deleteCloudFolder": "Replaced folder {run}"}]},
   {"exit": 1}
 ]

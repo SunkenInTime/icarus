@@ -88,5 +88,6 @@
   {"expectStoreEditable": true},
   {"expectCanvasIsTheStores": true},
   {"signal": "mate-landed"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

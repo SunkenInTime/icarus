@@ -32,5 +32,6 @@
   {"signal": "owner-done"},
   {"waitSignal": "mate-done", "seconds": 300},
   {"wait": 3},
+  {"afterChecks": [{"waitSignal": "mate-checked", "seconds": 300}, {"deleteCloudFolder": "Folder {run}"}]},
   {"exit": 1}
 ]

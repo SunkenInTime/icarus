@@ -56,5 +56,6 @@
   {"logPagesBar": "after the owner's switch over my rename"},
   {"shot": "{out}/m4-after-owner-took-the-cloud.png"},
   {"signal": "mate-done"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

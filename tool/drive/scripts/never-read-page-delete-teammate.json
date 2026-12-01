@@ -23,5 +23,6 @@
   {"wait": 6},
   {"logPagesBar": "after the owner's delete"},
   {"shot": "{out}/t2-after-the-owner-deleted.png"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

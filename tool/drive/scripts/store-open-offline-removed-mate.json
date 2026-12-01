@@ -50,5 +50,6 @@
   {"waitText": "Cloud work needs attention", "gone": true, "seconds": 30},
   {"shot": "{out}/mate-discarded.png"},
   {"signal": "mate-discarded"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

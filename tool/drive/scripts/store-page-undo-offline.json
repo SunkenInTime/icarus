@@ -35,5 +35,6 @@
   {"storeQueueRecord": true},
   {"storeSyncState": true},
   {"shot": "{out}/u2-after-reconnect.png"},
+  {"deleteCloudFolder": "Undo offline folder {run}"},
   {"exit": 1}
 ]

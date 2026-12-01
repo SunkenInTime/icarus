@@ -27,5 +27,6 @@
   {"waitStoreSent": 60, "landed": "may wait"},
   {"signal": "owner-deleted"},
   {"waitSignal": "mate-done", "seconds": 600},
+  {"afterChecks": [{"waitSignal": "mate-checked", "seconds": 300}, {"deleteCloudFolder": "Deleted page folder {run}"}]},
   {"exit": 1}
 ]

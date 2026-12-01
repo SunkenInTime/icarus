@@ -23,5 +23,6 @@
   {"signal": "owner-ready"},
   {"waitSignal": "mate-done", "seconds": 300},
   {"shot": "{out}/owner-end.png"},
+  {"afterChecks": [{"waitSignal": "mate-checked", "seconds": 300}, {"deleteCloudFolder": "Folder {run}"}]},
   {"exit": 1}
 ]

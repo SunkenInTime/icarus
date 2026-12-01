@@ -39,5 +39,6 @@
   {"storeSyncState": true},
   {"logPagesBar": true},
   {"shot": "{out}/offline-3-after-reconnect.png"},
+  {"deleteCloudFolder": "Folder {run}"},
   {"exit": 1}
 ]

@@ -22,5 +22,6 @@
   {"storeMove": "r1-{run}", "by": [30, 30]},
   {"waitStoreSent": 90},
   {"storeSyncState": true},
+  {"deleteCloudFolder": "Folder {run}"},
   {"exit": 1}
 ]

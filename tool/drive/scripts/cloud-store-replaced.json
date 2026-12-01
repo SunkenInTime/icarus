@@ -31,5 +31,6 @@
   {"wait": 3},
   {"shot": "{out}/after.png"},
   {"signal": "teammate-done"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

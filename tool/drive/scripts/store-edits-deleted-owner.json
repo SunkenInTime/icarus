@@ -35,5 +35,6 @@
   {"waitStoreSent": 60, "landed": "may wait"},
   {"wait": 4},
   {"signal": "owner-done"},
+  {"afterChecks": [{"waitSignal": "mate-checked", "seconds": 300}, {"deleteCloudFolder": "Folder {run}"}]},
   {"exit": 1}
 ]

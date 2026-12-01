@@ -41,5 +41,6 @@
   {"waitStoreSent": 120},
   {"storeSyncState": true},
   {"signal": "mate-done"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

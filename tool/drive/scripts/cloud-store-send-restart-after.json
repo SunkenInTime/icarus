@@ -12,5 +12,6 @@
   {"storeSyncState": true},
   {"wait": 3},
   {"shot": "{out}/after-restart.png"},
+  {"deleteStoredCloudFolder": true},
   {"exit": 1}
 ]

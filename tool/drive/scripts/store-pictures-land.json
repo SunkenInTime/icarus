@@ -44,5 +44,6 @@
   {"expectOldQueueEmpty": true},
   {"expectCanvasIsTheStores": true},
   {"shot": "{out}/end.png"},
+  {"deleteCloudFolder": "Folder {run}"},
   {"exit": 1}
 ]

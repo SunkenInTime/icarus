@@ -36,5 +36,6 @@
   {"expectPositions": "{out}/offline.json"},
   {"expectCanvasIsTheStores": true},
   {"storeSyncState": true},
+  {"deleteCloudFolder": "Folder {run}"},
   {"exit": 1}
 ]

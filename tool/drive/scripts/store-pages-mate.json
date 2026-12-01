@@ -85,5 +85,6 @@
   {"logPagesBar": "the owner restored my page"},
   {"shot": "{out}/m3-restored-by-owner.png"},
   {"signal": "mate-done"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

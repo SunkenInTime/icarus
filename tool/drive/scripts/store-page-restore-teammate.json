@@ -40,5 +40,6 @@
   {"logPagesBar": true},
   {"shot": "{out}/mate-4-kept-after-the-page-is-back.png"},
   {"signal": "mate-done"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

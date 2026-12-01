@@ -7,5 +7,6 @@
   {"storeDeletePage": 1},
   {"waitStoreSent": 120},
   {"storeSyncState": true},
+  {"deleteStoredCloudFolder": true},
   {"exit": 1}
 ]

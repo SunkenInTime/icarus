@@ -24,5 +24,6 @@
   {"expectItem": "b1-{run}", "seconds": 30},
   {"expectPositions": "{out}/mate-moved.json"},
   {"shot": "{out}/mate-end.png"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

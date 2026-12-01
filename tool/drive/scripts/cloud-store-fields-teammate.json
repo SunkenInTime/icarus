@@ -22,5 +22,6 @@
   {"signal": "mate-done"},
   {"waitSignal": "owner-done", "seconds": 300},
   {"wait": 3},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

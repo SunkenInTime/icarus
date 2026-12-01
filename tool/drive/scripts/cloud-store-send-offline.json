@@ -35,5 +35,6 @@
   {"storeAnswerLostAndResent": true},
   {"storeSessionOpenings": true},
   {"shot": "{out}/back-online.png"},
+  {"deleteCloudFolder": "Folder {run}"},
   {"exit": 1}
 ]

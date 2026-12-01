@@ -18,5 +18,6 @@
   {"logImages": "mate"},
   {"shot": "{out}/mate-sees.png"},
   {"signal": "mate-done"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]
