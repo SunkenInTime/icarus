@@ -783,13 +783,17 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     };
   }
 
-  bool undoRefusedChange(EntitySyncKey change) {
+  bool undoRefusedChange(
+    EntitySyncKey change, {
+    bool withTextDrafts = true,
+  }) {
     final pageId = state.activePageId;
     final strategyId = ref.read(strategyProvider).strategyId;
     if (pageId == null || strategyId == null || holdsRefusedChange(change)) {
       return false;
     }
-    final canvas = switch (readCanvas(ref, strategyId, pageId)) {
+    final canvas = switch (
+        readCanvas(ref, strategyId, pageId, withTextDrafts: withTextDrafts)) {
       final CanvasOf shown => shown,
       CanvasNotShown() => null,
     };

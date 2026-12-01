@@ -3225,7 +3225,12 @@ Future<void> _run(Map<String, dynamic> step) async {
     case 'expectSendingStopped':
       _logCloudStore([await _cloudStore.sendingStopped(c, value as String)]);
     case 'storeHeldForLostAccess':
-      _logCloudStore([await _cloudStore.heldForLostAccess(c)]);
+      _logCloudStore([
+        await _cloudStore.heldForLostAccess(
+          c,
+          entries: (step['entries'] as num?)?.toInt(),
+        ),
+      ]);
     case 'storeNothingQueued':
       _logCloudStore([await _cloudStore.nothingQueued(c)]);
     case 'afterChecks':

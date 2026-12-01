@@ -3390,13 +3390,12 @@ class StrategyProvider extends Notifier<StrategyState> {
   /// flipped in place.
   Future<void> switchSide({required bool allPages}) async {
     final shown = _canvasOnScreen();
-    if (shown == null) return;
+    if (shown == null || !_currentStrategyCanEditPages()) return;
     final isAttack = !shown.isAttack;
     ref.read(mapProvider.notifier).setAttack(isAttack);
     setUnsaved();
     final strategyId = state.strategyId;
     if (!allPages || strategyId == null) return;
-    if (!_currentStrategyCanEditPages()) return;
     final activeId = ref.read(strategyPageSessionProvider).activePageId;
 
     if (_storeOwnsPages) {

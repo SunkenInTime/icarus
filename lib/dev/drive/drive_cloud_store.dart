@@ -2098,17 +2098,23 @@ final class CloudStoreLog {
     );
   }
 
-  Future<CloudStoreLine> heldForLostAccess(ProviderContainer c) async {
+  Future<CloudStoreLine> heldForLostAccess(
+    ProviderContainer c, {
+    int? entries,
+  }) async {
     final strategyId = storedCloudStrategy(c);
     final cloud = switch (await _storeOf(c).readStrategy(strategyId)) {
       Found(value: StrategyContent(sync: final CloudStrategy cloud)) => cloud,
       final other => throw StateError('$strategyId could not be read: $other'),
     };
     final standing = standingOf(cloud.queue);
-    if (standing != Standing.editAccessLost || cloud.queue.entries.isEmpty) {
+    if (standing != Standing.editAccessLost ||
+        cloud.queue.entries.isEmpty ||
+        (entries != null && cloud.queue.entries.length != entries)) {
       throw StateError(
         '$strategyId is not held for lost edit access: standing '
-        '${standing.name}, ${cloud.queue.entries.length} entries',
+        '${standing.name}, ${cloud.queue.entries.length} entries'
+        '${entries == null ? '' : ', expected $entries'}',
       );
     }
     _heldForLostAccess.add(strategyId);
