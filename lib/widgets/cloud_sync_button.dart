@@ -31,7 +31,7 @@ import 'package:icarus/strategy/store_choices.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
-    show storeOwnedProvider;
+    show StoreOwned, storeOwnedProvider;
 import 'package:icarus_library/icarus_library.dart' show Account, LibraryStore;
 import 'package:icarus/strategy/store_sync_face.dart';
 import 'package:icarus/widgets/store_sync_words.dart';
@@ -236,8 +236,9 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       LibraryStore store,
       Account reader,
       String strategyId,
-    ) choose,
-  ) async {
+    ) choose, {
+    Future<UploadsDiscarded> Function(StoreOwned owned)? thenUploads,
+  }) async {
     final owned = ref.read(storeOwnedProvider);
     if (_isResolving || owned == null) return;
     final l10n = context.l10n;
@@ -247,18 +248,25 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     });
     final ownership = ref.read(storeOwnedProvider.notifier);
     HeldChoice chosen = const ChoiceInDoubt();
+    var uploads = UploadsDiscarded.allRemoved;
     try {
       chosen = await ownership.inTurn(
         () => choose(owned.store, owned.reader, owned.strategyId),
       );
+      if ((chosen, thenUploads) case (ChoiceSaved(), final discard?)) {
+        uploads = UploadsDiscarded.removalFailed;
+        uploads = await discard(owned);
+      }
     } finally {
       if (mounted) {
         setState(() {
           _isResolving = false;
-          _resolutionError = switch (chosen) {
-            ChoiceSaved() || NothingHeld() => null,
-            ChoiceNotSaved() => l10n.storeChoiceFailed,
-            ChoiceInDoubt() => l10n.storeChoiceInDoubt,
+          _resolutionError = switch ((chosen, uploads)) {
+            (ChoiceInDoubt(), _) ||
+            (_, UploadsDiscarded.removalFailed) =>
+              l10n.storeChoiceInDoubt,
+            (ChoiceNotSaved(), _) => l10n.storeChoiceFailed,
+            (ChoiceSaved() || NothingHeld(), _) => null,
           };
         });
         if (_resolutionError == null) _popoverController.hide();
@@ -544,7 +552,15 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         onDiscardMine: () => _storeChoice(discardMine),
         onDiscardPageBack: () => _storeChoice(discardPageBack),
         givesUp: givesUp,
-        onDiscardViewOnly: () => _storeChoice(giveUpHeldWork),
+        onDiscardViewOnly: () => _storeChoice(
+          giveUpHeldWork,
+          thenUploads: (owned) => ref
+              .read(cloudMediaUploadQueueProvider.notifier)
+              .discardUnreferencedJobs(
+                owned.strategyId,
+                accountId: owned.reader.subject,
+              ),
+        ),
         offer: keepOfferOf(
           _choice ?? KeepChoice(conflictRows),
           ref.watch(storeHeldGoneProvider).valueOrNull ?? const {},

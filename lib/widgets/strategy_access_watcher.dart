@@ -67,7 +67,6 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
 
   bool _storeChangeWaiting() =>
       switch (ref.read(strategySaveStateProvider).storeOwned) {
-        StoreOwnedSave(canvasAheadOfStore: true) => true,
         StoreOwnedSave(
           storeAheadOfServer:
               StoreSending(:final ops) || StoreNeedsUser(:final ops)

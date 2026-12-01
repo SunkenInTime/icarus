@@ -24,13 +24,11 @@ import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus_library/icarus_library.dart'
     show
         Account,
-        CloudRole,
         CloudUnverified,
         KeptInCloud,
         LibraryOpen,
         LibraryStore,
         OwnedBy,
-        RoleKnown,
         RoleUnknown,
         SignedInAs,
         StoreChange,
@@ -163,13 +161,17 @@ class StoreAccountWork extends Notifier<List<StoreStrategyWork>> {
   }
 }
 
-bool viewOnlyIn(List<StoreStrategyWork> work, String? strategyId) =>
-    work.any((work) =>
-        work.strategyId == strategyId &&
-        switch (work.ahead) {
-          StoreNeedsUser(:final held) => held.containsKey(HeldFor.viewOnly),
-          _ => false,
-        });
+StoreAheadOfServer? viewOnlyIn(
+  List<StoreStrategyWork> work,
+  String? strategyId,
+) =>
+    [
+      for (final work in work)
+        if (work.strategyId == strategyId)
+          if (work.ahead case final StoreNeedsUser held
+              when held.held.containsKey(HeldFor.viewOnly))
+            held,
+    ].firstOrNull;
 
 final storeSyncFaceProvider = Provider<StoreSyncFace?>((ref) {
   final owned = ref.watch(
@@ -189,12 +191,7 @@ final storeSyncFaceProvider = Provider<StoreSyncFace?>((ref) {
     workUnreadable:
         opQueue.loadIssues.isNotEmpty || media.loadIssues.isNotEmpty,
     upgradeRequired: ref.watch(clientUpgradeRequiredProvider),
-    open: viewOnlyIn(accountWork, openId)
-        ? heldAsRoleSays(
-            owned.storeAheadOfServer,
-            const RoleKnown(CloudRole.viewer),
-          )
-        : owned.storeAheadOfServer,
+    open: viewOnlyIn(accountWork, openId) ?? owned.storeAheadOfServer,
     canvasAheadOfStore: owned.canvasAheadOfStore,
     typing: ref.watch(textDraftProvider.select((drafts) => drafts.isNotEmpty)),
     elsewhere: [

@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/collab/cloud_media_models.dart';
 import 'package:icarus/collab/collab_models.dart'
     show RemoteEditorSnapshot, RemoteStrategyHeader, RemoteStrategyShell;
+import 'package:icarus/const/placed_classes.dart' show PlacedImage;
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/update_checker.dart';
 import 'package:icarus/library_store/library_store_open.dart';
+import 'package:icarus/library_store/store_pictures.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
@@ -31,30 +34,97 @@ import 'package:icarus/widgets/strategy_access_watcher.dart';
 import 'package:icarus_library/icarus_library.dart'
     show
         CloudStrategy,
+        ElementAddOp,
+        ElementPayload,
         Found,
         LibraryStore,
         MemoryEngine,
         MemoryStorage,
         NoAnswer,
         PendingOp,
+        Read,
         Released,
+        SignedInAs,
         StorageExisted,
         StoreNotOpened,
-        StoreOpened;
+        StoreOpened,
+        StrategyOp;
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 import 'package:toastification/toastification.dart';
 
+import '../collab/strategy_copy_fixtures.dart' show imageRow;
 import 'sender_world.dart';
-import 'server_fixtures.dart' show servedAccount, strategyId;
+import 'server_fixtures.dart'
+    show pageId, servedAccount, serverRows, strategyId;
 
-MemoryStorage _demoted({required bool roleRead}) {
+MemoryStorage _demoted({
+  required bool roleRead,
+  List<PlacedImage> served = const [],
+  List<StrategyOp> alsoHeld = const [],
+}) {
   final storage = MemoryStorage();
   inWorld(
-    (world) => world.demoteWithWorkHeld(roleRead: roleRead),
+    (world) => world.demoteWithWorkHeld(roleRead: roleRead, alsoHeld: alsoHeld),
     storage: storage,
+    server: FakeServer()..rows[strategyId] = serverRows(images: served),
   );
   return storage;
+}
+
+ElementAddOp _placesPicture(String picture) => ElementAddOp(
+      opId: 'add-$picture',
+      elementPublicId: 'image-$picture',
+      pagePublicId: pageId,
+      payload: switch (ElementPayload.decode(
+          imageRow('image-$picture', pageId, picture)['payload'])) {
+        Read(:final value) => value,
+        final other => throw StateError('$other'),
+      },
+      sortIndex: 99,
+    );
+
+CloudMediaUploadJob _upload(String picture) => CloudMediaUploadJob(
+      jobId: 'upload-$picture',
+      accountId: servedAccount.subject,
+      strategyPublicId: strategyId,
+      assetPublicId: picture,
+      fileExtension: '.png',
+      mimeType: 'image/png',
+      updatedAt: DateTime.utc(2026, 11, 30),
+    );
+
+class _UploadsTheStoreDecides extends CloudMediaUploadQueueNotifier {
+  _UploadsTheStoreDecides(this.waiting);
+
+  final List<CloudMediaUploadJob> waiting;
+
+  @override
+  CloudMediaUploadQueueState build() =>
+      CloudMediaUploadQueueState(jobs: waiting, isProcessing: false);
+
+  @override
+  Future<UploadsDiscarded> discardUnreferencedJobs(
+    String strategyPublicId, {
+    required String accountId,
+  }) async {
+    final store = (ref.read(libraryStoreProvider) as LibraryStoreReady).store;
+    final kept = <CloudMediaUploadJob>[];
+    for (final job in state.jobs) {
+      if (job.strategyPublicId != strategyPublicId ||
+          job.accountId != accountId) {
+        kept.add(job);
+        continue;
+      }
+      final held =
+          await picturesHeld(store, strategyPublicId, {job.assetPublicId});
+      if (held.holds(job.assetPublicId) != false) kept.add(job);
+    }
+    state = CloudMediaUploadQueueState(jobs: kept, isProcessing: false);
+    return kept.any((job) => job.strategyPublicId == strategyPublicId)
+        ? UploadsDiscarded.someKept
+        : UploadsDiscarded.allRemoved;
+  }
 }
 
 Future<LibraryStore> _storeOn(
@@ -208,6 +278,13 @@ class _NoUploads extends CloudMediaUploadQueueNotifier {
   @override
   CloudMediaUploadQueueState build() =>
       const CloudMediaUploadQueueState(jobs: [], isProcessing: false);
+
+  @override
+  Future<UploadsDiscarded> discardUnreferencedJobs(
+    String strategyPublicId, {
+    required String accountId,
+  }) async =>
+      UploadsDiscarded.allRemoved;
 }
 
 Future<void> _settle(WidgetTester tester) async {
@@ -271,9 +348,10 @@ class _Demoted extends RemoteEditorSnapshotNotifier {
 }
 
 class _StoreSaves extends StrategySaveStateNotifier {
-  _StoreSaves(this.ahead);
+  _StoreSaves(this.ahead, {this.canvasAhead = false});
 
   final StoreAheadOfServer ahead;
+  final bool canvasAhead;
 
   @override
   StrategySaveState build() => StrategySaveState(
@@ -285,7 +363,7 @@ class _StoreSaves extends StrategySaveStateNotifier {
         mediaSyncErrorCount: 0,
         lastPersistedAt: null,
         storeOwned: StoreOwnedSave(
-          canvasAheadOfStore: false,
+          canvasAheadOfStore: canvasAhead,
           storeAheadOfServer: ahead,
         ),
       );
@@ -293,11 +371,13 @@ class _StoreSaves extends StrategySaveStateNotifier {
 
 Future<void> _demoteWhile(
   WidgetTester tester,
-  StoreAheadOfServer ahead,
-) async {
+  StoreAheadOfServer ahead, {
+  bool canvasAhead = false,
+}) async {
   final container = ProviderContainer(overrides: [
     remoteEditorSnapshotProvider.overrideWith(_Demoted.new),
-    strategySaveStateProvider.overrideWith(() => _StoreSaves(ahead)),
+    strategySaveStateProvider
+        .overrideWith(() => _StoreSaves(ahead, canvasAhead: canvasAhead)),
     strategyOpQueueProvider.overrideWith(_NothingInTheOldQueue.new),
     cloudMediaUploadQueueProvider.overrideWith(_NoUploads.new),
   ]);
@@ -393,6 +473,24 @@ void main() {
       }
     });
 
+    testWidgets(
+        'with an edit only on the canvas, which the store never takes from a '
+        'viewer, says only that access changed', (tester) async {
+      await _demoteWhile(
+        tester,
+        const StoreMatchesServer(),
+        canvasAhead: true,
+      );
+      try {
+        expect(
+          _toast('Your access to this strategy changed to view only.'),
+          findsOneWidget,
+        );
+      } finally {
+        await _clearToasts(tester);
+      }
+    });
+
     testWidgets('with nothing waiting, says only that access changed',
         (tester) async {
       await _demoteWhile(tester, const StoreMatchesServer());
@@ -455,4 +553,150 @@ void main() {
       await tester.runAsync(store.close);
     });
   });
+
+  group('Discard changes in the sync popover and the uploads of the change',
+      () {
+    testWidgets(
+        'an upload queued for a picture only the discarded change placed goes '
+        'with it, and the chip ends on view only, synced', (tester) async {
+      final store = await _storeOn(
+        tester,
+        _demoted(roleRead: true, alsoHeld: [_placesPicture('pic-new')]),
+      );
+      final container =
+          await _openLiveChip(tester, store, [_upload('pic-new')]);
+      expect(container.read(storeSyncFaceProvider), isA<HeldForYou>());
+
+      await tester.tap(find.byKey(const ValueKey('view-only-discard')));
+      await _settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(await _pending(tester, store), isEmpty);
+      expect(
+        [
+          for (final job in container.read(cloudMediaUploadQueueProvider).jobs)
+            job.assetPublicId,
+        ],
+        isEmpty,
+      );
+      expect(container.read(storeSyncFaceProvider), const AllOnServer());
+      expect(_tooltip(tester), startsWith('View only · Synced'));
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
+        'an upload for a picture the strategy still shows from landed work '
+        'stays', (tester) async {
+      final store = await _storeOn(
+        tester,
+        _demoted(
+          roleRead: true,
+          served: [
+            PlacedImage(
+              id: 'kept-image',
+              position: const Offset(300, 300),
+              aspectRatio: 1,
+              scale: 100,
+              fileExtension: '.png',
+            ),
+          ],
+        ),
+      );
+      final container =
+          await _openLiveChip(tester, store, [_upload('kept-image')]);
+
+      await tester.tap(find.byKey(const ValueKey('view-only-discard')));
+      await _settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(await _pending(tester, store), isEmpty);
+      expect(
+        [
+          for (final job in container.read(cloudMediaUploadQueueProvider).jobs)
+            job.assetPublicId,
+        ],
+        ['kept-image'],
+      );
+      await tester.runAsync(store.close);
+    });
+  });
+}
+
+class _Viewer extends RemoteEditorSnapshotNotifier {
+  @override
+  Future<RemoteEditorSnapshot?> build() async => _Demoted._snapshot('viewer');
+}
+
+class _StoreFed extends StrategySaveStateNotifier {
+  _StoreFed(this.store);
+
+  final LibraryStore store;
+
+  StrategySaveState _saved() => StrategySaveState(
+        isDirty: false,
+        isSaving: false,
+        hasPendingCloudSync: false,
+        cloudSyncError: null,
+        hasPendingMediaSync: false,
+        mediaSyncErrorCount: 0,
+        lastPersistedAt: null,
+        storeOwned: StoreOwnedSave(
+          canvasAheadOfStore: false,
+          storeAheadOfServer: storeAheadOfServerIn(
+            store,
+            strategyId,
+            SignedInAs(servedAccount),
+          ),
+        ),
+      );
+
+  @override
+  StrategySaveState build() {
+    final changes = store.changes.listen((_) => state = _saved());
+    ref.onDispose(changes.cancel);
+    return _saved();
+  }
+}
+
+String _tooltip(WidgetTester tester) => tester
+    .widget<EditorToolbarButton>(find.byType(EditorToolbarButton))
+    .tooltip;
+
+Future<ProviderContainer> _openLiveChip(
+  WidgetTester tester,
+  LibraryStore store,
+  List<CloudMediaUploadJob> uploads,
+) async {
+  final container = ProviderContainer(overrides: [
+    authProvider.overrideWith(_SignedIn.new),
+    strategyProvider.overrideWith(_OpenCloud.new),
+    strategyOpQueueProvider.overrideWith(_NothingInTheOldQueue.new),
+    strategyPageSessionProvider.overrideWith(_OnePage.new),
+    cloudMediaUploadQueueProvider
+        .overrideWith(() => _UploadsTheStoreDecides(uploads)),
+    convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
+    convexConnectionSnapshotProvider.overrideWithValue(true),
+    libraryStoreProvider.overrideWith(() => _Stores(store)),
+    storeOwnedProvider.overrideWith(() => _Owned(store)),
+    strategySaveStateProvider.overrideWith(() => _StoreFed(store)),
+    remoteEditorSnapshotProvider.overrideWith(_Viewer.new),
+    storeConflictRowsProvider.overrideWith((ref) => const []),
+    storeHeldGoneProvider.overrideWith((ref) => Stream.value(<String>{})),
+  ]);
+  addTearDown(container.dispose);
+  await tester.runAsync(
+    () => container.read(remoteEditorSnapshotProvider.future),
+  );
+  await tester.pumpWidget(UncontrolledProviderScope(
+    container: container,
+    child: const ShadApp(
+      home: Scaffold(
+        body: CloudSyncButton(style: kEditorToolbarButtonStyle),
+      ),
+    ),
+  ));
+  await _settle(tester);
+  await tester.tap(find.byKey(const ValueKey('cloud-sync-button-attention')));
+  await tester.pumpAndSettle();
+  return container;
 }

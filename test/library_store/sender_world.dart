@@ -1255,7 +1255,10 @@ final class World {
     settle(const Duration(minutes: 2));
   }
 
-  void demoteWithWorkHeld({bool roleRead = true}) {
+  void demoteWithWorkHeld({
+    bool roleRead = true,
+    List<StrategyOp> alsoHeld = const [],
+  }) {
     commitMove(1);
     settle(const Duration(seconds: 30));
     server.answerWith(
@@ -1273,6 +1276,7 @@ final class World {
           );
     }
     commitMove(2);
+    if (alsoHeld.isNotEmpty) commit(alsoHeld);
     settle(const Duration(minutes: 2));
   }
 
