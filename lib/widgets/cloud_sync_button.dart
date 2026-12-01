@@ -9,6 +9,7 @@ import 'package:icarus/collab/page_changes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/cloud_sync_error_text.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
@@ -36,6 +37,7 @@ import 'package:icarus_library/icarus_library.dart' show Account, LibraryStore;
 import 'package:icarus/strategy/store_sync_face.dart';
 import 'package:icarus/widgets/store_sync_words.dart';
 import 'package:icarus/widgets/client_upgrade_button.dart';
+import 'package:icarus/widgets/dialogs/confirm_alert_dialog.dart';
 import 'package:icarus/widgets/dialogs/deleted_page_dialog.dart';
 import 'package:icarus/widgets/editor_toolbar.dart';
 import 'package:icarus/widgets/strategy_save_icon_button.dart';
@@ -237,9 +239,13 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       Account reader,
       String strategyId,
     ) choose, {
-    Future<UploadsDiscarded> Function(StoreOwned owned)? thenUploads,
+    Future<UploadsDiscarded> Function(
+      StoreOwned owned,
+      CloudMediaUploadQueueNotifier uploadQueue,
+    )? thenUploads,
+    StoreOwned? shown,
   }) async {
-    final owned = ref.read(storeOwnedProvider);
+    final owned = shown ?? ref.read(storeOwnedProvider);
     if (_isResolving || owned == null) return;
     final l10n = context.l10n;
     setState(() {
@@ -247,15 +253,21 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       _resolutionError = null;
     });
     final ownership = ref.read(storeOwnedProvider.notifier);
+    final uploadQueue = ref.read(cloudMediaUploadQueueProvider.notifier);
     HeldChoice chosen = const ChoiceInDoubt();
     var uploads = UploadsDiscarded.allRemoved;
     try {
       chosen = await ownership.inTurn(
-        () => choose(owned.store, owned.reader, owned.strategyId),
+        () => shown == null || _stillShown(shown)
+            ? choose(owned.store, owned.reader, owned.strategyId)
+            : Future.value(
+                const ChoiceNotSaved(
+                    'the confirmed strategy or account changed'),
+              ),
       );
       if ((chosen, thenUploads) case (ChoiceSaved(), final discard?)) {
         uploads = UploadsDiscarded.removalFailed;
-        uploads = await discard(owned);
+        uploads = await discard(owned, uploadQueue);
       }
     } finally {
       if (mounted) {
@@ -273,6 +285,81 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       }
     }
   }
+
+  bool _readerSignedIn(StoreOwned owned) =>
+      ref.read(authProvider).user?.id == owned.reader.subject;
+
+  bool _stillShown(StoreOwned shown) {
+    final now = ref.read(storeOwnedProvider);
+    return now != null &&
+        now.strategyId == shown.strategyId &&
+        now.reader == shown.reader &&
+        _readerSignedIn(shown);
+  }
+
+  Future<void> _discardOnConfirm({
+    required String title,
+    required String body,
+    required Future<HeldChoice> Function(
+      LibraryStore store,
+      Account reader,
+      String strategyId,
+    ) discard,
+    Future<UploadsDiscarded> Function(
+      StoreOwned owned,
+      CloudMediaUploadQueueNotifier uploadQueue,
+    )? thenUploads,
+  }) async {
+    final shown = ref.read(storeOwnedProvider);
+    if (shown == null) return;
+    if (!_readerSignedIn(shown)) {
+      Settings.showToast(
+        message: ref.read(authProvider).user == null
+            ? context.l10n.storeDiscardSignInAgain
+            : context.l10n.storeDiscardOtherAccount,
+        backgroundColor: Settings.tacticalVioletTheme.destructive,
+      );
+      return;
+    }
+    final notSaved = context.l10n.storeChoiceFailed;
+    final confirmed = await ConfirmAlertDialog.show(
+      context: context,
+      title: title,
+      content: body,
+      confirmText: context.l10n.commonDiscard,
+      isDestructive: true,
+    );
+    if (!confirmed) return;
+    if (!mounted) {
+      Settings.showToast(
+        message: notSaved,
+        backgroundColor: Settings.tacticalVioletTheme.destructive,
+      );
+      return;
+    }
+    await _storeChoice(discard, thenUploads: thenUploads, shown: shown);
+  }
+
+  Future<void> _discardSetAside(int setAside) => _discardOnConfirm(
+        title: context.l10n.storeDiscardSetAsideTitle,
+        body: context.l10n.storeDiscardSetAsideBody(setAside),
+        discard: (store, reader, strategyId) => discardSetAside(
+          store,
+          reader,
+          strategyId,
+          confirmed: setAside,
+        ),
+        thenUploads: _discardUnreferencedUploads,
+      );
+
+  static Future<UploadsDiscarded> _discardUnreferencedUploads(
+    StoreOwned owned,
+    CloudMediaUploadQueueNotifier uploadQueue,
+  ) =>
+      uploadQueue.discardUnreferencedJobs(
+        owned.strategyId,
+        accountId: owned.reader.subject,
+      );
 
   Future<void> _retryPictures() async {
     if (_isResolving) return;
@@ -551,15 +638,11 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         onRetryPictures: _retryPictures,
         onDiscardMine: () => _storeChoice(discardMine),
         onDiscardPageBack: () => _storeChoice(discardPageBack),
+        onDiscardSetAside: _discardSetAside,
         givesUp: givesUp,
         onDiscardViewOnly: () => _storeChoice(
           giveUpHeldWork,
-          thenUploads: (owned) => ref
-              .read(cloudMediaUploadQueueProvider.notifier)
-              .discardUnreferencedJobs(
-                owned.strategyId,
-                accountId: owned.reader.subject,
-              ),
+          thenUploads: _discardUnreferencedUploads,
         ),
         offer: keepOfferOf(
           _choice ?? KeepChoice(conflictRows),
@@ -754,6 +837,7 @@ class _SyncStatusPopover extends StatelessWidget {
     required this.onRetryPictures,
     required this.onDiscardMine,
     required this.onDiscardPageBack,
+    required this.onDiscardSetAside,
     required this.givesUp,
     required this.onDiscardViewOnly,
     required this.offer,
@@ -804,6 +888,7 @@ class _SyncStatusPopover extends StatelessWidget {
   final Future<void> Function() onRetryPictures;
   final Future<void> Function() onDiscardMine;
   final Future<void> Function() onDiscardPageBack;
+  final Future<void> Function(int setAside) onDiscardSetAside;
   final int? givesUp;
   final Future<void> Function() onDiscardViewOnly;
   final KeepOffer offer;
@@ -942,6 +1027,23 @@ class _SyncStatusPopover extends StatelessWidget {
                         expands: false,
                         onPressed: isResolving ? null : onDiscardViewOnly,
                         child: Text(l10n.deletedPageDiscardChanges),
+                      ),
+                    HeldAction.discardSetAside => ShadButton.secondary(
+                        key: const ValueKey('replaced-discard'),
+                        size: ShadButtonSize.sm,
+                        expands: false,
+                        onPressed: isResolving
+                            ? null
+                            : () => onDiscardSetAside(
+                                  held[HeldFor.replaced] ?? 0,
+                                ),
+                        child: Flexible(
+                          child: Text(
+                            l10n.syncButtonDiscardSetAside,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ),
                     HeldAction.retryPictures => ShadButton(
                         size: ShadButtonSize.sm,

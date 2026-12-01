@@ -279,6 +279,7 @@ enum HeldAction {
   dontSend,
   discardPageBack,
   discardViewOnly,
+  discardSetAside,
   retryPictures,
 }
 
@@ -294,5 +295,6 @@ List<HeldAction> heldActionsOf(
       if (held.containsKey(HeldFor.pageBack)) HeldAction.discardPageBack,
       if (held.containsKey(HeldFor.viewOnly) && (givesUp ?? 0) > 0)
         HeldAction.discardViewOnly,
+      if ((held[HeldFor.replaced] ?? 0) > 0) HeldAction.discardSetAside,
       if (held.containsKey(HeldFor.picturesFailed)) HeldAction.retryPictures,
     ];

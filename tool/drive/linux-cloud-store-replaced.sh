@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ $# -ne 7 ]; then
-  echo "usage: $0 <exe dir> <new out dir> <teammate email> <owner email> <preview name> <pc ssh host> <pc checkout>" >&2
+if [ $# -ne 7 ] && [ $# -ne 10 ]; then
+  echo "usage: $0 <exe dir> <new out dir> <teammate email> <owner email> <preview name> <pc ssh host> <pc checkout> [<teammate script> <send|own> <off|store>]" >&2
   exit 2
 fi
 exe=$(realpath "$1")
@@ -12,6 +12,10 @@ owner=$4
 preview=$5
 pc=$6
 checkout=$7
+teammate_script=${8:-cloud-store-replaced}
+mode=${9:-send}
+library=()
+[ $# -eq 10 ] && library=(--library-store "${10}")
 replace="powershell -NoProfile -ExecutionPolicy Bypass -File tool\\drive\\preview-replace.ps1 -Name $preview"
 repo=$(realpath "$(dirname "$0")/../..")
 scripts=$repo/tool/drive/scripts
@@ -23,10 +27,10 @@ log=$base-harness.log
 say() { echo "$(date +%T.%3N) $*" | tee -a "$log"; }
 
 dart "$repo/tool/drive/linux.dart" run --exe "$exe" \
-  --script "$scripts/cloud-store-replaced.json" --account "$teammate" \
+  --script "$scripts/$teammate_script.json" --account "$teammate" \
   --companion "$scripts/cloud-store-replaced-owner.json" \
   --companion-account "$owner" \
-  --cloud-store send --out "$out" > "$base-run.log" 2>&1 &
+  --cloud-store "$mode" "${library[@]}" --out "$out" > "$base-run.log" 2>&1 &
 run_pid=$!
 trap 'kill $run_pid 2>/dev/null || true' EXIT
 
@@ -70,9 +74,9 @@ if [ "$logs_status" -ne 0 ]; then
   tee -a "$log" < "$base-calls.err"
   exit 1
 fi
-python3 - "$base-calls.jsonl" "$base-server.jsonl" "$out/main.log" "$(cat "$out/run-id")" <<'PY' | tee -a "$log"
+python3 - "$base-calls.jsonl" "$base-server.jsonl" "$out/main.log" "$(cat "$out/run-id")" "$mode" <<'PY' | tee -a "$log"
 import json, re, sys
-calls_path, server_path, main_log, run = sys.argv[1:5]
+calls_path, server_path, main_log, run, mode = sys.argv[1:6]
 calls = [json.loads(line) for line in open(calls_path) if line.startswith("{")]
 refused = [
     call for call in calls
@@ -86,8 +90,9 @@ for line in open(server_path):
 log = open(main_log).read()
 moved = dict(re.findall(r"CLOUDSTORE committed ([0-9a-f-]{36}): ((?:o1|o2|t3)-%s) of " % run, log))
 problems = []
-if len(refused) != 1:
-    problems.append(f"{len(refused)} batches were refused as STRATEGY_REPLACED, not one")
+allowed = {1} if mode == "send" else {0, 1}
+if len(refused) not in allowed:
+    problems.append(f"{len(refused)} batches were refused as STRATEGY_REPLACED, not {' or '.join(map(str, sorted(allowed)))}")
 third = [op for op, item in moved.items() if item.startswith("t3-")]
 old = [op for op, item in moved.items() if not item.startswith("t3-")]
 if len(third) != 1 or len(old) != 2:
@@ -102,7 +107,7 @@ for problem in problems:
     print(f"CHECK FAILED {problem}")
 if problems:
     sys.exit(1)
-print(f"CHECK the server refused one batch as STRATEGY_REPLACED, applied the third move {third[0]} "
+print(f"CHECK the server refused {len(refused)} batch(es) as STRATEGY_REPLACED, applied the third move {third[0]} "
       f"from client {landed[0]['clientId']}, and holds nothing for the set-aside moves {old}")
 PY
 check=${PIPESTATUS[0]}

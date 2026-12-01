@@ -44,6 +44,7 @@ import 'package:icarus_library/icarus_library.dart'
         PendingOp,
         Read,
         Released,
+        StorageEngine,
         SignedInAs,
         StorageExisted,
         StoreNotOpened,
@@ -57,6 +58,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show User;
 import 'package:toastification/toastification.dart';
 
 import '../collab/strategy_copy_fixtures.dart' show imageRow;
+import 'gated_engine.dart';
 import 'sender_world.dart';
 import 'server_fixtures.dart'
     show pageId, servedAccount, serverRows, strategyId;
@@ -69,6 +71,34 @@ MemoryStorage _demoted({
   final storage = MemoryStorage();
   inWorld(
     (world) => world.demoteWithWorkHeld(roleRead: roleRead, alsoHeld: alsoHeld),
+    storage: storage,
+    server: FakeServer()..rows[strategyId] = serverRows(images: served),
+  );
+  return storage;
+}
+
+MemoryStorage _replacedWithWorkSetAside({
+  List<StrategyOp> alsoSetAside = const [],
+  List<PlacedImage> served = const [],
+  bool otherStrategyToo = false,
+}) {
+  final storage = MemoryStorage();
+  inWorld(
+    (world) {
+      world.replaceStrategyOnServer();
+      world.commitMove(0);
+      if (alsoSetAside.isNotEmpty) world.commit(alsoSetAside);
+      if (otherStrategyToo) {
+        world.addOtherStrategy();
+        world.replaceStrategyOnServer(id: otherStrategy);
+        world.commitRename(otherStrategy, 'rename-other');
+      }
+      world.settle(const Duration(minutes: 10));
+      world.show(pageId);
+      if (world.cloud().queue.strategy.setAside.count == 0) {
+        throw StateError('nothing was set aside');
+      }
+    },
     storage: storage,
     server: FakeServer()..rows[strategyId] = serverRows(images: served),
   );
@@ -180,10 +210,13 @@ class _UploadsTheStoreDecides extends CloudMediaUploadQueueNotifier {
 }
 
 Future<LibraryStore> _storeOn(
-        WidgetTester tester, MemoryStorage storage) async =>
+  WidgetTester tester,
+  MemoryStorage storage, {
+  StorageEngine Function(StorageEngine engine) engine = _asIs,
+}) async =>
     (await tester.runAsync(() async {
       final opened = await LibraryStore.open(
-        MemoryEngine(storage),
+        engine(MemoryEngine(storage)),
         canRead: appCanRead,
         build: 'test-build',
       );
@@ -192,6 +225,8 @@ Future<LibraryStore> _storeOn(
         StoreNotOpened(:final problem) => throw StateError('$problem'),
       };
     }))!;
+
+StorageEngine _asIs(StorageEngine engine) => engine;
 
 final class _Stores extends LibraryStoreNotifier {
   _Stores(this.store, {this.stopped = false});
@@ -222,6 +257,8 @@ class _Owned extends StoreOwnership {
 
   @override
   StoreOwned? build() => StoreOwned(strategyId, store, servedAccount);
+
+  void opens(String id) => state = StoreOwned(id, store, servedAccount);
 }
 
 class _OnePage extends StrategyPageSessionNotifier {
@@ -292,19 +329,42 @@ Future<void> _openChip(
 
 class _SignedIn extends AuthProvider {
   @override
-  AppAuthState build() => AppAuthState(
+  AppAuthState build() => _signedInAs(servedAccount.subject);
+
+  void switchTo(String subject) => state = _signedInAs(subject);
+
+  void sessionEnds() => state = const AppAuthState(
         isLoading: false,
-        isAuthenticated: true,
-        isConvexUserReady: true,
-        convexAuthStatus: ConvexAuthStatus.ready,
-        user: User(
-          id: servedAccount.subject,
-          appMetadata: const <String, dynamic>{},
-          userMetadata: const <String, dynamic>{},
-          aud: 'authenticated',
-          createdAt: '2026-01-01T00:00:00.000Z',
-        ),
+        isAuthenticated: false,
+        isConvexUserReady: false,
+        convexAuthStatus: ConvexAuthStatus.signedOut,
+        user: null,
       );
+}
+
+AppAuthState _signedInAs(String subject) => AppAuthState(
+      isLoading: false,
+      isAuthenticated: true,
+      isConvexUserReady: true,
+      convexAuthStatus: ConvexAuthStatus.ready,
+      user: User(
+        id: subject,
+        appMetadata: const <String, dynamic>{},
+        userMetadata: const <String, dynamic>{},
+        aud: 'authenticated',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      ),
+    );
+
+class _UploadsNotRemoved extends _UploadsTheStoreDecides {
+  _UploadsNotRemoved(super.waiting);
+
+  @override
+  Future<UploadsDiscarded> discardUnreferencedJobs(
+    String strategyPublicId, {
+    required String accountId,
+  }) async =>
+      UploadsDiscarded.removalFailed;
 }
 
 class _CloudWorkspace extends LibraryWorkspaceNotifier {
@@ -746,6 +806,382 @@ void main() {
       await tester.runAsync(store.close);
     });
   });
+
+  group('work set aside when the strategy was replaced', () {
+    Future<int> setAsideIn(WidgetTester tester, LibraryStore store) async =>
+        (await tester.runAsync<int>(() async {
+          final read = await store.readStrategy(strategyId);
+          return ((read as Found).value.sync as CloudStrategy)
+              .queue
+              .strategy
+              .setAside
+              .count;
+        }))!;
+
+    Future<void> pressDiscard(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey('replaced-discard')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+        'the popover says the changes stay until discarded, and Discard asks '
+        'first, then leaves the strategy synced', (tester) async {
+      final store = await _storeOn(tester, _replacedWithWorkSetAside());
+      await _openLiveChip(tester, store, const [], reader: _Demoted.new);
+      expect(
+        find.text(
+          'This strategy was replaced in the cloud, so 1 change made to the '
+          'old version was set aside. That version no longer exists, so the '
+          "change can't be sent. It stays on this computer until you discard "
+          'it.',
+        ),
+        findsOneWidget,
+      );
+
+      await pressDiscard(tester);
+      expect(
+        find.text(
+          '1 change made to the old version will be removed from this '
+          "computer. This can't be undone.",
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
+      await _settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(await setAsideIn(tester, store), 0);
+      expect(_tooltip(tester), startsWith('Synced'));
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets('Cancel leaves the set-aside changes as they were',
+        (tester) async {
+      final store = await _storeOn(tester, _replacedWithWorkSetAside());
+      await _openLiveChip(tester, store, const [], reader: _Demoted.new);
+
+      await pressDiscard(tester);
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-cancel')));
+      await _settle(tester);
+
+      expect(await setAsideIn(tester, store), 1);
+      expect(_tooltip(tester), startsWith('Sync needs attention'));
+      await tester.runAsync(store.close);
+    });
+
+    Future<int> setAsideOf(
+      WidgetTester tester,
+      LibraryStore store,
+      String id,
+    ) async =>
+        (await tester.runAsync<int>(() async {
+          final read = await store.readStrategy(id);
+          return ((read as Found).value.sync as CloudStrategy)
+              .queue
+              .strategy
+              .setAside
+              .count;
+        }))!;
+
+    testWidgets(
+        'another strategy opened while the dialog is up: confirming discards '
+        'nothing in either', (tester) async {
+      final store = await _storeOn(
+        tester,
+        _replacedWithWorkSetAside(otherStrategyToo: true),
+      );
+      final container =
+          await _openLiveChip(tester, store, const [], reader: _Demoted.new);
+      expect(await setAsideOf(tester, store, otherStrategy), 1);
+
+      await pressDiscard(tester);
+      (container.read(storeOwnedProvider.notifier) as _Owned)
+          .opens(otherStrategy);
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
+      await _settle(tester);
+
+      expect(await setAsideOf(tester, store, strategyId), 1);
+      expect(await setAsideOf(tester, store, otherStrategy), 1);
+      expect(find.text("Icarus couldn't save that choice. Try again."),
+          findsOneWidget);
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
+        'the sync button gone while the dialog is up: confirming discards '
+        'nothing and says so', (tester) async {
+      final store = await _storeOn(tester, _replacedWithWorkSetAside());
+      final buttonShown = ValueNotifier(true);
+      await _openLiveChip(
+        tester,
+        store,
+        const [],
+        reader: _Demoted.new,
+        buttonShown: buttonShown,
+      );
+
+      await pressDiscard(tester);
+      buttonShown.value = false;
+      await tester.pump();
+      expect(find.byType(CloudSyncButton), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
+      await _settle(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(await setAsideIn(tester, store), 1);
+      expect(find.text("Icarus couldn't save that choice. Try again."),
+          findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
+        'the session ending while the dialog is up: confirming discards '
+        'nothing', (tester) async {
+      final store = await _storeOn(tester, _replacedWithWorkSetAside());
+      final container =
+          await _openLiveChip(tester, store, const [], reader: _Demoted.new);
+
+      await pressDiscard(tester);
+      (container.read(authProvider.notifier) as _SignedIn).sessionEnds();
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
+      await _settle(tester);
+
+      expect(await setAsideIn(tester, store), 1);
+      expect(find.text("Icarus couldn't save that choice. Try again."),
+          findsOneWidget);
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
+        'the session ended with the editor open: pressing and confirming '
+        'discards nothing', (tester) async {
+      final store = await _storeOn(tester, _replacedWithWorkSetAside());
+      final container =
+          await _openLiveChip(tester, store, const [], reader: _Demoted.new);
+      (container.read(authProvider.notifier) as _SignedIn).sessionEnds();
+      await tester.pump();
+
+      await pressDiscard(tester);
+      final confirm = find.byKey(const ValueKey('confirm-alert-confirm'));
+      if (confirm.evaluate().isNotEmpty) await tester.tap(confirm);
+      await _settle(tester);
+
+      expect(await setAsideIn(tester, store), 1);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
+        'signed out at the press: no dialog opens, and the player is told '
+        'to sign in again', (tester) async {
+      final store = await _storeOn(tester, _replacedWithWorkSetAside());
+      final container =
+          await _openLiveChip(tester, store, const [], reader: _Demoted.new);
+      (container.read(authProvider.notifier) as _SignedIn).sessionEnds();
+      await tester.pump();
+
+      await pressDiscard(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.byKey(const ValueKey('confirm-alert-confirm')), findsNothing);
+      expect(
+        find.text(
+          'Your session ended. Sign in again to discard these changes.',
+        ),
+        findsOneWidget,
+      );
+      expect(await setAsideIn(tester, store), 1);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
+        'another account signed in while the dialog is up: confirming '
+        'discards nothing', (tester) async {
+      final store = await _storeOn(tester, _replacedWithWorkSetAside());
+      final container =
+          await _openLiveChip(tester, store, const [], reader: _Demoted.new);
+
+      await pressDiscard(tester);
+      (container.read(authProvider.notifier) as _SignedIn)
+          .switchTo('someone-else');
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
+      await _settle(tester);
+
+      expect(await setAsideIn(tester, store), 1);
+      expect(find.text("Icarus couldn't save that choice. Try again."),
+          findsOneWidget);
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
+        'an upload queued for a picture only the set-aside change placed goes '
+        'with it, and the chip ends on synced', (tester) async {
+      final store = await _storeOn(
+        tester,
+        _replacedWithWorkSetAside(alsoSetAside: [_placesPicture('pic-new')]),
+      );
+      final container = await _openLiveChip(
+        tester,
+        store,
+        [_upload('pic-new')],
+        reader: _Demoted.new,
+      );
+
+      await pressDiscard(tester);
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
+      await _settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(await setAsideIn(tester, store), 0);
+      expect(
+        [
+          for (final job in container.read(cloudMediaUploadQueueProvider).jobs)
+            job.assetPublicId,
+        ],
+        isEmpty,
+      );
+      expect(_tooltip(tester), startsWith('Synced'));
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
+        'the sync button gone while the discard is being saved: the uploads '
+        'are still cleaned up', (tester) async {
+      final gate = CommitGate();
+      final store = await _storeOn(
+        tester,
+        _replacedWithWorkSetAside(alsoSetAside: [_placesPicture('pic-new')]),
+        engine: (inner) => GatedEngine(inner, gate),
+      );
+      final buttonShown = ValueNotifier(true);
+      final container = await _openLiveChip(
+        tester,
+        store,
+        [_upload('pic-new')],
+        reader: _Demoted.new,
+        buttonShown: buttonShown,
+      );
+
+      await pressDiscard(tester);
+      gate.hold();
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
+      await _settle(tester);
+      buttonShown.value = false;
+      await tester.pump();
+      expect(find.byType(CloudSyncButton), findsNothing);
+      gate.release();
+      await _settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(await setAsideIn(tester, store), 0);
+      expect(
+        [
+          for (final job in container.read(cloudMediaUploadQueueProvider).jobs)
+            job.assetPublicId,
+        ],
+        isEmpty,
+      );
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets('an upload for a picture the new version still shows stays',
+        (tester) async {
+      final store = await _storeOn(
+        tester,
+        _replacedWithWorkSetAside(
+          served: [
+            PlacedImage(
+              id: 'kept-image',
+              position: const Offset(300, 300),
+              aspectRatio: 1,
+              scale: 100,
+              fileExtension: '.png',
+            ),
+          ],
+        ),
+      );
+      final container = await _openLiveChip(
+        tester,
+        store,
+        [_upload('kept-image')],
+        reader: _Demoted.new,
+      );
+
+      await pressDiscard(tester);
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
+      await _settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(await setAsideIn(tester, store), 0);
+      expect(
+        [
+          for (final job in container.read(cloudMediaUploadQueueProvider).jobs)
+            job.assetPublicId,
+        ],
+        ['kept-image'],
+      );
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
+        'uploads that could not be removed are told as the view-only discard '
+        'tells them, not as synced', (tester) async {
+      final store = await _storeOn(
+        tester,
+        _replacedWithWorkSetAside(alsoSetAside: [_placesPicture('pic-new')]),
+      );
+      await _openLiveChip(
+        tester,
+        store,
+        [_upload('pic-new')],
+        reader: _Demoted.new,
+        uploadQueue: _UploadsNotRemoved.new,
+      );
+
+      await pressDiscard(tester);
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
+      await _settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(
+        find.text(
+          "Icarus isn't sure that choice was saved. Keep Icarus open until "
+          'the sync button says synced.',
+        ),
+        findsOneWidget,
+      );
+      expect(_tooltip(tester), isNot(startsWith('Synced')));
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
+        'a discard the store could not write tells the player, and the changes '
+        'stay set aside', (tester) async {
+      RefusingEngine? refusing;
+      final store = await _storeOn(
+        tester,
+        _replacedWithWorkSetAside(),
+        engine: (inner) => refusing = RefusingEngine(inner),
+      );
+      await _openLiveChip(tester, store, const [], reader: _Demoted.new);
+
+      await pressDiscard(tester);
+      refusing!.leased!.refuseNext = 1;
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
+      await _settle(tester);
+
+      expect(find.text("Icarus couldn't save that choice. Try again."),
+          findsOneWidget);
+      expect(await setAsideIn(tester, store), 1);
+      expect(_tooltip(tester), startsWith('Sync needs attention'));
+      await tester.runAsync(store.close);
+    });
+  });
 }
 
 class _Viewer extends RemoteEditorSnapshotNotifier {
@@ -791,21 +1227,24 @@ String _tooltip(WidgetTester tester) => tester
 Future<ProviderContainer> _openLiveChip(
   WidgetTester tester,
   LibraryStore store,
-  List<CloudMediaUploadJob> uploads,
-) async {
+  List<CloudMediaUploadJob> uploads, {
+  RemoteEditorSnapshotNotifier Function() reader = _Viewer.new,
+  CloudMediaUploadQueueNotifier Function(List<CloudMediaUploadJob> waiting)
+      uploadQueue = _UploadsTheStoreDecides.new,
+  ValueNotifier<bool>? buttonShown,
+}) async {
   final container = ProviderContainer(overrides: [
     authProvider.overrideWith(_SignedIn.new),
     strategyProvider.overrideWith(_OpenCloud.new),
     strategyOpQueueProvider.overrideWith(_NothingInTheOldQueue.new),
     strategyPageSessionProvider.overrideWith(_OnePage.new),
-    cloudMediaUploadQueueProvider
-        .overrideWith(() => _UploadsTheStoreDecides(uploads)),
+    cloudMediaUploadQueueProvider.overrideWith(() => uploadQueue(uploads)),
     convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
     convexConnectionSnapshotProvider.overrideWithValue(true),
     libraryStoreProvider.overrideWith(() => _Stores(store)),
     storeOwnedProvider.overrideWith(() => _Owned(store)),
     strategySaveStateProvider.overrideWith(() => _StoreFed(store)),
-    remoteEditorSnapshotProvider.overrideWith(_Viewer.new),
+    remoteEditorSnapshotProvider.overrideWith(reader),
     storeConflictRowsProvider.overrideWith((ref) => const []),
     storeHeldGoneProvider.overrideWith((ref) => Stream.value(<String>{})),
   ]);
@@ -815,9 +1254,16 @@ Future<ProviderContainer> _openLiveChip(
   );
   await tester.pumpWidget(UncontrolledProviderScope(
     container: container,
-    child: const ShadApp(
-      home: Scaffold(
-        body: CloudSyncButton(style: kEditorToolbarButtonStyle),
+    child: ToastificationWrapper(
+      child: ShadApp(
+        home: Scaffold(
+          body: ValueListenableBuilder<bool>(
+            valueListenable: buttonShown ?? ValueNotifier(true),
+            builder: (context, shown, _) => shown
+                ? const CloudSyncButton(style: kEditorToolbarButtonStyle)
+                : const SizedBox(),
+          ),
+        ),
       ),
     ),
   ));

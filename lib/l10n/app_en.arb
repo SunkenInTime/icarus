@@ -6799,7 +6799,7 @@
   "@storeEditPageGone": {
     "description": "Draft for Dara. Toast when the editor could not save the canvas because its page was deleted."
   },
-  "storeEditStrategyReplaced": "This strategy was replaced in the cloud, so your latest changes were set aside. The sync button shows them.",
+  "storeEditStrategyReplaced": "This strategy was replaced in the cloud, so your latest changes were set aside and are kept on this computer. You can discard them from the sync button.",
   "@storeEditStrategyReplaced": {
     "description": "Draft for Dara. Toast when the player's changes were set aside because the strategy was replaced on the server."
   },
@@ -7160,9 +7160,22 @@
   "@storeHeldViewOnlyDiscardBody": {
     "description": "Draft for Dara. Sync popover body when the popover offers Discard changes: the player was made a viewer and the held changes can be thrown away."
   },
-  "storeHeldReplacedBody": "{count, plural, =1{This strategy was replaced in the cloud, so 1 change was set aside. It stays on this computer.} other{This strategy was replaced in the cloud, so {count} changes were set aside. They stay on this computer.}}",
+  "storeHeldReplacedBody": "{count, plural, =1{This strategy was replaced in the cloud, so 1 change made to the old version was set aside. That version no longer exists, so the change can't be sent. It stays on this computer until you discard it.} other{This strategy was replaced in the cloud, so {count} changes made to the old version were set aside. That version no longer exists, so the changes can't be sent. They stay on this computer until you discard them.}}",
   "@storeHeldReplacedBody": {
     "description": "Draft for Dara. Sync popover body: the strategy was deleted and made again in the cloud.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "storeDiscardSetAsideTitle": "Discard set-aside changes?",
+  "@storeDiscardSetAsideTitle": {
+    "description": "Draft for Dara. Confirm dialog title before discarding the changes set aside when the strategy was replaced."
+  },
+  "storeDiscardSetAsideBody": "{count, plural, =1{1 change made to the old version will be removed from this computer. This can't be undone.} other{{count} changes made to the old version will be removed from this computer. This can't be undone.}}",
+  "@storeDiscardSetAsideBody": {
+    "description": "Draft for Dara. Confirm dialog body: how many set-aside changes the discard removes.",
     "placeholders": {
       "count": {
         "type": "int"
@@ -7245,6 +7258,18 @@
   "syncButtonDiscardMine": "Discard mine",
   "@syncButtonDiscardMine": {
     "description": "Draft for Dara. Sync popover button: drop the player's held change; the page already shows the teammate's version."
+  },
+  "storeDiscardSignInAgain": "Your session ended. Sign in again to discard these changes.",
+  "@storeDiscardSignInAgain": {
+    "description": "Draft for Dara. Toast when the player presses a discard in the sync popover after their session ended; nothing is discarded."
+  },
+  "storeDiscardOtherAccount": "These changes were made in another account. Sign in to that account to discard them.",
+  "@storeDiscardOtherAccount": {
+    "description": "Draft for Dara. Toast when the player presses a discard in the sync popover while signed in to an account other than the one the changes belong to; nothing is discarded."
+  },
+  "syncButtonDiscardSetAside": "Discard set-aside changes",
+  "@syncButtonDiscardSetAside": {
+    "description": "Draft for Dara. Sync popover button: discard the changes set aside when the strategy was replaced in the cloud."
   },
   "storeChoiceFailed": "Icarus couldn't save that choice. Try again.",
   "@storeChoiceFailed": {
