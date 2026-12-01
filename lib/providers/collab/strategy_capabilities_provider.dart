@@ -31,6 +31,31 @@ final currentStrategyCapabilitiesProvider =
   );
 });
 
+EditGate editGateOf(
+  ProviderContainer container, {
+  required String? strategyId,
+  required bool Function(StrategyCapabilities capabilities) allows,
+}) {
+  final open = container.read(strategyProvider);
+  if (open.source != StrategySource.cloud) return const EditAllowed();
+  if (container.read(strategyAccessLostProvider)) {
+    return const EditRefusedAccessLost();
+  }
+  final header =
+      container.read(remoteEditorSnapshotProvider).valueOrNull?.header;
+  final role =
+      header != null && header.publicId == strategyId ? header.role : null;
+  if (role == null) return const EditRefusedWithoutReason();
+  if (!allows(StrategyCapabilities.fromCloudRole(role))) {
+    return const EditRefusedViewOnly();
+  }
+  if (strategyId == open.strategyId &&
+      !allows(container.read(currentStrategyCapabilitiesProvider))) {
+    return const EditRefusedWithoutReason();
+  }
+  return const EditAllowed();
+}
+
 /// Whether the signed-in reader lost their access to the open cloud strategy
 /// while they had it open (see [StrategyAccessLost]).
 final strategyAccessLostProvider = Provider<bool>((ref) {

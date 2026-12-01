@@ -466,6 +466,9 @@ class StrategyProvider extends Notifier<StrategyState> {
   bool _currentStrategyCanEditPages() =>
       ref.container.read(currentStrategyCapabilitiesProvider).canEditPages;
 
+  EditGate _editGate(bool Function(StrategyCapabilities) allows) =>
+      editGateOf(ref.container, strategyId: state.strategyId, allows: allows);
+
   /// Fails loudly instead of reading or writing the on-device library where
   /// the platform policy keeps it hidden. Its records stay untouched until
   /// local access returns.
@@ -2447,14 +2450,14 @@ class StrategyProvider extends Notifier<StrategyState> {
     );
   }
 
-  Future<bool> _deletePageThroughStore(String pageId) async {
+  Future<PageDeleteAnswer> _deletePageThroughStore(String pageId) async {
+    if (_editGate((can) => can.canDeletePage) case final EditRefused why) {
+      return PageDeleteRefused(why);
+    }
     final strategyId = state.strategyId;
     final pages = ref.read(drawnCloudPagesProvider)?.pages;
-    if (!_storeCapabilities.canDeletePage ||
-        strategyId == null ||
-        pages == null ||
-        pages.length <= 1) {
-      return false;
+    if (strategyId == null || pages == null || pages.length <= 1) {
+      return const PageNotDeleted();
     }
     final session = ref.read(strategyPageSessionProvider.notifier);
     final activePageId = ref.read(strategyPageSessionProvider).activePageId ??
@@ -2469,16 +2472,16 @@ class StrategyProvider extends Notifier<StrategyState> {
         : activePageId;
     if (onScreen) {
       final handover = await session.flushCurrentPage();
-      if (state.strategyId != strategyId) return false;
+      if (state.strategyId != strategyId) return const PageNotDeleted();
       switch (handover) {
         case SavedToLibrary() || QueuedForServer() || NothingToHandOver():
           break;
         case HeldOnCanvas(:final reason):
           ref.read(storeEditNoticeProvider)(faceOfHeldCanvas(reason));
-          return false;
+          return const PageNotDeleted();
         case NothingShown():
           ref.read(storeEditNoticeProvider)(const NotSavedHereFace());
-          return false;
+          return const PageNotDeleted();
       }
     }
     final sync = ref.read(activePageLiveSyncProvider.notifier);
@@ -2498,7 +2501,7 @@ class StrategyProvider extends Notifier<StrategyState> {
         direction: PageTransitionDirection.forward,
       );
     }
-    return deleted;
+    return deleted ? const PageDeleted() : const PageNotDeleted();
   }
 
   Future<NewPageGaps> _addPageThroughStore(String? name) async {
@@ -2676,24 +2679,26 @@ class StrategyProvider extends Notifier<StrategyState> {
       ..setCloudSyncError(null);
   }
 
-  Future<void> renamePage(String pageId, String newName) async {
+  Future<EditGate> renamePage(String pageId, String newName) async {
     final trimmed = newName.trim();
     if (trimmed.isEmpty) {
-      return;
+      return const EditAllowed();
     }
     if (_storeOwnsPages) {
-      if (!_storeCapabilities.canRenamePage) return;
+      final gate = _editGate((can) => can.canRenamePage);
+      if (gate is EditRefused) return gate;
       _toldOfPageChange(
         await ref.read(storePageStructureProvider).rename(pageId, trimmed),
       );
-      return;
+      return const EditAllowed();
     }
-    if (!_currentStrategyCanEditPages()) return;
+    final gate = _editGate((can) => can.canEditPages);
+    if (gate is EditRefused) return gate;
 
     if (_currentStrategyIsCloud()) {
       final strategyId = state.strategyId;
       final page = ref.read(drawnCloudPagesProvider)?.byId(pageId);
-      if (strategyId == null || page == null) return;
+      if (strategyId == null || page == null) return const EditAllowed();
       final sent = await _enqueueCloudPageDescriptorOp(
         PagePatchOp(
           opId: const Uuid().v4(),
@@ -2709,14 +2714,14 @@ class StrategyProvider extends Notifier<StrategyState> {
       } else if (sent.ack != null) {
         await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
       }
-      return;
+      return const EditAllowed();
     }
 
     final strategyId = state.strategyId;
-    if (strategyId == null) return;
+    if (strategyId == null) return const EditAllowed();
     const library = LocalLibrary();
     final strat = library.storedStrategy(strategyId);
-    if (strat == null) return;
+    if (strat == null) return const EditAllowed();
 
     final updatedPages = [
       for (final page in strat.pages)
@@ -2729,14 +2734,17 @@ class StrategyProvider extends Notifier<StrategyState> {
       strat.copyWith(pages: updatedPages, lastEdited: DateTime.now()),
     ))
         .orThrow();
+    return const EditAllowed();
   }
 
-  /// Whether this call deleted the page. A cloud page then sits in the
+  /// What this call did to the page. A cloud page it deleted sits in the
   /// server's trash, restorable for 30 days. A page someone else deleted
-  /// first lands as a no-op and returns false: this call did not delete it.
-  Future<bool> deletePage(String pageId) async {
+  /// first lands as a no-op, PageNotDeleted: this call did not delete it.
+  Future<PageDeleteAnswer> deletePage(String pageId) async {
     if (_storeOwnsPages) return _deletePageThroughStore(pageId);
-    if (!_currentStrategyCanEditPages()) return false;
+    if (_editGate((can) => can.canEditPages) case final EditRefused why) {
+      return PageDeleteRefused(why);
+    }
     if (_currentStrategyIsCloud()) {
       final strategyId = state.strategyId;
       final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
@@ -2745,7 +2753,7 @@ class StrategyProvider extends Notifier<StrategyState> {
           snapshot == null ||
           pages == null ||
           pages.length <= 1) {
-        return false;
+        return const PageNotDeleted();
       }
       final activePageId = ref.read(strategyPageSessionProvider).activePageId ??
           pages.first.publicId;
@@ -2776,7 +2784,7 @@ class StrategyProvider extends Notifier<StrategyState> {
       );
       if (!sent.taken) {
         ref.read(storeEditNoticeProvider)(const PageChangeNotSavedFace());
-        return false;
+        return const PageNotDeleted();
       }
       final ack = sent.ack;
       if (ack?.isAck ?? false) {
@@ -2797,14 +2805,14 @@ class StrategyProvider extends Notifier<StrategyState> {
               direction: PageTransitionDirection.forward,
             );
       }
-      return ack is AppliedOpAck;
+      return ack is AppliedOpAck ? const PageDeleted() : const PageNotDeleted();
     }
 
     final strategyId = state.strategyId;
-    if (strategyId == null) return false;
+    if (strategyId == null) return const PageNotDeleted();
     const library = LocalLibrary();
     final strat = library.storedStrategy(strategyId);
-    if (strat == null || strat.pages.length <= 1) return false;
+    if (strat == null || strat.pages.length <= 1) return const PageNotDeleted();
 
     final remaining = [...strat.pages]
       ..sortBySortIndex((item) => item.sortIndex)
@@ -2823,7 +2831,7 @@ class StrategyProvider extends Notifier<StrategyState> {
             nextActivePageId,
           );
     }
-    return true;
+    return const PageDeleted();
   }
 
   /// Opens strategy [id] on its first page, or on [pageId] when given.
@@ -3032,14 +3040,20 @@ class StrategyProvider extends Notifier<StrategyState> {
     ref.read(mapProvider.notifier).updateMap(map);
   }
 
-  void setThemeProfileForCurrentStrategy(String profileId) {
-    if (!_currentStrategyCanEditPages()) return;
-    ref.read(strategyThemeProvider.notifier).setProfile(profileId);
+  EditGate setThemeProfileForCurrentStrategy(String profileId) {
+    final gate = _editGate((can) => can.canEditPages);
+    if (gate is EditAllowed) {
+      ref.read(strategyThemeProvider.notifier).setProfile(profileId);
+    }
+    return gate;
   }
 
-  void setThemeOverrideForCurrentStrategy(MapThemePalette palette) {
-    if (!_currentStrategyCanEditPages()) return;
-    ref.read(strategyThemeProvider.notifier).setOverride(palette);
+  EditGate setThemeOverrideForCurrentStrategy(MapThemePalette palette) {
+    final gate = _editGate((can) => can.canEditPages);
+    if (gate is EditAllowed) {
+      ref.read(strategyThemeProvider.notifier).setOverride(palette);
+    }
+    return gate;
   }
 
   void clearThemeOverrideForCurrentStrategy() {
@@ -3779,4 +3793,22 @@ class _PageCopyRoots {
 
   final Set<String> placedRoots;
   final Set<String> lineUpRoots;
+}
+
+sealed class PageDeleteAnswer {
+  const PageDeleteAnswer();
+}
+
+final class PageDeleted extends PageDeleteAnswer {
+  const PageDeleted();
+}
+
+final class PageNotDeleted extends PageDeleteAnswer {
+  const PageNotDeleted();
+}
+
+final class PageDeleteRefused extends PageDeleteAnswer {
+  const PageDeleteRefused(this.why);
+
+  final EditRefused why;
 }

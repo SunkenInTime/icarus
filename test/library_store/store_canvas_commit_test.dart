@@ -5752,7 +5752,9 @@ void main() {
         editor.switchTo('p2');
 
         bool? deleted;
-        editor.strategies.deletePage('p2').then((value) => deleted = value);
+        editor.strategies
+            .deletePage('p2')
+            .then((value) => deleted = value is PageDeleted);
         settle(world);
 
         expect(deleted, isTrue);
@@ -5822,7 +5824,9 @@ void main() {
         world.settle();
 
         bool? deleted;
-        editor.strategies.deletePage('p2').then((value) => deleted = value);
+        editor.strategies
+            .deletePage('p2')
+            .then((value) => deleted = value is PageDeleted);
         settle(world);
         expect(deleted, isTrue);
         expect(live(storePages(world)), [pageId]);
@@ -6093,7 +6097,9 @@ void main() {
 
         world.lease.refuseNext = 1;
         bool? deleted;
-        editor.strategies.deletePage(pageId).then((value) => deleted = value);
+        editor.strategies
+            .deletePage(pageId)
+            .then((value) => deleted = value is PageDeleted);
         settle(world);
 
         expect(deleted, isFalse);

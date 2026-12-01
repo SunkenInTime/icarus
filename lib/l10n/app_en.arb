@@ -6843,6 +6843,18 @@
   "@storePageRestoreAccessLost": {
     "description": "Draft for Dara. Shown when a player whose access to the strategy was removed presses Restore or Undo on a deleted page, from a toast or dialog left open when they lost access. Nothing changed."
   },
+  "editRefusedViewOnly": "You can only view this strategy now, so that change wasn't made.",
+  "@editRefusedViewOnly": {
+    "description": "Draft for Dara. Shown when a player who was made a viewer presses a control (apply a theme, delete or rename a page) from a dialog, menu or toast left open when their role changed. Nothing changed."
+  },
+  "editRefusedAccessLost": "You no longer have access to this strategy, so that change wasn't made.",
+  "@editRefusedAccessLost": {
+    "description": "Draft for Dara. Shown when a player whose access to the strategy was removed presses a control (apply a theme, delete or rename a page) left open when they lost access. Nothing changed."
+  },
+  "editRefusedWithoutReason": "That change wasn't made. Try again.",
+  "@editRefusedWithoutReason": {
+    "description": "Draft for Dara. Shown when a change is refused while Icarus doesn't yet know the player's role on the strategy (it is still opening) or the page is still loading. Nothing changed; the same press works once that passes."
+  },
   "storePageChangeInDoubt": "Icarus isn't sure your change to the pages was saved. The pages will be right again once your library reopens.",
   "@storePageChangeInDoubt": {
     "description": "Draft for Dara. Toast when saving a change to the pages stopped without an answer, so it may or may not have been saved. Until the library reopens the pages bar shows the pages from before the change; once it reopens they are drawn from what was stored."
