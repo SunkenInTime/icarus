@@ -77,7 +77,7 @@ import 'package:icarus/strategy/strategy_import_export.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:icarus/strategy/store_page_commit.dart'
-    show PageRestoreViewOnlyFace, StoreCommitFace;
+    show PageRestoreAccessLostFace, PageRestoreViewOnlyFace, StoreCommitFace;
 import 'package:icarus/const/page_copy_id.dart';
 import 'package:toastification/toastification.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
@@ -116,6 +116,9 @@ class _FakeRemoteEditorNotifier extends RemoteEditorSnapshotNotifier {
     if (active != null) pageCatalog[active.page.publicId] = active;
     state = AsyncData(snapshot);
   }
+
+  void loseAccess() => state =
+      const AsyncError(StrategyAccessLost('cloud-strategy'), StackTrace.empty);
 
   /// Runs as each page is asked for, before it is read.
   void Function(String? pagePublicId)? onSetActivePage;
@@ -1627,7 +1630,7 @@ RemoteEditorSnapshot _editorSnapshot({
   String? mapData,
   String? themeProfileId,
   CloudPayload? themeOverridePalette,
-  String role = 'owner',
+  String? role = 'owner',
 }) {
   final now = DateTime.utc(2026);
   return RemoteEditorSnapshot(
@@ -4685,10 +4688,20 @@ void main() {
     expect(container.read(drawingProvider).elements, isEmpty);
   });
 
-  test(
-      'a player made a viewer cannot restore the deleted page or take it from '
-      'Recently deleted: nothing is sent, the stroke stays unsent, and each '
-      'says why', () async {
+  Future<
+      ({
+        ProviderContainer container,
+        _FakeRemoteEditorNotifier remote,
+        _FakeStrategyOpQueueNotifier queue,
+        RemotePage one,
+        RemotePage two,
+        String strokeId,
+        _RestoringRepository repository,
+        List<StoreCommitFace> told,
+      })> deletedPageWhenTheRole({
+    String? turnsTo,
+    bool accessLost = false,
+  }) async {
     final repository = _RestoringRepository((_) {});
     final told = <StoreCommitFace>[];
     final (:container, :remote, :queue, :one, :two, :strokeId) =
@@ -4700,25 +4713,101 @@ void main() {
       pages: [two],
       activePage: _pageSnapshot(two, text: 'two'),
       themeProfileId: MapThemeProfilesProvider.immutableDefaultProfileId,
-      role: 'viewer',
+      role: turnsTo,
     ));
+    if (accessLost) remote.loseAccess();
     await _settle();
-    final session = container.read(strategyPageSessionProvider.notifier);
+    return (
+      container: container,
+      remote: remote,
+      queue: queue,
+      one: one,
+      two: two,
+      strokeId: strokeId,
+      repository: repository,
+      told: told,
+    );
+  }
+
+  void expectNothingRestored(
+    ({
+      ProviderContainer container,
+      _FakeRemoteEditorNotifier remote,
+      _FakeStrategyOpQueueNotifier queue,
+      RemotePage one,
+      RemotePage two,
+      String strokeId,
+      _RestoringRepository repository,
+      List<StoreCommitFace> told,
+    }) deleted,
+  ) {
+    expect(deleted.repository.restoredPageIds, isEmpty);
+    expect(
+      deleted.container.read(strategyPageSessionProvider).deletedPage?.pageId,
+      deleted.one.publicId,
+    );
+    expect(
+      deleted.container.read(drawingProvider).elements.map((d) => d.id),
+      [deleted.strokeId],
+    );
+    expect(
+      strokeIsQueued(deleted.container, deleted.one.publicId, deleted.strokeId),
+      isFalse,
+    );
+    expect(deleted.queue.restoredPageRetries, isEmpty);
+  }
+
+  test(
+      'a player made a viewer cannot restore the deleted page or take it from '
+      'Recently deleted: nothing is sent, the stroke stays unsent, and each '
+      'says they can only view', () async {
+    final deleted = await deletedPageWhenTheRole(turnsTo: 'viewer');
+    final session =
+        deleted.container.read(strategyPageSessionProvider.notifier);
 
     final fromDialog = await session.restoreDeletedPage();
-    final fromTrash = await session.restorePageFromTrash(one.publicId);
+    final fromTrash = await session.restorePageFromTrash(deleted.one.publicId);
     await _settle();
 
     expect(fromDialog, isA<RestoreViewOnly>());
     expect(fromTrash, DeletedPageRestore.toldWhy);
-    expect(told, [isA<PageRestoreViewOnlyFace>()]);
-    expect(repository.restoredPageIds, isEmpty);
-    expect(container.read(strategyPageSessionProvider).deletedPage?.pageId,
-        one.publicId);
-    expect(
-        container.read(drawingProvider).elements.map((d) => d.id), [strokeId]);
-    expect(strokeIsQueued(container, one.publicId, strokeId), isFalse);
-    expect(queue.restoredPageRetries, isEmpty);
+    expect(deleted.told, [isA<PageRestoreViewOnlyFace>()]);
+    expectNothingRestored(deleted);
+  });
+
+  test(
+      'a player whose access was removed cannot restore the deleted page or '
+      'take it from Recently deleted: nothing is sent, and each says they no '
+      'longer have access', () async {
+    final deleted =
+        await deletedPageWhenTheRole(turnsTo: 'editor', accessLost: true);
+    final session =
+        deleted.container.read(strategyPageSessionProvider.notifier);
+
+    final fromDialog = await session.restoreDeletedPage();
+    final fromTrash = await session.restorePageFromTrash(deleted.one.publicId);
+    await _settle();
+
+    expect(fromDialog, isA<RestoreAccessLost>());
+    expect(fromTrash, DeletedPageRestore.toldWhy);
+    expect(deleted.told, [isA<PageRestoreAccessLostFace>()]);
+    expectNothingRestored(deleted);
+  });
+
+  test(
+      'an editor whose role is not known yet restores the deleted page as '
+      'before: the restore goes to the server, which decides', () async {
+    final deleted = await deletedPageWhenTheRole();
+    final session =
+        deleted.container.read(strategyPageSessionProvider.notifier);
+
+    final outcome = await session.restoreDeletedPage();
+    await _settle();
+
+    expect(outcome, isNot(isA<RestoreViewOnly>()));
+    expect(outcome, isNot(isA<RestoreAccessLost>()));
+    expect(deleted.repository.restoredPageIds, [deleted.one.publicId]);
+    expect(deleted.told, isEmpty);
   });
 
   test('a restore that fails changes nothing and can be tried again', () async {

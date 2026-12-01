@@ -6830,6 +6830,10 @@
   "@storePageRestoreViewOnly": {
     "description": "Draft for Dara. Shown when a player who was made a viewer presses Restore or Undo on a deleted page, from a toast or dialog left open when their role changed. Nothing changed."
   },
+  "storePageRestoreAccessLost": "You no longer have access to this strategy, so the page wasn't restored.",
+  "@storePageRestoreAccessLost": {
+    "description": "Draft for Dara. Shown when a player whose access to the strategy was removed presses Restore or Undo on a deleted page, from a toast or dialog left open when they lost access. Nothing changed."
+  },
   "storePageChangeInDoubt": "Icarus isn't sure your change to the pages was saved. The pages will be right again once your library reopens.",
   "@storePageChangeInDoubt": {
     "description": "Draft for Dara. Toast when saving a change to the pages stopped without an answer, so it may or may not have been saved. Until the library reopens the pages bar shows the pages from before the change; once it reopens they are drawn from what was stored."

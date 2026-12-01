@@ -339,6 +339,13 @@ final class PageRestoreViewOnlyFace extends StoreCommitFace {
   String words(AppLocalizations l10n) => l10n.storePageRestoreViewOnly;
 }
 
+final class PageRestoreAccessLostFace extends StoreCommitFace {
+  const PageRestoreAccessLostFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storePageRestoreAccessLost;
+}
+
 final class PageChangeInDoubtFace extends StoreCommitFace {
   const PageChangeInDoubtFace();
 

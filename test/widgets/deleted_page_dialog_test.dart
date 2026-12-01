@@ -10,7 +10,10 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 
 const DeletedPage _page = (pageId: 'page-1', name: 'A exec');
 
-class _ViewerSession extends StrategyPageSessionNotifier {
+class _RefusedSession extends StrategyPageSessionNotifier {
+  _RefusedSession(this.answer);
+
+  final RestoreResult answer;
   int restores = 0;
 
   @override
@@ -25,48 +28,55 @@ class _ViewerSession extends StrategyPageSessionNotifier {
   @override
   Future<RestoreResult> restoreDeletedPage() async {
     restores += 1;
-    return const RestoreViewOnly();
+    return answer;
   }
 }
 
 void main() {
-  testWidgets(
-      'a restore refused because the player can only view says so in the '
-      'dialog, which stays open', (tester) async {
-    final session = _ViewerSession();
-    await tester.pumpWidget(ProviderScope(
-      overrides: [
-        strategyPageSessionProvider.overrideWith(() => session),
-        storeOwnedOpenProvider.overrideWithValue(false),
-      ],
-      child: ShadApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => Center(
-              child: ShadButton(
-                onPressed: () => DeletedPageDialog.show(context, _page),
-                child: const Text('open'),
+  for (final (answer, words) in [
+    (
+      const RestoreViewOnly(),
+      "You can only view this strategy now, so the page wasn't restored.",
+    ),
+    (
+      const RestoreAccessLost(),
+      "You no longer have access to this strategy, so the page wasn't "
+          'restored.',
+    ),
+  ]) {
+    testWidgets(
+        'a restore refused with ${answer.runtimeType} says why in the dialog, '
+        'which stays open', (tester) async {
+      final session = _RefusedSession(answer);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          strategyPageSessionProvider.overrideWith(() => session),
+          storeOwnedOpenProvider.overrideWithValue(false),
+        ],
+        child: ShadApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: ShadButton(
+                  onPressed: () => DeletedPageDialog.show(context, _page),
+                  child: const Text('open'),
+                ),
               ),
             ),
           ),
         ),
-      ),
-    ));
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Restore page'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Restore page'));
+      await tester.pumpAndSettle();
 
-    expect(session.restores, 1);
-    expect(
-      find.text(
-        "You can only view this strategy now, so the page wasn't restored.",
-      ),
-      findsOneWidget,
-    );
-    expect(find.byType(DeletedPageDialog), findsOneWidget);
-  });
+      expect(session.restores, 1);
+      expect(find.text(words), findsOneWidget);
+      expect(find.byType(DeletedPageDialog), findsOneWidget);
+    });
+  }
 }

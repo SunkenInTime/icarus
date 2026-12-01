@@ -3955,47 +3955,81 @@ void main() {
       expect(storeSide(world, 'p2'), isNotNull);
     }
 
+    _Editor withP2InTheTrash(World world) {
+      world.secondPageOnServer();
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      world.server.teammate(
+        strategyId,
+        store.PageDeleteOp(
+          opId: 'teammate-deletes-p2',
+          pagePublicId: 'p2',
+          expectedStrategyRevision:
+              world.server.rows[strategyId]!.strategy.revision,
+        ),
+      );
+      final listed = world.server.headerOf(strategyId);
+      world.store.record(servedAccount, strategyId, [
+        BaseArrived(
+          HeaderRead(
+            strategy: listed.strategy,
+            pages: listed.pages,
+            settings: listed.settings,
+            role: listed.role,
+            trash: TrashKnown([
+              switch (store.PageRow.decode({
+                ...world.server.rows[strategyId]!.page('p2')!.toJson()!
+                    as Map<String, Object?>,
+                'deletedAt': DateTime.now().millisecondsSinceEpoch,
+                'deletedBy': {'name': 'Jules'},
+              })) {
+                Read(value: final ConfirmedTrashedPage page) => page,
+                final other => throw StateError('$other'),
+              },
+            ]),
+          ),
+          session: world.cloud().queue.session.number,
+          point: world.server.stamp(),
+        ),
+      ]);
+      settle(world);
+      return editor;
+    }
+
+    void expectNothingRestored(
+      World world,
+      _Editor editor,
+      int calls,
+      DeletedPageRestore? restored,
+      String words,
+    ) {
+      expect(restored, DeletedPageRestore.toldWhy);
+      expect(editor.faces, hasLength(1));
+      expect(
+        editor.faces.single.words(lookupAppLocalizations(const Locale('en'))),
+        words,
+      );
+      expect(storeSide(world, 'p2'), isNull);
+      expect(world.cloud().queue.entries, isEmpty);
+      expect(world.server.calls.length, calls);
+    }
+
+    DeletedPageRestore? restoreP2(World world, _Editor editor) {
+      DeletedPageRestore? restored;
+      editor.container
+          .read(strategyPageSessionProvider.notifier)
+          .restorePageFromTrash('p2')
+          .then((value) => restored = value);
+      settle(world);
+      return restored;
+    }
+
     test(
         'a player made a viewer cannot restore a page from Recently deleted: '
-        'the store and the server are unchanged, and they are told why', () {
+        'the store and the server are unchanged, and they are told they can '
+        'only view', () {
       inWorld((world) {
-        world.secondPageOnServer();
-        final editor = _Editor.over(world);
-        expect(editor.open(), isTrue);
-        world.server.teammate(
-          strategyId,
-          store.PageDeleteOp(
-            opId: 'teammate-deletes-p2',
-            pagePublicId: 'p2',
-            expectedStrategyRevision:
-                world.server.rows[strategyId]!.strategy.revision,
-          ),
-        );
-        final listed = world.server.headerOf(strategyId);
-        world.store.record(servedAccount, strategyId, [
-          BaseArrived(
-            HeaderRead(
-              strategy: listed.strategy,
-              pages: listed.pages,
-              settings: listed.settings,
-              role: listed.role,
-              trash: TrashKnown([
-                switch (store.PageRow.decode({
-                  ...world.server.rows[strategyId]!.page('p2')!.toJson()!
-                      as Map<String, Object?>,
-                  'deletedAt': DateTime.now().millisecondsSinceEpoch,
-                  'deletedBy': {'name': 'Jules'},
-                })) {
-                  Read(value: final ConfirmedTrashedPage page) => page,
-                  final other => throw StateError('$other'),
-                },
-              ]),
-            ),
-            session: world.cloud().queue.session.number,
-            point: world.server.stamp(),
-          ),
-        ]);
-        settle(world);
+        final editor = withP2InTheTrash(world);
         world.server.roles[strategyId] = StoreReadRole.viewer;
         final list =
             world.server.answerNow(ReadCall(strategyId, null, servedAccount))
@@ -4010,22 +4044,36 @@ void main() {
         );
         final calls = world.server.calls.length;
 
-        DeletedPageRestore? restored;
-        editor.container
-            .read(strategyPageSessionProvider.notifier)
-            .restorePageFromTrash('p2')
-            .then((value) => restored = value);
-        settle(world);
+        final restored = restoreP2(world, editor);
 
-        expect(restored, DeletedPageRestore.toldWhy);
-        expect(editor.faces, [isA<PageRestoreViewOnlyFace>()]);
-        expect(
-          editor.faces.single.words(lookupAppLocalizations(const Locale('en'))),
-          "You can only view this strategy now, so the page wasn't restored.",
-        );
-        expect(storeSide(world, 'p2'), isNull);
-        expect(world.cloud().queue.entries, isEmpty);
-        expect(world.server.calls.length, calls);
+        expect(editor.faces.single, isA<PageRestoreViewOnlyFace>());
+        expectNothingRestored(world, editor, calls, restored,
+            "You can only view this strategy now, so the page wasn't restored.");
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a player whose access was removed cannot restore a page from Recently '
+        'deleted: the store and the server are unchanged, and they are told '
+        'they no longer have access', () {
+      inWorld((world) {
+        final editor = withP2InTheTrash(world);
+        editor.server.refuseEverything('FORBIDDEN');
+        settle(world);
+        expect(editor.container.read(strategyAccessLostProvider), isTrue);
+        final calls = world.server.calls.length;
+
+        final restored = restoreP2(world, editor);
+
+        expect(editor.faces.single, isA<PageRestoreAccessLostFace>());
+        expectNothingRestored(
+            world,
+            editor,
+            calls,
+            restored,
+            "You no longer have access to this strategy, so the page wasn't "
+            'restored.');
         editor.dispose();
       }, addStrategy: false);
     });

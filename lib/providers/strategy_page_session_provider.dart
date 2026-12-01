@@ -58,7 +58,10 @@ import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:icarus/strategy/strategy_part_marks.dart';
 import 'package:icarus/strategy/store_page_commit.dart'
-    show PageChangeInDoubtFace, PageRestoreViewOnlyFace;
+    show
+        PageChangeInDoubtFace,
+        PageRestoreAccessLostFace,
+        PageRestoreViewOnlyFace;
 import 'package:icarus/strategy/store_page_structure.dart';
 
 enum PageTransitionState {
@@ -129,6 +132,22 @@ final class RestoreFailed extends RestoreResult {
 
 final class RestoreViewOnly extends RestoreResult {
   const RestoreViewOnly();
+}
+
+final class RestoreAccessLost extends RestoreResult {
+  const RestoreAccessLost();
+}
+
+sealed class _RestoreRefusal {
+  const _RestoreRefusal();
+}
+
+final class _ViewOnly extends _RestoreRefusal {
+  const _ViewOnly();
+}
+
+final class _AccessLost extends _RestoreRefusal {
+  const _AccessLost();
 }
 
 class StrategyPageSessionState {
@@ -2072,14 +2091,32 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     }
   }
 
-  bool get _canRestorePages =>
-      ref.container.read(currentStrategyCapabilitiesProvider).canAddPage;
+  _RestoreRefusal? _restoreRefusal(String strategyId) {
+    if (ref.read(strategyProvider).source != StrategySource.cloud) return null;
+    if (ref.container.read(strategyAccessLostProvider)) {
+      return const _AccessLost();
+    }
+    final header = ref.read(remoteEditorSnapshotProvider).valueOrNull?.header;
+    if (header == null ||
+        header.publicId != strategyId ||
+        header.role == null ||
+        StrategyCapabilities.fromCloudRole(header.role).canAddPage) {
+      return null;
+    }
+    return const _ViewOnly();
+  }
 
   Future<RestoreResult> restoreDeletedPage() async {
     final deleted = state.deletedPage;
     final strategyId = ref.read(strategyProvider).strategyId;
     if (deleted == null || strategyId == null) return const RestoreFailed();
-    if (!_canRestorePages) return const RestoreViewOnly();
+    switch (_restoreRefusal(strategyId)) {
+      case _ViewOnly():
+        return const RestoreViewOnly();
+      case _AccessLost():
+        return const RestoreAccessLost();
+      case null:
+    }
     if (ref.read(storeOwnedOpenProvider)) {
       return _restoreDeletedPageInStore(deleted);
     }
@@ -2156,8 +2193,11 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   Future<DeletedPageRestore> restorePageFromTrash(String pageId) async {
     final strategyId = ref.read(strategyProvider).strategyId;
     if (strategyId == null) return DeletedPageRestore.failed;
-    if (!_canRestorePages) {
-      ref.read(storeEditNoticeProvider)(const PageRestoreViewOnlyFace());
+    if (_restoreRefusal(strategyId) case final refusal?) {
+      ref.read(storeEditNoticeProvider)(switch (refusal) {
+        _ViewOnly() => const PageRestoreViewOnlyFace(),
+        _AccessLost() => const PageRestoreAccessLostFace(),
+      });
       return DeletedPageRestore.toldWhy;
     }
     if (ref.read(storeOwnedOpenProvider)) {
