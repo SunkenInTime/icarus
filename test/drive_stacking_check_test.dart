@@ -31,6 +31,28 @@ void main() {
     );
   });
 
+  test('two agents tied on one place, read in the canvas order, pass', () {
+    expect(
+      stackingDifference(canvas: canvas, server: const [
+        (id: 'a', kind: 'agent', sortIndex: 3),
+        (id: 'b', kind: 'agent', sortIndex: 3),
+        (id: 't', kind: 'text', sortIndex: 2),
+      ]),
+      isNull,
+    );
+  });
+
+  test('two agents tied on one place, read the other way round, fail', () {
+    expect(
+      stackingDifference(canvas: canvas, server: const [
+        (id: 'b', kind: 'agent', sortIndex: 3),
+        (id: 'a', kind: 'agent', sortIndex: 3),
+        (id: 't', kind: 'text', sortIndex: 2),
+      ]),
+      'agent [a:3, b:3]',
+    );
+  });
+
   test('an item only one side holds fails', () {
     expect(
       stackingDifference(canvas: canvas, server: const [

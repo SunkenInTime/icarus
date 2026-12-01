@@ -515,16 +515,20 @@ String? stackingDifference({
   if (unshown.isNotEmpty || unsent.isNotEmpty) {
     return 'not on the canvas $unshown, not on the server $unsent';
   }
+  final drawn = [...server]..sortBySortIndex((row) => row.sortIndex);
   final kinds = {for (final item in canvas) item.kind};
   for (final kind in kinds) {
     final shown = [
       for (final item in canvas)
         if (item.kind == kind) item.id
     ];
-    for (var at = 1; at < shown.length; at++) {
-      if (placeOf[shown[at - 1]]! > placeOf[shown[at]]!) {
-        return '$kind ${[for (final id in shown) '$id:${placeOf[id]}']}';
-      }
+    final ofKind = shown.toSet();
+    final stacked = [
+      for (final row in drawn)
+        if (ofKind.contains(row.id)) row.id
+    ];
+    if (!listEquals(shown, stacked)) {
+      return '$kind ${[for (final id in shown) '$id:${placeOf[id]}']}';
     }
   }
   return null;
