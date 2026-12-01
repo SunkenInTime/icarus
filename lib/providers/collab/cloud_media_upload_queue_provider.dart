@@ -261,7 +261,8 @@ class CloudMediaUploadQueueNotifier
   final Set<String> _uploadCompletingJobs = {};
   final Set<String> _uploadCompletedJobs = {};
   final Map<String, CloudMediaUploadJob> _jobsByStorageKey = {};
-  final Set<String> _stagedJobsToRecheck = {};
+  final Set<String> _leftByAnEarlierRun = {};
+  final Set<String> _discardOwed = {};
   final Map<String, _MediaOutboxMutation> _unverifiedByStorageKey = {};
 
   /// Jobs that wait, not uploading, until a check finds whether anything
@@ -288,7 +289,7 @@ class CloudMediaUploadQueueNotifier
         (job) => MapEntry(durableCloudMediaOutboxStorageKey(job), job),
       ),
     );
-    _stagedJobsToRecheck.addAll(
+    _leftByAnEarlierRun.addAll(
       loaded.jobs
           .where((job) => !job.referenceDurable)
           .map(durableCloudMediaOutboxStorageKey),
@@ -786,11 +787,33 @@ class CloudMediaUploadQueueNotifier
   Future<void> discardStagedUpload(String assetPublicId) async {
     final job = _getJob(assetPublicId);
     if (job == null || job.referenceDurable) return;
-    await _deleteJob(
-      job,
-      when: (current) => identical(current, job) && _unreferenced(current),
-      unlessTheStoreHolds: true,
-    );
+    if (!await _discardStaged(job) && identical(_getJob(job.jobId), job)) {
+      _discardOwed.add(durableCloudMediaOutboxStorageKey(job));
+    }
+  }
+
+  Future<bool> _discardStaged(CloudMediaUploadJob job) => _deleteJob(
+        job,
+        when: (current) => identical(current, job) && _unreferenced(current),
+        unlessTheStoreHolds: true,
+      );
+
+  Future<void> _finishOwedDiscards() async {
+    for (final key in _discardOwed.toList(growable: false)) {
+      final job = _jobsByStorageKey[key];
+      if (job == null ||
+          job.referenceDurable ||
+          _hasLocalReference(job) == true) {
+        _discardOwed.remove(key);
+        continue;
+      }
+      try {
+        await _discardStaged(job);
+      } catch (_) {
+        continue;
+      }
+      if (_disposed) return;
+    }
   }
 
   /// Drops [accountId]'s uploads for [strategyPublicId] that no change on
@@ -882,9 +905,11 @@ class CloudMediaUploadQueueNotifier
     }
   }
 
-  bool _canUpload(CloudMediaUploadJob job) =>
-      job.referenceDurable &&
-      !_referenceCheckDue.contains(durableCloudMediaOutboxStorageKey(job));
+  bool _canUpload(CloudMediaUploadJob job) {
+    final key = durableCloudMediaOutboxStorageKey(job);
+    return (job.referenceDurable || _leftByAnEarlierRun.contains(key)) &&
+        !_referenceCheckDue.contains(key);
+  }
 
   CloudMediaUploadJob? _nextRunnableJob({required bool ignoreBackoff}) {
     // A copy: _readJobs() may be the shared `const []` (signed out).
@@ -1447,6 +1472,8 @@ class CloudMediaUploadQueueNotifier
   Future<void> _reconcileStagedJobReferences() async {
     final accountId = ref.read(cloudMediaAccountIdProvider);
     if (accountId == null || accountId.isEmpty) return;
+    await _finishOwedDiscards();
+    if (_disposed) return;
     final staged = _readJobs()
         .where(
           (job) => job.accountId == accountId && !job.referenceDurable,
@@ -1562,7 +1589,6 @@ class CloudMediaUploadQueueNotifier
         // Both jobs and op references may change while the server is read.
         // Never promote or delete using a stale copy of a media job.
         if (!identical(_getJob(job.jobId), job)) continue;
-        final key = durableCloudMediaOutboxStorageKey(job);
         final localReference = _hasLocalReference(job);
         if (serverReferences.contains(job.assetPublicId) ||
             localReference == true) {
@@ -1574,15 +1600,6 @@ class CloudMediaUploadQueueNotifier
             [promoted],
             () => _store.put(promoted),
             onlyIf: () => _isCurrent(job),
-          );
-        } else if (localReference == false &&
-            _stagedJobsToRecheck.contains(key)) {
-          await _deleteJob(
-            job,
-            when: (current) =>
-                identical(current, job) && _unreferenced(current),
-            unlessTheStoreHolds: true,
-            unlessTheCanvasNeeds: true,
           );
         }
       }
@@ -1789,7 +1806,10 @@ class CloudMediaUploadQueueNotifier
           for (final job in jobs) {
             final key = durableCloudMediaOutboxStorageKey(job);
             _jobsByStorageKey[key] = job;
-            if (job.referenceDurable) _stagedJobsToRecheck.remove(key);
+            if (job.referenceDurable) {
+              _leftByAnEarlierRun.remove(key);
+              _discardOwed.remove(key);
+            }
           }
           for (final key in keys) {
             _unverifiedByStorageKey.remove(key);
@@ -1823,16 +1843,15 @@ class CloudMediaUploadQueueNotifier
     if (removed == null) return false;
     if (unlessTheCanvasNeeds && _openCanvasNeeds(removed)) {
       await _writeJobs([removed], () => _store.put(removed));
-      _keepForRecheck(key, removed);
+      _tryAgainSoon(removed);
       return false;
     }
     await _releaseMediaBytes(_bytesKey(removed), attached: attached);
     return true;
   }
 
-  void _keepForRecheck(String key, CloudMediaUploadJob job) {
+  void _tryAgainSoon(CloudMediaUploadJob job) {
     if (job.referenceDurable) return;
-    _stagedJobsToRecheck.add(key);
     if (!(_retryTimer?.isActive ?? false)) {
       _scheduleRetryForNextEligibleJob();
     }
@@ -1855,18 +1874,19 @@ class CloudMediaUploadQueueNotifier
             return null;
           }
           if (store.holds(current.assetPublicId) != false) {
-            _keepForRecheck(key, current);
+            _tryAgainSoon(current);
             return null;
           }
         }
         if (unlessTheCanvasNeeds && _openCanvasNeeds(current)) {
-          _keepForRecheck(key, current);
+          _tryAgainSoon(current);
           return null;
         }
         try {
           await _store.remove(current);
           _jobsByStorageKey.remove(key);
-          _stagedJobsToRecheck.remove(key);
+          _leftByAnEarlierRun.remove(key);
+          _discardOwed.remove(key);
           _referenceCheckDue.remove(key);
           _unverifiedByStorageKey.remove(key);
           _stopAttemptWhoseJobChanged();
