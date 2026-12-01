@@ -553,18 +553,34 @@ export async function seedTeam({ env, rng, projectDir }) {
   };
 }
 
-const rerunsPushed = (devices) => devices.reduce((sum, device) => sum + device.rerunsPushed, 0);
+const rerunsSent = (devices) => devices.reduce((sum, device) => sum + device.wire.answersAfterTheFirst, 0);
+const FIRST_ANSWER_WAIT_MS = 5_000;
+
+async function wireCounterUnread(devices) {
+  const waitUntil = Date.now() + FIRST_ANSWER_WAIT_MS;
+  while (devices.some((device) => device.wire.queriesAwaitingAnAnswer() > 0) && Date.now() < waitUntil) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return devices.flatMap((device) => {
+    const misread = device.wire.misreadFor(device.asked);
+    return misread === null
+      ? []
+      : [`${misread} on ${device.user.name}'s websocket, so query re-runs cannot be trusted: Convex's messages may have changed (lib/wire.mjs)`];
+  });
+}
 
 async function metered(devices, env, work) {
   const everyDevice = env.devices ?? devices;
   const asked = devices.reduce((sum, device) => sum + device.asked, 0);
   const sent = devices.reduce((sum, device) => sum + device.sentBytes, 0);
-  const pushedBefore = rerunsPushed(everyDevice);
+  const sentBefore = rerunsSent(everyDevice);
   const measured = await measure(env.logs, env.http, work);
+  const queryReruns = rerunsSent(everyDevice) - sentBefore;
   const summary = summarize(measured.entries);
   return {
     summary,
     value: measured.value,
+    problems: await wireCounterUnread(everyDevice),
     backendQueryReruns: summary.total.queryRuns - (devices.reduce((sum, device) => sum + device.asked, 0) - asked),
     metrics: {
       functionCalls: summary.total.runs + summary.total.cachedRuns,
@@ -572,7 +588,7 @@ async function metered(devices, env, work) {
       writeBytes: summary.total.writeBytes,
       sentBytes: devices.reduce((sum, device) => sum + device.sentBytes, 0) - sent,
       returnBytes: summary.total.returnBytes,
-      queryReruns: rerunsPushed(everyDevice) - pushedBefore,
+      queryReruns,
     },
   };
 }

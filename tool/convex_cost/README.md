@@ -169,6 +169,14 @@ large, such as a write that re-runs every slice of a page. Library list and
 page list re-runs, whose job is to catch exactly that, stay on the backend's
 count.
 
+The counter reads Convex's websocket messages (`lib/wire.mjs`). A flow fails
+when it misreads them: a query added with no first answer, an answer to a
+query it never saw added, or more queries added than the device asked for, or
+none when it asked for some. A counter that no longer understands the messages
+would count no re-runs and pass every budget. It can see fewer queries added
+than asked for: the client answers a query from a live subscription it already
+holds to the same arguments without asking the server.
+
 When CI prints a backend count above the wire count: if it is over by a few
 on a slow run and bytes read and function calls are within budget, leave it;
 if bytes read or function calls moved too, the extra runs are likely a write
