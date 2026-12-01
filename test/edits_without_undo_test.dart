@@ -231,6 +231,20 @@ void main() {
       expect(container.read(mapProvider).currentMap, MapValue.bind);
     });
 
+    test('a map picked in the picker is saved and adds no undo step', () async {
+      final id = await open();
+      await earlierCaption();
+      final steps = history();
+      container.read(strategyProvider.notifier)
+        ..pickMap(MapValue.bind)
+        ..setUnsaved();
+
+      expect(container.read(mapProvider).currentMap, MapValue.bind);
+      expect(history(), steps);
+      await save(id);
+      expect(stored(id).mapData, MapValue.bind);
+    });
+
     test(
         'choosing a theme profile, setting an override (which drops the '
         'profile) and clearing it are saved and add no undo step', () async {
