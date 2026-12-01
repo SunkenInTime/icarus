@@ -1986,6 +1986,26 @@ final class CloudStoreLog {
     );
   }
 
+  Future<CloudStoreLine> nothingQueued(ProviderContainer c) async {
+    final strategyId = storedCloudStrategy(c);
+    final cloud = switch (await _storeOf(c).readStrategy(strategyId)) {
+      Found(value: StrategyContent(sync: final CloudStrategy cloud)) => cloud,
+      final other => throw StateError('$strategyId could not be read: $other'),
+    };
+    if (cloud.queue.entries.isNotEmpty) {
+      throw StateError(
+        '$strategyId still queues '
+        '${[for (final entry in cloud.queue.entries) entry.id].join(', ')}',
+      );
+    }
+    _heldForLostAccess.remove(strategyId);
+    return CloudStoreLine(
+      'CLOUDSTORE $strategyId queues nothing, standing '
+      '${standingOf(cloud.queue).name}; the run must end with nothing held',
+      problem: false,
+    );
+  }
+
   Future<List<CloudStoreLine>> beforeDeleting(
     ProviderContainer c,
     String folderName,

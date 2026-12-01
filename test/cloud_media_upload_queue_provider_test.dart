@@ -546,7 +546,7 @@ void main() {
         .read(cloudMediaUploadQueueProvider.notifier)
         .discardUnreferencedJobs('strategy-a', accountId: 'account-a');
 
-    expect(ok, isTrue);
+    expect(ok, UploadsDiscarded.someKept);
     expect(
       mediaStore.load().jobs.map((job) => job.assetPublicId),
       ['sending-image'],
@@ -1328,7 +1328,7 @@ void main() {
           .read(cloudMediaUploadQueueProvider.notifier)
           .discardUnreferencedJobs('strategy-a', accountId: 'account-a');
       expect(mediaStore.load().jobs, hasLength(1));
-      expect(discarded, isFalse);
+      expect(discarded, UploadsDiscarded.someKept);
     });
 
     test(
@@ -1396,6 +1396,25 @@ void main() {
     });
 
     test(
+        'discarding a lost strategy\'s uploads says so when removing a record '
+        'fails, apart from one kept on purpose', () async {
+      final mediaStore = _FailingBatchStore();
+      await mediaStore.put(job(referenceDurable: true));
+      mediaStore.failRemove = true;
+      final container = _container(
+        mediaStore,
+        strategyOpen: false,
+        storePictures: (_, __) async => notHeld,
+      );
+      addTearDown(container.dispose);
+      final discarded = await container
+          .read(cloudMediaUploadQueueProvider.notifier)
+          .discardUnreferencedJobs('strategy-a', accountId: 'account-a');
+      expect(discarded, UploadsDiscarded.removalFailed);
+      expect(mediaStore.load().jobs, hasLength(1));
+    });
+
+    test(
         'discarding a lost strategy\'s uploads keeps one whose picture the '
         'store still holds', () async {
       final mediaStore = MemoryDurableCloudMediaOutboxStore();
@@ -1413,7 +1432,7 @@ void main() {
         [for (final kept in mediaStore.load().jobs) kept.assetPublicId],
         ['store-image'],
       );
-      expect(discarded, isFalse);
+      expect(discarded, UploadsDiscarded.someKept);
     });
   });
 
@@ -2194,7 +2213,7 @@ void main() {
           .read(cloudMediaUploadQueueProvider.notifier)
           .discardUnreferencedJobs('strategy-a', accountId: 'account-a');
 
-      expect(discarded, isTrue);
+      expect(discarded, UploadsDiscarded.allRemoved);
       expect(
         {
           'jobs': [for (final job in mediaStore.load().jobs) job.assetPublicId],

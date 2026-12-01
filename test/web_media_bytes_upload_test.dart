@@ -1569,7 +1569,7 @@ void main() {
             'strategy-a',
             accountId: 'account-a',
           ),
-          isTrue,
+          UploadsDiscarded.allRemoved,
         );
         putGate.complete();
         await tester.pump(const Duration(minutes: 2));

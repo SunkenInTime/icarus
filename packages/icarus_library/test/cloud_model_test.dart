@@ -1207,14 +1207,16 @@ final class Model {
       throw StateError('the tally does not count what was set aside');
     }
     final quiet =
-        client.queue.entries.isEmpty &&
         client.queue.strategy.setAside.count == 0 &&
-        standingOf(client.queue) != Standing.deletedOnServer &&
-        standingOf(client.queue) != Standing.editAccessLost &&
-        ![
-          client.queue.shown.list,
-          ...client.queue.shown.pageReads.values,
-        ].any((read) => read is ReadRefused || read is ReadOwed);
+        switch (standingOf(client.queue)) {
+          Standing.deletedOnServer => client.queue.entries.isEmpty,
+          _ =>
+            client.queue.entries.isEmpty &&
+                ![
+                  client.queue.shown.list,
+                  ...client.queue.shown.pageReads.values,
+                ].any((read) => read is ReadRefused || read is ReadOwed),
+        };
     if ((sync is AllSaved) != quiet) {
       throw StateError('sync $sync with ${client.queue.entries}');
     }

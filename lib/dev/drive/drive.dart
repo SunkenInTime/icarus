@@ -3136,6 +3136,8 @@ Future<void> _run(Map<String, dynamic> step) async {
       _logCloudStore([await _cloudStore.leavesHeld(c, value as String)]);
     case 'storeHeldForLostAccess':
       _logCloudStore([await _cloudStore.heldForLostAccess(c)]);
+    case 'storeNothingQueued':
+      _logCloudStore([await _cloudStore.nothingQueued(c)]);
     case 'deleteCloudFolder':
       _logCloudStore(await _cloudStore.beforeDeleting(c, value as String));
       _log(await deleteCloudFolder(c, value));

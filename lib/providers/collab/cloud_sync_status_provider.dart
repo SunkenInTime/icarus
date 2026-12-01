@@ -273,6 +273,34 @@ final storePageBackProvider = StreamProvider<int?>((ref) {
   ).values;
 });
 
+typedef AccountStrategy = ({String strategyId, String accountId});
+
+final storeHeldFromServerProvider =
+    StreamProvider.autoDispose.family<int?, AccountStrategy>((ref, held) {
+  final LibraryStore store;
+  switch (ref.watch(libraryStoreProvider)) {
+    case LibraryStoreReady(store: final ready):
+      store = ready;
+    case LibraryStoreOff():
+      return Stream.value(0);
+    case LibraryStoreOpening() ||
+          LibraryStoreClosed() ||
+          LibraryStoreHeldElsewhere() ||
+          LibraryStoreRefused() ||
+          LibraryStoreTooSmall() ||
+          LibraryStoreStopped():
+      return Stream.value(null);
+  }
+  final fact = StoreFact<int?>(
+    changes: store.changes
+        .where((change) => storeChangeTouches(change, held.strategyId)),
+    read: () => heldFromServer(store, Account(held.accountId), held.strategyId),
+    same: (before, now) => before == now,
+  );
+  ref.onDispose(fact.close);
+  return fact.values;
+});
+
 CloudSyncStatus cloudSyncStatusOf(StoreSyncFace face) => switch (face) {
       AllOnServer() => CloudSyncStatus.synced,
       StillTyping() => CloudSyncStatus.editing,

@@ -139,6 +139,8 @@ final cloudMediaAccountIdProvider = Provider<String?>(
   (ref) => ref.watch(authProvider.select((state) => state.user?.id)),
 );
 
+enum UploadsDiscarded { allRemoved, someKept, removalFailed }
+
 enum _MediaOutboxMutation { write, remove }
 
 final class CloudMediaDeadlines {
@@ -795,8 +797,8 @@ class CloudMediaUploadQueueNotifier
   /// this device still places, with their bytes: the user just discarded
   /// the changes of a strategy that account lost. An upload a remaining
   /// change refers to stays. Nothing goes unless [accountId] is still the
-  /// one signed in. Returns whether nothing failed.
-  Future<bool> discardUnreferencedJobs(
+  /// one signed in.
+  Future<UploadsDiscarded> discardUnreferencedJobs(
     String strategyPublicId, {
     required String accountId,
   }) async {
@@ -806,18 +808,15 @@ class CloudMediaUploadQueueNotifier
             job.strategyPublicId == strategyPublicId)
         .toList(growable: false);
     try {
-      var keptForTheStore = false;
       for (final job in jobs) {
-        await _deleteJob(
-          job,
-          when: _unreferenced,
-          unlessTheStoreHolds: true,
-          keptForTheStore: () => keptForTheStore = true,
-        );
+        await _deleteJob(job, when: _unreferenced, unlessTheStoreHolds: true);
       }
-      return !keptForTheStore;
+      return jobs.any((job) => _jobsByStorageKey
+              .containsKey(durableCloudMediaOutboxStorageKey(job)))
+          ? UploadsDiscarded.someKept
+          : UploadsDiscarded.allRemoved;
     } catch (_) {
-      return false;
+      return UploadsDiscarded.removalFailed;
     } finally {
       _refreshState();
     }
@@ -1813,7 +1812,6 @@ class CloudMediaUploadQueueNotifier
     bool attached = false,
     bool unlessTheStoreHolds = false,
     bool unlessTheCanvasNeeds = false,
-    void Function()? keptForTheStore,
   }) async {
     final key = durableCloudMediaOutboxStorageKey(job);
     final removed = await _removeJobRecord(
@@ -1821,7 +1819,6 @@ class CloudMediaUploadQueueNotifier
       when,
       unlessTheStoreHolds: unlessTheStoreHolds,
       unlessTheCanvasNeeds: unlessTheCanvasNeeds,
-      keptForTheStore: keptForTheStore,
     );
     if (removed == null) return false;
     if (unlessTheCanvasNeeds && _openCanvasNeeds(removed)) {
@@ -1846,7 +1843,6 @@ class CloudMediaUploadQueueNotifier
     bool Function(CloudMediaUploadJob current) when, {
     required bool unlessTheStoreHolds,
     required bool unlessTheCanvasNeeds,
-    void Function()? keptForTheStore,
   }) =>
       _serializeWrite(() async {
         final current = _jobsByStorageKey[key];
@@ -1859,7 +1855,6 @@ class CloudMediaUploadQueueNotifier
             return null;
           }
           if (store.holds(current.assetPublicId) != false) {
-            keptForTheStore?.call();
             _keepForRecheck(key, current);
             return null;
           }

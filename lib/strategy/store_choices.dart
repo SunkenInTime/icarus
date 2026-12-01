@@ -256,6 +256,62 @@ Future<HeldChoice> discardPageWork(
   );
 }
 
+List<String> _heldFromServer(CloudStrategy cloud, Account reader) =>
+    switch (standingOf(cloud.queue)) {
+      Standing.editAccessLost ||
+      Standing.deletedOnServer when cloud.owner == reader =>
+        [
+          for (final entry in cloud.queue.entries)
+            if (entry is PendingOp && cloud.views[entry.id]?.state is! Sending)
+              entry.id,
+        ],
+      _ => const [],
+    };
+
+Future<int?> heldFromServer(
+  LibraryStore store,
+  Account reader,
+  String strategyId,
+) async =>
+    switch (await store.readStrategy(strategyId)) {
+      Found(value: StrategyContent(sync: final CloudStrategy cloud)) =>
+        _heldFromServer(cloud, reader).length,
+      Found(value: StrategyContent(sync: CloudHeld())) => null,
+      Found(value: StrategyContent(sync: LocalStrategy())) || NotFound() => 0,
+      NotRead() || InUnreadableStrategy() => null,
+    };
+
+Future<HeldChoice> giveUpHeldWork(
+  LibraryStore store,
+  Account reader,
+  String strategyId,
+) async {
+  final CloudStrategy cloud;
+  switch (await store.readStrategy(strategyId)) {
+    case Found(value: StrategyContent(sync: final CloudStrategy found)):
+      cloud = found;
+    case Found(value: StrategyContent(sync: LocalStrategy())) || NotFound():
+      return const NothingHeld();
+    case Found(value: StrategyContent(sync: CloudHeld())) ||
+          NotRead() ||
+          InUnreadableStrategy():
+      return const ChoiceNotSaved('the store could not be read');
+  }
+  final held = _heldFromServer(cloud, reader);
+  if (held.isEmpty) {
+    return cloud.owner == reader &&
+            cloud.queue.entries.any((entry) => entry is PendingOp)
+        ? const ChoiceNotSaved('work is waiting that the store does not hold')
+        : const NothingHeld();
+  }
+  return choiceOf(
+    await store.record(reader, strategyId, [
+      for (final opId in held) UserDiscarded(opId),
+    ]),
+    held.length,
+  );
+}
+
 final class Rerun {
   Rerun(this._run);
 

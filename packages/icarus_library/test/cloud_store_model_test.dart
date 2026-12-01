@@ -1579,9 +1579,9 @@ final class StoreModel {
           ),
         ) ||
         asOther.mine is! AllSaved ||
-        (tally.total == 0
+        (tally.forSync.total == 0
             ? asOther.others.isNotEmpty
-            : asOther.others[testAccount] != tally)) {
+            : asOther.others[testAccount] != tally.forSync)) {
       throw StateError(
         'one account counted as the other: $tally as $asMine and $asOther',
       );

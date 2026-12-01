@@ -668,6 +668,14 @@ void main() {
     final held = Tally(standing: Standing.held, unreadable: 1);
     final deleted = Tally(standing: Standing.deletedOnServer);
     final accessLost = Tally(standing: Standing.editAccessLost);
+    final deletedWithWork = Tally(
+      standing: Standing.deletedOnServer,
+      waiting: const {Underway.unsent: 1},
+    );
+    final accessLostWithWork = Tally(
+      standing: Standing.editAccessLost,
+      waiting: const {Underway.unsent: 1},
+    );
     String stateOf(SyncState state) => switch (state) {
       AllSaved() => 'allSaved',
       Outstanding(:final face) => face.name,
@@ -685,6 +693,11 @@ void main() {
       'held, owner unreadable': (const OwnerUnreadable(), held),
       'deleted on the server, empty': (OwnedBy(testAccount), deleted),
       'edit access lost, empty': (OwnedBy(testAccount), accessLost),
+      'deleted on the server, with work': (
+        OwnedBy(testAccount),
+        deletedWithWork,
+      ),
+      'edit access lost, with work': (OwnedBy(testAccount), accessLostWithWork),
     };
     const expected = <String, Map<String, (String, String)>>{
       'signed out': {
@@ -694,14 +707,21 @@ void main() {
         'held, owner unreadable': ('ownerUnreadable', 'ownerUnreadable'),
         'deleted on the server, empty': ('signedOut', 'signedOut'),
         'edit access lost, empty': ('signedOut', 'signedOut'),
+        'deleted on the server, with work': ('signedOut', 'signedOut'),
+        'edit access lost, with work': ('signedOut', 'signedOut'),
       },
       'the owner': {
         'readable with work': ('sending', 'offline'),
         'readable and empty': ('allSaved', 'allSaved'),
         'held, owner known': ('unreadableWork', 'unreadableWork'),
         'held, owner unreadable': ('ownerUnreadable', 'ownerUnreadable'),
-        'deleted on the server, empty': ('deletedOnServer', 'deletedOnServer'),
-        'edit access lost, empty': ('editAccessLost', 'editAccessLost'),
+        'deleted on the server, empty': ('allSaved', 'allSaved'),
+        'edit access lost, empty': ('allSaved', 'allSaved'),
+        'deleted on the server, with work': (
+          'deletedOnServer',
+          'deletedOnServer',
+        ),
+        'edit access lost, with work': ('editAccessLost', 'editAccessLost'),
       },
       'someone else': {
         'readable with work': ('notThisAccount', 'notThisAccount'),
@@ -710,6 +730,11 @@ void main() {
         'held, owner unreadable': ('ownerUnreadable', 'ownerUnreadable'),
         'deleted on the server, empty': ('notThisAccount', 'notThisAccount'),
         'edit access lost, empty': ('notThisAccount', 'notThisAccount'),
+        'deleted on the server, with work': (
+          'notThisAccount',
+          'notThisAccount',
+        ),
+        'edit access lost, with work': ('notThisAccount', 'notThisAccount'),
       },
     };
     for (final MapEntry(key: viewer, value: signedIn) in viewers.entries) {
@@ -766,6 +791,39 @@ void main() {
       expect(sync.others, {otherAccount: work});
       expect(sync.ownerUnreadable, held);
     });
+
+    for (final (name, unfinished, face) in [
+      (
+        'a read owed',
+        Tally(standing: Standing.good, readsOwed: 1),
+        'awaitingResult',
+      ),
+      (
+        'a refused read',
+        Tally(standing: Standing.good, readsRefused: 1),
+        'unreadableWork',
+      ),
+    ]) {
+      test('a strategy deleted on the server with nothing unsent, beside one '
+          'with $name, leaves the account waiting on that read', () {
+        final sync = accountSyncState(
+          [
+            (owner: OwnedBy(testAccount), tally: deleted),
+            (owner: OwnedBy(testAccount), tally: unfinished),
+          ],
+          network: Network.online,
+          signedIn: SignedInAs(testAccount),
+        );
+        expect(
+          sync,
+          isA<SignedInSync>().having(
+            (sync) => stateOf(sync.mine),
+            'mine',
+            face,
+          ),
+        );
+      });
+    }
 
     test('signed out is its own state, apart from signed in with nothing to '
         'send', () {

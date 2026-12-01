@@ -37,7 +37,18 @@
   {"wait": 3},
   {"storeSyncState": true},
   {"storeHeldForLostAccess": true},
+  {"waitText": "1 change you made here hasn't reached the cloud", "containing": true, "seconds": 30},
   {"shot": "{out}/mate-told.png"},
   {"signal": "mate-told"},
+  {"tapKey": "access-lost-discard"},
+  {"waitText": "You no longer have access", "gone": true, "seconds": 30},
+  {"wait": 3},
+  {"storeNothingQueued": true},
+  {"storeSyncState": true},
+  {"waitText": "Couldn't", "containing": true, "gone": true, "seconds": 5},
+  {"waitText": "you no longer have access", "containing": true, "gone": true, "seconds": 30},
+  {"waitText": "Cloud work needs attention", "gone": true, "seconds": 30},
+  {"shot": "{out}/mate-discarded.png"},
+  {"signal": "mate-discarded"},
   {"exit": 1}
 ]

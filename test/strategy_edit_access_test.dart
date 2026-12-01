@@ -182,12 +182,12 @@ class _ClearingMediaQueue extends CloudMediaUploadQueueNotifier {
       const CloudMediaUploadQueueState(jobs: [], isProcessing: false);
 
   @override
-  Future<bool> discardUnreferencedJobs(
+  Future<UploadsDiscarded> discardUnreferencedJobs(
     String strategyPublicId, {
     required String accountId,
   }) async {
     cleared.add('$accountId/$strategyPublicId');
-    return true;
+    return UploadsDiscarded.allRemoved;
   }
 }
 

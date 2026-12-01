@@ -1005,17 +1005,27 @@ void main() {
       );
     });
 
-    test('an empty queue on a deleted strategy is not plain all saved', () {
-      final client = online();
-      client.arrive(const StrategyGone());
+    test('an empty queue on a deleted strategy is all saved, and one with an '
+        'edit waiting shows the deletion', () {
+      SyncState stateOf(Client client) => syncStateOf(
+        OwnedBy(testAccount),
+        Tally.of(client.queue, now),
+        network: Network.online,
+        signedIn: SignedInAs(testAccount),
+      );
+      final empty = online();
+      empty.arrive(const StrategyGone());
+      expect(stateOf(empty), const AllSaved());
+      final waiting = online();
+      waiting.edit(movePatch('a'));
+      waiting.arrive(const StrategyGone());
       expect(
-        syncStateOf(
-          OwnedBy(testAccount),
-          Tally.of(client.queue, now),
-          network: Network.online,
-          signedIn: SignedInAs(testAccount),
+        stateOf(waiting),
+        isA<Outstanding>().having(
+          (state) => state.face,
+          'face',
+          Face.deletedOnServer,
         ),
-        isA<Outstanding>(),
       );
     });
 

@@ -3166,7 +3166,26 @@
   "strategyAccessChangedToViewOnly": "Your access to this strategy changed to view only.",
   "strategyAccessCanOpenAgain": "You can open this strategy again, so nothing was discarded.",
   "strategyAccessCouldNotConfirm": "Couldn't confirm you lost access, so nothing was discarded.",
-  "strategyAccessDiscardFailed": "Couldn't discard everything. Try again from the library.",
+  "strategyAccessDiscardNotSaved": "Couldn't discard your changes. They're still on this computer.",
+  "strategyAccessDiscardInDoubt": "Couldn't confirm if your changes were discarded. They may still be on this computer.",
+  "strategyAccessDiscardImagesKept": "{count, plural, =1{Changes discarded. 1 image you added stays on this computer in case it's still used.} other{Changes discarded. {count} images you added stay on this computer in case they're still used.}}",
+  "@strategyAccessDiscardImagesKept": {
+    "description": "Toast after the access-lost dialog's Discard, when images waiting to upload were kept because the store could not tell whether anything still uses them.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "strategyAccessDiscardImagesInUse": "{count, plural, =1{Changes discarded. 1 image you added is kept because the strategy still uses it.} other{Changes discarded. {count} images you added are kept because the strategy still uses them.}}",
+  "@strategyAccessDiscardImagesInUse": {
+    "description": "Toast after the access-lost dialog's Discard, when every image kept is one the strategy is known to still use.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "strategyAccessLostTitle": "You no longer have access",
   "strategyAccessLostBodyNamed": "The owner removed you from \"{name}\", or stopped sharing it.{unsent, plural, =0{} =1{ 1 change you made here hasn't reached the cloud and can't be saved.} other{ {unsent} changes you made here haven't reached the cloud and can't be saved.}}",
   "@strategyAccessLostBodyNamed": {
