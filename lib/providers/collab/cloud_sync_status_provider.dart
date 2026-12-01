@@ -15,7 +15,6 @@ import 'package:icarus/providers/strategy_page_session_provider.dart'
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/text_draft_provider.dart';
-import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/strategy/store_choices.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
@@ -30,7 +29,10 @@ import 'package:icarus_library/icarus_library.dart'
         LibraryOpen,
         LibraryStore,
         OwnedBy,
-        SignedInAs;
+        RoleUnknown,
+        SignedInAs,
+        StoreChange,
+        StrategyRole;
 
 enum CloudSyncStatus { synced, editing, syncing, offline, attention }
 
@@ -90,12 +92,56 @@ class StoreAccountWork extends Notifier<List<StoreStrategyWork>> {
     final subject = ref.watch(authProvider.select((auth) => auth.user?.id));
     if (store == null || subject == null || subject.isEmpty) return const [];
     final account = Account(subject);
-    final changes = store.changes.listen((_) {
-      final now = _workIn(store, account);
+    var roles = const <String, StrategyRole>{};
+    var closed = false;
+    List<StoreStrategyWork> seen() => [
+          for (final work in _workIn(store, account))
+            (
+              strategyId: work.strategyId,
+              name: work.name,
+              ahead: heldAsRoleSays(
+                work.ahead,
+                roles[work.strategyId] ?? const RoleUnknown(),
+              ),
+            ),
+        ];
+    void show() {
+      final now = seen();
       if (!listEquals(now, state)) state = now;
+    }
+
+    final readRoles = Rerun(() async {
+      final lost = [
+        for (final work in _workIn(store, account))
+          if (holdsForLostAccess(work.ahead)) work.strategyId,
+      ];
+      final now = <String, StrategyRole>{};
+      for (final strategyId in lost) {
+        if (await storedRoleOf(store, account, strategyId) ?? roles[strategyId]
+            case final role?) {
+          now[strategyId] = role;
+        }
+      }
+      if (closed || mapEquals(now, roles)) return;
+      roles = now;
+      show();
     });
-    ref.onDispose(changes.cancel);
-    return _workIn(store, account);
+    bool readsRoleFor(StoreChange change) => _workIn(store, account).any(
+          (work) =>
+              holdsForLostAccess(work.ahead) &&
+              storeChangeTouches(change, work.strategyId),
+        );
+    final changes = store.changes.listen((change) {
+      show();
+      if (readsRoleFor(change)) readRoles();
+    });
+    ref.onDispose(() {
+      closed = true;
+      unawaited(changes.cancel());
+    });
+    final first = _workIn(store, account);
+    if (first.any((work) => holdsForLostAccess(work.ahead))) readRoles();
+    return first;
   }
 
   static List<StoreStrategyWork> _workIn(LibraryStore store, Account account) {
@@ -115,6 +161,18 @@ class StoreAccountWork extends Notifier<List<StoreStrategyWork>> {
   }
 }
 
+StoreAheadOfServer? viewOnlyIn(
+  List<StoreStrategyWork> work,
+  String? strategyId,
+) =>
+    [
+      for (final work in work)
+        if (work.strategyId == strategyId)
+          if (work.ahead case final StoreNeedsUser held
+              when held.held.containsKey(HeldFor.viewOnly))
+            held,
+    ].firstOrNull;
+
 final storeSyncFaceProvider = Provider<StoreSyncFace?>((ref) {
   final owned = ref.watch(
     strategySaveStateProvider.select((state) => state.storeOwned),
@@ -125,6 +183,7 @@ final storeSyncFaceProvider = Provider<StoreSyncFace?>((ref) {
   final openId =
       ref.watch(strategyProvider.select((state) => state.strategyId));
   final sessionStatus = ref.watch(_sessionStatusForSyncProvider);
+  final accountWork = ref.watch(storeAccountWorkProvider);
   return storeSyncFaceOf(StoreSyncFacts(
     storeStopped: ref.watch(libraryStoreStoppedProvider) != null,
     writeUnconfirmed:
@@ -132,12 +191,11 @@ final storeSyncFaceProvider = Provider<StoreSyncFace?>((ref) {
     workUnreadable:
         opQueue.loadIssues.isNotEmpty || media.loadIssues.isNotEmpty,
     upgradeRequired: ref.watch(clientUpgradeRequiredProvider),
-    open: owned.storeAheadOfServer,
-    viewOnly: ref.watch(lastKnownCloudRoleProvider) == 'viewer',
+    open: viewOnlyIn(accountWork, openId) ?? owned.storeAheadOfServer,
     canvasAheadOfStore: owned.canvasAheadOfStore,
     typing: ref.watch(textDraftProvider.select((drafts) => drafts.isNotEmpty)),
     elsewhere: [
-      for (final work in ref.watch(storeAccountWorkProvider))
+      for (final work in accountWork)
         if (work.strategyId != openId) work.ahead,
       if (opQueue.needsAttention || opQueue.accountOutbox.needsAttention)
         StoreNeedsUser(opQueue.accountOutbox.workCount, {

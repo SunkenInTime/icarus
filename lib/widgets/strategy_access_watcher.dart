@@ -12,7 +12,9 @@ import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/store_choices.dart';
+import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
     show storeOwnedProvider;
 import 'package:icarus_library/icarus_library.dart' show Account, LibraryStore;
@@ -56,10 +58,22 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
       return;
     }
     Settings.showToast(
-      message: context.l10n.strategyAccessChangedToViewOnly,
+      message: _storeChangeWaiting()
+          ? context.l10n.strategyAccessChangedToViewOnlyChangesWaiting
+          : context.l10n.strategyAccessChangedToViewOnly,
       backgroundColor: Settings.tacticalVioletTheme.primary,
     );
   }
+
+  bool _storeChangeWaiting() =>
+      switch (ref.read(strategySaveStateProvider).storeOwned) {
+        StoreOwnedSave(
+          storeAheadOfServer:
+              StoreSending(:final ops) || StoreNeedsUser(:final ops)
+        ) =>
+          ops > 0,
+        _ => false,
+      };
 
   ({int counted, bool storeUnread}) _unsentChanges(
     WidgetRef ref,

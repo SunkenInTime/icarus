@@ -1,10 +1,11 @@
 import 'dart:math';
 
-import 'package:flutter/painting.dart' show Offset, Size;
+import 'package:flutter/painting.dart' show Locale, Offset, Size;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/collab_models.dart' as app;
 import 'package:icarus/const/coordinate_system.dart';
+import 'package:icarus/l10n/generated/app_localizations.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
@@ -16,6 +17,7 @@ import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+import 'package:icarus/widgets/store_sync_words.dart';
 import 'package:icarus_library/icarus_library.dart';
 
 import 'library_store/sender_world.dart';
@@ -500,6 +502,36 @@ void main() {
       remote.serve(_snapshotOf(server.rows[strategyId]!));
       await _settle();
       expect(_agentOnCanvas(c), const Offset(10, 20));
+    });
+  });
+
+  group('a strategy held for lost edit access reads as the stored role says',
+      () {
+    final words = lookupAppLocalizations(const Locale('en'));
+    final lost = StoreNeedsUser(2, const {HeldFor.accessLost: 2});
+    for (final (role, reads) in [
+      (
+        const RoleKnown(CloudRole.viewer),
+        'you can only view this strategy now',
+      ),
+      (const RoleKnown(CloudRole.editor), 'you no longer have access'),
+      (const RoleKnown(CloudRole.owner), 'you no longer have access'),
+      (const RoleUnknown(), 'you no longer have access'),
+    ]) {
+      test('$role', () {
+        final ahead = heldAsRoleSays(lost, role) as StoreNeedsUser;
+        expect(ahead.ops, 2);
+        expect(ahead.held.values.single, 2);
+        expect(heldReasonWords(words, ahead.leading), reads);
+      });
+    }
+
+    test('other held reasons are left as they are', () {
+      final conflict = StoreNeedsUser(1, const {HeldFor.conflict: 1});
+      expect(
+        heldAsRoleSays(conflict, const RoleKnown(CloudRole.viewer)),
+        conflict,
+      );
     });
   });
 }

@@ -159,7 +159,6 @@ final class StoreSyncFacts {
     this.workUnreadable = false,
     this.upgradeRequired = false,
     this.open,
-    this.viewOnly = false,
     this.canvasAheadOfStore = false,
     this.typing = false,
     this.elsewhere = const [],
@@ -177,7 +176,6 @@ final class StoreSyncFacts {
   final bool workUnreadable;
   final bool upgradeRequired;
   final StoreAheadOfServer? open;
-  final bool viewOnly;
   final bool canvasAheadOfStore;
   final bool typing;
   final List<StoreAheadOfServer> elsewhere;
@@ -207,8 +205,6 @@ StoreSyncFace storeSyncFaceOf(StoreSyncFacts facts) {
   if (open case StoreNeedsUser(:final held)) {
     for (final MapEntry(key: why, value: count) in held.entries) {
       switch (why) {
-        case HeldFor.accessLost when facts.viewOnly:
-          hold(HeldFor.viewOnly, count);
         case HeldFor.pageDeleted when (facts.pageBack ?? 0) > 0:
           final back = min(facts.pageBack!, count);
           hold(HeldFor.pageBack, back);
@@ -254,13 +250,25 @@ StoreSyncFace storeSyncFaceOf(StoreSyncFacts facts) {
   return const AllOnServer();
 }
 
-enum HeldAction { discardMine, dontSend, discardPageBack, retryPictures }
+enum HeldAction {
+  discardMine,
+  dontSend,
+  discardPageBack,
+  discardViewOnly,
+  retryPictures,
+}
 
-List<HeldAction> heldActionsOf(Map<HeldFor, int> held) => [
+List<HeldAction> heldActionsOf(
+  Map<HeldFor, int> held, {
+  int? givesUp = 0,
+}) =>
+    [
       if (held.containsKey(HeldFor.conflict))
         HeldAction.discardMine
       else if (held.containsKey(HeldFor.unsentConflict))
         HeldAction.dontSend,
       if (held.containsKey(HeldFor.pageBack)) HeldAction.discardPageBack,
+      if (held.containsKey(HeldFor.viewOnly) && (givesUp ?? 0) > 0)
+        HeldAction.discardViewOnly,
       if (held.containsKey(HeldFor.picturesFailed)) HeldAction.retryPictures,
     ];

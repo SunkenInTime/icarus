@@ -3164,6 +3164,10 @@
   },
   "strategyBadgeSharedViewOnlyTooltip": "Shared with you. Ask the owner for edit access.",
   "strategyAccessChangedToViewOnly": "Your access to this strategy changed to view only.",
+  "strategyAccessChangedToViewOnlyChangesWaiting": "You can only view this strategy now, so your latest changes weren't saved. They stay on this computer, and you can discard them from the sync button.",
+  "@strategyAccessChangedToViewOnlyChangesWaiting": {
+    "description": "Draft for Dara. Toast when the owner makes the player a viewer while a change of theirs is still waiting to be sent. Draft from #1001."
+  },
   "strategyAccessCanOpenAgain": "You can open this strategy again, so nothing was discarded.",
   "strategyAccessCouldNotConfirm": "Couldn't confirm you lost access, so nothing was discarded.",
   "strategyAccessDiscardNotSaved": "Couldn't discard your changes. They're still on this computer.",
@@ -7084,6 +7088,10 @@
   "storeHeldViewOnlyBody": "You can only view this strategy now, so your latest changes weren't saved. They stay on this computer and are sent if you can edit again.",
   "@storeHeldViewOnlyBody": {
     "description": "Draft for Dara. Sync popover body: the player was made a viewer. Draft from #1001."
+  },
+  "storeHeldViewOnlyDiscardBody": "You can only view this strategy now, so your latest changes weren't saved. They stay on this computer and are sent if you can edit again, or you can discard them.",
+  "@storeHeldViewOnlyDiscardBody": {
+    "description": "Draft for Dara. Sync popover body when the popover offers Discard changes: the player was made a viewer and the held changes can be thrown away."
   },
   "storeHeldReplacedBody": "{count, plural, =1{This strategy was replaced in the cloud, so 1 change was set aside. It stays on this computer.} other{This strategy was replaced in the cloud, so {count} changes were set aside. They stay on this computer.}}",
   "@storeHeldReplacedBody": {

@@ -246,10 +246,7 @@ void main() {
       ),
       (
         'access lost as a viewer',
-        StoreSyncFacts(
-          open: StoreNeedsUser(1, const {HeldFor.accessLost: 1}),
-          viewOnly: true,
-        ),
+        StoreSyncFacts(open: StoreNeedsUser(1, const {HeldFor.viewOnly: 1})),
         HeldForYou(const {HeldFor.viewOnly: 1}),
       ),
       (
@@ -330,8 +327,7 @@ void main() {
     expect(
       (storeSyncFaceOf(StoreSyncFacts(
         writeUnconfirmed: true,
-        open: StoreNeedsUser(1, const {HeldFor.accessLost: 1}),
-        viewOnly: true,
+        open: StoreNeedsUser(1, const {HeldFor.viewOnly: 1}),
       )) as HeldForYou)
           .leading,
       HeldFor.notConfirmedHere,

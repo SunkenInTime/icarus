@@ -1255,6 +1255,31 @@ final class World {
     settle(const Duration(minutes: 2));
   }
 
+  void demoteWithWorkHeld({
+    bool roleRead = true,
+    List<StrategyOp> alsoHeld = const [],
+  }) {
+    commitMove(1);
+    settle(const Duration(seconds: 30));
+    server.answerWith(
+      strategyId,
+      const StoreBatchRefusedWhole(BatchRefusal.editAccessRemoved,
+          point: stampedWhenAnswered),
+    );
+    if (roleRead) {
+      server.roles[strategyId] = StoreReadRole.viewer;
+    } else {
+      server.overrideRead = (call) => const StoreReadRefused(
+            StoreReadRefusal.forbidden,
+            'forbidden',
+            point: stampedWhenAnswered,
+          );
+    }
+    commitMove(2);
+    if (alsoHeld.isNotEmpty) commit(alsoHeld);
+    settle(const Duration(minutes: 2));
+  }
+
   void replaceStrategyOnServer({Duration later = const Duration(days: 1)}) {
     final held = server.rows[strategyId]!;
     final old = held.strategy;

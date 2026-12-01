@@ -30,6 +30,7 @@ String heldBody(
   HeldFor why,
   int count, {
   Set<HeldKind> offered = const {},
+  bool givesUp = false,
 }) =>
     switch (why) {
       HeldFor.notConfirmedHere => l10n.storeHeldNotConfirmedBody,
@@ -37,7 +38,9 @@ String heldBody(
       HeldFor.upgradeRequired => l10n.storeHeldUpgradeBody,
       HeldFor.strategyDeleted => l10n.storeHeldStrategyDeletedBody(count),
       HeldFor.accessLost => l10n.storeHeldAccessLostBody(count),
-      HeldFor.viewOnly => l10n.storeHeldViewOnlyBody,
+      HeldFor.viewOnly => givesUp
+          ? l10n.storeHeldViewOnlyDiscardBody
+          : l10n.storeHeldViewOnlyBody,
       HeldFor.replaced => l10n.storeHeldReplacedBody(count),
       HeldFor.otherAccount => l10n.storeHeldOtherAccountBody,
       HeldFor.pageDeleted => l10n.storeHeldPageDeletedBody(count),
@@ -63,6 +66,7 @@ String storeSyncExplanation(
   AppLocalizations l10n,
   StoreSyncFace face, {
   Set<HeldKind> offered = const {},
+  bool givesUp = false,
 }) =>
     switch (face) {
       AllOnServer() => l10n.syncButtonSyncedExplanation,
@@ -75,6 +79,6 @@ String storeSyncExplanation(
       SavingStopped() => l10n.storeSavingStoppedBody,
       HeldForYou(:final held) => [
           for (final MapEntry(key: why, value: count) in held.entries)
-            heldBody(l10n, why, count, offered: offered),
+            heldBody(l10n, why, count, offered: offered, givesUp: givesUp),
         ].join(l10n.commonSentenceSpace),
     };
