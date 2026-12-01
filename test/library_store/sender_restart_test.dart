@@ -9,13 +9,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/hive_boxes.dart';
-import 'package:icarus/library_store/call_governor.dart' show ReadOfPage;
+import 'package:icarus/library_store/call_governor.dart'
+    show ReadMemoryChanges, ReadOfPage;
 import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/library_store/sender_store.dart';
+import 'package:icarus/library_store/stall_exits.dart';
 import 'package:icarus/library_store/store_startup.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
@@ -327,6 +329,26 @@ void main() {
       contains('move-2'),
     );
     expect(identical(sender(), second), isTrue);
+  });
+
+  test(
+      'a new sender after a throw starts with fresh read memory: a read the '
+      'old one had stopped after forbidden refusals is not stopped for it',
+      () async {
+    await open();
+    await adopted();
+    final first = sender();
+    var memory = first.readMemory(strategyId);
+    for (var refusal = 0; refusal < 6; refusal++) {
+      memory = memory.climbed('page p1', DateTime.now(), StallExit.forbidden);
+    }
+    first.rememberReads(strategyId, memory);
+    expect(first.readMemory(strategyId).settle['page p1']?.forbidden, 6);
+
+    faults.left = 1;
+    first.wake();
+    await _until('a new sender', () => !identical(sender(), first));
+    expect(sender().readMemory(strategyId).settle, isEmpty);
   });
 
   group('with every page of the strategy watched', () {
