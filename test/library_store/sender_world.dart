@@ -1237,6 +1237,27 @@ final class World {
 
   void commit(List<StrategyOp> ops) => _commit(strategyId, servedAccount, ops);
 
+  void loseAccessWithWorkHeld() {
+    addOtherStrategy();
+    commitMove(1);
+    settle(const Duration(seconds: 30));
+    for (final strategy in [strategyId, otherStrategy]) {
+      server.answerWith(
+        strategy,
+        const StoreBatchRefusedWhole(BatchRefusal.editAccessRemoved,
+            point: stampedWhenAnswered),
+      );
+    }
+    server.overrideRead = (call) => const StoreReadRefused(
+          StoreReadRefusal.forbidden,
+          'forbidden',
+          point: stampedWhenAnswered,
+        );
+    commitMove(2);
+    commitRename(otherStrategy, 'rename-other');
+    settle(const Duration(minutes: 2));
+  }
+
   void replaceStrategyOnServer({Duration later = const Duration(days: 1)}) {
     final held = server.rows[strategyId]!;
     final old = held.strategy;

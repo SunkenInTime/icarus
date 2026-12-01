@@ -3,11 +3,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/library_store/library_store_open.dart';
+import 'package:icarus/library_store/store_pictures.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart'
+    show storeHeldFromServerProvider;
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/strategy/store_choices.dart';
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show storeOwnedProvider;
+import 'package:icarus_library/icarus_library.dart' show Account;
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 /// Tells the reader when their access to the open cloud strategy changes
@@ -53,21 +61,27 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
     );
   }
 
-  /// Changes to [strategyId] this device still holds for the cloud, with
-  /// images waiting to upload. None of them can be saved once access is
-  /// gone.
-  int _unsentChanges(String? strategyId) {
-    final queue = ref.read(strategyOpQueueProvider);
+  int _unsentChanges(WidgetRef ref, String? strategyId, String? accountId) {
+    final queue = ref.watch(strategyOpQueueProvider);
     final uploads = ref
-        .read(cloudMediaUploadQueueProvider)
+        .watch(cloudMediaUploadQueueProvider)
         .jobs
         .where((job) => job.strategyPublicId == strategyId)
         .length;
+    final held = strategyId == null || accountId == null
+        ? 0
+        : ref
+                .watch(storeHeldFromServerProvider(
+                  (strategyId: strategyId, accountId: accountId),
+                ))
+                .valueOrNull ??
+            0;
     return queue.queuedByEntityKey.length +
         queue.inFlightByEntityKey.length +
         queue.pausedByEntityKey.length +
         queue.attentionByEntityKey.length +
-        uploads;
+        uploads +
+        held;
   }
 
   /// Asks the server again, as [accountId], whether it still refuses
@@ -108,15 +122,46 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
     final removed = await ref
         .read(strategyOpQueueProvider.notifier)
         .discardUnsendableWork(strategyId, accountId: accountId);
-    // Images go only with the changes that place them: an upload a change
-    // still refers to (one being sent, say) stays.
-    final uploadsGone = removed &&
-        await ref
-            .read(cloudMediaUploadQueueProvider.notifier)
-            .discardUnreferencedJobs(strategyId, accountId: accountId);
-    if (!uploadsGone) {
-      tell(l10n.strategyAccessDiscardFailed);
+    if (!removed) {
+      tell(l10n.strategyAccessDiscardNotSaved);
+      return;
     }
+    final store = switch (ref.read(libraryStoreProvider)) {
+      LibraryStoreReady(:final store) => store,
+      _ => null,
+    };
+    if (store != null) {
+      final given = await ref.read(storeOwnedProvider.notifier).inTurn(
+            () => giveUpHeldWork(store, Account(accountId), strategyId),
+          );
+      switch (given) {
+        case ChoiceSaved() || NothingHeld():
+          break;
+        case ChoiceNotSaved():
+          tell(l10n.strategyAccessDiscardNotSaved);
+          return;
+        case ChoiceInDoubt():
+          tell(l10n.strategyAccessDiscardInDoubt);
+          return;
+      }
+    }
+    await ref
+        .read(cloudMediaUploadQueueProvider.notifier)
+        .discardUnreferencedJobs(strategyId, accountId: accountId);
+    final kept = {
+      for (final job in ref.read(cloudMediaUploadQueueProvider).jobs)
+        if (job.accountId == accountId && job.strategyPublicId == strategyId)
+          job.assetPublicId,
+    };
+    if (kept.isEmpty) return;
+    final inUse = store != null &&
+        (await picturesHeld(store, strategyId, kept)).held.containsAll(kept);
+    Settings.showToast(
+      message: inUse
+          ? l10n.strategyAccessDiscardImagesInUse(kept.length)
+          : l10n.strategyAccessDiscardImagesKept(kept.length),
+      backgroundColor: Settings.tacticalVioletTheme.primary,
+    );
   }
 
   Future<void> _showAccessLost() async {
@@ -130,32 +175,36 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
     final name =
         open.strategyId == strategyId ? open.strategyName?.trim() : null;
     final accountId = ref.read(strategyOpQueueProvider).accountId;
-    final unsent = _unsentChanges(strategyId);
     final l10n = context.l10n;
     bool? discard;
     try {
       discard = await showShadDialog<bool>(
         context: context,
         barrierDismissible: false,
-        builder: (context) => ShadDialog.alert(
-          title: Text(l10n.strategyAccessLostTitle),
-          description: Text(
-            name == null || name.isEmpty
-                ? l10n.strategyAccessLostBodyUnnamed(unsent)
-                : l10n.strategyAccessLostBodyNamed(name, unsent),
-          ),
-          actions: [
-            if (unsent > 0)
-              ShadButton.destructive(
-                key: const ValueKey('access-lost-discard'),
-                onPressed: () => Navigator.of(context).pop(true),
-                child: Text(l10n.commonDiscard),
+        builder: (context) => Consumer(
+          builder: (context, ref, _) {
+            final unsent = _unsentChanges(ref, strategyId, accountId);
+            return ShadDialog.alert(
+              title: Text(l10n.strategyAccessLostTitle),
+              description: Text(
+                name == null || name.isEmpty
+                    ? l10n.strategyAccessLostBodyUnnamed(unsent)
+                    : l10n.strategyAccessLostBodyNamed(name, unsent),
               ),
-            ShadButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: Text(l10n.strategyAccessBackToLibrary),
-            ),
-          ],
+              actions: [
+                if (unsent > 0)
+                  ShadButton.destructive(
+                    key: const ValueKey('access-lost-discard'),
+                    onPressed: () => Navigator.of(context).pop(true),
+                    child: Text(l10n.commonDiscard),
+                  ),
+                ShadButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: Text(l10n.strategyAccessBackToLibrary),
+                ),
+              ],
+            );
+          },
         ),
       );
     } finally {
@@ -169,7 +218,7 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
         await _discard(strategyId, accountId);
       } catch (_) {
         Settings.showToast(
-          message: l10n.strategyAccessDiscardFailed,
+          message: l10n.strategyAccessDiscardInDoubt,
           backgroundColor: Settings.tacticalVioletTheme.destructive,
         );
       }

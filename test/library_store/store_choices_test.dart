@@ -16,12 +16,16 @@ import 'package:icarus_library/icarus_library.dart'
         CloudStrategy,
         ElementPatchOp,
         Found,
+        LiveElement,
         NeedsUser,
         NoServerCopy,
         PageDeleteOp,
         PageRestoreOp,
+        PendingOp,
         RejectedAnswer,
-        RejectionReason;
+        RejectionReason,
+        Standing,
+        standingOf;
 
 import 'sender_world.dart';
 import 'server_fixtures.dart' show pageId, servedAccount, strategyId;
@@ -245,6 +249,98 @@ void main() {
       undoBlockedRows(world.store, strategyId).then((v) => blocked = v);
       world.settle();
       expect(blocked, contains(element));
+    });
+  });
+
+  group('giving up held work after access is lost', () {
+    List<String> pending(World world, [String strategy = strategyId]) => [
+          for (final entry in world.cloud(strategy).queue.entries)
+            if (entry is PendingOp) entry.id,
+        ];
+
+    test(
+        'gives up this strategy\'s held change in one record, and leaves '
+        'another strategy\'s held change and this strategy\'s landed move', () {
+      inWorld((world) {
+        world.loseAccessWithWorkHeld();
+        expect(standingOf(world.cloud().queue), Standing.editAccessLost);
+        expect(
+          standingOf(world.cloud(otherStrategy).queue),
+          Standing.editAccessLost,
+        );
+        expect(pending(world), ['move-2']);
+        expect(pending(world, otherStrategy), ['rename-other']);
+        Object? position() =>
+            world.firstElement().payload.data.toJson()['position'];
+
+        int? counted;
+        heldFromServer(world.store, servedAccount, strategyId)
+            .then((value) => counted = value);
+        final edits = <Object>[];
+        final watching = world.store.changes.listen((change) {
+          if (storeChangeTouches(change, strategyId)) edits.add(change);
+        });
+        expect(position(), {'dx': 102.0, 'dy': 52.0});
+        HeldChoice? chosen;
+        giveUpHeldWork(world.store, servedAccount, strategyId)
+            .then((value) => chosen = value);
+        world.settle();
+        watching.cancel();
+
+        expect(counted, 1);
+        expect(chosen, isA<ChoiceSaved>());
+        expect((chosen! as ChoiceSaved).changes, 1);
+        expect(edits, hasLength(1));
+        expect(pending(world), isEmpty);
+        expect(pending(world, otherStrategy), ['rename-other']);
+        expect(position(), {'dx': 101.0, 'dy': 51.0});
+        expect(
+          (world.server.rows[strategyId]!.element(
+            world.firstElement().publicId,
+          )! as LiveElement)
+              .payload
+              .data
+              .toJson()['position'],
+          {'dx': 101.0, 'dy': 51.0},
+        );
+      });
+    });
+
+    test('gives up nothing while the strategy is in good standing', () {
+      inWorld((world) {
+        world.settle();
+        world.sender.hold('the move waits');
+        world.commitMove(1);
+        world.settle();
+
+        int? counted;
+        heldFromServer(world.store, servedAccount, strategyId)
+            .then((value) => counted = value);
+        HeldChoice? chosen;
+        giveUpHeldWork(world.store, servedAccount, strategyId)
+            .then((value) => chosen = value);
+        world.settle();
+
+        expect(counted, 0);
+        expect(chosen, isA<NothingHeld>());
+        expect(pending(world), ['move-1']);
+        world.sender.release();
+        world.settle(const Duration(seconds: 30));
+      });
+    });
+
+    test('gives up nothing of a strategy another account owns', () {
+      inWorld((world) {
+        world.loseAccessWithWorkHeld();
+
+        HeldChoice? chosen;
+        giveUpHeldWork(world.store, otherAccount, strategyId)
+            .then((value) => chosen = value);
+        world.settle();
+
+        expect(chosen, isA<NothingHeld>());
+        expect(pending(world), ['move-2']);
+      });
     });
   });
 }
