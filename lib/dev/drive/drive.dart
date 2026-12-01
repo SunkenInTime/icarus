@@ -152,6 +152,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import 'package:icarus/collab/cloud_strategy_copy_box.dart';
+import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
 import 'package:icarus/collab/cloud_results.dart' show DecodedRows;
 import 'package:icarus/collab/store_reads.dart';
@@ -357,7 +358,14 @@ final class _CloseAsked with WindowListener {
   }
 }
 
-Future<void> _flush() => _host.writeLog('${_entries.join('\n')}\n');
+Future<void> _flush() async {
+  final text = '${_entries.join('\n')}\n';
+  if (DriveHost.desktop) {
+    _host.writeLogNow(text);
+  } else {
+    await _host.writeLog(text);
+  }
+}
 
 /// What went wrong, in full: a release build's FlutterError prints only its
 /// first line.
@@ -372,6 +380,35 @@ String _describe(Object error) {
 String _lines(String text, int count, String joiner) =>
     text.split('\n').take(count).join(joiner);
 
+var _reports = 0;
+final _reportsSeen = <String, int>{};
+
+void _logReports(ProviderContainer c) {
+  void take(List<DebugLogEntry> entries) {
+    final before = _reports;
+    for (final entry in entries) {
+      if (entry.level == DebugLogLevel.info) continue;
+      final key = '${entry.timestamp.microsecondsSinceEpoch} ${entry.dedupeKey}';
+      final seen = _reportsSeen[key] ?? 0;
+      if (entry.repeatCount <= seen) continue;
+      _reportsSeen[key] = entry.repeatCount;
+      _reports += entry.repeatCount - seen;
+      if (seen > 0) continue;
+      _log(
+        'REPORT ${entry.levelLabel} ${entry.source ?? '-'}: ${entry.message}'
+        '${entry.errorText == null ? '' : ' (${entry.errorText})'}'
+        '${entry.stackTrace == null ? '' : ' @ ${_lines(entry.stackTrace!, 8, ' | ')}'}',
+      );
+    }
+    if (_reports != before && DriveHost.desktop) {
+      _host.writeLogNow('${_entries.join('\n')}\n');
+    }
+  }
+
+  take(c.read(inAppDebugProvider));
+  c.listen<List<DebugLogEntry>>(inAppDebugProvider, (_, next) => take(next));
+}
+
 Future<void> _play(DriveHost host) async {
   await Future<void>.delayed(const Duration(seconds: 6));
   final List<Object?> steps;
@@ -385,6 +422,7 @@ Future<void> _play(DriveHost host) async {
     return;
   }
   _log('RUN $_runId ${host.script}');
+  _logReports(appProviderContainer);
   if (DriveHost.desktop) windowManager.addListener(_CloseAsked());
   _countLibraryBoxEvents();
   _log(await firstFrameLine(appProviderContainer));
@@ -465,6 +503,7 @@ Future<void> _play(DriveHost host) async {
   }
   _logCloudStore(await _cloudStore.readBack(appProviderContainer));
   final problems = _flutterErrors + _failedSteps + _misplaced.length;
+  _log('REPORTS $_reports made during the run, not counted as problems');
   _log(
     'SUMMARY steps=$_steps failed=$_failedSteps '
     'flutterErrors=$_flutterErrors misplaced=${_misplaced.length} '
