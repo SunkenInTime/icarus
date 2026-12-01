@@ -256,13 +256,13 @@ void main() {
         world.server.overrideRead = (call) => const StoreReadRefused(
             StoreReadRefusal.forbidden, 'forbidden',
             point: stampedWhenAnswered);
-        world.editorShows = strategyId;
+        world.openInEditor(strategyId);
         world.commitMove(1);
         world.settle(const Duration(hours: 2));
         expect(world.sender.accessCheckStopped(strategyId), isFalse);
         final shown = readTimes(world, null).length;
         expect(shown, greaterThan(timing.accessReads));
-        world.editorShows = null;
+        world.openInEditor(null);
         expect(world.sender.accessCheckStopped(strategyId), isTrue);
         world.settle(const Duration(hours: 1));
         expect(readTimes(world, null), hasLength(shown));

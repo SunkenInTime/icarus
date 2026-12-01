@@ -883,8 +883,6 @@ final class World {
 
   String? get editorShows => _shows.value;
 
-  set editorShows(String? strategy) => _shows.value = strategy;
-
   void openInEditor(String? strategy) {
     _shows.value = strategy;
     sender.editorOpened(strategy);
@@ -1008,7 +1006,6 @@ final class World {
         return async.elapsed - slept.value;
       },
       recordsConnectionLost: () => !dropsConnectionLost.value,
-      editorShows: () => shows.value,
       reconnect: () async {
         reconnects.count++;
         reconnects.then?.call();

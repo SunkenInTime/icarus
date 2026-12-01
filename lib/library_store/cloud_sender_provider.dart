@@ -210,7 +210,6 @@ class CloudSenderNotifier extends Notifier<CloudSender?> {
       inputs: _inputs(),
       timing: ref.read(cloudSenderTimingProvider),
       clock: ref.read(cloudSenderClockProvider),
-      editorShows: () => ref.read(ref.read(senderEditorProvider)),
       reconnect: ref.read(storeReconnectProvider),
     );
     state = sender;
