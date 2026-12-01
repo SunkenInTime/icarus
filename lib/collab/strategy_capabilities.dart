@@ -89,3 +89,31 @@ class StrategyCapabilities {
     );
   }
 }
+
+sealed class EditGate {
+  const EditGate();
+}
+
+final class EditAllowed extends EditGate {
+  const EditAllowed();
+}
+
+sealed class EditRefused extends EditGate {
+  const EditRefused();
+}
+
+sealed class EditRefusedWithReason extends EditRefused {
+  const EditRefusedWithReason();
+}
+
+final class EditRefusedViewOnly extends EditRefusedWithReason {
+  const EditRefusedViewOnly();
+}
+
+final class EditRefusedAccessLost extends EditRefusedWithReason {
+  const EditRefusedAccessLost();
+}
+
+final class EditRefusedWithoutReason extends EditRefused {
+  const EditRefusedWithoutReason();
+}

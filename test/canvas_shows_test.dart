@@ -195,7 +195,7 @@ void main() {
     expect(agentsOnCanvas(), agentsSaved(a.id, activePage()!));
     final active = activePage()!;
     final onScreen = agentsOnCanvas();
-    expect(await editor().deletePage(active), isTrue);
+    expect(await editor().deletePage(active), isA<PageDeleted>());
     expectShowsActivePage('deleting the page on screen');
     expect(saved(a.id).pages.any((page) => page.id == active), isFalse);
     expect(agentsOnCanvas(), agentsSaved(a.id, activePage()!));

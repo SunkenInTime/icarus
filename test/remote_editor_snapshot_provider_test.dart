@@ -1667,7 +1667,7 @@ void main() {
       (
         'deleting the page on screen',
         (strategies) => strategies.deletePage('a'),
-        false,
+        isA<PageNotDeleted>(),
         [isA<PageChangeNotSavedFace>()],
       ),
       (
@@ -1753,7 +1753,7 @@ void main() {
                       .askedByTheUserNow(),
                 ),
         (strategies) => strategies.deletePage('a'),
-        false,
+        isA<PageNotDeleted>(),
         [isA<PageChangeNotSavedFace>()],
       ),
       (

@@ -200,7 +200,7 @@ void main() {
 
     expect(
       await container.read(strategyProvider.notifier).deletePage('page-1'),
-      isTrue,
+      isA<PageDeleted>(),
     );
 
     expect(container.read(strategyPageSessionProvider).activePageId, 'page-2');

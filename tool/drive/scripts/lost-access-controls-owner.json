@@ -1,0 +1,125 @@
+[
+ {
+  "wait": 10
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "resize": [
+   1600,
+   900
+  ]
+ },
+ {
+  "signIn": true
+ },
+ {
+  "wait": 4
+ },
+ {
+  "newCloudFolder": "Lost access folder {run}"
+ },
+ {
+  "openCloudFolder": "Lost access folder {run}"
+ },
+ {
+  "wait": 3
+ },
+ {
+  "newCloud": "Lost access {run}",
+  "map": "bind"
+ },
+ {
+  "wait": 4
+ },
+ {
+  "tapText": "Lost access {run}"
+ },
+ {
+  "wait": 12
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "waitSettled": 60
+ },
+ {
+  "storeExpect": true,
+  "optional": true
+ },
+ {
+  "addPage": true
+ },
+ {
+  "wait": 3
+ },
+ {
+  "waitSettled": 60
+ },
+ {
+  "shareLink": "editor",
+  "file": "{out}/edit-code.txt"
+ },
+ {
+  "signal": "owner-ready"
+ },
+ {
+  "waitSignal": "mate-delete-open",
+  "seconds": 300
+ },
+ {
+  "setMemberRole": "viewer"
+ },
+ {
+  "signal": "made-viewer"
+ },
+ {
+  "waitSignal": "mate-delete-told",
+  "seconds": 300
+ },
+ {
+  "setMemberRole": "editor"
+ },
+ {
+  "signal": "made-editor"
+ },
+ {
+  "waitSignal": "mate-rename-open",
+  "seconds": 300
+ },
+ {
+  "setMemberRole": "viewer"
+ },
+ {
+  "signal": "made-viewer-again"
+ },
+ {
+  "waitSignal": "mate-rename-told",
+  "seconds": 300
+ },
+ {
+  "wait": 3
+ },
+ {
+  "waitText": "Page 2",
+  "seconds": 10
+ },
+ {
+  "afterChecks": [
+   {
+    "waitSignal": "mate-checked",
+    "seconds": 300
+   },
+   {
+    "deleteCloudFolder": "Lost access folder {run}"
+   }
+  ]
+ },
+ {
+  "exit": 1
+ }
+]

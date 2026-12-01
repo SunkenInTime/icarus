@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/widgets/edit_refused_words.dart';
 import 'package:icarus/widgets/asset_svg.dart';
 import 'package:icarus/const/app_navigator.dart';
 import 'package:icarus/const/maps.dart';
@@ -189,9 +190,12 @@ class _ThemeProfilesList extends ConsumerWidget {
       final confirmed = await _confirmDiscardCustomColors(context, profile);
       if (!confirmed || !context.mounted) return;
     }
-    ref
-        .read(strategyProvider.notifier)
-        .setThemeProfileForCurrentStrategy(profile.id);
+    tellEditRefused(
+      ref.read(l10nProvider),
+      ref
+          .read(strategyProvider.notifier)
+          .setThemeProfileForCurrentStrategy(profile.id),
+    );
   }
 
   Widget? _profileRowTrailing(
@@ -920,9 +924,12 @@ Future<void> _useImportedProfile(
     );
     return;
   }
-  container
-      .read(strategyProvider.notifier)
-      .setThemeProfileForCurrentStrategy(profile.id);
+  tellEditRefused(
+    container.read(l10nProvider),
+    container
+        .read(strategyProvider.notifier)
+        .setThemeProfileForCurrentStrategy(profile.id),
+  );
 }
 
 extension on MapThemeProfileCodeValid {

@@ -2144,7 +2144,7 @@ void main() {
     final unanswered = await open(_FakeStrategyOpQueueNotifier());
     expect(
       await unanswered.read(strategyProvider.notifier).deletePage('page-2'),
-      isFalse,
+      isA<PageNotDeleted>(),
     );
 
     final queue = _FakeStrategyOpQueueNotifier();
@@ -2152,7 +2152,7 @@ void main() {
     final accepted = await open(queue);
     expect(
       await accepted.read(strategyProvider.notifier).deletePage('page-2'),
-      isTrue,
+      isA<PageDeleted>(),
     );
 
     // A teammate deleted it first: this delete lands as a no-op, so there is
@@ -2163,7 +2163,7 @@ void main() {
     final alreadyGone = await open(noopQueue);
     expect(
       await alreadyGone.read(strategyProvider.notifier).deletePage('page-2'),
-      isFalse,
+      isA<PageNotDeleted>(),
     );
   });
 
@@ -2198,7 +2198,7 @@ void main() {
     final deleted =
         await container.read(strategyProvider.notifier).deletePage('page-1');
 
-    expect(deleted, isFalse);
+    expect(deleted, isA<PageNotDeleted>());
     expect(
       queue.state.pending.map((pending) => pending.op),
       contains(isA<PageDeleteOp>()),

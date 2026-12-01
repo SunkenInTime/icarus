@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/widgets/edit_refused_words.dart';
 import 'package:icarus/config/drive_build.dart';
 import 'package:icarus/dev/drive/drive_screens.dart';
 import 'package:icarus/strategy/local_library_view.dart';
@@ -272,7 +273,10 @@ class _PagesBarState extends ConsumerState<PagesBar> {
     // An unnamed page confirmed under its translated name stays unnamed:
     // saving the translation would show it to teammates in this language.
     if (newName == shownName && shownName != page.name) return;
-    await ref.read(strategyProvider.notifier).renamePage(page.id, newName);
+    final l10n = ref.read(l10nProvider);
+    final gate =
+        await ref.read(strategyProvider.notifier).renamePage(page.id, newName);
+    tellEditRefused(l10n, gate);
   }
 
   Future<void> _deletePage(PageListItemViewModel page, int pageCount) async {
@@ -292,13 +296,18 @@ class _PagesBarState extends ConsumerState<PagesBar> {
     final wasActive =
         ref.read(strategyPageSessionProvider).activePageId == page.id;
     final isCloud = ref.read(strategyProvider).source == StrategySource.cloud;
-    final deleted =
+    final l10n = ref.read(l10nProvider);
+    final answer =
         await ref.read(strategyProvider.notifier).deletePage(page.id);
+    if (answer case PageDeleteRefused(:final why)) {
+      tellEditRefused(l10n, why);
+      return;
+    }
+    final deleted = answer is PageDeleted;
     // Only a cloud page goes to the trash, so only it can be undone, and only
     // from the strategy it was deleted in.
     if (!deleted || !isCloud || !_showing(strategyId)) return;
     _dismissUndo();
-    final l10n = ref.read(l10nProvider);
     late final ToastificationItem toast;
     toast = Settings.showToast(
       message: l10n.pagesBarPageDeleted(page.shownName(l10n)),

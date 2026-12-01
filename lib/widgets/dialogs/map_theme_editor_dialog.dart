@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/widgets/edit_refused_words.dart';
 import 'package:icarus/widgets/asset_svg.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/settings.dart';
@@ -448,9 +449,10 @@ class _MapThemeEditorDialogState extends ConsumerState<MapThemeEditorDialog> {
   }
 
   void _applyToStrategy() {
-    ref
+    final gate = ref
         .read(strategyProvider.notifier)
         .setThemeOverrideForCurrentStrategy(_palette);
     Navigator.of(context).pop();
+    tellEditRefused(ref.read(l10nProvider), gate);
   }
 }

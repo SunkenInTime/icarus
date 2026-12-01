@@ -138,18 +138,6 @@ final class RestoreAccessLost extends RestoreResult {
   const RestoreAccessLost();
 }
 
-sealed class _RestoreRefusal {
-  const _RestoreRefusal();
-}
-
-final class _ViewOnly extends _RestoreRefusal {
-  const _ViewOnly();
-}
-
-final class _AccessLost extends _RestoreRefusal {
-  const _AccessLost();
-}
-
 class StrategyPageSessionState {
   const StrategyPageSessionState({
     required this.activePageId,
@@ -2094,29 +2082,24 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     }
   }
 
-  _RestoreRefusal? _restoreRefusal(String strategyId) {
-    if (ref.read(strategyProvider).source != StrategySource.cloud) return null;
-    if (ref.container.read(strategyAccessLostProvider)) {
-      return const _AccessLost();
-    }
-    final header = ref.read(remoteEditorSnapshotProvider).valueOrNull?.header;
-    if (header == null ||
-        header.publicId != strategyId ||
-        header.role == null ||
-        StrategyCapabilities.fromCloudRole(header.role).canAddPage) {
-      return null;
-    }
-    return const _ViewOnly();
-  }
+  EditRefusedWithReason? _restoreRefusal(String strategyId) =>
+      switch (editGateOf(
+        ref.container,
+        strategyId: strategyId,
+        allows: (can) => can.canAddPage,
+      )) {
+        final EditRefusedWithReason why => why,
+        EditRefusedWithoutReason() || EditAllowed() => null,
+      };
 
   Future<RestoreResult> restoreDeletedPage() async {
     final deleted = state.deletedPage;
     final strategyId = ref.read(strategyProvider).strategyId;
     if (deleted == null || strategyId == null) return const RestoreFailed();
     switch (_restoreRefusal(strategyId)) {
-      case _ViewOnly():
+      case EditRefusedViewOnly():
         return const RestoreViewOnly();
-      case _AccessLost():
+      case EditRefusedAccessLost():
         return const RestoreAccessLost();
       case null:
     }
@@ -2198,8 +2181,8 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     if (strategyId == null) return DeletedPageRestore.failed;
     if (_restoreRefusal(strategyId) case final refusal?) {
       ref.read(storeEditNoticeProvider)(switch (refusal) {
-        _ViewOnly() => const PageRestoreViewOnlyFace(),
-        _AccessLost() => const PageRestoreAccessLostFace(),
+        EditRefusedViewOnly() => const PageRestoreViewOnlyFace(),
+        EditRefusedAccessLost() => const PageRestoreAccessLostFace(),
       });
       return DeletedPageRestore.toldWhy;
     }

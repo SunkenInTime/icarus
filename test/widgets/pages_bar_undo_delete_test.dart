@@ -79,15 +79,16 @@ class _CloudStrategy extends StrategyProvider {
       );
 
   @override
-  Future<bool> deletePage(String pageId) async {
+  Future<PageDeleteAnswer> deletePage(String pageId) async {
     deleted.add(pageId);
     await deleteGate?.future;
-    return true;
+    return const PageDeleted();
   }
 
   @override
-  Future<void> renamePage(String pageId, String newName) async {
+  Future<EditGate> renamePage(String pageId, String newName) async {
     renamed.add('$pageId: $newName');
+    return const EditAllowed();
   }
 
   void switchTo(String strategyId) =>
