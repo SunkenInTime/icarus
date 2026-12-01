@@ -6,6 +6,9 @@ import 'package:icarus/collab/cloud_lineup_rows.dart';
 import 'package:icarus/collab/cloud_media_models.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/field_merge.dart';
+import 'package:icarus/const/drawing_element.dart';
+import 'package:icarus/const/loaded_media.dart';
+import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/drawing_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
@@ -397,87 +400,52 @@ Map<EntitySyncKey, NormalizedEntity> normalizedLocalEntities(
   return entities;
 }
 
-List<CollabElementEnvelope> collectLocalElementEnvelopes(CanvasOf canvas) {
-  final envelopes = <CollabElementEnvelope>[];
+List<CollabElementEnvelope> collectLocalElementEnvelopes(CanvasOf canvas) => [
+      for (final item in <Object>[
+        ...canvas.agents,
+        ...canvas.abilities,
+        ...canvas.drawings,
+        ...canvas.texts,
+        ...canvas.images,
+        ...canvas.utilities,
+      ])
+        localEnvelopeOf(item),
+    ];
 
-  for (final agent in canvas.agents) {
-    final payload = Map<String, dynamic>.from(agent.toJson())
-      ..putIfAbsent('elementType', () => CollabElementKind.agent.name);
-    envelopes.add(
-      CollabElementEnvelope(
-        publicId: agent.id,
-        kind: CollabElementKind.agent,
-        payload: payload,
+CollabElementEnvelope localEnvelopeOf(Object item) {
+  final (id, kind, data) = switch (item) {
+    PlacedAgentNode() => (item.id, CollabElementKind.agent, item.toJson()),
+    PlacedAbility() => (item.id, CollabElementKind.ability, item.toJson()),
+    DrawingElement() => (
+        item.id,
+        CollabElementKind.drawing,
+        Map<String, dynamic>.from(
+          (jsonDecode(DrawingProvider.objectToJson([item])) as List).first
+              as Map,
+        ),
       ),
-    );
-  }
-
-  for (final ability in canvas.abilities) {
-    final payload = Map<String, dynamic>.from(ability.toJson())
-      ..putIfAbsent('elementType', () => CollabElementKind.ability.name);
-    envelopes.add(
-      CollabElementEnvelope(
-        publicId: ability.id,
-        kind: CollabElementKind.ability,
-        payload: payload,
+    PlacedText() => (item.id, CollabElementKind.text, item.toJson()),
+    PlacedImage() => (
+        item.id,
+        CollabElementKind.image,
+        cloudImagePayloadFromPlacedImage(item),
       ),
-    );
-  }
-
-  for (final drawing in canvas.drawings) {
-    final encoded =
-        jsonDecode(DrawingProvider.objectToJson([drawing])) as List;
-    final payload = Map<String, dynamic>.from(
-      (encoded.isEmpty ? <String, dynamic>{} : encoded.first) as Map,
-    )..putIfAbsent('elementType', () => CollabElementKind.drawing.name);
-    envelopes.add(
-      CollabElementEnvelope(
-        publicId: drawing.id,
-        kind: CollabElementKind.drawing,
-        payload: payload,
-      ),
-    );
-  }
-
-  for (final text in canvas.texts) {
-    final payload = Map<String, dynamic>.from(text.toJson())
-      ..putIfAbsent('elementType', () => CollabElementKind.text.name);
-    envelopes.add(
-      CollabElementEnvelope(
-        publicId: text.id,
-        kind: CollabElementKind.text,
-        payload: payload,
-      ),
-    );
-  }
-
-  for (final image in canvas.images) {
-    final payload = Map<String, dynamic>.from(
-      cloudImagePayloadFromPlacedImage(image),
-    )..putIfAbsent('elementType', () => CollabElementKind.image.name);
-    envelopes.add(
-      CollabElementEnvelope(
-        publicId: image.id,
-        kind: CollabElementKind.image,
-        payload: payload,
-      ),
-    );
-  }
-
-  for (final utility in canvas.utilities) {
-    final payload = Map<String, dynamic>.from(utility.toJson())
-      ..putIfAbsent('elementType', () => CollabElementKind.utility.name);
-    envelopes.add(
-      CollabElementEnvelope(
-        publicId: utility.id,
-        kind: CollabElementKind.utility,
-        payload: payload,
-      ),
-    );
-  }
-
-  return envelopes;
+    PlacedUtility() => (item.id, CollabElementKind.utility, item.toJson()),
+    _ => throw ArgumentError.value(item, 'item', 'not a canvas element'),
+  };
+  return CollabElementEnvelope(
+    publicId: id,
+    kind: kind,
+    payload: Map<String, dynamic>.from(data)
+      ..putIfAbsent('elementType', () => kind.name),
+  );
 }
+
+Object loadedAsTheEditorLoadsIt(Object item) => switch (item) {
+      PlacedText() => loadedText(item),
+      PlacedImage() => loadedImage(item),
+      _ => item,
+    };
 
 ActivePageOverlayEntry overlayFromDesiredEntity({
   required EntitySyncKey key,
@@ -630,7 +598,7 @@ List<StoreEdit> storeEditsOf({
   }) {
     final desired = local[key];
     final drawn = base[key];
-    if (entitiesEquivalent(desired, drawn)) continue;
+    if (unchangedOnCanvas(desired, drawn)) continue;
     if (desired == null && drawn == null) continue;
     final overlay = desired == null
         ? ActivePageOverlayEntry(
@@ -734,9 +702,29 @@ bool opsEquivalent(StrategyOp left, StrategyOp right) {
       left.expectedRevision == right.expectedRevision;
 }
 
-bool entitiesEquivalent(
+bool sameStoredRow(
   NormalizedEntity? local,
   NormalizedEntity? remote,
+) =>
+    _sameEntity(local, remote, payloadsEquivalent);
+
+bool unchangedOnCanvas(
+  NormalizedEntity? shown,
+  NormalizedEntity? drawnFrom,
+) =>
+    _sameEntity(
+      shown,
+      drawnFrom,
+      (a, b) => payloadsEquivalent(
+        _asTheCanvasWritesIt(shown!.overlayEntityType, shown.key, a),
+        _asTheCanvasWritesIt(shown.overlayEntityType, shown.key, b),
+      ),
+    );
+
+bool _sameEntity(
+  NormalizedEntity? local,
+  NormalizedEntity? remote,
+  bool Function(Object a, Object b) samePayload,
 ) {
   if (identical(local, remote)) {
     return true;
@@ -748,9 +736,75 @@ bool entitiesEquivalent(
     return false;
   }
   return local.deleted == remote.deleted &&
-      payloadsEquivalent(local.payload, remote.payload) &&
-      local.sortIndex == remote.sortIndex &&
-      local.overlayEntityType == remote.overlayEntityType;
+      local.overlayEntityType == remote.overlayEntityType &&
+      samePayload(local.payload, remote.payload) &&
+      local.sortIndex == remote.sortIndex;
+}
+
+Object _asTheCanvasWritesIt(
+  ActivePageOverlayEntityType type,
+  EntitySyncKey key,
+  Object payload,
+) =>
+    switch ((type, payload)) {
+      (ActivePageOverlayEntityType.pageContent, final Map payload) =>
+        <String, dynamic>{
+          ...payload,
+          'settings': _settingsAsWritten(payload['settings']),
+        },
+      (
+        ActivePageOverlayEntityType.element,
+        {'kind': final String kind, 'data': final Map<String, dynamic> data},
+      ) =>
+        switch (_readForComparison(kind, data)) {
+          final item? => cloudElementPayload(
+              kind: kind,
+              data: localEnvelopeOf(loadedAsTheEditorLoadsIt(item)).payload,
+            ),
+          null => payload,
+        },
+      (ActivePageOverlayEntityType.lineup, final CloudPayload payload) =>
+        _lineupAsWritten(key.entityId, payload),
+      (_, final payload) => payload,
+    };
+
+Object? _readForComparison(String kind, Map<String, dynamic> data) {
+  if (kind == CollabElementKind.drawing.name) {
+    return DrawingProvider.elementFromJsonOrNull(data);
+  }
+  return switch (readCloudElement(kind, data)) {
+    DrawnCloudElement(:final item) => item,
+    UnreadableCloudElement() || UnknownKindCloudElement() => null,
+  };
+}
+
+Object _lineupAsWritten(String? rowId, CloudPayload payload) {
+  if (rowId == null) return payload;
+  final CloudLineups read;
+  try {
+    read = lineUpGraphFromCloudRows(
+      [CloudLineupRow(publicId: rowId, payload: payload)],
+    );
+  } on FormatException {
+    return payload;
+  }
+  return switch (cloudLineupRows(read.graph, groupOf: read.groupOf).rows) {
+    [final row] when row.publicId == rowId => row.payload,
+    _ => payload,
+  };
+}
+
+Object? _settingsAsWritten(Object? settings) {
+  if (settings == null || (settings is Map && settings.isEmpty)) {
+    return StrategySettings().toJson();
+  }
+  if (settings is! Map) return settings;
+  try {
+    return StrategySettings.fromJson(Map<String, dynamic>.from(settings))
+        .toJson();
+  } on Object {
+    return settings;
+  }
 }
 
 bool payloadsEquivalent(Object? left, Object? right) {

@@ -79,7 +79,20 @@ ConvexValue wirePage(World world, String page) {
           'updatedAt': lifeOf(element),
         },
     ],
-    'lineups': const <Object?>[],
+    'lineups': [
+      for (final lineup in read.lineupGroups)
+        {
+          'publicId': lineup.publicId,
+          'strategyPublicId': strategyId,
+          'pagePublicId': page,
+          'payload': jsonOf(lineup)['payload'],
+          'sortIndex': jsonOf(lineup)['sortIndex'],
+          'revision': jsonOf(lineup)['revision'],
+          'deleted': jsonOf(lineup)['deleted'] ?? false,
+          'createdAt': lifeOf(lineup),
+          'updatedAt': lifeOf(lineup),
+        },
+    ],
     'assets': const <Object?>[],
   });
 }

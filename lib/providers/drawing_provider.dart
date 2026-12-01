@@ -254,6 +254,14 @@ class DrawingProvider extends Notifier<DrawingState> {
     return result;
   }
 
+  static DrawingElement? elementFromJsonOrNull(Map<String, dynamic> json) {
+    try {
+      return _deserializeDrawingElement(json);
+    } on Object {
+      return null;
+    }
+  }
+
   /// One drawing as the JSON saves and live sync write for it.
   static Map<String, dynamic> elementToJson(DrawingElement element) =>
       _serializeDrawingElement(element);

@@ -97,12 +97,12 @@ DoubtResolved resolvedDoubt({
   required NormalizedEntity? base,
   required NormalizedEntity? row,
 }) {
-  if (row != null && entitiesEquivalent(sent, row)) {
+  if (row != null && sameStoredRow(sent, row)) {
     return DoubtResolved.landed;
   }
   final asBefore = base == null
       ? row == null || row.deleted
-      : row != null && entitiesEquivalent(base, row);
+      : row != null && sameStoredRow(base, row);
   return asBefore ? DoubtResolved.notLanded : DoubtResolved.changedSince;
 }
 
@@ -492,7 +492,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
   }
 
   bool _sameLiveEntity(NormalizedEntity? a, NormalizedEntity? b) =>
-      a == null ? b == null : b != null && entitiesEquivalent(a, b);
+      a == null ? b == null : b != null && sameStoredRow(a, b);
 
   /// Drops [pageId]'s overlays that no op in the queue carries any more and
   /// that the server's copy on hand already shows.
@@ -576,7 +576,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
       ..._hydratedBaseByEntityKey.keys.where((key) => key.pageId == pageId),
     };
     if (keys.any(
-      (key) => !entitiesEquivalent(local[key], _hydratedBaseByEntityKey[key]),
+      (key) => !unchangedOnCanvas(local[key], _hydratedBaseByEntityKey[key]),
     )) {
       return true;
     }
@@ -998,14 +998,14 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
           queueState.queuedByEntityKey[key]?.pending.op;
 
       final shouldPreserveTouched = hasQueued || hasInFlight || hasSuccessor;
-      final matchesRemote = entitiesEquivalent(local, remote);
-      final matchesHydratedBase = entitiesEquivalent(local, hydratedBase);
+      final matchesRemote = sameStoredRow(local, remote);
+      final matchesHydratedBase = unchangedOnCanvas(local, hydratedBase);
       final drawn = _drawnWorkByKey[key];
       // The canvas shows the outbox's work for it as drawn: that work, as
       // the queue holds it (sent, paused or refused alike), is the intent.
       if (drawn != null &&
           existingOverlay == null &&
-          entitiesEquivalent(local, drawn.drawn)) {
+          sameStoredRow(local, drawn.drawn)) {
         final held = retainedOp ??
             queueState.pausedByEntityKey[key]?.pending.op ??
             queueState.attentionByEntityKey[key]?.pending.op;
@@ -1259,7 +1259,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
         case (final key, final base):
           final now = storedEntityOf(strategyPublicId, key, row);
           digests[part] =
-              entitiesEquivalent(base, now) ? live.values.single : notAsDrawn;
+              sameStoredRow(base, now) ? live.values.single : notAsDrawn;
       }
     }
     for (final MapEntry(key: row, value: (_, base)) in drawn.entries) {
@@ -1293,7 +1293,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
     final sent = edit.after;
     return shown == null
         ? sent == null
-        : sent != null && entitiesEquivalent(shown, sent);
+        : sent != null && sameStoredRow(shown, sent);
   }
 
   void _retakeBase(
@@ -1341,18 +1341,18 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
         if (identical(reads.storeOfRead(newest), doubt.doubtedOn)) continue;
         _sentInDoubt.remove(key);
         if (resolved == DoubtResolved.changedSince) {
-          final over = entitiesEquivalent(shown, doubt.sent) ? base : doubt.sent;
+          final over = sameStoredRow(shown, doubt.sent) ? base : doubt.sent;
           if (over != null) {
             _hydratedBaseByEntityKey[key] = over.copyWith(mergeable: false);
           }
           continue;
         }
       }
-      if (row == null || entitiesEquivalent(shown, base)) continue;
+      if (row == null || sameStoredRow(shown, base)) continue;
       if (base != null && row.revision < base.revision) continue;
       final lifeDrawn = lifeIn(drawnFrom, key);
       if (lifeDrawn != null && lifeDrawn != lifeIn(newest, key)) continue;
-      if (entitiesEquivalent(shown, row) || entitiesEquivalent(base, row)) {
+      if (sameStoredRow(shown, row) || sameStoredRow(base, row)) {
         _baseFromStore(key, row);
       }
     }
@@ -1388,7 +1388,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
             )),
           ),
         ChangeAlreadyStored(stored: final row) => switch (stored(row)) {
-            final store? when entitiesEquivalent(edit.after, store) => store,
+            final store? when sameStoredRow(edit.after, store) => store,
             _ => _sent(edit, before),
           },
         ChangeHeldForUser() => _sent(edit, before),
@@ -1425,7 +1425,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
       revision: stored.revision,
       deleted: sent.deleted,
     );
-    return entitiesEquivalent(edit.after, stored)
+    return sameStoredRow(edit.after, stored)
         ? base
         : base.withClaimableRevision(
             before?.claimableRevision ?? stored.revision - 1,
