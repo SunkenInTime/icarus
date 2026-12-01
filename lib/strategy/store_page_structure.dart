@@ -178,6 +178,7 @@ class StorePageStructure {
 
   Future<PageChange> copyOnto(
     String pageId, {
+    required TargetCheck check,
     required bool Function(PageContent page) holdsIt,
     required int Function(PageContent page) lastSortIndex,
     required StrategyOp? Function(int sortIndex) op,
@@ -198,13 +199,40 @@ class StorePageStructure {
         if (target.content is ContentNotRead) {
           return _Block(pageId, PageBlock.notLoaded);
         }
-        if (holdsIt(target)) return _Commit(const []);
-        return switch (op(lastSortIndex(target) + 1)) {
+        final madeHere = _madeHereUnsent(read, pageId);
+        final ({bool holds, int last}) server;
+        switch (check) {
+          case CheckedOnServer(
+                :final life,
+                :final holdsIt,
+                :final lastSortIndex
+              )
+              when madeHere || life == createdAtOf(target.page):
+            server = (holds: holdsIt, last: lastSortIndex);
+          case NotAsked() || NotOnServer() when madeHere:
+            server = (holds: false, last: -1);
+          case CheckedOnServer() || NotAsked() || NotOnServer() || NotChecked():
+            return _Block(pageId, PageBlock.notChecked);
+        }
+        if (server.holds || holdsIt(target)) return _Commit(const []);
+        final last = lastSortIndex(target);
+        return switch (op((server.last > last ? server.last : last) + 1)) {
           final made? => _Commit([made]),
           null => _Unsaved('the copy of an item onto $pageId was not an op '
               'this build sends'),
         };
       });
+
+  static bool _madeHereUnsent(StrategyContent read, String pageId) =>
+      switch (read.sync) {
+        CloudStrategy(:final queue) => queue.entries.any(
+            (entry) =>
+                entry is PendingOp &&
+                entry.op is PageAddOp &&
+                (entry.op as PageAddOp).pagePublicId == pageId,
+          ),
+        _ => false,
+      };
 
   static int lastElementSortIndex(PageContent page) => page.elements
       .whereType<LiveElement>()
@@ -700,6 +728,34 @@ class StorePageStructure {
 
   void _report(String message) =>
       AppErrorReporter.reportWarning(message, source: 'store_page_structure');
+}
+
+sealed class TargetCheck {
+  const TargetCheck();
+}
+
+final class CheckedOnServer extends TargetCheck {
+  const CheckedOnServer({
+    required this.life,
+    required this.holdsIt,
+    required this.lastSortIndex,
+  });
+
+  final int? life;
+  final bool holdsIt;
+  final int lastSortIndex;
+}
+
+final class NotAsked extends TargetCheck {
+  const NotAsked();
+}
+
+final class NotOnServer extends TargetCheck {
+  const NotOnServer();
+}
+
+final class NotChecked extends TargetCheck {
+  const NotChecked();
 }
 
 sealed class _Build {

@@ -58,6 +58,7 @@ import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/drawn_cloud_pages_provider.dart';
+import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/collab/cloud_strategy_copy_box.dart';
@@ -78,6 +79,7 @@ import 'package:icarus/strategy/strategy_part_marks.dart';
 import 'package:icarus/strategy/store_page_commit.dart'
     show
         ChangedMeanwhileFace,
+        CopyNotCheckedFace,
         CopyNotLoadedFace,
         EveryPageBlockedFace,
         EveryPageMissedFace,
@@ -1399,20 +1401,32 @@ class StrategyProvider extends Notifier<StrategyState> {
     return pages[targetIndex].publicId;
   }
 
+  static const copyCheckWait = Duration(seconds: 5);
+
   Future<PageCopyResult> _copyThroughStore(
     PageTransitionDirection direction, {
     required bool Function(store.PageContent page) holdsIt,
     required int Function(store.PageContent page) lastSortIndex,
+    required ({bool holds, int last}) Function(RemotePageSnapshot page)
+        onServer,
     required StrategyOp Function(String pageId, int sortIndex) op,
   }) async {
     if (!_currentStrategyCanEditPages()) return PageCopyResult.unavailable;
+    final strategyId = state.strategyId;
     final pageId = _adjacentDrawnPageId(direction);
+    if (strategyId == null) return PageCopyResult.unavailable;
     if (pageId == null) {
       ref.read(storeEditNoticeProvider)(const PageChangePageGoneFace());
       return PageCopyResult.toldOnScreen;
     }
+    final check = await _checkOnServer(strategyId, pageId, onServer);
+    if (state.strategyId != strategyId) {
+      ref.read(storeEditNoticeProvider)(const PageChangeNotSavedFace());
+      return PageCopyResult.toldOnScreen;
+    }
     final change = await ref.read(storePageStructureProvider).copyOnto(
           pageId,
+          check: check,
           holdsIt: holdsIt,
           lastSortIndex: lastSortIndex,
           op: (sortIndex) => storeOpOf(op(pageId, sortIndex)),
@@ -1427,10 +1441,45 @@ class StrategyProvider extends Notifier<StrategyState> {
           CopyNotLoadedFace(_shownPageName(pagePublicId)),
         );
         return PageCopyResult.toldOnScreen;
+      case PageChangeBlocked(:final pagePublicId, why: PageBlock.notChecked):
+        ref.read(storeEditNoticeProvider)(
+          CopyNotCheckedFace(_shownPageName(pagePublicId)),
+        );
+        return PageCopyResult.toldOnScreen;
       case _:
         _toldOfPageChange(change);
         return PageCopyResult.toldOnScreen;
     }
+  }
+
+  Future<TargetCheck> _checkOnServer(
+    String strategyId,
+    String pageId,
+    ({bool holds, int last}) Function(RemotePageSnapshot page) onServer,
+  ) async {
+    if (_cloudCannotAnswer()) return const NotAsked();
+    final RemotePageSnapshot page;
+    try {
+      page = await ref
+          .read(editorSubscriptionsProvider)
+          .readPage(strategyPublicId: strategyId, pagePublicId: pageId)
+          .timeout(copyCheckWait);
+    } catch (error, stackTrace) {
+      if (isTypedConvexNotFoundError(error)) return const NotOnServer();
+      AppErrorReporter.reportWarning(
+        'Could not read the page to copy onto it.',
+        source: 'strategy.copyToPage',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return const NotChecked();
+    }
+    final (:holds, :last) = onServer(page);
+    return CheckedOnServer(
+      life: page.page.createdAt.millisecondsSinceEpoch,
+      holdsIt: holds,
+      lastSortIndex: last,
+    );
   }
 
   String? _adjacentCloudPageId(
@@ -1540,6 +1589,16 @@ class StrategyProvider extends Notifier<StrategyState> {
               row is store.LiveElement && pageCopyRoot(row.publicId) == root,
         ),
         lastSortIndex: StorePageStructure.lastElementSortIndex,
+        onServer: (page) {
+          final live = [
+            for (final row in page.elements)
+              if (!row.deleted) row,
+          ];
+          return (
+            holds: live.any((row) => pageCopyRoot(row.publicId) == root),
+            last: live.map((row) => row.sortIndex).fold(-1, max),
+          );
+        },
         op: (pageId, sortIndex) => _elementCopyOp(
           widgetId: widgetId,
           copyId: copyId,
@@ -1806,6 +1865,19 @@ class StrategyProvider extends Notifier<StrategyState> {
           copy,
         ),
         lastSortIndex: StorePageStructure.lastLineupSortIndex,
+        onServer: (page) {
+          final live = [
+            for (final group in page.lineups)
+              if (!group.deleted) group,
+          ];
+          return (
+            holds: _hasAnyOf([
+              for (final group in live)
+                ..._linkIdsIn(cloudPayloadData(group.payload)),
+            ], copy),
+            last: live.map((group) => group.sortIndex).fold(-1, max),
+          );
+        },
         op: (pageId, sortIndex) => LineupAddOp(
           opId: const Uuid().v4(),
           lineupPublicId: group.publicId,

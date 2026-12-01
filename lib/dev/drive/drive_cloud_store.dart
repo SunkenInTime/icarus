@@ -519,6 +519,44 @@ Future<String> storeRenamePage(
       '$strategyId renamed to "$name" over revision ${page.revision}';
 }
 
+Future<String> storeWaitCopy(
+  ProviderContainer c,
+  String root,
+  int index, {
+  required Stopwatch since,
+  required Duration within,
+}) async {
+  final strategyId = storedCloudStrategy(c);
+  final until = DateTime.now().add(within);
+  while (true) {
+    final read = await _storeOf(c).readStrategy(strategyId);
+    if (read is Found<StrategyContent> &&
+        _livePages(read.value).length > index) {
+      final pageId = _livePages(read.value)[index].publicId;
+      final page = await _storeOf(c).readPage(strategyId, pageId);
+      if (page is Found<PageContent>) {
+        final copies = [
+          for (final row in page.value.elements)
+            if (row is LiveElement &&
+                row.publicId != root &&
+                pageCopyRoot(row.publicId) == root)
+              row.publicId,
+        ];
+        if (copies.isNotEmpty) {
+          return 'CLOUDSTORE the store holds ${copies.length} copy of $root '
+              'on page $index ${since.elapsedMilliseconds} ms after the '
+              'press';
+        }
+      }
+    }
+    if (DateTime.now().isAfter(until)) {
+      throw StateError('the store holds no copy of $root on page $index '
+          'after ${within.inSeconds} s');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+}
+
 Future<String> storeExpectPage(
   ProviderContainer c,
   int index, {
