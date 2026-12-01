@@ -1355,3 +1355,5 @@ final class _StampingHandle implements SubscriptionHandle {
     _cancel = null;
   }
 }
+
+bool isConvexServerFailure(Object error) => false;

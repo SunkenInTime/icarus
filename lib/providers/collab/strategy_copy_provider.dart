@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/collab/cloud_library_copy.dart';
 import 'package:icarus/collab/cloud_strategy_copy_box.dart';
 import 'package:icarus/collab/collab_models.dart';
+import 'package:icarus/collab/convex_client.dart' show isConvexServerFailure;
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/copied_version.dart';
 import 'package:icarus/providers/auth_provider.dart';
@@ -287,7 +288,7 @@ class StrategyCopyRefresher extends Notifier<void> {
             .deleteStrategy(scope, strategyId);
         return true;
       }
-      return !isConvexReadUnanswered(error);
+      return isConvexServerFailure(error) || !isConvexReadUnanswered(error);
     }
   }
 

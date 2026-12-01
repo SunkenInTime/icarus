@@ -432,3 +432,6 @@ class _NativeAuthHandleWrapper implements AuthHandleWrapper {
     _handle.dispose();
   }
 }
+
+bool isConvexServerFailure(Object error) =>
+    error is native.ClientError_ServerError;

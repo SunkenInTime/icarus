@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:convex_flutter/convex_flutter.dart' as native;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/cloud_library_models.dart';
@@ -125,6 +126,36 @@ void main() {
     await _settle();
     expect(repository.fullReads, ['one']);
     expect(store.keptStrategyIds(_scope), isEmpty);
+  });
+
+  test(
+      'a read the server fails, while the cloud is connected, does not stop '
+      'the strategies after it from being kept offline', () async {
+    repository.owned = {'one', 'two', 'three'};
+    repository.failingReads['two'] = const native.ClientError.serverError(
+      msg: 'Function execution timed out (maximum duration: 1s)',
+    );
+    start();
+    await _settle();
+    await _settle();
+    expect(repository.fullReads, ['one', 'two', 'three']);
+    expect(store.keptStrategyIds(_scope), {'one', 'three'});
+  });
+
+  test(
+      'two reads in a row that the server fails do not stop the strategy '
+      'after them from being kept offline', () async {
+    repository.owned = {'one', 'two', 'three', 'four'};
+    for (final id in ['two', 'three']) {
+      repository.failingReads[id] = const native.ClientError.serverError(
+        msg: 'Function execution timed out (maximum duration: 1s)',
+      );
+    }
+    start();
+    await _settle();
+    await _settle();
+    expect(repository.fullReads, ['one', 'two', 'three', 'four']);
+    expect(store.keptStrategyIds(_scope), {'one', 'four'});
   });
 
   group('an old copy', () {
@@ -477,6 +508,8 @@ class _Repository extends ConvexStrategyRepository {
 
   /// How many of the next full reads go unanswered.
   int unansweredReads = 0;
+
+  final failingReads = <String, Object>{};
   Completer<void>? listGate;
 
   /// While set, a full read waits for it before answering.
@@ -587,6 +620,7 @@ class _Repository extends ConvexStrategyRepository {
   }) async {
     fullReads.add(strategyPublicId);
     await fullReadGate?.future;
+    if (failingReads[strategyPublicId] case final error?) throw error;
     if (unanswered) throw TimeoutException('no answer');
     if (unansweredReads > 0) {
       unansweredReads -= 1;
