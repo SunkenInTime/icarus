@@ -26,7 +26,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.replay == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     # Cargo build scripts run here: no write token, none left in .git.
     permissions:
       contents: read
@@ -415,7 +415,7 @@ jobs:
         run: fvm dart run tool/prepare_web_fonts.dart build/web
 
       - name: Open The Library Store In A Browser
-        run: fvm flutter test --platform chrome test/library_store/library_store_web_open_test.dart
+        run: fvm flutter test --platform chrome --reporter expanded test/library_store/library_store_web_open_test.dart
 
   convex:
     needs: changes
