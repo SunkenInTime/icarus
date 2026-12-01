@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/painting.dart' show Offset;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/collab/canonical_json.dart';
+import 'package:icarus/collab/cloud_lineup_rows.dart';
 import 'package:icarus/collab/cloud_results.dart';
 import 'package:icarus/collab/collab_models.dart'
     show AppliedOpAck, ElementDeleteOp, RemotePageSnapshot;
@@ -36,6 +37,7 @@ import 'package:icarus/library_store/sender_store.dart';
 import 'package:icarus/library_store/slowed_engine.dart';
 import 'package:icarus/library_store/storage_failure_words.dart';
 import 'package:icarus/providers/agent_provider.dart';
+import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
@@ -46,6 +48,7 @@ import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
+import 'package:icarus/providers/drawing_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
@@ -55,6 +58,8 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/strategy_image_source.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
+import 'package:icarus/providers/text_provider.dart';
+import 'package:icarus/providers/utility_provider.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/store_sync_face.dart';
 import 'package:icarus/strategy/strategy_import_export.dart'
@@ -121,14 +126,6 @@ Future<String> expectCanvasIsTheStores(ProviderContainer c) async {
           _ => null,
         },
   };
-  final storedOrder = [
-    for (final row in content.elements)
-      if (row case LiveElement(:final payload, :final sortIndex)
-          when payload.kind == ElementKind.agent)
-        (id: row.publicId, sortIndex: sortIndex),
-  ]..sortBySortIndex((row) => row.sortIndex);
-  final stacked = [for (final row in storedOrder) row.id];
-  final drawnOrder = [for (final agent in c.read(agentProvider)) agent.id];
   final drawn = {
     for (final agent in c.read(agentProvider)) agent.id: agent.position,
   };
@@ -143,15 +140,102 @@ Future<String> expectCanvasIsTheStores(ProviderContainer c) async {
     throw StateError(
         'the canvas is not the store\'s page: ${apart.join('; ')}');
   }
-  if (!loading && !listEquals(drawnOrder, stacked)) {
-    throw StateError('the canvas stacks the agents $drawnOrder, the store '
-        'stacks them $stacked');
-  }
+  final unstacked = [
+    if (!loading)
+      for (final (kind, drawnOrder, stacked) in _stackings(c, content))
+        if (!listEquals(
+          [
+            for (final id in drawnOrder)
+              if (stacked.contains(id)) id
+          ],
+          [
+            for (final id in stacked)
+              if (drawnOrder.contains(id)) id
+          ],
+        ))
+          'the canvas stacks the $kind $drawnOrder, the store stacks them '
+              '$stacked',
+  ];
+  if (unstacked.isNotEmpty) throw StateError(unstacked.join('; '));
   if (loading && drawn.isNotEmpty) {
     throw StateError('page $page is loading, and the canvas draws $drawn');
   }
   return 'CLOUDSTORE page $page of $open '
       '${loading ? 'is loading, ${notRead.needsConnection ? 'needing a connection, ' : ''}with nothing drawn' : 'draws the store\'s ${stored.length} agents'}';
+}
+
+List<(String, List<String>, List<String>)> _stackings(
+  ProviderContainer c,
+  PageContent content,
+) {
+  List<String> stackedOf(ElementKind kind) => [
+        for (final row in [
+          for (final row in content.elements)
+            if (row case LiveElement(:final payload, :final sortIndex)
+                when payload.kind == kind)
+              (id: row.publicId, sortIndex: sortIndex),
+        ]..sortBySortIndex((row) => row.sortIndex))
+          row.id,
+      ];
+  final groups = [
+    for (final row in content.lineupGroups)
+      if (row case LiveLineupGroup(:final payload, :final sortIndex))
+        (
+          row:
+              CloudLineupRow(publicId: row.publicId, payload: payload.toJson()),
+          sortIndex: sortIndex
+        ),
+  ]..sortBySortIndex((group) => group.sortIndex);
+  final stored =
+      lineUpGraphFromCloudRows([for (final group in groups) group.row]).graph;
+  final lineups = c.read(lineUpProvider);
+  return [
+    (
+      'agents',
+      [for (final agent in c.read(agentProvider)) agent.id],
+      stackedOf(ElementKind.agent),
+    ),
+    (
+      'abilities',
+      [for (final ability in c.read(abilityProvider)) ability.id],
+      stackedOf(ElementKind.ability),
+    ),
+    (
+      'drawings',
+      [for (final drawing in c.read(drawingProvider).elements) drawing.id],
+      stackedOf(ElementKind.drawing),
+    ),
+    (
+      'texts',
+      [for (final text in c.read(textProvider)) text.id],
+      stackedOf(ElementKind.text),
+    ),
+    (
+      'images',
+      [for (final image in c.read(placedImageProvider).images) image.id],
+      stackedOf(ElementKind.image),
+    ),
+    (
+      'utilities',
+      [for (final utility in c.read(utilityProvider)) utility.id],
+      stackedOf(ElementKind.utility),
+    ),
+    (
+      'lineup origins',
+      [for (final origin in lineups.origins) origin.id],
+      [for (final origin in stored.origins) origin.id],
+    ),
+    (
+      'lineup landings',
+      [for (final landing in lineups.landings) landing.id],
+      [for (final landing in stored.landings) landing.id],
+    ),
+    (
+      'lineups',
+      [for (final link in lineups.links) link.id],
+      [for (final link in stored.links) link.id],
+    ),
+  ];
 }
 
 String expectStoreEditable(ProviderContainer c) {
