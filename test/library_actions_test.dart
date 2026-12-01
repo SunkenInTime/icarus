@@ -443,8 +443,7 @@ void main() {
   group('a folder never goes inside itself', () {
     Future<void> seed() async {
       await _folders.put('outer', _folder('outer', name: 'Outer'));
-      await _folders.put(
-          'inner', _folder('inner', name: 'Inner', parent: 'outer'));
+      await _folders.put('inner', _folder('inner', name: 'Inner', parent: 'outer'));
       await _folders.put('beside', _folder('beside', name: 'Beside'));
       await _folders.put('loop-a', _folder('loop-a', parent: 'loop-b'));
       await _folders.put('loop-b', _folder('loop-b', parent: 'loop-a'));
