@@ -291,6 +291,18 @@ Future<int?> heldFromServer(
       NotRead() || InUnreadableStrategy() => null,
     };
 
+Future<StrategyRole?> storedRoleOf(
+  LibraryStore store,
+  Account reader,
+  String strategyId,
+) async =>
+    switch (await store.readStrategy(strategyId)) {
+      Found(value: StrategyContent(sync: final CloudStrategy cloud)) =>
+        cloud.roleOf(reader),
+      Found() || NotFound() => const RoleUnknown(),
+      NotRead() || InUnreadableStrategy() => null,
+    };
+
 Future<HeldChoice> giveUpHeldWork(
   LibraryStore store,
   Account reader,

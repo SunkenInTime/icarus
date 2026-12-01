@@ -145,6 +145,26 @@ StoreAheadOfServer storeAheadOf(SyncState state) => switch (state) {
         },
     };
 
+StoreAheadOfServer heldAsRoleSays(
+  StoreAheadOfServer ahead,
+  StrategyRole role,
+) =>
+    switch ((ahead, role)) {
+      (
+        StoreNeedsUser(:final ops, :final held),
+        RoleKnown(role: CloudRole.viewer),
+      )
+          when held.containsKey(HeldFor.accessLost) =>
+        StoreNeedsUser(ops, {
+          for (final MapEntry(:key, :value) in held.entries)
+            key == HeldFor.accessLost ? HeldFor.viewOnly : key: value,
+        }),
+      _ => ahead,
+    };
+
+bool holdsForLostAccess(StoreAheadOfServer ahead) =>
+    ahead is StoreNeedsUser && ahead.held.containsKey(HeldFor.accessLost);
+
 StoreNeedsUser _heldAll(Tally tally, HeldFor why) =>
     StoreNeedsUser(tally.unsentWork, {why: tally.unsentWork});
 

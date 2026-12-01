@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show Locale;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,8 +11,10 @@ import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/store_reads.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
 import 'package:icarus/const/app_provider_container.dart';
+import 'package:icarus/l10n/generated/app_localizations.dart';
 import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
+import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
@@ -30,8 +33,17 @@ import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/store_sync_face.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
+import 'package:icarus/widgets/store_sync_words.dart';
 import 'package:icarus_library/icarus_library.dart'
-    show CommitRefusal, Committed, MemoryStorage, SaveInDoubt, Saving;
+    show
+        CommitRefusal,
+        Committed,
+        LibraryStore,
+        MemoryStorage,
+        Released,
+        SaveInDoubt,
+        Saving,
+        StorageExisted;
 import 'package:icarus_library/icarus_library.dart' as store show ElementAddOp;
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
@@ -196,6 +208,21 @@ class _Owned extends StoreOwnership {
   StoreOwned? build() => ref.watch(owner);
 }
 
+final class _WorldLibrary extends LibraryStoreNotifier {
+  _WorldLibrary(this.store);
+
+  final LibraryStore store;
+
+  @override
+  LibraryStoreState build() => LibraryStoreReady(
+        const StoreDatabase('icarus-library'),
+        store,
+        const StorageExisted(),
+        const [],
+        () async => const Released(),
+      );
+}
+
 class _IdleMediaQueue extends CloudMediaUploadQueueNotifier {
   @override
   CloudMediaUploadQueueState build() =>
@@ -244,6 +271,7 @@ final class _Editor {
     World world, {
     List<DurableOutboxRecord> outbox = const [],
     CloudStoreSwitch cloud = const CloudStoreSend(ownsEditor: true),
+    bool libraryReady = false,
   }) {
     TestWidgetsFlutterBinding.ensureInitialized();
     final server = _TwoStrategiesServer(world);
@@ -270,6 +298,8 @@ final class _Editor {
       convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
       cloudOfflineProvider.overrideWithValue(false),
       strategyProvider.overrideWith(_Strategies.new),
+      if (libraryReady)
+        libraryStoreProvider.overrideWith(() => _WorldLibrary(world.store)),
     ]);
     container.read(storeLiveResultsProvider).attach(world.sender);
     container.read(strategyOpQueueProvider);
@@ -647,6 +677,39 @@ void main() {
       expect(editor.agentAt('a1'), drawn);
       editor.dispose();
     }, addStrategy: false);
+  });
+
+  test(
+      'a demoted player whose page list has not said viewer yet reads that '
+      'access is gone, and both the chip and the library banner turn to '
+      'view only once the page list stores the role', () {
+    inWorld((world) {
+      final editor = _Editor.over(world, libraryReady: true);
+      expect(editor.open(), isTrue);
+      final words = lookupAppLocalizations(const Locale('en'));
+      String chip() => switch (editor.container.read(storeSyncFaceProvider)) {
+            HeldForYou(:final leading) => heldReasonWords(words, leading),
+            final face => '$face',
+          };
+      String banner() => [
+            for (final work in editor.container.read(storeAccountWorkProvider))
+              if (work.ahead case final StoreNeedsUser held
+                  when work.strategyId == strategyId)
+                heldReasonWords(words, held.leading),
+          ].join();
+
+      world.demoteWithWorkHeld(roleRead: false);
+      expect(chip(), 'you no longer have access');
+      expect(banner(), 'you no longer have access');
+
+      world.server.overrideRead = null;
+      world.server.roles[strategyId] = StoreReadRole.viewer;
+      world.connection = (world.connection ?? 1) + 1;
+      world.settle(const Duration(minutes: 1));
+      expect(chip(), 'you can only view this strategy now');
+      expect(banner(), 'you can only view this strategy now');
+      editor.dispose();
+    });
   });
 
   group('the canvas of a store-owned strategy is the store\'s', () {

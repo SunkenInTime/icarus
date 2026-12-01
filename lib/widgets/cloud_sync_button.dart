@@ -458,6 +458,16 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       shownPageListeningProvider.select((listening) => listening.onChip),
     );
     final storeFace = ref.watch(storeSyncFaceProvider);
+    final owned = ref.watch(storeOwnedProvider);
+    final givesUp = owned == null
+        ? 0
+        : switch (ref.watch(storeHeldFromServerProvider((
+            strategyId: owned.strategyId,
+            accountId: owned.reader.subject,
+          )))) {
+            AsyncData(:final value) => value,
+            _ => null,
+          };
     ref.listen(storeConflictRowsProvider, (_, next) {
       if (_choice case final choice? when !choice.shows(next)) {
         _popoverController.hide();
@@ -533,6 +543,8 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         onRetryPictures: _retryPictures,
         onDiscardMine: () => _storeChoice(discardMine),
         onDiscardPageBack: () => _storeChoice(discardPageBack),
+        givesUp: givesUp,
+        onDiscardViewOnly: () => _storeChoice(giveUpHeldWork),
         offer: keepOfferOf(
           _choice ?? KeepChoice(conflictRows),
           ref.watch(storeHeldGoneProvider).valueOrNull ?? const {},
@@ -725,6 +737,8 @@ class _SyncStatusPopover extends StatelessWidget {
     required this.onRetryPictures,
     required this.onDiscardMine,
     required this.onDiscardPageBack,
+    required this.givesUp,
+    required this.onDiscardViewOnly,
     required this.offer,
     required this.onKeep,
     required this.onGoToPage,
@@ -773,6 +787,8 @@ class _SyncStatusPopover extends StatelessWidget {
   final Future<void> Function() onRetryPictures;
   final Future<void> Function() onDiscardMine;
   final Future<void> Function() onDiscardPageBack;
+  final int? givesUp;
+  final Future<void> Function() onDiscardViewOnly;
   final KeepOffer offer;
   final Future<void> Function(List<ConflictRow> rows) onKeep;
   final void Function(String pageId) onGoToPage;
@@ -858,6 +874,8 @@ class _SyncStatusPopover extends StatelessWidget {
                 l10n,
                 face,
                 offered: offer.kinds,
+                givesUp: heldActionsOf(held, givesUp: givesUp)
+                    .contains(HeldAction.discardViewOnly),
               ),
               if (held.containsKey(HeldFor.conflict) &&
                   held.containsKey(HeldFor.unsentConflict))
@@ -876,12 +894,14 @@ class _SyncStatusPopover extends StatelessWidget {
           _ => storeSyncExplanation(l10n, face),
         },
         actions: switch (face) {
-          HeldForYou(:final held) when heldActionsOf(held).isNotEmpty => Wrap(
+          HeldForYou(:final held)
+              when heldActionsOf(held, givesUp: givesUp).isNotEmpty =>
+            Wrap(
               alignment: WrapAlignment.end,
               spacing: 8,
               runSpacing: 8,
               children: [
-                for (final action in heldActionsOf(held))
+                for (final action in heldActionsOf(held, givesUp: givesUp))
                   switch (action) {
                     HeldAction.discardMine ||
                     HeldAction.dontSend =>
@@ -897,6 +917,13 @@ class _SyncStatusPopover extends StatelessWidget {
                         size: ShadButtonSize.sm,
                         expands: false,
                         onPressed: isResolving ? null : onDiscardPageBack,
+                        child: Text(l10n.deletedPageDiscardChanges),
+                      ),
+                    HeldAction.discardViewOnly => ShadButton.secondary(
+                        key: const ValueKey('view-only-discard'),
+                        size: ShadButtonSize.sm,
+                        expands: false,
+                        onPressed: isResolving ? null : onDiscardViewOnly,
                         child: Text(l10n.deletedPageDiscardChanges),
                       ),
                     HeldAction.retryPictures => ShadButton(
