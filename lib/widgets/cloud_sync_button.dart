@@ -239,7 +239,10 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       Account reader,
       String strategyId,
     ) choose, {
-    Future<UploadsDiscarded> Function(StoreOwned owned)? thenUploads,
+    Future<UploadsDiscarded> Function(
+      StoreOwned owned,
+      CloudMediaUploadQueueNotifier uploadQueue,
+    )? thenUploads,
     StoreOwned? shown,
   }) async {
     final owned = shown ?? ref.read(storeOwnedProvider);
@@ -250,6 +253,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       _resolutionError = null;
     });
     final ownership = ref.read(storeOwnedProvider.notifier);
+    final uploadQueue = ref.read(cloudMediaUploadQueueProvider.notifier);
     HeldChoice chosen = const ChoiceInDoubt();
     var uploads = UploadsDiscarded.allRemoved;
     try {
@@ -263,7 +267,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       );
       if ((chosen, thenUploads) case (ChoiceSaved(), final discard?)) {
         uploads = UploadsDiscarded.removalFailed;
-        uploads = await discard(owned);
+        uploads = await discard(owned, uploadQueue);
       }
     } finally {
       if (mounted) {
@@ -301,7 +305,10 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       Account reader,
       String strategyId,
     ) discard,
-    Future<UploadsDiscarded> Function(StoreOwned owned)? thenUploads,
+    Future<UploadsDiscarded> Function(
+      StoreOwned owned,
+      CloudMediaUploadQueueNotifier uploadQueue,
+    )? thenUploads,
   }) async {
     final shown = ref.read(storeOwnedProvider);
     if (shown == null) return;
@@ -345,11 +352,14 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         thenUploads: _discardUnreferencedUploads,
       );
 
-  Future<UploadsDiscarded> _discardUnreferencedUploads(StoreOwned owned) =>
-      ref.read(cloudMediaUploadQueueProvider.notifier).discardUnreferencedJobs(
-            owned.strategyId,
-            accountId: owned.reader.subject,
-          );
+  static Future<UploadsDiscarded> _discardUnreferencedUploads(
+    StoreOwned owned,
+    CloudMediaUploadQueueNotifier uploadQueue,
+  ) =>
+      uploadQueue.discardUnreferencedJobs(
+        owned.strategyId,
+        accountId: owned.reader.subject,
+      );
 
   Future<void> _retryPictures() async {
     if (_isResolving) return;

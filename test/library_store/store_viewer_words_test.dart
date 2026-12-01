@@ -58,6 +58,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show User;
 import 'package:toastification/toastification.dart';
 
 import '../collab/strategy_copy_fixtures.dart' show imageRow;
+import 'gated_engine.dart';
 import 'sender_world.dart';
 import 'server_fixtures.dart'
     show pageId, servedAccount, serverRows, strategyId;
@@ -1045,6 +1046,46 @@ void main() {
         isEmpty,
       );
       expect(_tooltip(tester), startsWith('Synced'));
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
+        'the sync button gone while the discard is being saved: the uploads '
+        'are still cleaned up', (tester) async {
+      final gate = CommitGate();
+      final store = await _storeOn(
+        tester,
+        _replacedWithWorkSetAside(alsoSetAside: [_placesPicture('pic-new')]),
+        engine: (inner) => GatedEngine(inner, gate),
+      );
+      final buttonShown = ValueNotifier(true);
+      final container = await _openLiveChip(
+        tester,
+        store,
+        [_upload('pic-new')],
+        reader: _Demoted.new,
+        buttonShown: buttonShown,
+      );
+
+      await pressDiscard(tester);
+      gate.hold();
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
+      await _settle(tester);
+      buttonShown.value = false;
+      await tester.pump();
+      expect(find.byType(CloudSyncButton), findsNothing);
+      gate.release();
+      await _settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(await setAsideIn(tester, store), 0);
+      expect(
+        [
+          for (final job in container.read(cloudMediaUploadQueueProvider).jobs)
+            job.assetPublicId,
+        ],
+        isEmpty,
+      );
       await tester.runAsync(store.close);
     });
 
