@@ -8,7 +8,10 @@ import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/store_batch.dart';
 import 'package:icarus/collab/store_reads.dart';
 import 'package:icarus/collab/generated/generated.dart';
+import 'package:icarus/collab/collab_models.dart' as old;
 import 'package:icarus/const/maps.dart';
+import 'package:icarus/providers/collab/active_page_live_sync_models.dart'
+    as old;
 import 'package:icarus/const/placed_classes.dart' show PlacedImage;
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/library_store/store_pictures.dart';
@@ -79,6 +82,40 @@ class _NothingInTheOldQueue extends StrategyOpQueueNotifier {
         clientId: 'test-client',
         durableLoaded: true,
       );
+}
+
+class _OneChangeInTheOldQueue extends StrategyOpQueueNotifier {
+  final discarded = <String>[];
+
+  @override
+  StrategyOpQueueState build() => StrategyOpQueueState(
+        accountId: 'account-a',
+        strategyPublicId: strategyId,
+        clientId: 'test-client',
+        durableLoaded: true,
+        pausedByEntityKey: {
+          const old.EntitySyncKey.strategy(): const old.QueuedEntityIntent(
+            entityKey: old.EntitySyncKey.strategy(),
+            pending: old.PendingOp(
+              op: old.StrategyPatchOp(
+                opId: 'old-1',
+                payload: <String, dynamic>{'name': 'kept'},
+                expectedStrategyRevision: 1,
+              ),
+              clientId: 'test-client',
+            ),
+          ),
+        },
+      );
+
+  @override
+  Future<bool> discardUnsendableWork(
+    String strategyPublicId, {
+    required String accountId,
+  }) async {
+    discarded.add('$accountId/$strategyPublicId');
+    return true;
+  }
 }
 
 class _Refused extends Fake implements ConvexStrategyRepository {
@@ -217,6 +254,7 @@ Future<_Opened> _open(
   List<PlacedImage> images = const [],
   MemoryStorage? storage,
   ConvexErrorCode refusal = ConvexErrorCode.forbidden,
+  StrategyOpQueueNotifier Function()? oldQueue,
 }) async {
   final store = await _storeOn(
     tester,
@@ -224,7 +262,7 @@ Future<_Opened> _open(
   );
   final container = ProviderContainer(overrides: [
     remoteEditorSnapshotProvider.overrideWith(_Removed.new),
-    strategyOpQueueProvider.overrideWith(_NothingInTheOldQueue.new),
+    strategyOpQueueProvider.overrideWith(oldQueue ?? _NothingInTheOldQueue.new),
     cloudMediaUploadQueueProvider.overrideWith(
       () => _UploadsTheStoreDecides(uploads?.call() ?? const []),
     ),
@@ -566,5 +604,71 @@ void main() {
     expect(leaves, isEmpty);
     await _clearToasts(tester);
     await tester.runAsync(store.close);
+  });
+
+  MemoryStorage unreadableStorage() {
+    final contents = _accessLostWithWorkHeld().contents;
+    return MemoryStorage({
+      ...contents,
+      strategyArea(strategyId): {
+        ...contents[strategyArea(strategyId)]!,
+        'pending/${'7'.padLeft(16, '0')}': '{"version":99}',
+      },
+    });
+  }
+
+  testWidgets(
+      'with the store\'s work unknown and one change in the old queue, no '
+      'Discard is offered', (tester) async {
+    final oldQueue = _OneChangeInTheOldQueue();
+    final (:container, :store, :leaves) = await _open(
+      tester,
+      storage: unreadableStorage(),
+      oldQueue: () => oldQueue,
+    );
+
+    await _loseAccess(tester, container);
+    expect(find.text('Discard'), findsNothing);
+    expect(
+      find.text(
+        'Icarus can\'t read some changes saved on this computer, so it can\'t '
+        'send them. They stay on this computer.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Back to library'));
+    await tester.pumpAndSettle();
+    expect(oldQueue.discarded, isEmpty);
+    expect(leaves, [1]);
+    await tester.runAsync(store.close);
+  });
+
+  testWidgets(
+      'a store whose work becomes unknown at the press removes nothing from '
+      'either queue and says not discarded', (tester) async {
+    final oldQueue = _OneChangeInTheOldQueue();
+    final (:container, :store, :leaves) = await _open(
+      tester,
+      oldQueue: () => oldQueue,
+    );
+
+    await _loseAccess(tester, container);
+    expect(find.text('Discard'), findsOneWidget);
+    final unknown = await _storeOn(tester, unreadableStorage());
+    (container.read(libraryStoreProvider.notifier) as _Stores).use(unknown);
+    await _discard(tester);
+
+    expect(
+      _toastContaining(
+        "Couldn't discard your changes. They're still on this computer.",
+      ),
+      findsOneWidget,
+    );
+    expect(oldQueue.discarded, isEmpty);
+    expect(await _pending(tester, store, strategyId), ['move-2']);
+    expect(leaves, isEmpty);
+    await _clearToasts(tester);
+    await tester.runAsync(store.close);
+    await tester.runAsync(unknown.close);
   });
 }
