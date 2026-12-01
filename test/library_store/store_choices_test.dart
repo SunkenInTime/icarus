@@ -15,6 +15,7 @@ import 'package:icarus_library/icarus_library.dart'
     show
         CloudStrategy,
         ElementPatchOp,
+        ElementDeleteOp,
         Found,
         LiveElement,
         NeedsUser,
@@ -22,13 +23,16 @@ import 'package:icarus_library/icarus_library.dart'
         PageDeleteOp,
         PageRestoreOp,
         PendingOp,
+        RefusedAsPageDeleted,
         RejectedAnswer,
         RejectionReason,
         Standing,
+        readSinceRefusal,
         standingOf;
 
 import 'sender_world.dart';
-import 'server_fixtures.dart' show pageId, servedAccount, strategyId;
+import 'server_fixtures.dart'
+    show pageId, secondPage, servedAccount, strategyId;
 
 void main() {
   void listRead(World world) {
@@ -184,6 +188,237 @@ void main() {
       expect(chosen, isA<ChoiceSaved>());
       expect(world.queueLength(), 0);
     });
+  });
+
+  group(
+      'a held change is held on the pages its queue entry holds it on, and '
+      'drawn on one of them', () {
+    final otherPage = secondPage().page.publicId;
+
+    void refusedOnItsDeletedPage(World world) {
+      world.settle();
+      world.secondPageOnServer();
+      listRead(world);
+      world.sender.hold('the move waits');
+      world.commitMove(1);
+      world.server.teammate(
+        strategyId,
+        PageDeleteOp(
+          opId: 'their-delete',
+          pagePublicId: pageId,
+          expectedStrategyRevision:
+              world.server.rows[strategyId]!.strategy.revision,
+        ),
+      );
+      world.sender.release();
+      world.settle(const Duration(seconds: 30));
+      listRead(world);
+      expect(
+        world.views().map((view) => view.state),
+        [const NeedsUser(RefusedAsPageDeleted())],
+      );
+    }
+
+    void pageBackAndRead(World world) {
+      world.server.teammate(
+        strategyId,
+        const PageRestoreOp(opId: 'their-restore', pagePublicId: pageId),
+      );
+      listRead(world);
+      world.show(pageId);
+      final cloud = world.cloud();
+      expect(
+        readSinceRefusal(cloud.queue, cloud.queue.entries.single as PendingOp),
+        isTrue,
+      );
+    }
+
+    void movedToOtherPageAndHeld(World world) {
+      world.settle();
+      world.secondPageOnServer();
+      listRead(world);
+      world.sender.hold('the move waits');
+      final move = World.moveOf(world.firstElement(), 1, 'move-1');
+      world.commit([
+        ElementPatchOp(
+          opId: move.opId,
+          elementPublicId: move.elementPublicId,
+          pagePublicId: otherPage,
+          expectedElementRevision: move.expectedElementRevision,
+          payload: move.payload,
+        ),
+      ]);
+      world.teammateMoves(1);
+      world.sender.release();
+      world.settle(const Duration(seconds: 30));
+      expect(
+        world.views().map((view) => view.state),
+        [isA<NeedsUser>()],
+      );
+    }
+
+    T awaited<T>(World world, Future<T> future) {
+      late T value;
+      future.then((done) => value = done);
+      world.settle();
+      return value;
+    }
+
+    final namesNoPage = (
+      'a move that names no page, refused because its page was deleted',
+      refusedOnItsDeletedPage,
+    );
+    final namedMove = (
+      'a move named from its page to another, held',
+      movedToOtherPageAndHeld,
+    );
+    final rows = <(
+      (String, void Function(World world)),
+      String,
+      void Function(World world),
+    )>[
+      (
+        namesNoPage,
+        'its page back and read, it counts as page-back work',
+        (
+          world,
+        ) {
+          pageBackAndRead(world);
+          expect(awaited(world, pageBackWork(world.store, strategyId)), 1);
+        }
+      ),
+      (
+        namesNoPage,
+        'its page back and read, the popover offers Send mine for it on its '
+            'page',
+        (world) {
+          pageBackAndRead(world);
+          final offer = keepOfferOf(
+            KeepChoice(conflictRowsAsDrawn(world.seenNow(), pageId)),
+            const {},
+          );
+          expect(offer.button, KeepButton.sendMine);
+          expect(offer.kinds, {HeldKind.pageBack});
+          expect(offer.goToPage, isNull);
+        }
+      ),
+      (
+        namesNoPage,
+        'its page back and read, from another page it is off screen and Go to '
+            'that page goes to its page',
+        (world) {
+          pageBackAndRead(world);
+          final offer = keepOfferOf(
+            KeepChoice(
+              conflictRowsAsDrawn(world.seenNow(), otherPage),
+            ),
+            const {},
+          );
+          expect(offer.button, KeepButton.none);
+          expect(offer.goToPage, pageId);
+        }
+      ),
+      (
+        namesNoPage,
+        'its page back and its item deleted there, it is held with its item '
+            'gone',
+        (world) {
+          pageBackAndRead(world);
+          final item = world.server.rows[strategyId]!.elements
+              .whereType<LiveElement>()
+              .firstWhere((row) => row.pagePublicId == pageId);
+          world.server.teammate(
+            strategyId,
+            ElementDeleteOp(
+              opId: 'their-item-delete',
+              elementPublicId: item.publicId,
+              pagePublicId: pageId,
+              expectedElementRevision: item.revision,
+            ),
+          );
+          world.show(pageId);
+          expect(awaited(world, heldGone(world.store, strategyId)), {'move-1'});
+        }
+      ),
+      (
+        namesNoPage,
+        'its page in the trash, its page has store work',
+        (world) {
+          expect(
+            awaited(world, pagesWithStoreWork(world.store, strategyId)),
+            {pageId},
+          );
+        }
+      ),
+      (
+        namesNoPage,
+        'its page in the trash, Discard changes for its page takes it',
+        (world) {
+          expect(
+            awaited(
+              world,
+              discardPageWork(world.store, servedAccount, strategyId, pageId),
+            ),
+            isA<ChoiceSaved>(),
+          );
+          expect(world.queueLength(), 0);
+        }
+      ),
+      (
+        namedMove,
+        'it is on screen only from the page it is drawn on',
+        (world) {
+          final there = keepOfferOf(
+            KeepChoice(conflictRowsAsDrawn(world.seenNow(), otherPage)),
+            const {},
+          );
+          expect(there.button, KeepButton.putMineBack);
+          expect(there.goToPage, isNull);
+          final left = keepOfferOf(
+            KeepChoice(conflictRowsAsDrawn(world.seenNow(), pageId)),
+            const {},
+          );
+          expect(left.button, KeepButton.none);
+          expect(left.goToPage, otherPage);
+        }
+      ),
+      (
+        namedMove,
+        'both pages show the work marker',
+        (world) {
+          expect(
+            awaited(world, pagesWithStoreWork(world.store, strategyId)),
+            {pageId, otherPage},
+          );
+        }
+      ),
+      for (final (page, which) in [
+        (pageId, 'it leaves'),
+        (otherPage, 'it goes to'),
+      ])
+        (
+          namedMove,
+          'Discard changes for the page $which takes it',
+          (world) {
+            expect(
+              awaited(
+                world,
+                discardPageWork(world.store, servedAccount, strategyId, page),
+              ),
+              isA<ChoiceSaved>(),
+            );
+            expect(world.queueLength(), 0);
+          }
+        ),
+    ];
+    for (final ((held, fixture), name, check) in rows) {
+      test('$held: $name', () {
+        inWorld((world) {
+          fixture(world);
+          check(world);
+        });
+      });
+    }
   });
 
   test(
