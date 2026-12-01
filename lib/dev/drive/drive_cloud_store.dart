@@ -3422,6 +3422,30 @@ List<StrategyImageKey> _picturesShown(ProviderContainer c) => [
           (id: image.id, fileExtension: image.fileExtension),
     ];
 
+String uploadsQueued(ProviderContainer c, String when) {
+  final jobs = c.read(cloudMediaUploadQueueProvider).jobs;
+  return 'UPLOADS ${jobs.length} queued $when: ${[
+    for (final job in jobs)
+      '${job.assetPublicId} saved=${job.referenceDurable} '
+          'failed=${job.isFailed}',
+  ].join(', ')}';
+}
+
+Future<String> expectUploadsQueued(
+  ProviderContainer c,
+  int count,
+  Duration within,
+) async {
+  final until = DateTime.now().add(within);
+  int queued() => c.read(cloudMediaUploadQueueProvider).jobs.length;
+  while (queued() != count && DateTime.now().isBefore(until)) {
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+  final words = uploadsQueued(c, 'after ${within.inSeconds} s at most');
+  if (queued() != count) throw StateError('$words; expected $count');
+  return words;
+}
+
 Future<String> expectPictureUploadsQueued(ProviderContainer c) async {
   final open = c.read(strategyProvider).strategyId;
   final pictures = {for (final picture in _picturesShown(c)) picture.id};

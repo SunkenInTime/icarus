@@ -18,6 +18,8 @@ import 'package:image/image.dart' as img;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/action_provider.dart';
+import 'package:icarus/config/drive_build.dart';
+import 'package:icarus/providers/interrupted_placement.dart';
 import 'package:icarus/providers/action_history_models.dart';
 import 'package:icarus/providers/placement_center_provider.dart';
 import 'package:icarus/const/placed_classes.dart';
@@ -216,6 +218,7 @@ class PlacedImageProvider extends Notifier<ImageState> {
             .discardStagedUpload(placedImage.id);
         return;
       }
+      if (driveBuild && InterruptedPlacement.taken()) return;
     }
 
     final action = UserAction(
