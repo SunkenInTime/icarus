@@ -282,6 +282,7 @@ void main() {
       await store.put(saved);
       var notifier = start();
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
           const EntitySyncKey.element('page-1', 'element-1'):
@@ -303,6 +304,7 @@ void main() {
       expect(current.attentionByEntityKey, hasLength(1));
       expect(current.successorByEntityKey, hasLength(1));
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
           const EntitySyncKey.element('page-1', 'element-1'):
@@ -348,6 +350,7 @@ void main() {
       await store.put(saved);
       final notifier = start();
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: const {},
         flushImmediately: false,
@@ -446,6 +449,7 @@ void main() {
       );
 
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
           selectedKey: elementOp(opId: 'stale-reconciliation'),
@@ -1062,12 +1066,14 @@ void main() {
       await notifier.enqueue(lineup('first'), flushImmediately: false);
       await notifier.flushNow();
       await notifier.syncDesiredGenericOp(
+        strategyPublicId: 'strategy-1',
         entityKey: key,
         desiredOp: lineup('edited'),
       );
       expect(container.read(strategyOpQueueProvider).successorByEntityKey,
           contains(key));
       await notifier.syncDesiredGenericOp(
+        strategyPublicId: 'strategy-1',
         entityKey: key,
         desiredOp: lineup('first'),
       );
@@ -1279,6 +1285,7 @@ void main() {
           sortIndex: 0,
         );
         await notifier.syncDesiredOpsForPage(
+          strategyPublicId: 'strategy-1',
           pageId: 'page-1',
           desiredOpsByEntityKey: {
             EntitySyncKey.forStrategyOp(element)!: element,
@@ -1850,6 +1857,7 @@ void main() {
         elementId: 'element-1',
       );
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {key: oversizedSuccessor},
       );
@@ -1925,6 +1933,7 @@ void main() {
       );
       await notifier.flushNow();
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
           key: const ElementAddOp(
@@ -2032,6 +2041,7 @@ void main() {
       await repository.firstStarted.future;
 
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
           key: _pageSideOp(
@@ -2098,6 +2108,7 @@ void main() {
       unawaited(notifier.flushNow());
       await firstRepository.firstStarted.future;
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
           key: _pageSideOp(
@@ -2171,6 +2182,7 @@ void main() {
       await repository.firstStarted.future;
 
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
           key: _elementPatch(
@@ -2242,6 +2254,7 @@ void main() {
       final firstFlush = notifier.flushNow();
       await repository.firstStarted.future;
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
           key: _elementPatch(
@@ -2318,6 +2331,7 @@ void main() {
       unawaited(notifier.flushNow());
       await firstRepository.firstStarted.future;
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
           key: _elementPatch(
@@ -2387,6 +2401,7 @@ void main() {
           expectedRevision: 4,
         ));
         Future<void> editAgain() => notifier.syncDesiredOpsForPage(
+              strategyPublicId: 'strategy-1',
               pageId: 'page-1',
               desiredOpsByEntityKey: {
                 key: _elementPatch(
@@ -2498,6 +2513,7 @@ void main() {
       notifier.forgetCanvasWork();
       expect(notifier.canvasWorkCount, 0);
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
           const EntitySyncKey.element('page-1', 'element-1'): _elementPatch(
@@ -2563,6 +2579,7 @@ void main() {
         'recovered',
       );
       final kept = notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {key: recovered},
       );
@@ -2701,6 +2718,7 @@ void main() {
       final firstFlush = notifier.flushNow();
       await repository.firstStarted.future;
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
           key: _elementPatch(
@@ -2735,6 +2753,7 @@ void main() {
       expect(durable.latestServerRevision, 2);
 
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
           key: _elementPatch(
@@ -2801,6 +2820,7 @@ void main() {
       final firstFlush = notifier.flushNow();
       await repository.firstStarted.future;
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
           key: const ElementAddOp(
@@ -2856,6 +2876,7 @@ void main() {
       final firstFlush = notifier.flushNow();
       await repository.firstStarted.future;
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {key: successor},
       );
@@ -2899,6 +2920,7 @@ void main() {
       final firstFlush = notifier.flushNow();
       await repository.firstStarted.future;
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
           key: const ElementAddOp(
@@ -2952,6 +2974,7 @@ void main() {
       await repository.firstStarted.future;
 
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
           key: const ElementAddOp(
@@ -2964,6 +2987,7 @@ void main() {
         },
       );
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
           key: const ElementDeleteOp(
@@ -3018,6 +3042,7 @@ void main() {
       await repository.firstStarted.future;
 
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
           key: _lineupAdd(
@@ -3028,6 +3053,7 @@ void main() {
         },
       );
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
           key: const LineupDeleteOp(
@@ -3328,6 +3354,7 @@ void main() {
         expectedElementRevision: 2,
       );
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {elementKey: restore},
         clearMissing: false,
@@ -3445,6 +3472,7 @@ void main() {
 
       // Then the user edits element-2 again; it waits behind the refusal.
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
           secondKey: const ElementPatchOp(
@@ -3504,6 +3532,7 @@ void main() {
 
       await notifier.discardRejected({key});
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
           key: const ElementAddOp(
@@ -4139,6 +4168,7 @@ void main() {
           open(MemoryDurableStrategyOutboxStore(), repository, online);
 
       await notifier.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {key: patch('op-1')},
         clearMissing: false,
@@ -4472,6 +4502,162 @@ void main() {
       expect(record.status, DurableOutboxStatus.queued);
       expect(record.lastError, isNot(editAccessRemovedMessage));
       expect(record.pending.attempts, 1);
+    });
+  });
+
+  group('a write names the strategy it is for', () {
+    const key = EntitySyncKey.element('page-1', 'element-1');
+
+    ElementPatchOp patch(String opId, {String element = 'element-1'}) =>
+        ElementPatchOp(
+          opId: opId,
+          elementPublicId: element,
+          pagePublicId: 'page-1',
+          payload: {
+            'kind': 'agent',
+            'payloadVersion': 1,
+            'data': {'id': element, 'isAlly': true},
+          },
+          sortIndex: 0,
+          expectedElementRevision: 1,
+        );
+
+    StrategyOpQueueNotifier open(DurableStrategyOutboxStore store) {
+      final container = ProviderContainer(overrides: [
+        durableStrategyOutboxStoreProvider.overrideWithValue(store),
+        convexStrategyRepositoryProvider
+            .overrideWithValue(_ScriptedRepository()),
+        authProvider.overrideWith(_CloudReadyAuthProvider.new),
+        convexConnectionSnapshotProvider.overrideWith((ref) => false),
+      ]);
+      addTearDown(container.dispose);
+      return container.read(strategyOpQueueProvider.notifier)
+        ..setActiveStrategy('strategy-1', accountId: 'account-a');
+    }
+
+    test(
+        'every write for a strategy the queue does not hold is refused, and '
+        'nothing is stored', () async {
+      final store = MemoryDurableStrategyOutboxStore();
+      final queue = open(store);
+
+      expect(
+        [
+          await queue
+              .enqueueAll([patch('op-1')], strategyPublicId: 'strategy-2'),
+          await queue.enqueueOffCanvas(patch('op-2'),
+              strategyPublicId: 'strategy-2'),
+          await queue.syncDesiredOpsForPage(
+            strategyPublicId: 'strategy-2',
+            pageId: 'page-1',
+            desiredOpsByEntityKey: {key: patch('op-3')},
+          ),
+          await queue.syncDesiredGenericOp(
+            strategyPublicId: 'strategy-2',
+            entityKey: const EntitySyncKey.strategy(),
+            desiredOp: const StrategyPatchOp(
+              opId: 'op-4',
+              payload: {'mapData': 'bind'},
+              expectedStrategyRevision: 1,
+            ),
+          ),
+          await queue.enqueuePageCopy(
+            const PageAddOp(
+              opId: 'op-5',
+              pagePublicId: 'page-2',
+              payload: {'name': 'Copy'},
+              sortIndex: 1,
+              expectedStrategyRevision: 1,
+            ),
+            [patch('op-6')],
+            strategyPublicId: 'strategy-2',
+          ),
+        ],
+        [
+          false,
+          false,
+          OutboxWrite.otherStrategy,
+          OutboxWrite.otherStrategy,
+          false,
+        ],
+      );
+      expect(store.load().records, isEmpty);
+    });
+
+    test(
+        'a write taken while the queue holds no strategy, whose turn comes '
+        'once the queue holds the strategy it names again, is stored',
+        () async {
+      final gate = Completer<void>();
+      final store = _GatedPutStore(gate);
+      final queue = open(store);
+
+      final first = queue.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
+        pageId: 'page-1',
+        desiredOpsByEntityKey: {key: patch('op-1')},
+        clearMissing: false,
+      );
+      await Future<void>.delayed(Duration.zero);
+      queue.setActiveStrategy(null, accountId: 'account-a');
+      final second = queue.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
+        pageId: 'page-1',
+        desiredOpsByEntityKey: {
+          const EntitySyncKey.element('page-1', 'element-2'):
+              patch('op-2', element: 'element-2'),
+        },
+        clearMissing: false,
+      );
+      queue.setActiveStrategy('strategy-1', accountId: 'account-a');
+      gate.complete();
+
+      expect(await first, OutboxWrite.written);
+      expect(await second, OutboxWrite.written);
+      expect(
+        [
+          for (final record in store.load().records)
+            (record.strategyPublicId, record.pending.op.opId),
+        ]..sort((a, b) => a.$2.compareTo(b.$2)),
+        [('strategy-1', 'op-1'), ('strategy-1', 'op-2')],
+      );
+    });
+
+    test(
+        'a write that waits for its turn while the queue moves to another '
+        'strategy is not stored for that strategy', () async {
+      final gate = Completer<void>();
+      final store = _GatedPutStore(gate);
+      final queue = open(store);
+
+      final first = queue.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
+        pageId: 'page-1',
+        desiredOpsByEntityKey: {key: patch('op-1')},
+        clearMissing: false,
+      );
+      final second = queue.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
+        pageId: 'page-1',
+        desiredOpsByEntityKey: {
+          const EntitySyncKey.element('page-1', 'element-2'):
+              patch('op-2', element: 'element-2'),
+        },
+        clearMissing: false,
+      );
+      await Future<void>.delayed(Duration.zero);
+      queue.setActiveStrategy('strategy-2', accountId: 'account-a');
+      gate.complete();
+
+      expect(await first, OutboxWrite.written);
+      expect(await second, OutboxWrite.otherStrategy);
+      expect(
+        [
+          for (final record in store.load().records)
+            (record.strategyPublicId, record.pending.op.opId),
+        ],
+        [('strategy-1', 'op-1')],
+      );
     });
   });
 }

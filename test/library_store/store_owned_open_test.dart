@@ -623,10 +623,13 @@ void main() {
       OutboxWrite? write;
       editor.container
           .read(strategyOpQueueProvider.notifier)
-          .syncDesiredOpsForPage(pageId: pageId, desiredOpsByEntityKey: {
-        const EntitySyncKey.element(pageId, 'a1'):
-            _oldOutboxRecord().pending.op,
-      }).then((value) => write = value);
+          .syncDesiredOpsForPage(
+              strategyPublicId: strategyId,
+              pageId: pageId,
+              desiredOpsByEntityKey: {
+            const EntitySyncKey.element(pageId, 'a1'):
+                _oldOutboxRecord().pending.op,
+          }).then((value) => write = value);
       world.settle();
       expect(write, OutboxWrite.failed);
       expect(_tripwireReports(), hasLength(1));
@@ -685,9 +688,9 @@ void main() {
 
       editor.oldQueue.lands = null;
       final oldSends = editor.oldQueue.sent.length;
-      editor.container
-          .read(strategyOpQueueProvider.notifier)
-          .enqueueOffCanvas(_oldOutboxRecord(element: 'c1').pending.op);
+      editor.container.read(strategyOpQueueProvider.notifier).enqueueOffCanvas(
+          strategyPublicId: strategyId,
+          _oldOutboxRecord(element: 'c1').pending.op);
       world.settle(const Duration(seconds: 30));
       expect(editor.oldQueue.sent.length, greaterThan(oldSends));
       expect(storeSends, hasLength(1));
@@ -767,7 +770,9 @@ void main() {
     inWorld((world) {
       final editor = _Editor.over(world);
       editor.open();
-      editor.container.read(strategyOpQueueProvider.notifier).enqueueAll([
+      editor.container
+          .read(strategyOpQueueProvider.notifier)
+          .enqueueAll(strategyPublicId: strategyId, [
         const StrategyPatchOp(
           opId: 'rename-through-old-queue',
           payload: {'name': 'Renamed'},
@@ -790,6 +795,68 @@ void main() {
     }, addStrategy: false);
   });
 
+  group(
+      'a write the old queue took without asking about the store is refused '
+      'and reported for the store-owned strategy, and nothing is kept or sent:',
+      () {
+    final writes = <String, Future<Object?> Function(StrategyOpQueueNotifier)>{
+      'a map change': (queue) => queue.syncDesiredGenericOp(
+            strategyPublicId: strategyId,
+            entityKey: const EntitySyncKey.strategy(),
+            desiredOp: const StrategyPatchOp(
+              opId: 'map-through-old-queue',
+              payload: {'mapData': 'bind'},
+              expectedStrategyRevision: 1,
+            ),
+          ),
+      'a change queued directly': (queue) => queue
+          .enqueue(_oldOutboxRecord().pending.op)
+          .then((_) => OutboxWrite.failed),
+      'a page change queued directly': (queue) => queue
+          .enqueuePageChange(const PagePatchOp(
+            opId: 'rename-through-old-queue',
+            pagePublicId: pageId,
+            payload: {'name': 'Renamed'},
+            expectedPageRevision: 1,
+          ))
+          .then((_) => OutboxWrite.failed),
+      'a page copy': (queue) => queue
+          .enqueuePageCopy(
+            const PageAddOp(
+              opId: 'copy-through-old-queue',
+              pagePublicId: 'p-copy',
+              payload: {'name': 'Copy'},
+              sortIndex: 1,
+              expectedStrategyRevision: 1,
+            ),
+            const [],
+            strategyPublicId: strategyId,
+          )
+          .then((kept) => kept ? OutboxWrite.written : OutboxWrite.failed),
+      'a waiting page add made a copy here': (queue) => queue
+          .copyWaitingPageAddHere(pageId, const [],
+              strategyPublicId: strategyId)
+          .then((kept) => kept ? OutboxWrite.written : OutboxWrite.failed),
+    };
+    for (final MapEntry(key: write, value: make) in writes.entries) {
+      test(write, () {
+        inWorld((world) {
+          final editor = _Editor.over(world);
+          editor.open();
+          Object? answer;
+          make(editor.container.read(strategyOpQueueProvider.notifier))
+              .then((value) => answer = value);
+          world.settle();
+          expect(answer, OutboxWrite.failed);
+          expect(_tripwireReports(), hasLength(1));
+          expect(editor.oldQueueHoldsWork, isFalse);
+          expect(editor.oldQueue.sent, isEmpty);
+          editor.dispose();
+        }, addStrategy: false);
+      });
+    }
+  });
+
   test(
       'a change queued for the store-owned strategy off the canvas is refused, '
       'reported, and answered as not kept', () {
@@ -799,7 +866,8 @@ void main() {
       bool? kept;
       editor.container
           .read(strategyOpQueueProvider.notifier)
-          .enqueueOffCanvas(_oldOutboxRecord().pending.op)
+          .enqueueOffCanvas(
+              strategyPublicId: strategyId, _oldOutboxRecord().pending.op)
           .then((value) => kept = value);
       world.settle();
       expect(kept, isFalse);
@@ -2100,7 +2168,9 @@ void main() {
         bool? kept;
         editor.container
             .read(strategyOpQueueProvider.notifier)
-            .enqueueOffCanvas(_oldOutboxRecord(element: 'c1').pending.op)
+            .enqueueOffCanvas(
+                strategyPublicId: strategyId,
+                _oldOutboxRecord(element: 'c1').pending.op)
             .then((value) => kept = value);
         world.async.flushMicrotasks();
         expect(kept, isNull);
@@ -2139,7 +2209,9 @@ void main() {
           outbox.gate = Completer<void>();
           bool? kept;
           queue
-              .enqueueOffCanvas(_oldOutboxRecord(element: 'c1').pending.op)
+              .enqueueOffCanvas(
+                  strategyPublicId: strategyId,
+                  _oldOutboxRecord(element: 'c1').pending.op)
               .then((value) => kept = value);
           world.async.flushMicrotasks();
 
@@ -2172,6 +2244,7 @@ void main() {
         outbox.gate = first;
         queue.setActiveStrategy('hand-2', accountId: servedAccount.subject);
         unawaited(queue.enqueueOffCanvas(
+          strategyPublicId: 'hand-2',
           _oldOutboxRecord(strategy: 'hand-2', element: 'b1').pending.op,
         ));
         world.async.flushMicrotasks();
@@ -2183,7 +2256,9 @@ void main() {
 
         bool? kept;
         queue
-            .enqueueOffCanvas(_oldOutboxRecord(element: 'c1').pending.op)
+            .enqueueOffCanvas(
+                strategyPublicId: strategyId,
+                _oldOutboxRecord(element: 'c1').pending.op)
             .then((value) => kept = value);
         final second = Completer<void>();
         outbox.gate = second;
@@ -2234,6 +2309,7 @@ void main() {
         queue.setActiveStrategy(otherStrategy,
             accountId: servedAccount.subject);
         unawaited(queue.enqueueOffCanvas(
+          strategyPublicId: otherStrategy,
           _oldOutboxRecord(strategy: otherStrategy, element: 'b1').pending.op,
         ));
         world.settle(const Duration(seconds: 2));
@@ -2242,6 +2318,7 @@ void main() {
         editor.container.invalidate(oldOutboxWorkProvider);
         final before = told;
         unawaited(queue.enqueueOffCanvas(
+          strategyPublicId: otherStrategy,
           _oldOutboxRecord(strategy: otherStrategy, element: 'b2').pending.op,
         ));
         world.settle(const Duration(seconds: 2));

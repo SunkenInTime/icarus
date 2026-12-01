@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/strategy/autosave_before_exit.dart';
 import 'package:icarus/collab/community_models.dart';
 import 'package:icarus/collab/community_repository.dart';
 import 'package:icarus/const/routes.dart';
 import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/widgets/community/community_link.dart';
 import 'package:icarus/widgets/community/community_post_view.dart';
@@ -312,7 +314,8 @@ void main() {
 
       await back(1);
       expect(strategies.state.strategyId, 'other-id');
-      expect(container.read(interactionStateProvider), InteractionState.drawing);
+      expect(
+          container.read(interactionStateProvider), InteractionState.drawing);
       // Still one step back from where the reader is: back tries it again.
       await back(2);
       expect(strategies.opened, ['local:shared-id', 'local:shared-id']);
@@ -398,6 +401,8 @@ void main() {
   group('leaving an editor its own save dialog covers', () {
     late Directory tempDir;
 
+    setUpAll(() => appProviderContainer = ProviderContainer());
+
     setUp(() async {
       tempDir = await Directory.systemTemp.createTemp('icarus-mouse-nav-');
       Hive.init(tempDir.path);
@@ -413,8 +418,9 @@ void main() {
 
     Future<ProviderContainer> pumpLibrary(
       WidgetTester tester,
-      _UnsavedStrategies strategies,
-    ) async {
+      _UnsavedStrategies strategies, {
+      List<Override> overrides = const [],
+    }) async {
       late ProviderContainer container;
       await tester.pumpWidget(
         ProviderScope(
@@ -424,6 +430,7 @@ void main() {
             strategyProvider.overrideWith(() => strategies),
             authProvider.overrideWith(_SignedOut.new),
             communityRepositoryProvider.overrideWithValue(_RemovedPosts()),
+            ...overrides,
           ],
           child: ToastificationWrapper(
             child: ShadApp(
@@ -570,6 +577,33 @@ void main() {
 
       expect(await home, isFalse);
       expect(homeWent, isFalse);
+      expect(strategies.opened, ['cloud:linked']);
+      expect(strategies.state.strategyId, 'linked');
+    });
+
+    testWidgets(
+        'a share link that arrives while a cloud strategy\'s edit is still '
+        'being saved opens over it only once the exit guard has saved it',
+        (tester) async {
+      final strategies = _HeldSave();
+      final container = await pumpLibrary(tester, strategies, overrides: [
+        convexConnectionSnapshotProvider.overrideWith((ref) => true),
+      ]);
+      await openEditor(tester, strategies);
+      strategies.show('editor-id', StrategySource.cloud);
+      container.read(strategySaveStateProvider.notifier).markDirty();
+      await tester.pump();
+
+      container.read(sharedStrategyToOpenProvider.notifier).state = 'linked';
+      await tester.pumpAndSettle();
+      expect(strategies.saving, ['editor-id']);
+      expect(strategies.opened, isEmpty);
+      expect(strategies.state.strategyId, 'editor-id');
+
+      strategies.release();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 10));
+
       expect(strategies.opened, ['cloud:linked']);
       expect(strategies.state.strategyId, 'linked');
     });
@@ -791,7 +825,6 @@ class _UnsavedStrategies extends _RecordingStrategies {
   @override
   void cancelPendingSave() {}
 }
-
 
 class _HeldSave extends _UnsavedStrategies {
   final saving = <String>[];

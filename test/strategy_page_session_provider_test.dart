@@ -299,7 +299,8 @@ class _FakeStrategyOpQueueNotifier extends StrategyOpQueueNotifier {
   }) {}
 
   @override
-  Future<void> syncDesiredGenericOp({
+  Future<OutboxWrite> syncDesiredGenericOp({
+    required String strategyPublicId,
     required EntitySyncKey entityKey,
     required StrategyOp? desiredOp,
     bool flushImmediately = false,
@@ -315,11 +316,11 @@ class _FakeStrategyOpQueueNotifier extends StrategyOpQueueNotifier {
         state.attentionByEntityKey.containsKey(entityKey)) {
       _keepBehindRefusal(successors, entityKey, desiredOp);
       state = state.copyWith(successorByEntityKey: successors);
-      return;
+      return OutboxWrite.written;
     }
     if (desiredOp == null) {
       // Like the real queue: nothing changed, nothing published.
-      if (!queued.containsKey(entityKey)) return;
+      if (!queued.containsKey(entityKey)) return OutboxWrite.written;
       queued.remove(entityKey);
     } else {
       queued[entityKey] = QueuedEntityIntent(
@@ -328,10 +329,12 @@ class _FakeStrategyOpQueueNotifier extends StrategyOpQueueNotifier {
       );
     }
     state = state.copyWith(queuedByEntityKey: queued);
+    return OutboxWrite.written;
   }
 
   @override
   Future<OutboxWrite> syncDesiredOpsForPage({
+    required String strategyPublicId,
     required String pageId,
     required Map<EntitySyncKey, StrategyOp> desiredOpsByEntityKey,
     bool clearMissing = true,
@@ -399,7 +402,7 @@ class _FakeStrategyOpQueueNotifier extends StrategyOpQueueNotifier {
 
   /// Like the real queue, keeps each page change apart, in the order made.
   @override
-  Future<void> enqueuePageChange(
+  Future<bool> enqueuePageChange(
     StrategyOp op, {
     bool flushImmediately = false,
     SeenPage? seenPage,
@@ -415,6 +418,7 @@ class _FakeStrategyOpQueueNotifier extends StrategyOpQueueNotifier {
         pending: PendingOp(op: op, clientId: 'test-client'),
       ),
     });
+    return true;
   }
 
   /// The page changes this fake holds, wherever a test put them.
@@ -438,11 +442,13 @@ class _FakeStrategyOpQueueNotifier extends StrategyOpQueueNotifier {
   @override
   Future<bool> enqueueOffCanvas(
     StrategyOp op, {
+    required String strategyPublicId,
     bool flushImmediately = false,
   }) async {
     if (offCanvasStoreFails) return false;
     final key = EntitySyncKey.forStrategyOp(op)!;
     await syncDesiredOpsForPage(
+      strategyPublicId: strategyPublicId,
       pageId: key.pageId!,
       desiredOpsByEntityKey: {key: op},
       clearMissing: false,
@@ -4440,6 +4446,7 @@ void main() {
         await strokeOnDeletedPage(mediaQueue: mediaQueue);
     // Work queued before the deletion goes too.
     await queue.syncDesiredGenericOp(
+      strategyPublicId: 'cloud-strategy',
       entityKey: EntitySyncKey.element(one.publicId, 'old'),
       desiredOp: ElementDeleteOp(
         opId: 'old-op',
@@ -4472,6 +4479,7 @@ void main() {
     // Another page's edit, waiting on the server (paused, say).
     const otherKey = EntitySyncKey.element('page-3', 'other');
     await queue.syncDesiredGenericOp(
+      strategyPublicId: 'cloud-strategy',
       entityKey: otherKey,
       desiredOp: const ElementDeleteOp(
         opId: 'other-op',
@@ -4506,6 +4514,7 @@ void main() {
         await strokeOnDeletedPage();
     container.read(mapProvider.notifier).updateMap(MapValue.haven);
     await queue.syncDesiredGenericOp(
+      strategyPublicId: 'cloud-strategy',
       entityKey: const EntitySyncKey.strategy(),
       desiredOp: StrategyPatchOp(
         opId: 'map-change',
@@ -4908,6 +4917,7 @@ void main() {
     // answer was lost, so it waits to be replayed under its own op id.
     final lost = EntitySyncKey.element(one.publicId, 'lost');
     await queue.syncDesiredGenericOp(
+      strategyPublicId: 'cloud-strategy',
       entityKey: lost,
       desiredOp: ElementDeleteOp(
         opId: 'lost-op',
@@ -5018,6 +5028,7 @@ void main() {
     // answer was lost, so it waits to be replayed under its own op id.
     const lost = EntitySyncKey.element('page-1', 'lost');
     await queue.syncDesiredGenericOp(
+      strategyPublicId: 'cloud-strategy',
       entityKey: lost,
       desiredOp: const ElementDeleteOp(
         opId: 'lost-op',
@@ -5192,6 +5203,7 @@ void main() {
       );
 
       await queue.syncDesiredGenericOp(
+        strategyPublicId: 'cloud-strategy',
         entityKey: EntitySyncKey.pageDescriptor(one.publicId),
         desiredOp: PageDeleteOp(
           opId: 'delete-one',
@@ -6640,6 +6652,7 @@ void main() {
     expect(desired, isNotNull);
     expect(desired, isNot(contains(key)));
     await queue.syncDesiredOpsForPage(
+      strategyPublicId: 'cloud-strategy',
       pageId: page.publicId,
       desiredOpsByEntityKey: desired!,
       flushImmediately: false,
@@ -6717,7 +6730,9 @@ void main() {
               pageId: 'page-1',
               canvas: _drawn(container, 'cloud-strategy', 'page-1'))!;
       await queue.syncDesiredOpsForPage(
-          pageId: 'page-1', desiredOpsByEntityKey: desired);
+          strategyPublicId: 'cloud-strategy',
+          pageId: 'page-1',
+          desiredOpsByEntityKey: desired);
       expect(canvas['unrelated'], 'keep-my-edit');
       expect(
           canvas['conflicted'], failDiscard ? 'local-loser' : 'server-winner');
@@ -7328,6 +7343,7 @@ void main() {
     expect(retained.opId, 'add-before-restart');
     expect(retained.payload, add.payload);
     await restartedQueue.syncDesiredOpsForPage(
+      strategyPublicId: 'cloud-strategy',
       pageId: page.publicId,
       desiredOpsByEntityKey: desired,
       flushImmediately: false,
@@ -17553,6 +17569,7 @@ void main() {
         _textElement('page-3', 'text-page-2', 'two'),
       ]);
       await queue.syncDesiredOpsForPage(
+        strategyPublicId: 'cloud-strategy',
         pageId: 'page-3',
         desiredOpsByEntityKey: {
           const EntitySyncKey.element('page-3', 'text-page-2'):

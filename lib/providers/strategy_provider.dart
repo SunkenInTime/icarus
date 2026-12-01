@@ -147,6 +147,8 @@ typedef NewPageGaps = ({
   bool notSaved,
 });
 
+typedef PageChangeSent = ({bool taken, OpAck? ack});
+
 class StrategyProvider extends Notifier<StrategyState> {
   /// Runs one attempt to open a strategy. Every wait in [steps] goes through
   /// the attempt it is given (see [OpenAttempt]), so an open the reader left,
@@ -590,52 +592,61 @@ class StrategyProvider extends Notifier<StrategyState> {
 
   /// Queues [ops]. [seenPage] goes with a page delete among them (see
   /// StrategyOpQueueNotifier.enqueuePageChange).
-  Future<void> enqueueOps(
+  Future<bool> enqueueOps(
     List<StrategyOp> ops, {
+    required String strategyId,
     bool flushImmediately = false,
     SeenPage? seenPage,
   }) async {
-    if (!_currentStrategyIsCloud() ||
-        !_currentStrategyCanEditPages() ||
-        ops.isEmpty) {
-      return;
+    if (ops.isEmpty) return true;
+    if (!_currentStrategyIsCloud() || !_currentStrategyCanEditPages()) {
+      return false;
     }
 
-    ref.read(strategyOpQueueProvider.notifier).enqueueAll(
+    final taken = ref.read(strategyOpQueueProvider.notifier).enqueueAll(
           ops,
+          strategyPublicId: strategyId,
           flushImmediately: flushImmediately,
           seenPage: seenPage,
         );
     if (ref.read(strategyPageSessionProvider).isApplyingPage) {
-      return;
+      return taken;
     }
+    if (!await taken) return false;
 
     ref.read(strategySaveStateProvider.notifier)
       ..markDirty()
       ..setPendingCloudSync(true)
       ..setCloudSyncError(null);
+    return true;
   }
 
   /// Queues [op], sends it, and returns the server's answer if it comes
   /// within [wait] of the call, sending included. None when it doesn't
   /// (offline, or behind other work): the op stays queued and lands later.
-  Future<OpAck?> _sendAndAwaitAnswer(StrategyOp op, Duration wait) async {
-    final answered = Completer<OpAck?>();
-    void answer(OpAck? ack) {
-      if (!answered.isCompleted) answered.complete(ack);
+  Future<PageChangeSent> _sendAndAwaitAnswer(
+    StrategyOp op,
+    Duration wait, {
+    required String strategyId,
+  }) async {
+    final answered = Completer<PageChangeSent>();
+    void answer(PageChangeSent sent) {
+      if (!answered.isCompleted) answered.complete(sent);
     }
 
     final subscription = ref.listen(strategyOpQueueProvider, (_, next) {
       final ack = next.lastAcks.where((ack) => ack.opId == op.opId).firstOrNull;
-      if (ack != null) answer(ack);
+      if (ack != null) answer((taken: true, ack: ack));
     });
-    final deadline = Timer(wait, () => answer(null));
-    unawaited(_enqueueCloudPageDescriptorOp(op).then(
-      (ack) {
-        if (ack != null) answer(ack);
-      },
-      onError: (Object error) => log('Could not send ${op.opId}: $error'),
-    ));
+    final deadline = Timer(wait, () => answer((taken: true, ack: null)));
+    unawaited(
+      _enqueueCloudPageDescriptorOp(op, strategyId: strategyId).then(
+        (sent) {
+          if (!sent.taken || sent.ack != null) answer(sent);
+        },
+        onError: (Object error) => log('Could not send ${op.opId}: $error'),
+      ),
+    );
     try {
       return await answered.future;
     } finally {
@@ -674,18 +685,24 @@ class StrategyProvider extends Notifier<StrategyState> {
     return SeenPage.of(drawn, copied);
   }
 
-  Future<OpAck?> _enqueueCloudPageDescriptorOp(
+  Future<PageChangeSent> _enqueueCloudPageDescriptorOp(
     StrategyOp op, {
+    required String strategyId,
     SeenPage? seenPage,
   }) async {
-    await enqueueOps([op], seenPage: seenPage);
+    if (!await enqueueOps([op], strategyId: strategyId, seenPage: seenPage)) {
+      return (taken: false, ack: null);
+    }
     final queue = ref.read(strategyOpQueueProvider.notifier);
     await queue.flushNow();
-    return ref
-        .read(strategyOpQueueProvider)
-        .lastAcks
-        .where((ack) => ack.opId == op.opId)
-        .firstOrNull;
+    return (
+      taken: true,
+      ack: ref
+          .read(strategyOpQueueProvider)
+          .lastAcks
+          .where((ack) => ack.opId == op.opId)
+          .firstOrNull,
+    );
   }
 
   Future<void> notifyCloudMutation({bool flushImmediately = false}) async {
@@ -839,6 +856,7 @@ class StrategyProvider extends Notifier<StrategyState> {
       _partsChanged.clear();
       if (!strategyPatchMayLand(queue, strategyId)) {
         await queueNotifier.syncDesiredGenericOp(
+          strategyPublicId: strategyId,
           entityKey: const EntitySyncKey.strategy(),
           desiredOp: null,
           flushImmediately: flushImmediately,
@@ -874,7 +892,8 @@ class StrategyProvider extends Notifier<StrategyState> {
 
     final changes = _partChanges;
     final failuresBefore = queueNotifier.persistenceFailureCount;
-    await queueNotifier.syncDesiredGenericOp(
+    final write = await queueNotifier.syncDesiredGenericOp(
+      strategyPublicId: strategyId,
       entityKey: const EntitySyncKey.strategy(),
       desiredOp: StrategyPatchOp(
         opId: const Uuid().v4(),
@@ -887,6 +906,8 @@ class StrategyProvider extends Notifier<StrategyState> {
     // save write it over a teammate's change that landed after this one did.
     if (changes == _partChanges &&
         state.strategyId == strategyId &&
+        write != OutboxWrite.failed &&
+        write != OutboxWrite.otherStrategy &&
         queueNotifier.persistenceFailureCount == failuresBefore) {
       _partsChanged.clear();
     }
@@ -1116,9 +1137,15 @@ class StrategyProvider extends Notifier<StrategyState> {
     if (oldIndex == newIndex) return;
 
     if (_currentStrategyIsCloud()) {
+      final strategyId = state.strategyId;
       final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
       final drawn = ref.read(drawnCloudPagesProvider)?.pages;
-      if (snapshot == null || drawn == null || drawn.isEmpty) return;
+      if (strategyId == null ||
+          snapshot == null ||
+          drawn == null ||
+          drawn.isEmpty) {
+        return;
+      }
       final ordered = [...drawn];
       if (oldIndex < 0 ||
           oldIndex >= ordered.length ||
@@ -1131,13 +1158,18 @@ class StrategyProvider extends Notifier<StrategyState> {
       final targetIndex = newIndex.clamp(0, ordered.length);
       ordered.insert(targetIndex, moved);
 
-      final ack = await _enqueueCloudPageDescriptorOp(PageReorderOp(
-        opId: const Uuid().v4(),
-        pagePublicId: moved.publicId,
-        sortIndex: targetIndex,
-        expectedStrategyRevision: _drawnStrategyRevision(snapshot),
-      ));
-      if (ack != null) {
+      final sent = await _enqueueCloudPageDescriptorOp(
+        PageReorderOp(
+          opId: const Uuid().v4(),
+          pagePublicId: moved.publicId,
+          sortIndex: targetIndex,
+          expectedStrategyRevision: _drawnStrategyRevision(snapshot),
+        ),
+        strategyId: strategyId,
+      );
+      if (!sent.taken) {
+        ref.read(storeEditNoticeProvider)(const PageChangeNotSavedFace());
+      } else if (sent.ack != null) {
         await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
       }
       return;
@@ -1691,6 +1723,7 @@ class StrategyProvider extends Notifier<StrategyState> {
                 element: element,
                 sortIndex: 1 + onTarget.values.fold<int>(-1, max),
               ),
+              strategyPublicId: strategyId,
               flushImmediately: true,
             );
     if (!queued) return PageCopyResult.notSaved;
@@ -2059,6 +2092,7 @@ class StrategyProvider extends Notifier<StrategyState> {
                         .map((group) => group.sortIndex)
                         .fold<int>(-1, max),
               ),
+              strategyPublicId: strategyId,
               flushImmediately: true,
             );
     if (!queued) return PageCopyResult.notSaved;
@@ -2262,7 +2296,7 @@ class StrategyProvider extends Notifier<StrategyState> {
       if (shown == null) {
         return (unsavedEdits: true, waitingForCloud: false, notSaved: true);
       }
-      final answer = await _sendAndAwaitAnswer(
+      final sent = await _sendAndAwaitAnswer(
         PageAddOp(
           opId: const Uuid().v4(),
           pagePublicId: pageID,
@@ -2277,7 +2311,12 @@ class StrategyProvider extends Notifier<StrategyState> {
           copyContentFromPagePublicId: sourcePageId,
         ),
         cloudPageAddWait,
+        strategyId: strategyId,
       );
+      if (!sent.taken) {
+        return (unsavedEdits: false, waitingForCloud: false, notSaved: true);
+      }
+      final answer = sent.ack;
       if (answer == null) {
         // No answer yet. An add that never left becomes this computer's
         // copy, to open now; one sent lands later, with the server's copy.
@@ -2636,16 +2675,22 @@ class StrategyProvider extends Notifier<StrategyState> {
     if (!_currentStrategyCanEditPages()) return;
 
     if (_currentStrategyIsCloud()) {
+      final strategyId = state.strategyId;
       final page = ref.read(drawnCloudPagesProvider)?.byId(pageId);
-      if (page == null) return;
-      final ack = await _enqueueCloudPageDescriptorOp(PagePatchOp(
-        opId: const Uuid().v4(),
-        pagePublicId: pageId,
-        payload: {'name': trimmed, 'isAutoNamed': false},
-        // A page whose add has not landed yet is made at revision 1.
-        expectedPageRevision: page.revision ?? 1,
-      ));
-      if (ack != null) {
+      if (strategyId == null || page == null) return;
+      final sent = await _enqueueCloudPageDescriptorOp(
+        PagePatchOp(
+          opId: const Uuid().v4(),
+          pagePublicId: pageId,
+          payload: {'name': trimmed, 'isAutoNamed': false},
+          // A page whose add has not landed yet is made at revision 1.
+          expectedPageRevision: page.revision ?? 1,
+        ),
+        strategyId: strategyId,
+      );
+      if (!sent.taken) {
+        ref.read(storeEditNoticeProvider)(const PageChangeNotSavedFace());
+      } else if (sent.ack != null) {
         await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
       }
       return;
@@ -2677,9 +2722,13 @@ class StrategyProvider extends Notifier<StrategyState> {
     if (_storeOwnsPages) return _deletePageThroughStore(pageId);
     if (!_currentStrategyCanEditPages()) return false;
     if (_currentStrategyIsCloud()) {
+      final strategyId = state.strategyId;
       final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
       final pages = ref.read(drawnCloudPagesProvider)?.pages;
-      if (snapshot == null || pages == null || pages.length <= 1) {
+      if (strategyId == null ||
+          snapshot == null ||
+          pages == null ||
+          pages.length <= 1) {
         return false;
       }
       final activePageId = ref.read(strategyPageSessionProvider).activePageId ??
@@ -2700,14 +2749,20 @@ class StrategyProvider extends Notifier<StrategyState> {
             .handOverForSyncStatus(flushImmediately: true);
       }
 
-      final ack = await _enqueueCloudPageDescriptorOp(
+      final sent = await _enqueueCloudPageDescriptorOp(
         PageDeleteOp(
           opId: const Uuid().v4(),
           pagePublicId: pageId,
           expectedStrategyRevision: _drawnStrategyRevision(snapshot),
         ),
+        strategyId: strategyId,
         seenPage: _seenPage(pageId, snapshot),
       );
+      if (!sent.taken) {
+        ref.read(storeEditNoticeProvider)(const PageChangeNotSavedFace());
+        return false;
+      }
+      final ack = sent.ack;
       if (ack?.isAck ?? false) {
         await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
       }
@@ -3411,7 +3466,8 @@ class StrategyProvider extends Notifier<StrategyState> {
     if (_currentStrategyIsCloud()) {
       // The active page's side reaches the server through live page sync.
       final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
-      if (snapshot == null) return;
+      final strategyId = state.strategyId;
+      if (snapshot == null || strategyId == null) return;
       final ops = [
         for (final page in snapshot.pages)
           if (page.publicId != activeId && _intendedSide(page) != isAttack)
@@ -3429,9 +3485,11 @@ class StrategyProvider extends Notifier<StrategyState> {
             (request: request, isAttack: isAttack);
       }
       try {
-        await ref
-            .read(strategyOpQueueProvider.notifier)
-            .enqueueAll(ops, flushImmediately: true);
+        await ref.read(strategyOpQueueProvider.notifier).enqueueAll(
+              ops,
+              strategyPublicId: strategyId,
+              flushImmediately: true,
+            );
       } catch (error, stackTrace) {
         final handled = await _reportCloudUnauthenticated(
           source: 'strategy:switch_side_all_pages',
@@ -3541,9 +3599,14 @@ class StrategyProvider extends Notifier<StrategyState> {
       ];
 
       try {
-        await ref
-            .read(strategyOpQueueProvider.notifier)
-            .enqueueAll(ops, flushImmediately: true);
+        if (!await ref.read(strategyOpQueueProvider.notifier).enqueueAll(
+              ops,
+              strategyPublicId: strategyId,
+              flushImmediately: true,
+            )) {
+          ref.read(storeEditNoticeProvider)(const PageChangeNotSavedFace());
+          return;
+        }
       } catch (error, stackTrace) {
         final handled = await _reportCloudUnauthenticated(
           source: 'strategy:apply_settings_to_all_pages',
