@@ -218,7 +218,7 @@ class _OpenCloudStrategy extends StrategyProvider {
       );
 
   @override
-  Future<void> renameStrategy(
+  Future<StrategyRenameAnswer> renameStrategy(
     String strategyID,
     String newName, {
     StrategySource? source,
@@ -228,5 +228,6 @@ class _OpenCloudStrategy extends StrategyProvider {
     final error = renameError;
     if (error != null) throw error;
     state = state.copyWith(strategyName: newName);
+    return const StrategyRenamed();
   }
 }

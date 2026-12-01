@@ -6855,6 +6855,10 @@
   "@editRefusedWithoutReason": {
     "description": "Draft for Dara. Shown when a change is refused while Icarus doesn't yet know the player's role on the strategy (it is still opening) or the page is still loading. Nothing changed; the same press works once that passes."
   },
+  "renameStrategyFailed": "The strategy wasn't renamed. Try again.",
+  "@renameStrategyFailed": {
+    "description": "Draft for Dara. Toast over the rename-strategy dialog when the rename didn't happen for a reason a retry can fix (the connection, the strategy's details not loading). The dialog stays open with the typed name."
+  },
   "storePageChangeInDoubt": "Icarus isn't sure your change to the pages was saved. The pages will be right again once your library reopens.",
   "@storePageChangeInDoubt": {
     "description": "Draft for Dara. Toast when saving a change to the pages stopped without an answer, so it may or may not have been saved. Until the library reopens the pages bar shows the pages from before the change; once it reopens they are drawn from what was stored."

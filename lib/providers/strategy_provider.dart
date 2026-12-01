@@ -3060,25 +3060,33 @@ class StrategyProvider extends Notifier<StrategyState> {
     ref.read(strategyThemeProvider.notifier).clearOverride();
   }
 
-  Future<void> renameStrategy(
+  Future<StrategyRenameAnswer> renameStrategy(
     String strategyID,
     String newName, {
     StrategySource? source,
   }) async {
     if (_storeOwnsPages &&
         ref.read(storeOwnedProvider)?.strategyId == strategyID) {
-      if (!_storeCapabilities.canRenameStrategy) return;
+      final gate = editGateOf(
+        ref.container,
+        strategyId: strategyID,
+        allows: (can) => can.canRenameStrategy,
+      );
+      if (gate case final EditRefused why) return StrategyRenameRefused(why);
       final renamed = _toldOfStrategyRename(
         await ref.read(storePageStructureProvider).renameStrategy(newName),
       );
-      if (renamed && state.strategyId == strategyID) {
+      if (!renamed) return const StrategyNotRenamedAndTold();
+      if (state.strategyId == strategyID) {
         state = state.copyWith(strategyName: newName);
       }
-      return;
+      return const StrategyRenamed();
     }
     final resolvedSource = source ?? _resolveLibraryMutationSource();
     if (resolvedSource == StrategySource.cloud) {
-      if (_refuseCloudChangeOffline()) return;
+      if (_refuseCloudChangeOffline()) {
+        return const StrategyNotRenamedAndTold();
+      }
       try {
         final shell = state.strategyId == strategyID &&
                 state.source == StrategySource.cloud
@@ -3086,7 +3094,7 @@ class StrategyProvider extends Notifier<StrategyState> {
             : await ref
                 .read(convexStrategyRepositoryProvider)
                 .fetchShell(strategyID);
-        if (shell == null) return;
+        if (shell == null) return const StrategyNotRenamed();
         await ref.read(convexStrategyRepositoryProvider).updateStrategyName(
               strategyPublicId: strategyID,
               name: newName,
@@ -3099,7 +3107,7 @@ class StrategyProvider extends Notifier<StrategyState> {
           stackTrace: stackTrace,
         );
         if (!handled) rethrow;
-        return;
+        return const StrategyNotRenamedAndTold();
       }
       if (state.strategyId == strategyID &&
           state.source == StrategySource.cloud) {
@@ -3110,20 +3118,21 @@ class StrategyProvider extends Notifier<StrategyState> {
       } else {
         ref.invalidate(cloudStrategiesProvider);
       }
-      return;
+      return const StrategyRenamed();
     }
 
     const library = LocalLibrary();
     final strategy = library.storedStrategy(strategyID);
 
-    if (strategy != null) {
-      (await const LocalLibrary().renameStrategy(strategy, newName)).orThrow();
-      if (state.strategyId == strategyID) {
-        state = state.copyWith(strategyName: newName);
-      }
-    } else {
+    if (strategy == null) {
       log("Strategy with ID $strategyID not found.");
+      return const StrategyNotRenamed();
     }
+    (await const LocalLibrary().renameStrategy(strategy, newName)).orThrow();
+    if (state.strategyId == strategyID) {
+      state = state.copyWith(strategyName: newName);
+    }
+    return const StrategyRenamed();
   }
 
   Future<void> duplicateStrategy(
@@ -3809,6 +3818,28 @@ final class PageNotDeleted extends PageDeleteAnswer {
 
 final class PageDeleteRefused extends PageDeleteAnswer {
   const PageDeleteRefused(this.why);
+
+  final EditRefused why;
+}
+
+sealed class StrategyRenameAnswer {
+  const StrategyRenameAnswer();
+}
+
+final class StrategyRenamed extends StrategyRenameAnswer {
+  const StrategyRenamed();
+}
+
+final class StrategyNotRenamed extends StrategyRenameAnswer {
+  const StrategyNotRenamed();
+}
+
+final class StrategyNotRenamedAndTold extends StrategyRenameAnswer {
+  const StrategyNotRenamedAndTold();
+}
+
+final class StrategyRenameRefused extends StrategyRenameAnswer {
+  const StrategyRenameRefused(this.why);
 
   final EditRefused why;
 }

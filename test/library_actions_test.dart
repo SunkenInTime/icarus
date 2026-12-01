@@ -72,6 +72,11 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
+Future<void> _closeToasts(WidgetTester tester) async {
+  toastification.dismissAll(delayForAnimation: false);
+  await tester.pump(const Duration(seconds: 4));
+}
+
 Future<void> _seed() async {
   const library = LocalLibrary();
   for (final id in ['source', 'destination', 'removed']) {
@@ -257,6 +262,7 @@ void main() {
           _Record.missing => null,
         },
       );
+      await _closeToasts(tester);
     });
 
     testWidgets(
@@ -575,6 +581,7 @@ void main() {
 
       expect(_strategies.get(strategyKey)!.name, 'Strategy numbered-strategy');
       expect(_strategies.containsKey('numbered-strategy'), isFalse);
+      await _closeToasts(tester);
     });
 
     testWidgets('dragging the strategy onto a crumb moves nothing',
