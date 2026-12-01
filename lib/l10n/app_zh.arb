@@ -1550,6 +1550,5 @@
   "storeHeldSomeKeepable": "其中一些可以放回，另一些不能。丢弃我的更改会放弃全部更改，包括可以放回的那些。",
   "storeHeldConflictKeepBody": "队友先修改了同一内容。页面显示队友的版本，你的{count, plural, other{{count} 项更改}}保存在这里。你可以恢复你的更改来替换队友的版本，或放弃它。",
   "storeHeldUnsentConflictSendBody": "{count, plural, other{在你的 {count} 项更改发送之前，这里已被修改。页面显示的是你的版本，但尚未发送。你可以发送，或者不发送，页面将显示已保存的版本。}}",
-  "storeHeldPageBackSendBody": "{count, plural, other{你更改过的页面曾被删除，现已恢复。你在其中的 {count} 项更改尚未发送，在你发送或丢弃之前会保留在这台电脑上。丢弃后，页面会显示已保存的版本。}}",
-  "storeOtherPagesNotApplied": "此页面已使用新的尺寸。Icarus 无法将其应用到你的其他页面，因此其他页面没有变化。"
+  "storeHeldPageBackSendBody": "{count, plural, other{你更改过的页面曾被删除，现已恢复。你在其中的 {count} 项更改尚未发送，在你发送或丢弃之前会保留在这台电脑上。丢弃后，页面会显示已保存的版本。}}"
 }

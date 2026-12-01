@@ -14,6 +14,7 @@ import 'package:icarus/providers/action_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/marker_sizes_sync.dart';
+import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
@@ -1867,15 +1868,31 @@ class _PageMarkerSizesSyncBannerState
         strategyPageSessionProvider.select((state) => state.activePageId));
     final liveSettings = ref.watch(strategySettingsProvider);
     final strategyId = stratState.strategyId;
-    final strategy = strategyId == null
-        ? null
-        : ref.read(localLibraryViewProvider).strategyImage(strategyId);
+    final changesEveryPage = ref.watch(
+      currentStrategyCapabilitiesProvider
+          .select((capabilities) => capabilities.canChangeEveryPage),
+    );
+    final storeOwned = ref.watch(
+      strategySaveStateProvider.select((state) => state.storeOwned != null),
+    );
+    final pages = storeOwned
+        ? [
+            sizesOf(liveSettings),
+            for (final MapEntry(key: page, value: sizes)
+                in (ref.watch(storePageSizesProvider).valueOrNull ?? const {})
+                    .entries)
+              if (page != activePageId) sizes,
+          ]
+        : localPageSizes(
+            strategy: strategyId == null
+                ? null
+                : ref.read(localLibraryViewProvider).strategyImage(strategyId),
+            activePageId: activePageId,
+            liveSettings: liveSettings,
+          );
     final showCta = stratState.strategyName != null &&
-        markerSizesDifferAcrossPages(
-          strategy: strategy,
-          activePageId: activePageId,
-          liveSettings: liveSettings,
-        );
+        changesEveryPage &&
+        markerSizesDifferAcrossPages(pages);
 
     return SizedBox(
       width: double.infinity,

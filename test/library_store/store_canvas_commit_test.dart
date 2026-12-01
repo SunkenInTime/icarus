@@ -3891,49 +3891,134 @@ void main() {
       }, addStrategy: false);
     });
 
-    test(
-        'apply marker sizes to all pages, which has no store route yet, '
-        'queues nothing in the old queue, says the other pages were not '
-        'changed, and leaves their sizes as they were; the page on screen '
-        'keeps its new size in the store', () {
-      inWorld((world) {
-        double? agentSizeIn(String page) {
-          Reading<PageContent>? read;
-          world.store.readPage(strategyId, page).then((value) => read = value);
-          world.async.flushMicrotasks();
-          return switch (read) {
-            Found(
-              value: PageContent(
-                settings: SettingsStored(
-                  row: ReadablePageSettings(:final settings?),
-                ),
-              ),
-            ) =>
-              settings.agentSize.toDouble(),
-            _ => null,
-          };
-        }
+    void restoredButNotRead(World world, _Editor editor) {
+      world.server.teammate(
+        strategyId,
+        store.PageDeleteOp(
+          opId: 'teammate-deletes-p2',
+          pagePublicId: 'p2',
+          expectedStrategyRevision:
+              world.server.rows[strategyId]!.strategy.revision,
+        ),
+      );
+      final listed = world.server.headerOf(strategyId);
+      world.store.record(servedAccount, strategyId, [
+        BaseArrived(
+          HeaderRead(
+            strategy: listed.strategy,
+            pages: listed.pages,
+            settings: listed.settings,
+            role: listed.role,
+            trash: TrashKnown([
+              switch (store.PageRow.decode({
+                ...world.server.rows[strategyId]!.page('p2')!.toJson()!
+                    as Map<String, Object?>,
+                'deletedAt': DateTime.now().millisecondsSinceEpoch,
+                'deletedBy': {'name': 'Jules'},
+              })) {
+                Read(value: final ConfirmedTrashedPage page) => page,
+                final other => throw StateError('$other'),
+              },
+            ]),
+          ),
+          session: world.cloud().queue.session.number,
+          point: world.server.stamp(),
+        ),
+      ]);
+      settle(world);
+      world.connection = null;
+      world.settle();
+      DeletedPageRestore? restored;
+      editor.container
+          .read(strategyPageSessionProvider.notifier)
+          .restorePageFromTrash('p2')
+          .then((value) => restored = value);
+      settle(world);
+      expect(restored, DeletedPageRestore.restored);
+      expect(storeSide(world, 'p2'), isNotNull);
+    }
 
+    double? storeAgentSize(World world, String page) {
+      Reading<PageContent>? read;
+      world.store.readPage(strategyId, page).then((value) => read = value);
+      world.async.flushMicrotasks();
+      return switch (read) {
+        Found(
+          value: PageContent(
+            settings: SettingsStored(
+              row: ReadablePageSettings(:final settings?),
+            ),
+          ),
+        ) =>
+          settings.agentSize,
+        _ => null,
+      };
+    }
+
+    double? serverAgentSize(World world, String page) =>
+        switch (world.server.rows[strategyId]!.settingsOf(page)) {
+          ReadablePageSettings(:final settings?) => settings.agentSize,
+          _ => null,
+        };
+
+    test(
+        'apply marker sizes to all pages lands the page on screen\'s sizes on '
+        'every other page in the store and on the server, queues nothing in '
+        'the old queue, and leaves each page\'s neutral colours as they were',
+        () {
+      inWorld((world) {
         world.secondPageOnServer();
         final editor = _Editor.over(world);
         expect(editor.open(), isTrue);
-        final otherBefore = agentSizeIn('p2');
+        final neutralBefore = storeNeutral(world, 'p2');
 
         editor.container
             .read(strategySettingsProvider.notifier)
             .updateAgentSize(41);
-        world.settle(const Duration(seconds: 15));
+        settle(world);
         unawaited(editor.strategies.applyMarkerSizesToAllPages());
-        world.settle(const Duration(seconds: 15));
+        settle(world);
 
-        expect(editor.told, [OtherPagesNotAppliedFace]);
+        for (final page in [pageId, 'p2']) {
+          expect(storeAgentSize(world, page), 41, reason: page);
+          expect(serverAgentSize(world, page), 41, reason: page);
+        }
+        expect(storeNeutral(world, 'p2'), neutralBefore);
+        expect(editor.told, isEmpty);
+        expect(editor.faces, isEmpty);
         expect(editor.oldQueueHoldsWork, isFalse);
         expect(
           editor.container.read(strategyOpQueueProvider).pending,
           isEmpty,
         );
-        expect(agentSizeIn(pageId), 41);
-        expect(agentSizeIn('p2'), otherBefore);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'apply marker sizes to all pages while a page restored here has not '
+        'been read changes no other page and names the page to open', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        restoredButNotRead(world, editor);
+
+        editor.container
+            .read(strategySettingsProvider.notifier)
+            .updateAgentSize(41);
+        settle(world);
+        unawaited(editor.strategies.applyMarkerSizesToAllPages());
+        settle(world);
+
+        expect(
+          editor.faces.single,
+          isA<EveryPageBlockedFace>()
+              .having((face) => face.pageName, 'page', 'Page 2')
+              .having((face) => face.why, 'why', PageBlock.notLoaded),
+        );
+        expect(storeAgentSize(world, pageId), 41);
+        expect(storeAgentSize(world, 'p2'), isNull);
         editor.dispose();
       }, addStrategy: false);
     });
@@ -4267,50 +4352,7 @@ void main() {
         world.secondPageOnServer();
         final editor = _Editor.over(world);
         expect(editor.open(), isTrue);
-        world.server.teammate(
-          strategyId,
-          store.PageDeleteOp(
-            opId: 'teammate-deletes-p2',
-            pagePublicId: 'p2',
-            expectedStrategyRevision:
-                world.server.rows[strategyId]!.strategy.revision,
-          ),
-        );
-        final listed = world.server.headerOf(strategyId);
-        world.store.record(servedAccount, strategyId, [
-          BaseArrived(
-            HeaderRead(
-              strategy: listed.strategy,
-              pages: listed.pages,
-              settings: listed.settings,
-              role: listed.role,
-              trash: TrashKnown([
-                switch (store.PageRow.decode({
-                  ...world.server.rows[strategyId]!.page('p2')!.toJson()!
-                      as Map<String, Object?>,
-                  'deletedAt': DateTime.now().millisecondsSinceEpoch,
-                  'deletedBy': {'name': 'Jules'},
-                })) {
-                  Read(value: final ConfirmedTrashedPage page) => page,
-                  final other => throw StateError('$other'),
-                },
-              ]),
-            ),
-            session: world.cloud().queue.session.number,
-            point: world.server.stamp(),
-          ),
-        ]);
-        settle(world);
-        world.connection = null;
-        world.settle();
-        DeletedPageRestore? restored;
-        editor.container
-            .read(strategyPageSessionProvider.notifier)
-            .restorePageFromTrash('p2')
-            .then((value) => restored = value);
-        settle(world);
-        expect(restored, DeletedPageRestore.restored);
-        expect(storeSide(world, 'p2'), isNotNull);
+        restoredButNotRead(world, editor);
 
         _neutralColours(editor, true);
         settle(world);

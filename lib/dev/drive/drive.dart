@@ -3415,6 +3415,7 @@ Future<void> _run(Map<String, dynamic> step) async {
         c,
         attack: step['attack'] as bool?,
         neutral: step['neutral'] as bool?,
+        sameSizes: step['sameSizes'] == true,
         within: Duration(seconds: ((step['seconds'] ?? 30) as num).toInt()),
       ));
     case 'storeExpectMapTheme':

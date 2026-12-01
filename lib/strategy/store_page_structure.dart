@@ -405,6 +405,41 @@ class StorePageStructure {
   Future<EveryPageChange> neutralColoursOfEveryPage(
     bool useNeutralTeamColors, {
     required String? except,
+  }) =>
+      _settingsOfEveryPage(
+        holds: (settings) =>
+            settings.useNeutralTeamColors == useNeutralTeamColors,
+        changed: (base) => PageSettings.keeping(
+          agentSize: base.agentSize,
+          abilitySize: base.abilitySize,
+          useNeutralTeamColors: useNeutralTeamColors,
+          unknownFields: base.unknownFields.toJson(),
+        ),
+        except: except,
+      );
+
+  Future<EveryPageChange> markerSizesOfEveryPage({
+    required double agentSize,
+    required double abilitySize,
+    required String? except,
+  }) =>
+      _settingsOfEveryPage(
+        holds: (settings) =>
+            settings.agentSize == agentSize &&
+            settings.abilitySize == abilitySize,
+        changed: (base) => PageSettings.keeping(
+          agentSize: agentSize,
+          abilitySize: abilitySize,
+          useNeutralTeamColors: base.useNeutralTeamColors,
+          unknownFields: base.unknownFields.toJson(),
+        ),
+        except: except,
+      );
+
+  Future<EveryPageChange> _settingsOfEveryPage({
+    required bool Function(PageSettings settings) holds,
+    required PageSettings Function(PageSettings base) changed,
+    required String? except,
   }) {
     Future<SettingsOnPage?> storedOn(StoreOwned owned, String pageId) async =>
         switch (await owned.store.readPage(owned.strategyId, pageId)) {
@@ -413,11 +448,9 @@ class StorePageStructure {
         };
     bool has(SettingsOnPage? stored) => switch (stored) {
           SettingsStored(
-            row: ReadablePageSettings(
-              settings: PageSettings(useNeutralTeamColors: final shown),
-            ),
+            row: ReadablePageSettings(settings: final settings?),
           ) =>
-            shown == useNeutralTeamColors,
+            holds(settings),
           SettingsStored() || NoSettingsStored() || null => false,
         };
     return _commitEvery(
@@ -431,20 +464,16 @@ class StorePageStructure {
             case SettingsStored(
                 row: ReadablePageSettings(:final settings, :final revision),
               ):
-              final base = settings ??
-                  const PageSettings(
-                    agentSize: Settings.agentSize,
-                    abilitySize: Settings.abilitySize,
-                    useNeutralTeamColors: false,
-                  );
               ops.add(PageSettingsPatchOp(
                 opId: const Uuid().v4(),
                 pagePublicId: page.publicId,
-                settings: PageSettings.keeping(
-                  agentSize: base.agentSize,
-                  abilitySize: base.abilitySize,
-                  useNeutralTeamColors: useNeutralTeamColors,
-                  unknownFields: base.unknownFields.toJson(),
+                settings: changed(
+                  settings ??
+                      const PageSettings(
+                        agentSize: Settings.agentSize,
+                        abilitySize: Settings.abilitySize,
+                        useNeutralTeamColors: false,
+                      ),
                 ),
                 expectedPageSettingsRevision: revision,
               ));

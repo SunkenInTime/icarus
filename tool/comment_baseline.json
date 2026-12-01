@@ -198,7 +198,6 @@
   "lib/providers/library_workspace_provider.dart": 23,
   "lib/providers/map_doors_provider.dart": 2,
   "lib/providers/map_lines_provider.dart": 2,
-  "lib/providers/marker_sizes_sync.dart": 3,
   "lib/providers/navigation_geometry_provider.dart": 2,
   "lib/providers/pinned_items_provider.dart": 2,
   "lib/providers/replay_library_provider.dart": 36,
