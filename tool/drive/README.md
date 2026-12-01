@@ -109,6 +109,8 @@ At the end of every run `CANVAS` counts, besides the lines above, each time an e
 
 ## A rename while another strategy opens
 
+`scripts/cloud-open-over-edit.json` makes two cloud strategies, then five times each way makes an edit on the one on screen and opens the other over it through its share link (`openShareLink`). Each open waits for the old queue to be idle before it moves it, and the app's debug log (`icarus_debug.log`) says how long, under `remote_editor:open_wait`. Run it with the store off and with `--library-store store --cloud-store own`.
+
 `scripts/rename-while-another-opens.json` starts renaming cloud strategy A from the title, then opens strategy B in place through B's share link (`openShareLink`), which leaves the name field holding focus as a link does, then submits the field and checks both names in the library. `{"typeInFocused": text}` and `{"submitFocused": true}` type into and submit whichever text field holds focus, the way the keyboard does.
 
 ## How long an open takes to show
