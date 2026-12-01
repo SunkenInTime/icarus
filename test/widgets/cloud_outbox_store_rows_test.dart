@@ -115,6 +115,45 @@ void main() {
     expect(find.textContaining(_refused), findsNothing);
   });
 
+  testWidgets(
+      'when sending has stopped, the detail line names the strategies and '
+      'claims nothing needs review', (tester) async {
+    await _pump(tester, run: const SenderStopped('threw twice'));
+
+    expect(find.text('2 strategies need attention.'), findsOneWidget);
+    expect(find.textContaining('review'), findsNothing);
+  });
+
+  testWidgets('the rows keep their width when they start to scroll',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    List<StoreStrategyWork> rows(int count) => [
+          for (var n = 1; n <= count; n++)
+            (
+              strategyId: 'v$n',
+              name: 'Retake v$n',
+              ahead: StoreNeedsUser(0, const {HeldFor.resultRefused: 0}),
+            ),
+        ];
+    double rowWidth() => tester
+        .getSize(find
+            .ancestor(
+              of: find.text('Retake v1'),
+              matching: find.byType(ShadButton),
+            )
+            .first)
+        .width;
+
+    await _pump(tester, work: rows(1));
+    final fits = rowWidth();
+    await _pump(tester, work: rows(8));
+
+    expect(rowWidth(), fits);
+    await tester.pumpAndSettle();
+  });
+
   group('the stopped words on the rows follow the chip', _rowsFollowTheChip);
 
   group('the card\'s detail line', () {
@@ -172,7 +211,7 @@ void main() {
       tester.getSize(find.byKey(const ValueKey('cloud-outbox-summary'))).height,
       lessThanOrEqualTo(360),
     );
-    final scrollbar = tester.widget<Scrollbar>(find.byType(Scrollbar));
+    final scrollbar = tester.widget<RawScrollbar>(find.byType(RawScrollbar));
     expect(scrollbar.thumbVisibility, isTrue);
     expect(
       tester

@@ -18,6 +18,7 @@ import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/widgets/store_sync_words.dart';
 import 'package:icarus/strategy_view.dart';
+import 'package:icarus/widgets/app_scrollbar.dart';
 import 'package:icarus/widgets/client_upgrade_button.dart';
 import 'package:icarus/widgets/overflow_tooltip_text.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -158,7 +159,7 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
             : workCount == 0 && deletedStrategies.isNotEmpty
                 ? l10n.outboxBannerDeletedStrategyDetail(deletedChangeCount)
                 : needsAttention
-                    ? workCount == 0
+                    ? workCount == 0 || sendingStopped
                         ? l10n.outboxBannerAttentionStrategies(
                             strategyIds.length,
                           )
@@ -434,11 +435,11 @@ class _ScrollingRowsState extends State<_ScrollingRows> {
   }
 
   @override
-  Widget build(BuildContext context) => Scrollbar(
+  Widget build(BuildContext context) => AppScrollbar(
         controller: _scroll,
-        thumbVisibility: true,
         child: SingleChildScrollView(
           controller: _scroll,
+          padding: const EdgeInsets.only(right: 10),
           child: Wrap(spacing: 8, runSpacing: 8, children: widget.rows),
         ),
       );

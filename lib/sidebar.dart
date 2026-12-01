@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/widgets/app_scrollbar.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/agent_filter_provider.dart';
 import 'package:icarus/widgets/selectable_icon_button.dart';
@@ -175,16 +176,9 @@ class _SideBarUIState extends ConsumerState<SideBarUI> {
                                   const TextStyle(fontWeight: FontWeight.w500),
                             ),
                           )
-                        : RawScrollbar(
-                            trackVisibility: true,
-                            thumbVisibility: true,
-                            thumbColor: const Color(0xFF353435),
-                            scrollbarOrientation: ScrollbarOrientation.left,
-                            thickness: 5,
-                            radius: const Radius.circular(10),
+                        : AppScrollbar(
+                            orientation: ScrollbarOrientation.left,
                             controller: gridScrollController,
-                            crossAxisMargin: 3,
-                            mainAxisMargin: 5,
                             child: Align(
                               alignment: Alignment.topRight,
                               child: SizedBox(
