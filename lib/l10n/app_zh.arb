@@ -1533,6 +1533,8 @@
   "storeGuardHeldTitle": "有等待你处理的更改",
   "storeGuardHeldLeave": "{reason} 你可以离开，稍后回来处理。",
   "syncButtonDiscardMine": "放弃我的更改",
+  "storeDiscardSignInAgain": "你的会话已结束。请重新登录后再放弃这些更改。",
+  "storeDiscardOtherAccount": "这些更改是在另一个账户中做的。请登录该账户后再放弃它们。",
   "syncButtonDiscardSetAside": "放弃已搁置的更改",
   "storeChoiceFailed": "无法保存该选择，请重试。",
   "storeChoiceInDoubt": "无法确认该选择是否已保存。在同步按钮显示已同步之前，请保持 Icarus 打开。",

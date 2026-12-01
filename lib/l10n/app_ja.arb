@@ -1533,6 +1533,8 @@
   "storeGuardHeldTitle": "対応が必要な変更があります",
   "storeGuardHeldLeave": "{reason} 移動しても、後で戻って対応できます。",
   "syncButtonDiscardMine": "自分の変更を破棄",
+  "storeDiscardSignInAgain": "セッションが終了しました。これらの変更を破棄するには、もう一度サインインしてください。",
+  "storeDiscardOtherAccount": "これらの変更は別のアカウントで行われました。破棄するには、そのアカウントにサインインしてください。",
   "syncButtonDiscardSetAside": "保留中の変更を破棄",
   "storeChoiceFailed": "その選択を保存できませんでした。もう一度お試しください。",
   "storeChoiceInDoubt": "その選択が保存されたか確認できません。同期済みと表示されるまでIcarusを開いたままにしてください。",

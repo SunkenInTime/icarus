@@ -331,6 +331,14 @@ class _SignedIn extends AuthProvider {
   AppAuthState build() => _signedInAs(servedAccount.subject);
 
   void switchTo(String subject) => state = _signedInAs(subject);
+
+  void sessionEnds() => state = const AppAuthState(
+        isLoading: false,
+        isAuthenticated: false,
+        isConvexUserReady: false,
+        convexAuthStatus: ConvexAuthStatus.signedOut,
+        user: null,
+      );
 }
 
 AppAuthState _signedInAs(String subject) => AppAuthState(
@@ -922,6 +930,69 @@ void main() {
       expect(await setAsideIn(tester, store), 1);
       expect(find.text("Icarus couldn't save that choice. Try again."),
           findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
+        'the session ending while the dialog is up: confirming discards '
+        'nothing', (tester) async {
+      final store = await _storeOn(tester, _replacedWithWorkSetAside());
+      final container =
+          await _openLiveChip(tester, store, const [], reader: _Demoted.new);
+
+      await pressDiscard(tester);
+      (container.read(authProvider.notifier) as _SignedIn).sessionEnds();
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
+      await _settle(tester);
+
+      expect(await setAsideIn(tester, store), 1);
+      expect(find.text("Icarus couldn't save that choice. Try again."),
+          findsOneWidget);
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
+        'the session ended with the editor open: pressing and confirming '
+        'discards nothing', (tester) async {
+      final store = await _storeOn(tester, _replacedWithWorkSetAside());
+      final container =
+          await _openLiveChip(tester, store, const [], reader: _Demoted.new);
+      (container.read(authProvider.notifier) as _SignedIn).sessionEnds();
+      await tester.pump();
+
+      await pressDiscard(tester);
+      final confirm = find.byKey(const ValueKey('confirm-alert-confirm'));
+      if (confirm.evaluate().isNotEmpty) await tester.tap(confirm);
+      await _settle(tester);
+
+      expect(await setAsideIn(tester, store), 1);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
+        'signed out at the press: no dialog opens, and the player is told '
+        'to sign in again', (tester) async {
+      final store = await _storeOn(tester, _replacedWithWorkSetAside());
+      final container =
+          await _openLiveChip(tester, store, const [], reader: _Demoted.new);
+      (container.read(authProvider.notifier) as _SignedIn).sessionEnds();
+      await tester.pump();
+
+      await pressDiscard(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.byKey(const ValueKey('confirm-alert-confirm')), findsNothing);
+      expect(
+        find.text(
+          'Your session ended. Sign in again to discard these changes.',
+        ),
+        findsOneWidget,
+      );
+      expect(await setAsideIn(tester, store), 1);
       await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();
       await tester.runAsync(store.close);

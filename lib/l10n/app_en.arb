@@ -7259,6 +7259,14 @@
   "@syncButtonDiscardMine": {
     "description": "Draft for Dara. Sync popover button: drop the player's held change; the page already shows the teammate's version."
   },
+  "storeDiscardSignInAgain": "Your session ended. Sign in again to discard these changes.",
+  "@storeDiscardSignInAgain": {
+    "description": "Draft for Dara. Toast when the player presses a discard in the sync popover after their session ended; nothing is discarded."
+  },
+  "storeDiscardOtherAccount": "These changes were made in another account. Sign in to that account to discard them.",
+  "@storeDiscardOtherAccount": {
+    "description": "Draft for Dara. Toast when the player presses a discard in the sync popover while signed in to an account other than the one the changes belong to; nothing is discarded."
+  },
   "syncButtonDiscardSetAside": "Discard set-aside changes",
   "@syncButtonDiscardSetAside": {
     "description": "Draft for Dara. Sync popover button: discard the changes set aside when the strategy was replaced in the cloud."

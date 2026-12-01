@@ -60,8 +60,6 @@ enum _SyncStatus { synced, editing, syncing, offline, attention }
 /// Unsaved work on a page a teammate deleted asks the user what to do with it.
 ///
 /// Renders nothing for local strategies; [AutoSaveButton] covers those.
-typedef _Shown = ({StoreOwned owned, String? signedIn});
-
 class CloudSyncButton extends ConsumerStatefulWidget {
   const CloudSyncButton({super.key, required this.style});
 
@@ -242,9 +240,9 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       String strategyId,
     ) choose, {
     Future<UploadsDiscarded> Function(StoreOwned owned)? thenUploads,
-    _Shown? shown,
+    StoreOwned? shown,
   }) async {
-    final owned = shown?.owned ?? ref.read(storeOwnedProvider);
+    final owned = shown ?? ref.read(storeOwnedProvider);
     if (_isResolving || owned == null) return;
     final l10n = context.l10n;
     setState(() {
@@ -284,20 +282,15 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     }
   }
 
-  _Shown? _shownNow() => switch (ref.read(storeOwnedProvider)) {
-        final owned? => (
-            owned: owned,
-            signedIn: ref.read(authProvider).user?.id,
-          ),
-        null => null,
-      };
+  bool _readerSignedIn(StoreOwned owned) =>
+      ref.read(authProvider).user?.id == owned.reader.subject;
 
-  bool _stillShown(_Shown shown) {
+  bool _stillShown(StoreOwned shown) {
     final now = ref.read(storeOwnedProvider);
     return now != null &&
-        now.strategyId == shown.owned.strategyId &&
-        now.reader == shown.owned.reader &&
-        ref.read(authProvider).user?.id == shown.signedIn;
+        now.strategyId == shown.strategyId &&
+        now.reader == shown.reader &&
+        _readerSignedIn(shown);
   }
 
   Future<void> _discardOnConfirm({
@@ -310,8 +303,17 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     ) discard,
     Future<UploadsDiscarded> Function(StoreOwned owned)? thenUploads,
   }) async {
-    final shown = _shownNow();
+    final shown = ref.read(storeOwnedProvider);
     if (shown == null) return;
+    if (!_readerSignedIn(shown)) {
+      Settings.showToast(
+        message: ref.read(authProvider).user == null
+            ? context.l10n.storeDiscardSignInAgain
+            : context.l10n.storeDiscardOtherAccount,
+        backgroundColor: Settings.tacticalVioletTheme.destructive,
+      );
+      return;
+    }
     final notSaved = context.l10n.storeChoiceFailed;
     final confirmed = await ConfirmAlertDialog.show(
       context: context,
