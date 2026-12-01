@@ -169,6 +169,11 @@ large, such as a write that re-runs every slice of a page. Library list and
 page list re-runs, whose job is to catch exactly that, stay on the backend's
 count.
 
+When CI prints a backend count above the wire count: if it is over by a few
+on a slow run and bytes read and function calls are within budget, leave it;
+if bytes read or function calls moved too, the extra runs are likely a write
+of ours, so look at the per-function table.
+
 The numbers belong to the backend release in `BACKEND_RELEASE`
 (`lib/backend.mjs`). Moving it means checking the numbers again.
 
