@@ -756,6 +756,7 @@ void main() {
             expectedStrategyRevision: 1,
           ),
         ],
+        strategyId: 'cloud-strategy',
       );
 
       expect(

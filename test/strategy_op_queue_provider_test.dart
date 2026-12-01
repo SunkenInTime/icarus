@@ -4508,14 +4508,15 @@ void main() {
   group('a write names the strategy it is for', () {
     const key = EntitySyncKey.element('page-1', 'element-1');
 
-    ElementPatchOp patch(String opId) => ElementPatchOp(
+    ElementPatchOp patch(String opId, {String element = 'element-1'}) =>
+        ElementPatchOp(
           opId: opId,
-          elementPublicId: 'element-1',
+          elementPublicId: element,
           pagePublicId: 'page-1',
           payload: {
             'kind': 'agent',
             'payloadVersion': 1,
-            'data': {'id': 'element-1', 'isAlly': true},
+            'data': {'id': element, 'isAlly': true},
           },
           sortIndex: 0,
           expectedElementRevision: 1,
@@ -4584,64 +4585,42 @@ void main() {
     });
 
     test(
-        'a change stored for its strategy while the queue moved to another one '
-        'is kept for its own strategy and not shown as the other\'s work',
+        'a write taken while the queue holds no strategy, whose turn comes '
+        'once the queue holds the strategy it names again, is stored',
         () async {
       final gate = Completer<void>();
       final store = _GatedPutStore(gate);
       final queue = open(store);
 
-      final write = queue.syncDesiredOpsForPage(
+      final first = queue.syncDesiredOpsForPage(
         strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {key: patch('op-1')},
         clearMissing: false,
       );
       await Future<void>.delayed(Duration.zero);
-      queue.setActiveStrategy('strategy-2', accountId: 'account-a');
-      gate.complete();
-
-      expect(await write, OutboxWrite.written);
-      expect(
-        [
-          for (final record in store.load().records)
-            (record.strategyPublicId, record.pending.op.opId),
-        ],
-        [('strategy-1', 'op-1')],
-      );
-      expect(queue.state.strategyPublicId, 'strategy-2');
-      expect(queue.state.pending, isEmpty);
-    });
-
-    test(
-        'a write of two changes that the queue moves away from while it is '
-        'storing the first stores the second for neither strategy', () async {
-      final gate = Completer<void>();
-      final store = _GatedPutStore(gate);
-      final queue = open(store);
-
-      final write = queue.syncDesiredOpsForPage(
+      queue.setActiveStrategy(null, accountId: 'account-a');
+      final second = queue.syncDesiredOpsForPage(
         strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
-          key: patch('op-1'),
-          const EntitySyncKey.element('page-1', 'element-2'): patch('op-2'),
+          const EntitySyncKey.element('page-1', 'element-2'):
+              patch('op-2', element: 'element-2'),
         },
         clearMissing: false,
       );
-      await Future<void>.delayed(Duration.zero);
-      queue.setActiveStrategy('strategy-2', accountId: 'account-a');
+      queue.setActiveStrategy('strategy-1', accountId: 'account-a');
       gate.complete();
 
-      expect(await write, OutboxWrite.otherStrategy);
+      expect(await first, OutboxWrite.written);
+      expect(await second, OutboxWrite.written);
       expect(
         [
           for (final record in store.load().records)
             (record.strategyPublicId, record.pending.op.opId),
-        ],
-        [('strategy-1', 'op-1')],
+        ]..sort((a, b) => a.$2.compareTo(b.$2)),
+        [('strategy-1', 'op-1'), ('strategy-1', 'op-2')],
       );
-      expect(queue.state.pending, isEmpty);
     });
 
     test(
@@ -4661,7 +4640,8 @@ void main() {
         strategyPublicId: 'strategy-1',
         pageId: 'page-1',
         desiredOpsByEntityKey: {
-          const EntitySyncKey.element('page-1', 'element-2'): patch('op-2'),
+          const EntitySyncKey.element('page-1', 'element-2'):
+              patch('op-2', element: 'element-2'),
         },
         clearMissing: false,
       );
