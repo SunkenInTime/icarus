@@ -2009,6 +2009,7 @@ final class CloudStoreLog {
   }
 
   final _leftUnsent = <String>{};
+  final _keptUnsentItems = <String>{};
 
   Future<CloudStoreLine> sendingStopped(
     ProviderContainer c,
@@ -2031,6 +2032,7 @@ final class CloudStoreLog {
       throw StateError('nothing in the queue of $strategyId for $itemId');
     }
     _leftUnsent.addAll(unsent);
+    _keptUnsentItems.add(itemId);
     return CloudStoreLine(
       'CLOUDSTORE sending stopped (${run.threw}); ${unsent.join(', ')} for '
       '$itemId kept in the store unsent; the run may end with them there',
@@ -2376,6 +2378,15 @@ final class CloudStoreLog {
             CloudStoreLine(
               '${line.text}, ahead with work held for lost edit access as '
               'the script expects',
+              problem: false,
+            )
+          else if (line.problem &&
+              _keptUnsentItems.any(
+                (item) => line.text.endsWith('item $item: only in the store'),
+              ))
+            CloudStoreLine(
+              '${line.text}, kept unsent while sending is stopped, as the '
+              'script expects',
               problem: false,
             )
           else

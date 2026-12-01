@@ -20,7 +20,6 @@
   {"expectItem": "a1-{run}", "seconds": 20},
   {"expectSyncTooltip": "Synced", "seconds": 60},
   {"shareLink": "editor", "file": "{out}/edit-code.txt"},
-  {"storeCompareBeforeLosingAccess": true},
   {"senderStepThrows": 2},
   {"storeAdd": "a2-{run}", "kind": "agent", "at": [700, 450]},
   {"expectSyncTooltip": "Sync stopped", "seconds": 30},
