@@ -9,6 +9,7 @@ import { makeFunctionReference } from "convex/server";
 import { convexToJson } from "convex/values";
 import { measure, summarize } from "./logs.mjs";
 import { batches, elementAdds, pageSliceStarts, seeded } from "./content.mjs";
+import { countingSocket, WireCounter } from "./wire.mjs";
 
 function clientFieldLevel() {
   const models = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "lib", "collab", "collab_models.dart");
@@ -58,8 +59,13 @@ export class Device {
     this.errors = [];
     this.sentBytes = 0;
     this.asked = 0;
+    this.wire = new WireCounter();
     env.devices?.push(this);
-    this.client = new ConvexClient(env.url, { skipConvexDeploymentUrlCheck: true, unsavedChangesWarning: false });
+    this.client = new ConvexClient(env.url, {
+      skipConvexDeploymentUrlCheck: true,
+      unsavedChangesWarning: false,
+      webSocketConstructor: countingSocket(this.wire),
+    });
     // The admin key acting as [user]: the backend treats the calls as that
     // user's, as it does a signed-in app's.
     this.client.setAdminAuth(env.adminKey, {

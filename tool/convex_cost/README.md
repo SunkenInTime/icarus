@@ -111,8 +111,9 @@ in here.
 
 The everyday set is function calls (cached query answers included: the
 backend logs and bills each as a call), bytes read, bytes written, bytes the
-client sent, bytes the functions returned, and query re-runs (query
-executions the flow didn't ask for).
+client sent, bytes the functions returned, and query re-runs (answers the
+backend pushed to the flow's live queries after their first, counted on each
+device's websocket).
 
 ## What the numbers are on the bill
 
@@ -153,6 +154,33 @@ conflicts and the everyday flows' query re-runs get no headroom. A flow's
 query re-runs are what its own writes make the live queries do, so the count
 is exact: a flow that has none fails on its first, and one that has some
 says why in its description.
+
+Query re-runs are counted on the websocket, not in the backend's log,
+because under load the backend re-evaluates live queries whose rows have not
+changed, on its own: most often answered from its cache, sometimes run
+again, and never sent to the client. On a runner held to a third of a core
+that added 1 to 6 to `soloSession`'s 50 in about one run in ten. The
+backend's own count is printed under each wire count, with the difference
+when there is one; it is not budgeted. The backend sends nothing when a
+re-run's result is unchanged, so the wire count cannot see a write of ours
+that re-runs a live query without changing its result; bytes read and
+function calls, which count what the backend ran, catch that when it is
+large, such as a write that re-runs every slice of a page. Library list and
+page list re-runs, whose job is to catch exactly that, stay on the backend's
+count.
+
+The counter reads Convex's websocket messages (`lib/wire.mjs`). A flow fails
+when it misreads them: a query added with no first answer, an answer to a
+query it never saw added, or more queries added than the device asked for, or
+none when it asked for some. A counter that no longer understands the messages
+would count no re-runs and pass every budget. It can see fewer queries added
+than asked for: the client answers a query from a live subscription it already
+holds to the same arguments without asking the server.
+
+When CI prints a backend count above the wire count: if it is over by a few
+on a slow run and bytes read and function calls are within budget, leave it;
+if bytes read or function calls moved too, the extra runs are likely a write
+of ours, so look at the per-function table.
 
 The numbers belong to the backend release in `BACKEND_RELEASE`
 (`lib/backend.mjs`). Moving it means checking the numbers again.

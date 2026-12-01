@@ -553,21 +553,42 @@ export async function seedTeam({ env, rng, projectDir }) {
   };
 }
 
+const rerunsSent = (devices) => devices.reduce((sum, device) => sum + device.wire.answersAfterTheFirst, 0);
+const FIRST_ANSWER_WAIT_MS = 5_000;
+
+async function wireCounterUnread(devices) {
+  const waitUntil = Date.now() + FIRST_ANSWER_WAIT_MS;
+  while (devices.some((device) => device.wire.queriesAwaitingAnAnswer() > 0) && Date.now() < waitUntil) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return devices.flatMap((device) => {
+    const misread = device.wire.misreadFor(device.asked);
+    return misread === null
+      ? []
+      : [`${misread} on ${device.user.name}'s websocket, so query re-runs cannot be trusted: Convex's messages may have changed (lib/wire.mjs)`];
+  });
+}
+
 async function metered(devices, env, work) {
+  const everyDevice = env.devices ?? devices;
   const asked = devices.reduce((sum, device) => sum + device.asked, 0);
   const sent = devices.reduce((sum, device) => sum + device.sentBytes, 0);
+  const sentBefore = rerunsSent(everyDevice);
   const measured = await measure(env.logs, env.http, work);
+  const queryReruns = rerunsSent(everyDevice) - sentBefore;
   const summary = summarize(measured.entries);
   return {
     summary,
     value: measured.value,
+    problems: await wireCounterUnread(everyDevice),
+    backendQueryReruns: summary.total.queryRuns - (devices.reduce((sum, device) => sum + device.asked, 0) - asked),
     metrics: {
       functionCalls: summary.total.runs + summary.total.cachedRuns,
       readBytes: summary.total.readBytes,
       writeBytes: summary.total.writeBytes,
       sentBytes: devices.reduce((sum, device) => sum + device.sentBytes, 0) - sent,
       returnBytes: summary.total.returnBytes,
-      queryReruns: summary.total.queryRuns - (devices.reduce((sum, device) => sum + device.asked, 0) - asked),
+      queryReruns,
     },
   };
 }
@@ -1112,7 +1133,9 @@ export const SESSIONS = {
       "A typical strategy open on its first page with My Library's tree and top-level list live behind the editor. The " +
       "user moves 50 different items one at a time, each sent alone as the op queue sends an edit made more than 180 ms " +
       "after the last: one live element.patch carrying the whole payload and the names of the moved fields. The first " +
-      "edit re-runs the whole page and the editor switches to watching it in slices, as watchPageSnapshot does.",
+      "edit re-runs the whole page and the editor switches to watching it in slices, as watchPageSnapshot does. " +
+      "Re-runs are counted on the wire, so a move that re-ran slices without changing what they return would show " +
+      "only in bytes read and function calls.",
     world: "team",
     run: (context) => soloSession(context, sendLive),
   },

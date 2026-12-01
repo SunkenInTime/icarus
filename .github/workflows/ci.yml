@@ -551,6 +551,9 @@ jobs:
           path: ~/.cache/convex/binaries
           key: convex-local-backend-${{ runner.os }}-${{ hashFiles('tool/convex_cost/lib/backend.mjs') }}
 
+      - name: Test the cost lane's counters
+        run: node --test tool/convex_cost/lib/wire.test.mjs
+
       - name: Check Convex cost budgets
         run: node tool/convex_cost/run.mjs
 
