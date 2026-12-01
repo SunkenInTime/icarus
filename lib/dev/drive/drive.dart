@@ -514,6 +514,7 @@ Future<void> _play(DriveHost host) async {
       _failedSteps++;
       _log('FAIL after the checks ${jsonEncode(step)}: $error @ '
           '${_lines('$stack', 8, ' | ')}');
+      break;
     }
   }
   final problems = _flutterErrors + _failedSteps + _misplaced.length;
