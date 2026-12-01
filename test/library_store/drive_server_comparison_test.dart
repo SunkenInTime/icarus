@@ -7,6 +7,7 @@ import 'package:icarus_library/icarus_library.dart';
 
 import 'server_fixtures.dart'
     show
+        at,
         openStore,
         pageList,
         pageSnapshot,
@@ -401,6 +402,121 @@ void main() {
         const {},
       );
       expect(problems(lines), [matches(RegExp(r': item \S+: '))]);
+      await store.close();
+    });
+
+    LiveElement landedItem(StrategyRowSet rows) {
+      final a1 = a1Of(rows);
+      return LiveElement(
+        publicId: 'landed-item',
+        pagePublicId: a1.pagePublicId,
+        payload: a1.payload,
+        sortIndex: 7,
+        revision: 1,
+        unknownFields: a1.unknownFields,
+      );
+    }
+
+    Future<LiveElement> landedAdd(LibraryStore store) async {
+      final read = switch (await store.readStrategy(strategy)) {
+        Found(:final value) => value,
+        final other => throw StateError('$other'),
+      };
+      final item = landedItem(serverRows());
+      await store.commitAs(
+        servedAccount,
+        strategy,
+        ElementAddOp(
+          opId: 'landed-add',
+          elementPublicId: item.publicId,
+          pagePublicId: item.pagePublicId,
+          payload: item.payload,
+          sortIndex: item.sortIndex,
+        ),
+        seen: read,
+      );
+      Future<Recorded> record(List<QueueEvent> events) async =>
+          switch (await store.record(servedAccount, strategy, events)) {
+            Saved(:final value) => value,
+            final other => throw StateError('$other'),
+          };
+      final claimed = await record([
+        BatchClaimed(
+          clientId: 'this-side',
+          opIds: ['landed-add'],
+          at: DateTime.utc(2026, 1, 2),
+        ),
+      ]);
+      final sent = [
+        for (final outcome in claimed.outcomes)
+          if (outcome case ReportApplied(:final effects)) ...effects,
+      ].whereType<SendBatch>().single;
+      await record([
+        OpAnswered(
+          sent.attempt,
+          AppliedAnswer(
+            'landed-add',
+            revision: 1,
+            life: at.millisecondsSinceEpoch,
+          ),
+          point: const ResultPoint(client: 1, connection: 1, snapshot: 2),
+        ),
+      ]);
+      final queue = switch (await store.readStrategy(strategy)) {
+        Found(value: StrategyContent(sync: CloudStrategy(:final queue))) =>
+          queue,
+        final other => throw StateError('$other'),
+      };
+      expect(queue.landed, isNotEmpty);
+      return switch (await store.readPage(strategy, item.pagePublicId)) {
+        Found(:final value) => value.elements
+            .whereType<LiveElement>()
+            .singleWhere((row) => row.publicId == item.publicId),
+        final other => throw StateError('$other'),
+      };
+    }
+
+    LiveElement changed(LiveElement row, {int? revision, int? sortIndex}) =>
+        LiveElement(
+          publicId: row.publicId,
+          pagePublicId: row.pagePublicId,
+          payload: row.payload,
+          sortIndex: sortIndex ?? row.sortIndex,
+          revision: revision ?? row.revision,
+          unknownFields: row.unknownFields,
+        );
+
+    test(
+        'an item of this side\'s that landed, which a teammate changed '
+        'since, is behind like any other and not judged', () async {
+      final store = await storeHolding(serverRows());
+      final landed = await landedAdd(store);
+      final lines = await readBackWatching(
+        store,
+        serving(
+          serverRows().withRows([
+            changed(landed, revision: landed.revision + 1, sortIndex: 8),
+          ]),
+        ),
+        const {},
+      );
+      expect(problems(lines), isEmpty);
+      expect(textOf(lines), contains(contains('1 page not judged')));
+      await store.close();
+    });
+
+    test(
+        'an item of this side\'s that landed, which the server holds at '
+        'the same revision with other content, is a mismatch', () async {
+      final store = await storeHolding(serverRows());
+      final landed = await landedAdd(store);
+      final lines = await readBackWatching(
+        store,
+        serving(serverRows().withRows([changed(landed, sortIndex: 8)])),
+        const {},
+      );
+      expect(problems(lines), [contains('landed-item')]);
+      expect(textOf(lines), isNot(contains(contains('not judged'))));
       await store.close();
     });
 

@@ -2090,10 +2090,15 @@ Future<String> uncheckedDelete(
 }
 
 final class CloudStoreLine {
-  const CloudStoreLine(this.text, {required this.problem});
+  const CloudStoreLine(
+    this.text, {
+    required this.problem,
+    this.unjudgedPages = const [],
+  });
 
   final String text;
   final bool problem;
+  final List<String> unjudgedPages;
 }
 
 final class CloudStoreLog {
@@ -2996,6 +3001,9 @@ List<CloudStoreLine> comparisonLines({
                 'before a teammate\'s change and not open since: '
                 '${behind.join(', ')}',
                 problem: false,
+                unjudgedPages: [
+                  for (final pageId in behind) '$strategyId/$pageId',
+                ],
               ),
             if (neverHeld.isNotEmpty)
               CloudStoreLine(
