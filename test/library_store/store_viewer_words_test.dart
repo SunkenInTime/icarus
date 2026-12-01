@@ -349,11 +349,11 @@ void main() {
       final store = await _storeOn(tester, _demoted(roleRead: true));
       await _pumpBanner(tester, store);
 
+      expect(find.textContaining('you no longer have access'), findsNothing);
       expect(
         find.text('B split: you can only view this strategy now'),
         findsOneWidget,
       );
-      expect(find.textContaining('you no longer have access'), findsNothing);
       await tester.runAsync(store.close);
     });
 
@@ -375,31 +375,35 @@ void main() {
   group('the toast when the owner makes the player a viewer', () {
     testWidgets('says the change waiting was not saved', (tester) async {
       await _demoteWhile(tester, const StoreSending(1));
-
-      expect(
-        _toast(
-          "You can only view this strategy now, so your latest changes "
-          "weren't saved. They stay on this computer, and you can discard "
-          'them from the sync button.',
-        ),
-        findsOneWidget,
-      );
-      expect(
-        _toast('Your access to this strategy changed to view only.'),
-        findsNothing,
-      );
-      await _clearToasts(tester);
+      try {
+        expect(
+          _toast('Your access to this strategy changed to view only.'),
+          findsNothing,
+        );
+        expect(
+          _toast(
+            "You can only view this strategy now, so your latest changes "
+            "weren't saved. They stay on this computer, and you can discard "
+            'them from the sync button.',
+          ),
+          findsOneWidget,
+        );
+      } finally {
+        await _clearToasts(tester);
+      }
     });
 
     testWidgets('with nothing waiting, says only that access changed',
         (tester) async {
       await _demoteWhile(tester, const StoreMatchesServer());
-
-      expect(
-        _toast('Your access to this strategy changed to view only.'),
-        findsOneWidget,
-      );
-      await _clearToasts(tester);
+      try {
+        expect(
+          _toast('Your access to this strategy changed to view only.'),
+          findsOneWidget,
+        );
+      } finally {
+        await _clearToasts(tester);
+      }
     });
   });
 
@@ -411,6 +415,7 @@ void main() {
       expect(await _pending(tester, store), isNotEmpty);
       await _openChip(tester, store, HeldFor.viewOnly);
 
+      expect(find.text('Discard changes'), findsOneWidget);
       expect(
         find.text(
           "You can only view this strategy now, so your latest changes "
