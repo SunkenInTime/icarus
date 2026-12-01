@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
@@ -321,6 +323,14 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
     );
     ref.listen<bool>(strategyAccessLostProvider, (previous, next) {
       if (next && previous != true) _showAccessLost();
+    });
+    ref.listen<String?>(lastKnownCloudRoleProvider, (previous, next) {
+      bool canEdit(String? role) =>
+          StrategyCapabilities.fromCloudRole(role).canEditPages;
+      if (canEdit(previous) || !canEdit(next)) return;
+      unawaited(ref
+          .read(cloudMediaUploadQueueProvider.notifier)
+          .retryNow(ignoreBackoff: true));
     });
     return widget.child;
   }

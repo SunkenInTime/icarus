@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -262,7 +263,9 @@ class CloudMediaUploadQueueNotifier
   final Set<String> _uploadCompletedJobs = {};
   final Map<String, CloudMediaUploadJob> _jobsByStorageKey = {};
   final Set<String> _leftByAnEarlierRun = {};
-  final Set<String> _discardOwed = {};
+  final Map<String, _OwedDiscard> _discardOwed = {};
+  final Map<String, ({int asks, DateTime next})> _askWaits = {};
+  final Set<String> _refusedForAccess = {};
   final Map<String, _MediaOutboxMutation> _unverifiedByStorageKey = {};
 
   /// Jobs that wait, not uploading, until a check finds whether anything
@@ -396,7 +399,7 @@ class CloudMediaUploadQueueNotifier
         width: width,
         height: height,
         referenceDurable: false,
-        updatedAt: DateTime.now(),
+        updatedAt: clock.now(),
       ),
     );
     _logMedia(
@@ -427,7 +430,7 @@ class CloudMediaUploadQueueNotifier
         width: width,
         height: height,
         referenceDurable: false,
-        updatedAt: DateTime.now(),
+        updatedAt: clock.now(),
       ),
     );
     _logMedia('enqueue.local_bytes ${_describeJob(_getJob(assetPublicId))}');
@@ -452,7 +455,7 @@ class CloudMediaUploadQueueNotifier
           fileExtension: normalizeImageExtension(image.fileExtension),
           mimeType: mimeTypeForImageExtension(image.fileExtension),
           referenceDurable: true,
-          updatedAt: DateTime.now(),
+          updatedAt: clock.now(),
         ),
     ]);
     await retryNow(ignoreBackoff: true);
@@ -474,7 +477,7 @@ class CloudMediaUploadQueueNotifier
           fileExtension: normalizeImageExtension(image.fileExtension),
           mimeType: mimeTypeForImageExtension(image.fileExtension),
           referenceDurable: false,
-          updatedAt: DateTime.now(),
+          updatedAt: clock.now(),
         ),
     ];
     await _upsertJobsAtomically(jobs);
@@ -568,7 +571,7 @@ class CloudMediaUploadQueueNotifier
     for (final job in staged) {
       final promoted = job.copyWith(
         referenceDurable: true,
-        updatedAt: DateTime.now(),
+        updatedAt: clock.now(),
       );
       await _writeJobs(
         [promoted],
@@ -583,6 +586,10 @@ class CloudMediaUploadQueueNotifier
   Future<void> retryNow({bool ignoreBackoff = false}) async {
     if (_disposed) return;
     _retryTimer?.cancel();
+    if (ignoreBackoff) {
+      _askWaits.clear();
+      _refusedForAccess.clear();
+    }
     await _settleReferenceChecks();
     if (_disposed) return;
     await _reconcileStagedJobReferences();
@@ -768,15 +775,19 @@ class CloudMediaUploadQueueNotifier
         _referenceCheckDue.remove(key);
         continue;
       }
-      if (!_belongsToActiveAccount(job)) continue;
+      if (!_belongsToActiveAccount(job) || !_mayAsk(key)) continue;
       final bool? deleted;
       try {
         deleted = await _deleteJobWhenReferenceIsGone(job);
       } catch (_) {
+        _askedWithoutAnswer(key);
         continue;
       }
       if (deleted == false || (deleted == null && job.referenceDurable)) {
         _referenceCheckDue.remove(key);
+        _askWaits.remove(key);
+      } else if (deleted == null) {
+        _askedWithoutAnswer(key);
       }
     }
   }
@@ -788,27 +799,36 @@ class CloudMediaUploadQueueNotifier
     final job = _getJob(assetPublicId);
     if (job == null || job.referenceDurable) return;
     if (!await _discardStaged(job) && identical(_getJob(job.jobId), job)) {
-      _discardOwed.add(durableCloudMediaOutboxStorageKey(job));
+      _discardOwed[durableCloudMediaOutboxStorageKey(job)] =
+          _OwedDiscard.cancelledPlacement;
     }
   }
 
-  Future<bool> _discardStaged(CloudMediaUploadJob job) => _deleteJob(
+  Future<bool> _discardStaged(
+    CloudMediaUploadJob job, {
+    void Function(_Kept why)? kept,
+  }) =>
+      _deleteJob(
         job,
         when: (current) => identical(current, job) && _unreferenced(current),
         unlessTheStoreHolds: true,
+        kept: kept,
       );
 
   Future<void> _finishOwedDiscards() async {
-    for (final key in _discardOwed.toList(growable: false)) {
+    for (final MapEntry(:key, value: owed)
+        in _discardOwed.entries.toList(growable: false)) {
       final job = _jobsByStorageKey[key];
       if (job == null ||
-          job.referenceDurable ||
+          (owed == _OwedDiscard.cancelledPlacement && job.referenceDurable) ||
           _hasLocalReference(job) == true) {
         _discardOwed.remove(key);
         continue;
       }
       try {
-        await _discardStaged(job);
+        await _discardStaged(job, kept: (why) {
+          if (why == _Kept.storeHolds) _discardOwed.remove(key);
+        });
       } catch (_) {
         continue;
       }
@@ -830,9 +850,23 @@ class CloudMediaUploadQueueNotifier
             job.accountId == accountId &&
             job.strategyPublicId == strategyPublicId)
         .toList(growable: false);
+    final owed = <String>{};
     try {
-      for (final job in jobs) {
-        await _deleteJob(job, when: _unreferenced, unlessTheStoreHolds: true);
+      for (final (index, job) in jobs.indexed) {
+        final key = durableCloudMediaOutboxStorageKey(job);
+        try {
+          await _deleteJob(
+            job,
+            when: _unreferenced,
+            unlessTheStoreHolds: true,
+            kept: (why) {
+              if (why == _Kept.storeCannotTell) owed.add(key);
+            },
+          );
+        } catch (_) {
+          owed.addAll(jobs.skip(index).map(durableCloudMediaOutboxStorageKey));
+          rethrow;
+        }
       }
       return jobs.any((job) => _jobsByStorageKey
               .containsKey(durableCloudMediaOutboxStorageKey(job)))
@@ -841,6 +875,11 @@ class CloudMediaUploadQueueNotifier
     } catch (_) {
       return UploadsDiscarded.removalFailed;
     } finally {
+      for (final key in owed) {
+        if (_jobsByStorageKey.containsKey(key)) {
+          _discardOwed[key] = _OwedDiscard.discardedStrategy;
+        }
+      }
       _refreshState();
     }
   }
@@ -908,7 +947,8 @@ class CloudMediaUploadQueueNotifier
   bool _canUpload(CloudMediaUploadJob job) {
     final key = durableCloudMediaOutboxStorageKey(job);
     return (job.referenceDurable || _leftByAnEarlierRun.contains(key)) &&
-        !_referenceCheckDue.contains(key);
+        !_referenceCheckDue.contains(key) &&
+        !_discardOwed.containsKey(key);
   }
 
   CloudMediaUploadJob? _nextRunnableJob({required bool ignoreBackoff}) {
@@ -919,7 +959,7 @@ class CloudMediaUploadQueueNotifier
             (false, true) => 1,
             _ => a.updatedAt.compareTo(b.updatedAt),
           });
-    final now = DateTime.now();
+    final now = clock.now();
     for (final job in jobs) {
       if (!_canUpload(job)) {
         continue;
@@ -1191,6 +1231,9 @@ class CloudMediaUploadQueueNotifier
             await _strategyIsGone(attempt)) {
           return const _StrategyGone();
         }
+        if (isTypedConvexForbiddenError(error)) {
+          _refusedForAccess.add(durableCloudMediaOutboxStorageKey(attempt.job));
+        }
         return _Failed(
           '$error',
           media: isMissingImageUploadIntentError(error) ? null : media,
@@ -1216,7 +1259,7 @@ class CloudMediaUploadQueueNotifier
       case _Uploaded(:final media):
         final uploaded = job.copyWith(
           phase: MediaUploaded(media),
-          updatedAt: DateTime.now(),
+          updatedAt: clock.now(),
         );
         final written = await _writeJobs(
           [uploaded],
@@ -1288,7 +1331,7 @@ class CloudMediaUploadQueueNotifier
         attempts: job.failedAttempts + 1,
         media: media,
       ),
-      updatedAt: DateTime.now(),
+      updatedAt: clock.now(),
     );
     final written = await _writeJobs(
       [failed],
@@ -1431,9 +1474,32 @@ class CloudMediaUploadQueueNotifier
       return job.updatedAt;
     }
 
-    final baseSeconds = 5 * (1 << (attempts - 1).clamp(0, 5));
-    final cappedSeconds = baseSeconds > 300 ? 300 : baseSeconds;
+    final waitsForAnEvent = _refusedForAccess.contains(
+      durableCloudMediaOutboxStorageKey(job),
+    );
+    final cap = waitsForAnEvent ? _longestWait : const Duration(seconds: 300);
+    final baseSeconds =
+        5 * (1 << (attempts - 1).clamp(0, waitsForAnEvent ? 10 : 5));
+    final cappedSeconds =
+        baseSeconds > cap.inSeconds ? cap.inSeconds : baseSeconds;
     return job.updatedAt.add(Duration(seconds: cappedSeconds));
+  }
+
+  static const Duration _longestWait = Duration(hours: 1);
+
+  bool _mayAsk(String key) => switch (_askWaits[key]) {
+        null => true,
+        (asks: _, :final next) => !clock.now().isBefore(next),
+      };
+
+  void _askedWithoutAnswer(String key) {
+    final asks = (_askWaits[key]?.asks ?? 0) + 1;
+    final seconds =
+        _blockedRetryDelay.inSeconds * (1 << (asks - 1).clamp(0, 7));
+    final wait = seconds > _longestWait.inSeconds
+        ? _longestWait
+        : Duration(seconds: seconds);
+    _askWaits[key] = (asks: asks, next: clock.now().add(wait));
   }
 
   void _scheduleRetryForNextEligibleJob({Duration? minimumDelay}) {
@@ -1450,7 +1516,7 @@ class CloudMediaUploadQueueNotifier
       return;
     }
 
-    final now = DateTime.now();
+    final now = clock.now();
     DateTime? earliest;
     for (final job in jobs) {
       final candidate = _nextAttemptAt(job);
@@ -1516,7 +1582,7 @@ class CloudMediaUploadQueueNotifier
       if (ref.read(cloudMediaAccountIdProvider) != accountId) return;
       final promoted = job.copyWith(
         referenceDurable: true,
-        updatedAt: DateTime.now(),
+        updatedAt: clock.now(),
       );
       await _writeJobs(
         [promoted],
@@ -1548,7 +1614,7 @@ class CloudMediaUploadQueueNotifier
       }
       final promoted = job.copyWith(
         referenceDurable: true,
-        updatedAt: DateTime.now(),
+        updatedAt: clock.now(),
       );
       await _writeJobs(
         [promoted],
@@ -1559,7 +1625,9 @@ class CloudMediaUploadQueueNotifier
 
     if (durableOps.issues.isNotEmpty) return;
     final unresolved = _readJobs()
-        .where((job) => !job.referenceDurable)
+        .where((job) =>
+            !job.referenceDurable &&
+            _mayAsk(durableCloudMediaOutboxStorageKey(job)))
         .toList(growable: false);
     if (unresolved.isEmpty ||
         !ref.read(authProvider).isConvexUserReady ||
@@ -1582,9 +1650,17 @@ class CloudMediaUploadQueueNotifier
         _logMedia(
           'reference_reconcile.deferred strategy=${entry.key} error=$error',
         );
+        entry.value.map(durableCloudMediaOutboxStorageKey).forEach(
+              _askedWithoutAnswer,
+            );
         continue;
       }
-      if (serverReferences == null) continue;
+      if (serverReferences == null) {
+        entry.value.map(durableCloudMediaOutboxStorageKey).forEach(
+              _askedWithoutAnswer,
+            );
+        continue;
+      }
 
       if (ref.read(cloudMediaAccountIdProvider) != accountId) return;
 
@@ -1594,11 +1670,15 @@ class CloudMediaUploadQueueNotifier
         // Never promote or delete using a stale copy of a media job.
         if (!identical(_getJob(job.jobId), job)) continue;
         final localReference = _hasLocalReference(job);
+        if (!serverReferences.contains(job.assetPublicId) &&
+            localReference != true) {
+          _askedWithoutAnswer(durableCloudMediaOutboxStorageKey(job));
+        }
         if (serverReferences.contains(job.assetPublicId) ||
             localReference == true) {
           final promoted = job.copyWith(
             referenceDurable: true,
-            updatedAt: DateTime.now(),
+            updatedAt: clock.now(),
           );
           await _writeJobs(
             [promoted],
@@ -1717,7 +1797,7 @@ class CloudMediaUploadQueueNotifier
       referenceDurable: existing.isFailed
           ? nextJob.referenceDurable
           : existing.referenceDurable || nextJob.referenceDurable,
-      updatedAt: DateTime.now(),
+      updatedAt: clock.now(),
     );
   }
 
@@ -1836,6 +1916,7 @@ class CloudMediaUploadQueueNotifier
     bool attached = false,
     bool unlessTheStoreHolds = false,
     bool unlessTheCanvasNeeds = false,
+    void Function(_Kept why)? kept,
   }) async {
     final key = durableCloudMediaOutboxStorageKey(job);
     final leftByAnEarlierRun = _leftByAnEarlierRun.contains(key);
@@ -1844,6 +1925,7 @@ class CloudMediaUploadQueueNotifier
       when,
       unlessTheStoreHolds: unlessTheStoreHolds,
       unlessTheCanvasNeeds: unlessTheCanvasNeeds,
+      kept: kept,
     );
     if (removed == null) return false;
     if (unlessTheCanvasNeeds && _openCanvasNeeds(removed)) {
@@ -1868,6 +1950,7 @@ class CloudMediaUploadQueueNotifier
     bool Function(CloudMediaUploadJob current) when, {
     required bool unlessTheStoreHolds,
     required bool unlessTheCanvasNeeds,
+    void Function(_Kept why)? kept,
   }) =>
       _serializeWrite(() async {
         final current = _jobsByStorageKey[key];
@@ -1879,9 +1962,14 @@ class CloudMediaUploadQueueNotifier
               !when(current)) {
             return null;
           }
-          if (store.holds(current.assetPublicId) != false) {
-            _tryAgainSoon(current);
-            return null;
+          switch (store.holds(current.assetPublicId)) {
+            case false:
+              break;
+            case final holds:
+              kept?.call(
+                  holds == true ? _Kept.storeHolds : _Kept.storeCannotTell);
+              _tryAgainSoon(current);
+              return null;
           }
         }
         if (unlessTheCanvasNeeds && _openCanvasNeeds(current)) {
@@ -1893,6 +1981,8 @@ class CloudMediaUploadQueueNotifier
           _jobsByStorageKey.remove(key);
           _leftByAnEarlierRun.remove(key);
           _discardOwed.remove(key);
+          _askWaits.remove(key);
+          _refusedForAccess.remove(key);
           _referenceCheckDue.remove(key);
           _unverifiedByStorageKey.remove(key);
           _stopAttemptWhoseJobChanged();
@@ -2225,3 +2315,7 @@ class CloudMediaUploadQueueNotifier
         ConvexStoredMedia() => 'media=convex',
       };
 }
+
+enum _OwedDiscard { cancelledPlacement, discardedStrategy }
+
+enum _Kept { storeHolds, storeCannotTell }

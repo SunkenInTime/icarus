@@ -2699,7 +2699,335 @@ void main() {
       );
     });
   });
+
+  group('a question nobody can answer yet', () {
+    int callsOver(
+      _Undecidable kind, {
+      required bool storeOn,
+      required Duration over,
+      bool storeBusy = false,
+      Future<void> Function(CloudMediaUploadQueueNotifier queue)? thenAfter,
+    }) {
+      var calls = 0;
+      fakeAsync((async) {
+        const key = (
+          accountId: 'account-a',
+          strategyPublicId: 'strategy-a',
+          assetPublicId: 'undecided',
+        );
+        final mediaStore = MemoryDurableCloudMediaOutboxStore();
+        final repository = kind == _Undecidable.forbiddenIntent
+            ? _ForbiddenRepository()
+            : _UploadRecordingRepository();
+        final bytes = MemoryPendingMediaBytesStore();
+        if (kind == _Undecidable.forbiddenIntent) {
+          unawaited(mediaStore.put(CloudMediaUploadJob(
+            jobId: 'undecided',
+            accountId: 'account-a',
+            strategyPublicId: 'strategy-a',
+            assetPublicId: 'undecided',
+            fileExtension: '.png',
+            mimeType: 'image/png',
+            updatedAt: DateTime.utc(2026, 12, 1),
+          )));
+        }
+        async.flushMicrotasks();
+        final container = ProviderContainer(overrides: [
+          durableCloudMediaOutboxStoreProvider.overrideWithValue(mediaStore),
+          convexStrategyRepositoryProvider.overrideWithValue(repository),
+          durableStrategyOutboxStoreProvider
+              .overrideWithValue(MemoryDurableStrategyOutboxStore()),
+          authProvider.overrideWith(_CloudReadyAuthProvider.new),
+          cloudMediaAccountIdProvider.overrideWithValue('account-a'),
+          cloudCollabModeProvider.overrideWith(_EnabledCloudCollabMode.new),
+          convexConnectionSnapshotProvider.overrideWithValue(true),
+          convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
+          strategyProvider.overrideWith(_ActiveCloudStrategy.new),
+          currentStrategyCapabilitiesProvider
+              .overrideWithValue(StrategyCapabilities.fullAccess()),
+          strategyOpQueueProvider.overrideWith(_SettledOpQueue.new),
+          imageFilesOnDeviceProvider.overrideWithValue(false),
+          pendingMediaBytesStoreProvider.overrideWithValue(bytes),
+          cloudMediaReferenceLoaderProvider.overrideWithValue((_, ids) async {
+            if (kind == _Undecidable.forbiddenIntent) return ids.toSet();
+            if (ids.contains('undecided')) calls++;
+            return kind == _Undecidable.nullAnswer ? null : <String>{};
+          }),
+          if (storeOn) ...[
+            cloudStoreSwitchProvider
+                .overrideWithValue(const CloudStoreSend(ownsEditor: true)),
+            storePicturesHeldProvider
+                .overrideWithValue((_, __) async => PicturesHeld.unknown),
+          ],
+        ]);
+        final queue = container.read(cloudMediaUploadQueueProvider.notifier);
+        unawaited(container
+            .read(pendingMediaBytesProvider.notifier)
+            .put(key, Uint8List.fromList([1, 2, 3])));
+        async.flushMicrotasks();
+        if (kind != _Undecidable.forbiddenIntent) {
+          unawaited(queue.enqueuePlacedImageUpload(
+            strategyPublicId: 'strategy-a',
+            imagePublicId: 'undecided',
+            fileExtension: '.png',
+          ));
+          async.flushMicrotasks();
+          unawaited(queue.commitStagedMediaReferences(
+            strategyPublicId: 'strategy-a',
+            assetPublicIds: ['undecided'],
+          ).then((_) {}, onError: (Object _) {}));
+          async.flushMicrotasks();
+          if (kind == _Undecidable.nullAnswer) {
+            unawaited(queue.recheckAfterDiscardedWork('strategy-a'));
+          }
+        }
+        async.flushMicrotasks();
+        const step = Duration(seconds: 10);
+        for (var waited = Duration.zero; waited < over; waited += step) {
+          if (storeBusy) {
+            unawaited(queue.reconcilePageMedia(
+              strategyPublicId: 'strategy-a',
+              placedImages: const [],
+              assetsById: const {},
+            ));
+          }
+          async.elapse(step);
+        }
+        if (thenAfter != null) {
+          int asked() => kind == _Undecidable.forbiddenIntent
+              ? repository.uploadedAssetIds.length
+              : calls;
+          final before = asked();
+          unawaited(thenAfter(queue));
+          async.elapse(const Duration(seconds: 10));
+          calls = asked() - before;
+        } else if (kind == _Undecidable.forbiddenIntent) {
+          calls = repository.uploadedAssetIds.length;
+        }
+        container.dispose();
+        async.flushMicrotasks();
+      });
+      return calls;
+    }
+
+    test(
+        'asks again at once, after an hour of waiting, on a manual retry or a '
+        'new job', () {
+      _toastOverlay();
+      const hour = Duration(hours: 1);
+      Future<void> manualRetry(CloudMediaUploadQueueNotifier queue) =>
+          queue.retryNow(ignoreBackoff: true);
+      Future<void> newJob(CloudMediaUploadQueueNotifier queue) =>
+          queue.enqueueJobForLocalBytes(
+            strategyPublicId: 'strategy-a',
+            assetPublicId: 'another',
+            fileExtension: '.png',
+          );
+      expect(
+        {
+          for (final kind in _Undecidable.values)
+            kind.name: [
+              callsOver(kind,
+                  storeOn: false, over: hour, thenAfter: manualRetry),
+              callsOver(kind, storeOn: false, over: hour, thenAfter: newJob),
+            ],
+        },
+        {
+          'forbiddenIntent': [1, 1],
+          'nullAnswer': [1, 1],
+          'stagedWithNoReference': [1, 1],
+        },
+      );
+    });
+
+    for (final storeOn in [false, true]) {
+      test(
+          'asks the server less and less, an idle hour and an idle day, with '
+          'the store ${storeOn ? 'on' : 'off'}, and a busy store changes '
+          'nothing', () {
+        _toastOverlay();
+        const hour = Duration(hours: 1);
+        const day = Duration(days: 1);
+        expect(
+          {
+            for (final kind in _Undecidable.values)
+              kind.name: [
+                callsOver(kind, storeOn: storeOn, over: hour),
+                callsOver(kind, storeOn: storeOn, over: day),
+                callsOver(kind, storeOn: storeOn, over: hour, storeBusy: true),
+              ],
+          },
+          {
+            'forbiddenIntent': [10, 33, 10],
+            'nullAnswer': [8, 31, 8],
+            'stagedWithNoReference': [8, 31, 8],
+          },
+        );
+      });
+    }
+  });
+
+  group('a discard the app could not finish', () {
+    CloudMediaUploadJob saved(String id) => CloudMediaUploadJob(
+          jobId: id,
+          accountId: 'account-a',
+          strategyPublicId: 'strategy-a',
+          assetPublicId: id,
+          fileExtension: '.png',
+          mimeType: 'image/png',
+          referenceDurable: true,
+          updatedAt: DateTime.utc(2026, 12, 1),
+        );
+
+    Future<void> withBytes(String id) async {
+      final source = await PlacedImageProvider.getImageFile(
+        strategyID: 'strategy-a',
+        imageID: id,
+        fileExtension: '.png',
+      );
+      await source.create(recursive: true);
+      await source.writeAsBytes([1, 2, 3]);
+      addTearDown(() async {
+        if (await source.exists()) await source.delete();
+      });
+    }
+
+    List<String> queued(MemoryDurableCloudMediaOutboxStore store) =>
+        [for (final job in store.load().jobs) job.assetPublicId]..sort();
+
+    test('leaves an upload whose picture the store holds free to upload',
+        () async {
+      _toastOverlay();
+      await withBytes('held-image');
+      final mediaStore = MemoryDurableCloudMediaOutboxStore();
+      await mediaStore.put(saved('held-image'));
+      final repository = _UploadAskingRepository();
+      final container = _container(
+        mediaStore,
+        strategyOpen: false,
+        cloudReady: true,
+        cloudEnabled: true,
+        repository: repository,
+        referenceLoader: (_, ids) async => ids.toSet(),
+        storePictures: (_, pictures) async =>
+            PicturesHeld(pictures, complete: true),
+      );
+      addTearDown(container.dispose);
+      final queue = container.read(cloudMediaUploadQueueProvider.notifier);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      repository.uploadsAsked.clear();
+      expect(
+        await queue.discardUnreferencedJobs(
+          'strategy-a',
+          accountId: 'account-a',
+        ),
+        UploadsDiscarded.someKept,
+      );
+      await queue.retryNow(ignoreBackoff: true);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(queued(mediaStore), ['held-image']);
+      expect(repository.uploadsAsked, contains('held-image'));
+    });
+
+    test(
+        'whose removal threw, with uploads it never reached, removes them all '
+        'on a later pass and uploads none of them', () async {
+      _toastOverlay();
+      await withBytes('first-image');
+      await withBytes('second-image');
+      final mediaStore = _FailingBatchStore();
+      await mediaStore.put(saved('first-image'));
+      await mediaStore.put(saved('second-image'));
+      final repository = _UploadAskingRepository();
+      final container = _container(
+        mediaStore,
+        strategyOpen: false,
+        cloudReady: true,
+        cloudEnabled: true,
+        repository: repository,
+        referenceLoader: (_, ids) async => ids.toSet(),
+        storePictures: (_, __) async => PicturesHeld.nothing,
+      );
+      addTearDown(container.dispose);
+      final queue = container.read(cloudMediaUploadQueueProvider.notifier);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      mediaStore.failRemove = true;
+      expect(
+        await queue.discardUnreferencedJobs(
+          'strategy-a',
+          accountId: 'account-a',
+        ),
+        UploadsDiscarded.removalFailed,
+      );
+      repository.uploadsAsked.clear();
+      await queue.retryNow().then((_) {}, onError: (Object _) {});
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(repository.uploadsAsked, isEmpty);
+
+      mediaStore.failRemove = false;
+      await queue.retryNow();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(queued(mediaStore), isEmpty);
+      expect(repository.uploadsAsked, isEmpty);
+    });
+
+    test(
+        'that kept an upload staged in this run because the store could not '
+        'tell removes it once the store can tell nothing holds it', () async {
+      final mediaStore = MemoryDurableCloudMediaOutboxStore();
+      var storeCanTell = false;
+      final container = _container(
+        mediaStore,
+        cloudReady: true,
+        referenceLoader: (_, __) async => <String>{},
+        storePictures: (_, __) async =>
+            storeCanTell ? PicturesHeld.nothing : PicturesHeld.unknown,
+      );
+      addTearDown(container.dispose);
+      final queue = container.read(cloudMediaUploadQueueProvider.notifier);
+      await queue.enqueuePlacedImageUpload(
+        strategyPublicId: 'strategy-a',
+        imagePublicId: 'kept-image',
+        fileExtension: '.png',
+      );
+      expect(
+        await queue.discardUnreferencedJobs(
+          'strategy-a',
+          accountId: 'account-a',
+        ),
+        UploadsDiscarded.someKept,
+      );
+      await queue.retryNow();
+      expect(queued(mediaStore), ['kept-image']);
+
+      storeCanTell = true;
+      await queue.retryNow();
+      expect(queued(mediaStore), isEmpty);
+    });
+  });
 }
+
+class _ForbiddenRepository extends _UploadRecordingRepository {
+  @override
+  Future<CloudImageUploadIntent> generateImageUploadUrl({
+    required String strategyPublicId,
+    required String assetPublicId,
+    required String mimeType,
+    required String fileExtension,
+    int? byteSize,
+    int? width,
+    int? height,
+  }) async {
+    uploadedAssetIds.add(assetPublicId);
+    throw const ConvexFunctionException(
+      code: ConvexErrorCode.forbidden,
+      rawCode: 'FORBIDDEN',
+      message: 'Only an editor can upload to this strategy.',
+    );
+  }
+}
+
+enum _Undecidable { forbiddenIntent, nullAnswer, stagedWithNoReference }
 
 class _HeldRemoveStore extends MemoryDurableCloudMediaOutboxStore {
   Completer<void>? removing;
