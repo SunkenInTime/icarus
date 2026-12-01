@@ -12,16 +12,21 @@ import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/collab/generated/generated.dart';
+import 'package:icarus/collab/store_batch.dart';
 import 'package:icarus/collab/store_reads.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/line_provider.dart';
+import 'package:icarus/const/maps.dart';
 import 'package:icarus/l10n/generated/app_localizations.dart';
+import 'package:icarus/library_store/call_governor.dart' show ReadOfList;
 import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/providers/agent_provider.dart';
+import 'package:icarus/providers/map_provider.dart';
+import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
 import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
@@ -47,6 +52,7 @@ import 'package:icarus/widgets/store_sync_words.dart';
 import 'package:icarus_library/icarus_library.dart'
     show
         CommitRefusal,
+        BatchRefusal,
         Committed,
         CouldNotRead,
         Read,
@@ -61,10 +67,17 @@ import 'package:icarus_library/icarus_library.dart'
         Released,
         SaveInDoubt,
         Saving,
+        Standing,
         StorageExisted,
-        StrategyRowSet;
+        StrategyRowSet,
+        standingOf;
 import 'package:icarus_library/icarus_library.dart' as store
-    show PendingOp, ElementAddOp, ElementPatchOp, LineupGroupPatchOp;
+    show
+        PendingOp,
+        ElementAddOp,
+        ElementPatchOp,
+        LineupGroupPatchOp,
+        StrategyPatchOp;
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 import '../opens_now_support.dart';
@@ -1405,6 +1418,122 @@ void main() {
       }
       expect(sent, isEmpty);
     }, timeout: const Timeout(Duration(minutes: 10)));
+  });
+
+  group('the map and theme of a store-owned strategy a viewer has open', () {
+    StoreReadAnswered viewerList(World world) {
+      world.server.roles[strategyId] = StoreReadRole.viewer;
+      final list =
+          world.server.answerNow(ReadCall(strategyId, null, servedAccount))
+              as StoreReadAnswered;
+      world.sender.liveOpened(strategyId, const ReadOfList());
+      return list;
+    }
+
+    Object shown(_Editor editor) => (
+          editor.container.read(mapProvider).currentMap,
+          editor.container.read(strategyThemeProvider).profileId,
+          editor.container
+              .read(strategyThemeProvider)
+              .overridePalette
+              ?.toJson(),
+        );
+
+    List<store.StrategyPatchOp> pendingPatches(World world) => [
+          for (final entry in world.cloud().queue.entries)
+            if (entry case store.PendingOp(op: final store.StrategyPatchOp op))
+              op,
+        ];
+
+    final setters = <String, void Function(StrategyProvider)>{
+      'pick a map': (strategies) => strategies
+        ..pickMap(MapValue.bind)
+        ..setUnsaved(),
+      'choose a theme profile': (strategies) =>
+          strategies.setThemeProfileForCurrentStrategy(
+            MapThemeProfilesProvider.immutableValorantProfileId,
+          ),
+      'set custom theme colors': (strategies) =>
+          strategies.setThemeOverrideForCurrentStrategy(
+            MapThemePalette(
+              baseColorValue: 0xFF101010,
+              detailColorValue: 0xFF202020,
+              highlightColorValue: 0xFF303030,
+            ),
+          ),
+    };
+
+    for (final MapEntry(key: change, value: run) in setters.entries) {
+      test(
+          'a player made a viewer cannot $change: the screen stays, nothing '
+          'is marked, and nothing reaches the store or the server', () {
+        inWorld((world) {
+          final editor = _Editor.over(world, libraryReady: true);
+          expect(editor.open(), isTrue);
+          final list = viewerList(world);
+          world.sender
+              .liveArrived(strategyId, const ReadOfList(), servedAccount, list);
+          world.settle(const Duration(seconds: 5));
+          final before = shown(editor);
+          final sent = world.server.calls.length;
+
+          run(editor.strategies);
+          world.settle(const Duration(seconds: 30));
+
+          expect(shown(editor), before);
+          expect(
+            editor.container
+                .read(storeOwnedProvider.notifier)
+                .partMarks
+                .anyMarked,
+            isFalse,
+          );
+          expect(pendingPatches(world), isEmpty);
+          expect(world.server.calls.length, sent);
+          editor.dispose();
+        });
+      });
+    }
+
+    test(
+        'a map picked as an editor and still waiting, then another tapped in '
+        'the picker after the page list said viewer, holds the editor\'s map',
+        () {
+      inWorld((world) {
+        final editor = _Editor.over(world, libraryReady: true);
+        expect(editor.open(), isTrue);
+        world.server.answerWith(
+          strategyId,
+          const StoreBatchRefusedWhole(BatchRefusal.editAccessRemoved,
+              point: stampedWhenAnswered),
+        );
+        final list = viewerList(world);
+        world.settle();
+        final busy = Completer<void>();
+        unawaited(editor.container
+            .read(storeOwnedProvider.notifier)
+            .inTurn(() => busy.future));
+        editor.strategies
+          ..pickMap(MapValue.bind)
+          ..setUnsaved();
+        world.sender
+            .liveArrived(strategyId, const ReadOfList(), servedAccount, list);
+        world.async.flushMicrotasks();
+        editor.strategies
+          ..pickMap(MapValue.haven)
+          ..setUnsaved();
+        busy.complete();
+        world.settle(const Duration(seconds: 30));
+
+        expect(
+          [for (final op in pendingPatches(world)) op.mapData],
+          [Maps.mapNames[MapValue.bind]],
+        );
+        expect(standingOf(world.cloud().queue), Standing.editAccessLost);
+        expect(editor.container.read(mapProvider).currentMap, MapValue.bind);
+        editor.dispose();
+      });
+    });
   });
 
   group('the canvas of a store-owned strategy is the store\'s', () {

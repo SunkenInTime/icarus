@@ -2879,6 +2879,7 @@ class StrategyProvider extends Notifier<StrategyState> {
   }
 
   void pickMap(MapValue map) {
+    if (!_currentStrategyCanEditPages()) return;
     if (ref.read(mapProvider).currentMap == map &&
         _storeOwnsPages &&
         _shouldTrackPersistedEditorMutation()) {
@@ -2889,10 +2890,12 @@ class StrategyProvider extends Notifier<StrategyState> {
   }
 
   void setThemeProfileForCurrentStrategy(String profileId) {
+    if (!_currentStrategyCanEditPages()) return;
     ref.read(strategyThemeProvider.notifier).setProfile(profileId);
   }
 
   void setThemeOverrideForCurrentStrategy(MapThemePalette palette) {
+    if (!_currentStrategyCanEditPages()) return;
     ref.read(strategyThemeProvider.notifier).setOverride(palette);
   }
 

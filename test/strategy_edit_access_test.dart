@@ -29,10 +29,14 @@ import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/drawing_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
+import 'package:icarus/providers/user_preferences_provider.dart';
+import 'package:icarus/providers/strategy_save_state_provider.dart';
+import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
+import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/widgets/global_shortcuts.dart';
 import 'package:icarus/widgets/strategy_access_watcher.dart';
@@ -209,6 +213,15 @@ class _RecordingStrategyOpQueue extends StrategyOpQueueNotifier {
     SeenPage? seenPage,
   }) async {
     enqueued.addAll(ops);
+  }
+
+  @override
+  Future<void> syncDesiredGenericOp({
+    required EntitySyncKey entityKey,
+    required StrategyOp? desiredOp,
+    bool flushImmediately = false,
+  }) async {
+    if (desiredOp != null) enqueued.add(desiredOp);
   }
 }
 
@@ -749,6 +762,107 @@ void main() {
       );
     });
   }
+
+  group('the map and theme of an open cloud strategy', () {
+    Future<(ProviderContainer, _RecordingStrategyOpQueue)> opened(
+      String role,
+    ) async {
+      final queue = _RecordingStrategyOpQueue();
+      final container = ProviderContainer(overrides: [
+        remoteEditorSnapshotProvider.overrideWith(
+          () => _RoleSnapshotNotifier(role),
+        ),
+        strategyOpQueueProvider.overrideWith(() => queue),
+      ]);
+      addTearDown(container.dispose);
+      await container.read(remoteEditorSnapshotProvider.future);
+      container.read(strategyProvider.notifier).setFromState(
+            const StrategyState(
+              strategyId: 'cloud-strategy',
+              strategyName: 'Cloud Strategy',
+              source: StrategySource.cloud,
+              storageDirectory: null,
+              isOpen: true,
+            ),
+          );
+      container.read(mapProvider.notifier).updateMap(MapValue.ascent);
+      return (container, queue);
+    }
+
+    Future<void> send(ProviderContainer container) =>
+        container.read(strategyProvider.notifier).syncStrategyMetadata(
+              canvas: container.read(Provider(
+                (ref) => canvasAsDrawn(ref, 'cloud-strategy', 'page'),
+              )),
+            );
+
+    Object shown(ProviderContainer container) => (
+          container.read(mapProvider).currentMap,
+          container.read(strategyThemeProvider).profileId,
+          container.read(strategyThemeProvider).overridePalette?.toJson(),
+        );
+
+    final palette = MapThemePalette(
+      baseColorValue: 0xFF101010,
+      detailColorValue: 0xFF202020,
+      highlightColorValue: 0xFF303030,
+    );
+    final setters = <String, void Function(StrategyProvider)>{
+      'pick a map': (strategies) => strategies.pickMap(MapValue.bind),
+      'choose a theme profile': (strategies) =>
+          strategies.setThemeProfileForCurrentStrategy(
+            MapThemeProfilesProvider.immutableValorantProfileId,
+          ),
+      'set custom theme colors': (strategies) =>
+          strategies.setThemeOverrideForCurrentStrategy(palette),
+    };
+
+    for (final MapEntry(key: change, value: run) in setters.entries) {
+      test(
+          'a viewer cannot $change: the screen, the save state and the queue '
+          'stay as they were', () async {
+        final (container, queue) = await opened('viewer');
+        final before = shown(container);
+
+        run(container.read(strategyProvider.notifier));
+        await send(container);
+
+        expect(shown(container), before);
+        expect(container.read(strategySaveStateProvider).isDirty, isFalse);
+        expect(queue.enqueued, isEmpty);
+      });
+
+      test('an editor can $change, and it is queued for the server', () async {
+        final (container, queue) = await opened('editor');
+        final before = shown(container);
+
+        run(container.read(strategyProvider.notifier));
+        await send(container);
+
+        expect(shown(container), isNot(before));
+        expect(container.read(strategySaveStateProvider).isDirty, isTrue);
+        expect(queue.enqueued.single, isA<StrategyPatchOp>());
+      });
+    }
+
+    test(
+        'a map picked as an editor and still waiting, then another tapped in '
+        'the picker after the role turned, queues the editor\'s map', () async {
+      final (container, queue) = await opened('editor');
+      final strategies = container.read(strategyProvider.notifier);
+
+      strategies.pickMap(MapValue.bind);
+      _remote(container).setRole('viewer');
+      strategies.pickMap(MapValue.haven);
+      await send(container);
+
+      expect(
+        (queue.enqueued.single as StrategyPatchOp).payload['mapData'],
+        Maps.mapNames[MapValue.bind],
+      );
+      expect(container.read(mapProvider).currentMap, MapValue.bind);
+    });
+  });
 
   group('page edits', () {
     setUp(() => CoordinateSystem(playAreaSize: const Size(1920, 1080)));
