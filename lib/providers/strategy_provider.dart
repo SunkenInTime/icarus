@@ -598,10 +598,9 @@ class StrategyProvider extends Notifier<StrategyState> {
     bool flushImmediately = false,
     SeenPage? seenPage,
   }) async {
-    if (!_currentStrategyIsCloud() ||
-        !_currentStrategyCanEditPages() ||
-        ops.isEmpty) {
-      return true;
+    if (ops.isEmpty) return true;
+    if (!_currentStrategyIsCloud() || !_currentStrategyCanEditPages()) {
+      return false;
     }
 
     final taken = ref.read(strategyOpQueueProvider.notifier).enqueueAll(

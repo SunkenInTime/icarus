@@ -218,12 +218,14 @@ class _RecordingStrategyOpQueue extends StrategyOpQueueNotifier {
   }
 
   @override
-  Future<void> syncDesiredGenericOp({
+  Future<OutboxWrite> syncDesiredGenericOp({
+    required String strategyPublicId,
     required EntitySyncKey entityKey,
     required StrategyOp? desiredOp,
     bool flushImmediately = false,
   }) async {
     if (desiredOp != null) enqueued.add(desiredOp);
+    return OutboxWrite.written;
   }
 }
 

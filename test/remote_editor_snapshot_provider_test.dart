@@ -1624,6 +1624,83 @@ void main() {
       );
     });
 
+    for (final (change, leave, leaving, make, answered, toldOf) in <(
+      String,
+      String,
+      void Function(ProviderContainer, _Repository),
+      Future<Object?> Function(StrategyProvider),
+      Object?,
+      List<Matcher>,
+    )>[
+      (
+        'deleting the page on screen',
+        'the editor closes',
+        (container, _) =>
+            container.read(strategyProvider.notifier).closeStrategy(
+                  asked: container
+                      .read(strategyProvider.notifier)
+                      .askedByTheUserNow(),
+                ),
+        (strategies) => strategies.deletePage('a'),
+        false,
+        [isA<PageChangeNotSavedFace>()],
+      ),
+      (
+        'adding a page',
+        'edit access goes',
+        (_, repository) =>
+            repository.shells.add(_shell(['a', 'b'], role: 'viewer')),
+        (strategies) => strategies.addPage(),
+        (unsavedEdits: false, waitingForCloud: false, notSaved: true),
+        [],
+      ),
+    ]) {
+      test(
+          '$change, whose handover is still being stored when $leave, '
+          'queues nothing and says so', () async {
+        final repository = _Repository();
+        final outbox = _HeldOutbox();
+        final told = <StoreCommitFace>[];
+        final (container, _) = await desktop(
+          repository,
+          queue: StrategyOpQueueNotifier.new,
+          overrides: [
+            durableStrategyOutboxStoreProvider.overrideWithValue(outbox),
+            storeEditNoticeProvider.overrideWithValue(told.add),
+          ],
+        );
+        await container.read(remoteEditorSnapshotProvider.future);
+        final strategies = container.read(strategyProvider.notifier);
+        expect(await strategies.openCloudStrategy('strategy'), isTrue);
+        repository.shells.add(_shell(['a', 'b']));
+        await pumpEventQueue();
+
+        final written = Completer<void>();
+        outbox.gate = written;
+        container.read(agentProvider.notifier).addAgent(PlacedAgent(
+              type: AgentType.jett,
+              position: const Offset(300, 300),
+              id: 'edited-here',
+            ));
+        strategies.setUnsaved();
+        await pumpEventQueue();
+        final changing = make(strategies);
+        await pumpEventQueue();
+        leaving(container, repository);
+        await pumpEventQueue();
+        written.complete();
+
+        expect(await changing, answered);
+        expect(told, toldOf);
+        expect(
+          outbox.load().records.where(
+                (record) => isPageChangeOp(record.pending.op),
+              ),
+          isEmpty,
+        );
+      });
+    }
+
     test(
         'the save the exit guard waits for stores an edit whose durable write '
         'is held for the strategy it was made on, before another one opens '
@@ -2120,6 +2197,7 @@ RemoteStrategyShell _shell(
   List<String> pageIds, {
   int revision = 1,
   String publicId = 'strategy',
+  String role = 'owner',
 }) =>
     RemoteStrategyShell(
       header: RemoteStrategyHeader(
@@ -2129,7 +2207,7 @@ RemoteStrategyShell _shell(
         revision: revision,
         createdAt: DateTime.utc(2026),
         updatedAt: DateTime.utc(2026),
-        role: 'owner',
+        role: role,
       ),
       pages: [
         for (final id in pageIds) _remotePage(id, strategyPublicId: publicId),
