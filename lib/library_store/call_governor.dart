@@ -156,16 +156,13 @@ final class CallGovernor {
     required SenderTiming timing,
     required StoreBatchSend send,
     required DateTime Function() clock,
-    required String? Function() editorShows,
   })  : _reads = reads,
         _send = send,
         _timing = timing,
-        _clock = clock,
-        _editorShows = editorShows;
+        _clock = clock;
 
   final StoreReads _reads;
   final StoreBatchSend _send;
-  final String? Function() _editorShows;
   final SenderTiming _timing;
   final DateTime Function() _clock;
 
@@ -229,7 +226,7 @@ final class CallGovernor {
 
   bool accessStopped(String id, Snapshot snap) => switch (checks(id, snap)) {
         final checks? =>
-          _editorShows() != id && _timing.accessAfter(checks.count) == null,
+          _opened != id && _timing.accessAfter(checks.count) == null,
         null => false,
       };
 
