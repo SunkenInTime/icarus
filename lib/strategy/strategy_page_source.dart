@@ -149,6 +149,16 @@ final storeEditNoticeProvider = Provider<void Function(StoreCommitFace face)>(
   },
 );
 
+final storeCanOwnEditorsProvider = Provider<bool>(
+  (ref) =>
+      !kIsWeb &&
+      switch (ref.watch(cloudStoreSwitchProvider)) {
+        CloudStoreSend(:final ownsEditor) => ownsEditor,
+        CloudStoreOff() => false,
+      } &&
+      ref.watch(libraryStoreSwitchProvider) is StoreSwitchStore,
+);
+
 final storeOwnedProvider = NotifierProvider<StoreOwnership, StoreOwned?>(
   StoreOwnership.new,
 );
@@ -239,7 +249,9 @@ class StoreOwnership extends Notifier<StoreOwned?> {
         subject == null ||
         StoreReadRole.of(role)?.edits != true ||
         ref.read(shareLinkViewProvider)?.strategyPublicId == strategyId ||
-        ref.read(strategyOpQueueProvider.notifier).holdsWorkFor(strategyId)) {
+        ref
+            .read(strategyOpQueueProvider.notifier)
+            .holdsWorkFor(strategyId, accountId: subject)) {
       return null;
     }
     sender.adopt(strategyId);

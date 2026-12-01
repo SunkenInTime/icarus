@@ -244,11 +244,48 @@ Future<String> expectCanvasHeld(ProviderContainer c, Duration within) async {
 
 final _serverAsRemembered = <String, String>{};
 
+String expectOpenPath(ProviderContainer c, String path) {
+  if (path != 'old' && path != 'store') {
+    throw ArgumentError.value(path, 'expectOpenPath', 'old or store');
+  }
+  final open = c.read(strategyProvider).strategyId;
+  if (open == null) throw StateError('no strategy is open');
+  final owned = c.read(storeOwnedProvider)?.strategyId == open;
+  final oldWork = c
+      .read(strategyOpQueueProvider.notifier)
+      .holdsWorkFor(open, accountId: c.read(authProvider).user?.id);
+  final shown = owned ? 'store' : 'old';
+  if (shown != path) {
+    throw StateError('$open opened on the $shown path, not the $path path; '
+        'the old outbox holds work for it: $oldWork');
+  }
+  return 'OPENPATH $open opened on the $path path; the old outbox holds work '
+      'for it: $oldWork';
+}
+
+Future<String> waitOldOutboxEmpty(ProviderContainer c, int seconds) async {
+  final open = c.read(strategyProvider).strategyId;
+  if (open == null) throw StateError('no strategy is open');
+  final accountId = c.read(authProvider).user?.id;
+  final queue = c.read(strategyOpQueueProvider.notifier);
+  final until = DateTime.now().add(Duration(seconds: seconds));
+  while (queue.holdsWorkFor(open, accountId: accountId)) {
+    if (DateTime.now().isAfter(until)) {
+      throw StateError('the old outbox still holds work for $open after '
+          '$seconds s');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+  }
+  return 'OLDOUTBOX holds nothing for $open';
+}
+
 String expectOldQueueEmpty(ProviderContainer c) {
   final open = c.read(strategyProvider).strategyId;
   if (open == null) throw StateError('no strategy is open');
   final queue = c.read(strategyOpQueueProvider);
-  final holds = c.read(strategyOpQueueProvider.notifier).holdsWorkFor(open);
+  final holds = c
+      .read(strategyOpQueueProvider.notifier)
+      .holdsWorkFor(open, accountId: c.read(authProvider).user?.id);
   final refused = [
     for (final entry in c.read(inAppDebugProvider))
       if (entry.source == 'strategy_op_queue:store_owned') entry.message,

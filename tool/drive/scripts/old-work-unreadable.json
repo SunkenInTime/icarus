@@ -1,0 +1,14 @@
+[
+  {"wait": 10},
+  {"tapIcon": "x", "optional": true},
+  {"resize": [1600, 900]},
+  {"signIn": true},
+  {"wait": 4},
+  {"openShareLink": "{out}/../old-work-offline/edit-code.txt"},
+  {"wait": 10},
+  {"tapIcon": "x", "optional": true},
+  {"storeExpect": true},
+  {"expectSyncTooltip": "Synced", "seconds": 60},
+  {"writeUnreadableOldWork": "{run}"},
+  {"exit": 1}
+]

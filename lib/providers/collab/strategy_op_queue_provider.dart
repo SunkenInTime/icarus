@@ -24,6 +24,8 @@ import 'package:icarus/strategy/strategy_page_source.dart'
 import 'package:uuid/uuid.dart';
 import 'package:icarus/services/cloud_usage_meter.dart';
 import 'package:icarus/services/product_metrics.dart';
+import 'package:icarus/config/drive_build.dart';
+import 'package:icarus/library_store/held_reads.dart' show LostOldAnswers;
 
 class StrategyOutboxSession {
   const StrategyOutboxSession({
@@ -673,6 +675,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     bool flushImmediately = false,
     SeenPage? seenPage,
   }) async {
+    if (_refusedForTheStore('A change')) return;
     final writes = <OutboxWrite>[];
     final byPage = <String, Map<EntitySyncKey, StrategyOp>>{};
     for (final op in ops) {
@@ -1154,6 +1157,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     StrategyOp op, {
     bool flushImmediately = false,
   }) async {
+    if (_refusedForTheStore('A change')) return false;
     final key = EntitySyncKey.forStrategyOp(op)!;
     final canvasSession = _canvasSession;
     final madeLive = liveStamp;
@@ -1198,12 +1202,27 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
         ));
   }
 
-  bool holdsWorkFor(String strategyPublicId) =>
-      !state.outboxIsReliable ||
-      _recordsByStorageKey.values
-          .any((record) => record.strategyPublicId == strategyPublicId) ||
-      _uncertainDurableIntents.values
-          .any((record) => record.strategyPublicId == strategyPublicId);
+  bool _refusedForTheStore(String what) {
+    final storeOwned = ref.read(storeOwnedProvider)?.strategyId;
+    if (storeOwned == null || storeOwned != state.strategyPublicId) {
+      return false;
+    }
+    AppErrorReporter.reportError(
+      '$what of $storeOwned, which the store owns, was written to the old '
+      'cloud queue; nothing was queued.',
+      source: 'strategy_op_queue:store_owned',
+      promptUser: false,
+    );
+    return true;
+  }
+
+  bool holdsWorkFor(String strategyPublicId, {required String? accountId}) =>
+      !state.durableLoaded ||
+      state.hasDurabilityFailure ||
+      [..._recordsByStorageKey.values, ..._uncertainDurableIntents.values]
+          .any((record) =>
+              record.accountId == accountId &&
+              record.strategyPublicId == strategyPublicId);
 
   Future<OutboxWrite> syncDesiredOpsForPage({
     required String pageId,
@@ -1212,14 +1231,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     bool flushImmediately = false,
     int? madeLive = _judgeLiveNow,
   }) {
-    final storeOwned = ref.read(storeOwnedProvider)?.strategyId;
-    if (storeOwned != null && storeOwned == state.strategyPublicId) {
-      AppErrorReporter.reportError(
-        'A page of $storeOwned, which the store owns, was written to the old '
-        'cloud queue; nothing was queued.',
-        source: 'strategy_op_queue:store_owned',
-        promptUser: false,
-      );
+    if (_refusedForTheStore('A page')) {
       return Future.value(OutboxWrite.failed);
     }
     final canvasSession = _canvasSession;
@@ -2343,6 +2355,9 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
           // batch's own account, not whoever is signed in then.
           accountSubject: batch.first.accountId,
         );
+        if (driveBuild && LostOldAnswers.take()) {
+          throw StateError('the driver lost the answer to this batch');
+        }
         await _applyAcksForRecords(batch, acks);
       }
       batchSucceeded = true;
@@ -3763,6 +3778,14 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     if (!_publishWaits) return;
     _publishWaits = false;
     _refreshActiveQueueView();
+  }
+
+  Future<void> get writesIdle async {
+    while (true) {
+      final tail = _writeTail;
+      await tail;
+      if (identical(tail, _writeTail)) return;
+    }
   }
 
   Future<T> _serializeWrite<T>(Future<T> Function() action) {

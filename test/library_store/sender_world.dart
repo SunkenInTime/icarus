@@ -713,6 +713,10 @@ final class _Shows {
   String? value;
 }
 
+final class _OldWork {
+  bool Function(String strategyId, String? accountId) first = (_, __) => false;
+}
+
 final class _Reconnects {
   var count = 0;
   void Function()? then;
@@ -875,6 +879,10 @@ final class World {
   late OnOff clockThrows;
   late _Slept _slept;
   late _Shows _shows;
+  late _OldWork _oldWork;
+
+  set oldWorkFirst(bool Function(String strategyId, String? accountId) first) =>
+      _oldWork.first = first;
   late _Reconnects _reconnects;
 
   int get reconnects => _reconnects.count;
@@ -961,6 +969,7 @@ final class World {
     final clockThrows = OnOff();
     final slept = _Slept();
     final shows = _Shows();
+    final oldWork = _OldWork();
     final reconnects = _Reconnects();
     final engine = RefusingEngine(MemoryEngine(storage ?? MemoryStorage()));
     LibraryStore? store;
@@ -1006,6 +1015,7 @@ final class World {
         return async.elapsed - slept.value;
       },
       recordsConnectionLost: () => !dropsConnectionLost.value,
+      oldWorkFirst: (strategy, account) => oldWork.first(strategy, account),
       reconnect: () async {
         reconnects.count++;
         reconnects.then?.call();
@@ -1018,6 +1028,7 @@ final class World {
       ..clockThrows = clockThrows
       .._slept = slept
       .._shows = shows
+      .._oldWork = oldWork
       .._reconnects = reconnects
       .._account = inputs.account
       .._connection = inputs.connection

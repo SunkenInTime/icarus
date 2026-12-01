@@ -39,12 +39,15 @@ import 'package:icarus_library/icarus_library.dart'
         CommitRefusal,
         Committed,
         LibraryStore,
+        LiveElement,
         MemoryStorage,
+        NeedsUser,
         Released,
         SaveInDoubt,
         Saving,
         StorageExisted;
-import 'package:icarus_library/icarus_library.dart' as store show ElementAddOp;
+import 'package:icarus_library/icarus_library.dart' as store
+    show ElementAddOp, ElementPatchOp;
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 import '../opens_now_support.dart';
@@ -156,6 +159,9 @@ final class _OldQueueServer extends ConvexStrategyRepository {
   _OldQueueServer(super.api);
 
   var accepts = false;
+  var refuses = false;
+  Completer<void>? answersLater;
+  void Function()? lands;
   final sent = <String>[];
 
   @override
@@ -166,7 +172,18 @@ final class _OldQueueServer extends ConvexStrategyRepository {
     String? accountSubject,
   }) async {
     sent.add(strategyPublicId);
+    await answersLater?.future;
     if (!accepts) throw const SocketException('the old queue is offline');
+    if (refuses) {
+      return [
+        for (final op in ops)
+          RejectedOpAck(
+            opId: op.opId,
+            rejectionReason: OpRejectionReason.revisionMismatch,
+          ),
+      ];
+    }
+    lands?.call();
     return [for (final op in ops) AppliedOpAck(opId: op.opId, revision: 9)];
   }
 }
@@ -238,11 +255,13 @@ class _Strategies extends StrategyProvider {
 DurableOutboxRecord _oldOutboxRecord({
   String strategy = strategyId,
   DurableOutboxStatus status = DurableOutboxStatus.queued,
+  String element = 'a1',
+  int attempts = 0,
 }) {
   final at = DateTime.utc(2026, 11, 20);
   final op = ElementPatchOp(
     opId: 'old-$strategy-${status.name}',
-    elementPublicId: 'a1',
+    elementPublicId: element,
     pagePublicId: pageId,
     payload: const {'value': 'kept'},
     expectedElementRevision: 1,
@@ -250,8 +269,8 @@ DurableOutboxRecord _oldOutboxRecord({
   return DurableOutboxRecord(
     accountId: servedAccount.subject,
     strategyPublicId: strategy,
-    entityKey: const EntitySyncKey.element(pageId, 'a1'),
-    pending: PendingOp(op: op, clientId: 'old-client'),
+    entityKey: EntitySyncKey.element(pageId, element),
+    pending: PendingOp(op: op, clientId: 'old-client', attempts: attempts),
     status: status,
     createdAt: at,
     updatedAt: at,
@@ -272,11 +291,14 @@ final class _Editor {
     List<DurableOutboxRecord> outbox = const [],
     CloudStoreSwitch cloud = const CloudStoreSend(ownsEditor: true),
     bool libraryReady = false,
+    Completer<void>? answersLater,
+    MemoryDurableStrategyOutboxStore? outboxStore,
   }) {
     TestWidgetsFlutterBinding.ensureInitialized();
     final server = _TwoStrategiesServer(world);
-    final oldQueue = _OldQueueServer(IcarusConvexApi(server));
-    final store = MemoryDurableStrategyOutboxStore();
+    final oldQueue = _OldQueueServer(IcarusConvexApi(server))
+      ..answersLater = answersLater;
+    final store = outboxStore ?? MemoryDurableStrategyOutboxStore();
     for (final record in outbox) {
       unawaited(store.put(record));
     }
@@ -302,6 +324,9 @@ final class _Editor {
         libraryStoreProvider.overrideWith(() => _WorldLibrary(world.store)),
     ]);
     container.read(storeLiveResultsProvider).attach(world.sender);
+    final oldWork = container.read(oldOutboxWorkProvider);
+    world.oldWorkFirst = oldWork.holds;
+    oldWork.changes(world.sender.wake);
     container.read(strategyOpQueueProvider);
     container.read(remoteEditorSnapshotProvider);
     world.settle();
@@ -374,8 +399,9 @@ final class _Editor {
 
   StrategySaveState get saveState => container.read(strategySaveStateProvider);
 
-  bool get oldQueueHoldsWork =>
-      container.read(strategyOpQueueProvider.notifier).holdsWorkFor(strategyId);
+  bool get oldQueueHoldsWork => container
+      .read(strategyOpQueueProvider.notifier)
+      .holdsWorkFor(strategyId, accountId: servedAccount.subject);
 
   List<String> get senderCalls => [
         for (final call in world.server.readCalls)
@@ -387,6 +413,32 @@ final class _Editor {
   void dispose() {
     container.dispose();
     world.settle();
+  }
+}
+
+final class _GatedOutbox extends MemoryDurableStrategyOutboxStore {
+  Completer<void>? gate;
+
+  @override
+  Future<void> put(DurableOutboxRecord record) async {
+    await gate?.future;
+    return super.put(record);
+  }
+}
+
+final class _HoldingOldQueue extends StrategyOpQueueNotifier {
+  var holding = true;
+
+  @override
+  StrategyOpQueueState build() => const StrategyOpQueueState();
+
+  @override
+  bool holdsWorkFor(String strategyPublicId, {required String? accountId}) =>
+      holding && strategyPublicId == strategyId;
+
+  void drained() {
+    holding = false;
+    state = state.copyWith(isFlushing: false);
   }
 }
 
@@ -497,6 +549,27 @@ void main() {
   });
 
   test(
+      'a strategy with unsent work in the old outbox opens on the old path, '
+      'also when the store holds unsent work for it', () {
+    inWorld((world) {
+      final editor = _Editor.over(world, outbox: [_oldOutboxRecord()]);
+      expect(editor.open(), isTrue);
+      expect(editor.owned, isNull);
+      editor.dispose();
+    });
+    inWorld((world) {
+      world.sender.hold('the store\'s rename waits');
+      world.commitRename(strategyId, 'store-rename');
+      final editor = _Editor.over(world, outbox: [_oldOutboxRecord()]);
+      expect(editor.open(), isTrue);
+      expect(editor.owned, isNull);
+      expect(editor.oldQueueHoldsWork, isTrue);
+      expect(world.queueLength(), 1);
+      editor.dispose();
+    });
+  });
+
+  test(
       'a write to the old queue for the store-owned strategy is refused and '
       'reported, and nothing is kept or sent; the page on screen is handed to '
       'nothing', () {
@@ -521,6 +594,180 @@ void main() {
       }).then((value) => write = value);
       world.settle();
       expect(write, OutboxWrite.failed);
+      expect(_tripwireReports(), hasLength(1));
+      expect(editor.oldQueueHoldsWork, isFalse);
+      expect(editor.oldQueue.sent, isEmpty);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'with work in both queues the strategy opens on the old path and the '
+      'store sends nothing while the old queue holds work; once the old change '
+      'has landed, the store\'s edit goes out with the strategy still open '
+      'there, checked against the version it was made on, and comes back '
+      'held; the player\'s next edit there goes out through the old sender',
+      () {
+    inWorld((world) {
+      final element = world.firstElement();
+      final answers = Completer<void>();
+      final order = <String>[];
+      final storeSends = <ServerCall>[];
+      world.commitMove(1);
+      final editor = _Editor.over(
+        world,
+        outbox: [_oldOutboxRecord(element: element.publicId)],
+        answersLater: answers,
+      );
+      editor.oldQueue.lands = () {
+        order.add('old change landed');
+        world.teammateMoves(1);
+      };
+      world.server.onCall = (call) {
+        if (call.strategyId != strategyId) return;
+        order.add('store sent');
+        storeSends.add(call);
+      };
+      expect(editor.open(), isTrue);
+      expect(editor.owned, isNull);
+      world.settle(const Duration(seconds: 15));
+      expect(order, isEmpty);
+      expect(world.queueLength(), 1);
+
+      editor.oldQueue.accepts = true;
+      answers.complete();
+      world.settle(const Duration(seconds: 30));
+      expect(editor.oldQueueHoldsWork, isFalse);
+      expect(order, ['old change landed', 'store sent']);
+      final sent = storeSends.single.ops.single as store.ElementPatchOp;
+      expect(sent.expectedElementRevision, element.revision);
+      expect(storeSends.single.unchecked, isEmpty);
+      final onServer = world.server.rows[strategyId]!.element(element.publicId)!
+          as LiveElement;
+      expect(onServer.payload.data.toJson()['position'],
+          {'dx': 601.0, 'dy': 551.0});
+      expect(world.views().map((view) => view.state), [isA<NeedsUser>()]);
+
+      editor.oldQueue.lands = null;
+      final oldSends = editor.oldQueue.sent.length;
+      editor.container
+          .read(strategyOpQueueProvider.notifier)
+          .enqueueOffCanvas(_oldOutboxRecord(element: 'c1').pending.op);
+      world.settle(const Duration(seconds: 30));
+      expect(editor.oldQueue.sent.length, greaterThan(oldSends));
+      expect(storeSends, hasLength(1));
+      editor.dispose();
+    });
+  });
+
+  test(
+      'an old change refused for a conflict keeps the strategy on the old path '
+      'with the old answers and the store sending nothing; once the player has '
+      'answered, the store\'s edit is sent', () {
+    inWorld((world) {
+      final element = world.firstElement();
+      final storeSends = <ServerCall>[];
+      world.commitMove(1);
+      final editor = _Editor.over(
+        world,
+        outbox: [_oldOutboxRecord(element: element.publicId)],
+      );
+      editor.oldQueue
+        ..accepts = true
+        ..refuses = true;
+      world.server.onCall = (call) {
+        if (call.strategyId == strategyId) storeSends.add(call);
+      };
+      expect(editor.open(), isTrue);
+      expect(editor.owned, isNull);
+      world.settle(const Duration(seconds: 30));
+      final queue = editor.container.read(strategyOpQueueProvider);
+      expect(queue.attentionByEntityKey, hasLength(1));
+      expect(editor.oldQueueHoldsWork, isTrue);
+      expect(storeSends, isEmpty);
+
+      editor.container
+          .read(strategyOpQueueProvider.notifier)
+          .discardRejected(queue.attentionByEntityKey.keys.toSet());
+      world.settle(const Duration(seconds: 30));
+      expect(editor.oldQueueHoldsWork, isFalse);
+      expect(storeSends, hasLength(1));
+      editor.dispose();
+    });
+  });
+
+  test(
+      'an old change that lands while the store holds nothing for the strategy '
+      'is what the store draws at the next store-owned open, and the store '
+      'asks nothing', () {
+    inWorld((world) {
+      final element = world.firstElement();
+      final editor = _Editor.over(
+        world,
+        outbox: [_oldOutboxRecord(element: element.publicId)],
+      );
+      editor.oldQueue.lands = () => world.teammateMoves(1);
+      editor.oldQueue.accepts = true;
+      expect(editor.open(), isTrue);
+      expect(editor.owned, isNull);
+      world.settle(const Duration(seconds: 30));
+      expect(editor.oldQueue.sent, contains(strategyId));
+      expect(editor.oldQueueHoldsWork, isFalse);
+      editor.close();
+
+      expect(editor.open(), isTrue);
+      expect(editor.owned?.strategyId, strategyId);
+      world.settle(const Duration(seconds: 15));
+      expect(world.firstElement().payload.data.toJson()['position'],
+          {'dx': 601.0, 'dy': 551.0});
+      expect(world.queueLength(), 0);
+      expect(world.views(), isEmpty);
+      editor.dispose();
+    });
+  });
+
+  test(
+      'a strategy change queued for the store-owned strategy through '
+      'enqueueAll is refused and reported, and nothing is kept or sent', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      editor.open();
+      editor.container.read(strategyOpQueueProvider.notifier).enqueueAll([
+        const StrategyPatchOp(
+          opId: 'rename-through-old-queue',
+          payload: {'name': 'Renamed'},
+          expectedStrategyRevision: 1,
+        ),
+      ]);
+      world.settle();
+      expect(_tripwireReports(), hasLength(1));
+      expect(
+        [
+          for (final entry in appProviderContainer.read(inAppDebugProvider))
+            if (entry.source?.startsWith('strategy_op_queue') ?? false)
+              entry.message,
+        ],
+        hasLength(1),
+      );
+      expect(editor.oldQueueHoldsWork, isFalse);
+      expect(editor.oldQueue.sent, isEmpty);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a change queued for the store-owned strategy off the canvas is refused, '
+      'reported, and answered as not kept', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      editor.open();
+      bool? kept;
+      editor.container
+          .read(strategyOpQueueProvider.notifier)
+          .enqueueOffCanvas(_oldOutboxRecord().pending.op)
+          .then((value) => kept = value);
+      world.settle();
+      expect(kept, isFalse);
       expect(_tripwireReports(), hasLength(1));
       expect(editor.oldQueueHoldsWork, isFalse);
       expect(editor.oldQueue.sent, isEmpty);
@@ -902,6 +1149,212 @@ void main() {
       }, addStrategy: false);
     });
 
+    test(
+        'a record paused at its last attempt keeps today\'s path and is not '
+        'sent by itself; the old Retry sends it, and the next open is the '
+        'store\'s', () {
+      inWorld((world) {
+        final editor = _Editor.over(
+          world,
+          outbox: [
+            _oldOutboxRecord(status: DurableOutboxStatus.paused, attempts: 8),
+          ],
+        );
+        editor.oldQueue.accepts = true;
+        expect(editor.open(), isTrue);
+        expect(editor.owned, isNull);
+        world.settle(const Duration(minutes: 2));
+        expect(editor.oldQueueHoldsWork, isTrue);
+        expect(editor.oldQueue.sent, isEmpty);
+        expect(
+          editor.container.read(strategyOpQueueProvider).pausedByEntityKey,
+          hasLength(1),
+        );
+
+        final queue = editor.container.read(strategyOpQueueProvider.notifier);
+        unawaited(queue
+            .retryPaused(flushImmediately: false)
+            .then((_) => queue.flushNow()));
+        world.settle(const Duration(seconds: 30));
+        expect(editor.oldQueue.sent, contains(strategyId));
+        expect(editor.oldQueueHoldsWork, isFalse);
+        editor.close();
+        editor.open();
+        expect(editor.owned?.strategyId, strategyId);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'an old write still being saved when the strategy opens again keeps '
+        'it on the old path: the open waits for the write', () {
+      inWorld((world) {
+        final outbox = _GatedOutbox();
+        final editor = _Editor.over(
+          world,
+          outbox: [_oldOutboxRecord(element: 'b1')],
+          outboxStore: outbox,
+        );
+        editor.oldQueue.accepts = true;
+        expect(editor.open(), isTrue);
+        expect(editor.owned, isNull);
+        world.settle(const Duration(seconds: 30));
+        expect(editor.oldQueueHoldsWork, isFalse);
+
+        outbox.gate = Completer<void>();
+        bool? kept;
+        editor.container
+            .read(strategyOpQueueProvider.notifier)
+            .enqueueOffCanvas(_oldOutboxRecord(element: 'c1').pending.op)
+            .then((value) => kept = value);
+        world.async.flushMicrotasks();
+        expect(kept, isNull);
+        editor.close();
+        world.openInEditor(strategyId);
+        bool? opened;
+        editor.strategies
+            .openCloudStrategy(strategyId)
+            .then((value) => opened = value);
+        world.settle(const Duration(seconds: 2));
+        expect(kept, isNull);
+        expect(editor.owned, isNull);
+
+        outbox.gate!.complete();
+        world.settle(const Duration(seconds: 2));
+        expect(kept, isTrue);
+        expect(opened, isTrue);
+        expect(editor.owned, isNull);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    for (final cloud in [
+      const CloudStoreSend(),
+      const CloudStoreSend(ownsEditor: true),
+    ]) {
+      test(
+          'an old write held when the strategy opens: the open '
+          '${cloud.ownsEditor ? 'waits for it before deciding' : 'does not wait, where the store cannot own an editor'}',
+          () {
+        inWorld((world) {
+          final outbox = _GatedOutbox();
+          final editor = _Editor.over(world, cloud: cloud, outboxStore: outbox);
+          final queue = editor.container.read(strategyOpQueueProvider.notifier);
+          queue.setActiveStrategy(strategyId, accountId: servedAccount.subject);
+          outbox.gate = Completer<void>();
+          bool? kept;
+          queue
+              .enqueueOffCanvas(_oldOutboxRecord(element: 'c1').pending.op)
+              .then((value) => kept = value);
+          world.async.flushMicrotasks();
+
+          world.openInEditor(strategyId);
+          unawaited(editor.strategies.openCloudStrategy(strategyId));
+          world.settle(const Duration(seconds: 2));
+          bool watching() => editor.server.calls
+              .any((call) => call.startsWith('subscribeStamped'));
+          expect(kept, isNull);
+          expect(watching(), !cloud.ownsEditor);
+
+          outbox.gate!.complete();
+          world.settle(const Duration(seconds: 2));
+          expect(kept, isTrue);
+          expect(editor.owned, isNull);
+          expect(watching(), isTrue);
+          editor.dispose();
+        }, addStrategy: false);
+      });
+    }
+
+    test(
+        'an old write that starts while the open is already waiting is waited '
+        'for too, and keeps the strategy on the old path', () {
+      inWorld((world) {
+        final outbox = _GatedOutbox();
+        final editor = _Editor.over(world, outboxStore: outbox);
+        final queue = editor.container.read(strategyOpQueueProvider.notifier);
+        final first = Completer<void>();
+        outbox.gate = first;
+        queue.setActiveStrategy('hand-2', accountId: servedAccount.subject);
+        unawaited(queue.enqueueOffCanvas(
+          _oldOutboxRecord(strategy: 'hand-2', element: 'b1').pending.op,
+        ));
+        world.async.flushMicrotasks();
+
+        world.openInEditor(strategyId);
+        unawaited(editor.strategies.openCloudStrategy(strategyId));
+        world.settle(const Duration(seconds: 2));
+        expect(editor.owned, isNull);
+
+        bool? kept;
+        queue
+            .enqueueOffCanvas(_oldOutboxRecord(element: 'c1').pending.op)
+            .then((value) => kept = value);
+        final second = Completer<void>();
+        outbox.gate = second;
+        first.complete();
+        world.settle(const Duration(seconds: 2));
+        expect(kept, isNull);
+        expect(editor.owned, isNull);
+
+        second.complete();
+        world.settle(const Duration(seconds: 2));
+        expect(kept, isTrue);
+        expect(editor.owned, isNull);
+        expect(editor.oldQueueHoldsWork, isTrue);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'the sender\'s steps read no providers: one that runs while the '
+        'editor\'s open state is stale at an open, and the ones after the '
+        'editor\'s container is gone, all go on', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        editor.close();
+        world.commitMove(1);
+
+        world.sender.wake();
+        world.openInEditor(strategyId);
+        unawaited(editor.strategies.openCloudStrategy(strategyId));
+        world.settle(const Duration(seconds: 15));
+
+        expect(editor.owned?.strategyId, strategyId);
+        expect(world.queueLength(), 0);
+        expect(world.sender.busy, isFalse);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'once the old-outbox work is disposed, no change in the old queue '
+        'reaches its listeners', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        var told = 0;
+        editor.container.read(oldOutboxWorkProvider).changes(() => told++);
+        final queue = editor.container.read(strategyOpQueueProvider.notifier);
+        queue.setActiveStrategy(otherStrategy,
+            accountId: servedAccount.subject);
+        unawaited(queue.enqueueOffCanvas(
+          _oldOutboxRecord(strategy: otherStrategy, element: 'b1').pending.op,
+        ));
+        world.settle(const Duration(seconds: 2));
+        expect(told, greaterThan(0));
+
+        editor.container.invalidate(oldOutboxWorkProvider);
+        final before = told;
+        unawaited(queue.enqueueOffCanvas(
+          _oldOutboxRecord(strategy: otherStrategy, element: 'b2').pending.op,
+        ));
+        world.settle(const Duration(seconds: 2));
+        expect(told, before);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
     test('under send the store never owns it', () {
       inWorld((world) {
         final editor = _Editor.over(world, cloud: const CloudStoreSend());
@@ -940,6 +1393,9 @@ void main() {
           () => start.add(world.async.elapsed),
         ),
         storeOwnedProvider.overrideWith(() => _Owned(owner)),
+        oldOutboxWorkProvider.overrideWithValue(
+          OldOutboxWork(holds: (_, __) => false, changes: (_) => () {}),
+        ),
       ]);
       final sender = container
           .read(cloudSenderProvider.notifier)
@@ -958,5 +1414,60 @@ void main() {
       container.dispose();
       world.settle();
     }, addStrategy: false);
+  });
+
+  test(
+      'the app\'s sender asks the old queue through the app\'s own wiring: '
+      'it sends nothing for a strategy the old queue holds work for, and sends '
+      'once the old queue says it is empty', () {
+    inWorld((world) {
+      world.sender.dispose();
+      final open = StateProvider<String?>((ref) => null);
+      final owner = StateProvider<StoreOwned?>((ref) => null);
+      final container = ProviderContainer(overrides: [
+        cloudStoreSwitchProvider
+            .overrideWithValue(const CloudStoreSend(ownsEditor: true)),
+        storeBatchSendProvider.overrideWithValue(world.server.send),
+        convexSignInsProvider.overrideWithValue(const Stream.empty()),
+        storeReadsProvider.overrideWithValue(world.server.reads),
+        storeGenerationProvider.overrideWithValue(world.server.generation),
+        senderEditorProvider.overrideWithValue(open),
+        senderSignInWatchProvider
+            .overrideWithValue(Provider<Object?>((ref) => null)),
+        senderConnectionProvider.overrideWithValue(() => 1),
+        convexConnectionSnapshotProvider.overrideWith((ref) => true),
+        authChangesProvider.overrideWithValue(
+          () => (changes: 1, authenticated: true, subject: 'account-a'),
+        ),
+        cloudSenderClockProvider.overrideWithValue(
+          () => start.add(world.async.elapsed),
+        ),
+        storeOwnedProvider.overrideWith(() => _Owned(owner)),
+        strategyOpQueueProvider.overrideWith(_HoldingOldQueue.new),
+      ]);
+      container
+          .read(cloudSenderProvider.notifier)
+          .begin(world.store, build: 'test-build');
+      container.read(owner.notifier).state =
+          StoreOwned(strategyId, world.store, servedAccount);
+      container.read(open.notifier).state = strategyId;
+      world.settle(const Duration(seconds: 15));
+      final sends = world.server.calls.length;
+      world.commitMove(1);
+      world.settle(const Duration(seconds: 15));
+      expect(world.server.calls.skip(sends), isEmpty);
+
+      (container.read(strategyOpQueueProvider.notifier) as _HoldingOldQueue)
+          .drained();
+      world.settle(const Duration(seconds: 15));
+      expect(
+        [for (final call in world.server.calls.skip(sends)) call.opIds],
+        [
+          ['move-1'],
+        ],
+      );
+      container.dispose();
+      world.settle();
+    });
   });
 }

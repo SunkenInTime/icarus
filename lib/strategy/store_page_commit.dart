@@ -270,6 +270,13 @@ final class OtherPagesNotSavedFace extends StoreCommitFace {
   String words(AppLocalizations l10n) => l10n.storeOtherPagesNotSaved;
 }
 
+final class OtherPagesNotAppliedFace extends StoreCommitFace {
+  const OtherPagesNotAppliedFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeOtherPagesNotApplied;
+}
+
 final class OtherPagesInDoubtFace extends StoreCommitFace {
   const OtherPagesInDoubtFace();
 

@@ -13,7 +13,7 @@ Windows with tool/drive/build.ps1 and run.ps1. tool/drive/README.md says more.
   dart tool/drive/linux.dart run --script FILE [--account EMAIL]
       [--companion FILE] [--companion-account EMAIL] [--exe DIR] [--out DIR]
       [--accounts-file FILE] [--accounts-host HOST] [--timeout-seconds N]
-      [--hive-store DIR] [--library-store off|store]
+      [--hive-store DIR] [--session-from FILE] [--library-store off|store]
       [--cloud-store send|own] [--second-account EMAIL]
       [--kill-after-seconds S] [--main-scope UNIT] [--companion-scope UNIT]
       [--ends-by close]
@@ -31,7 +31,9 @@ run     Runs --script, and --companion beside it when given, against the
         that file on --accounts-host (default windows). They only reach the
         app's environment.
         --hive-store starts the main instance on a copy of DIR, which is
-        never opened itself. --library-store passes --library-store=VALUE to
+        never opened itself. --session-from starts it signed in with the
+        session a run before it saved (that run's session-main.json), so
+        it can start offline still signed in. --library-store passes --library-store=VALUE to
         every instance. store moves the library into the store once, as the app will when it
         runs on the store, and leaves the Hive files as they were; with
         store, the run also fails when an instance's Hive library files
@@ -202,6 +204,7 @@ Future<void> main(List<String> args) async {
           'accounts-host',
           'timeout-seconds',
           'hive-store',
+          'session-from',
           'library-store',
           'cloud-store',
           'second-account',
@@ -408,6 +411,12 @@ Future<int> runScripts(Map<String, String> options) async {
     throw UsageError('${out.path} is not empty; give each run a new --out');
   }
   Directory('${out.path}/signals').createSync();
+  if (options['session-from'] case final String session) {
+    if (!File(session).existsSync()) {
+      throw UsageError('No session file at $session');
+    }
+    File(session).copySync('${out.path}/session-main.json');
+  }
   if (options['hive-store'] case final String seed) {
     if (!Directory(seed).existsSync()) {
       throw UsageError('No Hive store at $seed');

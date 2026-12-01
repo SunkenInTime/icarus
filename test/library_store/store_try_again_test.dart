@@ -522,6 +522,33 @@ void main() {
     });
   }
 
+  test(
+      'once the library is served from the store at start, the store is '
+      'ready, and beginCloudSender leaves a sender in place with nothing '
+      'awaited', () async {
+    final opening = await openLibraryOnStore(
+      container,
+      launch([LibraryStoreLaunch.storeFlag, LibraryStoreLaunch.cloudSendFlag]),
+      hiveDirectory: directory.path,
+      allowsLocalLibrary: true,
+      build: 'b',
+      bringUpToDate: () async {},
+      servedAgain: counted.serve,
+      firstFrame: Future.value(),
+    );
+    expect(container.read(libraryStoreProvider), isA<LibraryStoreReady>());
+    beginCloudSender(
+      container,
+      (opening: opening, cloudSends: true),
+      build: 'b',
+    );
+    expect(container.read(cloudSenderProvider), isNotNull);
+    expect(
+      identical(container.read(cloudSenderProvider)!.store.store, store()),
+      isTrue,
+    );
+  });
+
   test('a first open that is ready starts exactly one sender', () async {
     final begun = sendersBegun();
     await open(cloud: true);

@@ -1111,13 +1111,16 @@ void main() {
 
     Future<List<(String, bool)>> afterRestart(
       CloudMediaUploadJob saved,
-      PicturesHeld store,
-    ) async {
+      PicturesHeld store, {
+      MemoryDurableStrategyOutboxStore? oldOutbox,
+      bool storeAsked = true,
+    }) async {
       final mediaStore = MemoryDurableCloudMediaOutboxStore();
       await mediaStore.put(saved);
       final asked = <Set<String>>[];
       final container = _container(
         mediaStore,
+        strategyStore: oldOutbox,
         strategyOpen: false,
         cloudReady: true,
         referenceLoader: (_, __) async => <String>{},
@@ -1131,7 +1134,7 @@ void main() {
           .read(cloudMediaUploadQueueProvider.notifier)
           .retryNow(ignoreBackoff: true);
       await Future<void>.delayed(const Duration(milliseconds: 30));
-      expect(asked, isNotEmpty);
+      if (storeAsked) expect(asked, isNotEmpty);
       return [
         for (final kept in mediaStore.load().jobs)
           (kept.assetPublicId, kept.referenceDurable),
@@ -1152,6 +1155,28 @@ void main() {
       expect(
         await afterRestart(job(referenceDurable: false), PicturesHeld.unknown),
         [('store-image', false)],
+      );
+    });
+
+    test(
+        'a staged upload that only a change waiting in the old outbox shows '
+        'is kept, though the store does not hold it', () async {
+      final oldOutbox = MemoryDurableStrategyOutboxStore();
+      await oldOutbox.put(_durableRecord(const ElementAddOp(
+        opId: 'old-add',
+        elementPublicId: 'store-image',
+        pagePublicId: 'page-a',
+        sortIndex: 0,
+        payload: {'id': 'store-image'},
+      )));
+      expect(
+        await afterRestart(
+          job(referenceDurable: false),
+          notHeld,
+          oldOutbox: oldOutbox,
+          storeAsked: false,
+        ),
+        [('store-image', true)],
       );
     });
 
