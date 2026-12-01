@@ -338,11 +338,13 @@ var _steps = 0;
 final _afterChecks = <Map<String, dynamic>>[];
 var _checked = false;
 final _misplaced = <String>{};
+final _unjudgedPages = <String>{};
 final _cloudStore = CloudStoreLog();
 
 void _logCloudStore(List<CloudStoreLine> lines) {
   for (final line in lines) {
     if (line.problem) _failedSteps++;
+    _unjudgedPages.addAll(line.unjudgedPages);
     _log(line.problem ? 'FAIL ${line.text}' : line.text);
   }
 }
@@ -419,7 +421,10 @@ Future<void> _play(DriveHost host) async {
     steps = jsonDecode(await host.readScript()) as List;
   } catch (error) {
     _log('FAIL reading ${host.script}: $error');
-    _log('SUMMARY steps=0 failed=1 flutterErrors=0 misplaced=0 PROBLEMS');
+    _log(
+      'SUMMARY steps=0 failed=1 flutterErrors=0 misplaced=0 unjudged=0 '
+      'PROBLEMS',
+    );
     await _flush();
     host.quit(0);
     return;
@@ -523,6 +528,7 @@ Future<void> _play(DriveHost host) async {
   _log(
     'SUMMARY steps=$_steps failed=$_failedSteps '
     'flutterErrors=$_flutterErrors misplaced=${_misplaced.length} '
+    'unjudged=${_unjudgedPages.length} '
     '${problems == 0 ? 'CLEAN' : 'PROBLEMS'}',
   );
   await _flush();

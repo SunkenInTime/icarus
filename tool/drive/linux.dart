@@ -153,7 +153,7 @@ bool exportsMp4(String scriptText) => RegExp(r'\.mp4"').hasMatch(scriptText);
 final _summaryLine = RegExp(r'^\d\d:\d\d:\d\d\.\d{3} SUMMARY ');
 final _cleanSummary = RegExp(
   r'^\d\d:\d\d:\d\d\.\d{3} SUMMARY '
-  r'steps=\d+ failed=0 flutterErrors=0 misplaced=0 CLEAN$',
+  r'steps=\d+ failed=0 flutterErrors=0 misplaced=0( unjudged=\d+)? CLEAN$',
 );
 
 String? lastSummary(List<String> logLines) {

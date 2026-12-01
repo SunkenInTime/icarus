@@ -195,6 +195,56 @@ int _sortOf(PageRow page) => switch (page) {
       UnreadablePage(:final sortIndex) => sortIndex ?? 1 << 31,
     };
 
+bool storeBehindOnPage({
+  required PageContent shown,
+  required PageRow page,
+  required PageSettingsRow? settings,
+  required Map<String, ElementRow> elements,
+  required Map<String, LineupGroupRow> lineupGroups,
+}) {
+  final settingsEqual = switch ((shown.settings, settings)) {
+    (SettingsStored(:final row), final sent?) => row == sent,
+    (NoSettingsStored(), null) => true,
+    _ => false,
+  };
+  if (shown.page != page ||
+      !settingsEqual ||
+      shown.unknownKinds.isNotEmpty ||
+      shown.unplaced.isNotEmpty ||
+      shown.foreignNames.isNotEmpty) {
+    return false;
+  }
+  var behind = false;
+  bool rowsBehind<T extends Row>(Map<String, T> held, Map<String, T> server) {
+    for (final key in held.keys) {
+      if (!server.containsKey(key)) return false;
+    }
+    for (final MapEntry(:key, :value) in server.entries) {
+      switch (held[key]) {
+        case null:
+          behind = true;
+        case final row when row == value:
+          break;
+        case final row:
+          final (mine, theirs) = (versionOfRow(row), versionOfRow(value));
+          if (mine == null || theirs == null || !(theirs > mine)) return false;
+          behind = true;
+      }
+    }
+    return true;
+  }
+
+  return rowsBehind(
+        {for (final row in shown.elements) row.publicId: row},
+        elements,
+      ) &&
+      rowsBehind(
+        {for (final row in shown.lineupGroups) row.publicId: row},
+        lineupGroups,
+      ) &&
+      behind;
+}
+
 List<String> pageDifferences({
   required PageContent shown,
   required PageRow page,

@@ -103,6 +103,21 @@ void main() {
   });
 
   test(
+      'a summary that counts pages the end of the run did not judge is '
+      'clean, and says how many', () {
+    const unjudged = '14:21:04.244 SUMMARY steps=70 failed=0 flutterErrors=0 '
+        'misplaced=0 unjudged=1 CLEAN';
+    expect(isCleanSummary(unjudged), isTrue);
+    expect(
+      isCleanSummary(
+        '14:21:04.244 SUMMARY steps=70 failed=1 flutterErrors=0 misplaced=0 '
+        'unjudged=1 PROBLEMS',
+      ),
+      isFalse,
+    );
+  });
+
+  test(
       'an unknown cloud store value is refused before the run makes a folder '
       'or looks for the build', () async {
     final folder = Directory.systemTemp.createTempSync('cloud_store_refused');
