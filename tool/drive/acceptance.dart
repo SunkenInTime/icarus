@@ -13,7 +13,8 @@ needs --exe, a build from tool/drive/build.ps1, and the logged-in desktop.
       [--only NAME,NAME] [--exe DIR] [--shard K/N]
   dart tool/drive/acceptance.dart --combine DIR,DIR,...
 
-The set is every script under tool/drive/scripts that never signs in, less
+The set is every script under tool/drive/scripts that can run alone (it
+neither signs in nor waits for another runner's signal), less
 those tool/drive/acceptance.json leaves out by name with a reason: those
 waiting on a decision and those that cannot run on this system. That file
 also says what each script starts on: a fixture written by
@@ -156,6 +157,9 @@ Future<void> main(List<String> args) async {
   }
 }
 
+bool runsAlone(String script) =>
+    !script.contains('"signIn"') && !script.contains('"waitSignal"');
+
 typedef AcceptanceSet = ({
   _Plan plan,
   List<String> set,
@@ -173,7 +177,7 @@ AcceptanceSet acceptanceSet(Directory repo, {required bool onWindows}) {
       .listSync()
       .whereType<File>()
       .where((file) => file.path.endsWith('.json'))
-      .where((file) => !file.readAsStringSync().contains('"signIn"'))
+      .where((file) => runsAlone(file.readAsStringSync()))
       .map((file) => file.uri.pathSegments.last.replaceAll('.json', ''))
       .toList()
     ..sort();
@@ -184,7 +188,7 @@ AcceptanceSet acceptanceSet(Directory repo, {required bool onWindows}) {
   for (final name in leftOut.keys) {
     if (!scripts.contains(name)) {
       throw _UsageError('acceptance.json leaves out $name, which is not a '
-          'script that never signs in');
+          'script that can run alone');
     }
   }
   final set = [
@@ -194,7 +198,7 @@ AcceptanceSet acceptanceSet(Directory repo, {required bool onWindows}) {
   for (final name in plan.slow.keys) {
     if (!scripts.contains(name)) {
       throw _UsageError('acceptance.json gives $name as slow, which is not a '
-          'script that never signs in');
+          'script that can run alone');
     }
   }
   final starts = {for (final name in set) name: _Start.of(plan.starts[name])};

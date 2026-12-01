@@ -58,6 +58,20 @@ void main() {
     }
   }
 
+  test(
+      'a script that signs in or waits for another runner\'s signal is not '
+      'in the set', () {
+    expect(runsAlone('[{"wait": 1}, {"signal": "done"}]'), isTrue);
+    expect(runsAlone('[{"signIn": true}]'), isFalse);
+    expect(runsAlone('[{"waitSignal": "restored"}]'), isFalse);
+    for (final onWindows in [false, true]) {
+      expect(
+        acceptanceSet(repo, onWindows: onWindows).set,
+        isNot(contains('cloud-store-send-web-reload-after')),
+      );
+    }
+  });
+
   test('a part outside 1..n is refused', () {
     expect(() => shardOf(const [], 0, 4), throwsArgumentError);
     expect(() => shardOf(const [], 5, 4), throwsArgumentError);

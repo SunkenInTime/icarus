@@ -5,12 +5,15 @@
   {"tapText": "Generated 002"},
   {"wait": 6},
   {"tapIcon": "x", "optional": true},
+  {"logUtilities": "sized"},
   {"shot": "{out}/sized.png"},
   {"tapIcon": "house300"},
   {"wait": 4},
+  {"scrollTo": "Generated 001", "at": [800, 500]},
   {"tapText": "Generated 001"},
   {"wait": 6},
   {"tapIcon": "x", "optional": true},
+  {"logUtilities": "without-size"},
   {"shot": "{out}/without-size.png"},
   {"exit": 1}
 ]
