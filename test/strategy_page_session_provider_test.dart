@@ -4622,6 +4622,74 @@ void main() {
           ?.pending
           .op is ElementAddOp;
 
+  test(
+      'old queue: a text made too big and refused, while a teammate brings '
+      'two texts to the front, asks nothing for the text neither of them '
+      'touched', () async {
+    final one = _page('page-1', 0);
+    RemotePageSnapshot pageWith(Map<String, (int, int)> placeAndRevision) =>
+        _pageSnapshot(one, elements: [
+          for (final MapEntry(key: id, value: (sortIndex, revision))
+              in placeAndRevision.entries)
+            _textElement('page-1', id, id,
+                sortIndex: sortIndex, revision: revision),
+        ]);
+    final remote = _FakeRemoteEditorNotifier(_editorSnapshot(
+      pages: [one],
+      activePage: pageWith({'a': (0, 1), 'b': (1, 1), 'c': (2, 1)}),
+    ));
+    final queue = _FakeStrategyOpQueueNotifier();
+    final container = await _cloudContainer(remote: remote, queue: queue);
+    final session = container.read(strategyPageSessionProvider.notifier);
+    await session.initializeForStrategy(
+      strategyId: 'cloud-strategy',
+      source: StrategySource.cloud,
+      selectFirstPageIfNeeded: true,
+    );
+    await _settle();
+    expect(
+        [for (final text in container.read(textProvider)) text.id],
+        ['a', 'b', 'c']);
+
+    container.read(textProvider.notifier).commitText('a', 'x' * (950 * 1024));
+    await session.handOverForSyncStatus(flushImmediately: true);
+    await _settle();
+    final sentForA = queue.everyOpAsked.whereType<ElementPatchOp>().where(
+        (op) => op.elementPublicId == 'a');
+    expect(sentForA, isNotEmpty);
+    queue.reject(sentForA.last);
+    await _settle();
+
+    remote.setSnapshot(_editorSnapshot(
+      pages: [one],
+      activePage: pageWith({'a': (3, 2), 'b': (4, 2), 'c': (2, 1)}),
+    ));
+    await _settle();
+    await session.handOverForSyncStatus(flushImmediately: true);
+    await _settle();
+    final beforeRetry = queue.everyOpAsked.length;
+    await container
+        .read(strategyOpQueueProvider.notifier)
+        .retryRejected(flushImmediately: false);
+    await session.handOverForSyncStatus(flushImmediately: true);
+    await _settle();
+
+    printOnFailure('asked ${[
+      for (final op in queue.everyOpAsked) op.toConvexJson()
+    ].map((op) => '$op'.replaceAll(RegExp('x{40,}'), 'x…'))}, '
+        'after retry from $beforeRetry, canvas '
+        '${[for (final text in container.read(textProvider)) text.id]}');
+    expect(
+      [
+        for (final op in queue.everyOpAsked)
+          if (op case ElementPatchOp(elementPublicId: 'c') ||
+              ElementAddOp(elementPublicId: 'c'))
+            op.toConvexJson(),
+      ],
+      isEmpty,
+    );
+  });
+
   test('restoring the deleted page saves the unsent stroke on it', () async {
     late _FakeRemoteEditorNotifier server;
     late RemotePage pageOne;
