@@ -1,7 +1,27 @@
 [
   {
+    "seed": 72928,
+    "cause": "#1006 (D): the model stamps a replayed answer at a snapshot from before the write it reports",
+    "failsWith": "the user was asked Instance of 'UserUsedCloud' for op21: needs user: changed by someone else since the user saw it, []"
+  },
+  {
+    "seed": 73483,
+    "cause": "#847 (cause 6), on #819's switch-on list: the resend window is counted on the device clock, so after the clock moves back an add the server forgot is sent again, refused as already_exists, and shown as refused",
+    "failsWith": "op33 is needs user: RejectedByServer(already_exists) against the server"
+  },
+  {
     "seed": 73591,
     "cause": "#1018: a put-back onto the page a queued move took the item to is not drawn there; the item stays drawn on its stored page",
     "failsWith": "page page-38, made here, does not draw ElementTarget(e1) the queue holds"
+  },
+  {
+    "seed": 73913,
+    "cause": "#1006 (F): a page delete that keeps the page's revision overwrites the model's server history at that (row, life, revision)",
+    "failsWith": "op1 justified PageTarget(page-b) at 2 with content the server did not hold then"
+  },
+  {
+    "seed": 75805,
+    "cause": "#1006 (F): a page delete that keeps the page's revision overwrites the model's server history at that (row, life, revision)",
+    "failsWith": "op15 justified PageTarget(page-a) at 2 with content the server did not hold then"
   }
 ]
