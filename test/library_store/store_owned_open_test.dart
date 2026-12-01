@@ -28,6 +28,7 @@ import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
+import 'package:icarus/providers/text_draft_provider.dart';
 import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
@@ -1632,6 +1633,97 @@ void main() {
         expect(editor.agentAt('a1'), const Offset(300, 400));
         editor.dispose();
       });
+    });
+
+    test(
+        'a side switch released after the page list says viewer changes '
+        'nothing, and the held work is the move alone', () {
+      inWorld((world) {
+        final editor = _Editor.over(world, libraryReady: true);
+        expect(editor.open(), isTrue);
+        world.server.answerWith(
+          strategyId,
+          const StoreBatchRefusedWhole(BatchRefusal.editAccessRemoved,
+              point: stampedWhenAnswered),
+        );
+        final list = viewerList(world);
+        world.settle();
+        final wasAttack = editor.container.read(mapProvider).isAttack;
+        final busy = Completer<void>();
+        unawaited(editor.container
+            .read(storeOwnedProvider.notifier)
+            .inTurn(() => busy.future));
+        editor.container
+            .read(agentProvider.notifier)
+            .updatePosition(const Offset(300, 400), 'a1');
+        world.sender
+            .liveArrived(strategyId, const ReadOfList(), servedAccount, list);
+        world.async.flushMicrotasks();
+        unawaited(editor.strategies.switchSide(allPages: true));
+        world.async.flushMicrotasks();
+        busy.complete();
+        world.settle(const Duration(seconds: 30));
+
+        expect(
+          [
+            for (final entry in world.cloud().queue.entries)
+              if (entry is store.PendingOp)
+                switch (entry.work.op) {
+                  final store.ElementPatchOp op => op.elementPublicId,
+                  final op => op.runtimeType,
+                },
+          ],
+          ['a1'],
+        );
+        expect(editor.container.read(mapProvider).isAttack, wasAttack);
+        expect(standingOf(world.cloud().queue), Standing.editAccessLost);
+        editor.dispose();
+      });
+    });
+
+    test(
+        'a text draft typed before the page list says viewer, and a keystroke '
+        'after it, stay out of the held work, which is the move alone', () {
+      inWorld((world) {
+        final editor = _Editor.over(world, libraryReady: true);
+        expect(editor.open(), isTrue);
+        world.server.answerWith(
+          strategyId,
+          const StoreBatchRefusedWhole(BatchRefusal.editAccessRemoved,
+              point: stampedWhenAnswered),
+        );
+        final list = viewerList(world);
+        world.settle();
+        final drafts = editor.container.read(textDraftProvider.notifier);
+        drafts.setDraft('text-older', 'typed while they could edit');
+        final busy = Completer<void>();
+        unawaited(editor.container
+            .read(storeOwnedProvider.notifier)
+            .inTurn(() => busy.future));
+        editor.container
+            .read(agentProvider.notifier)
+            .updatePosition(const Offset(300, 400), 'a1');
+        world.sender
+            .liveArrived(strategyId, const ReadOfList(), servedAccount, list);
+        world.async.flushMicrotasks();
+        drafts.setDraft('text-older', 'typed after the list said viewer');
+        busy.complete();
+        world.settle(const Duration(seconds: 30));
+
+        expect(
+          [
+            for (final entry in world.cloud().queue.entries)
+              if (entry is store.PendingOp)
+                switch (entry.work.op) {
+                  final store.ElementPatchOp op => op.elementPublicId,
+                  final op => op.runtimeType,
+                },
+          ],
+          ['a1'],
+        );
+        expect(standingOf(world.cloud().queue), Standing.editAccessLost);
+        editor.dispose();
+      }, server: FakeServer()..rows[strategyId] = withOlderRows());
     });
 
     test('on a page with rows an older build wrote, only the move is held', () {

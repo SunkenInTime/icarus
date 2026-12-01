@@ -915,8 +915,9 @@ class StorePageSource extends CloudStrategyPageSource {
     if (snapshot == null || snapshot.header.publicId != strategyId) {
       return const _Ended(HeldOnCanvas(HeldReason.noServerRead), false);
     }
-    if (!StrategyCapabilities.fromCloudRole(snapshot.header.role)
-            .canEditPages &&
+    final canEdit =
+        StrategyCapabilities.fromCloudRole(snapshot.header.role).canEditPages;
+    if (!canEdit &&
         !(ref.read(strategySaveStateProvider).storeOwned?.canvasAheadOfStore ??
             false)) {
       return const _Ended(NothingToHandOver(), false);
@@ -927,7 +928,8 @@ class StorePageSource extends CloudStrategyPageSource {
     if (ref.read(storePageNotReadProvider)?.pagePublicId == pageId) {
       return const _Ended(HeldOnCanvas(HeldReason.noServerRead), false);
     }
-    final canvas = switch (readCanvas(ref, strategyId, pageId)) {
+    final canvas =
+        switch (readCanvas(ref, strategyId, pageId, withTextDrafts: canEdit)) {
       final CanvasOf shown => shown,
       CanvasNotShown() => null,
     };

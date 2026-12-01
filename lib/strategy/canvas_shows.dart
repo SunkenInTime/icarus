@@ -75,16 +75,26 @@ final class CanvasNotShown extends CanvasRead {
   const CanvasNotShown();
 }
 
-CanvasRead readCanvas(Ref ref, String strategyId, String? pageId) {
+CanvasRead readCanvas(
+  Ref ref,
+  String strategyId,
+  String? pageId, {
+  bool withTextDrafts = true,
+}) {
   final shows = ref.read(canvasShowsProvider.notifier);
   if (pageId == null || !shows.shows(strategyId, pageId)) {
     shows.refused(strategyId, pageId);
     return const CanvasNotShown();
   }
-  return canvasAsDrawn(ref, strategyId, pageId);
+  return canvasAsDrawn(ref, strategyId, pageId, withTextDrafts: withTextDrafts);
 }
 
-CanvasOf canvasAsDrawn(Ref ref, String strategyId, String pageId) {
+CanvasOf canvasAsDrawn(
+  Ref ref,
+  String strategyId,
+  String pageId, {
+  bool withTextDrafts = true,
+}) {
   final map = ref.read(mapProvider);
   final theme = ref.read(strategyThemeProvider);
   return CanvasOf(
@@ -93,7 +103,9 @@ CanvasOf canvasAsDrawn(Ref ref, String strategyId, String pageId) {
     drawings: ref.read(drawingProvider).elements,
     agents: ref.read(agentProvider),
     abilities: ref.read(abilityProvider),
-    texts: ref.read(textProvider.notifier).snapshotForPersistence(),
+    texts: withTextDrafts
+        ? ref.read(textProvider.notifier).snapshotForPersistence()
+        : ref.read(textProvider),
     images: ref.read(placedImageProvider).images,
     utilities: ref.read(utilityProvider),
     lineUpGraph: ref.read(lineUpProvider).graph,
