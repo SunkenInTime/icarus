@@ -12,17 +12,14 @@ final class StoreBatch {
     required this.drawnFrom,
     required List<StoreEdit> edits,
     required Map<EntitySyncKey, NormalizedEntity?> builtOn,
-    Map<EntitySyncKey, int> restacks = const {},
   })  : edits = List.unmodifiable(edits),
-        builtOn = Map.unmodifiable(builtOn),
-        restacks = Map.unmodifiable(restacks);
+        builtOn = Map.unmodifiable(builtOn);
 
   final String strategyPublicId;
   final String pageId;
   final app.RemoteEditorSnapshot drawnFrom;
   final List<StoreEdit> edits;
   final Map<EntitySyncKey, NormalizedEntity?> builtOn;
-  final Map<EntitySyncKey, int> restacks;
 }
 
 StrategyOp? storeOpOf(app.StrategyOp op) =>
