@@ -54,7 +54,7 @@
   {"storeSyncState": true},
   {"hoverAt": [29, 142]},
   {"wait": 1},
-  {"expectSyncTooltip": "Synced", "seconds": 60},
+  {"expectSyncTooltip": "View only · Synced", "seconds": 60},
   {"shot": "{out}/mate-discarded.png"},
   {"expectStoreViewOnly": true},
   {"signal": "mate-discarded"},
