@@ -2475,6 +2475,54 @@ void main() {
     }
 
     test(
+        'left by an earlier run waits behind a newer picture whose placement '
+        'is saved', () async {
+      _toastOverlay();
+      final mediaStore = MemoryDurableCloudMediaOutboxStore();
+      for (final (id, saved, at) in [
+        ('older-orphan', false, DateTime.utc(2026, 11, 1)),
+        ('newer-placed', true, DateTime.utc(2026, 12, 1)),
+      ]) {
+        final source = await PlacedImageProvider.getImageFile(
+          strategyID: 'strategy-a',
+          imageID: id,
+          fileExtension: '.png',
+        );
+        await source.create(recursive: true);
+        await source.writeAsBytes([1, 2, 3]);
+        addTearDown(() async {
+          if (await source.exists()) await source.delete();
+        });
+        await mediaStore.put(CloudMediaUploadJob(
+          jobId: id,
+          accountId: 'account-a',
+          strategyPublicId: 'strategy-a',
+          assetPublicId: id,
+          fileExtension: '.png',
+          mimeType: 'image/png',
+          referenceDurable: saved,
+          updatedAt: at,
+        ));
+      }
+      final repository = _UploadAskingRepository();
+      final container = _container(
+        mediaStore,
+        strategyOpen: false,
+        cloudReady: true,
+        cloudEnabled: true,
+        repository: repository,
+        referenceLoader: (_, ids) async =>
+            {'newer-placed'}.intersection(ids.toSet()),
+      );
+      addTearDown(container.dispose);
+      await container
+          .read(cloudMediaUploadQueueProvider.notifier)
+          .retryNow(ignoreBackoff: true);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(repository.uploadsAsked.first, 'newer-placed');
+    });
+
+    test(
         'staged by the page repair in this run, with the store off, is saved '
         'once the server shows its picture, and uploads', () async {
       _toastOverlay();

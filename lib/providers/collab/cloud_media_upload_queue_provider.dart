@@ -914,7 +914,11 @@ class CloudMediaUploadQueueNotifier
   CloudMediaUploadJob? _nextRunnableJob({required bool ignoreBackoff}) {
     // A copy: _readJobs() may be the shared `const []` (signed out).
     final jobs = [..._readJobs()]
-      ..sort((a, b) => a.updatedAt.compareTo(b.updatedAt));
+      ..sort((a, b) => switch ((a.referenceDurable, b.referenceDurable)) {
+            (true, false) => -1,
+            (false, true) => 1,
+            _ => a.updatedAt.compareTo(b.updatedAt),
+          });
     final now = DateTime.now();
     for (final job in jobs) {
       if (!_canUpload(job)) {
