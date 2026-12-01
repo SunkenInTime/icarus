@@ -893,6 +893,7 @@ class StrategyProvider extends Notifier<StrategyState> {
     if (changes == _partChanges &&
         state.strategyId == strategyId &&
         write != OutboxWrite.failed &&
+        write != OutboxWrite.otherStrategy &&
         queueNotifier.persistenceFailureCount == failuresBefore) {
       _partsChanged.clear();
     }

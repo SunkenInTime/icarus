@@ -4572,9 +4572,76 @@ void main() {
             strategyPublicId: 'strategy-2',
           ),
         ],
-        [false, false, OutboxWrite.failed, OutboxWrite.failed, false],
+        [
+          false,
+          false,
+          OutboxWrite.otherStrategy,
+          OutboxWrite.otherStrategy,
+          false,
+        ],
       );
       expect(store.load().records, isEmpty);
+    });
+
+    test(
+        'a change stored for its strategy while the queue moved to another one '
+        'is kept for its own strategy and not shown as the other\'s work',
+        () async {
+      final gate = Completer<void>();
+      final store = _GatedPutStore(gate);
+      final queue = open(store);
+
+      final write = queue.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
+        pageId: 'page-1',
+        desiredOpsByEntityKey: {key: patch('op-1')},
+        clearMissing: false,
+      );
+      await Future<void>.delayed(Duration.zero);
+      queue.setActiveStrategy('strategy-2', accountId: 'account-a');
+      gate.complete();
+
+      expect(await write, OutboxWrite.written);
+      expect(
+        [
+          for (final record in store.load().records)
+            (record.strategyPublicId, record.pending.op.opId),
+        ],
+        [('strategy-1', 'op-1')],
+      );
+      expect(queue.state.strategyPublicId, 'strategy-2');
+      expect(queue.state.pending, isEmpty);
+    });
+
+    test(
+        'a write of two changes that the queue moves away from while it is '
+        'storing the first stores the second for neither strategy', () async {
+      final gate = Completer<void>();
+      final store = _GatedPutStore(gate);
+      final queue = open(store);
+
+      final write = queue.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
+        pageId: 'page-1',
+        desiredOpsByEntityKey: {
+          key: patch('op-1'),
+          const EntitySyncKey.element('page-1', 'element-2'): patch('op-2'),
+        },
+        clearMissing: false,
+      );
+      await Future<void>.delayed(Duration.zero);
+      queue.setActiveStrategy('strategy-2', accountId: 'account-a');
+      gate.complete();
+
+      expect(await write, OutboxWrite.otherStrategy);
+      expect(
+        [
+          for (final record in store.load().records)
+            (record.strategyPublicId, record.pending.op.opId),
+        ],
+        [('strategy-1', 'op-1')],
+      );
+      expect(queue.state.pending, isEmpty);
     });
 
     test(
@@ -4603,7 +4670,7 @@ void main() {
       gate.complete();
 
       expect(await first, OutboxWrite.written);
-      expect(await second, OutboxWrite.failed);
+      expect(await second, OutboxWrite.otherStrategy);
       expect(
         [
           for (final record in store.load().records)

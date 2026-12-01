@@ -681,7 +681,9 @@ class CloudStrategyPageSource implements StrategyPageSource {
               madeLive: madeLive,
             )) {
       OutboxWrite.written => const QueuedForServer(),
-      OutboxWrite.failed => const HeldOnCanvas(HeldReason.outboxWriteFailed),
+      OutboxWrite.failed ||
+      OutboxWrite.otherStrategy =>
+        const HeldOnCanvas(HeldReason.outboxWriteFailed),
       OutboxWrite.noAccount => const HeldOnCanvas(HeldReason.noAccount),
     };
   }

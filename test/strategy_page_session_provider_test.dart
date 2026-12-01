@@ -397,7 +397,7 @@ class _FakeStrategyOpQueueNotifier extends StrategyOpQueueNotifier {
 
   /// Like the real queue, keeps each page change apart, in the order made.
   @override
-  Future<void> enqueuePageChange(
+  Future<bool> enqueuePageChange(
     StrategyOp op, {
     bool flushImmediately = false,
     SeenPage? seenPage,
@@ -413,6 +413,7 @@ class _FakeStrategyOpQueueNotifier extends StrategyOpQueueNotifier {
         pending: PendingOp(op: op, clientId: 'test-client'),
       ),
     });
+    return true;
   }
 
   /// The page changes this fake holds, wherever a test put them.

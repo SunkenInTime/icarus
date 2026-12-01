@@ -1439,6 +1439,61 @@ void main() {
     });
 
     test(
+        'settings applied to every page, read while the editor\'s strategy '
+        'holds the queue, whose write waits its turn until the queue has moved '
+        'to another strategy, queue nothing there and say the change was not '
+        'saved', () async {
+      final repository = _Repository();
+      final outbox = _HeldOutbox();
+      final told = <StoreCommitFace>[];
+      final (container, _) = await desktop(
+        repository,
+        queue: StrategyOpQueueNotifier.new,
+        overrides: [
+          durableStrategyOutboxStoreProvider.overrideWithValue(outbox),
+          storeEditNoticeProvider.overrideWithValue(told.add),
+        ],
+      );
+      await container.read(remoteEditorSnapshotProvider.future);
+      final strategies = container.read(strategyProvider.notifier);
+      expect(await strategies.openCloudStrategy('strategy'), isTrue);
+
+      final written = Completer<void>();
+      outbox.gate = written;
+      container.read(agentProvider.notifier).addAgent(PlacedAgent(
+            type: AgentType.jett,
+            position: const Offset(300, 300),
+            id: 'edited-here',
+          ));
+      strategies.setUnsaved();
+      await pumpEventQueue();
+      final applying = strategies.applyNeutralTeamColorsToAllPages(true);
+      await pumpEventQueue();
+      expect(outbox.load().records, isEmpty);
+
+      final otherRead = Completer<void>();
+      repository.pageReadGate = otherRead;
+      final opening =
+          strategies.openCloud('other', asked: strategies.askedByTheUserNow());
+      await pumpEventQueue();
+      expect(container.read(strategyOpQueueProvider).strategyPublicId, 'other');
+      written.complete();
+      await applying;
+      otherRead.complete();
+      await opening;
+
+      expect(told, [isA<PageChangeNotSavedFace>()]);
+      expect(container.read(strategyOpQueueProvider).pending, isEmpty);
+      expect(
+        [
+          for (final record in outbox.load().records)
+            (record.strategyPublicId, record.entityKey.toString()),
+        ],
+        [('strategy', 'element:a:edited-here')],
+      );
+    });
+
+    test(
         'an edit still being written when the player leaves is stored for the '
         'strategy it was made on before another one opens over it, by the save '
         'the exit guard waits for', () async {
@@ -2278,12 +2333,14 @@ class _RecordingOpQueue extends _IdleOpQueue {
   }
 
   @override
-  Future<void> enqueuePageChange(
+  Future<bool> enqueuePageChange(
     StrategyOp op, {
     bool flushImmediately = false,
     SeenPage? seenPage,
-  }) async =>
-      queued.add(op);
+  }) async {
+    queued.add(op);
+    return true;
+  }
 
   @override
   Future<bool> enqueuePageCopy(

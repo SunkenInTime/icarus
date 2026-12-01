@@ -207,7 +207,7 @@ class StrategyOpQueueState {
   }
 }
 
-enum OutboxWrite { written, failed, noAccount }
+enum OutboxWrite { written, failed, noAccount, otherStrategy }
 
 final strategyOpQueueProvider =
     NotifierProvider<StrategyOpQueueNotifier, StrategyOpQueueState>(
@@ -648,7 +648,8 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     bool flushImmediately = false,
   }) async {
     if (isPageChangeOp(op)) {
-      return enqueuePageChange(op, flushImmediately: flushImmediately);
+      await enqueuePageChange(op, flushImmediately: flushImmediately);
+      return;
     }
     final entityKey = EntitySyncKey.forStrategyOp(op);
     if (entityKey == null) return;
@@ -687,7 +688,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     );
   }
 
-  /// Queues [ops], work for [strategyPublicId], or refuses them all (false).
+  /// Queues [ops], work for [strategyPublicId]; false when any was refused.
   /// [seenPage] goes with a page delete among them (see [enqueuePageChange]).
   Future<bool> enqueueAll(
     Iterable<StrategyOp> ops, {
@@ -698,9 +699,10 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     if (_refusedFor(strategyPublicId, 'A change')) return false;
     final writes = <OutboxWrite>[];
     final byPage = <String, Map<EntitySyncKey, StrategyOp>>{};
+    var pageChangesTaken = true;
     for (final op in ops) {
       if (isPageChangeOp(op)) {
-        await enqueuePageChange(
+        pageChangesTaken &= await enqueuePageChange(
           op,
           seenPage: op is PageDeleteOp ? seenPage : null,
         );
@@ -735,7 +737,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
         source: 'strategy_op_queue:enqueue_all',
       );
     }
-    return true;
+    return pageChangesTaken && !writes.contains(OutboxWrite.otherStrategy);
   }
 
   /// Adds [op], a page change (see isPageChangeOp), to the end of the
@@ -751,35 +753,23 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
   /// A delete keeps [seenPage], the page as the user saw it, for the check
   /// it goes through when it was not made and sent within one connection
   /// (see [_pageChangedSinceDelete]).
-  Future<void> enqueuePageChange(
+  Future<bool> enqueuePageChange(
     StrategyOp op, {
     bool flushImmediately = false,
     SeenPage? seenPage,
   }) async {
-    if (_refusedForItsOwn('A page change')) return;
-    await _enqueuePageChange(
-      op,
-      flushImmediately: flushImmediately,
-      seenPage: seenPage,
-    );
-  }
-
-  Future<void> _enqueuePageChange(
-    StrategyOp op, {
-    bool flushImmediately = false,
-    SeenPage? seenPage,
-  }) {
+    if (_refusedForItsOwn('A page change')) return false;
     assert(isPageChangeOp(op));
     final madeLive = liveStamp;
-    return _serializeWriteWhileBound(
-      null,
-      () => _appendPageChangeLocked(
+    return _serializeWriteWhileBound(false, () async {
+      await _appendPageChangeLocked(
         op,
         flushImmediately: flushImmediately,
         seenPage: seenPage,
         madeLive: madeLive,
-      ),
-    );
+      );
+      return true;
+    });
   }
 
   Future<void> _appendPageChangeLocked(
@@ -1204,8 +1194,8 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     final key = EntitySyncKey.forStrategyOp(op)!;
     final canvasSession = _canvasSession;
     final madeLive = liveStamp;
-    await _serializeWriteWhileBound(
-        OutboxWrite.failed,
+    final write = await _serializeWriteWhileBound(
+        OutboxWrite.otherStrategy,
         () => _syncDesiredLocked(
               keys: <EntitySyncKey>{key},
               desiredOps: <EntitySyncKey, StrategyOp?>{key: op},
@@ -1214,6 +1204,10 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
               madeLive: madeLive,
               onCanvas: false,
             ));
+    if (write == OutboxWrite.otherStrategy) return false;
+    if (state.strategyPublicId != strategyPublicId) {
+      return write == OutboxWrite.written;
+    }
     return state.pending.any(
           (pending) => EntitySyncKey.forStrategyOp(pending.op) == key,
         ) ||
@@ -1226,8 +1220,8 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     required StrategyOp? desiredOp,
     bool flushImmediately = false,
   }) {
-    if (_refusedFor(strategyPublicId, 'A change')) {
-      return Future.value(OutboxWrite.failed);
+    if (_refusalOf(strategyPublicId, 'A change') case final refusal?) {
+      return Future.value(refusal);
     }
     return _syncGenericOp(
       entityKey: entityKey,
@@ -1244,7 +1238,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     final canvasSession = _canvasSession;
     final madeLive = liveStamp;
     return _serializeWriteWhileBound(
-        OutboxWrite.failed,
+        OutboxWrite.otherStrategy,
         () => _syncDesiredLocked(
               keys: <EntitySyncKey>{entityKey},
               desiredOps: <EntitySyncKey, StrategyOp?>{entityKey: desiredOp},
@@ -1254,7 +1248,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
             ));
   }
 
-  bool _refusedFor(String strategyPublicId, String what) {
+  OutboxWrite? _refusalOf(String strategyPublicId, String what) {
     final boundTo = state.strategyPublicId;
     if (boundTo != null && boundTo != strategyPublicId) {
       AppErrorReporter.reportError(
@@ -1263,10 +1257,10 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
         source: 'strategy_op_queue:other_strategy',
         promptUser: false,
       );
-      return true;
+      return OutboxWrite.otherStrategy;
     }
     if (!storeOwns(ref.read(storeOwnedProvider), strategyPublicId)) {
-      return false;
+      return null;
     }
     AppErrorReporter.reportError(
       '$what of $strategyPublicId, which the store owns, was written to the '
@@ -1274,8 +1268,11 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
       source: 'strategy_op_queue:store_owned',
       promptUser: false,
     );
-    return true;
+    return OutboxWrite.failed;
   }
+
+  bool _refusedFor(String strategyPublicId, String what) =>
+      _refusalOf(strategyPublicId, what) != null;
 
   bool _refusedForItsOwn(String what) => switch (state.strategyPublicId) {
         final boundTo? => _refusedFor(boundTo, what),
@@ -1298,8 +1295,8 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     bool flushImmediately = false,
     int? madeLive = _judgeLiveNow,
   }) {
-    if (_refusedFor(strategyPublicId, 'A page')) {
-      return Future.value(OutboxWrite.failed);
+    if (_refusalOf(strategyPublicId, 'A page') case final refusal?) {
+      return Future.value(refusal);
     }
     return _syncPage(
       pageId: pageId,
@@ -1326,7 +1323,8 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     // keeps recovered work this way), not a new edit. Read now: by the time
     // this write runs it may have landed and left the queue.
     final heldOpIds = {for (final pending in state.pending) pending.op.opId};
-    return _serializeWriteWhileBound(OutboxWrite.failed, () async {
+    return _serializeWriteWhileBound(OutboxWrite.otherStrategy, () async {
+      final strategyPublicId = state.strategyPublicId;
       final keys = clearMissing
           ? <EntitySyncKey>{
               ...state.queuedByEntityKey.keys
@@ -1351,6 +1349,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
         madeLive: madeLive,
       );
       return write == OutboxWrite.written &&
+              state.strategyPublicId == strategyPublicId &&
               _hasUnstoredWrite(desiredOpsByEntityKey.keys)
           ? OutboxWrite.failed
           : write;
@@ -1430,9 +1429,17 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
       state.successorByEntityKey,
     );
     var changed = false;
+    var moved = false;
+    bool stillHere() =>
+        state.strategyPublicId == strategyPublicId &&
+        state.accountId == accountId;
     _storingMany = true;
     try {
       for (final key in keys) {
+        if (!stillHere()) {
+          moved = true;
+          break;
+        }
         if (_awaitingRemoteAdoption.contains(key)) continue;
         // Page changes wait in their list, which reconciling a page's
         // content never touches.
@@ -1751,6 +1758,20 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
       return OutboxWrite.failed;
     }
     _storedMany();
+    if (moved) {
+      AppErrorReporter.reportError(
+        'A change for $strategyPublicId was being written to the old cloud '
+        'queue when it moved to ${state.strategyPublicId}; the rest of it was '
+        'not queued.',
+        source: 'strategy_op_queue:other_strategy',
+        promptUser: false,
+      );
+      return OutboxWrite.otherStrategy;
+    }
+    if (!stillHere()) {
+      _scheduleBackgroundDrain();
+      return OutboxWrite.written;
+    }
     if (!changed) return OutboxWrite.written;
     _pruneCanvasOpIds();
     final attentionMessage = _loadedAttentionMessage(
