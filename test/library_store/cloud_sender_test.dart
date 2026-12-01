@@ -3700,6 +3700,9 @@ void main() {
             authChangesProvider.overrideWithValue(
               () => (changes: 1, authenticated: true, subject: 'account-a'),
             ),
+            oldOutboxWorkProvider.overrideWithValue(
+              OldOutboxWork(holds: (_, __) => false, changes: (_) => () {}),
+            ),
           ],
         );
         final sender = container
@@ -3859,6 +3862,32 @@ void main() {
         expect(world.server.log, contains('send move-1'));
         expect(world.server.readCalls.where(onList).length, stalled);
       });
+    });
+  });
+
+  test(
+      'old work that appears for the strategy between the claim and the send '
+      'holds that send; once the old work is gone the edit goes out', () {
+    inWorld((world) {
+      var oldWork = false;
+      world.oldWorkFirst = (strategy, account) => oldWork;
+      world.slowStore.afterClaim = () async => oldWork = true;
+      final sends = world.server.calls.length;
+      world.commitMove(1);
+      world.settle(const Duration(seconds: 15));
+      expect(world.server.calls.skip(sends), isEmpty);
+      expect(world.queueLength(), 1);
+
+      oldWork = false;
+      world.sender.wake();
+      world.settle(const Duration(seconds: 15));
+      expect(
+        [for (final call in world.server.calls.skip(sends)) call.opIds],
+        [
+          ['move-1'],
+        ],
+      );
+      expect(world.queueLength(), 0);
     });
   });
 }

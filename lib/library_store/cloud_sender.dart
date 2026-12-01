@@ -436,7 +436,9 @@ final class CloudSender implements LiveResults {
     bool Function()? recordsConnectionLost,
     Future<void> Function()? reconnect,
     CanRead? canRead,
+    bool Function(String strategyId, String? accountId)? oldWorkFirst,
   })  : _store = store,
+        _oldWorkFirst = oldWorkFirst ?? ((_, __) => false),
         _canRead = canRead ?? appCanRead,
         _reconnect = reconnect ?? (() async {}),
         _governor = CallGovernor(
@@ -471,6 +473,7 @@ final class CloudSender implements LiveResults {
   }
 
   final bool Function() _recordsLost;
+  final bool Function(String strategyId, String? accountId) _oldWorkFirst;
   final String build;
   final String clientId;
 
@@ -1396,7 +1399,7 @@ final class CloudSender implements LiveResults {
       _unread.add(id);
     }
     final sends = openAttempts(cloud).isNotEmpty ||
-        (_sendable(cloud) && pick(cloud, clientId) is Picked);
+        (_sendable(id, cloud) && pick(cloud, clientId) is Picked);
     _Planned? planned;
     DateTime? readDue;
     StallExit? reading;
@@ -1462,13 +1465,18 @@ final class CloudSender implements LiveResults {
     }
     final fresh = _plan(id, cloud, now, snap);
     switch (pick(cloud, clientId)) {
-      case final Picked picked when _sendable(cloud):
+      case final Picked picked when _sendable(id, cloud):
         return _sendStep(id, owner, snap, picked, session);
       case Picked():
         if (fresh.planned case final next?) {
           return _readStep(id, owner, snap, session, cloud, next);
         }
-        _note(id, 'held: ${standingOf(cloud.queue).name}');
+        _note(
+          id,
+          _oldWorkFirst(id, _inputs.account?.subject)
+              ? 'held: the old outbox holds work for it'
+              : 'held: ${standingOf(cloud.queue).name}',
+        );
         return _Skipped(
           _restingOn(id, cloud, fresh.why),
           _nextDue(id, cloud, snap),
@@ -1673,8 +1681,9 @@ final class CloudSender implements LiveResults {
     });
   }
 
-  static bool _sendable(CloudStrategy cloud) =>
-      standingOf(cloud.queue) == Standing.good;
+  bool _sendable(String id, CloudStrategy cloud) =>
+      standingOf(cloud.queue) == Standing.good &&
+      !_oldWorkFirst(id, _inputs.account?.subject);
 
   static int _accessLostAt(CloudStrategy cloud) =>
       cloud.queue.strategy.accessLostAt;
@@ -2161,7 +2170,7 @@ final class CloudSender implements LiveResults {
       (planned: null, :final due, why: _) => due,
     };
     final send = switch (pick(cloud, clientId)) {
-      Picked() when _sendable(cloud) =>
+      Picked() when _sendable(id, cloud) =>
         _governor.sendAt(id) ?? _settledAt(id) ?? now,
       Picked() => null,
       NothingSendable(:final retryAt) => retryAt,
@@ -2773,6 +2782,9 @@ final class CloudSender implements LiveResults {
     if (now != snap) {
       return 'the connection, the sign-in or the account changed during the '
           'claim';
+    }
+    if (_oldWorkFirst(id, now.account?.subject)) {
+      return 'the old outbox holds work for it';
     }
     return null;
   }

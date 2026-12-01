@@ -86,6 +86,7 @@ import 'package:icarus/strategy/store_page_commit.dart'
         OtherAccountFace,
         OtherPagesChangedMeanwhileFace,
         OtherPagesInDoubtFace,
+        OtherPagesNotAppliedFace,
         OtherPagesNotSavedFace,
         PageGoneFace,
         StrategyGoneFace,
@@ -3151,6 +3152,10 @@ class StrategyProvider extends Notifier<StrategyState> {
 
     final target = _canvasOnScreen()?.settings;
     if (target == null) return;
+    if (_storeOwnsPages) {
+      ref.read(storeEditNoticeProvider)(const OtherPagesNotAppliedFace());
+      return;
+    }
     await _applySettingsToAllPages(
       (settings) => settings.copyWith(
         agentSize: target.agentSize,

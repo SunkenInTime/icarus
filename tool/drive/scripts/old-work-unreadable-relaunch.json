@@ -1,0 +1,21 @@
+[
+  {"wait": 10},
+  {"tapIcon": "x", "optional": true},
+  {"resize": [1600, 900]},
+  {"signIn": true},
+  {"wait": 4},
+  {"waitText": "Icarus cannot read some saved cloud work on this device. Stay signed in and review it.", "seconds": 60},
+  {"wait": 2},
+  {"shot": "{out}/1-banner.png"},
+  {"openShareLink": "{out}/../old-work-offline/edit-code.txt"},
+  {"wait": 10},
+  {"tapIcon": "x", "optional": true},
+  {"expectOpenPath": "store"},
+  {"storeExpect": true},
+  {"expectOldQueueEmpty": true},
+  {"expectSyncTooltip": "Sync needs attention · some changes on this computer can't be read", "seconds": 60},
+  {"hoverAt": [28, 142]},
+  {"wait": 1},
+  {"shot": "{out}/2-store-owned.png"},
+  {"exit": 1}
+]

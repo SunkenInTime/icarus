@@ -31,7 +31,7 @@ import 'package:icarus/providers/collab/store_draw_source.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
-    show StoreOwned, storeOwnedProvider;
+    show StoreOwned, storeCanOwnEditorsProvider, storeOwnedProvider;
 import 'package:icarus_library/icarus_library.dart'
     show LibraryStore, StrategyRead;
 
@@ -166,16 +166,23 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
     if (!_stillOpening(server, strategyPublicId)) return;
     final ownership = ref.read(storeOwnedProvider.notifier);
     final heard = offline ? null : state.valueOrNull?.shell;
-    final StoreOwned? owned;
+    final ({String? role})? asked;
     if (offline || (heard?.fromCopy ?? false)) {
-      final saved = await ownership.savedRoleOf(strategyPublicId);
+      asked = (role: await ownership.savedRoleOf(strategyPublicId));
       if (!_stillOpening(server, strategyPublicId)) return;
-      owned = ownership.decide(strategyPublicId, role: saved);
     } else {
-      owned = heard == null || heard.header.publicId != strategyPublicId
+      asked = heard == null || heard.header.publicId != strategyPublicId
           ? null
-          : ownership.decide(strategyPublicId, role: heard.header.role);
+          : (role: heard.header.role);
     }
+    if (ref.read(storeCanOwnEditorsProvider)) {
+      await ref.read(strategyOpQueueProvider.notifier).writesIdle;
+      if (!_stillOpening(server, strategyPublicId)) return;
+    }
+    final StoreOwned? owned = switch (asked) {
+      (:final role) => ownership.decide(strategyPublicId, role: role),
+      null => null,
+    };
     if (owned == null) {
       if (offline) await server.read();
       await server.watch();

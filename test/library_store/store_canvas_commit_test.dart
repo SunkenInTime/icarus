@@ -484,7 +484,9 @@ final class _Editor {
   StrategySaveState get saveState => container.read(strategySaveStateProvider);
 
   bool get oldQueueHoldsWork =>
-      container.read(strategyOpQueueProvider.notifier).holdsWorkFor(strategyId);
+      container
+            .read(strategyOpQueueProvider.notifier)
+            .holdsWorkFor(strategyId, accountId: servedAccount.subject);
 
   List<String> get senderCalls => [
         for (final call in world.server.readCalls)
@@ -3883,6 +3885,53 @@ void main() {
         }
         expect(editor.told, isEmpty);
         expect(editor.oldQueueHoldsWork, isFalse);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'apply marker sizes to all pages, which has no store route yet, '
+        'queues nothing in the old queue, says the other pages were not '
+        'changed, and leaves their sizes as they were; the page on screen '
+        'keeps its new size in the store', () {
+      inWorld((world) {
+        double? agentSizeIn(String page) {
+          Reading<PageContent>? read;
+          world.store.readPage(strategyId, page).then((value) => read = value);
+          world.async.flushMicrotasks();
+          return switch (read) {
+            Found(
+              value: PageContent(
+                settings: SettingsStored(
+                  row: ReadablePageSettings(:final settings?),
+                ),
+              ),
+            ) =>
+              settings.agentSize.toDouble(),
+            _ => null,
+          };
+        }
+
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        final otherBefore = agentSizeIn('p2');
+
+        editor.container
+            .read(strategySettingsProvider.notifier)
+            .updateAgentSize(41);
+        world.settle(const Duration(seconds: 15));
+        unawaited(editor.strategies.applyMarkerSizesToAllPages());
+        world.settle(const Duration(seconds: 15));
+
+        expect(editor.told, [OtherPagesNotAppliedFace]);
+        expect(editor.oldQueueHoldsWork, isFalse);
+        expect(
+          editor.container.read(strategyOpQueueProvider).pending,
+          isEmpty,
+        );
+        expect(agentSizeIn(pageId), 41);
+        expect(agentSizeIn('p2'), otherBefore);
         editor.dispose();
       }, addStrategy: false);
     });

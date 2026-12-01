@@ -1,0 +1,18 @@
+[
+  {"wait": 10},
+  {"tapIcon": "x", "optional": true},
+  {"resize": [1600, 900]},
+  {"signIn": true},
+  {"wait": 4},
+  {"openShareLink": "{out}/../old-work-offline/edit-code.txt"},
+  {"wait": 10},
+  {"tapIcon": "x", "optional": true},
+  {"expectOpenPath": "store"},
+  {"expectOldQueueEmpty": true},
+  {"storeExpect": true},
+  {"waitPositions": "{out}/../old-work-offline/offline.json", "seconds": 30},
+  {"expectAgents": 2, "seconds": 10},
+  {"expectSyncTooltip": "Synced", "seconds": 60},
+  {"expectChipTellsServer": true},
+  {"exit": 1}
+]

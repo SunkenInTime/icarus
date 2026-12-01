@@ -211,6 +211,7 @@ class CloudSenderNotifier extends Notifier<CloudSender?> {
       timing: ref.read(cloudSenderTimingProvider),
       clock: ref.read(cloudSenderClockProvider),
       reconnect: ref.read(storeReconnectProvider),
+      oldWorkFirst: ref.read(oldOutboxWorkProvider).holds,
     );
     state = sender;
     final live = ref.read(storeLiveResultsProvider)..attach(sender);
@@ -237,6 +238,7 @@ class CloudSenderNotifier extends Notifier<CloudSender?> {
     final signIns = ref.read(convexSignInsProvider).listen((_) => refresh());
     ref.listen(ref.read(senderSignInWatchProvider), (_, __) => refresh());
     ref.listen<bool>(convexConnectionSnapshotProvider, (_, __) => refresh());
+    final oldWorkChanges = ref.read(oldOutboxWorkProvider).changes(sender.wake);
     ref.listen<String?>(
       editor,
       (_, open) {
@@ -246,6 +248,7 @@ class CloudSenderNotifier extends Notifier<CloudSender?> {
       fireImmediately: true,
     );
     ref.onDispose(() {
+      oldWorkChanges();
       unawaited(signIns.cancel());
       live.detach(sender);
       sender.dispose();
@@ -271,3 +274,33 @@ class CloudSenderNotifier extends Notifier<CloudSender?> {
     );
   }
 }
+
+final class OldOutboxWork {
+  const OldOutboxWork({required this.holds, required this.changes});
+
+  final bool Function(String strategyId, String? accountId) holds;
+  final void Function() Function(void Function() changed) changes;
+}
+
+final oldOutboxWorkProvider = Provider<OldOutboxWork>((ref) {
+  final queue = ref.read(strategyOpQueueProvider.notifier);
+  final queueChanges = <ProviderSubscription<StrategyOpQueueState>>{};
+  ref.onDispose(() {
+    for (final subscription in [...queueChanges]) {
+      subscription.close();
+    }
+  });
+  return OldOutboxWork(
+    holds: (strategyId, accountId) =>
+        queue.holdsWorkFor(strategyId, accountId: accountId),
+    changes: (listener) {
+      final subscription = ref.container
+          .listen(strategyOpQueueProvider, (_, __) => listener());
+      queueChanges.add(subscription);
+      return () {
+        queueChanges.remove(subscription);
+        subscription.close();
+      };
+    },
+  );
+});

@@ -7332,5 +7332,9 @@
         "type": "int"
       }
     }
+  },
+  "storeOtherPagesNotApplied": "This page has the new sizes. Icarus couldn't apply them to your other pages, so they're unchanged.",
+  "@storeOtherPagesNotApplied": {
+    "description": "Draft for Dara. Toast when Apply to all pages (marker sizes) could not be applied to the other pages of a strategy the store owns, which has no route for it yet; the page on screen keeps its new sizes."
   }
 }
