@@ -226,6 +226,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
     _hydratedBaseByEntityKey.clear();
     _remoteAdoptionPending.clear();
     _restackedKeys.clear();
+    _lastRowsRead = null;
     _heldDeletedKeys.clear();
     _drawnWorkByKey.clear();
     _landedLineupOps.clear();

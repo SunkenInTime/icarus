@@ -60,6 +60,9 @@ import 'package:icarus/providers/strategy_image_source.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
+import 'package:icarus/strategy/canvas_shows.dart';
+import 'package:icarus/strategy/cloud_page_rows.dart'
+    show collectLocalElementEnvelopes;
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/store_sync_face.dart';
 import 'package:icarus/strategy/strategy_import_export.dart'
@@ -447,6 +450,84 @@ Future<String> expectChipTellsServer(
     throw StateError('the chip says synced and $words');
   }
   return words;
+}
+
+Future<String> expectServerStacksAsCanvas(
+  ProviderContainer c, {
+  String? onTop,
+}) async {
+  final open = c.read(strategyProvider).strategyId;
+  final pageId = c.read(strategyPageSessionProvider).activePageId;
+  if (open == null || pageId == null) throw StateError('no page is open');
+  final canvas = switch (readCanvas(c.read(_containerRef), open, pageId)) {
+    final CanvasOf shown => shown,
+    CanvasNotShown() => throw StateError('the canvas does not show $pageId'),
+  };
+  final read = await c.read(editorSubscriptionsProvider).readPage(
+        strategyPublicId: open,
+        pagePublicId: pageId,
+      );
+  final shown = [
+    for (final envelope in collectLocalElementEnvelopes(canvas))
+      (id: envelope.publicId, kind: envelope.kind.name),
+  ];
+  if (onTop != null) {
+    final kind = shown.where((item) => item.id == onTop).firstOrNull?.kind;
+    final top = shown.lastWhere((item) => item.kind == kind,
+        orElse: () => (id: '', kind: ''));
+    if (top.id != onTop) {
+      throw StateError('$onTop is not on top of its kind on the canvas: '
+          '${[for (final item in shown) item.id]}');
+    }
+  }
+  final difference = stackingDifference(
+    canvas: shown,
+    server: [
+      for (final element in read.elements)
+        if (!element.deleted)
+          (
+            id: element.publicId,
+            kind: element.elementType,
+            sortIndex: element.sortIndex,
+          ),
+    ],
+  );
+  if (difference != null) {
+    throw StateError('the server stacks page $pageId differently: $difference');
+  }
+  return 'STACKING the server stacks page $pageId as the canvas does';
+}
+
+String? stackingDifference({
+  required List<({String id, String kind})> canvas,
+  required List<({String id, String kind, int sortIndex})> server,
+}) {
+  final placeOf = {for (final row in server) row.id: row.sortIndex};
+  final shownIds = {for (final item in canvas) item.id};
+  final unshown = [
+    for (final row in server)
+      if (!shownIds.contains(row.id)) row.id
+  ];
+  final unsent = [
+    for (final item in canvas)
+      if (!placeOf.containsKey(item.id)) item.id
+  ];
+  if (unshown.isNotEmpty || unsent.isNotEmpty) {
+    return 'not on the canvas $unshown, not on the server $unsent';
+  }
+  final kinds = {for (final item in canvas) item.kind};
+  for (final kind in kinds) {
+    final shown = [
+      for (final item in canvas)
+        if (item.kind == kind) item.id
+    ];
+    for (var at = 1; at < shown.length; at++) {
+      if (placeOf[shown[at - 1]]! > placeOf[shown[at]]!) {
+        return '$kind ${[for (final id in shown) '$id:${placeOf[id]}']}';
+      }
+    }
+  }
+  return null;
 }
 
 Future<String> expectServerUnchanged(ProviderContainer c, String name) async {
@@ -3319,7 +3400,7 @@ Future<String> expectIcaPositions(String icaPath, String positionsJson) async {
       'had them';
 }
 
-final _pictureRef = Provider<Ref>((ref) => ref);
+final _containerRef = Provider<Ref>((ref) => ref);
 
 List<StrategyImageKey> _picturesShown(ProviderContainer c) => [
       for (final image in c.read(placedImageProvider).images)
@@ -3368,7 +3449,7 @@ Future<String> expectPicturesServed(
         strategyPublicId: open,
         assetPublicId: picture.id,
       );
-      final source = readStrategyImageSourceOf(c.read(_pictureRef), picture);
+      final source = readStrategyImageSourceOf(c.read(_containerRef), picture);
       if (url == null || url.isEmpty) {
         missing.add('${picture.id}: the server serves no picture');
       } else if (drawn &&

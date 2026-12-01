@@ -3305,6 +3305,9 @@ Future<void> _run(Map<String, dynamic> step) async {
     case 'expectChipTellsServer':
       _log(await expectChipTellsServer(
           c, shownSyncTooltip(), _cloudStore.lagging));
+    case 'expectServerStacksAsCanvas':
+      _log(await expectServerStacksAsCanvas(c,
+          onTop: step['onTop'] as String?));
     case 'expectServerUnchanged':
       _log(await expectServerUnchanged(c, value as String));
     case 'expectCanvasIsTheStores':

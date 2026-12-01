@@ -34,6 +34,12 @@
   {"expectTag": "note-{run}", "seconds": 30},
   {"shot": "{out}/b4-sees-text-gray.png"},
   {"signal": "mate-saw-gray"},
+
+  {"waitSignal": "stacked", "seconds": 240},
+  {"waitPositions": "{out}/stacked.json", "seconds": 60},
+  {"expectServerStacksAsCanvas": true, "onTop": "s1-{run}"},
+  {"signal": "mate-saw-stacked"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"wait": 5},
   {"exit": 1}
 ]
