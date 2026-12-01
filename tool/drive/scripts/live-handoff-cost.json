@@ -21,5 +21,6 @@
   {"wait": 40},
   {"waitSettled": 600},
   {"liveHandOffCost": 20},
+  {"deleteCloudFolder": "Folder {run}"},
   {"exit": 1}
 ]

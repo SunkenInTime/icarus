@@ -32,5 +32,6 @@
   {"storeCopiesOf": "first-{run}", "page": "Dup A {run}", "server": true},
   {"shot": "{out}/g2-mate-dup-a.png"},
   {"signal": "mate-done"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

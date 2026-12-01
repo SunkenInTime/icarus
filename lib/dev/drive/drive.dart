@@ -335,6 +335,8 @@ var _failedSteps = 0;
 final _delayedLinks = <Future<void>>[];
 final _linksOpening = <Future<void>>[];
 var _steps = 0;
+final _afterChecks = <Map<String, dynamic>>[];
+var _checked = false;
 final _misplaced = <String>{};
 final _cloudStore = CloudStoreLog();
 
@@ -502,6 +504,18 @@ Future<void> _play(DriveHost host) async {
     _logCloudStore(_cloudStore.closeFailed(appProviderContainer, error));
   }
   _logCloudStore(await _cloudStore.readBack(appProviderContainer));
+  _checked = true;
+  for (final step in _afterChecks) {
+    _steps++;
+    try {
+      await _run(step);
+      _log('ok after the checks ${jsonEncode(step)}');
+    } catch (error, stack) {
+      _failedSteps++;
+      _log('FAIL after the checks ${jsonEncode(step)}: $error @ '
+          '${_lines('$stack', 8, ' | ')}');
+    }
+  }
   final problems = _flutterErrors + _failedSteps + _misplaced.length;
   _log('REPORTS $_reports made during the run, not counted as problems');
   _log(
@@ -3177,9 +3191,16 @@ Future<void> _run(Map<String, dynamic> step) async {
       _logCloudStore([await _cloudStore.heldForLostAccess(c)]);
     case 'storeNothingQueued':
       _logCloudStore([await _cloudStore.nothingQueued(c)]);
+    case 'afterChecks':
+      _afterChecks.addAll([
+        for (final later in value as List)
+          (later as Map).cast<String, dynamic>(),
+      ]);
     case 'deleteCloudFolder':
-      _logCloudStore(await _cloudStore.beforeDeleting(c, value as String));
-      _log(await deleteCloudFolder(c, value));
+      if (!_checked) {
+        _logCloudStore(await _cloudStore.beforeDeleting(c, value as String));
+      }
+      _log(await deleteCloudFolder(c, value as String));
     case 'rememberScreenPage':
       _log(rememberScreenPage(c, value as String));
     case 'expectStrokeOn':

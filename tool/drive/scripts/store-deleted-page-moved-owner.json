@@ -31,5 +31,6 @@
   {"waitSignal": "mate-done", "seconds": 600},
   {"wait": 5},
   {"storeSyncState": true},
+  {"afterChecks": [{"waitSignal": "mate-checked", "seconds": 300}, {"deleteCloudFolder": "Deleted page folder {run}"}]},
   {"exit": 1}
 ]

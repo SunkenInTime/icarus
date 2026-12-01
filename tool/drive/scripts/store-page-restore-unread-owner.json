@@ -52,5 +52,6 @@
   {"expectAgents": 2},
   {"shot": "{out}/r3-content-arrived.png"},
   {"signal": "owner-done"},
+  {"afterChecks": [{"waitSignal": "mate-checked", "seconds": 300}, {"deleteCloudFolder": "Restore unread folder {run}"}]},
   {"exit": 1}
 ]

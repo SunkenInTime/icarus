@@ -138,5 +138,6 @@
   {"waitSettled": 120},
   {"signal": "owner-done"},
   {"waitSignal": "mate-done", "seconds": 300},
+  {"afterChecks": [{"waitSignal": "mate-checked", "seconds": 300}, {"deleteCloudFolder": "Offline pages folder {run}"}]},
   {"exit": 1}
 ]

@@ -19,5 +19,6 @@
   {"expectSyncTooltip": "Synced", "seconds": 60},
   {"expectChipTellsServer": true},
   {"signal": "mate-done"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

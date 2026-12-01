@@ -65,5 +65,6 @@
   {"hoverAt": [800, 450]},
   {"signal": "owner-done"},
   {"waitSignal": "mate-done", "seconds": 300},
+  {"afterChecks": [{"waitSignal": "mate-checked", "seconds": 300}, {"deleteCloudFolder": "Keep follow folder {run}"}]},
   {"exit": 1}
 ]

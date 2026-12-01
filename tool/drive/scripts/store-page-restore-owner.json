@@ -48,5 +48,6 @@
   {"logPagesBar": true},
   {"shot": "{out}/owner-4-after-teammate.png"},
   {"storeSyncState": true},
+  {"afterChecks": [{"waitSignal": "mate-checked", "seconds": 300}, {"deleteCloudFolder": "Folder {run}"}]},
   {"exit": 1}
 ]

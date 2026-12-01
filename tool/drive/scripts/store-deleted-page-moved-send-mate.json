@@ -47,5 +47,6 @@
   {"shot": "{out}/mate-4-sent.png"},
   {"hoverAt": [800, 450]},
   {"signal": "mate-done"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

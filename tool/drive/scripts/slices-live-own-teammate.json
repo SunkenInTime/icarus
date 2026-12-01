@@ -33,5 +33,6 @@
   {"tapIcon": "house300"},
   {"wait": 3},
   {"signal": "mate-done"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

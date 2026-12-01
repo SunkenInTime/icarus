@@ -48,5 +48,6 @@
   {"storeExpectMapTheme": "lotus", "theme": "immutable-valorant-map-theme", "seconds": 60},
   {"waitSignal": "owner-done", "seconds": 300},
   {"signal": "mate-done"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

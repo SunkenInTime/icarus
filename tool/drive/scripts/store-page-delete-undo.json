@@ -65,5 +65,6 @@
   {"logPagesBar": "settled after Ctrl+Z"},
   {"storeSyncState": true},
   {"shot": "{out}/u5-settled.png"},
+  {"deleteCloudFolder": "Undo delete folder {run}"},
   {"exit": 1}
 ]

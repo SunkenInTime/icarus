@@ -16,5 +16,6 @@
   {"expectItem": "a1-{run}", "at": [680, 430], "seconds": 30},
   {"signal": "mate-moved"},
   {"waitSignal": "owner-done", "seconds": 300},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

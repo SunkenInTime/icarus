@@ -21,5 +21,6 @@
   {"storeExpectPage": 0, "name": "Renamed {run}", "attack": false},
   {"expectItem": "b1-{run}", "seconds": 30},
   {"shot": "{out}/mate-end.png"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

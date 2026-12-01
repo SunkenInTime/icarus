@@ -24,5 +24,6 @@
   {"signal": "quiet-end"},
   {"waitStoreSent": 30},
   {"storeSyncState": true},
+  {"deleteCloudFolder": "Folder {run}"},
   {"exit": 1}
 ]

@@ -32,5 +32,6 @@
   {"releaseSender": true},
   {"waitStoreSent": 120, "landed": "may wait"},
   {"storeSyncState": true},
+  {"deleteCloudFolder": "Folder {run}"},
   {"exit": 1}
 ]

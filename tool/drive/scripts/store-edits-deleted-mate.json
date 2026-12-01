@@ -16,5 +16,6 @@
   {"waitStoreSent": 60, "landed": "may wait"},
   {"signal": "mate-deleted"},
   {"waitSignal": "owner-done", "seconds": 400},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

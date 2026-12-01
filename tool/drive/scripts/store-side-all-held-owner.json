@@ -43,5 +43,6 @@
   {"expectChipTellsServer": true},
   {"signal": "owner-done"},
   {"waitSignal": "mate-done", "seconds": 300},
+  {"afterChecks": [{"waitSignal": "mate-checked", "seconds": 300}, {"deleteCloudFolder": "Side folder {run}"}]},
   {"exit": 1}
 ]

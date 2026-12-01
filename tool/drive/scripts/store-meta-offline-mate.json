@@ -15,5 +15,6 @@
   {"storeExpectMapTheme": "haven", "theme": "immutable-lotus-moss-map-theme", "seconds": 60},
   {"shot": "{out}/g1-mate-sees-haven-lotus-moss.png"},
   {"signal": "mate-done"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

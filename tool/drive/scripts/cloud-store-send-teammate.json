@@ -18,5 +18,6 @@
   {"wait": 6},
   {"shot": "{out}/teammate-end.png"},
   {"expectPositions": "{out}/mate-drag.json"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

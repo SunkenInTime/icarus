@@ -17,5 +17,6 @@
   {"waitText": "You no longer have access", "seconds": 60},
   {"shot": "{out}/mate-told.png"},
   {"signal": "mate-told"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

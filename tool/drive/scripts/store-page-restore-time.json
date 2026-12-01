@@ -73,5 +73,6 @@
   {"wait": 3},
   {"tapText": "Page 1"},
   {"wait": 3},
+  {"deleteCloudFolder": "Restore time {run}"},
   {"exit": 1}
 ]

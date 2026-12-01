@@ -20,5 +20,6 @@
   {"storeSyncState": true},
   {"expectItem": "o1-{run}"},
   {"expectItem": "o1-{run}", "at": [600, 480]},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]

@@ -26,5 +26,6 @@
   {"expectStoreEditable": true},
   {"shot": "{out}/owner-sees-the-move.png"},
   {"signal": "owner-done"},
+  {"afterChecks": [{"waitSignal": "mate-checked", "seconds": 300}, {"deleteCloudFolder": "Folder {run}"}]},
   {"exit": 1}
 ]

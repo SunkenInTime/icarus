@@ -47,5 +47,6 @@
   {"expectCanvasIsTheStores": true},
   {"storeSyncState": true},
   {"shot": "{out}/sent.png"},
+  {"deleteCloudFolder": "Folder {run}"},
   {"exit": 1}
 ]

@@ -22,5 +22,6 @@
   {"removeMember": true},
   {"signal": "removed"},
   {"waitSignal": "mate-told", "seconds": 300},
+  {"afterChecks": [{"waitSignal": "mate-checked", "seconds": 300}, {"deleteCloudFolder": "Folder {run}"}]},
   {"exit": 1}
 ]

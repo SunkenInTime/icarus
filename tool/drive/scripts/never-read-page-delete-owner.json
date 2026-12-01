@@ -40,5 +40,6 @@
   {"wait": 4},
   {"shot": "{out}/o4-recently-deleted.png"},
   {"signal": "owner-done"},
+  {"afterChecks": [{"waitSignal": "mate-checked", "seconds": 300}, {"deleteCloudFolder": "Never read folder {run}"}]},
   {"exit": 1}
 ]

@@ -104,6 +104,6 @@
   {"waitSignal": "mate-done", "seconds": 120},
   {"tapIcon": "house300"},
   {"wait": 4},
-  {"deleteCloudFolder": "Slices own {run}"},
+  {"afterChecks": [{"waitSignal": "mate-checked", "seconds": 300}, {"deleteCloudFolder": "Slices own {run}"}]},
   {"exit": 1}
 ]

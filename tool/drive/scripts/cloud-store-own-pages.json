@@ -66,5 +66,6 @@
   {"expectAgents": 2},
   {"expectCanvasIsTheStores": true},
   {"shot": "{out}/p2-restored-content.png"},
+  {"deleteCloudFolder": "Folder {run}"},
   {"exit": 1}
 ]
