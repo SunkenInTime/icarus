@@ -395,6 +395,8 @@ final events = <String, QueueEvent Function(Client)>{
     point: lastPoint,
   ),
   'account changed': (c) => const AccountChanged(),
+  'read refused for access': (c) =>
+      ReadRefusedForAccess(session: c.queue.session.number, point: tick()),
   'edit access confirmed after attempt 5': (c) => EditAccessConfirmed(
     afterAttempt: 5,
     session: c.queue.session.number,

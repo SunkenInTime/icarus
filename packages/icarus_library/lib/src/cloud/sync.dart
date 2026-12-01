@@ -155,7 +155,12 @@ final class Tally {
   static Standing _worse(Standing a, Standing b) => a.index >= b.index ? a : b;
 
   Tally get forSync => switch (this) {
-    Tally(standing: Standing.deletedOnServer, unsentWork: 0) => Tally.empty,
+    Tally(standing: Standing.deletedOnServer, unsentWork: 0) ||
+    Tally(
+      standing: Standing.editAccessLost,
+      unsentWork: 0,
+      readsOwed: 0,
+    ) => Tally.empty,
     Tally(standing: Standing.editAccessLost, unsentWork: 0) => Tally(
       standing: Standing.good,
       waiting: waiting,

@@ -1474,6 +1474,7 @@ NotApplicable _inapplicable(
     ResultRefused(:final point, :final session) ||
     ReadRefusedForSignIn(:final point, :final session) ||
     ReadRefusedForUpgrade(:final point, :final session) ||
+    ReadRefusedForAccess(:final point, :final session) ||
     ServerTimeHeld(:final point, :final session) ||
     EditAccessConfirmed(
       :final point,
@@ -1575,6 +1576,24 @@ Step _step(_Edit edit, CloudQueue queue, QueueEvent event, DateTime now) {
       );
       if (build == edit.session.build) {
         edit.effects.add(const HoldSendingForUpgrade());
+      }
+      return edit.done();
+    case ReadRefusedForAccess(:final session, :final point):
+      if (_refusalOfAnEndedCall(edit, session, point) case final why?) {
+        return NotApplicable(queue, why);
+      }
+      final owed = [
+        if (edit.shown.list is ReadOwed) null,
+        for (final MapEntry(:key, :value) in edit.shown.pageReads.entries)
+          if (value is ReadOwed) key,
+      ];
+      for (final page in owed) {
+        _refuseRead(edit, page, 'this account may not read it', point);
+      }
+      if (edit.strategy.accessLostAt <= edit.strategy.accessConfirmedAt) {
+        edit.strategy = edit.strategy.copyWith(
+          accessLostAt: edit.nextAttempt++,
+        );
       }
       return edit.done();
     case OpAnswered(:final attempt, :final answer, :final point):
@@ -1681,40 +1700,9 @@ Step _step(_Edit edit, CloudQueue queue, QueueEvent event, DateTime now) {
       if (!edit.session.labels(session) || !_admitted(edit, point)) {
         return NotApplicable(queue, FromAnEndedSession(session));
       }
-      final refused = Arrival(order: edit.orderOf(point), point: point);
-      if (edit.shown.fence case final fence?
-          when refused.order.isBefore(fence)) {
-        return NotApplicable(queue, const StartedInAnotherLife());
+      if (_refuseRead(edit, page, problem, point) case final why?) {
+        return NotApplicable(queue, why);
       }
-      if (edit.shown.contentTakenOf(page) case final taken?
-          when !taken.isBefore(refused.order)) {
-        return NotApplicable(
-          queue,
-          taken == refused.order ? const SameResult() : const OlderResult(),
-        );
-      }
-      if (edit.shown.refusedAtOf(page) case final earlier?
-          when refused.order.isBefore(earlier)) {
-        return NotApplicable(queue, const OlderResult());
-      }
-      final since = switch (switch (page) {
-        final page? => edit.shown.pageRead(page),
-        null => edit.shown.list,
-      }) {
-        ReadOwed(since: final owed) ||
-        ReadRefused(since: final owed) => refusedOver(owed, refused),
-        NotReadThisSession() ||
-        ReadThisSession() => ResultAtOrAfter(refused.order),
-      };
-      edit.shown = switch (page) {
-        final page? => edit.shown.pageRefused(
-          page,
-          problem,
-          since,
-          at: refused.order,
-        ),
-        null => edit.shown.listRefused(problem, since, at: refused.order),
-      };
       return edit.done();
     case EditOfAnotherLife(edit: final change, :final madeOn):
       final recordLife = edit.shown.strategy?.life;
@@ -1753,6 +1741,44 @@ bool _admitted(_Edit edit, ResultPoint point) {
       break;
   }
   return true;
+}
+
+Inapplicable? _refuseRead(
+  _Edit edit,
+  String? page,
+  String problem,
+  ResultPoint point,
+) {
+  final refused = Arrival(order: edit.orderOf(point), point: point);
+  if (edit.shown.fence case final fence? when refused.order.isBefore(fence)) {
+    return const StartedInAnotherLife();
+  }
+  if (edit.shown.contentTakenOf(page) case final taken?
+      when !taken.isBefore(refused.order)) {
+    return taken == refused.order ? const SameResult() : const OlderResult();
+  }
+  if (edit.shown.refusedAtOf(page) case final earlier?
+      when refused.order.isBefore(earlier)) {
+    return const OlderResult();
+  }
+  final since = switch (switch (page) {
+    final page? => edit.shown.pageRead(page),
+    null => edit.shown.list,
+  }) {
+    ReadOwed(since: final owed) ||
+    ReadRefused(since: final owed) => refusedOver(owed, refused),
+    NotReadThisSession() || ReadThisSession() => ResultAtOrAfter(refused.order),
+  };
+  edit.shown = switch (page) {
+    final page? => edit.shown.pageRefused(
+      page,
+      problem,
+      since,
+      at: refused.order,
+    ),
+    null => edit.shown.listRefused(problem, since, at: refused.order),
+  };
+  return null;
 }
 
 Inapplicable? _refusalOfAnEndedCall(

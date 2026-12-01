@@ -1468,8 +1468,8 @@ rows sit beside them, each versioned and each read back before it is written:
 
 - `cloud`: the account the strategy's work belongs to (the identity subject
   the app sends as `accountSubject`), and the strategy's facts (deleted on the
-  server, edit access lost or confirmed after attempt N, upgrade asked of
-  build X by attempt N), and that account's role on it (owner, editor or
+  server, edit access lost or confirmed after order number N, upgrade asked
+  of build X by attempt N), and that account's role on it (owner, editor or
   viewer) as the last page list the queue took said. A row without a role, or
   with a role this build does not name, reads as `RoleUnknown`.
 - `assets/<page digest>`: the pictures the last page result the queue took
@@ -1875,7 +1875,7 @@ the row the user saw); the session it was authored in; how it was made
 known, or the conflict its commit found; and whether its resend window has
 passed. The queue stores
 numbered attempts, the landed work, the latest results of this session, the
-strategy's facts (deleted, edit access lost or confirmed after attempt N,
+strategy's facts (deleted, edit access lost or confirmed after order number N,
 upgrade asked of build X by attempt N) and the session.
 
 **Sessions.** A restart, a reconnect or an account change opens a new
@@ -2152,6 +2152,32 @@ unreadable work, the face other unreadable work has. The sender reads an owed
 page at once and a refused one on its read backoff; a read the store keeps, or
 an answer that the strategy is gone, pays the debt.
 
+**A read refused for access.** `accessLostAt` is the order number after which
+edit access was lost: the attempt a batch refused as `EDIT_ACCESS_REMOVED` was
+sent in, or a number spent from the same sequence, with no attempt behind it,
+when a read is refused as FORBIDDEN. Access is lost while `accessLostAt` is
+greater than `accessConfirmedAt`, which the access check's confirmation and
+every answer to an attempt raise. A read refused as FORBIDDEN
+(`ReadRefusedForAccess`) means this account may not read the strategy, so it
+may not edit it either: when access is not already lost, the queue takes the
+next attempt number for the loss, as a claim would, and writes no attempt. It
+records every owed read of the strategy as refused in the same step, so nothing
+waits on a read that will not be answered. An answer to an attempt numbered
+below the spent number does not end the loss: only the access check's
+confirmation does, and an attempt after it can be claimed only once access is
+confirmed. While access is lost the sender reads the page list for the access
+check, and, when the role the queue last took is viewer, each owed page once,
+and each refused page once after a later page list, on the same ladder as any
+read; a page a viewer may read is not held back by the access check's ten
+minutes. A refusal of any read other than the access check itself sends the
+access check at once, so a page list that says the account edits confirms
+access one round trip later. A read refused as FORBIDDEN climbs its own rung of
+the read ladder and stops after six refusals until a read of it is answered, a
+reconnect, a retry, a sign-in or a restart, so a page the server keeps refusing
+while its page list says the account edits costs at most six page reads and six
+list reads per connection; the strategy then stays in good standing, sends go,
+and the refused read shows as unreadable work.
+
 **When the queue stops making progress.** Every way a cloud strategy can stop
 moving has a row: what it waits for, what the sender calls meanwhile and how
 often, the bound, the face the sync status shows, and what starts it again.
@@ -2183,8 +2209,8 @@ simulated hour of each, and the test fails when the two disagree
 | A read comes back in rows this build cannot read, or the store will not keep it | an answer this build can read and keep | that read | at once, then 2 s, 4 s, 8 s, 16 s, 32 s, 64 s, 128 s, 256 s, 512 s apart, then every 10 min; never twice within 2 s | 3 reads, then recorded as refused (unreadable work); the ladder goes on | unreadableWork | 15 | 6 | an answer, news about that subject: an edit on it rejected or failed (its page, or the page list for an edit of the strategy, a page or settings), a batch refused whole (the page list), the user pressing retry, a new connection, or a sign-in after a sign-out or to another account (a sign-in that only refreshes the same account on the same connection does not); each no sooner than the floor after the last read of the same subject |
 | Landed work waits for a read that shows it | a read of the page or page list that holds it | that read | after 30 s without an edit, then every 5 min | 3 reads that show nothing new, then shown as could not resolve and read every 10 min | saved | 2 | 0 | a read that shows it, or an edit (which starts the quiet period again) |
 | Accepted work waiting for its item to be shown | a read of the page the item is on | nothing | never | no calls | saved | 3 | 0 | a read that shows the item: its page open in the editor, or read for other work |
-| Edit access lost, and the page list says this account can view | a page list saying this account edits | the page list | at once, then every 10 min | 6 refusals while the strategy is not open in the editor, then none | editAccessLost | 7 | 0 | the user pressing retry or opening the strategy in the editor (six more refusals), a sign-in, or the app starting again. Being shared the strategy again shows only on a read, so it needs one of these. While the strategy is open in the editor the check never stops |
-| Edit access lost, and the page list is refused as FORBIDDEN (a teammate not shared a replacement) | a page list this account may read | the page list | at once, then every 10 min | 6 refusals while the strategy is not open in the editor, then none | editAccessLost | 7 | 0 | the user pressing retry or opening the strategy in the editor (six more refusals), a sign-in, or the app starting again. Being shared the strategy again shows only on a read, so it needs one of these. While the strategy is open in the editor the check never stops |
+| Edit access lost, and the page list says this account can view | a page list saying this account edits | the page list, and each page whose read is owed, once, on the ladder of any read | at once, then every 10 min | 6 refusals while the strategy is not open in the editor, then none | editAccessLost | 7 | 0 | the user pressing retry or opening the strategy in the editor (six more refusals), a sign-in, or the app starting again. Being shared the strategy again shows only on a read, so it needs one of these. While the strategy is open in the editor the check never stops |
+| Edit access lost, and the page list is refused as FORBIDDEN (a teammate not shared a replacement, or removed); any read refused as FORBIDDEN marks edit access lost and every owed read refused, and a read refused that was not the access check reads the page list at once | a page list this account may read | the page list; a read refused as FORBIDDEN itself climbs its own ladder and stops after six refusals until it is answered, a new connection, a retry, a sign-in or the app starting again | at once, then every 10 min | 6 refusals while the strategy is not open in the editor, then none | editAccessLost | 7 | 0 | the user pressing retry or opening the strategy in the editor (six more refusals), a sign-in, or the app starting again. Being shared the strategy again shows only on a read, so it needs one of these. While the strategy is open in the editor the check never stops |
 | Taking up a strategy this account can only view | nothing: it is not added to the library | the page list, once | never | one read | nothing: not in the library | 1 | 0 | the user opening it again |
 | Taking up a strategy the server no longer has | nothing: it is not added to the library | the page list, once | never | one read | nothing: not in the library | 1 | 0 | the user opening it again |
 | The server refuses the sign-in (UNAUTHENTICATED or ACCOUNT_MISMATCH), on a send or on a read | the sign-in to change | nothing | never | no calls | what the waiting work showed before the refusal: sending for an unsent edit; in the read test, needsYou for a refused edit waiting for its page | 1 | 0 | a sign-in |
@@ -2480,8 +2506,13 @@ result, offline among them. `AllSaved` is a promise made to the owner only:
 an empty queue reads as all saved only to its owner. A standing adds nothing
 once nothing is unsent: a strategy deleted on the server with nothing unsent
 is all saved, because no read of it will be answered, and one whose edit
-access was lost reads as the same tally would in good standing, so a viewer
-with a read owed waits for it. With unsent work, either standing shows with
+access was lost reads as the same tally would in good standing while a read
+it owes has not been refused, so a viewer with a read owed waits for it; once
+every owed read is paid or refused it is all saved too. So a refused read of
+a strategy whose edit access is lost is not shown: a viewer whose owed page
+came back as rows the store would not keep ends saved, nothing on screen
+says that page was not read again, and opening it reads it again through its
+live watch. With unsent work, either standing shows with
 its reason and count. Someone else's work cannot be sent even online, so ownership
 outranks the connection. Waiting for a result counts as underway, not as
 unsent. `accountSyncState` is `SignedInSync` (with `mine`, the signed-in

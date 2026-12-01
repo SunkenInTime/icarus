@@ -1322,7 +1322,14 @@ final class CloudSender implements LiveResults {
         _note(id, 'not adopted: the server no longer has it');
         return const _Skipped(StallExit.goneOnTakeUp);
       case final other:
-        return _readRefused(id, account, read, other, snap);
+        return _readRefused(
+          id,
+          account,
+          read,
+          other,
+          snap,
+          from: WordFrom.accessCheck,
+        );
     }
   }
 
@@ -1586,6 +1593,14 @@ final class CloudSender implements LiveResults {
         planned: (read: const ReadOfList(), why: _Why.access),
         wantedAt: now,
       );
+      if (cloud.role case RoleKnown(role: CloudRole.viewer)) {
+        for (final page in _viewerReads(cloud.queue.shown)) {
+          yield (
+            planned: (read: ReadOfPage(page), why: _Why.need),
+            wantedAt: now,
+          );
+        }
+      }
       return;
     }
     final needed = _needsOf(cloud).toList()
@@ -1630,6 +1645,21 @@ final class CloudSender implements LiveResults {
         ),
         wantedAt: at,
       );
+    }
+  }
+
+  static Iterable<String> _viewerReads(Shown shown) sync* {
+    final listTaken = shown.contentTakenOf(null);
+    for (final MapEntry(key: page, :value) in shown.pageReads.entries) {
+      switch (value) {
+        case ReadOwed():
+          yield page;
+        case ReadRefused() when listTaken != null:
+          final refused = shown.refusedAtOf(page);
+          if (refused == null || refused.isBefore(listTaken)) yield page;
+        case _:
+          break;
+      }
     }
   }
 
@@ -2079,7 +2109,11 @@ final class CloudSender implements LiveResults {
             marking: marking,
             readIn: session,
             planned: cloud,
-            live: why == _Why.live,
+            from: switch (why) {
+              _Why.access => WordFrom.accessCheck,
+              _Why.live => WordFrom.liveResult,
+              _ => WordFrom.otherRead,
+            },
           ),
           _Take.taken,
         );
@@ -2248,7 +2282,7 @@ final class CloudSender implements LiveResults {
     CloudStrategy? marking,
     int? readIn,
     CloudStrategy? planned,
-    bool live = false,
+    required WordFrom from,
   }) async {
     switch (outcome) {
       case StoreReadRefused(
@@ -2360,10 +2394,29 @@ final class CloudSender implements LiveResults {
         }
         if (disposed) return const _Ended();
         final cannot = CannotRead(why);
-        if (live) {
-          _governor.unreadable(id, snap, cannot);
-        } else {
-          _governor.senderChecked(id, snap, cannot);
+        switch (from) {
+          case WordFrom.accessCheck:
+            _governor.senderChecked(id, snap, cannot);
+          case WordFrom.otherRead || WordFrom.liveResult:
+            _governor
+              ..unreadable(id, snap, cannot, from)
+              ..remember(
+                id,
+                _boundMemory(id, snap)
+                    .climbed('$read', _clock(), StallExit.forbidden),
+              );
+        }
+        if (readIn case final session?) {
+          final written = await _store.write(
+            owner,
+            id,
+            [ReadRefusedForAccess(session: session, point: point)],
+            onConnection: point.generation,
+          );
+          if (disposed) return const _Ended();
+          if (written case WriteTroubled(:final trouble)) {
+            return _troubled(id, trouble);
+          }
         }
         final at = _readAgainAt(id, read, snap);
         _note(

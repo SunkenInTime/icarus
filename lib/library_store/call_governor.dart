@@ -189,9 +189,11 @@ final class CallGovernor {
   void remember(String id, ReadMemory memory) => _memory[id] = memory;
 
   void keepRungs(String id, ReadsUnder under, Set<String> still) {
+    bool keep(String read, Rung rung) =>
+        still.contains(read) || rung.why == StallExit.forbidden;
     final kept = memory(id, under);
-    if (kept.settle.keys.any((read) => !still.contains(read))) {
-      _memory[id] = kept.keeping((read, _) => still.contains(read));
+    if (kept.settle.entries.any((rung) => !keep(rung.key, rung.value))) {
+      _memory[id] = kept.keeping(keep);
     }
   }
 
@@ -249,9 +251,9 @@ final class CallGovernor {
     _say(id, snap, null, from);
   }
 
-  void unreadable(String id, Snapshot snap, CannotRead cannot) {
+  void unreadable(String id, Snapshot snap, CannotRead cannot, WordFrom from) {
     if (word(id, snap) case final said? when said.cannot != null) return;
-    _say(id, snap, cannot, WordFrom.liveResult);
+    _say(id, snap, cannot, from);
   }
 
   void readAnswered(String id, Snapshot snap) {
@@ -308,6 +310,11 @@ final class CallGovernor {
     final accessRow =
         word?.cannot == null ? StallExit.viewerOnly : StallExit.forbidden;
     if (accessStopped(id, snap)) return ReadStopped(accessRow);
+    if (memory(id, readsUnder(snap)).settle['$read']
+        case (:final count, why: StallExit.forbidden, at: _)
+        when _timing.accessAfter(count) == null) {
+      return const ReadStopped(StallExit.forbidden);
+    }
     DateTime? at;
     StallExit? why;
     void notBefore(DateTime time, StallExit? row) {
@@ -326,7 +333,8 @@ final class CallGovernor {
     }
     if (word case final said?
         when said.from == WordFrom.accessCheck &&
-            said.connection == snap.connection) {
+            said.connection == snap.connection &&
+            (said.cannot != null || read is ReadOfList)) {
       notBefore(said.at.add(_timing.readAgainAfter), accessRow);
     }
     return ReadFrom(at, why);

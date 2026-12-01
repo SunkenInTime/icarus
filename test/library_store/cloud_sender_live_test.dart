@@ -651,7 +651,7 @@ void main() {
       });
     });
 
-    for (final code in ['ACCOUNT_MISMATCH', 'FORBIDDEN', 'NOT_FOUND']) {
+    for (final code in ['ACCOUNT_MISMATCH', 'NOT_FOUND']) {
       test('a live $code reaches the queue as a one-shot read\'s would', () {
         StoreReadOutcome refused(World world) => pageOutcomeOf(
               StampedError(
@@ -701,10 +701,7 @@ void main() {
         expect(live.events, read.events);
         expect(live.waits, read.waits);
         expect(live.cannotRead, read.cannotRead);
-        expect(
-          code == 'FORBIDDEN' ? read.cannotRead : read.events.isNotEmpty,
-          isTrue,
-        );
+        expect(read.events, isNotEmpty);
       });
     }
   });
