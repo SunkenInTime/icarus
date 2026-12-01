@@ -133,15 +133,13 @@ void main() {
     if (await tempDir.exists()) await tempDir.delete(recursive: true);
   });
 
-  // Flip to false to take the section down while the app (and its toasts)
-  // stay up, the way closing Settings does.
-  final showSection = ValueNotifier(true);
+  final settingsOpen = ValueNotifier(true);
 
   Future<void> pumpSection(WidgetTester tester) async {
     tester.view.physicalSize = const Size(1200, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    showSection.value = true;
+    settingsOpen.value = true;
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -149,7 +147,7 @@ void main() {
           child: ShadApp(
             home: Scaffold(
               body: ValueListenableBuilder(
-                valueListenable: showSection,
+                valueListenable: settingsOpen,
                 builder: (context, show, _) => show
                     ? const SingleChildScrollView(
                         child: MapThemeSettingsSection(),
@@ -217,7 +215,7 @@ void main() {
       await addPastedProfile(tester, 'Haven Dusk');
       await settle(tester);
       final before = container.read(strategyThemeProvider).profileId;
-      showSection.value = false;
+      settingsOpen.value = false;
       await tester.pump(const Duration(milliseconds: 700));
       remote.change(then);
       await tester.tap(find.text('Use it'));

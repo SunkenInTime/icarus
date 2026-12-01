@@ -1,0 +1,175 @@
+[
+ {
+  "wait": 10
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "resize": [
+   1600,
+   900
+  ]
+ },
+ {
+  "signIn": true
+ },
+ {
+  "wait": 4
+ },
+ {
+  "waitSignal": "owner-ready",
+  "seconds": 300
+ },
+ {
+  "openShareLink": "{out}/edit-code.txt"
+ },
+ {
+  "wait": 10
+ },
+ {
+  "tapIcon": "x",
+  "optional": true
+ },
+ {
+  "tapAt": [
+   205,
+   866
+  ]
+ },
+ {
+  "wait": 1
+ },
+ {
+  "waitText": "Page 2",
+  "seconds": 30
+ },
+ {
+  "expectSyncTooltip": "Synced",
+  "seconds": 60
+ },
+ {
+  "storeExpect": true,
+  "optional": true
+ },
+ {
+  "tapText": "Page 2",
+  "button": "secondary"
+ },
+ {
+  "wait": 1
+ },
+ {
+  "tapText": "Delete"
+ },
+ {
+  "wait": 1
+ },
+ {
+  "shot": "{out}/m1-delete-confirm-open.png"
+ },
+ {
+  "signal": "mate-delete-open"
+ },
+ {
+  "waitSignal": "made-viewer",
+  "seconds": 300
+ },
+ {
+  "expectSyncTooltip": "View only",
+  "seconds": 60
+ },
+ {
+  "tapKey": "confirm-alert-confirm"
+ },
+ {
+  "wait": 1
+ },
+ {
+  "shot": "{out}/m2-delete-pressed.png"
+ },
+ {
+  "waitText": "You can only view this strategy now, so that change wasn't made.",
+  "seconds": 5
+ },
+ {
+  "waitText": "Page 2",
+  "seconds": 5
+ },
+ {
+  "wait": 4
+ },
+ {
+  "signal": "mate-delete-told"
+ },
+ {
+  "waitSignal": "made-editor",
+  "seconds": 300
+ },
+ {
+  "expectSyncTooltip": "Synced",
+  "seconds": 60
+ },
+ {
+  "tapText": "Page 2",
+  "button": "secondary"
+ },
+ {
+  "wait": 1
+ },
+ {
+  "tapText": "Rename"
+ },
+ {
+  "wait": 1
+ },
+ {
+  "typeText": "Retake"
+ },
+ {
+  "shot": "{out}/m3-rename-open.png"
+ },
+ {
+  "signal": "mate-rename-open"
+ },
+ {
+  "waitSignal": "made-viewer-again",
+  "seconds": 300
+ },
+ {
+  "expectSyncTooltip": "View only",
+  "seconds": 60
+ },
+ {
+  "tapText": "Rename",
+  "nth": 1
+ },
+ {
+  "wait": 1
+ },
+ {
+  "shot": "{out}/m4-rename-pressed.png"
+ },
+ {
+  "waitText": "You can only view this strategy now, so that change wasn't made.",
+  "seconds": 5
+ },
+ {
+  "waitText": "Page 2",
+  "seconds": 5
+ },
+ {
+  "signal": "mate-rename-told"
+ },
+ {
+  "afterChecks": [
+   {
+    "signal": "mate-checked"
+   }
+  ]
+ },
+ {
+  "exit": 1
+ }
+]

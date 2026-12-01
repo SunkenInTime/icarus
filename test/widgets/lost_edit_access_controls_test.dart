@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
+import 'package:icarus/collab/strategy_capabilities.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
@@ -68,6 +71,16 @@ class _CloudStrategy extends StrategyProvider {
       );
 }
 
+class _SlowRefusal extends _CloudStrategy {
+  final gate = Completer<void>();
+
+  @override
+  Future<PageDeleteAnswer> deletePage(String pageId) async {
+    await gate.future;
+    return const PageDeleteRefused(EditRefusedViewOnly());
+  }
+}
+
 class _Session extends StrategyPageSessionNotifier {
   @override
   StrategyPageSessionState build() => const StrategyPageSessionState(
@@ -93,7 +106,11 @@ const _words = {
 };
 
 class _Editor {
+  _Editor({StrategyProvider Function()? strategy})
+      : strategy = strategy ?? _CloudStrategy.new;
+
   final remote = _Remote();
+  final StrategyProvider Function() strategy;
   late ProviderContainer container;
 
   Future<void> pump(WidgetTester tester, Widget body) async {
@@ -109,7 +126,7 @@ class _Editor {
             hasAuthIncident: false,
           ),
         ),
-        strategyProvider.overrideWith(_CloudStrategy.new),
+        strategyProvider.overrideWith(strategy),
         strategyPageSessionProvider.overrideWith(_Session.new),
         appPreferencesProvider.overrideWith(_Preferences.new),
       ],
@@ -175,4 +192,36 @@ void main() {
       await _letToastsClose(tester);
     });
   }
+
+  testWidgets(
+      'a refusal that lands after the pages bar has gone is still told, '
+      'with no error', (tester) async {
+    final slow = _SlowRefusal();
+    final showBar = ValueNotifier(true);
+    final editor = _Editor(strategy: () => slow);
+    await editor.pump(
+      tester,
+      ValueListenableBuilder(
+        valueListenable: showBar,
+        builder: (_, show, __) =>
+            show ? const PagesBar() : const SizedBox.shrink(),
+      ),
+    );
+    await tester.tap(find.byIcon(LucideIcons.chevronDown));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(LucideIcons.trash200));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
+    await tester.pump();
+
+    showBar.value = false;
+    await tester.pumpAndSettle();
+    expect(find.byType(PagesBar), findsNothing);
+    slow.gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text(_words[_Then.viewer]!), findsOneWidget);
+    await _letToastsClose(tester);
+  });
 }

@@ -273,9 +273,10 @@ class _PagesBarState extends ConsumerState<PagesBar> {
     // An unnamed page confirmed under its translated name stays unnamed:
     // saving the translation would show it to teammates in this language.
     if (newName == shownName && shownName != page.name) return;
+    final l10n = ref.read(l10nProvider);
     final gate =
         await ref.read(strategyProvider.notifier).renamePage(page.id, newName);
-    tellEditRefused(ref.read(l10nProvider), gate);
+    tellEditRefused(l10n, gate);
   }
 
   Future<void> _deletePage(PageListItemViewModel page, int pageCount) async {
@@ -295,10 +296,11 @@ class _PagesBarState extends ConsumerState<PagesBar> {
     final wasActive =
         ref.read(strategyPageSessionProvider).activePageId == page.id;
     final isCloud = ref.read(strategyProvider).source == StrategySource.cloud;
+    final l10n = ref.read(l10nProvider);
     final answer =
         await ref.read(strategyProvider.notifier).deletePage(page.id);
     if (answer case PageDeleteRefused(:final why)) {
-      tellEditRefused(ref.read(l10nProvider), why);
+      tellEditRefused(l10n, why);
       return;
     }
     final deleted = answer is PageDeleted;
@@ -306,7 +308,6 @@ class _PagesBarState extends ConsumerState<PagesBar> {
     // from the strategy it was deleted in.
     if (!deleted || !isCloud || !_showing(strategyId)) return;
     _dismissUndo();
-    final l10n = ref.read(l10nProvider);
     late final ToastificationItem toast;
     toast = Settings.showToast(
       message: l10n.pagesBarPageDeleted(page.shownName(l10n)),
