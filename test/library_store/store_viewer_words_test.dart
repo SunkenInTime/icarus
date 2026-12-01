@@ -463,6 +463,14 @@ Future<void> _demoteWhile(
   await tester.pump(const Duration(milliseconds: 300));
 }
 
+Finder _storeRow(String name, String reason) => find.descendant(
+      of: find.ancestor(
+        of: find.text(reason),
+        matching: find.byType(ShadButton),
+      ),
+      matching: find.text(name),
+    );
+
 Finder _toast(String text) => find.byWidgetPredicate(
       (widget) => widget is Text && widget.data == text,
       skipOffstage: false,
@@ -484,8 +492,9 @@ void main() {
       await _pumpBanner(tester, store);
 
       expect(
-        find.text(
-          "B split: Icarus couldn't take the latest update from the server",
+        _storeRow(
+          'B split',
+          "Icarus couldn't take the latest update from the server",
         ),
         findsOneWidget,
       );
@@ -501,7 +510,7 @@ void main() {
 
       expect(find.textContaining('you no longer have access'), findsNothing);
       expect(
-        find.text('B split: you can only view this strategy now'),
+        _storeRow('B split', 'you can only view this strategy now'),
         findsOneWidget,
       );
       await tester.runAsync(store.close);
@@ -514,7 +523,7 @@ void main() {
       await _pumpBanner(tester, store);
 
       expect(
-        find.text('B split: you no longer have access'),
+        _storeRow('B split', 'you no longer have access'),
         findsOneWidget,
       );
       expect(find.textContaining('only view'), findsNothing);

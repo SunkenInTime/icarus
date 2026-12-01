@@ -179,13 +179,24 @@ final storeSyncFaceProvider = Provider<StoreSyncFace?>((ref) {
     strategySaveStateProvider.select((state) => state.storeOwned),
   );
   if (owned == null) return null;
+  return storeSyncFaceOf(ref.watch(storeSyncFactsProvider));
+});
+
+final storeSendingStoppedProvider = Provider<bool>(
+  (ref) => storeSyncFaceOf(ref.watch(storeSyncFactsProvider)) is SendingStopped,
+);
+
+final storeSyncFactsProvider = Provider<StoreSyncFacts>((ref) {
+  final owned = ref.watch(
+    strategySaveStateProvider.select((state) => state.storeOwned),
+  );
   final opQueue = ref.watch(strategyOpQueueProvider);
   final media = ref.watch(cloudMediaUploadQueueProvider);
   final openId =
       ref.watch(strategyProvider.select((state) => state.strategyId));
   final sessionStatus = ref.watch(_sessionStatusForSyncProvider);
   final accountWork = ref.watch(storeAccountWorkProvider);
-  return storeSyncFaceOf(StoreSyncFacts(
+  return StoreSyncFacts(
     storeStopped: ref.watch(libraryStoreStoppedProvider) != null,
     sendingStopped: ref.watch(senderRunProvider) is SenderStopped,
     writeUnconfirmed:
@@ -193,8 +204,8 @@ final storeSyncFaceProvider = Provider<StoreSyncFace?>((ref) {
     workUnreadable:
         opQueue.loadIssues.isNotEmpty || media.loadIssues.isNotEmpty,
     upgradeRequired: ref.watch(clientUpgradeRequiredProvider),
-    open: viewOnlyIn(accountWork, openId) ?? owned.storeAheadOfServer,
-    canvasAheadOfStore: owned.canvasAheadOfStore,
+    open: viewOnlyIn(accountWork, openId) ?? owned?.storeAheadOfServer,
+    canvasAheadOfStore: owned?.canvasAheadOfStore ?? false,
     typing: ref.watch(textDraftProvider.select((drafts) => drafts.isNotEmpty)),
     elsewhere: [
       for (final work in accountWork)
@@ -221,7 +232,7 @@ final storeSyncFaceProvider = Provider<StoreSyncFace?>((ref) {
       AsyncData(:final value) => value,
       _ => 0,
     },
-  ));
+  );
 });
 
 final class StoreFact<T> {
