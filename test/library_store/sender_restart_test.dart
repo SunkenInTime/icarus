@@ -113,6 +113,9 @@ void main() {
         authChangesProvider.overrideWithValue(
           () => (changes: 1, authenticated: true, subject: 'account-a'),
         ),
+        cloudSenderTimingProvider.overrideWithValue(
+          const SenderTiming(firstLiveResult: Duration(milliseconds: 300)),
+        ),
         senderStoreProvider.overrideWithValue(
           (store) => _FaultingSenderStore(store, made),
         ),
@@ -181,7 +184,7 @@ void main() {
     first.liveClosed(strategyId, ReadOfPage(page));
   }
 
-  Future<void> commitMove(String opId) async {
+  Future<void> commitMove(String opId, {int to = 1}) async {
     final element = switch (await store().readPage(
       strategyId,
       serverRows().pages.first.publicId,
@@ -197,7 +200,7 @@ void main() {
       await store().commitAllAs(
         servedAccount,
         strategyId,
-        [World.moveOf(element, 1, opId)],
+        [World.moveOf(element, to, opId)],
         seen: seen,
       ),
       isA<Saved<Object?, Object?>>(),
@@ -317,5 +320,75 @@ void main() {
       contains('move-2'),
     );
     expect(identical(sender(), second), isTrue);
+  });
+
+  group('the reads a restart costs, with every page of the strategy watched',
+      () {
+    final watches = [
+      for (final page in serverRows().pages) ReadOfPage(page.publicId),
+    ];
+    final counted = <bool, ({int untilResults, int after})>{};
+
+    Future<({int untilResults, int after})> readsAround({
+      required bool crash,
+    }) async {
+      await open();
+      await adopted();
+      final live = container.read(storeLiveResultsProvider);
+      void delivered() {
+        for (final watch in watches) {
+          live.liveArrived(
+            strategyId,
+            watch,
+            servedAccount,
+            server.answerNow(ReadCall(strategyId, watch.page, servedAccount)),
+          );
+        }
+      }
+
+      for (final watch in watches) {
+        live.liveOpened(strategyId, watch);
+      }
+      delivered();
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      if (crash) {
+        final first = sender();
+        faults.left = 1;
+        first.wake();
+        await _until('a new sender', () => !identical(sender(), first));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+
+      Future<int> readsForAMove(String opId, int to) async {
+        final before = server.readCalls.length;
+        await commitMove(opId, to: to);
+        await _until('$opId sent', () => server.log.contains('send $opId'));
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        delivered();
+        await Future<void>.delayed(const Duration(seconds: 2));
+        return server.readCalls.length - before;
+      }
+
+      return (
+        untilResults: await readsForAMove('move-3', 3),
+        after: await readsForAMove('move-4', 4),
+      );
+    }
+
+    test('without a restart', () async {
+      counted[false] = await readsAround(crash: false);
+    });
+
+    test(
+        'with one, at most one read per watch more until the watches answer '
+        'again, and the same reads after', () async {
+      final restarted = counted[true] = await readsAround(crash: true);
+      final clean = counted[false]!;
+      expect(
+        restarted.untilResults - clean.untilResults,
+        lessThanOrEqualTo(watches.length),
+      );
+      expect(restarted.after, clean.after);
+    });
   });
 }

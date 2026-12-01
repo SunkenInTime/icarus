@@ -37,7 +37,7 @@ import 'package:icarus/strategy/store_page_structure.dart'
 import 'package:icarus/strategy/strategy_page_source.dart'
     show storeOwnedOpenProvider;
 import 'package:icarus_library/icarus_library.dart' show DeletedByYou, Version;
-import 'package:icarus/strategy/store_sync_face.dart' show HeldForYou;
+import 'package:icarus/strategy/store_sync_face.dart' show HeldForYou, SendingStopped;
 import 'package:icarus/strategy/store_choices.dart'
     show ConflictRow, HeldKind, Kept;
 import 'package:icarus/widgets/client_upgrade_button.dart';
@@ -2611,6 +2611,41 @@ void main() {
       );
       expect(find.text('This page was deleted'), findsOneWidget);
     });
+  });
+
+  testWidgets(
+      'when sending has stopped, the chip needs attention and its popover '
+      'says the changes are saved on this computer and that reopening Icarus '
+      'sends them', (tester) async {
+    final container = ProviderContainer(overrides: [
+      strategyProvider.overrideWith(_CloudStrategyProvider.new),
+      strategyOpQueueProvider.overrideWith(_SettledOpQueue.new),
+      cloudMediaUploadQueueProvider.overrideWith(_EmptyMediaQueue.new),
+      convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
+      storeSyncFaceProvider.overrideWithValue(const SendingStopped()),
+      storeConflictRowsProvider.overrideWith((ref) => const []),
+      convexConnectionSnapshotProvider.overrideWithValue(true),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const ShadApp(
+          home: Scaffold(
+            body: CloudSyncButton(style: kEditorToolbarButtonStyle),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(_syncButton('attention'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sync stopped'), findsOneWidget);
+    expect(
+      find.text("Your changes are still saved on this computer, but they "
+          "aren't reaching the cloud. Close and reopen Icarus to send them."),
+      findsOneWidget,
+    );
   });
 
   group('a held change the store owns', () {

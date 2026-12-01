@@ -155,6 +155,16 @@ void main() {
         const SavingStopped(),
       ),
       (
+        'sending stopped outranks held work and being offline',
+        StoreSyncFacts(sendingStopped: true, open: conflict, connected: false),
+        const SendingStopped(),
+      ),
+      (
+        'a stopped store outranks sending stopped',
+        const StoreSyncFacts(storeStopped: true, sendingStopped: true),
+        const SavingStopped(),
+      ),
+      (
         'sending',
         const StoreSyncFacts(open: StoreSending(2)),
         const SendingWork(2)
