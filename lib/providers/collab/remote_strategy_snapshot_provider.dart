@@ -154,13 +154,12 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
     _source = null;
     _lastReconciled = null;
     final waited = Stopwatch()..start();
-    if (!await ref
-        .read(strategyOpQueueProvider.notifier)
-        .setActiveStrategyWhenIdle(
-          strategyPublicId,
-          accountId: () => ref.read(authProvider).user?.id,
-          stillWanted: () => !_disposed && open == _opens,
-        )) {
+    if (!await ref.read(strategyOpQueueProvider.notifier).moveWhenIdle(
+              strategyPublicId,
+              accountId: ref.read(authProvider).user?.id,
+            ) ||
+        _disposed ||
+        open != _opens) {
       return;
     }
     _opening = null;
@@ -250,10 +249,10 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
     _source?.close();
     _source = null;
     _lastReconciled = null;
-    ref.read(strategyOpQueueProvider.notifier).setActiveStrategy(
+    unawaited(ref.read(strategyOpQueueProvider.notifier).moveWhenIdle(
           null,
           accountId: ref.read(authProvider).user?.id,
-        );
+        ));
     state = const AsyncData(null);
   }
 

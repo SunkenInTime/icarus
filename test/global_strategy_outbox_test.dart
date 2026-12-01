@@ -119,11 +119,13 @@ void main() {
 
     // A signs out and B signs in while the claim is being saved.
     auth.signInAs('account-b');
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(container.read(strategyOpQueueProvider).accountId, 'account-a');
+    store.allowClaim();
+    await _waitUntil(() => store.putStatuses.length == 2);
     await _waitUntil(
       () => container.read(strategyOpQueueProvider).accountId == 'account-b',
     );
-    store.allowClaim();
-    await _waitUntil(() => store.putStatuses.length == 2);
 
     expect(repository.calls, isEmpty);
     expect(store.putStatuses, [

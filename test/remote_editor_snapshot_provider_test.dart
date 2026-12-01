@@ -1440,6 +1440,60 @@ void main() {
     });
 
     test(
+        'closing a cloud strategy while its canvas write is still being stored '
+        'keeps that write for the strategy, raises no storage failure, and '
+        'leaves the queue on no strategy once it is stored', () async {
+      final repository = _Repository();
+      final outbox = _HeldOutbox();
+      final (container, _) = await desktop(
+        repository,
+        queue: StrategyOpQueueNotifier.new,
+        overrides: [
+          durableStrategyOutboxStoreProvider.overrideWithValue(outbox)
+        ],
+      );
+      await container.read(remoteEditorSnapshotProvider.future);
+      final strategies = container.read(strategyProvider.notifier);
+      expect(await strategies.openCloudStrategy('strategy'), isTrue);
+
+      final written = Completer<void>();
+      outbox.gate = written;
+      container.read(agentProvider.notifier).addAgent(PlacedAgent(
+            type: AgentType.jett,
+            position: const Offset(300, 300),
+            id: 'edited-here',
+          ));
+      container.read(agentProvider.notifier).addAgent(PlacedAgent(
+            type: AgentType.sova,
+            position: const Offset(400, 300),
+            id: 'edited-too',
+          ));
+      strategies.setUnsaved();
+      await pumpEventQueue();
+      expect(
+        strategies.closeStrategy(asked: strategies.askedByTheUserNow()),
+        isA<Changed>(),
+      );
+      written.complete();
+      await container.read(strategyOpQueueProvider.notifier).writesIdle;
+      await pumpEventQueue();
+
+      expect(container.read(strategyOpQueueProvider).hasDurabilityFailure,
+          isFalse);
+      expect(container.read(strategyOpQueueProvider).strategyPublicId, isNull);
+      expect(
+        {
+          for (final record in outbox.load().records)
+            (record.strategyPublicId, record.entityKey.toString()),
+        },
+        {
+          ('strategy', 'element:a:edited-here'),
+          ('strategy', 'element:a:edited-too'),
+        },
+      );
+    });
+
+    test(
         'an open waiting for the queue names the strategy it is opening, and '
         'one cleared while it waits gives way and leaves the queue on no '
         'strategy', () async {

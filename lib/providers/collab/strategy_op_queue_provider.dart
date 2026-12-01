@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/collab/canonical_json.dart';
 import 'package:icarus/collab/cloud_lineup_rows.dart';
@@ -327,6 +328,10 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
   final Map<String, ({StrategyOp op, int revision, int session})> _ownLanded =
       {};
   int _canvasSession = 0;
+  ({String? strategyPublicId, String? accountId})? _wanted;
+  var _movesAsked = 0;
+  var _moveApplied = 0;
+  Future<void>? _moving;
 
   /// Op IDs of work made while connected, with no disconnect since: it is
   /// sent as the last write (see StrategyOp.forSend). Work queued across a
@@ -390,7 +395,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     ref.listen<StrategyOutboxSession>(strategyOutboxSessionProvider,
         (previous, next) {
       if (previous?.accountId != next.accountId) {
-        setCurrentAccount(next.accountId);
+        _accountChanged(next.accountId);
       }
       final becameReady = !(previous?.isReady ?? false) && next.isReady;
       final recovered =
@@ -482,22 +487,48 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     );
   }
 
-  Future<bool> setActiveStrategyWhenIdle(
-    String strategyPublicId, {
-    required String? Function() accountId,
-    required bool Function() stillWanted,
+  Future<bool> moveWhenIdle(
+    String? strategyPublicId, {
+    required String? accountId,
   }) async {
-    while (true) {
-      final tail = _writeTail;
-      await tail;
-      if (_isDisposed || !stillWanted()) return false;
-      if (identical(tail, _writeTail)) {
-        setActiveStrategy(strategyPublicId, accountId: accountId());
-        return true;
+    final asked = ++_movesAsked;
+    _wanted = (strategyPublicId: strategyPublicId, accountId: accountId);
+    await (_moving ??= _moveOnceIdle());
+    return _moveApplied == asked;
+  }
+
+  Future<void> _moveOnceIdle() async {
+    try {
+      while (!_isDisposed) {
+        final tail = _writeTail;
+        await tail;
+        if (_isDisposed) return;
+        if (identical(tail, _writeTail)) {
+          final wanted = _wanted!;
+          _moveApplied = _movesAsked;
+          _wanted = null;
+          setActiveStrategy(
+            wanted.strategyPublicId,
+            accountId: wanted.accountId,
+          );
+          return;
+        }
       }
+    } finally {
+      _moving = null;
     }
   }
 
+  void _accountChanged(String? accountId) {
+    if (_wanted == null && state.accountId == accountId) {
+      _publishAccountSummary();
+      _scheduleBackgroundDrain(ignoreBackoff: true);
+      return;
+    }
+    unawaited(moveWhenIdle(null, accountId: accountId));
+  }
+
+  @visibleForTesting
   void setCurrentAccount(String? accountId) {
     if (state.accountId == accountId) {
       _publishAccountSummary();
@@ -507,6 +538,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     setActiveStrategy(null, accountId: accountId);
   }
 
+  @visibleForTesting
   void setActiveStrategy(
     String? strategyPublicId, {
     required String? accountId,
