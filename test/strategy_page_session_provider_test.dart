@@ -4768,6 +4768,77 @@ void main() {
   }, timeout: const Timeout(Duration(minutes: 10)));
 
   test(
+      'old queue: a text brought to the front and saved while the player '
+      'presses, then a teammate\'s front not drawn, and an edit that '
+      'restacks nothing, asks no place for the saved text', () async {
+    final one = _page('page-1', 0);
+    RemotePageSnapshot pageWith(Map<String, (int, int)> placeAndRevision) =>
+        _pageSnapshot(one, elements: [
+          for (final MapEntry(key: id, value: (sortIndex, revision))
+              in placeAndRevision.entries)
+            _textElement('page-1', id, id,
+                sortIndex: sortIndex, revision: revision),
+        ]);
+    final remote = _FakeRemoteEditorNotifier(_editorSnapshot(
+      pages: [one],
+      activePage: pageWith({'a': (0, 1), 'b': (1, 1), 'c': (2, 1)}),
+    ));
+    final queue = _FakeStrategyOpQueueNotifier();
+    final container = await _cloudContainer(remote: remote, queue: queue);
+    final session = container.read(strategyPageSessionProvider.notifier);
+    await session.initializeForStrategy(
+      strategyId: 'cloud-strategy',
+      source: StrategySource.cloud,
+      selectFirstPageIfNeeded: true,
+    );
+    await _settle();
+    final texts = container.read(textProvider.notifier);
+
+    texts.updatePosition(const Offset(400, 300), 'a');
+    await session.handOverForSyncStatus(flushImmediately: true);
+    await _settle();
+    final movedA = queue.everyOpAsked
+        .whereType<ElementPatchOp>()
+        .where((op) => op.elementPublicId == 'a')
+        .last;
+    expect(movedA.sortIndex, 3);
+    container.read(editorPointersProvider.notifier).down(2);
+    queue.answer(
+      {const EntitySyncKey.element('page-1', 'a'): movedA},
+      [AppliedOpAck(opId: movedA.opId, revision: 2)],
+    );
+    remote.setSnapshot(_editorSnapshot(
+      pages: [one],
+      activePage: pageWith({'a': (3, 2), 'b': (4, 2), 'c': (2, 1)}),
+    ));
+    await _settle();
+    expect(
+      container.read(activePageLiveSyncProvider.notifier).restackedOn('page-1'),
+      {'a'},
+    );
+    final askedBefore = queue.everyOpAsked.length;
+    texts.commitText('c', 'retyped');
+    await session.handOverForSyncStatus(flushImmediately: true);
+    container.read(editorPointersProvider.notifier).release(2);
+    await _settle();
+
+    final asked = queue.everyOpAsked.skip(askedBefore).toList();
+    expect(
+      asked.whereType<ElementPatchOp>().map((op) => op.elementPublicId),
+      ['c'],
+    );
+    expect(
+      [
+        for (final op in asked)
+          if (op case ElementPatchOp(:final elementPublicId, :final merge)
+              when merge == null || merge.fields.contains(placeMergeField))
+            elementPublicId,
+      ],
+      isEmpty,
+    );
+  });
+
+  test(
       'old queue: a text made too big and refused, while a teammate brings '
       'two texts to the front, asks nothing for the text neither of them '
       'touched', () async {

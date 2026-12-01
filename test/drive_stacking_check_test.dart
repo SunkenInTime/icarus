@@ -53,6 +53,17 @@ void main() {
     );
   });
 
+  test('an item of another kind on the server fails', () {
+    expect(
+      stackingDifference(canvas: canvas, server: const [
+        (id: 'a', kind: 'text', sortIndex: 1),
+        (id: 'b', kind: 'agent', sortIndex: 3),
+        (id: 't', kind: 'text', sortIndex: 2),
+      ]),
+      'a is agent on the canvas, text on the server',
+    );
+  });
+
   test('an item only one side holds fails', () {
     expect(
       stackingDifference(canvas: canvas, server: const [

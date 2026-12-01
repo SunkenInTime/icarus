@@ -603,6 +603,11 @@ extension on _Editor {
   ElementRow? serverElement(String id) =>
       world.server.rows[strategyId]!.element(id);
 
+  Object? serverText(String id) => switch (serverElement(id)) {
+        LiveElement(:final payload) => payload.data.toJson()['text'],
+        _ => null,
+      };
+
   void teammateSeen(void Function(World world) change) {
     change(world);
     server.push(pageId);
@@ -2205,7 +2210,7 @@ void main() {
       return (draws: seen, stop: reports.close);
     }
 
-    Set<String> theRowsTheTestRestacked(
+    Set<String> theRowsTheTestRaised(
       Set<String> rose, {
       required String? refusedRow,
       required Set<String> undone,
@@ -2287,6 +2292,7 @@ void main() {
 
           final actions = editor.container.read(actionProvider.notifier);
           final rose = <String>{};
+          final callsBeforeTheMoves = world.server.calls.length;
           final (:draws, :stop) = ordersAtEachDraw(editor, ids, rose);
           void watchingWhatRises(void Function() step) {
             final before = canvasOrderOf(editor, ids);
@@ -2311,7 +2317,9 @@ void main() {
           final int from;
           late final int drawsBefore;
           var teammateMovedNotDrawn = <String>{};
-          if (random.nextInt(3) == 0) {
+          var savedBeforeTheEdit = false;
+          final path = random.nextInt(4);
+          if (path == 0) {
             moveThem();
             world.settle(const Duration(seconds: 30));
             teammateBringsToTheFront(editor, fronted);
@@ -2320,6 +2328,18 @@ void main() {
             drawsBefore = draws.length;
             undoAndMaybeRedo();
             world.settle(const Duration(seconds: 30));
+          } else if (path == 1) {
+            moveThem();
+            editor.pressOffCanvas();
+            world.settle(const Duration(seconds: 30));
+            teammateBringsToTheFront(editor, fronted);
+            world.settle(const Duration(seconds: 30));
+            from = world.server.calls.length;
+            drawsBefore = draws.length;
+            teammateMovedNotDrawn = {...fronted};
+            savedBeforeTheEdit = true;
+            retype(editor, touched, 'the player retypes $touched');
+            editor.releaseOffCanvas();
           } else {
             final busy = holdTheTurn(editor);
             moveThem();
@@ -2334,6 +2354,14 @@ void main() {
             busy.complete();
             world.settle(const Duration(seconds: 30));
           }
+          final sentBeforeTheLaterEdit = {
+            for (final call in world.server.calls.skip(callsBeforeTheMoves))
+              for (final op in call.ops)
+                if (op
+                    case store.ElementPatchOp(:final elementPublicId) ||
+                        store.ElementReorderOp(:final elementPublicId))
+                  elementPublicId,
+          };
           retype(editor, later, 'the player retypes $later again');
           world.settle(const Duration(seconds: 30));
           final places = [
@@ -2348,28 +2376,29 @@ void main() {
           if (firstDraw == null) {
             named.add('run $run: no draw came after the saves landed');
           } else {
-            final restacked = theRowsTheTestRestacked(
+            final raised = theRowsTheTestRaised(
               firstDraw.rose,
-              refusedRow: refused ? touched : null,
+              refusedRow: refused && path > 1 ? touched : null,
               undone: firstDraw.undone,
             );
+            final notYetStored = raised.difference(sentBeforeTheLaterEdit);
             final heldBack = heldAsConflict(world);
             if (heldBack.isNotEmpty &&
                 !editor.toldOf(const HeldChangedMeanwhileFace())) {
               named.add('run $run: $heldBack held as a conflict with no '
                   'word to the player');
             }
-            if (!setEquals(firstDraw.recorded, restacked)) {
+            if (!setEquals(firstDraw.recorded, notYetStored)) {
               named.add('run $run: before the first draw after the saves '
                   'landed, the app records ${firstDraw.recorded} as restacked '
-                  'where the test restacked $restacked; moved $moved, '
-                  'teammate fronted $fronted');
+                  'and not yet stored where the test sees $notYetStored; '
+                  'moved $moved, teammate fronted $fronted');
             }
             if (firstDraw.places case final places?) {
               if (theRestackedRowsKeepTheirOrderAboveTheRowsBeneathThatBothHold(
                 firstDraw.canvas,
                 places,
-                restacked.difference(heldBack),
+                raised.difference(heldBack),
                 teammateMovedNotDrawn: teammateMovedNotDrawn,
               )
                   case final broken?) {
@@ -2385,7 +2414,7 @@ void main() {
 
           final strays = [
             for (final id in _placesNamed(world.server.calls.skip(from)))
-              if (!moved.contains(id)) id,
+              if (savedBeforeTheEdit || !moved.contains(id)) id,
           ];
           final shown = [
             for (final text in editor.container.read(textProvider)) text.id,
@@ -2431,6 +2460,56 @@ void main() {
       drawnAgain(editor);
       return editor;
     }
+
+    test(
+        'a text brought to the front and saved while the player presses, then '
+        'a teammate\'s front read but not drawn, and an edit that restacks '
+        'nothing, sends no place for the saved text', () {
+      inWorld((world) {
+        final editor = drawnWithTexts(world);
+        editor.container
+            .read(textProvider.notifier)
+            .updatePosition(const Offset(400, 300), 'a');
+        editor.pressOffCanvas();
+        world.settle(const Duration(seconds: 30));
+        expect(placesIn(world, ['a']), {'a': 4});
+        teammateBringsToTheFront(editor, ['b']);
+        world.settle(const Duration(seconds: 30));
+        final from = world.server.calls.length;
+        retype(editor, 'c', 'the player retypes c');
+        editor.releaseOffCanvas();
+
+        expect(editor.serverText('c'), 'the player retypes c');
+        expect(_placesNamed(world.server.calls.skip(from)), isEmpty);
+        expect(placesIn(world, ['a', 'b', 'c']), {'a': 4, 'b': 5, 'c': 3});
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a text brought to the front again while the batch with its first '
+        'restack waits for the store is placed again by the next save, above '
+        'the text brought up between', () {
+      inWorld((world) {
+        final editor = drawnWithTexts(world);
+        final texts = editor.container.read(textProvider.notifier);
+        final release = Completer<void>();
+        world.lease.holdCommits = release.future;
+        texts.updatePosition(const Offset(400, 300), 'a');
+        world.async.flushMicrotasks();
+        texts.updatePosition(const Offset(420, 320), 'b');
+        texts.updatePosition(const Offset(440, 340), 'a');
+        world.async.flushMicrotasks();
+        expect(restacked(editor), {'a', 'b'});
+        world.lease.holdCommits = null;
+        release.complete();
+        world.settle(const Duration(seconds: 30));
+
+        expect(canvasOrderOf(editor, ['a', 'b', 'c']), ['c', 'b', 'a']);
+        expect(placesIn(world, ['a', 'b', 'c']), {'a': 6, 'b': 5, 'c': 3});
+        editor.dispose();
+      }, addStrategy: false);
+    });
 
     Set<String> just(Set<String> ids, Set<String> added) => ids;
     Set<String> theNewOnes(Set<String> ids, Set<String> added) => added;
@@ -2555,15 +2634,7 @@ void main() {
           then(editor);
           world.async.flushMicrotasks();
 
-          expect(restacked(editor), containsAll(expected));
-          expect(
-            restacked(editor).difference({
-              ...expected,
-              for (final agent in editor.container.read(agentProvider))
-                agent.id,
-            }),
-            isEmpty,
-          );
+          expect(restacked(editor), expected);
           busy.complete();
           world.settle(const Duration(seconds: 30));
           editor.dispose();
@@ -2879,6 +2950,7 @@ void main() {
         world.settle(const Duration(seconds: 30));
 
         expect(_undoneReports(), hasLength(1));
+        expect(editor.serverText('c'), 'the player retypes c');
         expect(_placesNamed(world.server.calls.skip(from)), isEmpty);
         editor.dispose();
       }, addStrategy: false);
@@ -2902,6 +2974,7 @@ void main() {
         world.settle(const Duration(seconds: 30));
         editor.releaseOffCanvas();
 
+        expect(editor.serverText('c'), 'the player retypes c');
         expect(_placesNamed(world.server.calls.skip(from)), isEmpty);
         editor.dispose();
       }, addStrategy: false);
@@ -2927,6 +3000,7 @@ void main() {
         reopened.settle(const Duration(seconds: 30));
         editor.releaseOffCanvas();
 
+        expect(editor.serverText('c'), 'the player retypes c');
         expect(_placesNamed(world.server.calls.skip(from)), isEmpty);
         reopened.sender.dispose();
         reopened.store.close();

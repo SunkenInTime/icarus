@@ -117,9 +117,12 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
   final Map<EntitySyncKey, NormalizedEntity> _hydratedBaseByEntityKey = {};
   final Set<EntitySyncKey> _remoteAdoptionPending = {};
 
-  /// Elements the player brought to the front of their canvas list since the
-  /// page was last hydrated, as each local edit made it.
-  final Set<EntitySyncKey> _restackedKeys = {};
+  /// Elements the player brought to the front of their canvas list, with the
+  /// stamp of each one's latest restack.
+  final Map<EntitySyncKey, int> _restacks = {};
+  var _restackStamp = 0;
+
+  Set<EntitySyncKey> get _restackedKeys => _restacks.keys.toSet();
 
   /// Items the user holds that the server deleted: still on screen until the
   /// hold ends, but no longer ordered against anything on the server.
@@ -225,7 +228,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
   void _forgetDrawnState() {
     _hydratedBaseByEntityKey.clear();
     _remoteAdoptionPending.clear();
-    _restackedKeys.clear();
+    _restacks.clear();
     _lastRowsRead = null;
     _heldDeletedKeys.clear();
     _drawnWorkByKey.clear();
@@ -366,7 +369,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
       remoteRevisions[entry.key] = entry.value.revision;
     }
     final canvas = canvasAsDrawn(ref, strategyPublicId, pageId);
-    _restackedKeys.removeWhere((key) => key.pageId == pageId);
+    _restacks.removeWhere((key, _) => key.pageId == pageId);
     state = state.copyWith(
       hydratedPageId: pageId,
       hydratedEntityKeys: normalizedLocalEntities(
@@ -1217,6 +1220,10 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
       builtOn: {
         for (final edit in edits) edit.key: _hydratedBaseByEntityKey[edit.key],
       },
+      restacks: {
+        for (final edit in edits)
+          if (_restacks[edit.key] case final stamp?) edit.key: stamp,
+      },
     );
   }
 
@@ -1326,13 +1333,14 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
                   ),
           };
 
-  void restacked(String pageId, Iterable<String> elementIds) =>
-      _restackedKeys.addAll([
-        for (final id in elementIds) EntitySyncKey.element(pageId, id),
-      ]);
+  void restacked(String pageId, Iterable<String> elementIds) {
+    for (final id in elementIds) {
+      _restacks[EntitySyncKey.element(pageId, id)] = ++_restackStamp;
+    }
+  }
 
   Set<String> restackedOn(String pageId) => {
-        for (final key in _restackedKeys)
+        for (final key in _restacks.keys)
           if (key.pageId == pageId) key.entityId!,
       };
 
@@ -1340,7 +1348,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
     final pageId = key.pageId;
     if (pageId == null) return;
     _baseFromStore(key, normalizedRemoteEntities(drawn, pageId)[key]);
-    _restackedKeys.remove(key);
+    _restacks.remove(key);
   }
 
   bool canvasStillSends(
@@ -1442,6 +1450,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
   void storeAnswered(StoreBatch batch, List<ChangeAnswer> answers) {
     if (state.strategyPublicId != batch.strategyPublicId) return;
     final byOp = {for (final answer in answers) answer.opId: answer};
+    _forgetRestacksTheStoreTook(batch, byOp);
     for (final edit in batch.edits) {
       _sentInDoubt.remove(edit.key);
       final before = _hydratedBaseByEntityKey[edit.key];
@@ -1465,6 +1474,19 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
         null => null,
       };
       if (base != null) _baseFromStore(edit.key, base);
+    }
+  }
+
+  void _forgetRestacksTheStoreTook(
+    StoreBatch batch,
+    Map<String, ChangeAnswer> byOp,
+  ) {
+    for (final edit in batch.edits) {
+      final taken = byOp[edit.op.opId] is ChangeWritten ||
+          byOp[edit.op.opId] is ChangeAlreadyStored;
+      if (taken && _restacks[edit.key] == batch.restacks[edit.key]) {
+        _restacks.remove(edit.key);
+      }
     }
   }
 

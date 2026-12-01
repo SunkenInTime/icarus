@@ -515,6 +515,14 @@ String? stackingDifference({
   if (unshown.isNotEmpty || unsent.isNotEmpty) {
     return 'not on the canvas $unshown, not on the server $unsent';
   }
+  final kindOf = {for (final row in server) row.id: row.kind};
+  final otherKind = [
+    for (final item in canvas)
+      if (kindOf[item.id] != item.kind)
+        '${item.id} is ${item.kind} on the canvas, ${kindOf[item.id]} on the '
+            'server',
+  ];
+  if (otherKind.isNotEmpty) return otherKind.join('; ');
   final drawn = [...server]..sortBySortIndex((row) => row.sortIndex);
   final kinds = {for (final item in canvas) item.kind};
   for (final kind in kinds) {
