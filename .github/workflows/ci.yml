@@ -26,6 +26,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.replay == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     # Cargo build scripts run here: no write token, none left in .git.
     permissions:
       contents: read
@@ -97,6 +98,7 @@ jobs:
   # starts, so after editing it, rerun the run.
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
@@ -253,6 +255,7 @@ jobs:
   # comment to a file beyond tool/comment_baseline.json.
   comments:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Checkout Tested Commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -272,6 +275,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.analyze == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout Tested Commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -300,6 +304,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.library == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - name: Checkout Tested Commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -365,6 +370,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.test == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -393,6 +399,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout Tested Commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -414,6 +421,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.convex == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_PREVIEW_DEPLOY_KEY }}
       # One preview name per run. Runs on main are not serialized, and a
@@ -550,6 +558,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.presence == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     defaults:
       run:
         working-directory: presence
@@ -580,6 +589,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.contract == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout Tested Commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -625,6 +635,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.bridge == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout Tested Commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -711,6 +722,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.integrity == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout Tested Commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -747,6 +759,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.cones == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout Tested Commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -788,6 +801,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout Tested Commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -829,6 +843,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
     runs-on: windows-latest
+    timeout-minutes: 60
     defaults:
       run:
         shell: pwsh
@@ -979,6 +994,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
     runs-on: windows-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
