@@ -2010,6 +2010,7 @@ final class CloudStoreLog {
 
   final _leftUnsent = <String>{};
   final _keptUnsentItems = <String>{};
+  bool Function() _stillStopped = () => false;
 
   Future<CloudStoreLine> sendingStopped(
     ProviderContainer c,
@@ -2033,6 +2034,7 @@ final class CloudStoreLog {
     }
     _leftUnsent.addAll(unsent);
     _keptUnsentItems.add(itemId);
+    _stillStopped = () => c.read(senderRunProvider) is SenderStopped;
     return CloudStoreLine(
       'CLOUDSTORE sending stopped (${run.threw}); ${unsent.join(', ')} for '
       '$itemId kept in the store unsent; the run may end with them there',
@@ -2361,6 +2363,7 @@ final class CloudStoreLog {
             problem: false,
           )
         else if (line.problem &&
+            _stillStopped() &&
             _leftUnsent.any((opId) => line.text.contains(': $opId ')))
           CloudStoreLine(
             '${line.text}, kept unsent while sending is stopped, as the '
@@ -2381,6 +2384,7 @@ final class CloudStoreLog {
               problem: false,
             )
           else if (line.problem &&
+              _stillStopped() &&
               _keptUnsentItems.any(
                 (item) => line.text.endsWith('item $item: only in the store'),
               ))

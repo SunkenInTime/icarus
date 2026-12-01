@@ -209,7 +209,9 @@ StoreSyncFace storeSyncFaceOf(StoreSyncFacts facts) {
       !facts.canvasAheadOfStore &&
       !facts.typing &&
       !facts.writeUnconfirmed &&
-      !facts.workUnreadable) {
+      !facts.workUnreadable &&
+      facts.pageBack != null &&
+      facts.queuesLoaded) {
     return const SendingStopped();
   }
   final open = facts.open;

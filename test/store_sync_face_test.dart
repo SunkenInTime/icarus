@@ -175,6 +175,16 @@ void main() {
         HeldForYou(const {HeldFor.notConfirmedHere: 0}),
       ),
       (
+        'sending stopped waits while the store could not be read',
+        const StoreSyncFacts(sendingStopped: true, pageBack: null),
+        HeldForYou(const {HeldFor.unreadable: 0}),
+      ),
+      (
+        'sending stopped waits while the queues here are not loaded',
+        const StoreSyncFacts(sendingStopped: true, queuesLoaded: false),
+        const CannotTellYet(),
+      ),
+      (
         'a stopped store outranks sending stopped',
         const StoreSyncFacts(storeStopped: true, sendingStopped: true),
         const SavingStopped(),
