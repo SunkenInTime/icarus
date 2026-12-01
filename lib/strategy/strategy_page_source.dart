@@ -916,7 +916,9 @@ class StorePageSource extends CloudStrategyPageSource {
       return const _Ended(HeldOnCanvas(HeldReason.noServerRead), false);
     }
     if (!StrategyCapabilities.fromCloudRole(snapshot.header.role)
-        .canEditPages) {
+            .canEditPages &&
+        !(ref.read(strategySaveStateProvider).storeOwned?.canvasAheadOfStore ??
+            false)) {
       return const _Ended(NothingToHandOver(), false);
     }
     if (pageId == null) {
