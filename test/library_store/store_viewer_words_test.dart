@@ -899,6 +899,35 @@ void main() {
     });
 
     testWidgets(
+        'the sync button gone while the dialog is up: confirming discards '
+        'nothing and says so', (tester) async {
+      final store = await _storeOn(tester, _replacedWithWorkSetAside());
+      final buttonShown = ValueNotifier(true);
+      await _openLiveChip(
+        tester,
+        store,
+        const [],
+        reader: _Demoted.new,
+        buttonShown: buttonShown,
+      );
+
+      await pressDiscard(tester);
+      buttonShown.value = false;
+      await tester.pump();
+      expect(find.byType(CloudSyncButton), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
+      await _settle(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(await setAsideIn(tester, store), 1);
+      expect(find.text("Icarus couldn't save that choice. Try again."),
+          findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
         'another account signed in while the dialog is up: confirming '
         'discards nothing', (tester) async {
       final store = await _storeOn(tester, _replacedWithWorkSetAside());
@@ -1090,6 +1119,7 @@ Future<ProviderContainer> _openLiveChip(
   RemoteEditorSnapshotNotifier Function() reader = _Viewer.new,
   CloudMediaUploadQueueNotifier Function(List<CloudMediaUploadJob> waiting)
       uploadQueue = _UploadsTheStoreDecides.new,
+  ValueNotifier<bool>? buttonShown,
 }) async {
   final container = ProviderContainer(overrides: [
     authProvider.overrideWith(_SignedIn.new),
@@ -1112,9 +1142,16 @@ Future<ProviderContainer> _openLiveChip(
   );
   await tester.pumpWidget(UncontrolledProviderScope(
     container: container,
-    child: const ShadApp(
-      home: Scaffold(
-        body: CloudSyncButton(style: kEditorToolbarButtonStyle),
+    child: ToastificationWrapper(
+      child: ShadApp(
+        home: Scaffold(
+          body: ValueListenableBuilder<bool>(
+            valueListenable: buttonShown ?? ValueNotifier(true),
+            builder: (context, shown, _) => shown
+                ? const CloudSyncButton(style: kEditorToolbarButtonStyle)
+                : const SizedBox(),
+          ),
+        ),
       ),
     ),
   ));

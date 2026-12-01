@@ -312,6 +312,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
   }) async {
     final shown = _shownNow();
     if (shown == null) return;
+    final notSaved = context.l10n.storeChoiceFailed;
     final confirmed = await ConfirmAlertDialog.show(
       context: context,
       title: title,
@@ -319,7 +320,14 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       confirmText: context.l10n.commonDiscard,
       isDestructive: true,
     );
-    if (!confirmed || !mounted) return;
+    if (!confirmed) return;
+    if (!mounted) {
+      Settings.showToast(
+        message: notSaved,
+        backgroundColor: Settings.tacticalVioletTheme.destructive,
+      );
+      return;
+    }
     await _storeChoice(discard, thenUploads: thenUploads, shown: shown);
   }
 
