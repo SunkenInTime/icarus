@@ -76,6 +76,8 @@ import 'package:icarus/strategy/copied_page_check.dart';
 import 'package:icarus/strategy/strategy_import_export.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
+import 'package:icarus/strategy/store_page_commit.dart'
+    show PageRestoreViewOnlyFace, StoreCommitFace;
 import 'package:icarus/const/page_copy_id.dart';
 import 'package:toastification/toastification.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
@@ -1661,8 +1663,10 @@ Future<ProviderContainer> _cloudContainer({
   required _FakeStrategyOpQueueNotifier queue,
   _RecordingMediaQueue? mediaQueue,
   ConvexStrategyRepository? repository,
+  List<Override> overrides = const [],
 }) async {
   final container = ProviderContainer(overrides: [
+    ...overrides,
     remoteEditorSnapshotProvider.overrideWith(() => remote),
     strategyOpQueueProvider.overrideWith(() => queue),
     cloudMediaAccountIdProvider.overrideWithValue('account-a'),
@@ -3850,6 +3854,7 @@ void main() {
     bool unrelatedAckFirst = false,
     _RecordingMediaQueue? mediaQueue,
     ConvexStrategyRepository? repository,
+    List<Override> overrides = const [],
   }) async {
     final one = _page('page-1', 0, name: 'A exec');
     final two = _page('page-2', 1);
@@ -3869,6 +3874,7 @@ void main() {
       queue: queue,
       mediaQueue: mediaQueue,
       repository: repository,
+      overrides: overrides,
     );
     container.read(strategyPageSessionProvider.notifier).pageWorkSettleTimeout =
         const Duration(milliseconds: 100);
@@ -4677,6 +4683,42 @@ void main() {
     expect(
         container.read(strategyPageSessionProvider).activePageId, two.publicId);
     expect(container.read(drawingProvider).elements, isEmpty);
+  });
+
+  test(
+      'a player made a viewer cannot restore the deleted page or take it from '
+      'Recently deleted: nothing is sent, the stroke stays unsent, and each '
+      'says why', () async {
+    final repository = _RestoringRepository((_) {});
+    final told = <StoreCommitFace>[];
+    final (:container, :remote, :queue, :one, :two, :strokeId) =
+        await strokeOnDeletedPage(
+      repository: repository,
+      overrides: [storeEditNoticeProvider.overrideWithValue(told.add)],
+    );
+    remote.setSnapshot(_editorSnapshot(
+      pages: [two],
+      activePage: _pageSnapshot(two, text: 'two'),
+      themeProfileId: MapThemeProfilesProvider.immutableDefaultProfileId,
+      role: 'viewer',
+    ));
+    await _settle();
+    final session = container.read(strategyPageSessionProvider.notifier);
+
+    final fromDialog = await session.restoreDeletedPage();
+    final fromTrash = await session.restorePageFromTrash(one.publicId);
+    await _settle();
+
+    expect(fromDialog, isA<RestoreViewOnly>());
+    expect(fromTrash, DeletedPageRestore.toldWhy);
+    expect(told, [isA<PageRestoreViewOnlyFace>()]);
+    expect(repository.restoredPageIds, isEmpty);
+    expect(container.read(strategyPageSessionProvider).deletedPage?.pageId,
+        one.publicId);
+    expect(
+        container.read(drawingProvider).elements.map((d) => d.id), [strokeId]);
+    expect(strokeIsQueued(container, one.publicId, strokeId), isFalse);
+    expect(queue.restoredPageRetries, isEmpty);
   });
 
   test('a restore that fails changes nothing and can be tried again', () async {

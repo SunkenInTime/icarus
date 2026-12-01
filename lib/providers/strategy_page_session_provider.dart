@@ -32,6 +32,7 @@ import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/interaction_state_provider.dart';
 import 'package:icarus/providers/drawing_provider.dart';
 import 'package:icarus/providers/editor_operation_provider.dart';
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/unshown_cloud_content_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
@@ -57,7 +58,7 @@ import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:icarus/strategy/strategy_part_marks.dart';
 import 'package:icarus/strategy/store_page_commit.dart'
-    show PageChangeInDoubtFace;
+    show PageChangeInDoubtFace, PageRestoreViewOnlyFace;
 import 'package:icarus/strategy/store_page_structure.dart';
 
 enum PageTransitionState {
@@ -124,6 +125,10 @@ final class RestoreToldWhy extends RestoreResult {
 
 final class RestoreFailed extends RestoreResult {
   const RestoreFailed();
+}
+
+final class RestoreViewOnly extends RestoreResult {
+  const RestoreViewOnly();
 }
 
 class StrategyPageSessionState {
@@ -2067,10 +2072,14 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     }
   }
 
+  bool get _canRestorePages =>
+      ref.container.read(currentStrategyCapabilitiesProvider).canAddPage;
+
   Future<RestoreResult> restoreDeletedPage() async {
     final deleted = state.deletedPage;
     final strategyId = ref.read(strategyProvider).strategyId;
     if (deleted == null || strategyId == null) return const RestoreFailed();
+    if (!_canRestorePages) return const RestoreViewOnly();
     if (ref.read(storeOwnedOpenProvider)) {
       return _restoreDeletedPageInStore(deleted);
     }
@@ -2147,6 +2156,10 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   Future<DeletedPageRestore> restorePageFromTrash(String pageId) async {
     final strategyId = ref.read(strategyProvider).strategyId;
     if (strategyId == null) return DeletedPageRestore.failed;
+    if (!_canRestorePages) {
+      ref.read(storeEditNoticeProvider)(const PageRestoreViewOnlyFace());
+      return DeletedPageRestore.toldWhy;
+    }
     if (ref.read(storeOwnedOpenProvider)) {
       final restored =
           await ref.read(storePageStructureProvider).restorePage(pageId);

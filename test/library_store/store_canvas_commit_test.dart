@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart' show MaterialApp, SizedBox;
+import 'package:flutter/material.dart' show Locale, MaterialApp, SizedBox;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/cloud_media_models.dart';
@@ -18,7 +18,9 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/collab/store_batch.dart' show StoreBatchLost;
 import 'package:icarus/collab/store_reads.dart'
-    show LivePageAnswer, StoreReadAnswered;
+    show LivePageAnswer, StoreReadAnswered, StoreReadRole;
+import 'package:icarus/l10n/generated/app_localizations.dart';
+import 'package:icarus/library_store/call_governor.dart' show ReadOfList;
 import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/library_store_open.dart' show appCanRead;
 import 'package:icarus/library_store/cloud_sender_provider.dart';
@@ -112,6 +114,7 @@ import 'package:icarus/providers/collab/media_bytes_source.dart';
 import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/collab/trashed_pages_provider.dart';
 import 'package:icarus/providers/in_app_debug_provider.dart';
@@ -3951,6 +3954,81 @@ void main() {
       expect(restored, DeletedPageRestore.restored);
       expect(storeSide(world, 'p2'), isNotNull);
     }
+
+    test(
+        'a player made a viewer cannot restore a page from Recently deleted: '
+        'the store and the server are unchanged, and they are told why', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        world.server.teammate(
+          strategyId,
+          store.PageDeleteOp(
+            opId: 'teammate-deletes-p2',
+            pagePublicId: 'p2',
+            expectedStrategyRevision:
+                world.server.rows[strategyId]!.strategy.revision,
+          ),
+        );
+        final listed = world.server.headerOf(strategyId);
+        world.store.record(servedAccount, strategyId, [
+          BaseArrived(
+            HeaderRead(
+              strategy: listed.strategy,
+              pages: listed.pages,
+              settings: listed.settings,
+              role: listed.role,
+              trash: TrashKnown([
+                switch (store.PageRow.decode({
+                  ...world.server.rows[strategyId]!.page('p2')!.toJson()!
+                      as Map<String, Object?>,
+                  'deletedAt': DateTime.now().millisecondsSinceEpoch,
+                  'deletedBy': {'name': 'Jules'},
+                })) {
+                  Read(value: final ConfirmedTrashedPage page) => page,
+                  final other => throw StateError('$other'),
+                },
+              ]),
+            ),
+            session: world.cloud().queue.session.number,
+            point: world.server.stamp(),
+          ),
+        ]);
+        settle(world);
+        world.server.roles[strategyId] = StoreReadRole.viewer;
+        final list =
+            world.server.answerNow(ReadCall(strategyId, null, servedAccount))
+                as StoreReadAnswered;
+        world.sender.liveOpened(strategyId, const ReadOfList());
+        world.sender
+            .liveArrived(strategyId, const ReadOfList(), servedAccount, list);
+        settle(world);
+        expect(
+          editor.container.read(currentStrategyCapabilitiesProvider).canAddPage,
+          isFalse,
+        );
+        final calls = world.server.calls.length;
+
+        DeletedPageRestore? restored;
+        editor.container
+            .read(strategyPageSessionProvider.notifier)
+            .restorePageFromTrash('p2')
+            .then((value) => restored = value);
+        settle(world);
+
+        expect(restored, DeletedPageRestore.toldWhy);
+        expect(editor.faces, [isA<PageRestoreViewOnlyFace>()]);
+        expect(
+          editor.faces.single.words(lookupAppLocalizations(const Locale('en'))),
+          "You can only view this strategy now, so the page wasn't restored.",
+        );
+        expect(storeSide(world, 'p2'), isNull);
+        expect(world.cloud().queue.entries, isEmpty);
+        expect(world.server.calls.length, calls);
+        editor.dispose();
+      }, addStrategy: false);
+    });
 
     double? storeAgentSize(World world, String page) {
       Reading<PageContent>? read;
