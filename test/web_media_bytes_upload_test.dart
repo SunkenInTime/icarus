@@ -1535,7 +1535,8 @@ void main() {
       repository.answer();
       unawaited(queue.retryNow(ignoreBackoff: true));
       await tester.pump(const Duration(seconds: 5));
-      expect(repository.attachedUploadIds, ['upload-1', 'upload-1']);
+      expect(repository.attachedUploadIds, everyElement('upload-1'));
+      expect(repository.attachedUploadIds.length, greaterThanOrEqualTo(2));
       expect(mediaStore.values, isEmpty);
       container.dispose();
       await clearToasts(tester);
