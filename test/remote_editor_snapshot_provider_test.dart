@@ -1494,9 +1494,9 @@ void main() {
     });
 
     test(
-        'an edit still being written when the player leaves is stored for the '
-        'strategy it was made on before another one opens over it, by the save '
-        'the exit guard waits for', () async {
+        'the save the exit guard waits for stores an edit whose durable write '
+        'is held for the strategy it was made on, before another one opens '
+        'over it', () async {
       final repository = _Repository();
       final outbox = _HeldOutbox();
       final (container, _) = await desktop(
