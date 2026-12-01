@@ -3361,6 +3361,7 @@ Future<void> _run(Map<String, dynamic> step) async {
       final strategy = c.read(strategyProvider);
       final picture = await _host.readBytes(value as String);
       InterruptedPlacement.interruptNext();
+      final bool stillArmed;
       try {
         await c.read(placedImageProvider.notifier).addImage(
               imageBytes: picture,
@@ -3369,10 +3370,11 @@ Future<void> _run(Map<String, dynamic> step) async {
               fileExtension: '.png',
             );
       } finally {
-        if (InterruptedPlacement.disarm()) {
-          throw StateError('the placement ended before its upload was staged, '
-              'so nothing was interrupted');
-        }
+        stillArmed = InterruptedPlacement.disarm();
+      }
+      if (stillArmed) {
+        throw StateError('the placement ended before its upload was staged, '
+            'so nothing was interrupted');
       }
       _log(uploadsQueued(
           c,
