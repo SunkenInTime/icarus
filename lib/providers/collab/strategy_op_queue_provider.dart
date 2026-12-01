@@ -493,26 +493,25 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
   }) async {
     final asked = ++_movesAsked;
     _wanted = (strategyPublicId: strategyPublicId, accountId: accountId);
-    await (_moving ??= _moveOnceIdle());
+    await (_moving ??= _moveWhileWanted());
     return _moveApplied == asked;
   }
 
-  Future<void> _moveOnceIdle() async {
+  Future<void> _moveWhileWanted() async {
     try {
       while (!_isDisposed) {
         final tail = _writeTail;
         await tail;
         if (_isDisposed) return;
-        if (identical(tail, _writeTail)) {
-          final wanted = _wanted!;
-          _moveApplied = _movesAsked;
-          _wanted = null;
-          setActiveStrategy(
-            wanted.strategyPublicId,
-            accountId: wanted.accountId,
-          );
-          return;
-        }
+        if (!identical(tail, _writeTail)) continue;
+        final wanted = _wanted;
+        if (wanted == null) return;
+        _moveApplied = _movesAsked;
+        _wanted = null;
+        setActiveStrategy(
+          wanted.strategyPublicId,
+          accountId: wanted.accountId,
+        );
       }
     } finally {
       _moving = null;
@@ -520,7 +519,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
   }
 
   void _accountChanged(String? accountId) {
-    if (_wanted == null && state.accountId == accountId) {
+    if (_moving == null && state.accountId == accountId) {
       _publishAccountSummary();
       _scheduleBackgroundDrain(ignoreBackoff: true);
       return;

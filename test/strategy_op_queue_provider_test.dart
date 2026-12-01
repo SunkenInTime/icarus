@@ -4737,6 +4737,32 @@ void main() {
     });
 
     test(
+        'a move asked for while the mover applies another is applied after '
+        'it, and is the one that stands', () async {
+      final store = MemoryDurableStrategyOutboxStore();
+      final container = ProviderContainer(overrides: [
+        durableStrategyOutboxStoreProvider.overrideWithValue(store),
+        convexStrategyRepositoryProvider
+            .overrideWithValue(_ScriptedRepository()),
+        authProvider.overrideWith(_CloudReadyAuthProvider.new),
+        convexConnectionSnapshotProvider.overrideWith((ref) => false),
+        strategyOpQueueProvider.overrideWith(_AskingWhileApplied.new),
+      ]);
+      addTearDown(container.dispose);
+      final queue = container.read(strategyOpQueueProvider.notifier)
+          as _AskingWhileApplied
+        ..setActiveStrategy('strategy-1', accountId: 'account-a');
+
+      queue.askNext = () => queue.moveWhenIdle(null, accountId: 'account-b');
+      expect(await queue.moveWhenIdle('strategy-2', accountId: 'account-a'),
+          isFalse);
+      expect(await queue.askedWhileApplied, isTrue);
+
+      expect(queue.state.strategyPublicId, isNull);
+      expect(queue.state.accountId, 'account-b');
+    });
+
+    test(
         'a sign-out and a sign-in as another account before the queue is idle '
         'end on that account and no strategy', () async {
       final gate = Completer<void>();
@@ -5542,5 +5568,22 @@ class _HeldStore extends MemoryDurableStrategyOutboxStore {
   Future<void> remove(String storageKey) async {
     await gate.future;
     await super.remove(storageKey);
+  }
+}
+
+class _AskingWhileApplied extends StrategyOpQueueNotifier {
+  Future<bool> Function()? askNext;
+  late Future<bool> askedWhileApplied;
+
+  @override
+  void setActiveStrategy(
+    String? strategyPublicId, {
+    required String? accountId,
+  }) {
+    if (askNext case final ask?) {
+      askNext = null;
+      askedWhileApplied = ask();
+    }
+    super.setActiveStrategy(strategyPublicId, accountId: accountId);
   }
 }
