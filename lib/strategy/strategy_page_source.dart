@@ -871,7 +871,12 @@ class StorePageSource extends CloudStrategyPageSource {
           if (!_stillOwned(session)) {
             return (const HeldOnCanvas(HeldReason.strategyMissing), false);
           }
-        case _ChangeRefused(:final edit, :final change, :final reason):
+        case _ChangeRefused(
+            :final edit,
+            :final change,
+            :final reason,
+            :final withTextDrafts
+          ):
           final editor = ref.read(strategyPageSessionProvider.notifier);
           if (!editor.holdsRefusedChange(change)) {
             await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
@@ -879,7 +884,7 @@ class StorePageSource extends CloudStrategyPageSource {
           if (!_stillOwned(session)) {
             return (const HeldOnCanvas(HeldReason.strategyMissing), false);
           }
-          if (!_canvasStillSends(edit)) {
+          if (!_canvasStillSends(edit, withTextDrafts: withTextDrafts)) {
             ownership.undone(change);
             return (
               _told(faceOfRefusal(reason), HeldReason.storeRefused),
@@ -887,7 +892,9 @@ class StorePageSource extends CloudStrategyPageSource {
             );
           }
           final drawn = ref.read(remoteEditorSnapshotProvider).valueOrNull;
-          if (drawn == null || !editor.undoRefusedChange(change)) {
+          if (drawn == null ||
+              !editor.undoRefusedChange(change,
+                  withTextDrafts: withTextDrafts)) {
             return (
               _told(faceOfRefusal(reason), HeldReason.storeRefused),
               false
@@ -1045,7 +1052,9 @@ class StorePageSource extends CloudStrategyPageSource {
             batch.edits.where((edit) => edit.op.opId == opId).firstOrNull,
           _ => null,
         };
-        if (refused != null) return _ChangeRefused(refused, reason);
+        if (refused != null) {
+          return _ChangeRefused(refused, reason, withTextDrafts: canEdit);
+        }
         return _Ended(
           _told(faceOfRefusal(reason), HeldReason.storeRefused),
           false,
@@ -1093,10 +1102,11 @@ class StorePageSource extends CloudStrategyPageSource {
     );
   }
 
-  bool _canvasStillSends(StoreEdit edit) {
+  bool _canvasStillSends(StoreEdit edit, {required bool withTextDrafts}) {
     final pageId = activePageId();
     if (pageId == null || pageId != edit.key.pageId) return false;
-    return switch (readCanvas(ref, strategyId, pageId)) {
+    return switch (
+        readCanvas(ref, strategyId, pageId, withTextDrafts: withTextDrafts)) {
       final CanvasOf canvas => ref
           .read(activePageLiveSyncProvider.notifier)
           .canvasStillSends(canvas, edit),
@@ -1142,10 +1152,11 @@ final class _Ended extends _Attempt {
 }
 
 final class _ChangeRefused extends _Attempt {
-  const _ChangeRefused(this.edit, this.reason);
+  const _ChangeRefused(this.edit, this.reason, {required this.withTextDrafts});
 
   final StoreEdit edit;
   final CommitRefusal reason;
+  final bool withTextDrafts;
 
   EntitySyncKey get change => edit.key;
 }

@@ -18,6 +18,7 @@ import 'package:icarus/collab/transport/convex_transport.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/maps.dart';
+import 'package:icarus/const/placed_classes.dart' show PlacedText;
 import 'package:icarus/l10n/generated/app_localizations.dart';
 import 'package:icarus/library_store/call_governor.dart' show ReadOfList;
 import 'package:icarus/library_store/cloud_sender.dart';
@@ -1724,6 +1725,54 @@ void main() {
         expect(standingOf(world.cloud().queue), Standing.editAccessLost);
         editor.dispose();
       }, server: FakeServer()..rows[strategyId] = withOlderRows());
+    });
+
+    test(
+        'a change to a text the store refuses, handed over after the page list '
+        'says viewer with a draft on that text, stays while the draft holds '
+        'it and goes back to the stored row once the draft is let go', () {
+      inWorld((world) {
+        final editor = _Editor.over(world, libraryReady: true);
+        expect(editor.open(), isTrue);
+        final texts = editor.container.read(textProvider.notifier);
+        texts.addText(PlacedText(
+          id: 'a',
+          position: const Offset(50, 60),
+          sizeVersion: PlacedText.currentSizeVersion,
+        ));
+        world.settle(const Duration(seconds: 30));
+        String shownText() => editor.container
+            .read(textProvider)
+            .singleWhere((text) => text.id == 'a')
+            .text;
+        final stored = shownText();
+        final list = viewerList(world);
+        world.settle();
+        final busy = Completer<void>();
+        unawaited(editor.container
+            .read(storeOwnedProvider.notifier)
+            .inTurn(() => busy.future));
+        texts.commitText('a', 'x' * (950 * 1024));
+        world.sender
+            .liveArrived(strategyId, const ReadOfList(), servedAccount, list);
+        world.async.flushMicrotasks();
+        editor.container
+            .read(textDraftProvider.notifier)
+            .setDraft('a', 'typed after the list said viewer');
+        busy.complete();
+        world.settle(const Duration(seconds: 30));
+        expect(shownText().length, 950 * 1024,
+            reason: 'an open draft holds its text');
+        editor.container.read(textDraftProvider.notifier).commitDraft('a');
+        final session =
+            editor.container.read(strategyPageSessionProvider.notifier);
+        unawaited(session.handOverForSyncStatus(flushImmediately: true));
+        world.settle(const Duration(seconds: 30));
+
+        expect(shownText(), stored);
+        expect(pending(world), isEmpty);
+        editor.dispose();
+      });
     });
 
     test('on a page with rows an older build wrote, only the move is held', () {
