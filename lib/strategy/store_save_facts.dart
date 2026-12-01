@@ -32,6 +32,7 @@ final class StoreSending extends StoreAheadOfServer {
 enum HeldFor {
   notConfirmedHere,
   unreadable,
+  resultRefused,
   upgradeRequired,
   strategyDeleted,
   accessLost,
@@ -127,9 +128,8 @@ StoreAheadOfServer storeAheadOf(SyncState state) => switch (state) {
               tally.unsentWork,
               how: SendingHow.answerUnknown,
             ),
-          Face.ownerUnreadable ||
-          Face.unreadableWork =>
-            _heldAll(tally, HeldFor.unreadable),
+          Face.ownerUnreadable => _heldAll(tally, HeldFor.unreadable),
+          Face.unreadableWork => _heldAll(tally, _notTakenOf(tally)),
           Face.signedOut => _heldAll(tally, HeldFor.signInAgain),
           Face.heldForAnotherAccount ||
           Face.notThisAccount =>
@@ -164,6 +164,11 @@ StoreAheadOfServer heldAsRoleSays(
 
 bool holdsForLostAccess(StoreAheadOfServer ahead) =>
     ahead is StoreNeedsUser && ahead.held.containsKey(HeldFor.accessLost);
+
+HeldFor _notTakenOf(Tally tally) =>
+    tally.unreadable == 0 && tally.readsRefused > 0
+        ? HeldFor.resultRefused
+        : HeldFor.unreadable;
 
 StoreNeedsUser _heldAll(Tally tally, HeldFor why) =>
     StoreNeedsUser(tally.unsentWork, {why: tally.unsentWork});

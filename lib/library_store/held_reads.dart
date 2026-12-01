@@ -60,6 +60,12 @@ abstract final class HeldReads {
   }
 }
 
+abstract final class RefusedResults {
+  static const words = 'the driver refused this result';
+  static var refusing = false;
+  static var refused = 0;
+}
+
 final class WireTimingSenderStore extends SenderStore {
   WireTimingSenderStore(super.store) : super(keepsAllReports: true);
 
@@ -94,6 +100,12 @@ final class WireTimingSenderStore extends SenderStore {
           default:
         }
       }
+    }
+    if (RefusedResults.refusing && given.any((event) => event is BaseArrived)) {
+      RefusedResults.refused++;
+      const trouble = ResultNotStored(RefusedResults.words);
+      report(WriteNotMade(strategyId, trouble));
+      return const WriteTroubled(trouble);
     }
     return super.write(
       owner,

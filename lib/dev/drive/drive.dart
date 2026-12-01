@@ -3221,6 +3221,11 @@ Future<void> _run(Map<String, dynamic> step) async {
       _log('CLOUDSTORE reads held: live ${value == 'pages' ? 'page ' : ''}'
           'results wait until released, in the order they arrive; answers '
           'to sends go through');
+    case 'storeRefuseResults':
+      RefusedResults.refusing = value as bool;
+      _log('CLOUDSTORE results from the server '
+          '${RefusedResults.refusing ? 'are refused by the store from now on' : 'are kept again'}; '
+          '${RefusedResults.refused} refused so far');
     case 'storeReleaseReads':
       final waiting = HeldReads.waiting;
       HeldReads.release();

@@ -7045,6 +7045,10 @@
   "@storeHeldUnreadable": {
     "description": "Draft for Dara. Why work is held: changes saved on this computer can't be read."
   },
+  "storeHeldResultRefused": "Icarus couldn't take the latest update from the server",
+  "@storeHeldResultRefused": {
+    "description": "Draft for Dara. Why the chip needs attention: the server sent this strategy an update that Icarus couldn't take, so this computer may show an older version."
+  },
   "storeHeldUpgrade": "update Icarus to keep saving",
   "@storeHeldUpgrade": {
     "description": "Draft for Dara. Why work is held: the server needs a newer Icarus."
@@ -7104,6 +7108,10 @@
   "storeHeldUnreadableBody": "Icarus can't read some changes saved on this computer, so it can't send them. They stay on this computer.",
   "@storeHeldUnreadableBody": {
     "description": "Draft for Dara. Sync popover body: changes saved on this computer can't be read."
+  },
+  "storeHeldResultRefusedBody": "Icarus couldn't take the latest update from the server for this strategy, so this computer may be showing an older version of it. Icarus keeps trying, and this clears once an update comes through.",
+  "@storeHeldResultRefusedBody": {
+    "description": "Draft for Dara. Sync popover body: the server sent this strategy an update that Icarus couldn't take."
   },
   "storeHeldStrategyDeletedBody": "{count, plural, =1{This strategy was deleted, so 1 change can't be saved to it. It stays on this computer.} other{This strategy was deleted, so {count} changes can't be saved to it. They stay on this computer.}}",
   "@storeHeldStrategyDeletedBody": {
