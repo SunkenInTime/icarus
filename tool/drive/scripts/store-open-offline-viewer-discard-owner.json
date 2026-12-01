@@ -26,5 +26,6 @@
   {"expectItem": "a1-{run}", "at": [600, 400]},
   {"expectCanvasIsTheStores": true},
   {"shot": "{out}/owner-after.png"},
+  {"afterChecks": [{"waitSignal": "mate-checked", "seconds": 300}, {"deleteCloudFolder": "Folder {run}"}]},
   {"exit": 1}
 ]

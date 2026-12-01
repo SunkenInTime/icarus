@@ -58,5 +58,6 @@
   {"shot": "{out}/mate-discarded.png"},
   {"expectStoreViewOnly": true},
   {"signal": "mate-discarded"},
+  {"afterChecks": [{"signal": "mate-checked"}]},
   {"exit": 1}
 ]
