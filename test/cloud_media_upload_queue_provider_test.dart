@@ -546,7 +546,7 @@ void main() {
         .read(cloudMediaUploadQueueProvider.notifier)
         .discardUnreferencedJobs('strategy-a', accountId: 'account-a');
 
-    expect(ok, UploadsDiscarded.allRemoved);
+    expect(ok, UploadsDiscarded.someKept);
     expect(
       mediaStore.load().jobs.map((job) => job.assetPublicId),
       ['sending-image'],

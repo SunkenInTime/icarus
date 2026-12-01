@@ -277,11 +277,20 @@ typedef AccountStrategy = ({String strategyId, String accountId});
 
 final storeHeldFromServerProvider =
     StreamProvider.autoDispose.family<int?, AccountStrategy>((ref, held) {
-  final store = switch (ref.watch(libraryStoreProvider)) {
-    LibraryStoreReady(:final store) => store,
-    _ => null,
-  };
-  if (store == null) return Stream.value(0);
+  final LibraryStore store;
+  switch (ref.watch(libraryStoreProvider)) {
+    case LibraryStoreReady(store: final ready):
+      store = ready;
+    case LibraryStoreOff():
+      return Stream.value(0);
+    case LibraryStoreOpening() ||
+          LibraryStoreClosed() ||
+          LibraryStoreHeldElsewhere() ||
+          LibraryStoreRefused() ||
+          LibraryStoreTooSmall() ||
+          LibraryStoreStopped():
+      return Stream.value(null);
+  }
   final fact = StoreFact<int?>(
     changes: store.changes
         .where((change) => storeChangeTouches(change, held.strategyId)),

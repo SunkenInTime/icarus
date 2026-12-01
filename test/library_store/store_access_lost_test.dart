@@ -29,6 +29,7 @@ import 'package:icarus_library/icarus_library.dart'
         LibraryStore,
         MemoryEngine,
         MemoryStorage,
+        NoAnswer,
         PendingOp,
         Released,
         SignedInAs,
@@ -36,7 +37,8 @@ import 'package:icarus_library/icarus_library.dart'
         StorageExisted,
         StoreOpened,
         StoreNotOpened,
-        standingOf;
+        standingOf,
+        strategyArea;
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:toastification/toastification.dart';
 
@@ -137,6 +139,12 @@ final class _Stores extends LibraryStoreNotifier {
   LibraryStoreState build() => _ready(first);
 
   void use(LibraryStore store) => state = _ready(store);
+
+  void stop() => state = LibraryStoreStopped(
+        const StoreDatabase('icarus-library'),
+        const NoAnswer('a write', Duration(seconds: 1)),
+        () async => const Released(),
+      );
 
   static LibraryStoreState _ready(LibraryStore store) => LibraryStoreReady(
         const StoreDatabase('icarus-library'),
@@ -496,5 +504,67 @@ void main() {
     expect(leaves, [1]);
     await _clearToasts(tester);
     await tester.runAsync(refused.close);
+  });
+
+  testWidgets(
+      'with the store unable to read the strategy\'s work, the dialog says so, '
+      'claims no number and offers no Discard', (tester) async {
+    final contents = _accessLostWithWorkHeld().contents;
+    final unreadable = MemoryStorage({
+      ...contents,
+      strategyArea(strategyId): {
+        ...contents[strategyArea(strategyId)]!,
+        'pending/${'7'.padLeft(16, '0')}': '{"version":99}',
+      },
+    });
+    final (:container, :store, :leaves) =
+        await _open(tester, storage: unreadable);
+
+    await _loseAccess(tester, container);
+    expect(
+      find.text(
+        'Icarus can\'t read some changes saved on this computer, so it can\'t '
+        'send them. They stay on this computer.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+          'The owner removed you from "Retake B", or stopped sharing it.'),
+      findsOneWidget,
+    );
+    expect(_toastContaining('0 changes'), findsNothing);
+    expect(find.text('Discard'), findsNothing);
+    await tester.tap(find.text('Back to library'));
+    await tester.pumpAndSettle();
+    expect(leaves, [1]);
+    await tester.runAsync(store.close);
+  });
+
+  testWidgets(
+      'a store that stops before the press removes nothing and says the '
+      'changes were not discarded', (tester) async {
+    final (:container, :store, :leaves) = await _open(
+      tester,
+      uploads: () => [_upload(strategyId)],
+    );
+
+    await _loseAccess(tester, container);
+    expect(find.text('Discard'), findsOneWidget);
+    (container.read(libraryStoreProvider.notifier) as _Stores).stop();
+    await tester.pump();
+    await _discard(tester);
+
+    expect(
+      _toastContaining(
+        "Couldn't discard your changes. They're still on this computer.",
+      ),
+      findsOneWidget,
+    );
+    expect(await _pending(tester, store, strategyId), ['move-2']);
+    expect(container.read(cloudMediaUploadQueueProvider).jobs, hasLength(1));
+    expect(leaves, isEmpty);
+    await _clearToasts(tester);
+    await tester.runAsync(store.close);
   });
 }

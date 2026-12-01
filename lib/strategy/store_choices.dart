@@ -276,7 +276,8 @@ Future<int?> heldFromServer(
     switch (await store.readStrategy(strategyId)) {
       Found(value: StrategyContent(sync: final CloudStrategy cloud)) =>
         _heldFromServer(cloud, reader).length,
-      Found() || NotFound() => 0,
+      Found(value: StrategyContent(sync: CloudHeld())) => null,
+      Found(value: StrategyContent(sync: LocalStrategy())) || NotFound() => 0,
       NotRead() || InUnreadableStrategy() => null,
     };
 
@@ -289,9 +290,11 @@ Future<HeldChoice> giveUpHeldWork(
   switch (await store.readStrategy(strategyId)) {
     case Found(value: StrategyContent(sync: final CloudStrategy found)):
       cloud = found;
-    case Found() || NotFound():
+    case Found(value: StrategyContent(sync: LocalStrategy())) || NotFound():
       return const NothingHeld();
-    case NotRead() || InUnreadableStrategy():
+    case Found(value: StrategyContent(sync: CloudHeld())) ||
+          NotRead() ||
+          InUnreadableStrategy():
       return const ChoiceNotSaved('the store could not be read');
   }
   final held = _heldFromServer(cloud, reader);

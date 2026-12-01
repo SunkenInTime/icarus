@@ -15,7 +15,7 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/strategy/store_choices.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
     show storeOwnedProvider;
-import 'package:icarus_library/icarus_library.dart' show Account;
+import 'package:icarus_library/icarus_library.dart' show Account, LibraryStore;
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 /// Tells the reader when their access to the open cloud strategy changes
@@ -61,7 +61,11 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
     );
   }
 
-  int _unsentChanges(WidgetRef ref, String? strategyId, String? accountId) {
+  ({int counted, bool storeUnread}) _unsentChanges(
+    WidgetRef ref,
+    String? strategyId,
+    String? accountId,
+  ) {
     final queue = ref.watch(strategyOpQueueProvider);
     final uploads = ref
         .watch(cloudMediaUploadQueueProvider)
@@ -70,18 +74,21 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
         .length;
     final held = strategyId == null || accountId == null
         ? 0
-        : ref
-                .watch(storeHeldFromServerProvider(
-                  (strategyId: strategyId, accountId: accountId),
-                ))
-                .valueOrNull ??
-            0;
-    return queue.queuedByEntityKey.length +
-        queue.inFlightByEntityKey.length +
-        queue.pausedByEntityKey.length +
-        queue.attentionByEntityKey.length +
-        uploads +
-        held;
+        : switch (ref.watch(storeHeldFromServerProvider(
+            (strategyId: strategyId, accountId: accountId),
+          ))) {
+            AsyncValue(hasValue: true, :final value) => value,
+            _ => 0,
+          };
+    return (
+      counted: queue.queuedByEntityKey.length +
+          queue.inFlightByEntityKey.length +
+          queue.pausedByEntityKey.length +
+          queue.attentionByEntityKey.length +
+          uploads +
+          (held ?? 0),
+      storeUnread: held == null,
+    );
   }
 
   /// Asks the server again, as [accountId], whether it still refuses
@@ -119,6 +126,21 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
       case _Recheck.refused:
         break;
     }
+    final LibraryStore? store;
+    switch (ref.read(libraryStoreProvider)) {
+      case LibraryStoreReady(store: final ready):
+        store = ready;
+      case LibraryStoreOff():
+        store = null;
+      case LibraryStoreOpening() ||
+            LibraryStoreClosed() ||
+            LibraryStoreHeldElsewhere() ||
+            LibraryStoreRefused() ||
+            LibraryStoreTooSmall() ||
+            LibraryStoreStopped():
+        tell(l10n.strategyAccessDiscardNotSaved);
+        return _AfterDiscard.stay;
+    }
     final removed = await ref
         .read(strategyOpQueueProvider.notifier)
         .discardUnsendableWork(strategyId, accountId: accountId);
@@ -126,13 +148,9 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
       tell(l10n.strategyAccessDiscardNotSaved);
       return _AfterDiscard.leave;
     }
-    final store = switch (ref.read(libraryStoreProvider)) {
-      LibraryStoreReady(:final store) => store,
-      _ => null,
-    };
-    if (store != null) {
+    if (store case final ready?) {
       final given = await ref.read(storeOwnedProvider.notifier).inTurn(
-            () => giveUpHeldWork(store, Account(accountId), strategyId),
+            () => giveUpHeldWork(ready, Account(accountId), strategyId),
           );
       switch (given) {
         case ChoiceSaved() || NothingHeld():
@@ -208,16 +226,28 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
         builder: (context) => StatefulBuilder(
           builder: (context, setDialog) => Consumer(
             builder: (context, ref, _) {
-              final unsent = _unsentChanges(ref, strategyId, accountId);
+              final (:counted, :storeUnread) =
+                  _unsentChanges(ref, strategyId, accountId);
+              final shown = storeUnread ? 0 : counted;
+              final body = Text(
+                name == null || name.isEmpty
+                    ? l10n.strategyAccessLostBodyUnnamed(shown)
+                    : l10n.strategyAccessLostBodyNamed(name, shown),
+              );
               return ShadDialog.alert(
                 title: Text(l10n.strategyAccessLostTitle),
-                description: Text(
-                  name == null || name.isEmpty
-                      ? l10n.strategyAccessLostBodyUnnamed(unsent)
-                      : l10n.strategyAccessLostBodyNamed(name, unsent),
-                ),
+                description: storeUnread
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          body,
+                          Text(l10n.storeHeldUnreadableBody),
+                        ],
+                      )
+                    : body,
                 actions: [
-                  if (unsent > 0)
+                  if (counted > 0)
                     ShadButton.destructive(
                       key: const ValueKey('access-lost-discard'),
                       enabled: !discarding,

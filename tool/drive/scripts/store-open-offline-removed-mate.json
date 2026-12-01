@@ -41,6 +41,7 @@
   {"shot": "{out}/mate-told.png"},
   {"signal": "mate-told"},
   {"tapKey": "access-lost-discard"},
+  {"waitText": "You no longer have access", "gone": true, "seconds": 30},
   {"wait": 3},
   {"storeNothingQueued": true},
   {"storeSyncState": true},
