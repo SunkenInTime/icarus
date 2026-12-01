@@ -9,6 +9,7 @@ import 'package:icarus/collab/cloud_media_models.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/durable_cloud_media_outbox.dart';
+import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
 import 'package:icarus/const/coordinate_system.dart';
@@ -30,6 +31,10 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
+import 'package:icarus/strategy/store_page_commit.dart'
+    show PageChangeNotSavedFace, StoreCommitFace;
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show storeEditNoticeProvider;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:icarus/const/agents.dart';
@@ -516,6 +521,7 @@ void main() {
     Future<(ProviderContainer, _EnqueueRecordingMediaQueue)> desktop(
       _Repository repository, {
       StrategyOpQueueNotifier Function()? queue,
+      List<Override> overrides = const [],
     }) async {
       final dir = await Directory.systemTemp.createTemp('remote_editor_media');
       final messenger =
@@ -545,6 +551,7 @@ void main() {
             .overrideWithValue(MemoryDurableCloudMediaOutboxStore()),
         imageFilesOnDeviceProvider.overrideWithValue(true),
         convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
+        ...overrides,
       ]);
       addTearDown(container.dispose);
       return (container, mediaQueue);
@@ -1378,6 +1385,152 @@ void main() {
       );
     });
 
+    test(
+        'a copy whose page read is out when another cloud strategy opens over '
+        'it queues nothing for that strategy and says it was not saved',
+        () async {
+      final repository = _Repository();
+      final outbox = MemoryDurableStrategyOutboxStore();
+      final (container, _) = await desktop(
+        repository,
+        queue: StrategyOpQueueNotifier.new,
+        overrides: [
+          durableStrategyOutboxStoreProvider.overrideWithValue(outbox)
+        ],
+      );
+      await container.read(remoteEditorSnapshotProvider.future);
+      final strategies = container.read(strategyProvider.notifier);
+      expect(await strategies.openCloudStrategy('strategy'), isTrue);
+      container.read(agentProvider.notifier).addAgent(PlacedAgent(
+            type: AgentType.jett,
+            position: const Offset(300, 300),
+            id: 'edited-here',
+          ));
+      strategies.setUnsaved();
+      await strategies.forceSaveNow('strategy');
+
+      final copyRead = Completer<void>();
+      repository.pageReadGate = copyRead;
+      final copying = strategies.copyPlacedWidgetToAdjacentPage(
+        widgetId: 'edited-here',
+        direction: PageTransitionDirection.forward,
+      );
+      await repository.pageReadHeld.future;
+      final otherRead = Completer<void>();
+      repository.pageReadGate = otherRead;
+      final opening =
+          strategies.openCloud('other', asked: strategies.askedByTheUserNow());
+      await pumpEventQueue();
+      expect(container.read(strategyOpQueueProvider).strategyPublicId, 'other');
+      expect(container.read(strategyProvider).strategyId, 'strategy');
+
+      copyRead.complete();
+      expect(await copying, PageCopyResult.notSaved);
+      otherRead.complete();
+      await opening;
+
+      expect(
+        [
+          for (final record in outbox.load().records)
+            (record.strategyPublicId, record.entityKey.toString()),
+        ],
+        [('strategy', 'element:a:edited-here')],
+      );
+    });
+
+    test(
+        'an edit still being written when the player leaves is stored for the '
+        'strategy it was made on before another one opens over it, by the save '
+        'the exit guard waits for', () async {
+      final repository = _Repository();
+      final outbox = _HeldOutbox();
+      final (container, _) = await desktop(
+        repository,
+        queue: StrategyOpQueueNotifier.new,
+        overrides: [
+          durableStrategyOutboxStoreProvider.overrideWithValue(outbox)
+        ],
+      );
+      await container.read(remoteEditorSnapshotProvider.future);
+      final strategies = container.read(strategyProvider.notifier);
+      expect(await strategies.openCloudStrategy('strategy'), isTrue);
+
+      final written = Completer<void>();
+      outbox.gate = written;
+      container.read(agentProvider.notifier).addAgent(PlacedAgent(
+            type: AgentType.jett,
+            position: const Offset(300, 300),
+            id: 'edited-here',
+          ));
+      strategies.setUnsaved();
+      await pumpEventQueue();
+      final saving = strategies.forceSaveNow('strategy');
+      written.complete();
+      await saving;
+
+      final otherRead = Completer<void>();
+      repository.pageReadGate = otherRead;
+      final opening =
+          strategies.openCloud('other', asked: strategies.askedByTheUserNow());
+      await pumpEventQueue();
+      otherRead.complete();
+      await opening;
+
+      expect(
+        [
+          for (final record in outbox.load().records)
+            (record.strategyPublicId, record.entityKey.toString()),
+        ],
+        [('strategy', 'element:a:edited-here')],
+      );
+    });
+
+    test(
+        'settings applied to every page whose read is out when another cloud '
+        'strategy opens over it queue nothing for that strategy and say the '
+        'change was not saved', () async {
+      final repository = _Repository();
+      final outbox = MemoryDurableStrategyOutboxStore();
+      final told = <StoreCommitFace>[];
+      final (container, _) = await desktop(
+        repository,
+        queue: StrategyOpQueueNotifier.new,
+        overrides: [
+          durableStrategyOutboxStoreProvider.overrideWithValue(outbox),
+          storeEditNoticeProvider.overrideWithValue(told.add),
+        ],
+      );
+      await container.read(remoteEditorSnapshotProvider.future);
+      final strategies = container.read(strategyProvider.notifier);
+      expect(await strategies.openCloudStrategy('strategy'), isTrue);
+      await strategies.forceSaveNow('strategy');
+
+      final fullRead = Completer<void>();
+      repository.fullReadGate = fullRead;
+      final applying = strategies.applyNeutralTeamColorsToAllPages(true);
+      await repository.fullReadHeld.future;
+      final otherRead = Completer<void>();
+      repository.pageReadGate = otherRead;
+      final opening =
+          strategies.openCloud('other', asked: strategies.askedByTheUserNow());
+      await pumpEventQueue();
+      expect(container.read(strategyOpQueueProvider).strategyPublicId, 'other');
+
+      fullRead.complete();
+      await applying;
+      otherRead.complete();
+      await opening;
+
+      expect(told, [isA<PageChangeNotSavedFace>()]);
+      expect(
+        outbox
+            .load()
+            .records
+            .where((record) => record.strategyPublicId == 'other'),
+        isEmpty,
+      );
+    });
+
     group('with the canvas not showing the page on screen', () {
       final writers = <String, Future<Object?> Function(ProviderContainer)>{
         'a save': (container) => container
@@ -1872,6 +2025,38 @@ class _Repository extends ConvexStrategyRepository {
   /// While set, the next page read waits for it, then answers as usual.
   Completer<void>? pageReadGate;
 
+  Completer<void>? fullReadGate;
+
+  final fullReadHeld = Completer<void>();
+
+  @override
+  Future<RemoteFullStrategySnapshot> fetchFullSnapshot(
+    String strategyPublicId, {
+    String? shareToken,
+    bool forOfflineCopy = false,
+  }) async {
+    if (fullReadGate case final gate?) {
+      fullReadGate = null;
+      fullReadHeld.complete();
+      await gate.future;
+    }
+    final at = DateTime.utc(2026);
+    return RemoteFullStrategySnapshot(
+      header: _shell(pageIds).header,
+      pages: [
+        for (final id in pageIds)
+          RemoteFullPage(
+            page: _remotePage(id),
+            content:
+                RemotePageContent(revision: 1, createdAt: at, updatedAt: at),
+          ),
+      ],
+      elementsByPage: const {},
+      lineupsByPage: const {},
+      assetsById: const {},
+    );
+  }
+
   final pageReadHeld = Completer<void>();
 
   final failNextRead = <String>{};
@@ -2082,12 +2267,15 @@ class _RecordingOpQueue extends _IdleOpQueue {
       queued.add(op);
 
   @override
-  Future<void> enqueueAll(
+  Future<bool> enqueueAll(
     Iterable<StrategyOp> ops, {
+    required String strategyPublicId,
     bool flushImmediately = false,
     SeenPage? seenPage,
-  }) async =>
-      queued.addAll(ops);
+  }) async {
+    queued.addAll(ops);
+    return true;
+  }
 
   @override
   Future<void> enqueuePageChange(
@@ -2112,6 +2300,7 @@ class _RecordingOpQueue extends _IdleOpQueue {
   @override
   Future<bool> enqueueOffCanvas(
     StrategyOp op, {
+    required String strategyPublicId,
     bool flushImmediately = false,
   }) async {
     queued.add(op);
@@ -2135,6 +2324,7 @@ class _RecordingOpQueue extends _IdleOpQueue {
 
   @override
   Future<OutboxWrite> syncDesiredOpsForPage({
+    required String strategyPublicId,
     required String pageId,
     required Map<EntitySyncKey, StrategyOp> desiredOpsByEntityKey,
     bool clearMissing = true,
@@ -2146,7 +2336,8 @@ class _RecordingOpQueue extends _IdleOpQueue {
   }
 
   @override
-  Future<void> syncDesiredGenericOp({
+  Future<OutboxWrite> syncDesiredGenericOp({
+    required String strategyPublicId,
     required EntitySyncKey entityKey,
     required StrategyOp? desiredOp,
     bool flushImmediately = false,
@@ -2155,6 +2346,7 @@ class _RecordingOpQueue extends _IdleOpQueue {
       reached.complete();
       await _metadataReleased!.future;
     }
+    return OutboxWrite.written;
   }
 }
 
@@ -2244,5 +2436,21 @@ Future<void> _until(
   final end = DateTime.now().add(within);
   while (!holds() && DateTime.now().isBefore(end)) {
     await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+}
+
+final class _HeldOutbox extends MemoryDurableStrategyOutboxStore {
+  Completer<void>? gate;
+
+  @override
+  Future<void> put(DurableOutboxRecord record) async {
+    await gate?.future;
+    return super.put(record);
+  }
+
+  @override
+  Future<void> putAll(List<DurableOutboxRecord> records) async {
+    await gate?.future;
+    return super.putAll(records);
   }
 }

@@ -86,6 +86,7 @@ void main() {
   /// A side change of [pageId], as the canvas syncs one.
   Future<void> flipSide(StrategyOpQueueNotifier notifier, String pageId) =>
       notifier.syncDesiredOpsForPage(
+        strategyPublicId: _strategyId,
         pageId: pageId,
         desiredOpsByEntityKey: {
           EntitySyncKey.pageDescriptor(pageId): PagePatchOp(

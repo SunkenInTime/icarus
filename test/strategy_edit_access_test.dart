@@ -207,12 +207,14 @@ class _RecordingStrategyOpQueue extends StrategyOpQueueNotifier {
       );
 
   @override
-  Future<void> enqueueAll(
+  Future<bool> enqueueAll(
     Iterable<StrategyOp> ops, {
+    required String strategyPublicId,
     bool flushImmediately = false,
     SeenPage? seenPage,
   }) async {
     enqueued.addAll(ops);
+    return true;
   }
 
   @override

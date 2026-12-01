@@ -50,6 +50,7 @@ void main() {
 
     // Offline, the canvas still knows the element at revision 1, holding a.
     await queue.syncDesiredOpsForPage(
+      strategyPublicId: 'strategy-1',
       pageId: 'page-1',
       desiredOpsByEntityKey: {key: patch('second', 'a', 'c', 1)},
     );
@@ -88,6 +89,7 @@ void main() {
     // revision 1 holding a (the live read has not come), and the user
     // edits it before the queue sends first again.
     await queue.syncDesiredOpsForPage(
+      strategyPublicId: 'strategy-1',
       pageId: 'page-1',
       desiredOpsByEntityKey: {key: patch('second', 'a', 'c', 1)},
     );
@@ -130,6 +132,7 @@ void main() {
 
     await queue.retryPaused(flushImmediately: false);
     await queue.syncDesiredOpsForPage(
+      strategyPublicId: 'strategy-1',
       pageId: 'page-1',
       desiredOpsByEntityKey: {
         key: const ElementDeleteOp(
@@ -178,6 +181,7 @@ void main() {
     final (container, queue) = _start(server, store: store);
 
     await queue.syncDesiredOpsForPage(
+      strategyPublicId: 'strategy-1',
       pageId: 'page-1',
       desiredOpsByEntityKey: {
         key: const ElementDeleteOp(
@@ -250,6 +254,7 @@ void main() {
     expect(server.row, text('a'), reason: 'the server added it');
 
     await queue.syncDesiredOpsForPage(
+      strategyPublicId: 'strategy-1',
       pageId: 'page-1',
       desiredOpsByEntityKey: {
         key: const ElementDeleteOp(

@@ -595,7 +595,9 @@ class StrategyProvider extends Notifier<StrategyState> {
     bool flushImmediately = false,
     SeenPage? seenPage,
   }) async {
+    final strategyId = state.strategyId;
     if (!_currentStrategyIsCloud() ||
+        strategyId == null ||
         !_currentStrategyCanEditPages() ||
         ops.isEmpty) {
       return;
@@ -603,6 +605,7 @@ class StrategyProvider extends Notifier<StrategyState> {
 
     ref.read(strategyOpQueueProvider.notifier).enqueueAll(
           ops,
+          strategyPublicId: strategyId,
           flushImmediately: flushImmediately,
           seenPage: seenPage,
         );
@@ -839,6 +842,7 @@ class StrategyProvider extends Notifier<StrategyState> {
       _partsChanged.clear();
       if (!strategyPatchMayLand(queue, strategyId)) {
         await queueNotifier.syncDesiredGenericOp(
+          strategyPublicId: strategyId,
           entityKey: const EntitySyncKey.strategy(),
           desiredOp: null,
           flushImmediately: flushImmediately,
@@ -874,7 +878,8 @@ class StrategyProvider extends Notifier<StrategyState> {
 
     final changes = _partChanges;
     final failuresBefore = queueNotifier.persistenceFailureCount;
-    await queueNotifier.syncDesiredGenericOp(
+    final write = await queueNotifier.syncDesiredGenericOp(
+      strategyPublicId: strategyId,
       entityKey: const EntitySyncKey.strategy(),
       desiredOp: StrategyPatchOp(
         opId: const Uuid().v4(),
@@ -887,6 +892,7 @@ class StrategyProvider extends Notifier<StrategyState> {
     // save write it over a teammate's change that landed after this one did.
     if (changes == _partChanges &&
         state.strategyId == strategyId &&
+        write != OutboxWrite.failed &&
         queueNotifier.persistenceFailureCount == failuresBefore) {
       _partsChanged.clear();
     }
@@ -1691,6 +1697,7 @@ class StrategyProvider extends Notifier<StrategyState> {
                 element: element,
                 sortIndex: 1 + onTarget.values.fold<int>(-1, max),
               ),
+              strategyPublicId: strategyId,
               flushImmediately: true,
             );
     if (!queued) return PageCopyResult.notSaved;
@@ -2059,6 +2066,7 @@ class StrategyProvider extends Notifier<StrategyState> {
                         .map((group) => group.sortIndex)
                         .fold<int>(-1, max),
               ),
+              strategyPublicId: strategyId,
               flushImmediately: true,
             );
     if (!queued) return PageCopyResult.notSaved;
@@ -3411,7 +3419,8 @@ class StrategyProvider extends Notifier<StrategyState> {
     if (_currentStrategyIsCloud()) {
       // The active page's side reaches the server through live page sync.
       final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
-      if (snapshot == null) return;
+      final strategyId = state.strategyId;
+      if (snapshot == null || strategyId == null) return;
       final ops = [
         for (final page in snapshot.pages)
           if (page.publicId != activeId && _intendedSide(page) != isAttack)
@@ -3429,9 +3438,11 @@ class StrategyProvider extends Notifier<StrategyState> {
             (request: request, isAttack: isAttack);
       }
       try {
-        await ref
-            .read(strategyOpQueueProvider.notifier)
-            .enqueueAll(ops, flushImmediately: true);
+        await ref.read(strategyOpQueueProvider.notifier).enqueueAll(
+              ops,
+              strategyPublicId: strategyId,
+              flushImmediately: true,
+            );
       } catch (error, stackTrace) {
         final handled = await _reportCloudUnauthenticated(
           source: 'strategy:switch_side_all_pages',
@@ -3541,9 +3552,14 @@ class StrategyProvider extends Notifier<StrategyState> {
       ];
 
       try {
-        await ref
-            .read(strategyOpQueueProvider.notifier)
-            .enqueueAll(ops, flushImmediately: true);
+        if (!await ref.read(strategyOpQueueProvider.notifier).enqueueAll(
+              ops,
+              strategyPublicId: strategyId,
+              flushImmediately: true,
+            )) {
+          ref.read(storeEditNoticeProvider)(const PageChangeNotSavedFace());
+          return;
+        }
       } catch (error, stackTrace) {
         final handled = await _reportCloudUnauthenticated(
           source: 'strategy:apply_settings_to_all_pages',

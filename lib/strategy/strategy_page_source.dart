@@ -163,13 +163,15 @@ final storeOwnedProvider = NotifierProvider<StoreOwnership, StoreOwned?>(
   StoreOwnership.new,
 );
 
+bool storeOwns(StoreOwned? owned, String? strategyId) =>
+    strategyId != null && owned?.strategyId == strategyId;
+
 final storeOwnedOpenProvider = Provider<bool>(
-  (ref) => switch (ref.watch(storeOwnedProvider)) {
-    final owned? => ref.watch(strategyProvider.select((open) =>
-        open.source == StrategySource.cloud &&
-        open.strategyId == owned.strategyId)),
-    null => false,
-  },
+  (ref) => storeOwns(
+    ref.watch(storeOwnedProvider),
+    ref.watch(strategyProvider.select((open) =>
+        open.source == StrategySource.cloud ? open.strategyId : null)),
+  ),
 );
 
 class StoreOwnership extends Notifier<StoreOwned?> {
@@ -672,6 +674,7 @@ class CloudStrategyPageSource implements StrategyPageSource {
     }
     return switch (
         await ref.read(strategyOpQueueProvider.notifier).syncDesiredOpsForPage(
+              strategyPublicId: strategyId,
               pageId: pageId,
               desiredOpsByEntityKey: desiredOpsByEntityKey,
               flushImmediately: false,

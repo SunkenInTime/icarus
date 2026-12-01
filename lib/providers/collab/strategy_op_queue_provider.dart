@@ -20,7 +20,7 @@ import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/strategy_conflict_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
-    show storeOwnedProvider;
+    show storeOwnedProvider, storeOwns;
 import 'package:uuid/uuid.dart';
 import 'package:icarus/services/cloud_usage_meter.dart';
 import 'package:icarus/services/product_metrics.dart';
@@ -646,36 +646,56 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
   Future<void> enqueue(
     StrategyOp op, {
     bool flushImmediately = false,
-  }) {
+  }) async {
     if (isPageChangeOp(op)) {
       return enqueuePageChange(op, flushImmediately: flushImmediately);
     }
     final entityKey = EntitySyncKey.forStrategyOp(op);
-    if (entityKey == null) return Future<void>.value();
+    if (entityKey == null) return;
     final pageId = entityKey.pageId;
+    final strategyPublicId = state.strategyPublicId;
+    if (strategyPublicId == null) {
+      await (pageId == null
+          ? _syncGenericOp(
+              entityKey: entityKey,
+              desiredOp: op,
+              flushImmediately: flushImmediately,
+            )
+          : _syncPage(
+              pageId: pageId,
+              desiredOpsByEntityKey: {entityKey: op},
+              clearMissing: false,
+              flushImmediately: flushImmediately,
+            ));
+      return;
+    }
     if (pageId != null) {
-      return syncDesiredOpsForPage(
+      await syncDesiredOpsForPage(
+        strategyPublicId: strategyPublicId,
         pageId: pageId,
         desiredOpsByEntityKey: {entityKey: op},
         clearMissing: false,
         flushImmediately: flushImmediately,
       );
+      return;
     }
-    return syncDesiredGenericOp(
+    await syncDesiredGenericOp(
+      strategyPublicId: strategyPublicId,
       entityKey: entityKey,
       desiredOp: op,
       flushImmediately: flushImmediately,
     );
   }
 
-  /// Queues [ops]. [seenPage] goes with a page delete among them (see
-  /// [enqueuePageChange]).
-  Future<void> enqueueAll(
+  /// Queues [ops], work for [strategyPublicId], or refuses them all (false).
+  /// [seenPage] goes with a page delete among them (see [enqueuePageChange]).
+  Future<bool> enqueueAll(
     Iterable<StrategyOp> ops, {
+    required String strategyPublicId,
     bool flushImmediately = false,
     SeenPage? seenPage,
   }) async {
-    if (_refusedForTheStore('A change')) return;
+    if (_refusedFor(strategyPublicId, 'A change')) return false;
     final writes = <OutboxWrite>[];
     final byPage = <String, Map<EntitySyncKey, StrategyOp>>{};
     for (final op in ops) {
@@ -696,6 +716,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     }
     for (final entry in byPage.entries) {
       writes.add(await syncDesiredOpsForPage(
+        strategyPublicId: strategyPublicId,
         pageId: entry.key,
         desiredOpsByEntityKey: entry.value,
         clearMissing: false,
@@ -714,6 +735,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
         source: 'strategy_op_queue:enqueue_all',
       );
     }
+    return true;
   }
 
   /// Adds [op], a page change (see isPageChangeOp), to the end of the
@@ -733,10 +755,24 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     StrategyOp op, {
     bool flushImmediately = false,
     SeenPage? seenPage,
+  }) async {
+    if (_refusedForItsOwn('A page change')) return;
+    await _enqueuePageChange(
+      op,
+      flushImmediately: flushImmediately,
+      seenPage: seenPage,
+    );
+  }
+
+  Future<void> _enqueuePageChange(
+    StrategyOp op, {
+    bool flushImmediately = false,
+    SeenPage? seenPage,
   }) {
     assert(isPageChangeOp(op));
     final madeLive = liveStamp;
-    return _serializeWrite(
+    return _serializeWriteWhileBound(
+      null,
       () => _appendPageChangeLocked(
         op,
         flushImmediately: flushImmediately,
@@ -1016,6 +1052,9 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     required String strategyPublicId,
   }) {
     assert(add.copyContentFromPagePublicId == null);
+    if (_refusedFor(strategyPublicId, 'A page copy')) {
+      return Future.value(false);
+    }
     final accountId = state.accountId;
     final clientId = state.clientId;
     if (accountId == null ||
@@ -1023,7 +1062,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
         state.strategyPublicId != strategyPublicId) {
       return Future.value(false);
     }
-    return _serializeWrite(() async {
+    return _serializeWriteWhileBound(false, () async {
       final list = _pageChangeRecords(accountId, strategyPublicId);
       final now = DateTime.now();
       final oversized = cloudOperationExceedsPolicy(add);
@@ -1060,11 +1099,14 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     List<StrategyOp> content, {
     required String strategyPublicId,
   }) {
+    if (_refusedFor(strategyPublicId, 'A page copy')) {
+      return Future.value(false);
+    }
     final accountId = state.accountId;
     if (accountId == null || state.strategyPublicId != strategyPublicId) {
       return Future.value(false);
     }
-    return _serializeWrite(() async {
+    return _serializeWriteWhileBound(false, () async {
       final waiting = _pageChangeRecords(accountId, strategyPublicId)
           .where((record) =>
               record.pending.op is PageAddOp &&
@@ -1155,36 +1197,44 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
   /// when the outbox could not store it, the caller must say so.
   Future<bool> enqueueOffCanvas(
     StrategyOp op, {
+    required String strategyPublicId,
     bool flushImmediately = false,
   }) async {
-    if (_refusedForTheStore('A change')) return false;
+    if (_refusedFor(strategyPublicId, 'A change')) return false;
     final key = EntitySyncKey.forStrategyOp(op)!;
     final canvasSession = _canvasSession;
     final madeLive = liveStamp;
-    await _serializeWrite(() => _syncDesiredLocked(
-          keys: <EntitySyncKey>{key},
-          desiredOps: <EntitySyncKey, StrategyOp?>{key: op},
-          flushImmediately: flushImmediately,
-          canvasSession: canvasSession,
-          madeLive: madeLive,
-          onCanvas: false,
-        ));
+    await _serializeWriteWhileBound(
+        OutboxWrite.failed,
+        () => _syncDesiredLocked(
+              keys: <EntitySyncKey>{key},
+              desiredOps: <EntitySyncKey, StrategyOp?>{key: op},
+              flushImmediately: flushImmediately,
+              canvasSession: canvasSession,
+              madeLive: madeLive,
+              onCanvas: false,
+            ));
     return state.pending.any(
           (pending) => EntitySyncKey.forStrategyOp(pending.op) == key,
         ) ||
         state.lastAckBatch.any((acked) => acked.entityKey == key);
   }
 
-  Future<void> syncDesiredGenericOp({
+  Future<OutboxWrite> syncDesiredGenericOp({
+    required String strategyPublicId,
     required EntitySyncKey entityKey,
     required StrategyOp? desiredOp,
     bool flushImmediately = false,
-  }) =>
-      _syncGenericOp(
-        entityKey: entityKey,
-        desiredOp: desiredOp,
-        flushImmediately: flushImmediately,
-      );
+  }) {
+    if (_refusedFor(strategyPublicId, 'A change')) {
+      return Future.value(OutboxWrite.failed);
+    }
+    return _syncGenericOp(
+      entityKey: entityKey,
+      desiredOp: desiredOp,
+      flushImmediately: flushImmediately,
+    );
+  }
 
   Future<OutboxWrite> _syncGenericOp({
     required EntitySyncKey entityKey,
@@ -1193,28 +1243,44 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
   }) {
     final canvasSession = _canvasSession;
     final madeLive = liveStamp;
-    return _serializeWrite(() => _syncDesiredLocked(
-          keys: <EntitySyncKey>{entityKey},
-          desiredOps: <EntitySyncKey, StrategyOp?>{entityKey: desiredOp},
-          flushImmediately: flushImmediately,
-          canvasSession: canvasSession,
-          madeLive: madeLive,
-        ));
+    return _serializeWriteWhileBound(
+        OutboxWrite.failed,
+        () => _syncDesiredLocked(
+              keys: <EntitySyncKey>{entityKey},
+              desiredOps: <EntitySyncKey, StrategyOp?>{entityKey: desiredOp},
+              flushImmediately: flushImmediately,
+              canvasSession: canvasSession,
+              madeLive: madeLive,
+            ));
   }
 
-  bool _refusedForTheStore(String what) {
-    final storeOwned = ref.read(storeOwnedProvider)?.strategyId;
-    if (storeOwned == null || storeOwned != state.strategyPublicId) {
+  bool _refusedFor(String strategyPublicId, String what) {
+    final boundTo = state.strategyPublicId;
+    if (boundTo != null && boundTo != strategyPublicId) {
+      AppErrorReporter.reportError(
+        '$what of $strategyPublicId was written to the old cloud queue while '
+        'it held $boundTo; nothing was queued.',
+        source: 'strategy_op_queue:other_strategy',
+        promptUser: false,
+      );
+      return true;
+    }
+    if (!storeOwns(ref.read(storeOwnedProvider), strategyPublicId)) {
       return false;
     }
     AppErrorReporter.reportError(
-      '$what of $storeOwned, which the store owns, was written to the old '
-      'cloud queue; nothing was queued.',
+      '$what of $strategyPublicId, which the store owns, was written to the '
+      'old cloud queue; nothing was queued.',
       source: 'strategy_op_queue:store_owned',
       promptUser: false,
     );
     return true;
   }
+
+  bool _refusedForItsOwn(String what) => switch (state.strategyPublicId) {
+        final boundTo? => _refusedFor(boundTo, what),
+        null => false,
+      };
 
   bool holdsWorkFor(String strategyPublicId, {required String? accountId}) =>
       !state.durableLoaded ||
@@ -1225,15 +1291,32 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
               record.strategyPublicId == strategyPublicId);
 
   Future<OutboxWrite> syncDesiredOpsForPage({
+    required String strategyPublicId,
     required String pageId,
     required Map<EntitySyncKey, StrategyOp> desiredOpsByEntityKey,
     bool clearMissing = true,
     bool flushImmediately = false,
     int? madeLive = _judgeLiveNow,
   }) {
-    if (_refusedForTheStore('A page')) {
+    if (_refusedFor(strategyPublicId, 'A page')) {
       return Future.value(OutboxWrite.failed);
     }
+    return _syncPage(
+      pageId: pageId,
+      desiredOpsByEntityKey: desiredOpsByEntityKey,
+      clearMissing: clearMissing,
+      flushImmediately: flushImmediately,
+      madeLive: madeLive,
+    );
+  }
+
+  Future<OutboxWrite> _syncPage({
+    required String pageId,
+    required Map<EntitySyncKey, StrategyOp> desiredOpsByEntityKey,
+    bool clearMissing = true,
+    bool flushImmediately = false,
+    int? madeLive = _judgeLiveNow,
+  }) {
     final canvasSession = _canvasSession;
     // Whether this work is made live is judged now, as it is made, not when
     // its turn to be written comes, unless the caller judged it earlier
@@ -1243,7 +1326,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     // keeps recovered work this way), not a new edit. Read now: by the time
     // this write runs it may have landed and left the queue.
     final heldOpIds = {for (final pending in state.pending) pending.op.opId};
-    return _serializeWrite(() async {
+    return _serializeWriteWhileBound(OutboxWrite.failed, () async {
       final keys = clearMissing
           ? <EntitySyncKey>{
               ...state.queuedByEntityKey.keys
@@ -3797,6 +3880,24 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
       },
     );
     return next;
+  }
+
+  Future<T> _serializeWriteWhileBound<T>(
+    T refused,
+    Future<T> Function() write,
+  ) {
+    final strategyPublicId = state.strategyPublicId;
+    return _serializeWrite(() {
+      final boundTo = state.strategyPublicId;
+      if (boundTo == strategyPublicId) return write();
+      AppErrorReporter.reportError(
+        'A change for $strategyPublicId reached its turn in the old cloud '
+        'queue after it moved to $boundTo; nothing was queued.',
+        source: 'strategy_op_queue:other_strategy',
+        promptUser: false,
+      );
+      return Future.value(refused);
+    });
   }
 
   bool _hasUncertainParkingFor({
