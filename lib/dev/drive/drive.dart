@@ -3425,6 +3425,14 @@ Future<void> _run(Map<String, dynamic> step) async {
         theme: step['theme'] as String?,
         within: Duration(seconds: ((step['seconds'] ?? 30) as num).toInt()),
       ));
+    case 'storeWaitCopy':
+      _log(await storeWaitCopy(
+        c,
+        _itemId(value as String),
+        ((step['page'] ?? 1) as num).toInt(),
+        since: _marks[step['since'] as String]!,
+        within: Duration(seconds: ((step['seconds'] ?? 10) as num).toInt()),
+      ));
     case 'storeExpectPage':
       _log(await storeExpectPage(
         c,

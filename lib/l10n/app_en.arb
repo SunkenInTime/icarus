@@ -6920,6 +6920,15 @@
   "@storeStrategyNameInDoubt": {
     "description": "Draft for Dara. Toast when saving a strategy rename on this computer ended without an answer, so it may or may not have been saved. The rename is not sent again; once the library reopens the name is drawn from what was stored."
   },
+  "storeCopyNotChecked": "Icarus couldn't check '{name}' for changes, so nothing was copied. Try again when you're online.",
+  "@storeCopyNotChecked": {
+    "description": "Draft for Dara. Toast when copying an item or a lineup to the next or previous page was refused because Icarus could not read that page from the server to check whether a teammate changed it (offline, refused, or no answer within a few seconds). Nothing was copied.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "storeCopyPageNotLoaded": "'{name}' hasn't loaded on this computer yet, so nothing was copied. Open it while you're online, then try again.",
   "@storeCopyPageNotLoaded": {
     "description": "Draft for Dara. Toast when copying an item or a lineup to the next or previous page was refused because this computer has not read that page yet. Nothing was copied.",

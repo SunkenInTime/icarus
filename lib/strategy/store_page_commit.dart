@@ -223,7 +223,7 @@ final class StrategyNameInDoubtFace extends StoreCommitFace {
   String words(AppLocalizations l10n) => l10n.storeStrategyNameInDoubt;
 }
 
-enum PageBlock { notLoaded, unreadable }
+enum PageBlock { notLoaded, unreadable, notChecked }
 
 final class EveryPageBlockedFace extends StoreCommitFace {
   const EveryPageBlockedFace(this.pageName, this.why);
@@ -235,6 +235,7 @@ final class EveryPageBlockedFace extends StoreCommitFace {
   String words(AppLocalizations l10n) => switch (why) {
         PageBlock.notLoaded => l10n.storeEveryPageNotLoaded(pageName),
         PageBlock.unreadable => l10n.storeEveryPageUnreadable(pageName),
+        PageBlock.notChecked => l10n.storePageChangeNotSaved,
       };
 }
 
@@ -245,6 +246,15 @@ final class CopyNotLoadedFace extends StoreCommitFace {
 
   @override
   String words(AppLocalizations l10n) => l10n.storeCopyPageNotLoaded(pageName);
+}
+
+final class CopyNotCheckedFace extends StoreCommitFace {
+  const CopyNotCheckedFace(this.pageName);
+
+  final String pageName;
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeCopyNotChecked(pageName);
 }
 
 final class EveryPagePartlyHeldFace extends StoreCommitFace {

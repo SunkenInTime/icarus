@@ -1472,6 +1472,7 @@
   "storeEditUndoneMapOrTheme": "マップまたはテーマ",
   "storeEditUndoneStrategyName": "作戦名",
   "storeStrategyNameInDoubt": "作戦名の変更が保存されたか確認できません。ライブラリが再び開くと、保存された名前が表示されます。",
+  "storeCopyNotChecked": "「{name}」の変更を確認できなかったため、コピーされませんでした。オンラインのときにもう一度お試しください。",
   "storeCopyPageNotLoaded": "「{name}」はまだこのコンピューターに読み込まれていないため、コピーされませんでした。オンラインのときに開いてから、もう一度お試しください。",
   "storeEveryPageNotLoaded": "「{name}」はまだこのコンピューターに読み込まれていないため、ほかのページは変更されませんでした。オンラインのときに開いてから、もう一度お試しください。",
   "storeEveryPageUnreadable": "「{name}」にはこのバージョンの Icarus で読み込めない設定が含まれているため、ほかのページは変更されませんでした。Icarus を更新してから、もう一度お試しください。",

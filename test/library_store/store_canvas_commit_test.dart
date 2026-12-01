@@ -164,6 +164,8 @@ final class _TwoStrategiesServer extends LivePageServer {
   }
 
   String? refusing;
+  Completer<void>? holdingReadsOf;
+  String? heldPage;
 
   void refuseEverything(String code) {
     refusing = code;
@@ -178,6 +180,11 @@ final class _TwoStrategiesServer extends LivePageServer {
   @override
   Future<ConvexValue> query(String name, ConvexObject args) async {
     calls.add('query $name');
+    if ((holdingReadsOf, heldPage) case (final hold?, final page?)
+        when name == 'page:getSnapshot' &&
+            args.value['pagePublicId']?.toDart() == page) {
+      await hold.future;
+    }
     if (refusing case final code?) {
       throw ConvexTransportError(rawCode: code, message: 'refused');
     }
@@ -5142,9 +5149,13 @@ void main() {
       return result;
     }
 
-    _Editor onFirstPage(World world, {required bool nextPageRead}) {
+    _Editor onFirstPage(
+      World world, {
+      required bool nextPageRead,
+      bool pictures = false,
+    }) {
       world.secondPageOnServer();
-      final editor = _Editor.over(world);
+      final editor = _Editor.over(world, pictures: pictures);
       expect(editor.open(), isTrue);
       if (nextPageRead) world.show('p2');
       world.settle(const Duration(seconds: 30));
@@ -5245,6 +5256,7 @@ void main() {
             .read(storePageStructureProvider)
             .copyOnto(
               'no-such-page',
+              check: const NotChecked(),
               holdsIt: (_) => false,
               lastSortIndex: StorePageStructure.lastElementSortIndex,
               op: (_) => throw StateError('no op is asked for'),
@@ -5252,6 +5264,162 @@ void main() {
             .then((value) => change = value);
         world.settle();
         expect(change, isA<PageChangeNotMade>());
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    int pageReads(_Editor editor) => [
+          for (final call in editor.server.calls)
+            if (call == 'query page:getSnapshot') call,
+        ].length;
+
+    test(
+        'a page a teammate copied the item onto since this computer last read '
+        'it: one read of the page finds the teammate\'s copy, and the item is '
+        'already there', () {
+      inWorld((world) {
+        final editor = onFirstPage(world, nextPageRead: true);
+        final a1 = world.server.rows[strategyId]!.element('a1')! as LiveElement;
+        final teammateCopy = newPageCopyId('a1');
+        world.server.teammate(
+          strategyId,
+          store.ElementAddOp(
+            opId: 'teammate-copy',
+            elementPublicId: teammateCopy,
+            pagePublicId: 'p2',
+            payload: a1.payload,
+            sortIndex: 0,
+          ),
+        );
+        final reads = pageReads(editor);
+        expect(copyItem(editor, 'a1'), PageCopyResult.alreadyThere);
+        expect(pageReads(editor) - reads, 1);
+        world.settle(const Duration(seconds: 30));
+        expect(
+          [
+            for (final row in world.server.rows[strategyId]!.elementsOn('p2'))
+              row.publicId,
+          ],
+          [teammateCopy],
+        );
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a page a teammate added to since this computer last read it: the copy '
+        'goes after the teammate\'s item', () {
+      inWorld((world) {
+        final editor = onFirstPage(world, nextPageRead: true);
+        final a1 = world.server.rows[strategyId]!.element('a1')! as LiveElement;
+        world.server.teammate(
+          strategyId,
+          store.ElementAddOp(
+            opId: 'teammate-add',
+            elementPublicId: 'teammate-item',
+            pagePublicId: 'p2',
+            payload: a1.payload,
+            sortIndex: 7,
+          ),
+        );
+        expect(copyItem(editor, 'a1'), PageCopyResult.copied);
+        world.settle(const Duration(seconds: 30));
+        final copy = world.server.rows[strategyId]!
+            .elementsOn('p2')
+            .whereType<LiveElement>()
+            .singleWhere((row) => pageCopyRoot(row.publicId) == 'a1');
+        expect(copy.sortIndex, 8);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'offline, nothing is read and nothing is copied, and the player is '
+        'told the page could not be checked', () {
+      inWorld((world) {
+        final editor = onFirstPage(world, nextPageRead: true, pictures: true);
+        world.connection = null;
+        editor.container.read(_online.notifier).state = false;
+        world.settle();
+        final reads = pageReads(editor);
+        expect(copyItem(editor, 'a1'), PageCopyResult.toldOnScreen);
+        expect(pageReads(editor) - reads, 0);
+        expect(
+          editor.faces.single,
+          isA<CopyNotCheckedFace>()
+              .having((face) => face.pageName, 'page', 'Page 2'),
+        );
+        expect(copiesOf(world, 'p2', 'a1'), isEmpty);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a read the server refuses copies nothing, and the player is told the '
+        'page could not be checked', () {
+      inWorld((world) {
+        final editor = onFirstPage(world, nextPageRead: true);
+        editor.server.refusing = 'INTERNAL_ERROR';
+        expect(copyItem(editor, 'a1'), PageCopyResult.toldOnScreen);
+        editor.server.refusing = null;
+        expect(editor.faces.single, isA<CopyNotCheckedFace>());
+        expect(copiesOf(world, 'p2', 'a1'), isEmpty);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'offline, onto a page made on this computer and not sent yet, the copy '
+        'is made without a read', () {
+      inWorld((world) {
+        final editor = onFirstPage(world, nextPageRead: true, pictures: true);
+        editor.switchTo('p2');
+        world.settle(const Duration(seconds: 5));
+        world.connection = null;
+        editor.container.read(_online.notifier).state = false;
+        world.settle();
+        editor.strategies.addPage();
+        world.settle(const Duration(seconds: 5));
+        final made = editor.shownPage!;
+        expect(made, isNot('p2'));
+        editor.switchTo('p2');
+        world.settle(const Duration(seconds: 5));
+        editor.edit(
+            (agents) => agents.addAgent(_agent('x', const Offset(70, 80))));
+        world.settle(const Duration(seconds: 5));
+        final reads = pageReads(editor);
+        expect(copyItem(editor, 'x'), PageCopyResult.copied);
+        expect(pageReads(editor) - reads, 0);
+        expect(copiesOf(world, made, 'x'), hasLength(1));
+        expect(editor.faces, isEmpty);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'another strategy opened while the page is being checked: nothing is '
+        'copied, and the player is told it was not saved', () {
+      inWorld((world) {
+        world.addOtherStrategy();
+        final editor = onFirstPage(world, nextPageRead: true);
+        editor.server
+          ..holdingReadsOf = Completer<void>()
+          ..heldPage = 'p2';
+        PageCopyResult? result;
+        editor.strategies
+            .copyPlacedWidgetToAdjacentPage(
+              widgetId: 'a1',
+              direction: PageTransitionDirection.forward,
+            )
+            .then((value) => result = value);
+        world.settle(const Duration(milliseconds: 100));
+        expect(result, isNull);
+        expect(editor.open(otherStrategy), isTrue);
+        editor.server.holdingReadsOf!.complete();
+        world.settle(const Duration(seconds: 5));
+        expect(result, PageCopyResult.toldOnScreen);
+        expect(editor.faces.last, isA<PageChangeNotSavedFace>());
+        expect(copiesOf(world, 'p2', 'a1'), isEmpty);
         editor.dispose();
       }, addStrategy: false);
     });

@@ -1472,6 +1472,7 @@
   "storeEditUndoneMapOrTheme": "地图或主题",
   "storeEditUndoneStrategyName": "战术名称",
   "storeStrategyNameInDoubt": "Icarus 无法确定战术的新名称是否已保存。资料库重新打开后，将显示已保存的名称。",
+  "storeCopyNotChecked": "Icarus 无法检查“{name}”是否有更改，所以没有复制任何内容。请在联网时重试。",
   "storeCopyPageNotLoaded": "“{name}”还没有在这台电脑上加载，所以没有复制任何内容。请在联网时打开它，然后重试。",
   "storeEveryPageNotLoaded": "“{name}”还没有在这台电脑上加载，所以其他页面没有更改。请在联网时打开它，然后重试。",
   "storeEveryPageUnreadable": "“{name}”包含这个版本的 Icarus 无法读取的设置，所以其他页面没有更改。请更新 Icarus 后重试。",
