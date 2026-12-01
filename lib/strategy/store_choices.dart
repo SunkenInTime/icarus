@@ -414,6 +414,25 @@ Future<HeldChoice> discardPageBack(
   );
 }
 
+Future<HeldChoice> discardSetAside(
+  LibraryStore store,
+  Account reader,
+  String strategyId,
+) async {
+  final setAside = switch (await store.readStrategy(strategyId)) {
+    Found(value: StrategyContent(sync: CloudStrategy(:final queue))) =>
+      queue.strategy.setAside.count,
+    _ => null,
+  };
+  if (setAside == null) {
+    return const ChoiceNotSaved('the strategy is not stored');
+  }
+  return choiceOf(
+    await store.record(reader, strategyId, const [UserDiscardedReplaced()]),
+    setAside,
+  );
+}
+
 enum HeldKind { conflict, unsentConflict, pageBack }
 
 typedef ConflictRow = ({

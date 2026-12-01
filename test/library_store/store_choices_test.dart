@@ -32,7 +32,7 @@ import 'package:icarus_library/icarus_library.dart'
 
 import 'sender_world.dart';
 import 'server_fixtures.dart'
-    show pageId, secondPage, servedAccount, strategyId;
+    show pageId, secondPage, servedAccount, serverRows, strategyId;
 
 void main() {
   void listRead(World world) {
@@ -577,6 +577,92 @@ void main() {
 
         expect(chosen, isA<NothingHeld>());
         expect(pending(world), ['move-2']);
+      });
+    });
+  });
+
+  group('discarding what was set aside when the strategy was replaced', () {
+    List<String> pending(World world) => [
+          for (final entry in world.cloud().queue.entries)
+            if (entry is PendingOp) entry.id,
+        ];
+
+    void replacedWithAMoveSetAside(World world) {
+      world.replaceStrategyOnServer();
+      world.commitMove(0);
+      world.settle(const Duration(minutes: 10));
+      expect(world.cloud().queue.strategy.setAside.count, 1);
+    }
+
+    HeldChoice? discard(World world) {
+      HeldChoice? chosen;
+      discardSetAside(world.store, servedAccount, strategyId)
+          .then((value) => chosen = value);
+      world.settle();
+      return chosen;
+    }
+
+    test('after the discard the page draws the new version, not the old work',
+        () {
+      inWorld((world) {
+        final onServer = serverRows()
+            .elements
+            .whereType<LiveElement>()
+            .first
+            .payload
+            .data
+            .toJson()['position'];
+        expect(onServer, isNot({'dx': 100.0, 'dy': 50.0}));
+        replacedWithAMoveSetAside(world);
+
+        expect(discard(world), isA<ChoiceSaved>());
+        world.show(pageId);
+
+        expect(world.cloud().queue.strategy.setAside.count, 0);
+        expect(world.cloud().queue.entries, isEmpty);
+        expect(
+          world.firstElement().payload.data.toJson()['position'],
+          onServer,
+        );
+      });
+    });
+
+    test('work made on the new version stays queued through the discard', () {
+      inWorld((world) {
+        replacedWithAMoveSetAside(world);
+        world.show(pageId);
+        world.sender.hold('the new move waits');
+        world.commitMove(1);
+        world.settle();
+        expect(pending(world), ['move-1']);
+
+        expect(discard(world), isA<ChoiceSaved>());
+
+        expect(world.cloud().queue.strategy.setAside.count, 0);
+        expect(pending(world), ['move-1']);
+        expect(
+          world.firstElement().payload.data.toJson()['position'],
+          {'dx': 101.0, 'dy': 51.0},
+        );
+      });
+    });
+
+    test('with nothing set aside, the store refuses and nothing is saved', () {
+      inWorld((world) {
+        world.settle();
+        expect(world.cloud().queue.strategy.setAside.count, 0);
+
+        expect(discard(world), isA<ChoiceNotSaved>());
+      });
+    });
+
+    test('a write that fails saves nothing and keeps what was set aside', () {
+      inWorld((world) {
+        replacedWithAMoveSetAside(world);
+        world.lease.refuseNext = 1;
+
+        expect(discard(world), isA<ChoiceNotSaved>());
+        expect(world.cloud().queue.strategy.setAside.count, 1);
       });
     });
   });

@@ -36,6 +36,7 @@ import 'package:icarus_library/icarus_library.dart' show Account, LibraryStore;
 import 'package:icarus/strategy/store_sync_face.dart';
 import 'package:icarus/widgets/store_sync_words.dart';
 import 'package:icarus/widgets/client_upgrade_button.dart';
+import 'package:icarus/widgets/dialogs/confirm_alert_dialog.dart';
 import 'package:icarus/widgets/dialogs/deleted_page_dialog.dart';
 import 'package:icarus/widgets/editor_toolbar.dart';
 import 'package:icarus/widgets/strategy_save_icon_button.dart';
@@ -272,6 +273,19 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         if (_resolutionError == null) _popoverController.hide();
       }
     }
+  }
+
+  Future<void> _discardSetAside(int setAside) async {
+    final l10n = context.l10n;
+    final confirmed = await ConfirmAlertDialog.show(
+      context: context,
+      title: l10n.storeDiscardSetAsideTitle,
+      content: l10n.storeDiscardSetAsideBody(setAside),
+      confirmText: l10n.commonDiscard,
+      isDestructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    await _storeChoice(discardSetAside);
   }
 
   Future<void> _retryPictures() async {
@@ -551,6 +565,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         onRetryPictures: _retryPictures,
         onDiscardMine: () => _storeChoice(discardMine),
         onDiscardPageBack: () => _storeChoice(discardPageBack),
+        onDiscardSetAside: _discardSetAside,
         givesUp: givesUp,
         onDiscardViewOnly: () => _storeChoice(
           giveUpHeldWork,
@@ -754,6 +769,7 @@ class _SyncStatusPopover extends StatelessWidget {
     required this.onRetryPictures,
     required this.onDiscardMine,
     required this.onDiscardPageBack,
+    required this.onDiscardSetAside,
     required this.givesUp,
     required this.onDiscardViewOnly,
     required this.offer,
@@ -804,6 +820,7 @@ class _SyncStatusPopover extends StatelessWidget {
   final Future<void> Function() onRetryPictures;
   final Future<void> Function() onDiscardMine;
   final Future<void> Function() onDiscardPageBack;
+  final Future<void> Function(int setAside) onDiscardSetAside;
   final int? givesUp;
   final Future<void> Function() onDiscardViewOnly;
   final KeepOffer offer;
@@ -942,6 +959,23 @@ class _SyncStatusPopover extends StatelessWidget {
                         expands: false,
                         onPressed: isResolving ? null : onDiscardViewOnly,
                         child: Text(l10n.deletedPageDiscardChanges),
+                      ),
+                    HeldAction.discardSetAside => ShadButton.secondary(
+                        key: const ValueKey('replaced-discard'),
+                        size: ShadButtonSize.sm,
+                        expands: false,
+                        onPressed: isResolving
+                            ? null
+                            : () => onDiscardSetAside(
+                                  held[HeldFor.replaced] ?? 0,
+                                ),
+                        child: Flexible(
+                          child: Text(
+                            l10n.syncButtonDiscardSetAside,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ),
                     HeldAction.retryPictures => ShadButton(
                         size: ShadButtonSize.sm,

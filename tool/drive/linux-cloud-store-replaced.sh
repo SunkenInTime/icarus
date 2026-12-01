@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ $# -ne 7 ]; then
-  echo "usage: $0 <exe dir> <new out dir> <teammate email> <owner email> <preview name> <pc ssh host> <pc checkout>" >&2
+if [ $# -ne 7 ] && [ $# -ne 10 ]; then
+  echo "usage: $0 <exe dir> <new out dir> <teammate email> <owner email> <preview name> <pc ssh host> <pc checkout> [<teammate script> <send|own> <off|store>]" >&2
   exit 2
 fi
 exe=$(realpath "$1")
@@ -12,6 +12,10 @@ owner=$4
 preview=$5
 pc=$6
 checkout=$7
+teammate_script=${8:-cloud-store-replaced}
+mode=${9:-send}
+library=()
+[ $# -eq 10 ] && library=(--library-store "${10}")
 replace="powershell -NoProfile -ExecutionPolicy Bypass -File tool\\drive\\preview-replace.ps1 -Name $preview"
 repo=$(realpath "$(dirname "$0")/../..")
 scripts=$repo/tool/drive/scripts
@@ -23,10 +27,10 @@ log=$base-harness.log
 say() { echo "$(date +%T.%3N) $*" | tee -a "$log"; }
 
 dart "$repo/tool/drive/linux.dart" run --exe "$exe" \
-  --script "$scripts/cloud-store-replaced.json" --account "$teammate" \
+  --script "$scripts/$teammate_script.json" --account "$teammate" \
   --companion "$scripts/cloud-store-replaced-owner.json" \
   --companion-account "$owner" \
-  --cloud-store send --out "$out" > "$base-run.log" 2>&1 &
+  --cloud-store "$mode" "${library[@]}" --out "$out" > "$base-run.log" 2>&1 &
 run_pid=$!
 trap 'kill $run_pid 2>/dev/null || true' EXIT
 
