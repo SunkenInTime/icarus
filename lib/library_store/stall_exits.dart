@@ -140,8 +140,10 @@ enum StallExit {
         'once',
     waitsFor: 'a page list this account may read',
     calls: 'the page list; a read refused as FORBIDDEN itself climbs its own '
-        'ladder and stops after six refusals until it is answered, a new '
-        'connection, a retry, a sign-in or the app starting again',
+        'ladder and stops after six FORBIDDEN refusals with no answer of it '
+        'taken between (lost reads do not count), until an answer of it is '
+        'taken, a new connection, a retry, a sign-in or the app starting '
+        'again',
     onScreen: Face.editAccessLost,
     goesAgain: _accessAgain,
   ),

@@ -2172,11 +2172,13 @@ read; a page a viewer may read is not held back by the access check's ten
 minutes. A refusal of any read other than the access check itself sends the
 access check at once, so a page list that says the account edits confirms
 access one round trip later. A read refused as FORBIDDEN climbs its own rung of
-the read ladder and stops after six refusals until a read of it is answered, a
-reconnect, a retry, a sign-in or a restart, so a page the server keeps refusing
-while its page list says the account edits costs at most six page reads and six
-list reads per connection; the strategy then stays in good standing, sends go,
-and the refused read shows as unreadable work.
+the read ladder, which also counts its FORBIDDEN refusals (lost reads do not
+add to the count). After six FORBIDDEN refusals with no answer taken in between,
+the read stops until an answer of it is taken, one-shot or live, or a
+reconnect, a retry, a sign-in or a restart. So each page the server keeps
+refusing while its page list says the account edits costs at most six page
+reads and six list reads per connection; the strategy then stays in good
+standing, sends go, and the refused read shows as unreadable work.
 
 **When the queue stops making progress.** Every way a cloud strategy can stop
 moving has a row: what it waits for, what the sender calls meanwhile and how
@@ -2210,7 +2212,7 @@ simulated hour of each, and the test fails when the two disagree
 | Landed work waits for a read that shows it | a read of the page or page list that holds it | that read | after 30 s without an edit, then every 5 min | 3 reads that show nothing new, then shown as could not resolve and read every 10 min | saved | 2 | 0 | a read that shows it, or an edit (which starts the quiet period again) |
 | Accepted work waiting for its item to be shown | a read of the page the item is on | nothing | never | no calls | saved | 3 | 0 | a read that shows the item: its page open in the editor, or read for other work |
 | Edit access lost, and the page list says this account can view | a page list saying this account edits | the page list, and each page whose read is owed, once, on the ladder of any read | at once, then every 10 min | 6 refusals while the strategy is not open in the editor, then none | editAccessLost | 7 | 0 | the user pressing retry or opening the strategy in the editor (six more refusals), a sign-in, or the app starting again. Being shared the strategy again shows only on a read, so it needs one of these. While the strategy is open in the editor the check never stops |
-| Edit access lost, and the page list is refused as FORBIDDEN (a teammate not shared a replacement, or removed); any read refused as FORBIDDEN marks edit access lost and every owed read refused, and a read refused that was not the access check reads the page list at once | a page list this account may read | the page list; a read refused as FORBIDDEN itself climbs its own ladder and stops after six refusals until it is answered, a new connection, a retry, a sign-in or the app starting again | at once, then every 10 min | 6 refusals while the strategy is not open in the editor, then none | editAccessLost | 7 | 0 | the user pressing retry or opening the strategy in the editor (six more refusals), a sign-in, or the app starting again. Being shared the strategy again shows only on a read, so it needs one of these. While the strategy is open in the editor the check never stops |
+| Edit access lost, and the page list is refused as FORBIDDEN (a teammate not shared a replacement, or removed); any read refused as FORBIDDEN marks edit access lost and every owed read refused, and a read refused that was not the access check reads the page list at once | a page list this account may read | the page list; a read refused as FORBIDDEN itself climbs its own ladder and stops after six FORBIDDEN refusals with no answer of it taken between (lost reads do not count), until an answer of it is taken, a new connection, a retry, a sign-in or the app starting again | at once, then every 10 min | 6 refusals while the strategy is not open in the editor, then none | editAccessLost | 7 | 0 | the user pressing retry or opening the strategy in the editor (six more refusals), a sign-in, or the app starting again. Being shared the strategy again shows only on a read, so it needs one of these. While the strategy is open in the editor the check never stops |
 | Taking up a strategy this account can only view | nothing: it is not added to the library | the page list, once | never | one read | nothing: not in the library | 1 | 0 | the user opening it again |
 | Taking up a strategy the server no longer has | nothing: it is not added to the library | the page list, once | never | one read | nothing: not in the library | 1 | 0 | the user opening it again |
 | The server refuses the sign-in (UNAUTHENTICATED or ACCOUNT_MISMATCH), on a send or on a read | the sign-in to change | nothing | never | no calls | what the waiting work showed before the refusal: sending for an unsent edit; in the read test, needsYou for a refused edit waiting for its page | 1 | 0 | a sign-in |

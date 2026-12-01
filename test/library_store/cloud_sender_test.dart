@@ -3334,7 +3334,8 @@ void main() {
               'page $pageId': (
                 count: 3,
                 at: now,
-                why: StallExit.unsettledResult
+                why: StallExit.unsettledResult,
+                forbidden: 0,
               ),
             },
             retired: {

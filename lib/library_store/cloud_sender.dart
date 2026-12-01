@@ -56,6 +56,8 @@ final class SenderTiming {
 
   int get accessReads => 6;
 
+  int get forbiddenRefusalsBeforeStop => 6;
+
   Duration settleAfter(int unsettled) => readRetryAfter(unsettled);
 
   Duration? accessAfter(int unconfirmed) =>
@@ -620,7 +622,7 @@ final class CloudSender implements LiveResults {
     final now = _clock();
     final memory = readMemory(strategyId);
     final stuck = [
-      for (final MapEntry(key: read, value: (:count, :at, why: _))
+      for (final MapEntry(key: read, value: (:count, :at, why: _, forbidden: _))
           in memory.settle.entries)
         if (count >= _timing.unresolvedRounds)
           (read, at.add(_timing.settleAfter(count))),
@@ -2141,7 +2143,7 @@ final class CloudSender implements LiveResults {
       case (null, _):
         _governor.readAnswered(id, snap);
     }
-    final memory = _boundMemory(id, snap);
+    final memory = _boundMemory(id, snap).answered('$read');
     _governor.remember(
         id,
         switch (why) {

@@ -20,7 +20,7 @@ final class CannotRead {
 
 typedef ReadsUnder = ({Account? account, int? connection, int signOuts});
 
-typedef Rung = ({int count, DateTime at, StallExit why});
+typedef Rung = ({int count, DateTime at, StallExit why, int forbidden});
 
 typedef AccessChecks = ({Account account, int signIns, int count});
 
@@ -58,10 +58,33 @@ extension ReadMemoryChanges on ReadMemory {
         under: under,
         settle: {
           ...settle,
-          read: (count: (settle[read]?.count ?? 0) + 1, at: at, why: why),
+          read: (
+            count: (settle[read]?.count ?? 0) + 1,
+            at: at,
+            why: why,
+            forbidden: (settle[read]?.forbidden ?? 0) +
+                (why == StallExit.forbidden ? 1 : 0),
+          ),
         },
         retired: retired,
       );
+
+  ReadMemory answered(String read) => switch (settle[read]) {
+        final rung? when rung.forbidden > 0 => (
+            under: under,
+            settle: {
+              ...settle,
+              read: (
+                count: rung.count,
+                at: rung.at,
+                why: rung.why,
+                forbidden: 0,
+              ),
+            },
+            retired: retired,
+          ),
+        _ => this,
+      };
 
   ReadMemory keeping(bool Function(String read, Rung rung) keep) => (
         under: under,
@@ -190,7 +213,7 @@ final class CallGovernor {
 
   void keepRungs(String id, ReadsUnder under, Set<String> still) {
     bool keep(String read, Rung rung) =>
-        still.contains(read) || rung.why == StallExit.forbidden;
+        still.contains(read) || rung.forbidden > 0;
     final kept = memory(id, under);
     if (kept.settle.entries.any((rung) => !keep(rung.key, rung.value))) {
       _memory[id] = kept.keeping(keep);
@@ -310,9 +333,8 @@ final class CallGovernor {
     final accessRow =
         word?.cannot == null ? StallExit.viewerOnly : StallExit.forbidden;
     if (accessStopped(id, snap)) return ReadStopped(accessRow);
-    if (memory(id, readsUnder(snap)).settle['$read']
-        case (:final count, why: StallExit.forbidden, at: _)
-        when _timing.accessAfter(count) == null) {
+    if (memory(id, readsUnder(snap)).settle['$read'] case final rung?
+        when rung.forbidden >= _timing.forbiddenRefusalsBeforeStop) {
       return const ReadStopped(StallExit.forbidden);
     }
     DateTime? at;
@@ -328,7 +350,7 @@ final class CallGovernor {
       notBefore(last.add(_timing.readFloor), null);
     }
     if (memory(id, readsUnder(snap)).settle['$read']
-        case (:final count, :final at, :final why)) {
+        case (:final count, :final at, :final why, forbidden: _)) {
       notBefore(at.add(_timing.settleAfter(count)), why);
     }
     if (word case final said?

@@ -209,6 +209,33 @@ void main() {
     });
 
     test(
+        'whose owed read keeps being lost while the strategy is open in the '
+        'editor goes on being read every ten minutes, as a lost read does on '
+        'main, and stops once the strategy is closed', () {
+      inWorld((world) {
+        conflictOwesPageA(world);
+        world.server.roles[strategyId] = StoreReadRole.viewer;
+        world.openInEditor(strategyId);
+        editOnBLosesAccess(world);
+        discardHeld(world);
+        world.settle(const Duration(hours: 1));
+        final open = world.async.elapsed;
+        world.settle(const Duration(hours: 2));
+        expect(readsSince(world, open), [
+          for (var n = 0; n < 12; n++) ...[
+            '${362 + 600 * n} s page p1',
+            '${540 + 600 * n} s list',
+          ],
+        ]);
+        world.openInEditor(null);
+        final closed = world.async.elapsed;
+        world.settle(const Duration(hours: 3));
+        expect(readsSince(world, closed), isEmpty);
+        expect(world.face(), Face.awaitingResult);
+      }, addStrategy: false);
+    });
+
+    test(
         'whose owed read comes back as rows the store will not keep has it '
         'recorded as refused and ends saved; each later list saying viewer '
         'asks for it again on the read ladder, which stops with the access '
@@ -587,6 +614,108 @@ void main() {
     });
 
     test(
+        'stopped after six refusals, then a live answer of the page is taken: '
+        'the stop is cleared, and new work landed on the page is read', () {
+      inWorld((world) {
+        world.server.overrideRead = (call) => call.page != null ? lost : null;
+        world.server.answerNext(strategyId, rowReplaced);
+        world.commitMove(1);
+        world.settle(const Duration(seconds: 30));
+        discardInGoodStanding(world, 'move-1');
+        world.server.overrideRead =
+            (call) => call.page == pageId ? forbidden : null;
+        world.sender.retryNow(strategyId);
+        world.settle(const Duration(hours: 1));
+        expect(world.cloud().queue.shown.pageRead(pageId), isA<ReadRefused>());
+
+        world.server.overrideRead = null;
+        const page = ReadOfPage(pageId);
+        world.sender
+          ..liveOpened(strategyId, page)
+          ..liveArrived(
+            strategyId,
+            page,
+            servedAccount,
+            world.server.answerNow(ReadCall(strategyId, pageId, servedAccount)),
+          );
+        world.settle(const Duration(seconds: 1));
+        world.sender.liveClosed(strategyId, page);
+        world.settle(const Duration(seconds: 1));
+        expect(owedReads(world.cloud().queue), isEmpty);
+
+        final from = world.async.elapsed;
+        world.commitMove(2);
+        world.settle(const Duration(minutes: 2));
+        expect(pending(world), isEmpty);
+        expect(
+          timeline(world, from).where((read) => read.endsWith('page p1')),
+          isNotEmpty,
+        );
+      });
+    });
+
+    test(
+        'five lost reads and then one FORBIDDEN refusal count one refusal: the '
+        'list says viewer, and the page is read again and answered', () {
+      inWorld((world) {
+        world.server.overrideRead = (call) => call.page != null ? lost : null;
+        world.server.answerNext(strategyId, rowReplaced);
+        world.commitMove(1);
+        world.settle(const Duration(seconds: 30));
+        discardInGoodStanding(world, 'move-1');
+        var pageReads = 0;
+        world.server.overrideRead = (call) {
+          if (call.page != pageId) return null;
+          pageReads++;
+          return switch (pageReads) {
+            <= 5 => lost,
+            6 => forbidden,
+            _ => null,
+          };
+        };
+        world.server.roles[strategyId] = StoreReadRole.viewer;
+        world.sender.retryNow(strategyId);
+        world.settle(const Duration(minutes: 10));
+        expect(pageReads, 7);
+        expect(standingOf(world.cloud().queue), Standing.editAccessLost);
+        expect(world.cloud().role, const RoleKnown(CloudRole.viewer));
+        expect(
+          world.cloud().queue.shown.pageRead(pageId),
+          const ReadThisSession(),
+        );
+        expect(world.sender.readMemory(strategyId).settle['page p1'], isNull);
+        expect(world.face(), isNull);
+      });
+    });
+
+    test(
+        'two pages refused every time: six refusals each, twelve page reads '
+        'and twelve list reads, then none', () {
+      inWorld((world) {
+        owesTwoPages(world);
+        world.store.record(servedAccount, strategyId, [
+          const UserDiscarded('move-1'),
+          const UserDiscarded('add-b'),
+        ]);
+        world.settle(const Duration(milliseconds: 1));
+        expect(pending(world), isEmpty);
+        world.server.overrideRead =
+            (call) => call.page != null ? forbidden : null;
+        final from = world.async.elapsed;
+        world.sender.retryNow(strategyId);
+        world.settle(const Duration(hours: 1));
+        final reads = timeline(world, from);
+        expect(reads.where((read) => read.endsWith('page p1')), hasLength(6));
+        expect(reads.where((read) => read.endsWith('page p2')), hasLength(6));
+        expect(reads.where((read) => read.endsWith('list')), hasLength(12));
+        final stopped = world.async.elapsed;
+        world.settle(const Duration(hours: 2));
+        expect(timeline(world, stopped), isEmpty);
+        expect(standingOf(world.cloud().queue), Standing.good);
+      }, addStrategy: false);
+    });
+
+    test(
         'every time, with a reconnect every ten minutes: each connection '
         'buys one round of six page reads and six list reads, 72 in the '
         'hour', () {
@@ -650,6 +779,114 @@ void main() {
         );
         expect(world.queueLength(), 0);
       });
+    });
+  });
+
+  group('someone removed and given access back', () {
+    void removedAndStopped(World world) {
+      conflictOwesPageA(world);
+      world.server.overrideRead = (call) => forbidden;
+      editOnBLosesAccess(world);
+      discardHeld(world);
+      world.settle(const Duration(hours: 1));
+      expect(world.sender.accessCheckStopped(strategyId), isTrue);
+      expect(world.cloud().queue.shown.pageRead(pageId), isA<ReadRefused>());
+    }
+
+    void sharedBack(World world, StoreReadRole role) {
+      world.server
+        ..overrideRead = null
+        ..roles[strategyId] = role;
+      final page = world.server.rows[strategyId]!.page(pageId)!;
+      world.server.teammate(
+        strategyId,
+        PagePatchOp(
+          opId: 'owner-renames-${role.name}',
+          pagePublicId: pageId,
+          expectedPageRevision: revisionOf(page)!,
+          name: 'Shared back',
+        ),
+      );
+    }
+
+    test(
+        'as an editor while the strategy is open: the live list that says '
+        'editor sends the access read at once, which confirms access', () {
+      inWorld((world) {
+        conflictOwesPageA(world);
+        world.server.overrideRead = (call) => forbidden;
+        world.openInEditor(strategyId);
+        editOnBLosesAccess(world);
+        discardHeld(world);
+        world.settle(const Duration(minutes: 20));
+        sharedBack(world, StoreReadRole.editor);
+        final from = world.async.elapsed;
+        world.sender
+          ..liveOpened(strategyId, const ReadOfList())
+          ..liveArrived(
+            strategyId,
+            const ReadOfList(),
+            servedAccount,
+            world.server.answerNow(ReadCall(strategyId, null, servedAccount)),
+          );
+        world.settle(const Duration(seconds: 5));
+        expect(timeline(world, from), ['2.0 s list', '2.0 s page p1']);
+        expect(world.written().whereType<EditAccessConfirmed>(), hasLength(1));
+        expect(standingOf(world.cloud().queue), Standing.good);
+        expect(
+          world.cloud().queue.shown.pageRead(pageId),
+          const ReadThisSession(),
+        );
+      }, addStrategy: false);
+    });
+
+    test(
+        'as a viewer after the access check stopped: nothing is read until a '
+        'retry, which reads the list and then the refused page once', () {
+      inWorld((world) {
+        removedAndStopped(world);
+        sharedBack(world, StoreReadRole.viewer);
+        final from = world.async.elapsed;
+        world.settle(const Duration(hours: 1));
+        expect(timeline(world, from), isEmpty);
+        expect(world.face(), isNull);
+        final asked = world.async.elapsed;
+        world.sender.retryNow(strategyId);
+        world.settle(const Duration(minutes: 1));
+        expect(timeline(world, asked), ['0.0 s list', '0.0 s page p1']);
+        expect(standingOf(world.cloud().queue), Standing.editAccessLost);
+        expect(world.cloud().role, const RoleKnown(CloudRole.viewer));
+        expect(
+          world.cloud().queue.shown.pageRead(pageId),
+          const ReadThisSession(),
+        );
+        expect(world.face(), isNull);
+      }, addStrategy: false);
+    });
+
+    test(
+        'as an editor after the access check stopped: the strategy stays lost '
+        'until the player opens it or presses retry, then one list read '
+        'confirms access', () {
+      inWorld((world) {
+        removedAndStopped(world);
+        sharedBack(world, StoreReadRole.editor);
+        final from = world.async.elapsed;
+        world.settle(const Duration(hours: 1));
+        expect(timeline(world, from), isEmpty);
+        expect(standingOf(world.cloud().queue), Standing.editAccessLost);
+        expect(world.face(), isNull);
+        final opened = world.async.elapsed;
+        world.openInEditor(strategyId);
+        world.settle(const Duration(minutes: 1));
+        expect(timeline(world, opened), ['0.0 s list', '0.0 s page p1']);
+        expect(standingOf(world.cloud().queue), Standing.good);
+        expect(
+          world.cloud().queue.shown.pageRead(pageId),
+          const ReadThisSession(),
+        );
+        expect(world.face(), isNull);
+      }, addStrategy: false);
     });
   });
 }

@@ -165,12 +165,35 @@ void main() {
       facts = (await syncOf(store)).queue.strategy;
       expect(facts.accessConfirmedAt, 3);
       expect(await standing(store), Standing.good);
-
-      await recordAll(store, [
-        BatchRefused(1, BatchRefusal.editAccessRemoved, point: tick()),
-      ]);
-      expect(await standing(store), Standing.good);
     });
+
+    test(
+      'a refusal for access of an attempt below the spent number, arriving '
+      'after the confirmation, is taken and leaves access confirmed',
+      () async {
+        final store = await storeIn(MemoryStorage());
+        await addCloud(store, initialRows());
+        await move(store, 'move-1', 1);
+        final open = await claimed(store);
+        expect(open.attempt, 1);
+        await refusedForAccess(store);
+        await accessConfirmed(store);
+        expect(await standing(store), Standing.good);
+
+        final late = await recordAll(store, [
+          BatchRefused(1, BatchRefusal.editAccessRemoved, point: tick()),
+        ]);
+        expect(late.outcomes.single, isA<ReportApplied>());
+        final facts = (await syncOf(store)).queue.strategy;
+        expect(facts.accessLostAt, 2);
+        expect(facts.accessConfirmedAt, 2);
+        expect(await standing(store), Standing.good);
+        expect(
+          (await syncOf(store)).queue.attempts[1]?.outcome,
+          isA<AttemptRefusedWhole>(),
+        );
+      },
+    );
 
     test('records every owed read as refused and none that was paid; with '
         'work unsent it is outstanding as edit access lost, and once the work '
