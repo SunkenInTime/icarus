@@ -2031,6 +2031,73 @@ void main() {
   });
 
   test(
+      'a text made too big and refused, while a teammate brings two texts to '
+      'the front, sends nothing for the text neither of them touched', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      final texts = editor.container.read(textProvider.notifier);
+      for (final (id, dx) in [('a', 50.0), ('b', 150.0), ('c', 250.0)]) {
+        texts.addText(PlacedText(
+          id: id,
+          position: Offset(dx, 60),
+          sizeVersion: PlacedText.currentSizeVersion,
+        ));
+      }
+      world.settle(const Duration(seconds: 30));
+      int place(String id) =>
+          (editor.storeElement(id)! as LiveElement).sortIndex;
+      final before = {
+        for (final id in ['a', 'b', 'c']) id: place(id)
+      };
+      final top = [
+        for (final row in world.server.rows[strategyId]!.elements)
+          if (row is LiveElement) row.sortIndex,
+      ].reduce((a, b) => a > b ? a : b);
+
+      final busy = Completer<void>();
+      unawaited(editor.container
+          .read(storeOwnedProvider.notifier)
+          .inTurn(() => busy.future));
+      texts.commitText('a', 'x' * (950 * 1024));
+      world.async.flushMicrotasks();
+      for (final (n, id) in [(1, 'a'), (2, 'b')]) {
+        editor.teammateSeen((world) {
+          final onServer =
+              world.server.rows[strategyId]!.element(id)! as LiveElement;
+          world.server.teammate(
+            strategyId,
+            store.ElementPatchOp(
+              opId: 'teammate-fronts-$id',
+              elementPublicId: id,
+              expectedElementRevision: onServer.revision,
+              payload: onServer.payload,
+              sortIndex: top + n,
+            ),
+          );
+        });
+      }
+      final from = world.server.calls.length;
+      busy.complete();
+      world.settle(const Duration(seconds: 30));
+
+      final sentForC = [
+        for (final call in world.server.calls.skip(from))
+          for (final op in call.ops)
+            if (op case store.ElementPatchOp(elementPublicId: 'c')) op,
+      ];
+      printOnFailure('before $before, store after '
+          '${{
+        for (final id in ['a', 'b', 'c']) id: place(id)
+      }}, '
+          'sent for c ${[for (final op in sentForC) op.toJson()]}');
+      expect(sentForC, isEmpty);
+      expect(place('c'), before['c']);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
       'a text made too big and undone while the player adds a text above it '
       'goes back below the new text, and the save after the undo sends only '
       'the new text', () {
