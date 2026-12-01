@@ -484,7 +484,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
 
   Future<bool> setActiveStrategyWhenIdle(
     String strategyPublicId, {
-    required String? accountId,
+    required String? Function() accountId,
     required bool Function() stillWanted,
   }) async {
     while (true) {
@@ -492,7 +492,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
       await tail;
       if (_isDisposed || !stillWanted()) return false;
       if (identical(tail, _writeTail)) {
-        setActiveStrategy(strategyPublicId, accountId: accountId);
+        setActiveStrategy(strategyPublicId, accountId: accountId());
         return true;
       }
     }

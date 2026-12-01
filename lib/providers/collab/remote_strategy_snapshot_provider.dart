@@ -148,6 +148,7 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
     String? activePagePublicId,
   }) async {
     final open = ++_opens;
+    final linkView = ref.read(shareLinkViewProvider);
     _opening = strategyPublicId;
     _source?.close();
     _source = null;
@@ -157,7 +158,7 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
         .read(strategyOpQueueProvider.notifier)
         .setActiveStrategyWhenIdle(
           strategyPublicId,
-          accountId: ref.read(authProvider).user?.id,
+          accountId: () => ref.read(authProvider).user?.id,
           stillWanted: () => !_disposed && open == _opens,
         )) {
       return;
@@ -172,6 +173,7 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
       this,
       strategyPublicId: strategyPublicId,
       activePagePublicId: activePagePublicId,
+      linkView: linkView,
     );
     _source = server;
     final offline = server.serverCannotAnswer;
@@ -373,10 +375,11 @@ final class ServerDrawSource implements EditorDrawSource {
     this._host, {
     required String strategyPublicId,
     String? activePagePublicId,
+    ShareLinkView? linkView,
   }) {
     _activeStrategyPublicId = strategyPublicId;
     _showPage(activePagePublicId);
-    final linkView = ref.read(shareLinkViewProvider);
+    linkView ??= ref.read(shareLinkViewProvider);
     _shareToken =
         linkView?.strategyPublicId == strategyPublicId ? linkView!.token : null;
   }

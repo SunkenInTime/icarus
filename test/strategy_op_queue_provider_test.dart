@@ -4648,7 +4648,7 @@ void main() {
       );
       final moved = queue.setActiveStrategyWhenIdle(
         'strategy-2',
-        accountId: 'account-a',
+        accountId: () => 'account-a',
         stillWanted: () => true,
       );
       await Future<void>.delayed(Duration.zero);
@@ -4678,6 +4678,30 @@ void main() {
       expect(queue.state.pending, isEmpty);
     });
 
+    test(
+        'the move takes the account signed in when it happens, not the one '
+        'signed in when it was asked for', () async {
+      final gate = Completer<void>();
+      final queue = open(_GatedPutStore(gate));
+      unawaited(queue.syncDesiredOpsForPage(
+        strategyPublicId: 'strategy-1',
+        pageId: 'page-1',
+        desiredOpsByEntityKey: {key: patch('op-1')},
+        clearMissing: false,
+      ));
+      var signedIn = 'account-a';
+      final moved = queue.setActiveStrategyWhenIdle(
+        'strategy-2',
+        accountId: () => signedIn,
+        stillWanted: () => true,
+      );
+      signedIn = 'account-b';
+      gate.complete();
+
+      expect(await moved, isTrue);
+      expect(queue.state.accountId, 'account-b');
+    });
+
     test('a move no longer asked for when the queue is idle does not happen',
         () async {
       final gate = Completer<void>();
@@ -4691,7 +4715,7 @@ void main() {
       var wanted = true;
       final moved = queue.setActiveStrategyWhenIdle(
         'strategy-2',
-        accountId: 'account-a',
+        accountId: () => 'account-a',
         stillWanted: () => wanted,
       );
       wanted = false;
@@ -4762,7 +4786,7 @@ void main() {
         await Future<void>.delayed(Duration.zero);
         final moved = queue.setActiveStrategyWhenIdle(
           'strategy-2',
-          accountId: 'account-a',
+          accountId: () => 'account-a',
           stillWanted: () => true,
         );
         await Future<void>.delayed(Duration.zero);

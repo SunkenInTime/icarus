@@ -1481,6 +1481,46 @@ void main() {
     });
 
     test(
+        'an open waiting for the queue reads through the share link that was '
+        'open when it started, though the link is let go during the wait',
+        () async {
+      final repository = _Repository();
+      final outbox = _HeldOutbox();
+      final (container, _) = await desktop(
+        repository,
+        queue: StrategyOpQueueNotifier.new,
+        overrides: [
+          durableStrategyOutboxStoreProvider.overrideWithValue(outbox)
+        ],
+      );
+      await container.read(remoteEditorSnapshotProvider.future);
+      final strategies = container.read(strategyProvider.notifier);
+      expect(await strategies.openCloudStrategy('strategy'), isTrue);
+      final remote = container.read(remoteEditorSnapshotProvider.notifier);
+
+      final written = Completer<void>();
+      outbox.gate = written;
+      container.read(agentProvider.notifier).addAgent(PlacedAgent(
+            type: AgentType.jett,
+            position: const Offset(300, 300),
+            id: 'edited-here',
+          ));
+      strategies.setUnsaved();
+      await pumpEventQueue();
+      container.read(shareLinkViewProvider.notifier).state =
+          (strategyPublicId: 'other', token: 'ICR-OTHER');
+      final opening = remote.openStrategy('other');
+      await pumpEventQueue();
+      container.read(shareLinkViewProvider.notifier).state = null;
+      repository.readTokens.clear();
+      written.complete();
+      await opening;
+
+      expect(repository.readTokens, isNotEmpty);
+      expect(repository.readTokens, everyElement('ICR-OTHER'));
+    });
+
+    test(
         'a refresh asked for while an open\'s first read is out waits for that '
         'read, and the strategy opening is drawn', () async {
       final repository = _Repository();
