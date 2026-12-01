@@ -160,6 +160,21 @@ void main() {
         const SendingStopped(),
       ),
       (
+        'sending stopped waits while the canvas is ahead of the store',
+        const StoreSyncFacts(sendingStopped: true, canvasAheadOfStore: true),
+        const SendingWork(0),
+      ),
+      (
+        'sending stopped waits while text is being typed',
+        const StoreSyncFacts(sendingStopped: true, typing: true),
+        const StillTyping(),
+      ),
+      (
+        'sending stopped waits while a write here is unconfirmed',
+        const StoreSyncFacts(sendingStopped: true, writeUnconfirmed: true),
+        HeldForYou(const {HeldFor.notConfirmedHere: 0}),
+      ),
+      (
         'a stopped store outranks sending stopped',
         const StoreSyncFacts(storeStopped: true, sendingStopped: true),
         const SavingStopped(),

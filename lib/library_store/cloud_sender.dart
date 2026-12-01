@@ -784,6 +784,14 @@ final class CloudSender implements LiveResults {
     wake();
   }
 
+  void liveCarriedOver(String strategyId, ReadOf subject) {
+    if (disposed) return;
+    liveOpened(strategyId, subject);
+    _owedPastTheWatch.add((strategyId, subject));
+    _governor.written(strategyId, subject, late: true);
+    wake();
+  }
+
   @override
   void liveArrived(
     String strategyId,

@@ -221,8 +221,9 @@ void main() {
     await open();
     await adopted();
     final first = sender();
-    final answer = Completer<void>();
-    for (var send = 0; send < 2; send++) {
+    final oldAnswer = Completer<void>();
+    final newAnswer = Completer<void>();
+    for (final answer in [oldAnswer, newAnswer]) {
       server.answerNext(strategyId, (call) {
         final outcome = server.applyAll(call);
         return answer.future.then((_) => outcome);
@@ -279,12 +280,18 @@ void main() {
       hasLength(1),
     );
 
-    answer.complete();
+    oldAnswer.complete();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(
+      [for (final entry in (await queue()).queue.entries) entry.id],
+      contains('move-1'),
+    );
+    newAnswer.complete();
     await _untilRead(
       'the queue empty',
       () async => (await queue()).queue.entries.isEmpty,
     );
-    expect(server.appliedTimes.values, everyElement(1));
+    expect(server.appliedTimes[(strategyId, 'move-1')], 1);
     expect(restarted.ended, isNull);
   });
 
@@ -322,73 +329,87 @@ void main() {
     expect(identical(sender(), second), isTrue);
   });
 
-  group('the reads a restart costs, with every page of the strategy watched',
-      () {
+  group('with every page of the strategy watched', () {
     final watches = [
       for (final page in serverRows().pages) ReadOfPage(page.publicId),
     ];
-    final counted = <bool, ({int untilResults, int after})>{};
 
-    Future<({int untilResults, int after})> readsAround({
-      required bool crash,
-    }) async {
+    Future<void> watched() async {
       await open();
       await adopted();
       final live = container.read(storeLiveResultsProvider);
-      void delivered() {
-        for (final watch in watches) {
-          live.liveArrived(
+      for (final watch in watches) {
+        live
+          ..liveOpened(strategyId, watch)
+          ..liveArrived(
             strategyId,
             watch,
             servedAccount,
             server.answerNow(ReadCall(strategyId, watch.page, servedAccount)),
           );
-        }
       }
-
-      for (final watch in watches) {
-        live.liveOpened(strategyId, watch);
-      }
-      delivered();
       await Future<void>.delayed(const Duration(milliseconds: 200));
-      if (crash) {
-        final first = sender();
-        faults.left = 1;
-        first.wake();
-        await _until('a new sender', () => !identical(sender(), first));
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 600));
-
-      Future<int> readsForAMove(String opId, int to) async {
-        final before = server.readCalls.length;
-        await commitMove(opId, to: to);
-        await _until('$opId sent', () => server.log.contains('send $opId'));
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-        delivered();
-        await Future<void>.delayed(const Duration(seconds: 2));
-        return server.readCalls.length - before;
-      }
-
-      return (
-        untilResults: await readsForAMove('move-3', 3),
-        after: await readsForAMove('move-4', 4),
-      );
     }
 
-    test('without a restart', () async {
-      counted[false] = await readsAround(crash: false);
+    Future<CloudSender> restarted() async {
+      final first = sender();
+      faults.left = 1;
+      first.wake();
+      await _until('a new sender', () => !identical(sender(), first));
+      return sender();
+    }
+
+    test(
+        'a restart costs one fresh read per open watch, counted from just '
+        'before the throw with no live result arriving, and none once the '
+        'watches answer again', () async {
+      await watched();
+      final before = server.readCalls.length;
+      await restarted();
+      await Future<void>.delayed(const Duration(seconds: 2));
+      final read = server.readCalls.skip(before).toList();
+      expect(
+        [for (final call in read) call.page],
+        unorderedEquals([for (final watch in watches) watch.page]),
+      );
+
+      final live = container.read(storeLiveResultsProvider);
+      for (final watch in watches) {
+        live.liveArrived(
+          strategyId,
+          watch,
+          servedAccount,
+          server.answerNow(ReadCall(strategyId, watch.page, servedAccount)),
+        );
+      }
+      final answered = server.readCalls.length;
+      await Future<void>.delayed(const Duration(seconds: 2));
+      expect(server.readCalls.length, answered);
     });
 
     test(
-        'with one, at most one read per watch more until the watches answer '
-        'again, and the same reads after', () async {
-      final restarted = counted[true] = await readsAround(crash: true);
-      final clean = counted[false]!;
-      expect(
-        restarted.untilResults - clean.untilResults,
-        lessThanOrEqualTo(watches.length),
+        'a teammate\'s change that reached the server but not the store '
+        'before the throw is in the store after the restart, from its fresh '
+        'read, with no live result arriving', () async {
+      await watched();
+      final page = serverRows().pages.first.publicId;
+      final element = switch (await store().readPage(strategyId, page)) {
+        Found(:final value) => value.elements.whereType<LiveElement>().first,
+        final other => fail('$other'),
+      };
+      server.teammate(strategyId, World.moveOf(element, 7, 'mate-move'));
+      await restarted();
+      await _untilRead(
+        "the teammate's move in the store",
+        () async => switch (await store().readPage(strategyId, page)) {
+          Found(:final value) => value.elements.whereType<LiveElement>().any(
+              (item) =>
+                  item.publicId == element.publicId &&
+                  '${item.payload.data.toJson()['position']}' ==
+                      '${{'dx': 107.0, 'dy': 57.0}}'),
+          _ => false,
+        },
       );
-      expect(restarted.after, clean.after);
     });
   });
 }

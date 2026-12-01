@@ -205,7 +205,13 @@ final class StoreSyncFacts {
 
 StoreSyncFace storeSyncFaceOf(StoreSyncFacts facts) {
   if (facts.storeStopped) return const SavingStopped();
-  if (facts.sendingStopped) return const SendingStopped();
+  if (facts.sendingStopped &&
+      !facts.canvasAheadOfStore &&
+      !facts.typing &&
+      !facts.writeUnconfirmed &&
+      !facts.workUnreadable) {
+    return const SendingStopped();
+  }
   final open = facts.open;
   final openOps = switch (open) {
     StoreSending(:final ops) || StoreNeedsUser(:final ops) => ops,

@@ -182,7 +182,8 @@ final class LiveResultsToSender implements LiveResults {
     _to = sender;
     for (final MapEntry(key: (strategyId, subject), value: watches)
         in _open.entries) {
-      for (var watch = 0; watch < watches; watch++) {
+      sender.liveCarriedOver(strategyId, subject);
+      for (var watch = 1; watch < watches; watch++) {
         sender.liveOpened(strategyId, subject);
       }
     }
