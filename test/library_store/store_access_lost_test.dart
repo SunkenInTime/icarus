@@ -85,6 +85,9 @@ class _NothingInTheOldQueue extends StrategyOpQueueNotifier {
 }
 
 class _OneChangeInTheOldQueue extends StrategyOpQueueNotifier {
+  _OneChangeInTheOldQueue({this.discardWorks = true});
+
+  final bool discardWorks;
   final discarded = <String>[];
 
   @override
@@ -114,7 +117,7 @@ class _OneChangeInTheOldQueue extends StrategyOpQueueNotifier {
     required String accountId,
   }) async {
     discarded.add('$accountId/$strategyPublicId');
-    return true;
+    return discardWorks;
   }
 }
 
@@ -670,5 +673,62 @@ void main() {
     await _clearToasts(tester);
     await tester.runAsync(store.close);
     await tester.runAsync(unknown.close);
+  });
+
+  testWidgets(
+      'an old-queue discard that fails after the store gave up its work says '
+      'the discard could not be confirmed, and leaves the uploads',
+      (tester) async {
+    final oldQueue = _OneChangeInTheOldQueue(discardWorks: false);
+    final (:container, :store, :leaves) = await _open(
+      tester,
+      oldQueue: () => oldQueue,
+      uploads: () => [_upload(strategyId)],
+    );
+
+    await _loseAccess(tester, container);
+    await _discard(tester);
+
+    expect(oldQueue.discarded, ['account-a/$strategyId']);
+    expect(await _pending(tester, store, strategyId), isEmpty);
+    expect(container.read(cloudMediaUploadQueueProvider).jobs, hasLength(1));
+    expect(
+      _toastContaining(
+        "Couldn't confirm if your changes were discarded. They may still be on "
+        'this computer.',
+      ),
+      findsOneWidget,
+    );
+    expect(_toastContaining("Couldn't discard your changes."), findsNothing);
+    await _clearToasts(tester);
+    await tester.runAsync(store.close);
+  });
+
+  testWidgets(
+      'an old-queue discard that fails with nothing held in the store says '
+      'nothing was discarded', (tester) async {
+    final storage = MemoryStorage();
+    inWorld((_) {}, storage: storage, addStrategy: false);
+    final oldQueue = _OneChangeInTheOldQueue(discardWorks: false);
+    final (:container, :store, :leaves) = await _open(
+      tester,
+      storage: storage,
+      oldQueue: () => oldQueue,
+      uploads: () => [_upload(strategyId)],
+    );
+
+    await _loseAccess(tester, container);
+    await _discard(tester);
+
+    expect(oldQueue.discarded, ['account-a/$strategyId']);
+    expect(container.read(cloudMediaUploadQueueProvider).jobs, hasLength(1));
+    expect(
+      _toastContaining(
+        "Couldn't discard your changes. They're still on this computer.",
+      ),
+      findsOneWidget,
+    );
+    await _clearToasts(tester);
+    await tester.runAsync(store.close);
   });
 }
