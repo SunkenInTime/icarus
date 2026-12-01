@@ -16,6 +16,7 @@ import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/const/app_provider_container.dart';
+import 'package:icarus/collab/store_batch.dart' show StoreBatchLost;
 import 'package:icarus/collab/store_reads.dart'
     show LivePageAnswer, StoreReadAnswered;
 import 'package:icarus/library_store/cloud_sender.dart';
@@ -68,6 +69,9 @@ import 'package:icarus/providers/marker_sizes_sync.dart';
 import 'package:icarus_library/icarus_library.dart' as store
     show
         ElementAddOp,
+        PendingOp,
+        TransportFailure,
+        createdAtOf,
         digestOf,
         ElementDeleteOp,
         ElementPatchOp,
@@ -5364,6 +5368,64 @@ void main() {
         editor.server.refusing = null;
         expect(editor.faces.single, isA<CopyNotCheckedFace>());
         expect(copiesOf(world, 'p2', 'a1'), isEmpty);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a page made here whose add landed with its answer lost, where a '
+        'teammate copied the item since: the check finds the copy, and the '
+        'item is already there', () {
+      inWorld((world) {
+        final editor = onFirstPage(world, nextPageRead: true);
+        editor.switchTo('p2');
+        world.settle(const Duration(seconds: 5));
+        world.server.answerNext(strategyId, (call) async {
+          world.server.applyAll(call);
+          return const StoreBatchLost(store.TransportFailure.network, 'lost');
+        });
+        editor.strategies.addPage();
+        world.settle(const Duration(milliseconds: 400));
+        world.sender.hold('the add stays unanswered');
+        final made = editor.shownPage!;
+        expect(made, isNot('p2'));
+        expect(world.server.rows[strategyId]!.page(made), isNotNull);
+        editor.switchTo('p2');
+        world.settle(const Duration(seconds: 5));
+        editor.edit(
+          (agents) => agents.addAgent(_agent('x', const Offset(70, 80))),
+        );
+        world.settle(const Duration(seconds: 5));
+        expect(
+          world
+              .cloud()
+              .queue
+              .entries
+              .whereType<store.PendingOp>()
+              .map((e) => e.op),
+          contains(isA<store.PageAddOp>()),
+        );
+        final storeLife = store.createdAtOf(storePage(world, made).page);
+        final serverLife =
+            store.createdAtOf(world.server.rows[strategyId]!.page(made)!);
+        expect(storeLife, isNot(serverLife));
+        final x = storePage(world, 'p2')
+            .elements
+            .whereType<LiveElement>()
+            .singleWhere((row) => row.publicId == 'x');
+        world.server.teammate(
+          strategyId,
+          store.ElementAddOp(
+            opId: 'teammate-copy-x',
+            elementPublicId: newPageCopyId('x'),
+            pagePublicId: made,
+            payload: x.payload,
+            sortIndex: 0,
+          ),
+        );
+        expect(copyItem(editor, 'x'), PageCopyResult.alreadyThere);
+        expect(copiesOf(world, made, 'x'), isEmpty);
+        world.sender.release();
         editor.dispose();
       }, addStrategy: false);
     });

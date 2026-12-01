@@ -199,18 +199,19 @@ class StorePageStructure {
         if (target.content is ContentNotRead) {
           return _Block(pageId, PageBlock.notLoaded);
         }
+        final madeHere = _madeHereUnsent(read, pageId);
         final ({bool holds, int last}) server;
         switch (check) {
-          case _ when _madeHereUnsent(read, pageId):
-            server = (holds: false, last: -1);
           case CheckedOnServer(
                 :final life,
                 :final holdsIt,
                 :final lastSortIndex
               )
-              when life == createdAtOf(target.page):
+              when madeHere || life == createdAtOf(target.page):
             server = (holds: holdsIt, last: lastSortIndex);
-          case CheckedOnServer() || NotChecked():
+          case NotAsked() || NotOnServer() when madeHere:
+            server = (holds: false, last: -1);
+          case CheckedOnServer() || NotAsked() || NotOnServer() || NotChecked():
             return _Block(pageId, PageBlock.notChecked);
         }
         if (server.holds || holdsIt(target)) return _Commit(const []);
@@ -743,6 +744,14 @@ final class CheckedOnServer extends TargetCheck {
   final int? life;
   final bool holdsIt;
   final int lastSortIndex;
+}
+
+final class NotAsked extends TargetCheck {
+  const NotAsked();
+}
+
+final class NotOnServer extends TargetCheck {
+  const NotOnServer();
 }
 
 final class NotChecked extends TargetCheck {

@@ -1419,21 +1419,10 @@ class StrategyProvider extends Notifier<StrategyState> {
       ref.read(storeEditNoticeProvider)(const PageChangePageGoneFace());
       return PageCopyResult.toldOnScreen;
     }
-    final checked = await _pageOnServer(strategyId, pageId);
+    final check = await _checkOnServer(strategyId, pageId, onServer);
     if (state.strategyId != strategyId) {
       ref.read(storeEditNoticeProvider)(const PageChangeNotSavedFace());
       return PageCopyResult.toldOnScreen;
-    }
-    final TargetCheck check;
-    if (checked == null) {
-      check = const NotChecked();
-    } else {
-      final (:holds, :last) = onServer(checked);
-      check = CheckedOnServer(
-        life: checked.page.createdAt.millisecondsSinceEpoch,
-        holdsIt: holds,
-        lastSortIndex: last,
-      );
     }
     final change = await ref.read(storePageStructureProvider).copyOnto(
           pageId,
@@ -1463,25 +1452,34 @@ class StrategyProvider extends Notifier<StrategyState> {
     }
   }
 
-  Future<RemotePageSnapshot?> _pageOnServer(
+  Future<TargetCheck> _checkOnServer(
     String strategyId,
     String pageId,
+    ({bool holds, int last}) Function(RemotePageSnapshot page) onServer,
   ) async {
-    if (_cloudCannotAnswer()) return null;
+    if (_cloudCannotAnswer()) return const NotAsked();
+    final RemotePageSnapshot page;
     try {
-      return await ref
+      page = await ref
           .read(editorSubscriptionsProvider)
           .readPage(strategyPublicId: strategyId, pagePublicId: pageId)
           .timeout(copyCheckWait);
     } catch (error, stackTrace) {
+      if (isTypedConvexNotFoundError(error)) return const NotOnServer();
       AppErrorReporter.reportWarning(
         'Could not read the page to copy onto it.',
         source: 'strategy.copyToPage',
         error: error,
         stackTrace: stackTrace,
       );
-      return null;
+      return const NotChecked();
     }
+    final (:holds, :last) = onServer(page);
+    return CheckedOnServer(
+      life: page.page.createdAt.millisecondsSinceEpoch,
+      holdsIt: holds,
+      lastSortIndex: last,
+    );
   }
 
   String? _adjacentCloudPageId(
