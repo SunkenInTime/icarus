@@ -1406,9 +1406,11 @@ class StrategyProvider extends Notifier<StrategyState> {
     required int Function(store.PageContent page) lastSortIndex,
     required StrategyOp Function(String pageId, int sortIndex) op,
   }) async {
+    if (!_currentStrategyCanEditPages()) return PageCopyResult.unavailable;
     final pageId = _adjacentDrawnPageId(direction);
-    if (pageId == null || !_currentStrategyCanEditPages()) {
-      return PageCopyResult.unavailable;
+    if (pageId == null) {
+      ref.read(storeEditNoticeProvider)(const PageChangePageGoneFace());
+      return PageCopyResult.toldOnScreen;
     }
     final change = await ref.read(storePageStructureProvider).copyOnto(
           pageId,
@@ -1426,8 +1428,6 @@ class StrategyProvider extends Notifier<StrategyState> {
           CopyNotLoadedFace(_shownPageName(pagePublicId)),
         );
         return PageCopyResult.toldOnScreen;
-      case PageChangeNotMade():
-        return PageCopyResult.unavailable;
       case _:
         _toldOfPageChange(change);
         return PageCopyResult.toldOnScreen;

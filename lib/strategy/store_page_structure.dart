@@ -189,8 +189,10 @@ class StorePageStructure {
         switch (await owned.store.readPage(owned.strategyId, pageId)) {
           case Found(:final value):
             target = value;
-          case NotFound() || NotRead() || InUnreadableStrategy():
+          case NotFound():
             return null;
+          case final unread:
+            return _Unsaved('the store could not read $pageId: $unread');
         }
         if (target.content is ContentNotRead) {
           return _Block(pageId, PageBlock.notLoaded);
@@ -198,7 +200,8 @@ class StorePageStructure {
         if (holdsIt(target)) return _Commit(const []);
         return switch (op(lastSortIndex(target) + 1)) {
           final made? => _Commit([made]),
-          null => null,
+          null => _Unsaved('the copy of an item onto $pageId was not an op '
+              'this build sends'),
         };
       });
 
@@ -497,7 +500,7 @@ class StorePageStructure {
               ];
             },
           );
-        case _Refuse() || _Block() || null:
+        case _Refuse() || _Block() || _Unsaved() || null:
           return built;
       }
     });
@@ -583,6 +586,10 @@ class StorePageStructure {
             _report('The pages of ${owned.strategyId} were not changed: '
                 '$pagePublicId is ${why.name}.');
             return _Stopped(PageChangeBlocked(pagePublicId, why));
+          case _Unsaved(:final why):
+            _report('The pages of ${owned.strategyId} were not changed: '
+                '$why.');
+            return const _Stopped(PageChangeNotSaved());
           case null:
             return const _Stopped(PageChangeNotMade());
         }
@@ -694,6 +701,12 @@ final class _Block extends _Build {
 
   final String pagePublicId;
   final PageBlock why;
+}
+
+final class _Unsaved extends _Build {
+  const _Unsaved(this.why);
+
+  final String why;
 }
 
 sealed class _Turn {

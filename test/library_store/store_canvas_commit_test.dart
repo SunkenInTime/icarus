@@ -66,6 +66,7 @@ import 'package:icarus_library/icarus_library.dart'
 import 'package:icarus_library/icarus_library.dart' as store
     show
         ElementAddOp,
+        digestOf,
         ElementDeleteOp,
         ElementPatchOp,
         ElementPayload,
@@ -485,10 +486,9 @@ final class _Editor {
 
   StrategySaveState get saveState => container.read(strategySaveStateProvider);
 
-  bool get oldQueueHoldsWork =>
-      container
-            .read(strategyOpQueueProvider.notifier)
-            .holdsWorkFor(strategyId, accountId: servedAccount.subject);
+  bool get oldQueueHoldsWork => container
+      .read(strategyOpQueueProvider.notifier)
+      .holdsWorkFor(strategyId, accountId: servedAccount.subject);
 
   List<String> get senderCalls => [
         for (final call in world.server.readCalls)
@@ -5031,6 +5031,59 @@ void main() {
     });
 
     test(
+        'onto a page deleted since the menu was built, nothing is copied and '
+        'the player is told the page was deleted', () {
+      inWorld((world) {
+        final editor = onFirstPage(world, nextPageRead: true);
+        world.teammateDeletesPage('p2');
+        world.recordRead([world.server.headerOf(strategyId)]);
+        final sends = world.server.calls.length;
+        expect(copyItem(editor, 'a1'), PageCopyResult.toldOnScreen);
+        expect(editor.faces.single, isA<PageChangePageGoneFace>());
+        expect(world.server.calls, hasLength(sends));
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a page the store cannot read back saves nothing, and the player is '
+        'told it was not saved', () {
+      inWorld((world) {
+        final editor = onFirstPage(world, nextPageRead: true);
+        world.store.unload(strategyId);
+        world.async.flushMicrotasks();
+        world.lease.failEntriesUnder = store.digestOf('p2');
+        final sends = world.server.calls.length;
+        expect(copyItem(editor, 'a1'), PageCopyResult.toldOnScreen);
+        expect(editor.faces.single, isA<PageChangeNotSavedFace>());
+        world.lease.failEntriesUnder = null;
+        expect(copiesOf(world, 'p2', 'a1'), isEmpty);
+        expect(world.server.calls, hasLength(sends));
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test('the store answers a copy onto a page it does not list as not made',
+        () {
+      inWorld((world) {
+        final editor = onFirstPage(world, nextPageRead: true);
+        PageChange? change;
+        editor.container
+            .read(storePageStructureProvider)
+            .copyOnto(
+              'no-such-page',
+              holdsIt: (_) => false,
+              lastSortIndex: StorePageStructure.lastElementSortIndex,
+              op: (_) => throw StateError('no op is asked for'),
+            )
+            .then((value) => change = value);
+        world.settle();
+        expect(change, isA<PageChangeNotMade>());
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
         'a lineup is copied through the store as one group, reaches the '
         'server, and the old queue holds nothing', () {
       inWorld((world) {
@@ -5065,12 +5118,10 @@ void main() {
             ));
         world.settle(const Duration(seconds: 30));
         PageCopyResult? result;
-        editor.strategies
-            .copyLineUpsToAdjacentPage(
-              linkIds: {'lk'},
-              direction: PageTransitionDirection.forward,
-            )
-            .then((value) => result = value);
+        editor.strategies.copyLineUpsToAdjacentPage(
+          linkIds: {'lk'},
+          direction: PageTransitionDirection.forward,
+        ).then((value) => result = value);
         world.settle(const Duration(seconds: 30));
         expect(result, PageCopyResult.copied);
         final groups =
@@ -5085,12 +5136,10 @@ void main() {
         expect(editor.shownPage, pageId);
 
         result = null;
-        editor.strategies
-            .copyLineUpsToAdjacentPage(
-              linkIds: {'lk'},
-              direction: PageTransitionDirection.forward,
-            )
-            .then((value) => result = value);
+        editor.strategies.copyLineUpsToAdjacentPage(
+          linkIds: {'lk'},
+          direction: PageTransitionDirection.forward,
+        ).then((value) => result = value);
         world.settle(const Duration(seconds: 30));
         expect(result, PageCopyResult.alreadyThere);
         expect(
