@@ -54,7 +54,8 @@ Map<EntitySyncKey, NormalizedEntity> _local(
       overlayKeys: () => const [],
       drawnWorkKeys: const [],
       knownSortIndex: (key) => base[key]?.sortIndex,
-      hydratedPositionByKey: const {},
+      restackedKeys: const {},
+      storedPlaces: () => const {},
       heldDeletedKeys: const {},
       lineupGroupMemories: _memories,
     );
@@ -218,5 +219,30 @@ void main() {
             '${converted[index]!.toJson()}',
       );
     }
+  });
+
+  test(
+      'a row brought to the front goes above a stored row whose kind cannot '
+      'be read', () {
+    final canvas = _canvas();
+    final text = EntitySyncKey.element(_page, canvas.texts.first.id);
+    const unreadable = EntitySyncKey.element(_page, 'unreadable');
+    final local = normalizedLocalEntities(
+      _page,
+      canvas,
+      hydratedBaseKeys: [text],
+      overlayKeys: () => const [],
+      drawnWorkKeys: const [],
+      knownSortIndex: (key) => key == text ? 50 : null,
+      restackedKeys: {text},
+      storedPlaces: () => {
+        text: (kind: 'text', sortIndex: 50),
+        unreadable: (kind: null, sortIndex: 900),
+      },
+      heldDeletedKeys: const {},
+      lineupGroupMemories: _memories,
+    );
+
+    expect(local[text]!.sortIndex, greaterThan(900));
   });
 }

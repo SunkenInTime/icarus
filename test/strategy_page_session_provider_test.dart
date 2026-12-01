@@ -2962,6 +2962,7 @@ void main() {
               ]).graph,
             );
 
+        sync.restacked(page.publicId, ['b']);
         final learnedBefore = container.read(lineupGroupMemoryRevisionProvider);
         final desired = sync.syncLocalPage(
           strategyPublicId: 'cloud-strategy',
@@ -3156,6 +3157,70 @@ void main() {
     expect(
       container.read(activePageLiveSyncProvider).hydratedPageId,
       pageOne.publicId,
+    );
+  });
+
+  test(
+      'a page switch that cannot read its target hands the page over before '
+      'it would leave, stays, and keeps the record of the move', () async {
+    final pageOne = _page('page-1', 0);
+    final pageTwo = _page('page-2', 1);
+    final pageOneSnapshot = _pageSnapshot(pageOne, elements: [
+      for (final (at, id) in ['a', 'b', 'c'].indexed)
+        _textElement('page-1', id, id, sortIndex: at),
+    ]);
+    final remote = _FakeRemoteEditorNotifier(
+      _editorSnapshot(pages: [pageOne, pageTwo], activePage: pageOneSnapshot),
+      pageCatalog: {
+        pageOne.publicId: pageOneSnapshot,
+        pageTwo.publicId: _pageSnapshot(pageTwo, text: 'two'),
+      },
+    );
+    final queue = _FakeStrategyOpQueueNotifier();
+    final container = await _cloudContainer(remote: remote, queue: queue);
+    final session = container.read(strategyPageSessionProvider.notifier);
+    await session.initializeForStrategy(
+      strategyId: 'cloud-strategy',
+      source: StrategySource.cloud,
+      selectFirstPageIfNeeded: true,
+    );
+    await _settle();
+    container
+        .read(textProvider.notifier)
+        .updatePosition(const Offset(400, 300), 'a');
+    expect(
+      container
+          .read(activePageLiveSyncProvider.notifier)
+          .restackedOn(pageOne.publicId),
+      {'a'},
+    );
+    remote.failingPageId = pageTwo.publicId;
+
+    await session.setActivePageAnimated(
+      pageTwo.publicId,
+      direction: PageTransitionDirection.forward,
+    );
+
+    expect(container.read(strategyPageSessionProvider).activePageId,
+        pageOne.publicId);
+    expect(
+      [for (final text in container.read(textProvider)) text.id],
+      ['b', 'c', 'a'],
+    );
+    expect(
+      [
+        for (final op in queue.everyOpAsked)
+          if (op case ElementPatchOp(elementPublicId: 'a', :final merge?)
+              when merge.fields.contains(placeMergeField))
+            op.sortIndex,
+      ],
+      [3],
+    );
+    expect(
+      container
+          .read(activePageLiveSyncProvider.notifier)
+          .restackedOn(pageOne.publicId),
+      {'a'},
     );
   });
 
@@ -4621,6 +4686,225 @@ void main() {
           .queuedByEntityKey[EntitySyncKey.element(pageId, id)]
           ?.pending
           .op is ElementAddOp;
+
+  test(
+      'old queue: two hundred saves with a teammate\'s reorder arriving while '
+      'the canvas is ahead, and a refused or landed edit, ask for the place '
+      'of no text the player did not move', () async {
+    final random = Random(1077);
+    final named = <String>[];
+    for (var run = 0; run < 200; run++) {
+      final one = _page('page-1', 0);
+      final ids = [for (var n = 0; n < 3 + random.nextInt(4); n++) 't$n'];
+      final places = {for (final (at, id) in ids.indexed) id: (at, 1)};
+      RemotePageSnapshot page() => _pageSnapshot(one, elements: [
+            for (final MapEntry(key: id, value: (sortIndex, revision))
+                in places.entries)
+              _textElement('page-1', id, id,
+                  sortIndex: sortIndex, revision: revision),
+          ]);
+      final remote = _FakeRemoteEditorNotifier(
+          _editorSnapshot(pages: [one], activePage: page()));
+      final queue = _FakeStrategyOpQueueNotifier();
+      final container = await _cloudContainer(remote: remote, queue: queue);
+      final session = container.read(strategyPageSessionProvider.notifier);
+      await session.initializeForStrategy(
+        strategyId: 'cloud-strategy',
+        source: StrategySource.cloud,
+        selectFirstPageIfNeeded: true,
+      );
+      await _settle();
+      List<String> some(int most) =>
+          ([...ids]..shuffle(random)).take(random.nextInt(most + 1)).toList();
+      final moved = some(2);
+      final fronted = some(ids.length);
+      final refused = random.nextBool();
+      final touched = ids[random.nextInt(ids.length)];
+      final texts = container.read(textProvider.notifier);
+
+      for (final id in moved) {
+        texts.updatePosition(Offset(400, 300.0 + ids.indexOf(id)), id);
+      }
+      texts.commitText(touched, refused ? 'x' * (950 * 1024) : 'retyped');
+      await session.handOverForSyncStatus(flushImmediately: true);
+      await _settle();
+      final sent = queue.everyOpAsked
+          .whereType<ElementPatchOp>()
+          .where((op) => op.elementPublicId == touched);
+      if (sent.isNotEmpty && refused) queue.reject(sent.last);
+      if (sent.isNotEmpty && !refused) {
+        queue.answer(
+          {EntitySyncKey.element('page-1', touched): sent.last},
+          [AppliedOpAck(opId: sent.last.opId, revision: 2)],
+        );
+      }
+      var top = places.values.map((place) => place.$1).reduce(max);
+      for (final id in fronted) {
+        places[id] = (++top, places[id]!.$2 + 1);
+      }
+      remote.setSnapshot(_editorSnapshot(pages: [one], activePage: page()));
+      await _settle();
+      texts.commitText(ids[random.nextInt(ids.length)], 'retyped again');
+      await session.handOverForSyncStatus(flushImmediately: true);
+      await container
+          .read(strategyOpQueueProvider.notifier)
+          .retryRejected(flushImmediately: false);
+      await session.handOverForSyncStatus(flushImmediately: true);
+      await _settle();
+
+      final strays = {
+        for (final op in queue.everyOpAsked)
+          if (op case ElementPatchOp(:final elementPublicId, :final merge)
+              when !moved.contains(elementPublicId) &&
+                  (merge == null || merge.fields.contains(placeMergeField)))
+            elementPublicId,
+      };
+      if (strays.isNotEmpty) {
+        named.add('run $run: ${refused ? 'refused' : 'landed'} $touched, '
+            'moved $moved, teammate fronted $fronted, named $strays');
+      }
+    }
+    expect(named, isEmpty);
+  }, timeout: const Timeout(Duration(minutes: 10)));
+
+  test(
+      'old queue: a text brought to the front and saved while the player '
+      'presses, then a teammate\'s front not drawn, and an edit that '
+      'restacks nothing, asks no place for the saved text', () async {
+    final one = _page('page-1', 0);
+    RemotePageSnapshot pageWith(Map<String, (int, int)> placeAndRevision) =>
+        _pageSnapshot(one, elements: [
+          for (final MapEntry(key: id, value: (sortIndex, revision))
+              in placeAndRevision.entries)
+            _textElement('page-1', id, id,
+                sortIndex: sortIndex, revision: revision),
+        ]);
+    final remote = _FakeRemoteEditorNotifier(_editorSnapshot(
+      pages: [one],
+      activePage: pageWith({'a': (0, 1), 'b': (1, 1), 'c': (2, 1)}),
+    ));
+    final queue = _FakeStrategyOpQueueNotifier();
+    final container = await _cloudContainer(remote: remote, queue: queue);
+    final session = container.read(strategyPageSessionProvider.notifier);
+    await session.initializeForStrategy(
+      strategyId: 'cloud-strategy',
+      source: StrategySource.cloud,
+      selectFirstPageIfNeeded: true,
+    );
+    await _settle();
+    final texts = container.read(textProvider.notifier);
+
+    texts.updatePosition(const Offset(400, 300), 'a');
+    await session.handOverForSyncStatus(flushImmediately: true);
+    await _settle();
+    final movedA = queue.everyOpAsked
+        .whereType<ElementPatchOp>()
+        .where((op) => op.elementPublicId == 'a')
+        .last;
+    expect(movedA.sortIndex, 3);
+    container.read(editorPointersProvider.notifier).down(2);
+    queue.answer(
+      {const EntitySyncKey.element('page-1', 'a'): movedA},
+      [AppliedOpAck(opId: movedA.opId, revision: 2)],
+    );
+    remote.setSnapshot(_editorSnapshot(
+      pages: [one],
+      activePage: pageWith({'a': (3, 2), 'b': (4, 2), 'c': (2, 1)}),
+    ));
+    await _settle();
+    expect(
+      container.read(activePageLiveSyncProvider.notifier).restackedOn('page-1'),
+      {'a'},
+    );
+    final askedBefore = queue.everyOpAsked.length;
+    texts.commitText('c', 'retyped');
+    await session.handOverForSyncStatus(flushImmediately: true);
+    container.read(editorPointersProvider.notifier).release(2);
+    await _settle();
+
+    final asked = queue.everyOpAsked.skip(askedBefore).toList();
+    expect(
+      asked.whereType<ElementPatchOp>().map((op) => op.elementPublicId),
+      ['c'],
+    );
+    expect(
+      [
+        for (final op in asked)
+          if (op case ElementPatchOp(:final elementPublicId, :final merge)
+              when merge == null || merge.fields.contains(placeMergeField))
+            elementPublicId,
+      ],
+      isEmpty,
+    );
+  });
+
+  test(
+      'old queue: a text made too big and refused, while a teammate brings '
+      'two texts to the front, asks nothing for the text neither of them '
+      'touched', () async {
+    final one = _page('page-1', 0);
+    RemotePageSnapshot pageWith(Map<String, (int, int)> placeAndRevision) =>
+        _pageSnapshot(one, elements: [
+          for (final MapEntry(key: id, value: (sortIndex, revision))
+              in placeAndRevision.entries)
+            _textElement('page-1', id, id,
+                sortIndex: sortIndex, revision: revision),
+        ]);
+    final remote = _FakeRemoteEditorNotifier(_editorSnapshot(
+      pages: [one],
+      activePage: pageWith({'a': (0, 1), 'b': (1, 1), 'c': (2, 1)}),
+    ));
+    final queue = _FakeStrategyOpQueueNotifier();
+    final container = await _cloudContainer(remote: remote, queue: queue);
+    final session = container.read(strategyPageSessionProvider.notifier);
+    await session.initializeForStrategy(
+      strategyId: 'cloud-strategy',
+      source: StrategySource.cloud,
+      selectFirstPageIfNeeded: true,
+    );
+    await _settle();
+    expect(
+        [for (final text in container.read(textProvider)) text.id],
+        ['a', 'b', 'c']);
+
+    container.read(textProvider.notifier).commitText('a', 'x' * (950 * 1024));
+    await session.handOverForSyncStatus(flushImmediately: true);
+    await _settle();
+    final sentForA = queue.everyOpAsked.whereType<ElementPatchOp>().where(
+        (op) => op.elementPublicId == 'a');
+    expect(sentForA, isNotEmpty);
+    queue.reject(sentForA.last);
+    await _settle();
+
+    remote.setSnapshot(_editorSnapshot(
+      pages: [one],
+      activePage: pageWith({'a': (3, 2), 'b': (4, 2), 'c': (2, 1)}),
+    ));
+    await _settle();
+    await session.handOverForSyncStatus(flushImmediately: true);
+    await _settle();
+    final beforeRetry = queue.everyOpAsked.length;
+    await container
+        .read(strategyOpQueueProvider.notifier)
+        .retryRejected(flushImmediately: false);
+    await session.handOverForSyncStatus(flushImmediately: true);
+    await _settle();
+
+    printOnFailure('asked ${[
+      for (final op in queue.everyOpAsked) op.toConvexJson()
+    ].map((op) => '$op'.replaceAll(RegExp('x{40,}'), 'x…'))}, '
+        'after retry from $beforeRetry, canvas '
+        '${[for (final text in container.read(textProvider)) text.id]}');
+    expect(
+      [
+        for (final op in queue.everyOpAsked)
+          if (op case ElementPatchOp(elementPublicId: 'c') ||
+              ElementAddOp(elementPublicId: 'c'))
+            op.toConvexJson(),
+      ],
+      isEmpty,
+    );
+  });
 
   test('restoring the deleted page saves the unsent stroke on it', () async {
     late _FakeRemoteEditorNotifier server;

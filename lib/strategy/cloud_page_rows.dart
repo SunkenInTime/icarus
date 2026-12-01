@@ -259,7 +259,8 @@ Map<EntitySyncKey, NormalizedEntity> normalizedLocalEntities(
   required Iterable<EntitySyncKey> Function() overlayKeys,
   required Iterable<EntitySyncKey> drawnWorkKeys,
   required int? Function(EntitySyncKey key) knownSortIndex,
-  required Map<EntitySyncKey, int> hydratedPositionByKey,
+  required Set<EntitySyncKey> restackedKeys,
+  required Map<EntitySyncKey, StoredPlace> Function() storedPlaces,
   required Set<EntitySyncKey> heldDeletedKeys,
   required LineupGroupMemories lineupGroupMemories,
 }) {
@@ -299,46 +300,55 @@ Map<EntitySyncKey, NormalizedEntity> normalizedLocalEntities(
   // the page's highest. Removing an element or lineup (here or by a
   // teammate) then rewrites no row after it, which would collide with a
   // teammate editing one of them; the server never renumbers either.
+  late final stored = storedPlaces();
   int Function() freshSortIndexes(EntitySyncKeyKind kind) {
     bool onPage(EntitySyncKey key) =>
         key.pageId == pageId && key.kind == kind;
-    var next = 1 +
-        [
-          for (final key in hydratedBaseKeys)
-            if (onPage(key)) knownSortIndex(key) ?? 0,
-          for (final key in overlayKeys())
-            if (onPage(key)) knownSortIndex(key) ?? 0,
-          for (final key in drawnWorkKeys)
-            if (onPage(key)) knownSortIndex(key) ?? 0,
-        ].fold<int>(-1, max);
-    return () => next++;
+    int? next;
+    return () {
+      final place = next ??= 1 +
+          [
+            for (final key in hydratedBaseKeys)
+              if (onPage(key)) knownSortIndex(key) ?? 0,
+            for (final key in overlayKeys())
+              if (onPage(key)) knownSortIndex(key) ?? 0,
+            for (final key in drawnWorkKeys)
+              if (onPage(key)) knownSortIndex(key) ?? 0,
+            if (kind == EntitySyncKeyKind.element)
+              for (final MapEntry(:key, value: place) in stored.entries)
+                if (onPage(key)) place.sortIndex,
+          ].fold<int>(-1, max);
+      next = place + 1;
+      return place;
+    };
   }
 
-  // Elements stack in list order within each kind (each kind is its own
-  // canvas layer), and moving or restoring one brings it to the front of its
-  // list. A known sortIndex is kept while it still sorts after the one
-  // before it in the same list (a tie only while the two are still in the
-  // order hydration drew them); an element that moved ahead goes after the
-  // page's highest.
+  // Elements stack per kind. One the player did not bring to the front keeps
+  // its drawn sortIndex; one they did, in canvas order, keeps its stored place
+  // while above every stored one they did not and those before it, else goes
+  // after the page's highest. Stored places come from the editor's latest read
+  // of the store: a teammate's restack it has not read yet is not counted, as
+  // if both restacked at once on two devices; the next draw shows the order.
   final freshElementSortIndex = freshSortIndexes(EntitySyncKeyKind.element);
-  final previousByKind = <CollabElementKind, (EntitySyncKey, int)>{};
-  bool drawnInThisOrder(EntitySyncKey first, EntitySyncKey second) {
-    final a = hydratedPositionByKey[first];
-    final b = hydratedPositionByKey[second];
-    return a != null && b != null && a < b;
-  }
+  final highestByKind = <CollabElementKind, int>{};
 
   int stackedSortIndex(EntitySyncKey key, CollabElementKind kind) {
-    final known = knownSortIndex(key);
-    if (heldDeletedKeys.contains(key) && known != null) return known;
-    final previous = previousByKind[kind];
-    final keep = known != null &&
-        (previous == null ||
-            known > previous.$2 ||
-            (known == previous.$2 && drawnInThisOrder(previous.$1, key)));
-    final sortIndex = keep ? known : freshElementSortIndex();
-    previousByKind[kind] = (key, sortIndex);
-    return sortIndex;
+    final drawn = knownSortIndex(key);
+    if (heldDeletedKeys.contains(key) && drawn != null) return drawn;
+    if (!restackedKeys.contains(key) && drawn != null) return drawn;
+    final highest = highestByKind[kind] ??= [
+      for (final MapEntry(key: storedKey, value: place) in stored.entries)
+        if (storedKey.pageId == pageId &&
+            (place.kind == null || place.kind == kind.name) &&
+            !restackedKeys.contains(storedKey))
+          place.sortIndex,
+    ].fold<int>(-1, max);
+    final storedHere = stored[key]?.sortIndex;
+    final place = storedHere != null && storedHere > highest
+        ? storedHere
+        : freshElementSortIndex();
+    highestByKind[kind] = place;
+    return place;
   }
 
   for (final envelope in collectLocalElementEnvelopes(canvas)) {
@@ -914,4 +924,21 @@ enum CollabElementKind {
   text,
   image,
   utility;
+}
+
+typedef StoredPlace = ({String? kind, int sortIndex});
+
+Set<String> restackedIds(List<String> before, List<String> after) {
+  final wasAt = {for (final (at, id) in before.indexed) id: at};
+  final restacked = <String>{};
+  var highest = -1;
+  for (final id in after) {
+    final at = wasAt[id];
+    if (at == null || at < highest) {
+      restacked.add(id);
+    } else {
+      highest = at;
+    }
+  }
+  return restacked;
 }
