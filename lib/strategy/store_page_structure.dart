@@ -3,6 +3,7 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/strategy/store_page_commit.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:icarus/services/app_error_reporter.dart';
+import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus_library/icarus_library.dart';
 import 'package:uuid/uuid.dart';
 
@@ -151,14 +152,14 @@ class StorePageStructure {
         final revision = _strategyRevision(read);
         if (at < 0 || revision == null) return null;
         final source = pages[at];
-        final PageSettings? settings;
+        final PageSettings settings;
         switch (read.settings[sourcePageId]) {
-          case ReadablePageSettings(settings: final readable):
+          case ReadablePageSettings(settings: final readable?):
             settings = readable;
           case UnreadablePageSettings():
             return _Refuse(CopySourceUnreadable(sourcePageId));
-          case null:
-            settings = null;
+          case ReadablePageSettings() || null:
+            settings = _shownSettings(StrategySettings());
         }
         return _Commit([
           PageAddOp(
@@ -727,3 +728,9 @@ final class _Stopped extends _Turn {
 
   final PageChangeStopped change;
 }
+
+PageSettings _shownSettings(StrategySettings shown) => PageSettings(
+      agentSize: shown.agentSize,
+      abilitySize: shown.abilitySize,
+      useNeutralTeamColors: shown.useNeutralTeamColors,
+    );

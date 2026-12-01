@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show Random;
 import 'dart:ui' show Locale;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/collab/cloud_lineup_rows.dart';
+import 'package:icarus/collab/cloud_results.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/durable_strategy_outbox.dart';
@@ -11,12 +15,18 @@ import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/store_reads.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
 import 'package:icarus/const/app_provider_container.dart';
+import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/l10n/generated/app_localizations.dart';
 import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/providers/agent_provider.dart';
+import 'package:icarus/providers/utility_provider.dart';
+import 'package:icarus/providers/text_provider.dart';
+import 'package:icarus/providers/strategy_settings_provider.dart';
+import 'package:icarus/providers/image_provider.dart';
+import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
@@ -38,23 +48,32 @@ import 'package:icarus_library/icarus_library.dart'
     show
         CommitRefusal,
         Committed,
+        CouldNotRead,
+        Read,
+        ElementPayload,
+        LineupGroupPayload,
+        LineupGroupRow,
         LibraryStore,
         LiveElement,
         MemoryStorage,
         NeedsUser,
+        ReadablePageSettings,
         Released,
         SaveInDoubt,
         Saving,
-        StorageExisted;
+        StorageExisted,
+        StrategyRowSet;
 import 'package:icarus_library/icarus_library.dart' as store
-    show ElementAddOp, ElementPatchOp;
+    show PendingOp, ElementAddOp, ElementPatchOp, LineupGroupPatchOp;
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 import '../opens_now_support.dart';
 import 'cloud_sender_live_test.dart' show LivePageServer, stampOf, theList;
+import '../older_rows_support.dart';
+import 'live_pages.dart' show elementFrom, jsonOf;
 import 'sender_world.dart';
 import 'server_fixtures.dart'
-    show pageId, secondPage, servedAccount, strategyId;
+    show pageId, pageList, secondPage, servedAccount, serverRows, strategyId;
 
 final class _TwoStrategiesServer extends LivePageServer {
   _TwoStrategiesServer(super.world);
@@ -957,6 +976,435 @@ void main() {
       expect(banner(), 'you can only view this strategy now');
       editor.dispose();
     });
+  });
+
+  group('a page nobody edits, whatever an older build left out of its rows',
+      () {
+    StrategyRowSet withRow(
+      Map<String, dynamic>? payload, {
+      bool settingsAbsent = false,
+      CloudPayload? lineup,
+    }) {
+      final header = switch (pageListRead(
+        pageList(serverRows(), more: [secondPage()]),
+      )) {
+        RowsRead(:final value) => value,
+        RowsUnreadable(:final problem) => throw StateError(problem.toString()),
+      };
+      final rows = serverRows().withRows([
+        ...header.pages,
+        for (final settings in header.settings)
+          if (settings.pagePublicId != pageId) settings,
+      ]);
+      final first = jsonOf(rows.elementsOn(pageId).first);
+      return rows.withRows([
+        if (settingsAbsent)
+          ReadablePageSettings(pagePublicId: pageId, revision: 1),
+        if (lineup != null)
+          switch (LineupGroupRow.decode({
+            'publicId': (lineup['data']! as Map)['id'],
+            'strategyPublicId': strategyId,
+            'pagePublicId': pageId,
+            'payload': lineup,
+            'sortIndex': 0,
+            'revision': 1,
+            'deleted': false,
+          }, canRead: appCanRead.lineupGroup)) {
+            Read(:final value) => value,
+            CouldNotRead(:final problem) =>
+              throw StateError(problem.toString()),
+          },
+        if (payload != null)
+          elementFrom({
+            ...first,
+            'publicId': 'row',
+            'elementType': payload['kind'],
+            'sortIndex': 60,
+            'createdAt': firstLife + 60,
+            'payload': payload,
+          }),
+      ]);
+    }
+
+    List<String> sentWhenVisiting(StrategyRowSet rows, {FakeServer? server}) {
+      final sent = <String>[];
+      inWorld((world) {
+        final from = world.server.calls.length;
+        final editor = _Editor.over(world, libraryReady: true);
+        expect(editor.open(), isTrue);
+        world.settle(const Duration(seconds: 5));
+        final session =
+            editor.container.read(strategyPageSessionProvider.notifier);
+        unawaited(session.flushCurrentPage(flushImmediately: true));
+        world.settle(const Duration(seconds: 5));
+        editor.switchTo('p2');
+        world.show('p2');
+        world.settle(const Duration(seconds: 5));
+        editor.switchTo(pageId);
+        world.settle(const Duration(seconds: 5));
+        unawaited(session.handOverForSyncStatus(flushImmediately: true));
+        world.settle(const Duration(seconds: 30));
+        sent.addAll([
+          for (final call in world.server.calls.skip(from))
+            for (final op in call.ops) jsonEncode(op.toJson()),
+        ]);
+        if (sent.isEmpty) {
+          expect(editor.container.read(storeSyncFaceProvider),
+              const AllOnServer());
+        }
+        editor.dispose();
+      }, server: server ?? (FakeServer()..rows[strategyId] = rows));
+      return sent;
+    }
+
+    final elements = currentElementRows();
+
+    test(
+        'an edit of each older shape writes the op main writes for it, merge '
+        'and expected revision included, and nothing else', () {
+      final edits = <String, void Function(ProviderContainer)>{
+        'text': (c) => c
+            .read(textProvider.notifier)
+            .updatePosition(const Offset(300, 400), 'row'),
+        'image': (c) => c
+            .read(placedImageProvider.notifier)
+            .updatePosition(const Offset(300, 400), 'row'),
+        'paranoia': (c) => c
+            .read(abilityProvider.notifier)
+            .updatePosition(const Offset(300, 400), 'row'),
+        'circle': (c) => c
+            .read(utilityProvider.notifier)
+            .updatePosition(const Offset(300, 400), 'row'),
+        'settings': (c) =>
+            c.read(strategySettingsProvider.notifier).updateAgentSize(40),
+      };
+      for (final MapEntry(key: name, value: edit) in edits.entries) {
+        inWorld((world) {
+          final from = world.server.calls.length;
+          final editor = _Editor.over(world, libraryReady: true);
+          expect(editor.open(), isTrue);
+          world.settle(const Duration(seconds: 5));
+          edit(editor.container);
+          world.settle(const Duration(seconds: 30));
+          expect(
+            [
+              for (final call in world.server.calls.skip(from))
+                for (final op in call.ops) storeOpShape(op.toJson()),
+            ],
+            [storeWritesOnMainForTheEdit[name]],
+            reason: name,
+          );
+          editor.dispose();
+        },
+            server: FakeServer()
+              ..rows[strategyId] = withRow(
+                olderShapesToEdit[name],
+                settingsAbsent: true,
+              ));
+      }
+    });
+
+    test(
+        'two editors who open the same older page at revision 1 both send '
+        'nothing', () {
+      final rows = withRow(olderShapesToEdit['image'], settingsAbsent: true);
+      final server = FakeServer()..rows[strategyId] = rows;
+      expect(sentWhenVisiting(rows, server: server), isEmpty,
+          reason: 'the first editor');
+      expect(sentWhenVisiting(rows, server: server), isEmpty,
+          reason: 'the second editor');
+      expect(server.rows[strategyId]!.element('row')?.toJson(),
+          rows.element('row')?.toJson());
+      expect(server.rows[strategyId]!.settingsOf(pageId)?.toJson(),
+          rows.settingsOf(pageId)?.toJson());
+    });
+
+    test(
+        'a page added from one whose settings are absent is sent with the '
+        'settings the canvas shows', () {
+      inWorld((world) {
+        final editor = _Editor.over(world, libraryReady: true);
+        expect(editor.open(), isTrue);
+        world.settle(const Duration(seconds: 5));
+        final from = world.server.calls.length;
+        unawaited(editor.strategies.addPage());
+        world.settle(const Duration(seconds: 30));
+        expect(
+          [
+            for (final call in world.server.calls.skip(from))
+              for (final op in call.ops)
+                if (op.toJson()
+                    case {
+                      'type': 'page.add',
+                      'payload': final Map<String, Object?> payload
+                    })
+                  payload['settings'],
+          ],
+          [
+            {
+              'agentSize': 35.0,
+              'abilitySize': 25.0,
+              'useNeutralTeamColors': false
+            },
+          ],
+        );
+        editor.dispose();
+      },
+          server: FakeServer()
+            ..rows[strategyId] = withRow(null, settingsAbsent: true));
+    });
+
+    test(
+        'an agent made alive is still stored, and held for the player, when a '
+        'newer build has meanwhile written a state this build reads as alive',
+        () {
+      final rows = serverRows();
+      final a1 = jsonOf(rows.element('a1')!);
+      Map<String, dynamic> withState(String state) {
+        final payload = Map<String, dynamic>.from(a1['payload']! as Map);
+        return {
+          ...payload,
+          'data': {...payload['data']! as Map<String, dynamic>, 'state': state},
+        };
+      }
+
+      inWorld((world) {
+        final from = world.server.calls.length;
+        final editor = _Editor.over(world, libraryReady: true);
+        expect(editor.open(), isTrue);
+        world.settle(const Duration(seconds: 5));
+        final busy = Completer<void>();
+        unawaited(editor.container
+            .read(storeOwnedProvider.notifier)
+            .inTurn(() => busy.future));
+        editor.container.read(agentProvider.notifier).toggleAgentState('a1');
+        world.server.teammate(
+          strategyId,
+          store.ElementPatchOp(
+            opId: 'teammate-freezes-a1',
+            elementPublicId: 'a1',
+            expectedElementRevision: a1['revision']! as int,
+            payload: switch (ElementPayload.decode(withState('frozen'))) {
+              Read(:final value) => value,
+              final other => throw StateError('$other'),
+            },
+          ),
+        );
+        editor.server.push(pageId);
+        world.settle(const Duration(seconds: 5));
+        busy.complete();
+        world.settle(const Duration(seconds: 30));
+
+        expect(world.server.calls.skip(from), isEmpty,
+            reason: 'the store holds it for the player: changed unseen');
+        expect(
+          [
+            for (final entry in world.cloud().queue.entries)
+              if (entry case store.PendingOp(:final op))
+                if (op.toJson()
+                    case {
+                      'elementPublicId': 'a1',
+                      'payload': {'data': {'state': final state}}
+                    })
+                  state,
+          ],
+          ['none'],
+        );
+        expect(world.views(), hasLength(1));
+        editor.dispose();
+      },
+          server: FakeServer()
+            ..rows[strategyId] = rows.withRows([
+              elementFrom({...a1, 'payload': withState('dead')}),
+            ]));
+    });
+
+    test(
+        'renaming one lineup names only that lineup when a newer build has '
+        'meanwhile added a field to another in the same group, and the field '
+        'is still on the server after the rename', () {
+      Map<String, dynamic> origin() =>
+          (lineupGroupData('o')['origins']! as List).single
+              as Map<String, dynamic>;
+      Map<String, dynamic> landing(String id) => {
+            ...(lineupGroupData(id)['landings']! as List).single
+                as Map<String, dynamic>,
+            'id': id,
+          };
+      Map<String, dynamic> link(String id, String landingId) => {
+            ...(lineupGroupData('o')['links']! as List).single
+                as Map<String, dynamic>,
+            'id': id,
+            'landingId': landingId,
+          };
+      final written = cloudLineupRows(lineUpGraphFromCloudRows([
+        CloudLineupRow(
+          publicId: 'link-a',
+          payload: cloudLineupsPayload({
+            'id': 'link-a',
+            'origins': [origin()],
+            'landings': [landing('land-a'), landing('land-b')],
+            'links': [link('link-a', 'land-a'), link('link-b', 'land-b')],
+          }),
+        ),
+      ]).graph)
+          .rows
+          .single
+          .payload['data']! as Map<String, dynamic>;
+      Map<String, dynamic> group({bool newer = false}) => {
+            ...written,
+            'links': [
+              for (final link in written['links']! as List)
+                {
+                  ...link as Map<String, dynamic>,
+                  if (newer && link['id'] == 'link-b') 'fromANewerBuild': 1,
+                },
+            ],
+          };
+      inWorld((world) {
+        final from = world.server.calls.length;
+        final editor = _Editor.over(world, libraryReady: true);
+        expect(editor.open(), isTrue);
+        world.settle(const Duration(seconds: 5));
+        final busy = Completer<void>();
+        unawaited(editor.container
+            .read(storeOwnedProvider.notifier)
+            .inTurn(() => busy.future));
+        final lineups = editor.container.read(lineUpProvider.notifier);
+        lineups.updateLink(
+            lineups.linkById('link-a')!.copyWith(name: 'Window smoke'));
+        world.server.teammate(
+          strategyId,
+          store.LineupGroupPatchOp(
+            opId: 'teammate-adds-a-field',
+            lineupPublicId: 'link-a',
+            expectedLineupRevision: 1,
+            payload: LineupGroupPayload(
+              payloadVersion: 1,
+              data: group(newer: true),
+            ),
+          ),
+        );
+        editor.server.push(pageId);
+        world.settle(const Duration(seconds: 5));
+        busy.complete();
+        world.settle(const Duration(seconds: 30));
+
+        expect(
+          [
+            for (final call in world.server.calls.skip(from))
+              for (final op in call.ops)
+                if (op.toJson()
+                    case {
+                      'type': 'lineup.patch',
+                      'merge': {'fields': final fields}
+                    })
+                  fields,
+          ],
+          [
+            ['links/link-a'],
+          ],
+        );
+        expect(
+          [
+            for (final link in (jsonOf(world.server.rows[strategyId]!
+                .lineupGroupsOn(pageId)
+                .single)['payload']! as Map)['data']['links'] as List)
+              (link as Map)['fromANewerBuild'],
+          ],
+          [null, 1],
+        );
+        editor.dispose();
+      },
+          server: FakeServer()
+            ..rows[strategyId] =
+                withRow(null, lineup: cloudLineupsPayload(group())));
+    });
+
+    test('the shapes named on #1057 send nothing', () {
+      final lineup = cloudLineupRows(lineUpGraphFromCloudRows([
+        CloudLineupRow(
+          publicId: 'link-o1',
+          payload: cloudLineupsPayload(lineupGroupData('o1')),
+        ),
+      ]).graph)
+          .rows
+          .single;
+      final olderLineup = dropping(
+        lineup.payload,
+        droppable(lineup.payload, (payload) {
+          try {
+            lineUpGraphFromCloudRows(
+                [CloudLineupRow(publicId: 'link-o1', payload: payload)]);
+            return true;
+          } on FormatException {
+            return false;
+          }
+        }),
+        null,
+      );
+      for (final (name, rows) in [
+        ('absent settings', withRow(null, settingsAbsent: true)),
+        (
+          'a field from a newer build',
+          withRow({
+            ...elements['text']!,
+            'data': {
+              ...elements['text']!['data']! as Map<String, dynamic>,
+              'fromANewerBuild': 7,
+            },
+          }),
+        ),
+        (
+          'a lineup row with every key it can do without left out',
+          withRow(null, lineup: olderLineup),
+        ),
+        ('text without sizeVersion', withRow(legacyTextRow())),
+        ('image without sizeVersion', withRow(legacyImageRow())),
+        (
+          'Paranoia at payload version 1',
+          withRow({...elements['paranoia']!, 'payloadVersion': 1}),
+        ),
+        (
+          'custom circle at payload version 1',
+          withRow({...elements['custom circle']!, 'payloadVersion': 1}),
+        ),
+      ]) {
+        expect(sentWhenVisiting(rows), isEmpty, reason: name);
+      }
+    });
+
+    test(
+        'four hundred rows with keys left out, and half with a field from a '
+        'newer build at any depth, at every released payload version, send '
+        'nothing', () {
+      final random = Random(1057);
+      final kinds = [
+        for (final MapEntry(:key, :value) in elements.entries)
+          (key, value, droppable(value, elementReadsAs(value))),
+      ];
+      final sent = <String>[];
+      for (var run = 0; run < 400; run++) {
+        final (name, payload, keys) = kinds[run % kinds.length];
+        final dropped = [
+          for (final path in keys)
+            if (random.nextBool()) path,
+        ];
+        final written = payload['payloadVersion']! as int;
+        final version = 1 + random.nextInt(written);
+        final newer = random.nextBool()
+            ? withAFieldFromANewerBuild(
+                dropping(payload, dropped, version), random)
+            : null;
+        final row = newer?.row ?? dropping(payload, dropped, version);
+        if (sentWhenVisiting(withRow(row)).isNotEmpty) {
+          sent.add('$name at version $version without '
+              '${[for (final path in dropped) path.skip(1).join('.')]}'
+              '${newer == null ? '' : ', a newer field at ${newer.at}'}');
+        }
+      }
+      expect(sent, isEmpty);
+    }, timeout: const Timeout(Duration(minutes: 10)));
   });
 
   group('the canvas of a store-owned strategy is the store\'s', () {

@@ -20,6 +20,7 @@ import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/durable_cloud_media_outbox.dart';
 import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/collab/pending_media_bytes_store.dart';
+import 'package:icarus/const/bounding_box.dart';
 import 'package:icarus/const/drawing_element.dart';
 import 'package:icarus/const/traversal_speed.dart';
 import 'package:icarus/const/image_scale_policy.dart';
@@ -78,6 +79,9 @@ import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:icarus/const/page_copy_id.dart';
 import 'package:toastification/toastification.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
+
+import 'package:icarus/strategy/cloud_page_rows.dart' show localEnvelopeOf;
+import 'older_rows_support.dart';
 import 'package:uuid/uuid.dart';
 
 final _english = lookupAppLocalizations(const Locale('en'));
@@ -270,6 +274,8 @@ class _FakeStrategyOpQueueNotifier extends StrategyOpQueueNotifier {
   int flushNowCount = 0;
   int pageSyncCount = 0;
 
+  final List<StrategyOp> everyOpAsked = [];
+
   /// Plays the server for one flush, like acking what it accepts.
   FutureOr<void> Function()? onFlush;
 
@@ -293,6 +299,7 @@ class _FakeStrategyOpQueueNotifier extends StrategyOpQueueNotifier {
     required StrategyOp? desiredOp,
     bool flushImmediately = false,
   }) async {
+    if (desiredOp != null) everyOpAsked.add(desiredOp);
     final queued = Map<EntitySyncKey, QueuedEntityIntent>.from(
       state.queuedByEntityKey,
     );
@@ -327,6 +334,7 @@ class _FakeStrategyOpQueueNotifier extends StrategyOpQueueNotifier {
     int? madeLive,
   }) async {
     pageSyncCount++;
+    everyOpAsked.addAll(desiredOpsByEntityKey.values);
     final gate = writeGate;
     if (gate != null) await gate.future;
     final queued = Map<EntitySyncKey, QueuedEntityIntent>.from(
@@ -391,6 +399,7 @@ class _FakeStrategyOpQueueNotifier extends StrategyOpQueueNotifier {
     bool flushImmediately = false,
     SeenPage? seenPage,
   }) async {
+    everyOpAsked.add(op);
     final gate = writeGate;
     if (gate != null) await gate.future;
     final key = EntitySyncKey.pageChange(op.opId);
@@ -868,7 +877,7 @@ RemoteElement _textElement(
   String value, {
   int revision = 1,
   int sortIndex = 0,
-  bool worldSized = false,
+  bool worldSized = true,
   bool deleted = false,
 }) {
   final text = PlacedText(id: id, position: const Offset(10, 20))..text = value;
@@ -891,7 +900,7 @@ RemotePageSnapshot _pageSnapshot(
   RemotePage page, {
   String? text,
   int contentRevision = 1,
-  CloudPayload settings = const {},
+  CloudPayload? settings,
   List<RemoteElement>? elements,
   List<RemoteLineup> lineups = const [],
   Map<String, RemoteImageAsset> assetsById = const {},
@@ -900,7 +909,7 @@ RemotePageSnapshot _pageSnapshot(
   return RemotePageSnapshot(
     page: page,
     content: RemotePageContent(
-      settings: settings,
+      settings: settings ?? StrategySettings().toJson(),
       revision: contentRevision,
       createdAt: now,
       updatedAt: now,
@@ -2950,8 +2959,8 @@ void main() {
           container.read(lineupGroupMemoryRevisionProvider) - learnedBefore,
           1,
         );
-        final restacked =
-            desired[EntitySyncKey.element(page.publicId, 'b')]! as ElementPatchOp;
+        final restacked = desired[EntitySyncKey.element(page.publicId, 'b')]!
+            as ElementPatchOp;
         expect(restacked.merge?.fields, [placeMergeField]);
         expect(restacked.merge?.base, {placeMergeField: 3});
         final ranked = [
@@ -2970,8 +2979,11 @@ void main() {
               key: (op.runtimeType, op.sortIndex, op.expectedRevision),
           },
           {
-            EntitySyncKey.element(page.publicId, 'o'):
-                (ElementAddOp, elementPlace('overlay'), null),
+            EntitySyncKey.element(page.publicId, 'o'): (
+              ElementAddOp,
+              elementPlace('overlay'),
+              null
+            ),
             EntitySyncKey.element(page.publicId, 'b'): (ElementPatchOp, 13, 1),
             EntitySyncKey.element(page.publicId, 'n'): (ElementAddOp, 14, null),
             EntitySyncKey.lineup(page.publicId, 'g4'): (LineupAddOp, 31, null),
@@ -3042,7 +3054,8 @@ void main() {
                 origins: [_originJson('origin-new')],
                 landings: [_landingJson('landing-new')],
                 links: [
-                  _linkJson('g2', originId: 'origin-new', landingId: 'landing-new'),
+                  _linkJson('g2',
+                      originId: 'origin-new', landingId: 'landing-new'),
                 ],
               )),
             ]).graph,
@@ -7553,8 +7566,9 @@ void main() {
     await _settle();
   });
 
-  test('a Paranoia saved at the old size opens corrected and sends nothing',
-      () async {
+  test(
+      'a Paranoia saved at the old size opens corrected and sends nothing, '
+      'and a move of another item sends only that move', () async {
     final page = _page('page-1', 0);
     final paranoia = PlacedAbility(
       id: 'paranoia',
@@ -7606,21 +7620,495 @@ void main() {
       ParanoiaRangeMigration.migrateAbility(paranoia, MapValue.ascent).position,
     );
 
-    container.read(textProvider).single.position = const Offset(50, 60);
-    final desired = container
-        .read(activePageLiveSyncProvider.notifier)
-        .syncLocalPage(
+    Map<EntitySyncKey, StrategyOp>? desired() =>
+        container.read(activePageLiveSyncProvider.notifier).syncLocalPage(
             strategyPublicId: 'cloud-strategy',
             pageId: page.publicId,
             canvas: _drawn(container, 'cloud-strategy', page.publicId));
+    expect(desired(), isEmpty);
+
+    container.read(textProvider).single.position = const Offset(50, 60);
     expect(
-      desired!.keys,
-      allOf(
-        contains(EntitySyncKey.element(page.publicId, 'text-page-1')),
-        isNot(contains(EntitySyncKey.element(page.publicId, 'paranoia'))),
-      ),
+      desired()!.keys,
+      [EntitySyncKey.element(page.publicId, 'text-page-1')],
     );
     await _settle();
+  });
+
+  group('a page nobody edits, whatever an older build left out of its rows',
+      () {
+    final elements = currentElementRows();
+    final lineup = cloudLineupRows(
+      lineUpGraphFromCloudRows(
+          [CloudLineupRow.remote(_lineup('page-1', 'origin-row'))]).graph,
+    ).rows.single;
+
+    bool lineupReads(Map<String, dynamic> payload) {
+      try {
+        lineUpGraphFromCloudRows(
+            [CloudLineupRow(publicId: lineup.publicId, payload: payload)]);
+        return true;
+      } on FormatException {
+        return false;
+      }
+    }
+
+    Future<List<String>> opsAfterVisiting({
+      List<RemoteElement> elements = const [],
+      List<RemoteLineup> lineups = const [],
+      CloudPayload? settings,
+      bool settingsAbsent = false,
+    }) async {
+      final one = _page('page-1', 0);
+      final two = _page('page-2', 1);
+      final map = Maps.mapNames[MapValue.ascent]!;
+      final base = _pageSnapshot(one, elements: elements, lineups: lineups);
+      final first = upgradeRemotePageSnapshot(
+        RemotePageSnapshot(
+          page: base.page,
+          content: RemotePageContent(
+            settings: settingsAbsent ? null : settings ?? base.content.settings,
+            revision: 1,
+            createdAt: base.content.createdAt,
+            updatedAt: base.content.updatedAt,
+          ),
+          elements: base.elements,
+          lineups: base.lineups,
+          assetsById: base.assetsById,
+        ),
+        map,
+      );
+      final second = upgradeRemotePageSnapshot(_pageSnapshot(two), map);
+      final remote = _FakeRemoteEditorNotifier(
+        _editorSnapshot(pages: [one, two], activePage: first),
+        pageCatalog: {one.publicId: first, two.publicId: second},
+      );
+      final queue = _FakeStrategyOpQueueNotifier();
+      final container = await _cloudContainer(remote: remote, queue: queue);
+      addTearDown(container.dispose);
+      final session = container.read(strategyPageSessionProvider.notifier);
+      await session.initializeForStrategy(
+        strategyId: 'cloud-strategy',
+        source: StrategySource.cloud,
+        selectFirstPageIfNeeded: true,
+      );
+      unawaited(session.flushCurrentPage());
+      await session.setActivePage(two.publicId);
+      await _settle();
+      await session.setActivePage(one.publicId);
+      await _settle();
+      unawaited(session.flushCurrentPage(flushImmediately: true));
+      await session.handOverForSyncStatus(flushImmediately: true);
+      await _settle();
+      return [
+        for (final op in queue.everyOpAsked)
+          '${op.type.name} ${op.entityPublicId} ${jsonEncode(op.payload)}',
+      ];
+    }
+
+    RemoteElement elementRow(Map<String, dynamic> payload) => RemoteElement(
+          publicId: 'row',
+          strategyPublicId: 'cloud-strategy',
+          pagePublicId: 'page-1',
+          elementType: payload['kind']! as String,
+          payload: payload,
+          sortIndex: 0,
+          revision: 1,
+          deleted: false,
+        );
+
+    RemoteLineup lineupRow(Map<String, dynamic> payload) => RemoteLineup(
+          publicId: lineup.publicId,
+          strategyPublicId: 'cloud-strategy',
+          pagePublicId: 'page-1',
+          payload: payload,
+          sortIndex: 0,
+          revision: 1,
+          deleted: false,
+        );
+
+    Future<ProviderContainer> openOn(RemoteEditorSnapshot snapshot) async {
+      final container = await _cloudContainer(
+        remote: _FakeRemoteEditorNotifier(snapshot),
+        queue: _FakeStrategyOpQueueNotifier(),
+      );
+      addTearDown(container.dispose);
+      await container
+          .read(strategyPageSessionProvider.notifier)
+          .initializeForStrategy(
+            strategyId: 'cloud-strategy',
+            source: StrategySource.cloud,
+            selectFirstPageIfNeeded: true,
+          );
+      return container;
+    }
+
+    RemoteEditorSnapshot olderPage({CloudPayload? row}) {
+      final one = _page('page-1', 0);
+      final base =
+          _pageSnapshot(one, elements: [if (row != null) elementRow(row)]);
+      return _editorSnapshot(
+        pages: [one],
+        activePage: upgradeRemotePageSnapshot(
+          RemotePageSnapshot(
+            page: base.page,
+            content: RemotePageContent(
+              revision: 1,
+              createdAt: base.content.createdAt,
+              updatedAt: base.content.updatedAt,
+            ),
+            elements: base.elements,
+            lineups: base.lineups,
+            assetsById: base.assetsById,
+          ),
+          Maps.mapNames[MapValue.ascent]!,
+        ),
+      );
+    }
+
+    Future<List<Object?>> sentFor(ProviderContainer container) async {
+      unawaited(container
+          .read(strategyPageSessionProvider.notifier)
+          .flushCurrentPage(flushImmediately: true));
+      await _settle();
+      return [
+        for (final pending in container.read(strategyOpQueueProvider).pending)
+          oldQueueOpShape(pending.op),
+      ];
+    }
+
+    Future<List<Object?>> askedFor(ProviderContainer container) async {
+      await sentFor(container);
+      return [
+        for (final op in (container.read(strategyOpQueueProvider.notifier)
+                as _FakeStrategyOpQueueNotifier)
+            .everyOpAsked)
+          oldQueueOpShape(op),
+      ];
+    }
+
+    test(
+        'an edit of each older shape writes the op main writes for it, merge '
+        'and expected revision included, and nothing else'
+        'nothing else', () async {
+      final edits = <String, void Function(ProviderContainer)>{
+        'text': (c) => c
+            .read(textProvider.notifier)
+            .updatePosition(const Offset(300, 400), 'row'),
+        'image': (c) => c
+            .read(placedImageProvider.notifier)
+            .updatePosition(const Offset(300, 400), 'row'),
+        'paranoia': (c) => c
+            .read(abilityProvider.notifier)
+            .updatePosition(const Offset(300, 400), 'row'),
+        'circle': (c) => c
+            .read(utilityProvider.notifier)
+            .updatePosition(const Offset(300, 400), 'row'),
+        'settings': (c) =>
+            c.read(strategySettingsProvider.notifier).updateAgentSize(40),
+      };
+      for (final MapEntry(key: name, value: edit) in edits.entries) {
+        final container = await openOn(olderPage(row: olderShapesToEdit[name]));
+        edit(container);
+        await _settle();
+        expect(
+          await sentFor(container),
+          [oldQueueWritesOnMainForTheEdit[name]],
+          reason: name,
+        );
+      }
+    });
+
+    test(
+        'every editor who opens an older page draws it converted and writes '
+        'nothing', () async {
+      final page = olderPage(row: olderShapesToEdit['text']);
+      for (final editor in ['first', 'next']) {
+        final container = await openOn(page);
+        expect(await askedFor(container), isEmpty, reason: editor);
+        expect(
+          container.read(textProvider).single.sizeVersion,
+          isNotNull,
+          reason: 'the $editor editor draws it at world size',
+        );
+      }
+    });
+
+    test(
+        'two editors with the same older page open at once both send '
+        'nothing', () async {
+      final page = olderPage(row: olderShapesToEdit['image']);
+      final first = await openOn(page);
+      final second = await openOn(page);
+      expect(await askedFor(first), isEmpty);
+      expect(await askedFor(second), isEmpty);
+    });
+
+    test(
+        'an agent made alive is still sent when a newer build has meanwhile '
+        'written a state this build reads as alive', () async {
+      final one = _page('page-1', 0);
+      RemoteElement agent(String state, int revision) => RemoteElement(
+            publicId: 'agent-x',
+            strategyPublicId: 'cloud-strategy',
+            pagePublicId: one.publicId,
+            elementType: 'agent',
+            payload: cloudElementPayload(
+              kind: 'agent',
+              data: {..._agentJson('x', const Offset(40, 50)), 'state': state},
+            ),
+            sortIndex: 0,
+            revision: revision,
+            deleted: false,
+          );
+      final remote = _FakeRemoteEditorNotifier(_editorSnapshot(
+        pages: [one],
+        activePage: _pageSnapshot(one, elements: [agent('dead', 1)]),
+      ));
+      final container = await _cloudContainer(
+        remote: remote,
+        queue: _FakeStrategyOpQueueNotifier(),
+      );
+      addTearDown(container.dispose);
+      await container
+          .read(strategyPageSessionProvider.notifier)
+          .initializeForStrategy(
+            strategyId: 'cloud-strategy',
+            source: StrategySource.cloud,
+            selectFirstPageIfNeeded: true,
+          );
+      container.read(agentProvider.notifier).toggleAgentState('agent-x');
+      remote.setSnapshot(_editorSnapshot(
+        pages: [one],
+        activePage: _pageSnapshot(one, elements: [agent('frozen', 2)]),
+      ));
+      await _settle();
+      unawaited(container
+          .read(strategyPageSessionProvider.notifier)
+          .flushCurrentPage(flushImmediately: true));
+      await _settle();
+
+      expect(
+        [
+          for (final pending in container.read(strategyOpQueueProvider).pending)
+            if (pending.op.entityPublicId == 'agent-x')
+              cloudPayloadData(pending.op.payload)['state'],
+        ],
+        ['none'],
+      );
+    });
+
+    test(
+        'renaming one lineup names only that lineup when a newer build has '
+        'meanwhile added a field to another in the same group', () async {
+      final one = _page('page-1', 0);
+      RemoteLineup group(int revision, {bool newer = false}) => _groupRow(
+            one.publicId,
+            'link-a',
+            origins: [_originJson('o')],
+            landings: [_landingJson('land-a'), _landingJson('land-b')],
+            links: [
+              _linkJson('link-a', originId: 'o', landingId: 'land-a'),
+              {
+                ..._linkJson('link-b', originId: 'o', landingId: 'land-b'),
+                if (newer) 'fromANewerBuild': 1,
+              },
+            ],
+            revision: revision,
+          );
+      final remote = _FakeRemoteEditorNotifier(_editorSnapshot(
+        pages: [one],
+        activePage: _pageSnapshot(one, lineups: [group(1)]),
+      ));
+      final container = await _cloudContainer(
+        remote: remote,
+        queue: _FakeStrategyOpQueueNotifier(),
+      );
+      addTearDown(container.dispose);
+      await container
+          .read(strategyPageSessionProvider.notifier)
+          .initializeForStrategy(
+            strategyId: 'cloud-strategy',
+            source: StrategySource.cloud,
+            selectFirstPageIfNeeded: true,
+          );
+      final lineups = container.read(lineUpProvider.notifier);
+      lineups.updateLink(
+          lineups.linkById('link-a')!.copyWith(name: 'Window smoke'));
+      remote.setSnapshot(_editorSnapshot(
+        pages: [one],
+        activePage: _pageSnapshot(one, lineups: [group(2, newer: true)]),
+      ));
+      await _settle();
+      unawaited(container
+          .read(strategyPageSessionProvider.notifier)
+          .flushCurrentPage(flushImmediately: true));
+      await _settle();
+
+      expect(
+        [
+          for (final pending in container.read(strategyOpQueueProvider).pending)
+            if (pending.op case LineupPatchOp(:final merge)) merge?.fields,
+        ],
+        [
+          ['links/link-a'],
+        ],
+      );
+    });
+
+    test(
+        'the canvas writes each item, lineup group and page settings as plain '
+        'JSON, drawings with the bytes main wrote', () {
+      final drawings = <DrawingElement>[
+        FreeDrawing(
+          id: 'free',
+          listOfPoints: const [Offset(10, 10), Offset(40, 30)],
+          boundingBox: BoundingBox(
+            min: const Offset(10, 10),
+            max: const Offset(40, 30),
+          ),
+          colorValue: 0xFFEF4444,
+          isDotted: false,
+          hasArrow: false,
+        ),
+        Line(
+          id: 'line',
+          lineStart: const Offset(100, 100),
+          lineEnd: const Offset(200, 120),
+          boundingBox: BoundingBox(
+            min: const Offset(100, 100),
+            max: const Offset(200, 120),
+          ),
+          colorValue: 0xFFFFFFFF,
+          isDotted: false,
+          hasArrow: true,
+        ),
+      ];
+      for (final drawing in drawings) {
+        final asMainWroteIt = {
+          ...(jsonDecode(DrawingProvider.objectToJson([drawing])) as List)
+              .single as Map<String, dynamic>,
+          'elementType': 'drawing',
+        };
+        final payload = localEnvelopeOf(drawing).payload;
+        expect(payload, asMainWroteIt, reason: drawing.id);
+        expect(jsonDecode(jsonEncode(payload)), payload, reason: drawing.id);
+      }
+      for (final MapEntry(key: name, value: written)
+          in currentElementRows().entries) {
+        expect(jsonDecode(jsonEncode(written)), written, reason: name);
+      }
+      expect(jsonDecode(jsonEncode(lineup.payload)), lineup.payload,
+          reason: 'a lineup group');
+      final settings = StrategySettings(
+        agentSize: 40,
+        abilitySize: 30,
+        useNeutralTeamColors: true,
+      ).toJson();
+      expect(jsonDecode(jsonEncode(settings)), settings,
+          reason: 'page settings');
+    });
+
+    test('the shapes named on #1057 send nothing', () async {
+      for (final (name, run) in <(String, Future<List<String>> Function())>[
+        ('absent settings', () => opsAfterVisiting(settingsAbsent: true)),
+        (
+          'an item this build cannot read',
+          () => opsAfterVisiting(elements: [
+                elementRow({
+                  ...elements['agent']!,
+                  'data': {
+                    ...elements['agent']!['data']! as Map<String, dynamic>,
+                    'position': 'not an offset',
+                  },
+                }),
+              ]),
+        ),
+        (
+          'a field from a newer build',
+          () => opsAfterVisiting(elements: [
+                elementRow({
+                  ...elements['text']!,
+                  'data': {
+                    ...elements['text']!['data']! as Map<String, dynamic>,
+                    'fromANewerBuild': 7,
+                  },
+                }),
+              ]),
+        ),
+        ('empty settings', () => opsAfterVisiting(settings: const {})),
+        (
+          'text without sizeVersion',
+          () => opsAfterVisiting(elements: [elementRow(legacyTextRow())]),
+        ),
+        (
+          'image without sizeVersion',
+          () => opsAfterVisiting(elements: [elementRow(legacyImageRow())]),
+        ),
+        (
+          'Paranoia at payload version 1',
+          () => opsAfterVisiting(elements: [
+                elementRow({...elements['paranoia']!, 'payloadVersion': 1}),
+              ]),
+        ),
+        (
+          'custom circle at payload version 1',
+          () => opsAfterVisiting(elements: [
+                elementRow(
+                    {...elements['custom circle']!, 'payloadVersion': 1}),
+              ]),
+        ),
+      ]) {
+        expect(await run(), isEmpty, reason: name);
+      }
+    });
+
+    test(
+        'four hundred rows with keys left out, and half with a field from a '
+        'newer build at any depth, at every released payload version, send '
+        'nothing', () async {
+      final random = Random(1057);
+      final kinds = [
+        for (final MapEntry(:key, :value) in elements.entries)
+          (key, value, droppable(value, elementReadsAs(value))),
+        ('lineup', lineup.payload, droppable(lineup.payload, lineupReads)),
+        (
+          'settings',
+          <String, dynamic>{'data': StrategySettings().toJson()},
+          [
+            for (final key in StrategySettings().toJson().keys)
+              <Object>['data', key],
+          ],
+        ),
+      ];
+      final sent = <String>[];
+      for (var run = 0; run < 400; run++) {
+        final (name, payload, keys) = kinds[run % kinds.length];
+        final dropped = [
+          for (final path in keys)
+            if (random.nextBool()) path,
+        ];
+        final written = payload['payloadVersion'];
+        final version = written is int ? 1 + random.nextInt(written) : null;
+        final newer = random.nextBool()
+            ? withAFieldFromANewerBuild(
+                dropping(payload, dropped, version), random)
+            : null;
+        final row = newer?.row ?? dropping(payload, dropped, version);
+        final ops = switch (name) {
+          'lineup' => await opsAfterVisiting(lineups: [lineupRow(row)]),
+          'settings' => await opsAfterVisiting(
+              settings: row['data']! as Map<String, dynamic>),
+          _ => await opsAfterVisiting(elements: [elementRow(row)]),
+        };
+        if (ops.isNotEmpty) {
+          sent.add('$name at version $version without '
+              '${[for (final path in dropped) path.skip(1).join('.')]}'
+              '${newer == null ? '' : ', a newer field at ${newer.at}'}');
+        }
+      }
+      expect(sent, isEmpty);
+    }, timeout: const Timeout(Duration(minutes: 5)));
   });
 
   group('switching side on all cloud pages', () {
@@ -15171,11 +15659,11 @@ void main() {
     );
     expect(await session.flushCurrentPage(), isA<QueuedForServer>());
 
-    remote.failRead();
     container.read(textProvider.notifier).fromHive([
       PlacedText(id: 'local', position: const Offset(5, 5))..text = 'edit',
     ]);
     container.read(strategyProvider.notifier).setUnsaved();
+    remote.failRead();
 
     expect(
       await session.flushCurrentPage(),

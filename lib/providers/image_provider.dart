@@ -4,9 +4,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:icarus/strategy/remote_page_merge.dart';
-import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/default_placement.dart';
 import 'package:icarus/const/image_scale_policy.dart';
+import 'package:icarus/const/loaded_media.dart';
 import 'package:icarus/collab/pending_media_bytes_store.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
@@ -48,20 +48,7 @@ class ImageState {
 }
 
 class PlacedImageProvider extends Notifier<ImageState> {
-  static final double _legacyWidthToWorldFactor =
-      (1000.0 * (16 / 9)) / CoordinateSystem.screenShotSize.width;
-
   List<PlacedImage> poppedImages = [];
-
-  static PlacedImage _migrateLoadedImage(PlacedImage image) {
-    final migrated = image.copyWith(scale: ImageScalePolicy.clamp(image.scale));
-    if (!migrated.usesWorldSize) {
-      migrated.scale =
-          ImageScalePolicy.clamp(migrated.scale * _legacyWidthToWorldFactor);
-      migrated.markSizeAsWorld();
-    }
-    return migrated;
-  }
 
   @override
   ImageState build() {
@@ -562,7 +549,7 @@ class PlacedImageProvider extends Notifier<ImageState> {
 
     final images = jsonList
         .map((json) => PlacedImage.fromJson(json as Map<String, dynamic>))
-        .map(_migrateLoadedImage)
+        .map(loadedImage)
         .toList();
 
     return images;
@@ -577,7 +564,7 @@ class PlacedImageProvider extends Notifier<ImageState> {
           json as Map<String, dynamic>, strategyID)),
     );
 
-    return images.map(_migrateLoadedImage).toList();
+    return images.map(loadedImage).toList();
   }
 
   /// Sets an image's scale and position together: on defense a resize moves
@@ -659,7 +646,7 @@ class PlacedImageProvider extends Notifier<ImageState> {
   void fromHive(List<PlacedImage> hiveImages) {
     poppedImages = [];
     state = state.copyWith(
-      images: hiveImages.map(_migrateLoadedImage).toList(),
+      images: hiveImages.map(loadedImage).toList(),
     );
   }
 
@@ -669,7 +656,7 @@ class PlacedImageProvider extends Notifier<ImageState> {
     state = state.copyWith(
       images: mergeRemoteItems(
         current: state.images,
-        incoming: incoming.map(_migrateLoadedImage).toList(),
+        incoming: incoming.map(loadedImage).toList(),
         idOf: (image) => image.id,
         keep: keep,
       ),
