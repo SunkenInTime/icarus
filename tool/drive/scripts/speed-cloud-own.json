@@ -22,5 +22,6 @@
   {"cloudSwitchTime": 10},
   {"waitSettled": 60},
   {"storeExpect": true},
+  {"afterChecks": [{"deleteCloudFolder": "Speed {run}"}]},
   {"exit": 1}
 ]

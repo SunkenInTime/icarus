@@ -323,12 +323,19 @@ dart tool/drive/linux.dart run --script tool/drive/scripts/move-into-store-close
 The speed check on [#819](https://github.com/SunkenInTime/icarus/issues/819) compares the store off with the store on, on one release build from `build.ps1`, in one session on the PC. Four scripts string existing steps together for it:
 - `speed-local.json`, on the acceptance library: opens the median strategy seven times, and times saving an added agent on its page. Then `fillPage` fills that page to 200 items and the saves are timed again.
 - `speed-switch-local.json`, on `ICARUS_SWITCH_WINDOW_FIXTURE`: opens each of the fixture's two strategies five times, and switches pages ten times on each.
-- `speed-cloud.json` and `speed-cloud-own.json`, signed in: open a strategy of two 12-item pages and one of two 200-item pages, ten times each, by the back button, and switch pages ten times on each. The own-mode variant ends with `storeExpect` instead of deleting its folder, so the end-of-run store comparison has a strategy to compare.
+- `speed-cloud.json` (the store-off side) and `speed-cloud-own.json` (the store-on side), signed in: open a strategy of two 12-item pages and one of two 200-item pages, ten times each, by the back button, and switch pages ten times on each. `speed-cloud.json` deletes its folder at the end. `speed-cloud-own.json` names the open strategy with `storeExpect` for the end-of-run store comparison, then deletes its folder in `afterChecks`.
 
-How to run the pass:
-- Run each script through `run.ps1`, alternating `-LibraryStore off` and `-LibraryStore store` in ABBA order. The cloud pair runs with `-CloudStore own`, signed in to a preview made from the same commit.
-- Start the store runs of the local scripts on a store that `library-copy-only-local.json` migrated, so they time the store after its one-time copy. Run `library-timings.ps1` alongside them.
-- Read `OPENFRAME summary`, `SAVETIME`, `CLOUDOPEN summary`, `CLOUDSWITCH summary`, `FIRSTFRAME` and `MEMORY`, and judge each row by the median of the runs' medians and the worst of their worsts.
+How to run the pass, as it was run on the PC (every run through `run.ps1`, on the same build):
+- **Store off:**
+  - `speed-local.json` with `-LibraryStore off -HiveStore <the acceptance library>`;
+  - `speed-switch-local.json` with `-LibraryStore off -HiveStore <the switch-window library>`;
+  - `speed-cloud.json` with `-LibraryStore off -Account <email>`, and no `-CloudStore`.
+- **Store on:**
+  - `speed-local.json` and `speed-switch-local.json` with `-LibraryStore store -HiveStore <its store-main>`, where `<its store-main>` is the store a `library-copy-only-local.json` run on that library migrated, so these runs time the store after its one-time copy;
+  - `speed-cloud-own.json` with `-LibraryStore store -CloudStore own -Account <email>`.
+- **Order:** each store-off run alternates with its store-on counterpart in ABBA order: off then on in odd rounds, on then off in even rounds. Five rounds for the local scripts, four for the cloud pair. The cloud pair is signed in to a preview made from the same commit.
+- **Library timings:** `library-timings.ps1 -Exe <build> -Library <the acceptance library> -Out <new folder> -Rounds 5` runs separately, with its own alternation of Hive, store with the copy, and store after the copy.
+- **Reading:** read `OPENFRAME summary`, `SAVETIME`, `CLOUDOPEN summary`, `CLOUDSWITCH summary`, `FIRSTFRAME` and `MEMORY`. Judge each row by the median of the runs' medians and the worst of their worsts.
 
 Two things to know when reading the numbers:
 - `SAVETIME` counts items from the Hive copy, so on the store its count stays at the page's size before `fillPage`, although the page holds 200.
