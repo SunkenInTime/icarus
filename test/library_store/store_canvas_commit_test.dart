@@ -767,6 +767,41 @@ void main() {
       () => appProviderContainer.read(inAppDebugProvider.notifier).clearLogs());
 
   test(
+      'after the open settles and before the store\'s first read of the page '
+      'is applied, an edit is refused, not taken, while the page shows as '
+      'loading; an edit once it is read stays on the canvas and is saved', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      editor.server.silent.add(pageId);
+      expect(editor.open(), isTrue);
+      void place(String id) =>
+          editor.container.read(actionProvider.notifier).performTransaction(
+                groups: const [],
+                mutation: () => editor.container
+                    .read(agentProvider.notifier)
+                    .addAgent(_agent(id, const Offset(40, 50))),
+              );
+
+      expect(editor.notRead?.pagePublicId, pageId);
+      place('early');
+      expect(editor.agentAt('early'), isNull);
+      expect(editor.saveState.isDirty, isFalse);
+
+      editor.server.silent.remove(pageId);
+      editor.server.push(pageId);
+      world.settle(const Duration(seconds: 2));
+      expect(editor.notRead, isNull);
+      place('fresh');
+      world.settle(const Duration(seconds: 30));
+
+      expect(editor.agentAt('fresh'), const Offset(40, 50));
+      expect(editor.serverElement('fresh'), isA<LiveElement>());
+      expect(editor.serverElement('early'), isNull);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
       'an item placed and dragged before the add is answered, and one placed '
       'and deleted before it is, are saved as the player left them, and the '
       'store and the server end equal, though the store redrew each while the '
