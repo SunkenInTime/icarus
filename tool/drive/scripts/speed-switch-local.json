@@ -1,0 +1,11 @@
+[
+  {"wait": 10},
+  {"tapIcon": "x", "optional": true},
+  {"resize": [1600, 900]},
+  {"wait": 2},
+  {"openFirstFrame": "Three hundred items", "runs": 5},
+  {"cloudSwitchTime": 10},
+  {"openFirstFrame": "Three thousand items", "runs": 5},
+  {"cloudSwitchTime": 10},
+  {"exit": 1}
+]

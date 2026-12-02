@@ -1,0 +1,14 @@
+[
+  {"wait": 10},
+  {"tapIcon": "x", "optional": true},
+  {"resize": [1600, 900]},
+  {"wait": 2},
+  {"logMemory": "with the library on screen"},
+  {"openFirstFrame": "median", "runs": 7},
+  {"editToSaved": 10},
+  {"fillPage": 200},
+  {"wait": 2},
+  {"editToSaved": 10},
+  {"logMemory": "after the saves"},
+  {"exit": 1}
+]

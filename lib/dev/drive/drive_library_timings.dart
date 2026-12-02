@@ -74,6 +74,8 @@ enum TimedEdit {
   final String words;
 }
 
+var _timedAgentsAdded = 0;
+
 Future<List<String>> editToSavedLines(
   ProviderContainer c, {
   required int runs,
@@ -109,7 +111,7 @@ Future<List<String>> editToSavedLines(
     switch (edit) {
       case TimedEdit.addAgent:
         c.read(agentProvider.notifier).addAgent(PlacedAgent(
-              id: 'timed-edit-$run',
+              id: 'timed-edit-${++_timedAgentsAdded}',
               type: AgentType.jett,
               position: Offset(400.0 + run * 3, 400),
               isAlly: true,

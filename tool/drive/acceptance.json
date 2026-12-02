@@ -1,5 +1,7 @@
 {
   "notOnLinux": {
+    "speed-local": "a timing pass run by hand on the PC (README, Repeating the speed check), not part of the acceptance set: its numbers mean nothing on a shared runner, and its 3,000-item page switches would add minutes to every run",
+    "speed-switch-local": "a timing pass run by hand on the PC (README, Repeating the speed check), not part of the acceptance set: its numbers mean nothing on a shared runner, and its 3,000-item page switches would add minutes to every run",
     "close-with-video-open": "the video player is a web view, which the Linux build does not have",
     "close-after-video-dismissed": "the video player is a web view, which the Linux build does not have",
     "paste-on-canvas": "the clipboard step puts a picture on the Windows clipboard",
@@ -95,6 +97,8 @@
     "back-button-over-dialog-local": "what Back does over Settings is an open question on #790"
   },
   "notOnWindows": {
+    "speed-local": "a timing pass run by hand on the PC (README, Repeating the speed check), not part of the acceptance set: its numbers mean nothing on a shared runner, and its 3,000-item page switches would add minutes to every run",
+    "speed-switch-local": "a timing pass run by hand on the PC (README, Repeating the speed check), not part of the acceptance set: its numbers mean nothing on a shared runner, and its 3,000-item page switches would add minutes to every run",
     "door-old-build-2-old": "it opens the library in the released build before this one, which this run does not have",
     "door-old-build-3-new": "it follows door-old-build-2-old",
     "wall-old-build-2-old": "it opens the library in the released build before this one, which this run does not have",
