@@ -211,6 +211,7 @@ import 'package:icarus/services/guarded_sign_out.dart';
 import 'package:icarus/providers/canvas_selection_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_cache_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/collab/remote_library_provider.dart';
 import 'package:icarus/providers/collab/held_page_watch.dart';
@@ -837,6 +838,10 @@ Future<void> _cloudOpenTime(Map<String, dynamic> step) async {
     await openAndSettle(opened);
     for (var page = 0; page < pages; page++) {
       if (page > 0) await _run({'addPage': true});
+      await _waitFor(
+        () => c.read(currentStrategyCapabilitiesProvider).canEditPages,
+        60,
+      );
       await _run({'fillPage': items});
     }
     await _waitFor(_settled, 180);
@@ -2730,7 +2735,11 @@ Future<void> _run(Map<String, dynamic> step) async {
         },
       );
       await _frames(2);
-      _log('FILL the page went from $from to ${onPage()} items');
+      final now = onPage();
+      _log('FILL the page went from $from to $now items');
+      if (from < target && now == from) {
+        throw StateError('fillPage added nothing: the page took no edit');
+      }
     case 'addSmoke':
       final id = value as String;
       final abilities = c.read(abilityProvider.notifier);
