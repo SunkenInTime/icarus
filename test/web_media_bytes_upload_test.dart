@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/library_store/store_pictures.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -411,6 +412,8 @@ ProviderContainer _webSession({
       currentStrategyCapabilitiesProvider
           .overrideWith((ref) => ref.watch(_capabilities)),
       strategyOpQueueProvider.overrideWith(_OpQueue.new),
+      storePicturesHeldProvider
+          .overrideWithValue((_, __) async => PicturesHeld.nothing),
       cloudMediaReferenceLoaderProvider.overrideWithValue(
         referenceLoader ??
             (_, __) async => throw StateError('no server reads in this test'),
