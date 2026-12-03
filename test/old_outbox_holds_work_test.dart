@@ -5,6 +5,8 @@ import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
+import 'package:icarus/const/app_provider_container.dart';
+import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
@@ -42,9 +44,11 @@ DurableOutboxRecord _record(
 }
 
 Future<StrategyOpQueueNotifier> _queueOver(
-  DurableStrategyOutboxStore outbox,
-) async {
+  DurableStrategyOutboxStore outbox, {
+  bool oldPathTakesEdits = false,
+}) async {
   final container = ProviderContainer(overrides: [
+    oldPathTakesEditsProvider.overrideWithValue(oldPathTakesEdits),
     durableStrategyOutboxStoreProvider.overrideWithValue(outbox),
     convexStrategyRepositoryProvider.overrideWithValue(_Offline()),
     authProvider.overrideWith(_ReadyAuthProvider.new),
@@ -55,7 +59,87 @@ Future<StrategyOpQueueNotifier> _queueOver(
   return container.read(strategyOpQueueProvider.notifier);
 }
 
+DurableOutboxRecord _refused(String element) {
+  final op = ElementPatchOp(
+    opId: 'refused-$element',
+    elementPublicId: element,
+    pagePublicId: 'page-1',
+    payload: const {
+      'kind': 'agent',
+      'payloadVersion': 1,
+      'data': {'id': 'kept'},
+    },
+    expectedElementRevision: 3,
+  );
+  return DurableOutboxRecord(
+    accountId: 'account-a',
+    strategyPublicId: 'strategy-1',
+    entityKey: EntitySyncKey.forStrategyOp(op)!,
+    pending: PendingOp(op: op, clientId: 'old-client', attempts: 1),
+    status: DurableOutboxStatus.attention,
+    createdAt: DateTime.utc(2026, 10, 1),
+    updatedAt: DateTime.utc(2026, 10, 1),
+    lastError: 'refused',
+  );
+}
+
+List<String> _drainOnlyReports() => [
+      for (final entry in appProviderContainer.read(inAppDebugProvider))
+        if (entry.source == 'strategy_op_queue:drain_only') entry.message,
+    ];
+
 void main() {
+  setUpAll(() => appProviderContainer = ProviderContainer());
+
+  test(
+      'the old queue only drains: a new write for a strategy it holds no work '
+      'for is refused, reported and never stored, while Discard and Retry on '
+      'the work it holds still go through', () async {
+    final outbox = MemoryDurableStrategyOutboxStore();
+    final kept = _refused('a1');
+    final dropped = _refused('a2');
+    await outbox.putAll([kept, dropped]);
+    final queue = await _queueOver(outbox);
+
+    queue.setActiveStrategy('strategy-2', accountId: 'account-a');
+    final write = await queue.syncDesiredOpsForPage(
+      strategyPublicId: 'strategy-2',
+      pageId: 'page-1',
+      desiredOpsByEntityKey: {
+        EntitySyncKey.forStrategyOp(_move('new-edit'))!: _move('new-edit'),
+      },
+      clearMissing: false,
+    );
+    final offCanvas = await queue.enqueueOffCanvas(
+      _move('copied-here'),
+      strategyPublicId: 'strategy-2',
+    );
+    expect(write, OutboxWrite.failed);
+    expect(offCanvas, isFalse);
+    expect(_drainOnlyReports(), hasLength(2));
+    expect(
+        outbox.values.keys.where((key) => key.contains('strategy-2')), isEmpty);
+    expect(queue.holdsWorkFor('strategy-2', accountId: 'account-a'), isFalse);
+
+    queue.setActiveStrategy('strategy-1', accountId: 'account-a');
+    expect(queue.state.attentionByEntityKey, hasLength(2));
+    expect(
+        await queue.discardRejected({dropped.entityKey}), {dropped.entityKey});
+    expect(outbox.values.containsKey(dropped.storageKey), isFalse);
+
+    await queue.retryRejected(flushImmediately: false);
+    expect(queue.state.attentionByEntityKey, isEmpty);
+    expect(queue.state.queuedByEntityKey.keys, [kept.entityKey]);
+    expect(
+      DurableOutboxRecord.fromJson(Map<String, dynamic>.from(
+        outbox.values[kept.storageKey]! as Map,
+      )).status,
+      DurableOutboxStatus.queued,
+    );
+    expect(queue.holdsWorkFor('strategy-1', accountId: 'account-a'), isTrue);
+    expect(_drainOnlyReports(), hasLength(2));
+  });
+
   test(
       'an unreadable record does not keep every cloud strategy on the old path',
       () async {
@@ -86,7 +170,7 @@ void main() {
   });
 
   test('a failed outbox write keeps every strategy on the old path', () async {
-    final queue = await _queueOver(_FailingOutbox());
+    final queue = await _queueOver(_FailingOutbox(), oldPathTakesEdits: true);
     queue.setActiveStrategy('strategy-2', accountId: 'account-a');
     await queue.enqueue(_move('write-fails'));
 

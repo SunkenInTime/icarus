@@ -43,6 +43,8 @@ import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/in_app_debug_provider.dart';
+import 'package:icarus/providers/share_link_provider.dart';
+import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
@@ -246,7 +248,7 @@ class _SignedIn extends AuthProvider {
 class _Running extends CloudSenderNotifier {
   _Running(this.sender);
 
-  final CloudSender sender;
+  final CloudSender? sender;
 
   @override
   CloudSender? build() => sender;
@@ -328,6 +330,8 @@ final class _Editor {
     World world, {
     List<DurableOutboxRecord> outbox = const [],
     bool libraryReady = false,
+    bool senderReady = true,
+    bool oldPathTakesEdits = false,
     Completer<void>? answersLater,
     MemoryDurableStrategyOutboxStore? outboxStore,
   }) {
@@ -341,13 +345,15 @@ final class _Editor {
     }
     world.async.flushMicrotasks();
     final container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(oldPathTakesEdits),
       convexStrategyRepositoryProvider.overrideWithValue(oldQueue),
       storeRepositoryProvider.overrideWithValue(
         ConvexStrategyRepository.stamped(server),
       ),
       durableStrategyOutboxStoreProvider.overrideWithValue(store),
       authProvider.overrideWith(_SignedIn.new),
-      cloudSenderProvider.overrideWith(() => _Running(world.sender)),
+      cloudSenderProvider
+          .overrideWith(() => _Running(senderReady ? world.sender : null)),
       cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
       cloudMediaAccountIdProvider.overrideWithValue(null),
       cloudCopyScopeProvider.overrideWithValue(null),
@@ -537,7 +543,7 @@ void main() {
       editor.open('hand-2');
       expect(editor.owned, isNull);
       expect(editor.saveState.storeOwned, isNull);
-      expect(editor.container.read(isViewOnlyStrategyProvider), isFalse);
+      expect(editor.container.read(isViewOnlyStrategyProvider), isTrue);
       editor.dispose();
     }, addStrategy: false);
   });
@@ -644,8 +650,8 @@ void main() {
       'store sends nothing while the old queue holds work; once the old change '
       'has landed, the store\'s edit goes out with the strategy still open '
       'there, checked against the version it was made on, and comes back '
-      'held; the player\'s next edit there goes out through the old sender',
-      () {
+      'held; the open is then the store\'s, and the old queue sends no new '
+      'edit for it', () {
     inWorld((world) {
       final element = world.firstElement();
       final answers = Completer<void>();
@@ -692,7 +698,8 @@ void main() {
           strategyPublicId: strategyId,
           _oldOutboxRecord(element: 'c1').pending.op);
       world.settle(const Duration(seconds: 30));
-      expect(editor.oldQueue.sent.length, greaterThan(oldSends));
+      expect(editor.owned?.strategyId, strategyId);
+      expect(editor.oldQueue.sent.length, oldSends);
       expect(storeSends, hasLength(1));
       editor.dispose();
     });
@@ -745,9 +752,9 @@ void main() {
         outbox: [_oldOutboxRecord(element: element.publicId)],
       );
       editor.oldQueue.lands = () => world.teammateMoves(1);
-      editor.oldQueue.accepts = true;
       expect(editor.open(), isTrue);
       expect(editor.owned, isNull);
+      editor.oldQueue.accepts = true;
       world.settle(const Duration(seconds: 30));
       expect(editor.oldQueue.sent, contains(strategyId));
       expect(editor.oldQueueHoldsWork, isFalse);
@@ -2067,7 +2074,7 @@ void main() {
         expect(editor.open(), isTrue);
         expect(editor.owned, isNull);
         expect(editor.saveState.storeOwned, isNull);
-        expect(editor.container.read(isViewOnlyStrategyProvider), isFalse);
+        expect(editor.container.read(isViewOnlyStrategyProvider), isTrue);
         world.settle(const Duration(minutes: 2));
         expect(world.sender.adopting(strategyId), isFalse);
         expect(world.holds(), isFalse);
@@ -2157,6 +2164,7 @@ void main() {
           world,
           outbox: [_oldOutboxRecord(element: 'b1')],
           outboxStore: outbox,
+          oldPathTakesEdits: true,
         );
         editor.oldQueue.accepts = true;
         expect(editor.open(), isTrue);
@@ -2199,7 +2207,11 @@ void main() {
         'where the store can own the editor', () {
       inWorld((world) {
         final outbox = _GatedOutbox();
-        final editor = _Editor.over(world, outboxStore: outbox);
+        final editor = _Editor.over(
+          world,
+          outboxStore: outbox,
+          oldPathTakesEdits: true,
+        );
         final queue = editor.container.read(strategyOpQueueProvider.notifier);
         queue.setActiveStrategy(strategyId, accountId: servedAccount.subject);
         outbox.gate = Completer<void>();
@@ -2234,7 +2246,11 @@ void main() {
         'strategy on the old path', () {
       inWorld((world) {
         final outbox = _GatedOutbox();
-        final editor = _Editor.over(world, outboxStore: outbox);
+        final editor = _Editor.over(
+          world,
+          outboxStore: outbox,
+          oldPathTakesEdits: true,
+        );
         final queue = editor.container.read(strategyOpQueueProvider.notifier);
         final read = Completer<void>();
         editor.server.readsHeld = read;
@@ -2414,6 +2430,185 @@ void main() {
       );
       container.dispose();
       world.settle();
+    });
+  });
+  group('what decide answers for an open the store does not own', () {
+    void expectViewOnly(_Editor editor, NotOwnedReason reason) {
+      final capabilities =
+          editor.container.read(currentStrategyCapabilitiesProvider);
+      expect(capabilities.canEditPages, isFalse);
+      expect(capabilities.canAddPage, isFalse);
+      expect(capabilities.canRenameStrategy, isFalse);
+      expect(editor.container.read(isViewOnlyStrategyProvider), isTrue);
+      expect(editor.container.read(viewOnlyBecauseProvider), reason);
+      expect(editor.owned, isNull);
+      expect(
+        editGateOf(
+          editor.container,
+          strategyId: strategyId,
+          allows: (can) => can.canEditPages,
+        ),
+        isA<EditRefusedViewOnly>(),
+      );
+    }
+
+    test(
+        'work in the old outbox for it: view only while it drains, and the '
+        'old queue takes no new edit for it', () {
+      inWorld((world) {
+        final editor = _Editor.over(world, outbox: [_oldOutboxRecord()]);
+        expect(editor.open(), isTrue);
+        expectViewOnly(editor, NotOwnedReason.draining);
+        world.settle(const Duration(seconds: 15));
+        expect(world.sender.adopting(strategyId), isFalse);
+        expect(editor.senderCalls, isEmpty);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test('no sender yet: view only until the store is ready', () {
+      inWorld((world) {
+        final editor = _Editor.over(world, senderReady: false);
+        expect(editor.open(), isTrue);
+        expectViewOnly(editor, NotOwnedReason.storeNotReady);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'offline, a strategy the store never kept: view only, not on this '
+        'device', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        final ownership = editor.container.read(storeOwnedProvider.notifier);
+        RoleHeard? heard;
+        ownership.savedRoleOf(strategyId).then((value) => heard = value);
+        world.settle();
+        expect(heard, isA<NotKeptHere>());
+
+        expect(editor.open(), isTrue);
+        expect(
+            ownership.decide(strategyId, heard: heard!), isA<NotStoreOwned>());
+        expectViewOnly(editor, NotOwnedReason.notOnThisDevice);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test('a signed-in editor reading through a share link: view only', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        editor.container.read(shareLinkViewProvider.notifier).state =
+            (strategyPublicId: strategyId, token: 'link-token');
+        expect(editor.open(), isTrue);
+        expectViewOnly(editor, NotOwnedReason.linkView);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a viewer cannot edit: read only through the role, as before, with '
+        'no reason of its own on screen', () {
+      inWorld((world) {
+        world.server.roles[strategyId] = StoreReadRole.viewer;
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        expect(editor.owned, isNull);
+        expect(
+          editor.container.read(storeNotOwnedProvider)?.reason,
+          NotOwnedReason.cannotEdit,
+        );
+        expect(editor.container.read(viewOnlyBecauseProvider), isNull);
+        expect(editor.container.read(isViewOnlyStrategyProvider), isTrue);
+        expect(
+          editor.container
+              .read(currentStrategyCapabilitiesProvider)
+              .canEditPages,
+          isFalse,
+        );
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test('an editor\'s role kept by the store is owned', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        final ownership = editor.container.read(storeOwnedProvider.notifier);
+        RoleHeard? heard;
+        ownership.savedRoleOf(strategyId).then((value) => heard = value);
+        world.settle();
+        expect(heard, isA<RoleOf>());
+        expect(ownership.decide(strategyId, heard: heard!), isA<StoreOwned>());
+        expect(editor.container.read(viewOnlyBecauseProvider), isNull);
+        expect(editor.container.read(storeNotOwnedProvider), isNull);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+  });
+
+  group('an open the store could not own is handed to it without a reopen', () {
+    void expectHandedOver(_Editor editor, World world, int opens) {
+      expect(editor.owned?.strategyId, strategyId);
+      expect(editor.container.read(storeOwnedOpenProvider), isTrue);
+      expect(world.holds(), isTrue);
+      expect(editor.saveState.storeOwned, isNotNull);
+      expect(
+        editor.container.read(currentStrategyCapabilitiesProvider).canEditPages,
+        isTrue,
+      );
+      expect(editor.container.read(isViewOnlyStrategyProvider), isFalse);
+      expect(editor.container.read(viewOnlyBecauseProvider), isNull);
+      expect(editor.container.read(openCountProvider), opens);
+      expect(editor.agents, isNotEmpty);
+    }
+
+    test('once the old outbox has sent its last work for it', () {
+      inWorld((world) {
+        final editor = _Editor.over(world, outbox: [_oldOutboxRecord()]);
+        expect(editor.open(), isTrue);
+        expect(editor.owned, isNull);
+        final opens = editor.container.read(openCountProvider);
+
+        editor.oldQueue.accepts = true;
+        world.settle(const Duration(minutes: 2));
+        expect(editor.oldQueue.sent, contains(strategyId));
+        expect(editor.oldQueueHoldsWork, isFalse);
+        expectHandedOver(editor, world, opens);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test('once the store\'s sender starts', () {
+      inWorld((world) {
+        final editor = _Editor.over(world, senderReady: false);
+        expect(editor.open(), isTrue);
+        expect(editor.owned, isNull);
+        final opens = editor.container.read(openCountProvider);
+
+        (editor.container.read(cloudSenderProvider.notifier) as _Running)
+            .replace(world.sender);
+        world.settle(const Duration(seconds: 15));
+        expectHandedOver(editor, world, opens);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test('a drain that ends after the strategy was closed hands nothing over',
+        () {
+      inWorld((world) {
+        final editor = _Editor.over(world, outbox: [_oldOutboxRecord()]);
+        expect(editor.open(), isTrue);
+        editor.close();
+        editor.oldQueue.accepts = true;
+        editor.container
+            .read(strategyOpQueueProvider.notifier)
+            .retryCurrentAccount();
+        world.settle(const Duration(minutes: 2));
+        expect(editor.oldQueueHoldsWork, isFalse);
+        expect(editor.owned, isNull);
+        expect(world.sender.adopting(strategyId), isFalse);
+        editor.dispose();
+      }, addStrategy: false);
     });
   });
 }

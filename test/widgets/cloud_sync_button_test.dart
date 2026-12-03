@@ -35,7 +35,11 @@ import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/store_page_structure.dart'
     show OfferedPage, StorePageStructure, storePageStructureProvider;
 import 'package:icarus/strategy/strategy_page_source.dart'
-    show storeOwnedOpenProvider;
+    show
+        NotOwnedReason,
+        NotStoreOwned,
+        storeNotOwnedProvider,
+        storeOwnedOpenProvider;
 import 'package:icarus_library/icarus_library.dart' show DeletedByYou, Version;
 import 'package:icarus/strategy/store_sync_face.dart' show HeldForYou, SendingStopped;
 import 'package:icarus/strategy/store_choices.dart'
@@ -667,6 +671,45 @@ void main() {
       await statusFor(ConvexAuthStatus.incident),
       CloudSyncStatus.attention,
     );
+  });
+
+  testWidgets(
+      'an editor kept view only by an open the store does not own reads why '
+      'in one line; a viewer and a link view keep their own words',
+      (tester) async {
+    for (final (reason, label) in [
+      (NotOwnedReason.draining, 'View only · Sending your earlier changes…'),
+      (
+        NotOwnedReason.storeNotReady,
+        'View only · Waiting for your library to open',
+      ),
+      (
+        NotOwnedReason.notOnThisDevice,
+        'View only · Go online to edit this strategy',
+      ),
+      (NotOwnedReason.cannotEdit, 'Synced'),
+      (NotOwnedReason.linkView, 'Synced'),
+    ]) {
+      final container = _createContainer(
+        sessionStatus: ConvexAuthStatus.ready,
+      );
+      await container.read(convexConnectionProvider.future);
+      container.read(storeNotOwnedProvider.notifier).state =
+          NotStoreOwned('cloud-strategy', reason);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const ShadApp(
+            home: Scaffold(
+                body: CloudSyncButton(style: kEditorToolbarButtonStyle)),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(_syncTooltip(tester), label, reason: '$reason');
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
+    }
   });
 
   testWidgets(

@@ -66,6 +66,7 @@ void main() {
     });
     final repository = _Repository();
     final container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
         (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
@@ -97,6 +98,7 @@ void main() {
       () async {
     final repository = _Repository();
     final container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
         (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
@@ -150,6 +152,7 @@ void main() {
     // strategy anyway, with no editor showing it, and start its live reads.
     final repository = _Repository();
     final container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
         (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
@@ -180,6 +183,7 @@ void main() {
       () async {
     final repository = _Repository();
     final container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
         (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
@@ -212,6 +216,7 @@ void main() {
       'still opening: the editor shows its loading face, not a page', () async {
     final repository = _Repository();
     final container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
         (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
@@ -250,6 +255,7 @@ void main() {
     final repository = _Repository();
     final queue = _StampedOpQueue();
     final container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
         (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
@@ -297,6 +303,7 @@ void main() {
     final repository = _Repository();
     final queue = _StampedOpQueue();
     final container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
         (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
@@ -339,6 +346,7 @@ void main() {
       () async {
     final repository = _Repository();
     final container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
         (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
@@ -380,6 +388,7 @@ void main() {
   test('a read from before a restore finishing late changes nothing', () async {
     final repository = _Repository();
     final container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
         (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
@@ -419,6 +428,7 @@ void main() {
       () async {
     final repository = _Repository();
     final container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
         (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
@@ -454,6 +464,7 @@ void main() {
   test('a page read a restore overtook failing late changes nothing', () async {
     final repository = _Repository();
     final container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
         (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
@@ -498,6 +509,7 @@ void main() {
     final repository = _Repository();
     final auth = _SignedOutAuthProvider();
     final container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
         (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
@@ -580,6 +592,7 @@ void main() {
       }
       final mediaQueue = _EnqueueRecordingMediaQueue();
       final container = ProviderContainer(overrides: [
+        oldPathTakesEditsProvider.overrideWithValue(true),
         convexStrategyRepositoryProvider.overrideWithValue(repository),
         editorSubscriptionsProvider.overrideWith(
           (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
@@ -2185,6 +2198,7 @@ void main() {
         openStrategy({AuthProvider Function()? auth}) async {
       final repository = _Repository();
       final container = ProviderContainer(overrides: [
+        oldPathTakesEditsProvider.overrideWithValue(true),
         convexStrategyRepositoryProvider.overrideWithValue(repository),
         editorSubscriptionsProvider.overrideWith(
           (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
@@ -2260,6 +2274,7 @@ void main() {
       final auth = _SignedOutAuthProvider();
       final repository = _Repository();
       final container = ProviderContainer(overrides: [
+        oldPathTakesEditsProvider.overrideWithValue(true),
         convexStrategyRepositoryProvider.overrideWithValue(repository),
         editorSubscriptionsProvider.overrideWith(
           (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
@@ -2287,6 +2302,7 @@ void main() {
         () async {
       final repository = _Repository()..shellError = forbidden;
       final container = ProviderContainer(overrides: [
+        oldPathTakesEditsProvider.overrideWithValue(true),
         convexStrategyRepositoryProvider.overrideWithValue(repository),
         editorSubscriptionsProvider.overrideWith(
           (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),

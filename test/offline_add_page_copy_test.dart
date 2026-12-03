@@ -75,6 +75,7 @@ void main() {
     server.reachable = online;
     final connected = StateProvider<bool>((ref) => online);
     final container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       convexStrategyRepositoryProvider.overrideWithValue(
         ConvexStrategyRepository(IcarusConvexApi(server)),
       ),

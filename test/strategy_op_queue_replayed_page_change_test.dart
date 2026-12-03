@@ -180,6 +180,7 @@ void main() {
   DurableStrategyOutboxStore? store,
 }) {
   final container = ProviderContainer(overrides: [
+    oldPathTakesEditsProvider.overrideWithValue(true),
     durableStrategyOutboxStoreProvider.overrideWithValue(
       store ?? MemoryDurableStrategyOutboxStore(),
     ),

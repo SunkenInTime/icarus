@@ -500,6 +500,7 @@ void main() {
     await store.put(_record(strategyId: 'offline-strategy', opId: 'offline'));
     final repository = _RecordingRepository();
     final container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       durableStrategyOutboxStoreProvider.overrideWithValue(store),
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       authProvider.overrideWith(() => _ReadyAuthProvider('account-a')),
@@ -872,6 +873,7 @@ void main() {
     final repository = _RecordingRepository();
     final auth = _MutableAuthProvider();
     final container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       durableStrategyOutboxStoreProvider.overrideWithValue(store),
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       authProvider.overrideWith(() => auth),
@@ -899,6 +901,7 @@ ProviderContainer _container({
   AuthProvider Function()? createAuth,
 }) {
   return ProviderContainer(overrides: [
+    oldPathTakesEditsProvider.overrideWithValue(true),
     durableStrategyOutboxStoreProvider.overrideWithValue(store),
     convexStrategyRepositoryProvider.overrideWithValue(repository),
     authProvider.overrideWith(

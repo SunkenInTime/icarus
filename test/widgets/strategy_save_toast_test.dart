@@ -81,6 +81,7 @@ void main() {
       'a store-owned canvas the store has not taken is not called saved on '
       'this device', (tester) async {
     final container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       strategyProvider.overrideWith(_StoreRefusesCanvas.new),
       durableStrategyOutboxStoreProvider
           .overrideWithValue(MemoryDurableStrategyOutboxStore()),
@@ -178,6 +179,7 @@ ProviderContainer _cloudContainer({
   ConvexStrategyRepository? repository,
 }) {
   final container = ProviderContainer(overrides: [
+    oldPathTakesEditsProvider.overrideWithValue(true),
     strategyProvider.overrideWith(_CloudStrategy.new),
     durableStrategyOutboxStoreProvider.overrideWithValue(store),
     convexStrategyRepositoryProvider
@@ -197,6 +199,7 @@ ProviderContainer _cloudContainer({
 
 ProviderContainer _localContainer(_LocalStrategy Function() strategy) {
   final container = ProviderContainer(overrides: [
+    oldPathTakesEditsProvider.overrideWithValue(true),
     strategyProvider.overrideWith(strategy),
   ]);
   container.read(strategySaveStateProvider);

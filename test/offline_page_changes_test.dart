@@ -35,6 +35,7 @@ void main() {
     container?.dispose();
     final connection = StateProvider<bool>((ref) => false);
     container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       durableStrategyOutboxStoreProvider.overrideWithValue(store),
       convexStrategyRepositoryProvider.overrideWithValue(server),
       authProvider.overrideWith(_CloudReadyAuthProvider.new),

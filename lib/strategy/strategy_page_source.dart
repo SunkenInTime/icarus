@@ -128,12 +128,45 @@ bool _anythingUnsaved(Ref ref) =>
     ref.read(strategySaveStateProvider).isDirty ||
     ref.read(textDraftProvider).isNotEmpty;
 
-final class StoreOwned {
+sealed class OpenOwnership {
+  const OpenOwnership();
+}
+
+final class StoreOwned extends OpenOwnership {
   const StoreOwned(this.strategyId, this.store, this.reader);
 
   final String strategyId;
   final LibraryStore store;
   final Account reader;
+}
+
+final class NotStoreOwned extends OpenOwnership {
+  const NotStoreOwned(this.strategyId, this.reason);
+
+  final String strategyId;
+  final NotOwnedReason reason;
+}
+
+enum NotOwnedReason {
+  draining,
+  storeNotReady,
+  notOnThisDevice,
+  linkView,
+  cannotEdit,
+}
+
+sealed class RoleHeard {
+  const RoleHeard();
+}
+
+final class RoleOf extends RoleHeard {
+  const RoleOf(this.role);
+
+  final String? role;
+}
+
+final class NotKeptHere extends RoleHeard {
+  const NotKeptHere();
 }
 
 final storeEditNoticeProvider = Provider<void Function(StoreCommitFace face)>(
@@ -151,6 +184,20 @@ final storeEditNoticeProvider = Provider<void Function(StoreCommitFace face)>(
 final storeOwnedProvider = NotifierProvider<StoreOwnership, StoreOwned?>(
   StoreOwnership.new,
 );
+
+final storeNotOwnedProvider = StateProvider<NotStoreOwned?>((ref) => null);
+
+final viewOnlyBecauseProvider = Provider<NotOwnedReason?>((ref) {
+  if (ref.watch(oldPathTakesEditsProvider)) return null;
+  final open = ref.watch(strategyProvider.select(
+      (open) => open.source == StrategySource.cloud ? open.strategyId : null));
+  return switch (ref.watch(storeNotOwnedProvider)) {
+    NotStoreOwned(:final strategyId, :final reason)
+        when strategyId == open && reason != NotOwnedReason.cannotEdit =>
+      reason,
+    _ => null,
+  };
+});
 
 bool storeOwns(StoreOwned? owned, String? strategyId) =>
     strategyId != null && owned?.strategyId == strategyId;
@@ -209,34 +256,46 @@ class StoreOwnership extends Notifier<StoreOwned?> {
     return null;
   }
 
-  Future<String?> savedRoleOf(String strategyId) async {
+  Future<RoleHeard> savedRoleOf(String strategyId) async {
     final sender = ref.read(cloudSenderProvider);
     final subject = ref.read(authProvider).user?.id;
-    if (sender == null || subject == null) return null;
+    if (sender == null || subject == null) return const NotKeptHere();
     final reader = Account(subject);
     return switch (await sender.store.store.readStrategy(strategyId)) {
-      Found(value: StrategyContent(sync: final CloudStrategy cloud))
-          when cloud.editsAs(reader) =>
-        switch (cloud.roleOf(reader)) {
-          RoleKnown(:final role) => role.name,
-          RoleUnknown() => null,
+      Found(value: StrategyContent(sync: final CloudStrategy cloud)) => switch (
+            cloud.roleOf(reader)) {
+          RoleKnown(:final role) when cloud.editsAs(reader) || !role.edits =>
+            RoleOf(role.name),
+          RoleKnown() || RoleUnknown() => const NotKeptHere(),
         },
-      _ => null,
+      _ => const NotKeptHere(),
     };
   }
 
-  StoreOwned? decide(String strategyId, {required String? role}) {
+  OpenOwnership decide(String strategyId, {required RoleHeard heard}) {
     release();
     final sender = ref.read(cloudSenderProvider);
     final subject = ref.read(authProvider).user?.id;
-    if (sender == null ||
-        subject == null ||
-        StoreReadRole.of(role)?.edits != true ||
-        ref.read(shareLinkViewProvider)?.strategyPublicId == strategyId ||
-        ref
-            .read(strategyOpQueueProvider.notifier)
-            .holdsWorkFor(strategyId, accountId: subject)) {
-      return null;
+    if (subject == null) {
+      return _notOwned(strategyId, NotOwnedReason.cannotEdit);
+    }
+    if (heard case RoleOf(:final role)
+        when StoreReadRole.of(role)?.edits != true) {
+      return _notOwned(strategyId, NotOwnedReason.cannotEdit);
+    }
+    if (ref.read(shareLinkViewProvider)?.strategyPublicId == strategyId) {
+      return _notOwned(strategyId, NotOwnedReason.linkView);
+    }
+    if (ref
+        .read(strategyOpQueueProvider.notifier)
+        .holdsWorkFor(strategyId, accountId: subject)) {
+      return _notOwned(strategyId, NotOwnedReason.draining);
+    }
+    if (sender == null) {
+      return _notOwned(strategyId, NotOwnedReason.storeNotReady);
+    }
+    if (heard is NotKeptHere) {
+      return _notOwned(strategyId, NotOwnedReason.notOnThisDevice);
     }
     sender.adopt(strategyId);
     final saveState = ref.read(strategySaveStateProvider.notifier)
@@ -249,6 +308,10 @@ class StoreOwnership extends Notifier<StoreOwned?> {
     );
     return state = StoreOwned(strategyId, sender.store.store, Account(subject));
   }
+
+  NotStoreOwned _notOwned(String strategyId, NotOwnedReason reason) =>
+      ref.read(storeNotOwnedProvider.notifier).state =
+          NotStoreOwned(strategyId, reason);
 
   void Function(StoreAheadOfServer) _tellingConflicts(
     void Function(StoreAheadOfServer) note,
@@ -304,6 +367,7 @@ class StoreOwnership extends Notifier<StoreOwned?> {
     _retried.clear();
     _handoverReports.clear();
     _partMarks = const PartMarks();
+    ref.read(storeNotOwnedProvider.notifier).state = null;
     state = null;
   }
 }
@@ -623,8 +687,10 @@ class CloudStrategyPageSource implements StrategyPageSource {
     if (snapshot == null || snapshot.header.publicId != strategyId) {
       return const HeldOnCanvas(HeldReason.noServerRead);
     }
+    final viewOnly = ref.read(viewOnlyBecauseProvider);
     if (!StrategyCapabilities.fromCloudRole(snapshot.header.role)
-        .canEditPages) {
+            .canEditPages ||
+        viewOnly != null && viewOnly != NotOwnedReason.draining) {
       return const NothingToHandOver();
     }
     if (pageId == null) {

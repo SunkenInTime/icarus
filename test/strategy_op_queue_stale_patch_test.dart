@@ -171,6 +171,7 @@ void main() {
   _Server server,
 ) {
   final container = ProviderContainer(overrides: [
+    oldPathTakesEditsProvider.overrideWithValue(true),
     durableStrategyOutboxStoreProvider.overrideWithValue(store),
     convexStrategyRepositoryProvider.overrideWithValue(server),
     authProvider.overrideWith(_ReadyAuthProvider.new),

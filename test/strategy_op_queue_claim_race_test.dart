@@ -22,6 +22,7 @@ void main() {
     final store = _GatedStore();
     final server = _Server();
     final container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       durableStrategyOutboxStoreProvider.overrideWithValue(store),
       convexStrategyRepositoryProvider.overrideWithValue(server),
       authProvider.overrideWith(_ReadyAuthProvider.new),

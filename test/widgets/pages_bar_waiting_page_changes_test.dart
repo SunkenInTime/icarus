@@ -98,6 +98,7 @@ void main() {
     final store = MemoryDurableStrategyOutboxStore();
     await tester.pumpWidget(ProviderScope(
       overrides: [
+        oldPathTakesEditsProvider.overrideWithValue(true),
         remoteEditorSnapshotProvider.overrideWith(_Remote.new),
         durableStrategyOutboxStoreProvider.overrideWithValue(store),
         strategyOutboxSessionProvider.overrideWithValue(

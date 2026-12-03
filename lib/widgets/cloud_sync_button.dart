@@ -32,7 +32,11 @@ import 'package:icarus/strategy/store_choices.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
-    show StoreOwned, storeOwnedProvider;
+    show
+        NotOwnedReason,
+        StoreOwned,
+        storeOwnedProvider,
+        viewOnlyBecauseProvider;
 import 'package:icarus_library/icarus_library.dart' show Account, LibraryStore;
 import 'package:icarus/strategy/store_sync_face.dart';
 import 'package:icarus/widgets/store_sync_words.dart';
@@ -618,8 +622,15 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     // edits do not stick.
     final tellsViewOnly =
         storeFace is HeldForYou && storeFace.leading == HeldFor.viewOnly;
-    final tooltip =
-        ref.watch(lastKnownCloudRoleProvider) == 'viewer' && !tellsViewOnly
+    final viewOnlyBecause = status == _SyncStatus.attention
+        ? null
+        : viewOnlyReasonWords(
+            context.l10n,
+            ref.watch(viewOnlyBecauseProvider),
+          );
+    final tooltip = viewOnlyBecause != null
+        ? context.l10n.syncButtonViewOnlyTooltip(viewOnlyBecause)
+        : ref.watch(lastKnownCloudRoleProvider) == 'viewer' && !tellsViewOnly
             ? context.l10n.syncButtonViewOnlyTooltip(syncTooltip)
             : syncTooltip;
     final foreground = status == _SyncStatus.attention
@@ -834,6 +845,14 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     }
   }
 }
+
+String? viewOnlyReasonWords(AppLocalizations l10n, NotOwnedReason? reason) =>
+    switch (reason) {
+      NotOwnedReason.draining => l10n.syncButtonViewOnlySendingEarlier,
+      NotOwnedReason.storeNotReady => l10n.syncButtonViewOnlyLibraryNotOpen,
+      NotOwnedReason.notOnThisDevice => l10n.syncButtonViewOnlyGoOnline,
+      NotOwnedReason.linkView || NotOwnedReason.cannotEdit || null => null,
+    };
 
 class _SyncStatusPopover extends StatelessWidget {
   const _SyncStatusPopover({

@@ -210,6 +210,8 @@ class StrategyOpQueueState {
 
 enum OutboxWrite { written, failed, noAccount, otherStrategy }
 
+final oldPathTakesEditsProvider = Provider<bool>((ref) => false);
+
 final strategyOpQueueProvider =
     NotifierProvider<StrategyOpQueueNotifier, StrategyOpQueueState>(
   StrategyOpQueueNotifier.new,
@@ -1300,13 +1302,23 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
       );
       return OutboxWrite.otherStrategy;
     }
-    if (!storeOwns(ref.read(storeOwnedProvider), strategyPublicId)) {
+    if (storeOwns(ref.read(storeOwnedProvider), strategyPublicId)) {
+      AppErrorReporter.reportError(
+        '$what of $strategyPublicId, which the store owns, was written to the '
+        'old cloud queue; nothing was queued.',
+        source: 'strategy_op_queue:store_owned',
+        promptUser: false,
+      );
+      return OutboxWrite.failed;
+    }
+    if (ref.read(oldPathTakesEditsProvider) ||
+        holdsWorkFor(strategyPublicId, accountId: state.accountId)) {
       return null;
     }
     AppErrorReporter.reportError(
-      '$what of $strategyPublicId, which the store owns, was written to the '
-      'old cloud queue; nothing was queued.',
-      source: 'strategy_op_queue:store_owned',
+      '$what of $strategyPublicId was written to the old cloud queue, which '
+      'only sends the work it already holds; nothing was queued.',
+      source: 'strategy_op_queue:drain_only',
       promptUser: false,
     );
     return OutboxWrite.failed;

@@ -1675,6 +1675,7 @@ Future<ProviderContainer> _cloudContainer({
   List<Override> overrides = const [],
 }) async {
   final container = ProviderContainer(overrides: [
+    oldPathTakesEditsProvider.overrideWithValue(true),
     ...overrides,
     remoteEditorSnapshotProvider.overrideWith(() => remote),
     strategyOpQueueProvider.overrideWith(() => queue),
@@ -1715,6 +1716,7 @@ Future<ProviderContainer> _syncContainer({
   required _FakeStrategyOpQueueNotifier queue,
 }) async {
   final container = ProviderContainer(overrides: [
+    oldPathTakesEditsProvider.overrideWithValue(true),
     remoteEditorSnapshotProvider.overrideWith(() => remote),
     strategyOpQueueProvider.overrideWith(() => queue),
   ]);
@@ -6068,6 +6070,7 @@ void main() {
         final remote = _FakeRemoteEditorNotifier(withSettings([text('a', 0)]));
         final repository = _HeldFirstBatchRepository();
         final container = ProviderContainer(overrides: [
+          oldPathTakesEditsProvider.overrideWithValue(true),
           remoteEditorSnapshotProvider.overrideWith(() => remote),
           durableStrategyOutboxStoreProvider
               .overrideWithValue(MemoryDurableStrategyOutboxStore()),
@@ -7571,6 +7574,7 @@ void main() {
     );
     final store = MemoryDurableStrategyOutboxStore();
     final firstContainer = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       durableStrategyOutboxStoreProvider.overrideWithValue(store),
       strategyOutboxSessionProvider.overrideWithValue(
         const StrategyOutboxSession(
@@ -7594,6 +7598,7 @@ void main() {
       activePage: _pageSnapshot(page),
     ));
     final restarted = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       durableStrategyOutboxStoreProvider.overrideWithValue(store),
       strategyOutboxSessionProvider.overrideWithValue(
         const StrategyOutboxSession(
@@ -10256,6 +10261,7 @@ void main() {
               )
             : others[pageId]!;
       final container = ProviderContainer(overrides: [
+        oldPathTakesEditsProvider.overrideWithValue(true),
         remoteEditorSnapshotProvider.overrideWith(() => remote),
         durableStrategyOutboxStoreProvider
             .overrideWithValue(store ?? MemoryDurableStrategyOutboxStore()),
@@ -16286,6 +16292,7 @@ void main() {
       ),
     );
     final container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       strategyOpQueueProvider.overrideWith(
         () => _FakeStrategyOpQueueNotifier(),
       ),

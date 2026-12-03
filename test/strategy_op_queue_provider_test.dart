@@ -51,6 +51,7 @@ void main() {
     }) {
       container?.dispose();
       container = ProviderContainer(overrides: [
+        oldPathTakesEditsProvider.overrideWithValue(true),
         durableStrategyOutboxStoreProvider.overrideWithValue(store),
         strategyOutboxSessionProvider.overrideWithValue(
           const StrategyOutboxSession(
@@ -773,6 +774,7 @@ void main() {
       () async {
     final store = _BlockingStore();
     final container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       durableStrategyOutboxStoreProvider.overrideWithValue(store),
       strategyOutboxSessionProvider.overrideWithValue(
         const StrategyOutboxSession(
@@ -806,6 +808,7 @@ void main() {
       () async {
     final store = _BlockingReplacementStore();
     final container = ProviderContainer(overrides: [
+      oldPathTakesEditsProvider.overrideWithValue(true),
       durableStrategyOutboxStoreProvider.overrideWithValue(store),
       strategyOutboxSessionProvider.overrideWithValue(
         const StrategyOutboxSession(
@@ -3751,6 +3754,7 @@ void main() {
       StateProvider<bool> online,
     ) {
       final container = ProviderContainer(overrides: [
+        oldPathTakesEditsProvider.overrideWithValue(true),
         durableStrategyOutboxStoreProvider.overrideWithValue(store),
         convexStrategyRepositoryProvider.overrideWithValue(repository),
         authProvider.overrideWith(_CloudReadyAuthProvider.new),
@@ -4434,6 +4438,7 @@ void main() {
       final store = MemoryDurableStrategyOutboxStore();
       final auth = _SwitchableAuthProvider();
       final container = ProviderContainer(overrides: [
+        oldPathTakesEditsProvider.overrideWithValue(true),
         durableStrategyOutboxStoreProvider.overrideWithValue(store),
         convexStrategyRepositoryProvider.overrideWithValue(server),
         authProvider.overrideWith(() => auth),
@@ -4529,6 +4534,7 @@ void main() {
       StateProvider<String?>? signedIn,
     }) {
       final container = opened = ProviderContainer(overrides: [
+        oldPathTakesEditsProvider.overrideWithValue(true),
         durableStrategyOutboxStoreProvider.overrideWithValue(store),
         convexStrategyRepositoryProvider
             .overrideWithValue(_ScriptedRepository()),
@@ -4741,6 +4747,7 @@ void main() {
         'it, and is the one that stands', () async {
       final store = MemoryDurableStrategyOutboxStore();
       final container = ProviderContainer(overrides: [
+        oldPathTakesEditsProvider.overrideWithValue(true),
         durableStrategyOutboxStoreProvider.overrideWithValue(store),
         convexStrategyRepositoryProvider
             .overrideWithValue(_ScriptedRepository()),
@@ -4982,6 +4989,7 @@ ProviderContainer _cloudQueueContainer({
   required ConvexStrategyRepository repository,
 }) {
   return ProviderContainer(overrides: [
+    oldPathTakesEditsProvider.overrideWithValue(true),
     durableStrategyOutboxStoreProvider.overrideWithValue(store),
     convexStrategyRepositoryProvider.overrideWithValue(repository),
     authProvider.overrideWith(_CloudReadyAuthProvider.new),

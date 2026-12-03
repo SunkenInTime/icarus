@@ -1524,6 +1524,18 @@
       }
     }
   },
+  "syncButtonViewOnlySendingEarlier": "Sending your earlier changes…",
+  "@syncButtonViewOnlySendingEarlier": {
+    "description": "Draft for Dara. Why a cloud strategy the player can edit opens view only: changes an older version of Icarus saved on this computer are still being sent. Editing comes back by itself once they are. Shown after 'View only · ' on the cloud save button."
+  },
+  "syncButtonViewOnlyLibraryNotOpen": "Waiting for your library to open",
+  "@syncButtonViewOnlyLibraryNotOpen": {
+    "description": "Draft for Dara. Why a cloud strategy the player can edit opens view only: the library on this computer is not open yet (still opening, failed, or open in another tab). Editing comes back by itself once it opens. Shown after 'View only · ' on the cloud save button."
+  },
+  "syncButtonViewOnlyGoOnline": "Go online to edit this strategy",
+  "@syncButtonViewOnlyGoOnline": {
+    "description": "Draft for Dara. Why a cloud strategy the player can edit opens view only: they are offline and this computer has never kept it for editing. Shown after 'View only · ' on the cloud save button."
+  },
   "syncButtonOfflineCopyTooltip": "{count, plural, =0{Offline. Showing this computer's copy; changes stay on this device} =1{Offline. Showing this computer's copy · 1 change saved on this computer} other{Offline. Showing this computer's copy · {count} changes saved on this computer}}",
   "@syncButtonOfflineCopyTooltip": {
     "description": "Tooltip of the cloud save button while offline and showing the copy saved on this computer, with no known copy time. {count} is how many changes wait to be sent. The =0 branch has different wording: nothing waits, so changes made now stay on this device.",
