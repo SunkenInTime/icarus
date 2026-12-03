@@ -17,6 +17,7 @@ import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/store_pictures.dart';
 import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/providers/canvas_pictures.dart';
 import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
 import 'package:icarus/providers/collab/cloud_collab_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
@@ -1636,7 +1637,8 @@ class CloudMediaUploadQueueNotifier
   bool _openCanvasNeeds(CloudMediaUploadJob job) {
     final open = ref.read(strategyProvider);
     if (!open.isOpen || open.strategyId != job.strategyPublicId) return false;
-    return _canvasAheadOn(job.strategyPublicId);
+    return picturesOnCanvas(ref.read).contains(job.assetPublicId) ||
+        _canvasAheadOn(job.strategyPublicId);
   }
 
   bool _opReferencesAsset(StrategyOp op, String assetPublicId) {

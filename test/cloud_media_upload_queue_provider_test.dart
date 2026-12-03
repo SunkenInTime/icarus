@@ -1714,6 +1714,49 @@ void main() {
         ]);
 
     test(
+        'on the server-read path, a picture brought back and saved during the '
+        'removal of its upload keeps the upload', () async {
+      final mediaStore = _HeldRemoveStore();
+      await mediaStore.put(restored(referenceDurable: true));
+      final repository = _UploadRecordingRepository();
+      final container = oldModeContainer(
+        mediaStore: mediaStore,
+        strategyStore: MemoryDurableStrategyOutboxStore(),
+        repository: repository,
+        referenceLoader: (_, __) async => <String>{},
+        storePictures: (_, __) async => PicturesHeld.nothing,
+      );
+      addTearDown(container.dispose);
+      final bytes = container.read(pendingMediaBytesProvider.notifier);
+      await bytes.put(key, Uint8List.fromList([1, 2, 3]));
+      final saveState = container.read(strategySaveStateProvider.notifier);
+      final removing = mediaStore.removing = Completer<void>();
+
+      final checking = container
+          .read(cloudMediaUploadQueueProvider.notifier)
+          .retryNow(ignoreBackoff: true);
+      await mediaStore.removeStarted.future;
+      container.read(placedImageProvider.notifier).fromHive([picture]);
+      saveState.markPersisted();
+      expect(container.read(strategySaveStateProvider).isDirty, isFalse);
+      removing.complete();
+      await checking;
+
+      expect(
+        {
+          'jobs': [for (final job in mediaStore.load().jobs) job.assetPublicId],
+          'bytes': bytes.bytesFor(key),
+        },
+        {
+          'jobs': [assetId],
+          'bytes': [1, 2, 3],
+        },
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(repository.uploadedAssetIds, [assetId]);
+    });
+
+    test(
         'with the store owning the editor, a paste saved into the store '
         'during the removal of its upload keeps the upload', () async {
       final mediaStore = _HeldRemoveStore();
