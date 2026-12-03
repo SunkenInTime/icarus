@@ -1690,6 +1690,7 @@ void main() {
       required _UploadRecordingRepository repository,
       required CloudMediaReferenceLoader referenceLoader,
       _SettledOpQueue Function() opQueue = _SettledOpQueue.new,
+      StorePicturesReader? storePictures,
     }) =>
         ProviderContainer(overrides: [
           durableCloudMediaOutboxStoreProvider.overrideWithValue(mediaStore),
@@ -1708,7 +1709,63 @@ void main() {
           pendingMediaBytesStoreProvider
               .overrideWithValue(MemoryPendingMediaBytesStore()),
           cloudMediaReferenceLoaderProvider.overrideWithValue(referenceLoader),
+          if (storePictures != null)
+            storePicturesHeldProvider.overrideWithValue(storePictures),
         ]);
+
+    test(
+        'with the store owning the editor, a paste saved into the store '
+        'during the removal of its upload keeps the upload', () async {
+      final mediaStore = _HeldRemoveStore();
+      await mediaStore.put(restored(referenceDurable: true));
+      final repository = _UploadRecordingRepository();
+      final container = oldModeContainer(
+        mediaStore: mediaStore,
+        strategyStore: MemoryDurableStrategyOutboxStore(),
+        repository: repository,
+        referenceLoader: (_, __) async => <String>{},
+        storePictures: (_, __) async => PicturesHeld.nothing,
+      );
+      addTearDown(container.dispose);
+      final bytes = container.read(pendingMediaBytesProvider.notifier);
+      await bytes.put(key, Uint8List.fromList([1, 2, 3]));
+      final saveState = container.read(strategySaveStateProvider.notifier)
+        ..beginStoreOwned();
+      final removing = mediaStore.removing = Completer<void>();
+
+      final checking = container
+          .read(cloudMediaUploadQueueProvider.notifier)
+          .retryNow(ignoreBackoff: true);
+      await mediaStore.removeStarted.future;
+      final marksBefore = saveState.dirtyMarks;
+      container.read(placedImageProvider.notifier).addImageCopy(PlacedImage(
+            id: 'pasted-copy',
+            position: const Offset(400, 420),
+            aspectRatio: 1.0,
+            scale: ImageScalePolicy.defaultWidth,
+            fileExtension: '.png',
+            assetId: assetId,
+          ));
+      saveState.noteStoreHoldsCanvas(marksBefore: saveState.dirtyMarks);
+      expect(saveState.dirtyMarks, greaterThan(marksBefore));
+      expect(container.read(strategySaveStateProvider).storeOwned
+          ?.canvasAheadOfStore, isFalse);
+      removing.complete();
+      await checking;
+
+      expect(
+        {
+          'jobs': [for (final job in mediaStore.load().jobs) job.assetPublicId],
+          'bytes': bytes.bytesFor(key),
+        },
+        {
+          'jobs': [assetId],
+          'bytes': [1, 2, 3],
+        },
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(repository.uploadedAssetIds, [assetId]);
+    });
 
     Future<
         ({
@@ -2101,6 +2158,21 @@ void main() {
       expect(repository.uploadsAsked.first, 'newer-placed');
     });
   });
+}
+
+class _HeldRemoveStore extends MemoryDurableCloudMediaOutboxStore {
+  Completer<void>? removing;
+  final removeStarted = Completer<void>();
+
+  @override
+  Future<void> remove(CloudMediaUploadJob job) async {
+    final held = removing;
+    if (held != null) {
+      if (!removeStarted.isCompleted) removeStarted.complete();
+      await held.future;
+    }
+    await super.remove(job);
+  }
 }
 
 /// Records each upload the queue starts and refuses it, as if the network
