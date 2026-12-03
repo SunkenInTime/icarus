@@ -236,7 +236,6 @@ import 'package:icarus/widgets/replay/replay_dock.dart';
 import 'package:icarus/widgets/replay/replay_library_content.dart';
 import 'package:icarus/const/app_navigator.dart';
 import 'package:icarus/const/routes.dart';
-import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/widgets/mouse_navigation.dart';
 import 'package:icarus/providers/screen_zoom_provider.dart';
@@ -437,9 +436,6 @@ Future<void> _play(DriveHost host) async {
   if (DriveHost.desktop) windowManager.addListener(_CloseAsked());
   _countLibraryBoxEvents();
   _log(await firstFrameLine(appProviderContainer));
-  if (_cloudStore.isOn(appProviderContainer)) {
-    _log('CLOUDSTORE switch send');
-  }
   try {
     for (final raw in steps) {
       if (raw is! Map<String, dynamic> || raw.isEmpty) {
@@ -449,11 +445,6 @@ Future<void> _play(DriveHost host) async {
       }
       final step = _expand(raw) as Map<String, dynamic>;
       if (step['exit'] != null) break;
-      if (step['ifCloudStore'] == true &&
-          !_cloudStore.isOn(appProviderContainer)) {
-        _log('NOT RUN without the cloud store ${jsonEncode(step)}');
-        continue;
-      }
       final started = DateTime.now();
       _steps++;
       try {
@@ -1274,7 +1265,7 @@ Future<void> _openFirstFrame(Map<String, dynamic> step) async {
   }
 
   _log(
-    'OPENFRAME summary, $label, store ${switchName(c.read(libraryStoreSwitchProvider))}, '
+    'OPENFRAME summary, $label, '
     '$runs runs: painted ${spread(painted)}; built ${spread(built)}',
   );
 }

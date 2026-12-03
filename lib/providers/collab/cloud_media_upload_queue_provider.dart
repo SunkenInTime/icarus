@@ -15,10 +15,8 @@ import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
-import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/library_store/store_pictures.dart';
 import 'package:icarus/providers/auth_provider.dart';
-import 'package:icarus/providers/canvas_pictures.dart';
 import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
 import 'package:icarus/providers/collab/cloud_collab_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
@@ -128,10 +126,7 @@ final storePicturesHeldProvider = Provider<StorePicturesReader>(
     if (ref.read(cloudSenderProvider) case final sender?) {
       return picturesHeld(sender.store.store, strategyPublicId, pictureIds);
     }
-    return switch (ref.read(cloudStoreSwitchProvider)) {
-      CloudStoreOff() => PicturesHeld.nothing,
-      CloudStoreSend() => PicturesHeld.unknown,
-    };
+    return PicturesHeld.unknown;
   },
 );
 
@@ -1632,7 +1627,6 @@ class CloudMediaUploadQueueNotifier
   }
 
   bool _canvasAheadOn(String strategyPublicId) {
-    if (ref.read(cloudStoreSwitchProvider) is CloudStoreOff) return false;
     final open = ref.read(strategyProvider);
     if (!open.isOpen || open.strategyId != strategyPublicId) return false;
     final save = ref.container.read(strategySaveStateProvider);
@@ -1642,9 +1636,7 @@ class CloudMediaUploadQueueNotifier
   bool _openCanvasNeeds(CloudMediaUploadJob job) {
     final open = ref.read(strategyProvider);
     if (!open.isOpen || open.strategyId != job.strategyPublicId) return false;
-    return ref.read(cloudStoreSwitchProvider) is CloudStoreOff
-        ? picturesOnCanvas(ref.read).contains(job.assetPublicId)
-        : _canvasAheadOn(job.strategyPublicId);
+    return _canvasAheadOn(job.strategyPublicId);
   }
 
   bool _opReferencesAsset(StrategyOp op, String assetPublicId) {

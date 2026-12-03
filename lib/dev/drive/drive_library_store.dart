@@ -2,7 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/library_store/library_migration.dart';
 import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/library_store/library_store_open.dart';
-import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/library_store/storage_failure_words.dart';
 import 'package:icarus/startup/launch_clock.dart';
 import 'package:icarus_library/icarus_library.dart';
@@ -16,18 +15,12 @@ final class StoreStepFailed implements Exception {
   String toString() => problems.join('; ');
 }
 
-String switchName(LibraryStoreSwitch choice) => switch (choice) {
-      StoreSwitchOff() => 'off',
-      StoreSwitchStore() => 'store',
-    };
-
 Future<String> firstFrameLine(ProviderContainer c) async {
   while (c.read(firstFrameProvider) is FirstFrameNotYet) {
     await Future<void>.delayed(const Duration(milliseconds: 50));
   }
   final drawn = c.read(firstFrameProvider) as FirstFrameDrawn;
-  return 'FIRSTFRAME ${drawn.afterLaunch.inMilliseconds} ms '
-      'store=${switchName(c.read(libraryStoreSwitchProvider))}';
+  return 'FIRSTFRAME ${drawn.afterLaunch.inMilliseconds} ms';
 }
 
 Future<String?> closeStoreLine(ProviderContainer c) async {

@@ -5,7 +5,7 @@
   {"resize": [1600, 900]},
   {"signIn": true},
   {"wait": 6},
-  {"storeExpect": "held", "ifCloudStore": true},
+  {"storeExpect": "held"},
   {"openCloudFolder": "Orphan folder {run}"},
   {"wait": 3},
   {"tapText": "Orphan upload {run}"},

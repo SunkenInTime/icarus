@@ -10,7 +10,6 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/library_store/library_migration.dart';
 import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/library_store/library_store_open.dart';
-import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus_library/icarus_library.dart';
@@ -20,9 +19,6 @@ import '../library_rows/generated_strategies.dart';
 import 'hive_scratch.dart';
 
 const _pathProvider = MethodChannel('plugins.flutter.io/path_provider');
-
-LibraryStoreLaunch _launch(String flag) =>
-    LibraryStoreLaunch.parse([flag], mayShadow: true);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -45,12 +41,11 @@ void main() {
     await directory.delete(recursive: true);
   });
 
-  Future<MigrationAtStart?> start(String flag) async {
+  Future<MigrationAtStart?> start() async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final opening = await moveLibraryIntoStore(
       container,
-      _launch(flag),
       hiveDirectory: directory.path,
       allowsLocalLibrary: true,
       build: '',
@@ -64,30 +59,15 @@ void main() {
   }
 
   test(
-      'in every mode but store, and with the store off, the start opens no '
-      'store and moves nothing', () async {
-    for (final flag in [
-      LibraryStoreLaunch.offFlag,
-      LibraryStoreLaunch.shadowFlag,
-      LibraryStoreLaunch.mirrorFlag,
-      LibraryStoreLaunch.readFlag,
-      LibraryStoreLaunch.opsFlag,
-    ]) {
-      expect(await start(flag), isNull, reason: flag);
-    }
-    expect(libraryStoreFile(directory.path).existsSync(), isFalse);
-  });
-
-  test(
       'in store mode the start moves the library into the store file beside '
       'the Hive files, and the next start finds the move finished', () async {
-    final first = await start(LibraryStoreLaunch.storeFlag);
+    final first = await start();
 
     expect(first!.migration, isA<MigrationFinishedNow>());
     expect(first.oldLibraryFolder, directory.path);
     expect(libraryStoreFile(directory.path).existsSync(), isTrue);
 
-    final second = await start(LibraryStoreLaunch.storeFlag);
+    final second = await start();
     expect(second!.migration, isA<MigrationWasFinished>());
   });
 
@@ -106,7 +86,6 @@ void main() {
     addTearDown(container.dispose);
     await moveLibraryIntoStore(
       container,
-      _launch(LibraryStoreLaunch.storeFlag),
       hiveDirectory: directory.path,
       allowsLocalLibrary: true,
       build: '',
@@ -151,7 +130,6 @@ void main() {
 
     Future<void> open() => openLibraryOnStore(
           container,
-          _launch(LibraryStoreLaunch.storeFlag),
           hiveDirectory: directory.path,
           allowsLocalLibrary: true,
           build: '',

@@ -31,7 +31,7 @@ import 'package:icarus/providers/collab/store_draw_source.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
-    show StoreOwned, storeCanOwnEditorsProvider, storeOwnedProvider;
+    show StoreOwned, storeOwnedProvider;
 import 'package:icarus_library/icarus_library.dart'
     show LibraryStore, StrategyRead;
 
@@ -193,10 +193,8 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
           ? null
           : (role: heard.header.role);
     }
-    if (ref.read(storeCanOwnEditorsProvider)) {
-      await ref.read(strategyOpQueueProvider.notifier).writesIdle;
-      if (!_stillOpening(server, strategyPublicId)) return;
-    }
+    await ref.read(strategyOpQueueProvider.notifier).writesIdle;
+    if (!_stillOpening(server, strategyPublicId)) return;
     final StoreOwned? owned = switch (asked) {
       (:final role) => ownership.decide(strategyPublicId, role: role),
       null => null,

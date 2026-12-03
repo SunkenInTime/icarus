@@ -8,7 +8,7 @@
   {"openShareLink": "{out}/edit-code.txt"},
   {"wait": 10},
   {"tapIcon": "x", "optional": true},
-  {"storeExpect": true, "ifCloudStore": true},
+  {"storeExpect": true},
   {"addPage": true},
   {"wait": 4},
   {"waitSettled": 90},

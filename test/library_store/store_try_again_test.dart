@@ -16,7 +16,6 @@ import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/library_store/library_store_open.dart';
-import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/library_store/store_startup.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
@@ -153,16 +152,9 @@ void main() {
   List<String> shown() =>
       [for (final s in const LocalLibrary().storedStrategies) s.id];
 
-  LibraryStoreLaunch launch(List<String> flags) =>
-      LibraryStoreLaunch.parse(flags, mayShadow: true);
-
   Future<void> open({bool cloud = false}) async {
     final opening = await openLibraryOnStore(
       container,
-      launch([
-        LibraryStoreLaunch.storeFlag,
-        if (cloud) LibraryStoreLaunch.cloudSendFlag,
-      ]),
       hiveDirectory: directory.path,
       allowsLocalLibrary: true,
       build: 'b',
@@ -179,7 +171,7 @@ void main() {
     if (cloud) {
       beginCloudSender(
         container,
-        (opening: opening, cloudSends: true),
+        (opening: opening),
         build: 'b',
       );
       await _until(
@@ -495,8 +487,6 @@ void main() {
       final begun = sendersBegun();
       final opening = await openLibraryOnStore(
         container,
-        launch(
-            [LibraryStoreLaunch.storeFlag, LibraryStoreLaunch.cloudSendFlag]),
         hiveDirectory: directory.path,
         allowsLocalLibrary: true,
         build: 'b',
@@ -506,7 +496,7 @@ void main() {
       );
       beginCloudSender(
         container,
-        (opening: opening, cloudSends: true),
+        (opening: opening),
         build: 'b',
       );
       await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -528,7 +518,6 @@ void main() {
       'awaited', () async {
     final opening = await openLibraryOnStore(
       container,
-      launch([LibraryStoreLaunch.storeFlag, LibraryStoreLaunch.cloudSendFlag]),
       hiveDirectory: directory.path,
       allowsLocalLibrary: true,
       build: 'b',
@@ -539,7 +528,7 @@ void main() {
     expect(container.read(libraryStoreProvider), isA<LibraryStoreReady>());
     beginCloudSender(
       container,
-      (opening: opening, cloudSends: true),
+      (opening: opening),
       build: 'b',
     );
     expect(container.read(cloudSenderProvider), isNotNull);
@@ -646,34 +635,6 @@ void main() {
       [for (final call in server.readCalls.skip(before)) call.page],
       [page.page],
     );
-  });
-
-  test(
-      'with the library store off and the cloud sender on, a sender write '
-      'whose answer is lost leaves the Hive library served', () async {
-    final stores = openStores(
-      container,
-      launch([LibraryStoreLaunch.offFlag, LibraryStoreLaunch.cloudSendFlag]),
-      hiveDirectory: directory.path,
-      build: 'b',
-    );
-    beginCloudSender(container, stores, build: 'b');
-    await stores.opening;
-    await _until(
-      'the sender',
-      () => container.read(cloudSenderProvider) != null,
-    );
-    final sender = container.read(cloudSenderProvider)!;
-    gate.doubtNext = true;
-
-    sender.adopt(strategyId);
-    await _until('the sender to end', () => sender.ended != null);
-
-    expect(container.read(libraryStoreProvider), isA<LibraryStoreStopped>());
-    expect(LocalLibrary.source, isA<LibraryInHive>());
-    expect(onStore(), isNull);
-    expect(shown(), ['a']);
-    expect(_lossReports(), [contains('a cloud write for $strategyId')]);
   });
 
   testWidgets(

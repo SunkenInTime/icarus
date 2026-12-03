@@ -1,10 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/collab/store_reads.dart' show StoreReadRole;
 import 'package:icarus/library_store/cloud_sender_provider.dart';
-import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/share_link_provider.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
@@ -149,15 +147,6 @@ final storeEditNoticeProvider = Provider<void Function(StoreCommitFace face)>(
   },
 );
 
-final storeCanOwnEditorsProvider = Provider<bool>(
-  (ref) =>
-      !kIsWeb &&
-      switch (ref.watch(cloudStoreSwitchProvider)) {
-        CloudStoreSend(:final ownsEditor) => ownsEditor,
-        CloudStoreOff() => false,
-      } &&
-      ref.watch(libraryStoreSwitchProvider) is StoreSwitchStore,
-);
 
 final storeOwnedProvider = NotifierProvider<StoreOwnership, StoreOwned?>(
   StoreOwnership.new,
@@ -240,14 +229,7 @@ class StoreOwnership extends Notifier<StoreOwned?> {
     release();
     final sender = ref.read(cloudSenderProvider);
     final subject = ref.read(authProvider).user?.id;
-    final ownsEditor = switch (ref.read(cloudStoreSwitchProvider)) {
-      CloudStoreSend(:final ownsEditor) => ownsEditor,
-      CloudStoreOff() => false,
-    };
-    if (kIsWeb ||
-        !ownsEditor ||
-        ref.read(libraryStoreSwitchProvider) is! StoreSwitchStore ||
-        sender == null ||
+    if (sender == null ||
         subject == null ||
         StoreReadRole.of(role)?.edits != true ||
         ref.read(shareLinkViewProvider)?.strategyPublicId == strategyId ||

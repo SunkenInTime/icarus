@@ -119,17 +119,14 @@ FlutterAuthClientOptions authOptionsFor(
       pkceAsyncStorage: authFlowStorageOf(instance),
     );
 
-Future<void> initializeCloudClients(
-  CloudBuildConfig config, {
-  required bool stamped,
-}) async {
+Future<void> initializeCloudClients(CloudBuildConfig config) async {
   await ConvexClient.initialize(
     ConvexConfig(
       deploymentUrl: config.deploymentUrl,
       clientId: config.clientId,
       operationTimeout: const Duration(seconds: 30),
       healthCheckQuery: defaultConvexHealthCheckQuery,
-      stamped: stamped,
+      stamped: true,
     ),
   );
 

@@ -15,7 +15,6 @@ import 'package:icarus/library_store/canvas_units.dart';
 import 'package:icarus/library_store/library_migration.dart';
 import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/library_store/library_store_open.dart';
-import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/library_store/stored_strategy.dart';
 import 'package:icarus/migrations/hidden_folder_repair.dart';
 import 'package:icarus/strategy/strategy_migrator.dart';
@@ -169,10 +168,6 @@ Future<void> _moveOne(Directory store, Directory root, _Totals totals) async {
   void problem(String what) => totals.problems.add('$label: $what');
   final shown = await _asTheAppShowsIt(store, root);
   final scratch = await _scratchCopyOf(store, root);
-  final launch = LibraryStoreLaunch.parse(
-    const [LibraryStoreLaunch.storeFlag],
-    mayShadow: true,
-  );
   HiveWrites? writes;
   try {
     _useSupportDirectory(scratch);
@@ -191,7 +186,6 @@ Future<void> _moveOne(Directory store, Directory root, _Totals totals) async {
     try {
       await moveLibraryIntoStore(
         container,
-        launch,
         hiveDirectory: scratch.path,
         allowsLocalLibrary: true,
         build: '',
@@ -299,7 +293,6 @@ Future<void> _moveOne(Directory store, Directory root, _Totals totals) async {
     try {
       await moveLibraryIntoStore(
         again,
-        launch,
         hiveDirectory: scratch.path,
         allowsLocalLibrary: true,
         build: '',

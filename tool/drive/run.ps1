@@ -30,8 +30,6 @@ param(
   [string]$AccountsFile = (Join-Path $HOME '.agents\secrets\icarus\test-accounts.md'),
   [int]$TimeoutSeconds = 900,
   [string]$HiveStore,
-  [ValidateSet('off', 'store')] [string]$LibraryStore,
-  [ValidateSet('send', 'own')] [string]$CloudStore,
   [string]$SecondAccount,
   [ValidateSet('close')] [string]$EndsBy,
   [string]$ExitNotJudged
@@ -72,8 +70,6 @@ function Start-Instance([string]$name, [string]$scriptPath, [string]$email, [str
   $env:ICARUS_DRIVE_EMAIL = $email
   $env:ICARUS_DRIVE_EMAIL_2 = $second
   $appArgs = @('"--hive-store-dir={0}"' -f (Join-Path $Out "store-$name"))
-  if ($LibraryStore) { $appArgs += "--library-store=$LibraryStore" }
-  if ($CloudStore) { $appArgs += "--cloud-store=$CloudStore" }
   try {
     $env:ICARUS_DRIVE_PASSWORD = if ($email) { Get-Password $email } else { $null }
     $env:ICARUS_DRIVE_PASSWORD_2 = if ($second) { Get-Password $second } else { $null }
@@ -106,13 +102,11 @@ function Get-SharedHash([string]$file) {
 }
 
 $hiveLibrary = @{}
-if ($LibraryStore -eq 'store') {
-  $names = @('main') + $(if ($Companion) { @('companion') } else { @() })
-  foreach ($name in $names) {
-    foreach ($box in 'strategy_box.hive', 'folder_box.hive') {
-      $file = Join-Path $Out "store-$name\$box"
-      $hiveLibrary[$file] = if (Test-Path -LiteralPath $file) { Get-SharedHash $file } else { 'absent' }
-    }
+$names = @('main') + $(if ($Companion) { @('companion') } else { @() })
+foreach ($name in $names) {
+  foreach ($box in 'strategy_box.hive', 'folder_box.hive') {
+    $file = Join-Path $Out "store-$name\$box"
+    $hiveLibrary[$file] = if (Test-Path -LiteralPath $file) { Get-SharedHash $file } else { 'absent' }
   }
 }
 

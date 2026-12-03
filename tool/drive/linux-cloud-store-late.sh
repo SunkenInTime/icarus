@@ -17,4 +17,4 @@ if [ $# -ge 2 ] && [ "$1" != "--" ]; then
 fi
 if [ $# -ge 1 ] && [ "$1" = "--" ]; then shift; fi
 exec "$(dirname "$0")/linux-cut-network.sh" "$exe" "$out" "$script" \
-  --cloud-store send --account "$account" "${companion[@]}" "$@"
+  --account "$account" "${companion[@]}" "$@"

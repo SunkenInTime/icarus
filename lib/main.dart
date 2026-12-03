@@ -82,7 +82,6 @@ import 'package:icarus/startup/app_instance.dart';
 import 'package:icarus/startup/hive_store_launch.dart';
 import 'package:icarus/startup/launch_clock.dart';
 import 'package:icarus/library_store/store_startup.dart';
-import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/strategy_view.dart';
 import 'package:icarus/widgets/folder_navigator.dart';
 import 'package:icarus/widgets/ica_drop_target.dart';
@@ -192,34 +191,15 @@ Future<void> main(List<String> args) async {
       Animate.defaultDuration = const Duration(milliseconds: 200);
 
       final introSwitch = LaunchIntroSwitch.parse(args, page: Uri.base);
-      final LibraryStoreLaunch storeLaunch;
-      try {
-        storeLaunch = LibraryStoreLaunch.parse(
-          introSwitch.otherArgs,
-          mayShadow: shadowReachable,
-          page: Uri.base,
-        );
-      } on ArgumentError catch (refused) {
-        await _initializePersistedDebugLog();
-        AppErrorReporter.reportError(
-          'Icarus did not start: ${refused.message}',
-          source: 'main.libraryStoreLaunch',
-          promptUser: false,
-        );
-        await AppErrorReporter.flushPersistedLog();
-        await refuseLaunch('Icarus did not start: ${refused.message}');
-      }
       appProviderContainer = ProviderContainer(overrides: [
         guardedSignOutRequestProvider.overrideWith(
           (ref) => ref.watch(cloudSignOutRequestProvider),
         ),
-        libraryStoreSwitchProvider.overrideWithValue(storeLaunch.choice),
-        cloudStoreSwitchProvider.overrideWithValue(storeLaunch.cloud),
       ]);
       final HiveStoreLaunch launch;
       final PreparedHiveStore? alternateHiveStore;
       try {
-        launch = HiveStoreLaunch.parse(storeLaunch.otherArgs);
+        launch = HiveStoreLaunch.parse(introSwitch.otherArgs);
         if (kIsWeb) {
           launch.validateForWeb();
           alternateHiveStore = null;
@@ -282,11 +262,7 @@ Future<void> main(List<String> args) async {
 
       registerIcarusAdapters(Hive);
 
-      if (!libraryGoesToStore(
-        storeLaunch,
-        hiveDirectory: hiveDirectoryPath,
-        allowsLocalLibrary: PlatformPolicy.current.allowsLocalLibrary,
-      )) {
+      if (!PlatformPolicy.current.allowsLocalLibrary) {
         await LocalLibrary.openHiveBoxes();
       }
       await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
@@ -336,7 +312,6 @@ Future<void> main(List<String> args) async {
 
       final movedIntoStore = await openLibraryOnStore(
         appProviderContainer,
-        storeLaunch,
         hiveDirectory: hiveDirectoryPath,
         allowsLocalLibrary: PlatformPolicy.current.allowsLocalLibrary,
         build: Settings.versionName,
@@ -348,7 +323,6 @@ Future<void> main(List<String> args) async {
 
       final stores = openStores(
         appProviderContainer,
-        storeLaunch,
         hiveDirectory: hiveDirectoryPath,
         build: Settings.versionName,
         alreadyOpening: movedIntoStore,
@@ -359,10 +333,7 @@ Future<void> main(List<String> args) async {
       appProviderContainer.read(cloudStartupProvider.notifier).state =
           await startCloud(
         openOutboxes: openCloudOutboxes,
-        initializeClients: () => initializeCloudClients(
-          cloudBuildConfig,
-          stamped: storeLaunch.cloud is CloudStoreSend,
-        ),
+        initializeClients: () => initializeCloudClients(cloudBuildConfig),
       );
       // The cloud library kept for offline use. Desktop only: the web app
       // needs the network to load at all.

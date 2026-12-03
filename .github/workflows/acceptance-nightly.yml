@@ -59,7 +59,7 @@ jobs:
             flutter test test/library_store/drive_fixtures_test.dart \
             --plain-name 'writes the library the acceptance set' 2>&1 | tail -5
 
-      - name: Run This Part On Hive And On The Store
+      - name: Run This Part
         env:
           PART: ${{ matrix.part }}
           WORKERS: ${{ inputs.workers || '2' }}
@@ -80,11 +80,11 @@ jobs:
           kept="$RUNNER_TEMP/kept"
           mkdir -p "$kept"
           cp "$out/verdicts.json" "$out/report.txt" "$out/results.txt" "$kept/" 2>/dev/null || true
-          grep ' NOT CLEAN' "$out/results.txt" 2>/dev/null | while read -r name mode _; do
-            mkdir -p "$kept/$mode/$name"
-            cp "$out/$mode/$name.launcher.txt" "$kept/$mode/" 2>/dev/null || true
-            find "$out/$mode/$name" -maxdepth 2 -type f \( -name '*.log' -o -name '*.txt' \) \
-              -exec cp {} "$kept/$mode/$name/" \; 2>/dev/null || true
+          grep ' NOT CLEAN' "$out/results.txt" 2>/dev/null | while read -r name _; do
+            mkdir -p "$kept/$name"
+            cp "$out/$name.launcher.txt" "$kept/" 2>/dev/null || true
+            find "$out/$name" -maxdepth 2 -type f \( -name '*.log' -o -name '*.txt' \) \
+              -exec cp {} "$kept/$name/" \; 2>/dev/null || true
           done
 
       - name: Keep This Part
