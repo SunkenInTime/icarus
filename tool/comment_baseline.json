@@ -585,7 +585,7 @@
   "test/circle_radii_test.dart": 3,
   "test/clipboard_service_test.dart": 2,
   "test/cloud_lineup_rows_test.dart": 18,
-  "test/cloud_media_upload_queue_provider_test.dart": 27,
+  "test/cloud_media_upload_queue_provider_test.dart": 16,
   "test/cloud_payload_upgrade_test.dart": 3,
   "test/cloud_startup_test.dart": 6,
   "test/collab/cloud_library_copy_test.dart": 8,
