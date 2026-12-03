@@ -92,6 +92,10 @@ final class LibraryNotOpened extends LocalLibrarySource {
   const LibraryNotOpened();
 }
 
+final class NoLocalLibrary extends LocalLibrarySource {
+  const NoLocalLibrary();
+}
+
 final class LibraryNotOpenedWrite implements Exception {
   const LibraryNotOpenedWrite();
 
@@ -133,19 +137,19 @@ final class LocalLibrary {
   LibraryRecords<StrategyData> get strategyRecords => switch (source) {
         LibraryInHive() => HiveRecords(_strategyBox),
         LibraryInStore(:final library) => library.strategies,
-        LibraryNotOpened() => _nothingHeld,
+        LibraryNotOpened() || NoLocalLibrary() => _nothingHeld,
       };
 
   LibraryRecords<Folder> get folderRecords => switch (source) {
         LibraryInHive() => HiveRecords(_folderBox),
         LibraryInStore(:final library) => library.folders,
-        LibraryNotOpened() => _nothingHeld,
+        LibraryNotOpened() || NoLocalLibrary() => _nothingHeld,
       };
 
   static bool get isOpen => switch (source) {
         LibraryInHive() => Hive.isBoxOpen(HiveBoxNames.strategiesBox),
         LibraryInStore() => true,
-        LibraryNotOpened() => false,
+        LibraryNotOpened() || NoLocalLibrary() => false,
       };
 
   StrategyData? storedStrategy(String id) => strategyRecords.get(id);
@@ -205,14 +209,14 @@ final class LocalLibrary {
 
   Future<LibraryWrite> _put(StrategyData strategy) => switch (source) {
         LibraryInStore(:final library) => library.putStrategy(strategy),
-        LibraryNotOpened() => _notOpened(),
+        LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
         LibraryInHive() => _write(() => _strategyBox.put(strategy.id, strategy)),
       };
 
   Future<LibraryWrite> renameStrategy(StrategyData stored, String name) =>
       switch (source) {
         LibraryInStore(:final library) => library.renameStrategy(stored, name),
-        LibraryNotOpened() => _notOpened(),
+        LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
         LibraryInHive() => _saveInHive(
             stored,
             () => stored.name = name,
@@ -223,7 +227,7 @@ final class LocalLibrary {
       switch (source) {
         LibraryInStore(:final library) =>
           library.moveStrategy(stored, folderId),
-        LibraryNotOpened() => _notOpened(),
+        LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
         LibraryInHive() => _saveInHive(
             stored,
             () => stored.folderID = folderId,
@@ -240,13 +244,13 @@ final class LocalLibrary {
 
   Future<LibraryWrite> deleteStrategy(String strategyId) => switch (source) {
         LibraryInStore(:final library) => library.deleteStrategy(strategyId),
-        LibraryNotOpened() => _notOpened(),
+        LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
         LibraryInHive() => _write(() => _strategyBox.delete(strategyId)),
       };
 
   Future<LibraryWrite> addFolder(Folder folder) => switch (source) {
         LibraryInStore(:final library) => library.putFolder(folder),
-        LibraryNotOpened() => _notOpened(),
+        LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
         LibraryInHive() => _write(() => _folderBox.put(folder.id, folder)),
       };
 
@@ -264,7 +268,7 @@ final class LocalLibrary {
       ..color = color;
     return switch (source) {
       LibraryInStore(:final library) => library.restyleFolder(stored, change),
-      LibraryNotOpened() => _notOpened(),
+      LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
       LibraryInHive() => _saveFolderInHive(stored, change),
     };
   }
@@ -272,7 +276,7 @@ final class LocalLibrary {
   Future<LibraryWrite> moveFolder(Folder stored, String? parentId) =>
       switch (source) {
         LibraryInStore(:final library) => library.moveFolder(stored, parentId),
-        LibraryNotOpened() => _notOpened(),
+        LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
         LibraryInHive() =>
           switch (folderPlaceRefused(stored, parentId, folderRecords)) {
             final refused? => Future.value(refused),
@@ -293,7 +297,7 @@ final class LocalLibrary {
             folderIds: [folderId],
             strategyIds: const [],
           ),
-        LibraryNotOpened() => _notOpened(),
+        LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
         LibraryInHive() => _write(() => _folderBox.delete(folderId)),
       };
 
@@ -306,7 +310,7 @@ final class LocalLibrary {
             folderIds: folderIds,
             strategyIds: strategyIds,
           ),
-        LibraryNotOpened() => _notOpened(),
+        LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
         LibraryInHive() => _write(
             () => Future.wait([
               _strategyBox.deleteAll(strategyIds),

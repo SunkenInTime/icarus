@@ -301,7 +301,7 @@ enum StallExit {
     goesAgain: 'the pause',
   ),
   notBeingRead(
-    title: 'Nothing is queued and nothing is subscribed (send mode)',
+    title: 'Nothing is queued and nothing is subscribed',
     waitsFor: 'nothing: the store does not learn of teammates\' edits. Saved '
         'here means your changes are on the server; whether you are seeing '
         'teammates\' latest has no face in the store yet',

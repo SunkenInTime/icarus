@@ -263,7 +263,7 @@ Future<void> main(List<String> args) async {
       registerIcarusAdapters(Hive);
 
       if (!PlatformPolicy.current.allowsLocalLibrary) {
-        await LocalLibrary.openHiveBoxes();
+        LocalLibrary.source = const NoLocalLibrary();
       }
       await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
       await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);

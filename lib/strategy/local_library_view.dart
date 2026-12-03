@@ -317,7 +317,7 @@ final class LocalLibraryView {
               listing,
             _ => _store = StoreLibraryListing(library),
           },
-        LibraryInHive() || LibraryNotOpened() => _hive,
+        LibraryInHive() || LibraryNotOpened() || NoLocalLibrary() => _hive,
       };
 
   LibraryRecords<StrategyData> get _strategyBox =>
