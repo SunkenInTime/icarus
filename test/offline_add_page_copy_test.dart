@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
 import 'package:icarus/collab/cloud_library_copy.dart';
 import 'package:icarus/collab/cloud_strategy_copy_box.dart';
 import 'package:icarus/collab/collab_models.dart';
@@ -76,6 +77,9 @@ void main() {
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(
         ConvexStrategyRepository(IcarusConvexApi(server)),
+      ),
+      editorSubscriptionsProvider.overrideWith(
+        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
       ),
       authProvider.overrideWith(_ReadyAuth.new),
       durableStrategyOutboxStoreProvider.overrideWithValue(outbox),
