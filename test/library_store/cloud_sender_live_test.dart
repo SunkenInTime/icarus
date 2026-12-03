@@ -11,7 +11,6 @@ import 'package:icarus/collab/transport/convex_transport.dart';
 import 'package:icarus/library_store/call_governor.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/library_store_open.dart' show appCanRead;
-import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/library_store/live_results.dart';
 import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/const/app_provider_container.dart';
@@ -286,13 +285,8 @@ class _SignedIn extends AuthProvider {
       );
 }
 
-ProviderContainer editorOver(
-  World world,
-  LivePageServer live,
-  CloudStoreSwitch cloud,
-) {
+ProviderContainer editorOver(World world, LivePageServer live) {
   final container = ProviderContainer(overrides: [
-    cloudStoreSwitchProvider.overrideWithValue(cloud),
     convexStrategyRepositoryProvider.overrideWithValue(
       ConvexStrategyRepository(IcarusConvexApi(live)),
     ),
@@ -501,7 +495,7 @@ void main() {
       inWorld((world) {
         final takenBefore = world.sender.liveTaken;
         final live = LivePageServer(world);
-        final container = editorOver(world, live, const CloudStoreSend());
+        final container = editorOver(world, live);
         final shown = <Object>[];
         final watch = container
             .read(editorSubscriptionsProvider)
@@ -538,7 +532,7 @@ void main() {
         () {
       inWorld((world) {
         final live = LivePageServer(world);
-        final container = editorOver(world, live, const CloudStoreSend());
+        final container = editorOver(world, live);
         final watch = container
             .read(editorSubscriptionsProvider)
             .page(strategyPublicId: strategyId, pagePublicId: pageId)
@@ -555,36 +549,6 @@ void main() {
         container.dispose();
         world.settle();
       });
-    });
-  });
-
-  test(
-      'with the switch off, the editor watches today\'s queries without the '
-      'account, and the store gets nothing from it', () {
-    inWorld((world) {
-      final takenBefore = world.sender.liveTaken;
-      final live = LivePageServer(world);
-      final container = editorOver(world, live, const CloudStoreOff());
-      final watch = container
-          .read(editorSubscriptionsProvider)
-          .page(strategyPublicId: strategyId, pagePublicId: pageId)
-          .listen((_) {});
-      world.settle();
-      final resultsBefore = pageResultsWritten(world).length;
-      world.teammateMoves(1);
-      live.publish(pageId);
-      world.settle();
-      expect(live.calls, ['subscribe page:getSnapshot']);
-      expect(
-        live.arguments['page:getSnapshot']!.single
-            .containsKey('accountSubject'),
-        isFalse,
-      );
-      expect(world.sender.liveTaken - takenBefore, 0);
-      expect(pageResultsWritten(world), hasLength(resultsBefore));
-      unawaited(watch.cancel());
-      container.dispose();
-      world.settle();
     });
   });
 
@@ -831,7 +795,7 @@ void main() {
         () {
       inWorld((world) {
         final live = LivePageServer(world);
-        final container = editorOver(world, live, const CloudStoreSend());
+        final container = editorOver(world, live);
         final shells = <RemoteStrategyShell>[];
         final watch = container
             .read(editorSubscriptionsProvider)
@@ -870,7 +834,7 @@ void main() {
       inWorld((world) {
         final takenBefore = world.sender.liveTaken;
         final live = LivePageServer(world);
-        final container = editorOver(world, live, const CloudStoreSend());
+        final container = editorOver(world, live);
         final watch = container
             .read(editorSubscriptionsProvider)
             .shell(strategyId, shareToken: 'shared')

@@ -28,7 +28,7 @@ Convex preview only, and is only ever served from the runner's own server on
   dart tool/drive/web.dart run --script FILE [--account EMAIL]
       [--companion FILE] [--companion-account EMAIL] [--second-account EMAIL]
       [--build DIR] [--out DIR] [--accounts-file FILE] [--accounts-host HOST]
-      [--timeout-seconds N] [--cloud-store send] [--chrome FILE]
+      [--timeout-seconds N] [--chrome FILE]
       [--cut-network both|in] [--second-tab FILE] [--after-reload FILE]
       [--cpu-quota N%]
 
@@ -47,8 +47,6 @@ run     Serves the build in --build (default build/drive-web) on 127.0.0.1
         run's token, and forgotten by the server after that answer or when
         the run ends. The runner removes any password it finds in what the
         page writes before writing it.
-        --cloud-store send opens the page with cloud-store=send, so the
-        store reads the open cloud strategy and sends its queue.
         --cut-network starts the main Chrome in a systemd user scope of its
         own and, when the script signals ready, drops what that scope sends
         and receives (both) or only what it receives (in) with an nftables
@@ -160,7 +158,6 @@ Future<void> main(List<String> args) async {
           'accounts-file',
           'accounts-host',
           'timeout-seconds',
-          'cloud-store',
           'chrome',
           'cut-network',
           'cpu-quota',
@@ -315,7 +312,7 @@ final class DriveWebServer {
   InternetAddress get address => _server.address;
   int get port => _server.port;
 
-  Uri pageFor(String instance, {required String run, required bool send}) =>
+  Uri pageFor(String instance, {required String run}) =>
       Uri(
         scheme: 'http',
         host: '127.0.0.1',
@@ -325,7 +322,6 @@ final class DriveWebServer {
           'drive': _token,
           'drive-as': instance,
           'drive-run': run,
-          if (send) 'cloud-store': 'send',
         },
       );
 
@@ -833,11 +829,6 @@ bool _failed(String line) =>
     RegExp(r' (FAIL|FLUTTER-ERROR|MISPLACED) ').hasMatch(line);
 
 Future<int> _run(Map<String, String> options) async {
-  final send = switch (options['cloud-store']) {
-    null => false,
-    'send' => true,
-    final other => throw UsageError('--cloud-store is send, not "$other"'),
-  };
   final cpuQuota = cpuQuotaPercent(options['cpu-quota']);
   final cutDirection = switch (options['cut-network']) {
     null || 'both' || 'in' => options['cut-network'],
@@ -1040,7 +1031,7 @@ Future<int> _run(Map<String, String> options) async {
             server.signal('restored', run);
           case 'open-second-tab' when secondTab != null:
             await devTools!
-                .open(server.pageFor('second-tab', run: run, send: send));
+                .open(server.pageFor('second-tab', run: run));
             say('opened the second tab in the main Chrome');
           case 'close-first-tab' when secondTab != null:
             final first = await devTools!.pageOf('main');
@@ -1080,7 +1071,7 @@ Future<int> _run(Map<String, String> options) async {
         browsers.add(await _Chrome.launch(
           instance.name,
           chrome,
-          server.pageFor(instance.name, run: run, send: send),
+          server.pageFor(instance.name, run: run),
           out,
           server,
           scope: scope,

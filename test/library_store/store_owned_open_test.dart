@@ -24,7 +24,6 @@ import 'package:icarus/library_store/call_governor.dart' show ReadOfList;
 import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/library_store_open.dart';
-import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
@@ -328,7 +327,6 @@ final class _Editor {
   static _Editor over(
     World world, {
     List<DurableOutboxRecord> outbox = const [],
-    CloudStoreSwitch cloud = const CloudStoreSend(ownsEditor: true),
     bool libraryReady = false,
     Completer<void>? answersLater,
     MemoryDurableStrategyOutboxStore? outboxStore,
@@ -343,8 +341,6 @@ final class _Editor {
     }
     world.async.flushMicrotasks();
     final container = ProviderContainer(overrides: [
-      libraryStoreSwitchProvider.overrideWithValue(const StoreSwitchStore()),
-      cloudStoreSwitchProvider.overrideWithValue(cloud),
       convexStrategyRepositoryProvider.overrideWithValue(oldQueue),
       storeRepositoryProvider.overrideWithValue(
         ConvexStrategyRepository.stamped(server),
@@ -2197,46 +2193,40 @@ void main() {
       }, addStrategy: false);
     });
 
-    for (final cloud in [
-      const CloudStoreSend(),
-      const CloudStoreSend(ownsEditor: true),
-    ]) {
-      test(
-          'an old write held when the strategy opens: the open waits for it '
-          'before it moves the old queue, '
-          '${cloud.ownsEditor ? 'where the store can own the editor' : 'and where the store cannot own an editor too'}',
-          () {
-        inWorld((world) {
-          final outbox = _GatedOutbox();
-          final editor = _Editor.over(world, cloud: cloud, outboxStore: outbox);
-          final queue = editor.container.read(strategyOpQueueProvider.notifier);
-          queue.setActiveStrategy(strategyId, accountId: servedAccount.subject);
-          outbox.gate = Completer<void>();
-          bool? kept;
-          queue
-              .enqueueOffCanvas(
-                  strategyPublicId: strategyId,
-                  _oldOutboxRecord(element: 'c1').pending.op)
-              .then((value) => kept = value);
-          world.async.flushMicrotasks();
+    test(
+        'an old write held when the strategy opens: the open waits for it '
+        'before it moves the old queue, '
+        'where the store can own the editor', () {
+      inWorld((world) {
+        final outbox = _GatedOutbox();
+        final editor = _Editor.over(world, outboxStore: outbox);
+        final queue = editor.container.read(strategyOpQueueProvider.notifier);
+        queue.setActiveStrategy(strategyId, accountId: servedAccount.subject);
+        outbox.gate = Completer<void>();
+        bool? kept;
+        queue
+            .enqueueOffCanvas(
+                strategyPublicId: strategyId,
+                _oldOutboxRecord(element: 'c1').pending.op)
+            .then((value) => kept = value);
+        world.async.flushMicrotasks();
 
-          world.openInEditor(strategyId);
-          unawaited(editor.strategies.openCloudStrategy(strategyId));
-          world.settle(const Duration(seconds: 2));
-          bool watching() => editor.server.calls
-              .any((call) => call.startsWith('subscribeStamped'));
-          expect(kept, isNull);
-          expect(watching(), isFalse);
+        world.openInEditor(strategyId);
+        unawaited(editor.strategies.openCloudStrategy(strategyId));
+        world.settle(const Duration(seconds: 2));
+        bool watching() => editor.server.calls
+            .any((call) => call.startsWith('subscribeStamped'));
+        expect(kept, isNull);
+        expect(watching(), isFalse);
 
-          outbox.gate!.complete();
-          world.settle(const Duration(seconds: 2));
-          expect(kept, isTrue);
-          expect(editor.owned, isNull);
-          expect(watching(), isTrue);
-          editor.dispose();
-        }, addStrategy: false);
-      });
-    }
+        outbox.gate!.complete();
+        world.settle(const Duration(seconds: 2));
+        expect(kept, isTrue);
+        expect(editor.owned, isNull);
+        expect(watching(), isTrue);
+        editor.dispose();
+      }, addStrategy: false);
+    });
 
     test(
         'an old write for the strategy, taken after the open moved the queue '
@@ -2325,17 +2315,6 @@ void main() {
         editor.dispose();
       }, addStrategy: false);
     });
-
-    test('under send the store never owns it', () {
-      inWorld((world) {
-        final editor = _Editor.over(world, cloud: const CloudStoreSend());
-        editor.open();
-        expect(editor.owned, isNull);
-        expect(editor.saveState.storeOwned, isNull);
-        expect(editor.container.read(isViewOnlyStrategyProvider), isFalse);
-        editor.dispose();
-      }, addStrategy: false);
-    });
   });
 
   test(
@@ -2346,8 +2325,6 @@ void main() {
       final open = StateProvider<String?>((ref) => null);
       final owner = StateProvider<StoreOwned?>((ref) => null);
       final container = ProviderContainer(overrides: [
-        cloudStoreSwitchProvider
-            .overrideWithValue(const CloudStoreSend(ownsEditor: true)),
         storeBatchSendProvider.overrideWithValue(world.server.send),
         convexSignInsProvider.overrideWithValue(const Stream.empty()),
         storeReadsProvider.overrideWithValue(world.server.reads),
@@ -2396,8 +2373,6 @@ void main() {
       final open = StateProvider<String?>((ref) => null);
       final owner = StateProvider<StoreOwned?>((ref) => null);
       final container = ProviderContainer(overrides: [
-        cloudStoreSwitchProvider
-            .overrideWithValue(const CloudStoreSend(ownsEditor: true)),
         storeBatchSendProvider.overrideWithValue(world.server.send),
         convexSignInsProvider.overrideWithValue(const Stream.empty()),
         storeReadsProvider.overrideWithValue(world.server.reads),

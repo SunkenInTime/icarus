@@ -15,7 +15,6 @@ import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/library_store/library_store_open.dart';
-import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/library_store/sender_store.dart';
 import 'package:icarus/library_store/stall_exits.dart';
 import 'package:icarus/library_store/store_startup.dart';
@@ -141,10 +140,6 @@ void main() {
   Future<void> open() async {
     final opening = await openLibraryOnStore(
       container,
-      LibraryStoreLaunch.parse(
-        const [LibraryStoreLaunch.storeFlag, LibraryStoreLaunch.cloudSendFlag],
-        mayShadow: true,
-      ),
       hiveDirectory: directory.path,
       allowsLocalLibrary: true,
       build: 'b',
@@ -154,7 +149,7 @@ void main() {
     );
     beginCloudSender(
       container,
-      (opening: opening, cloudSends: true),
+      (opening: opening),
       build: 'b',
     );
     await _until(

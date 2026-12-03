@@ -8,7 +8,6 @@ import 'package:icarus/collab/transport/convex_transport.dart';
 import 'package:icarus/library_store/call_governor.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/library_store_open.dart' show appCanRead;
-import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/library_store/live_results.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
@@ -16,16 +15,12 @@ import 'package:icarus_library/icarus_library.dart'
     show Account, CanRead, PageGone, StrategyGone;
 
 final editorSubscriptionsProvider = Provider<EditorSubscriptions>(
-  (ref) => switch (ref.watch(cloudStoreSwitchProvider)) {
-    CloudStoreOff() =>
-      TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
-    CloudStoreSend() => StampedSubscriptions(
-        ref.watch(storeRepositoryProvider),
-        accountSubject: () => ref.read(authProvider).user?.id,
-        live: ref.watch(storeLiveResultsProvider),
-        canRead: appCanRead,
-      ),
-  },
+  (ref) => StampedSubscriptions(
+    ref.watch(storeRepositoryProvider),
+    accountSubject: () => ref.read(authProvider).user?.id,
+    live: ref.watch(storeLiveResultsProvider),
+    canRead: appCanRead,
+  ),
 );
 
 sealed class EditorSubscriptions {

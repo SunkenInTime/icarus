@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/library_store/library_migration.dart';
 import 'package:icarus/library_store/library_store_open.dart';
-import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/library_store/store_library.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/local_library.dart';
@@ -49,8 +48,7 @@ final tryStoreAgainProvider = Provider<Future<void> Function()>(
 );
 
 Future<Future<LibraryStoreOpened>?> openLibraryOnStore(
-  ProviderContainer container,
-  LibraryStoreLaunch launch, {
+  ProviderContainer container, {
   required String? hiveDirectory,
   required bool allowsLocalLibrary,
   required String build,
@@ -60,7 +58,6 @@ Future<Future<LibraryStoreOpened>?> openLibraryOnStore(
 }) async {
   Future<Future<LibraryStoreOpened>?> move() => moveLibraryIntoStore(
         container,
-        launch,
         hiveDirectory: hiveDirectory,
         allowsLocalLibrary: allowsLocalLibrary,
         build: build,
@@ -175,23 +172,15 @@ LibraryNotServed _notServed(
 }
 
 Future<Future<LibraryStoreOpened>?> moveLibraryIntoStore(
-  ProviderContainer container,
-  LibraryStoreLaunch launch, {
+  ProviderContainer container, {
   required String? hiveDirectory,
   required bool allowsLocalLibrary,
   required String build,
 }) async {
-  if (!libraryGoesToStore(
-        launch,
-        hiveDirectory: hiveDirectory,
-        allowsLocalLibrary: allowsLocalLibrary,
-      ) ||
-      hiveDirectory == null) {
-    return null;
-  }
+  if (!allowsLocalLibrary || hiveDirectory == null) return null;
   final opening = container.read(libraryStoreProvider.notifier).open(
         StoreFile(libraryStoreFile(hiveDirectory)),
-        build: launch.cloud is CloudStoreSend ? build : '',
+        build: build,
       );
   final migration = switch (await opening) {
     LibraryStoreReady(
@@ -212,15 +201,6 @@ Future<Future<LibraryStoreOpened>?> moveLibraryIntoStore(
   );
   return opening;
 }
-
-bool libraryGoesToStore(
-  LibraryStoreLaunch launch, {
-  required String? hiveDirectory,
-  required bool allowsLocalLibrary,
-}) =>
-    launch.choice is StoreSwitchStore &&
-    allowsLocalLibrary &&
-    hiveDirectory != null;
 
 Future<LibraryMigration> _copyFromHive(
   LibraryStore store,

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
 import 'package:icarus/collab/cloud_media_models.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
@@ -66,6 +67,9 @@ void main() {
     final repository = _Repository();
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
+      editorSubscriptionsProvider.overrideWith(
+        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+      ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
       cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
@@ -94,6 +98,9 @@ void main() {
     final repository = _Repository();
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
+      editorSubscriptionsProvider.overrideWith(
+        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+      ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
       cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
@@ -144,6 +151,9 @@ void main() {
     final repository = _Repository();
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
+      editorSubscriptionsProvider.overrideWith(
+        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+      ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
       cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
@@ -171,6 +181,9 @@ void main() {
     final repository = _Repository();
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
+      editorSubscriptionsProvider.overrideWith(
+        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+      ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
       cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
@@ -200,6 +213,9 @@ void main() {
     final repository = _Repository();
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
+      editorSubscriptionsProvider.overrideWith(
+        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+      ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
       cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
@@ -235,6 +251,9 @@ void main() {
     final queue = _StampedOpQueue();
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
+      editorSubscriptionsProvider.overrideWith(
+        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+      ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(() => queue),
       convexConnectionSnapshotProvider.overrideWithValue(true),
@@ -279,6 +298,9 @@ void main() {
     final queue = _StampedOpQueue();
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
+      editorSubscriptionsProvider.overrideWith(
+        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+      ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(() => queue),
       convexConnectionSnapshotProvider.overrideWithValue(true),
@@ -318,6 +340,9 @@ void main() {
     final repository = _Repository();
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
+      editorSubscriptionsProvider.overrideWith(
+        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+      ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
       cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
@@ -356,6 +381,9 @@ void main() {
     final repository = _Repository();
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
+      editorSubscriptionsProvider.overrideWith(
+        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+      ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
       cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
@@ -392,6 +420,9 @@ void main() {
     final repository = _Repository();
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
+      editorSubscriptionsProvider.overrideWith(
+        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+      ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
       cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
@@ -424,6 +455,9 @@ void main() {
     final repository = _Repository();
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
+      editorSubscriptionsProvider.overrideWith(
+        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+      ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
       cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
@@ -465,6 +499,9 @@ void main() {
     final auth = _SignedOutAuthProvider();
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
+      editorSubscriptionsProvider.overrideWith(
+        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+      ),
       authProvider.overrideWith(() => auth),
       strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
       cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
@@ -544,6 +581,9 @@ void main() {
       final mediaQueue = _EnqueueRecordingMediaQueue();
       final container = ProviderContainer(overrides: [
         convexStrategyRepositoryProvider.overrideWithValue(repository),
+        editorSubscriptionsProvider.overrideWith(
+          (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+        ),
         authProvider.overrideWith(_ReadyAuthProvider.new),
         strategyOpQueueProvider.overrideWith(queue ?? _IdleOpQueue.new),
         cloudMediaUploadQueueProvider.overrideWith(() => mediaQueue),
@@ -2146,6 +2186,9 @@ void main() {
       final repository = _Repository();
       final container = ProviderContainer(overrides: [
         convexStrategyRepositoryProvider.overrideWithValue(repository),
+        editorSubscriptionsProvider.overrideWith(
+          (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+        ),
         authProvider.overrideWith(auth ?? _ReadyAuthProvider.new),
         strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
         cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
@@ -2218,6 +2261,9 @@ void main() {
       final repository = _Repository();
       final container = ProviderContainer(overrides: [
         convexStrategyRepositoryProvider.overrideWithValue(repository),
+        editorSubscriptionsProvider.overrideWith(
+          (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+        ),
         authProvider.overrideWith(() => auth),
         strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
         cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
@@ -2242,6 +2288,9 @@ void main() {
       final repository = _Repository()..shellError = forbidden;
       final container = ProviderContainer(overrides: [
         convexStrategyRepositoryProvider.overrideWithValue(repository),
+        editorSubscriptionsProvider.overrideWith(
+          (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+        ),
         authProvider.overrideWith(_ReadyAuthProvider.new),
         strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
         cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),

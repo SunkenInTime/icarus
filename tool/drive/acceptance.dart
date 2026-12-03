@@ -3,9 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 const usage = '''
-Runs the acceptance set of driver scripts, each on Hive (--library-store
-off) and on the store (--library-store store), and reports how many are
-clean in both, fail in both, and fail only on one. On Linux each run goes
+Runs the acceptance set of driver scripts and reports how many are clean
+and which fail. On Linux each run goes
 through tool/drive/linux.dart; on Windows through tool/drive/run.ps1, which
 needs --exe, a build from tool/drive/build.ps1, and the logged-in desktop.
 
@@ -21,17 +20,17 @@ also says what each script starts on: a fixture written by
 test/library_store/drive_fixtures_test.dart, the library given with
 --library (a Hive store folder, copied, never opened itself), or what the
 script before it left. Scripts that start after another run in the same
-folder, after it, in each mode. --out must be new. --only runs the named
+folder, after it. --out must be new. --only runs the named
 scripts and those they start after.
 
 --shard K/N runs one of N parts of the set (K from 1): its chains, a
 script and those that start after it, sorted by name and dealt out in
-turn, each whole and in both modes. Every run writes verdicts.json beside
+turn, each whole. Every run writes verdicts.json beside
 its report. --combine reads the verdicts of every part from those
 folders, and prints one report for the whole set; it fails when a part is
 missing, given twice, or did not cover the scripts it should have.
 
-Exits 0 when every script in the set is clean in both modes, 1 otherwise,
+Exits 0 when every script in the set is clean, 1 otherwise,
 and 2 when it cannot run.
 ''';
 
@@ -48,8 +47,6 @@ Directory get _repo {
   }
   return script.parent.parent.parent;
 }
-
-const _modes = ['off', 'store'];
 
 final class _Plan {
   _Plan(this.json);
@@ -70,9 +67,6 @@ final class _Plan {
 
   Map<String, String> get waiting =>
       (json['waiting']! as Map<String, Object?>).cast<String, String>();
-
-  Set<String> get storeOnly =>
-      (json['storeOnly']! as List).cast<String>().toSet();
 
   Map<String, int> get slow => {
         for (final MapEntry(key: name, value: entry)
@@ -344,30 +338,23 @@ Future<int> _accept(Map<String, String> options) async {
   }
 
   final results = File('${out.path}/results.txt');
-  final outcomes = <String, Map<String, _Outcome>>{};
-  final jobs = [
-    for (final chain in chains)
-      for (final mode in _modes)
-        if (mode == 'store' || !plan.storeOnly.contains(chain.first))
-          (chain: chain, mode: mode),
-  ];
+  final outcomes = <String, _Outcome>{};
   var next = 0;
   Future<void> worker() async {
-    while (next < jobs.length) {
-      final (:chain, :mode) = jobs[next++];
+    while (next < chains.length) {
+      final chain = chains[next++];
       for (final name in chain) {
         final start = starts[name]!;
         final hiveStore = switch (start) {
-          _Start(:final after?) => '${out.path}/$mode/$after/store-main',
+          _Start(:final after?) => '${out.path}/$after/store-main',
           _Start(:final fixture?) => fixtures[fixture]!.path,
           _Start(library: true) => library!.path,
           _ => null,
         };
-        final runOut = '${out.path}/$mode/$name';
+        final runOut = '${out.path}/$name';
         final closes = plan.closesTheApp.contains(name);
-        Directory('${out.path}/$mode').createSync(recursive: true);
         if (start.picture case final picture?) {
-          File('${out.path}/$mode/$picture').writeAsBytesSync(_bitmap);
+          File('${out.path}/$picture').writeAsBytesSync(_bitmap);
         }
         final run = Platform.isWindows
             ? await Process.run(
@@ -382,8 +369,6 @@ Future<int> _accept(Map<String, String> options) async {
                   options['exe']!,
                   '-Script',
                   'tool\\drive\\scripts\\$name.json',
-                  '-LibraryStore',
-                  mode,
                   '-Out',
                   runOut,
                   if (hiveStore != null) ...['-HiveStore', hiveStore],
@@ -407,8 +392,6 @@ Future<int> _accept(Map<String, String> options) async {
                   'run',
                   '--script',
                   'tool/drive/scripts/$name.json',
-                  '--library-store',
-                  mode,
                   '--out',
                   runOut,
                   if (hiveStore != null) ...['--hive-store', hiveStore],
@@ -422,7 +405,7 @@ Future<int> _accept(Map<String, String> options) async {
                 workingDirectory: repo.path,
               );
         final said = '${run.stdout}'.split('\n');
-        File('${out.path}/$mode/$name.launcher.txt')
+        File('${out.path}/$name.launcher.txt')
             .writeAsStringSync('${run.stdout}\n${run.stderr}');
         final verdict = said
                 .where((line) => closes
@@ -441,8 +424,8 @@ Future<int> _accept(Map<String, String> options) async {
               if (line.contains('the Hive library file')) line.trim(),
           ].join('; '),
         );
-        (outcomes[name] ??= {})[mode] = outcome;
-        final line = '$name $mode ${outcome.clean ? 'CLEAN' : 'NOT CLEAN'}: '
+        outcomes[name] = outcome;
+        final line = '$name ${outcome.clean ? 'CLEAN' : 'NOT CLEAN'}: '
             '${outcome.line}';
         results.writeAsStringSync('$line\n', mode: FileMode.append);
         stdout.writeln(line);
@@ -452,41 +435,13 @@ Future<int> _accept(Map<String, String> options) async {
 
   await Future.wait([for (var i = 0; i < workers; i++) worker()]);
 
-  bool clean(String name, String mode) => outcomes[name]?[mode]?.clean ?? false;
   final run = set.where(chosen.contains).toList();
-  final inBoth = <String>[];
-  final failBoth = <String>[];
-  final onlyStore = <String>[];
-  final onlyHive = <String>[];
-  final storeAlone = <String>[];
-  final storeAloneFailing = <String>[];
-  for (final name in run) {
-    final store = clean(name, 'store');
-    if (plan.storeOnly.contains(name)) {
-      (store ? storeAlone : storeAloneFailing).add(name);
-      continue;
-    }
-    final hive = clean(name, 'off');
-    switch ((hive, store)) {
-      case (true, true):
-        inBoth.add(name);
-      case (false, false):
-        failBoth.add(name);
-      case (true, false):
-        onlyStore.add(name);
-      case (false, true):
-        onlyHive.add(name);
-    }
-  }
+  final clean = [for (final name in run) if (outcomes[name]?.clean ?? false) name];
+  final failing = [for (final name in run) if (!clean.contains(name)) name];
   final report = [
-    'set: ${run.length} scripts (${plan.storeOnly.where(run.contains).length} '
-        'of them on the store alone)',
-    'clean in both: ${inBoth.length}',
-    'failing in both: ${failBoth.length}${_list(failBoth)}',
-    'failing only on the store: ${onlyStore.length}${_list(onlyStore)}',
-    'failing only on Hive: ${onlyHive.length}${_list(onlyHive)}',
-    'on the store alone (they never run on Hive): ${storeAlone.length} clean, '
-        '${storeAloneFailing.length} failing${_list(storeAloneFailing)}',
+    'set: ${run.length} scripts',
+    'clean: ${clean.length}',
+    'failing: ${failing.length}${_list(failing)}',
     'left out:',
     for (final MapEntry(key: name, value: reason) in leftOut.entries)
       '  $name: $reason',
@@ -498,15 +453,11 @@ Future<int> _accept(Map<String, String> options) async {
       null => '1/1',
     },
     'scripts': run,
-    'cleanInBoth': inBoth,
-    'failingInBoth': failBoth,
-    'failingOnlyOnTheStore': onlyStore,
-    'failingOnlyOnHive': onlyHive,
-    'storeAloneClean': storeAlone,
-    'storeAloneFailing': storeAloneFailing,
+    'clean': clean,
+    'failing': failing,
   }));
   stdout.writeln(report);
-  return inBoth.length + storeAlone.length == run.length ? 0 : 1;
+  return failing.isEmpty ? 0 : 1;
 }
 
 ({String report, bool clean}) combineParts(
@@ -554,31 +505,17 @@ Future<int> _accept(Map<String, String> options) async {
   if (extra.isNotEmpty) problems.add('the parts ran ${extra.join(', ')}, which are not in the set');
   if (twice.isNotEmpty) problems.add('more than one part ran ${twice.join(', ')}');
 
-  final failBoth = all('failingInBoth');
-  final onlyStore = all('failingOnlyOnTheStore');
-  final onlyHive = all('failingOnlyOnHive');
-  final storeAloneFailing = all('storeAloneFailing');
+  final failing = all('failing');
   final report = [
-    'set: ${covered.length} scripts in ${parts.length} parts '
-        '(${all('storeAloneClean').length + storeAloneFailing.length} of them '
-        'on the store alone)',
-    'clean in both: ${all('cleanInBoth').length}',
-    'failing in both: ${failBoth.length}${_list(failBoth)}',
-    'failing only on the store: ${onlyStore.length}${_list(onlyStore)}',
-    'failing only on Hive: ${onlyHive.length}${_list(onlyHive)}',
-    'on the store alone (they never run on Hive): '
-        '${all('storeAloneClean').length} clean, '
-        '${storeAloneFailing.length} failing${_list(storeAloneFailing)}',
+    'set: ${covered.length} scripts in ${parts.length} parts',
+    'clean: ${all('clean').length}',
+    'failing: ${failing.length}${_list(failing)}',
     for (final problem in problems) 'PART PROBLEM: $problem',
     'left out:',
     for (final MapEntry(key: name, value: reason) in leftOut.entries)
       '  $name: $reason',
   ].join('\n');
-  final clean = problems.isEmpty &&
-      failBoth.isEmpty &&
-      onlyStore.isEmpty &&
-      onlyHive.isEmpty &&
-      storeAloneFailing.isEmpty;
+  final clean = problems.isEmpty && failing.isEmpty;
   return (report: report, clean: clean);
 }
 

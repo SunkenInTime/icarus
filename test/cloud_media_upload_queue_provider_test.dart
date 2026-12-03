@@ -17,7 +17,6 @@ import 'package:icarus/collab/pending_media_bytes_store.dart';
 import 'package:icarus/const/image_scale_policy.dart';
 import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/placed_classes.dart';
-import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/library_store/store_pictures.dart';
 import 'package:icarus/providers/action_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
@@ -587,44 +586,6 @@ void main() {
 
     expect(store.load().jobs, isEmpty);
     expect(container.read(cloudMediaUploadQueueProvider).jobs, isEmpty);
-  });
-
-  test(
-      'discarding a lost strategy\'s uploads keeps one a change being sent '
-      'still places', () async {
-    CloudMediaUploadJob waiting(String id) => CloudMediaUploadJob(
-          jobId: id,
-          accountId: 'account-a',
-          strategyPublicId: 'strategy-a',
-          assetPublicId: id,
-          fileExtension: '.png',
-          mimeType: 'image/png',
-          updatedAt: DateTime.utc(2026, 10, 13),
-        );
-    final mediaStore = MemoryDurableCloudMediaOutboxStore();
-    await mediaStore.put(waiting('sending-image'));
-    await mediaStore.put(waiting('discarded-image'));
-    // The placement of 'sending-image' is on the wire: it may land.
-    final strategyStore = MemoryDurableStrategyOutboxStore();
-    await strategyStore.put(_durableRecord(const ElementAddOp(
-      opId: 'in-flight',
-      elementPublicId: 'sending-image',
-      pagePublicId: 'page-a',
-      sortIndex: 0,
-      payload: {'id': 'sending-image'},
-    )).copyWith(status: DurableOutboxStatus.inFlight));
-    final container = _container(mediaStore, strategyStore: strategyStore);
-    addTearDown(container.dispose);
-
-    final ok = await container
-        .read(cloudMediaUploadQueueProvider.notifier)
-        .discardUnreferencedJobs('strategy-a', accountId: 'account-a');
-
-    expect(ok, UploadsDiscarded.someKept);
-    expect(
-      mediaStore.load().jobs.map((job) => job.assetPublicId),
-      ['sending-image'],
-    );
   });
 
   test('discarding for an account no longer signed in drops nothing', () async {
@@ -1349,21 +1310,6 @@ void main() {
     });
 
     test(
-        'with the library store on and the cloud store off, an interrupted '
-        'placement nothing refers to uploads after a restart', () async {
-      final after = await _afterRestartWithBytes(
-        job(referenceDurable: false),
-        overrides: [
-          storePicturesHeldProvider,
-          libraryStoreSwitchProvider
-              .overrideWithValue(const StoreSwitchStore()),
-          cloudStoreSwitchProvider.overrideWithValue(const CloudStoreOff()),
-        ],
-      );
-      expect(after.uploadsAsked, ['store-image']);
-    });
-
-    test(
         'discarding a lost strategy\'s uploads reports one kept while the '
         'store could not tell', () async {
       final mediaStore = MemoryDurableCloudMediaOutboxStore();
@@ -1427,8 +1373,6 @@ void main() {
         overrides: [
           cloudMediaUploadQueueProvider,
           strategySaveStateProvider,
-          cloudStoreSwitchProvider
-              .overrideWithValue(const CloudStoreSend(ownsEditor: true)),
         ],
       );
       addTearDown(container.dispose);
@@ -1486,44 +1430,6 @@ void main() {
       );
       expect(discarded, UploadsDiscarded.someKept);
     });
-  });
-
-  test('missing source job is removed after its reference is deleted',
-      () async {
-    final assetId = 'deleted-image-${DateTime.now().microsecondsSinceEpoch}';
-    final mediaStore = MemoryDurableCloudMediaOutboxStore();
-    await mediaStore.put(
-      CloudMediaUploadJob(
-        jobId: assetId,
-        accountId: 'account-a',
-        strategyPublicId: 'strategy-a',
-        assetPublicId: assetId,
-        fileExtension: '.png',
-        mimeType: 'image/png',
-        phase: const MediaUploadFailed(
-          why: 'Local media file is missing.',
-          attempts: 3,
-        ),
-        referenceDurable: true,
-        updatedAt: DateTime.utc(2026, 9, 3),
-      ),
-    );
-    final container = _container(
-      mediaStore,
-      strategyStore: MemoryDurableStrategyOutboxStore(),
-      cloudReady: true,
-      cloudEnabled: true,
-      referenceLoader: (_, __) async => <String>{},
-    );
-    addTearDown(container.dispose);
-
-    await container
-        .read(cloudMediaUploadQueueProvider.notifier)
-        .retryNow(ignoreBackoff: true);
-    await Future<void>.delayed(const Duration(milliseconds: 30));
-
-    expect(container.read(cloudMediaUploadQueueProvider).jobs, isEmpty);
-    expect(mediaStore.values, isEmpty);
   });
 
   test('a newly staged job is not pruned before its mutation is admitted',
@@ -1681,46 +1587,6 @@ void main() {
       );
     }
 
-    test('drops an upload only that work referenced, and its bytes', () async {
-      final mediaStore = MemoryDurableCloudMediaOutboxStore();
-      for (final assetId in ['page-image', 'queued-image', 'server-image']) {
-        await mediaStore.put(job(assetId));
-      }
-      // Another page's change, still queued, places 'queued-image'.
-      final strategyStore = MemoryDurableStrategyOutboxStore();
-      await strategyStore.put(_durableRecord(const ElementAddOp(
-        opId: 'other-page',
-        elementPublicId: 'queued-image',
-        pagePublicId: 'page-b',
-        sortIndex: 0,
-        payload: {'id': 'queued-image'},
-      )));
-      final (:container, :repository, :goOnline) = setUp(
-        mediaStore: mediaStore,
-        strategyStore: strategyStore,
-      );
-      addTearDown(container.dispose);
-      // The other two have no bytes here: an upload missing its bytes goes
-      // unless something references its image, so they stay only if the
-      // references hold them.
-      final bytes = container.read(pendingMediaBytesProvider.notifier);
-      await bytes.put(key('page-image'), Uint8List.fromList([1, 2, 3]));
-      final queue = container.read(cloudMediaUploadQueueProvider.notifier);
-
-      // Offline when the page's work goes; checked once the server answers.
-      await queue.recheckAfterDiscardedWork('strategy-a');
-      goOnline();
-      await queue.retryNow(ignoreBackoff: true);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-
-      expect(
-        mediaStore.load().jobs.map((job) => job.assetPublicId).toSet(),
-        {'queued-image', 'server-image'},
-      );
-      expect(bytes.bytesFor(key('page-image')), isNull);
-      expect(repository.uploadedAssetIds, isEmpty);
-    });
-
     test(
         'keeps an upload whose image the server still names, whatever the '
         'full snapshot shows', () async {
@@ -1780,199 +1646,6 @@ void main() {
       expect(repository.uploadedAssetIds, isEmpty);
     });
 
-    test('a restart before the server answers still checks', () async {
-      final mediaStore = MemoryDurableCloudMediaOutboxStore();
-      await mediaStore.put(job('page-image'));
-      final bytesStore = MemoryPendingMediaBytesStore();
-      final first = setUp(
-        mediaStore: mediaStore,
-        strategyStore: MemoryDurableStrategyOutboxStore(),
-        bytesStore: bytesStore,
-      );
-      await first.container
-          .read(pendingMediaBytesProvider.notifier)
-          .put(key('page-image'), Uint8List.fromList([1, 2, 3]));
-      await first.container
-          .read(cloudMediaUploadQueueProvider.notifier)
-          .recheckAfterDiscardedWork('strategy-a');
-      first.container.dispose();
-
-      final (:container, :repository, :goOnline) = setUp(
-        mediaStore: mediaStore,
-        strategyStore: MemoryDurableStrategyOutboxStore(),
-        bytesStore: bytesStore,
-      );
-      addTearDown(container.dispose);
-      final queue = container.read(cloudMediaUploadQueueProvider.notifier);
-      goOnline();
-      await queue.retryNow(ignoreBackoff: true);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-
-      expect(mediaStore.load().jobs, isEmpty);
-      expect(bytesStore.load(), isEmpty);
-      expect(repository.uploadedAssetIds, isEmpty);
-    });
-
-    test('a failed removal is tried again, never uploaded, and waits alone',
-        () async {
-      final mediaStore = _FailingBatchStore()..failRemove = true;
-      await mediaStore.put(job('page-image'));
-      await mediaStore.put(job('queued-image'));
-      final strategyStore = MemoryDurableStrategyOutboxStore();
-      await strategyStore.put(_durableRecord(const ElementAddOp(
-        opId: 'other-page',
-        elementPublicId: 'queued-image',
-        pagePublicId: 'page-b',
-        sortIndex: 0,
-        payload: {'id': 'queued-image'},
-      )));
-      final (:container, :repository, :goOnline) = setUp(
-        mediaStore: mediaStore,
-        strategyStore: strategyStore,
-      );
-      addTearDown(container.dispose);
-      final bytes = container.read(pendingMediaBytesProvider.notifier);
-      await bytes.put(key('page-image'), Uint8List.fromList([1, 2, 3]));
-      final queue = container.read(cloudMediaUploadQueueProvider.notifier);
-      goOnline();
-
-      // Restored at launch, so already marked for the check.
-      await queue.retryNow(ignoreBackoff: true);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      final jobs = {
-        for (final job in mediaStore.load().jobs) job.assetPublicId: job,
-      };
-      expect(jobs.keys, containsAll(['page-image', 'queued-image']));
-      expect(jobs['page-image']!.failedAttempts, 3);
-      // The other upload was tried meanwhile (its bytes are gone here).
-      expect(jobs['queued-image']!.failedAttempts, 4);
-
-      mediaStore.failRemove = false;
-      await queue.retryNow(ignoreBackoff: true);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-
-      expect(
-        mediaStore.load().jobs.map((job) => job.assetPublicId),
-        ['queued-image'],
-      );
-      expect(bytes.bytesFor(key('page-image')), isNull);
-      expect(repository.uploadedAssetIds, isEmpty);
-    });
-
-    test('a staged upload whose removal fails keeps retrying', () async {
-      final mediaStore = _FailingBatchStore()..failRemove = true;
-      final (:container, :repository, :goOnline) = setUp(
-        mediaStore: mediaStore,
-        strategyStore: MemoryDurableStrategyOutboxStore(),
-      );
-      addTearDown(container.dispose);
-      final queue = container.read(cloudMediaUploadQueueProvider.notifier);
-      await queue.enqueuePlacedImageUpload(
-        strategyPublicId: 'strategy-a',
-        imagePublicId: 'late-image',
-        fileExtension: '.png',
-      );
-      goOnline();
-
-      await queue.recheckAfterDiscardedWork('strategy-a');
-      expect(mediaStore.load().jobs, hasLength(1));
-
-      mediaStore.failRemove = false;
-      await queue.retryNow(ignoreBackoff: true);
-      expect(mediaStore.load().jobs, isEmpty);
-      expect(repository.uploadedAssetIds, isEmpty);
-    });
-
-    test('a staged upload keeps its check through a failed server read',
-        () async {
-      var reads = 0;
-      final mediaStore = MemoryDurableCloudMediaOutboxStore();
-      final (:container, :repository, :goOnline) = setUp(
-        mediaStore: mediaStore,
-        strategyStore: MemoryDurableStrategyOutboxStore(),
-        referenceLoader: (_, __) async {
-          reads += 1;
-          if (reads == 1) throw StateError('read failed');
-          return <String>{};
-        },
-      );
-      addTearDown(container.dispose);
-      final queue = container.read(cloudMediaUploadQueueProvider.notifier);
-      await queue.enqueuePlacedImageUpload(
-        strategyPublicId: 'strategy-a',
-        imagePublicId: 'late-image',
-        fileExtension: '.png',
-      );
-      goOnline();
-
-      await queue.recheckAfterDiscardedWork('strategy-a');
-      expect(mediaStore.load().jobs, hasLength(1));
-
-      await queue.retryNow(ignoreBackoff: true);
-      expect(mediaStore.load().jobs, isEmpty);
-    });
-
-    test('a retry during a check waits for it, uploading nothing', () async {
-      final snapshot = Completer<Set<String>?>();
-      var reads = 0;
-      final mediaStore = MemoryDurableCloudMediaOutboxStore();
-      await mediaStore.put(job('page-image'));
-      final (:container, :repository, :goOnline) = setUp(
-        mediaStore: mediaStore,
-        strategyStore: MemoryDurableStrategyOutboxStore(),
-        referenceLoader: (_, __) {
-          reads += 1;
-          // A second, overlapping check could not tell and let it upload.
-          if (reads > 1) throw StateError('read failed');
-          return snapshot.future;
-        },
-      );
-      addTearDown(container.dispose);
-      await container
-          .read(pendingMediaBytesProvider.notifier)
-          .put(key('page-image'), Uint8List.fromList([1, 2, 3]));
-      final queue = container.read(cloudMediaUploadQueueProvider.notifier);
-      goOnline();
-
-      final first = queue.retryNow(ignoreBackoff: true);
-      await Future<void>.delayed(Duration.zero);
-      final second = queue.retryNow(ignoreBackoff: true);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(repository.uploadedAssetIds, isEmpty);
-
-      snapshot.complete(<String>{});
-      await Future.wait([first, second]);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-
-      expect(reads, 1);
-      expect(mediaStore.load().jobs, isEmpty);
-      expect(repository.uploadedAssetIds, isEmpty);
-    });
-
-    test('drops an image placed after the delete that never got a change',
-        () async {
-      // Nothing can send a change for a page the server no longer has, so
-      // this upload's reference is never admitted.
-      final mediaStore = MemoryDurableCloudMediaOutboxStore();
-      final (:container, :repository, :goOnline) = setUp(
-        mediaStore: mediaStore,
-        strategyStore: MemoryDurableStrategyOutboxStore(),
-      );
-      addTearDown(container.dispose);
-      final queue = container.read(cloudMediaUploadQueueProvider.notifier);
-      await queue.enqueuePlacedImageUpload(
-        strategyPublicId: 'strategy-a',
-        imagePublicId: 'late-image',
-        fileExtension: '.png',
-      );
-
-      await queue.recheckAfterDiscardedWork('strategy-a');
-      goOnline();
-      await queue.retryNow(ignoreBackoff: true);
-
-      expect(mediaStore.load().jobs, isEmpty);
-      expect(repository.uploadedAssetIds, isEmpty);
-    });
   });
 
   group('a picture back on the canvas before the old queue hears of it', () {
@@ -2017,6 +1690,7 @@ void main() {
       required _UploadRecordingRepository repository,
       required CloudMediaReferenceLoader referenceLoader,
       _SettledOpQueue Function() opQueue = _SettledOpQueue.new,
+      StorePicturesReader? storePictures,
     }) =>
         ProviderContainer(overrides: [
           durableCloudMediaOutboxStoreProvider.overrideWithValue(mediaStore),
@@ -2035,7 +1709,106 @@ void main() {
           pendingMediaBytesStoreProvider
               .overrideWithValue(MemoryPendingMediaBytesStore()),
           cloudMediaReferenceLoaderProvider.overrideWithValue(referenceLoader),
+          if (storePictures != null)
+            storePicturesHeldProvider.overrideWithValue(storePictures),
         ]);
+
+    test(
+        'on the server-read path, a picture brought back and saved during the '
+        'removal of its upload keeps the upload', () async {
+      final mediaStore = _HeldRemoveStore();
+      await mediaStore.put(restored(referenceDurable: true));
+      final repository = _UploadRecordingRepository();
+      final container = oldModeContainer(
+        mediaStore: mediaStore,
+        strategyStore: MemoryDurableStrategyOutboxStore(),
+        repository: repository,
+        referenceLoader: (_, __) async => <String>{},
+        storePictures: (_, __) async => PicturesHeld.nothing,
+      );
+      addTearDown(container.dispose);
+      final bytes = container.read(pendingMediaBytesProvider.notifier);
+      await bytes.put(key, Uint8List.fromList([1, 2, 3]));
+      final saveState = container.read(strategySaveStateProvider.notifier);
+      final removing = mediaStore.removing = Completer<void>();
+
+      final checking = container
+          .read(cloudMediaUploadQueueProvider.notifier)
+          .retryNow(ignoreBackoff: true);
+      await mediaStore.removeStarted.future;
+      container.read(placedImageProvider.notifier).fromHive([picture]);
+      saveState.markPersisted();
+      expect(container.read(strategySaveStateProvider).isDirty, isFalse);
+      removing.complete();
+      await checking;
+
+      expect(
+        {
+          'jobs': [for (final job in mediaStore.load().jobs) job.assetPublicId],
+          'bytes': bytes.bytesFor(key),
+        },
+        {
+          'jobs': [assetId],
+          'bytes': [1, 2, 3],
+        },
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(repository.uploadedAssetIds, [assetId]);
+    });
+
+    test(
+        'with the store owning the editor, a paste saved into the store '
+        'during the removal of its upload keeps the upload', () async {
+      final mediaStore = _HeldRemoveStore();
+      await mediaStore.put(restored(referenceDurable: true));
+      final repository = _UploadRecordingRepository();
+      final container = oldModeContainer(
+        mediaStore: mediaStore,
+        strategyStore: MemoryDurableStrategyOutboxStore(),
+        repository: repository,
+        referenceLoader: (_, __) async => <String>{},
+        storePictures: (_, __) async => PicturesHeld.nothing,
+      );
+      addTearDown(container.dispose);
+      final bytes = container.read(pendingMediaBytesProvider.notifier);
+      await bytes.put(key, Uint8List.fromList([1, 2, 3]));
+      final saveState = container.read(strategySaveStateProvider.notifier)
+        ..beginStoreOwned();
+      final removing = mediaStore.removing = Completer<void>();
+
+      final checking = container
+          .read(cloudMediaUploadQueueProvider.notifier)
+          .retryNow(ignoreBackoff: true);
+      await mediaStore.removeStarted.future;
+      final marksBefore = saveState.dirtyMarks;
+      container.read(placedImageProvider.notifier).addImageCopy(PlacedImage(
+            id: 'pasted-copy',
+            position: const Offset(400, 420),
+            aspectRatio: 1.0,
+            scale: ImageScalePolicy.defaultWidth,
+            fileExtension: '.png',
+            assetId: assetId,
+          ));
+      saveState.noteStoreHoldsCanvas(marksBefore: saveState.dirtyMarks);
+      expect(saveState.dirtyMarks, greaterThan(marksBefore));
+      expect(container.read(strategySaveStateProvider).storeOwned
+          ?.canvasAheadOfStore, isFalse);
+      removing.complete();
+      await checking;
+
+      expect(
+        {
+          'jobs': [for (final job in mediaStore.load().jobs) job.assetPublicId],
+          'bytes': bytes.bytesFor(key),
+        },
+        {
+          'jobs': [assetId],
+          'bytes': [1, 2, 3],
+        },
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(repository.uploadedAssetIds, [assetId]);
+    });
 
     Future<
         ({
@@ -2197,95 +1970,6 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     });
 
-    test('a paste during the removal of its upload keeps the upload', () async {
-      final mediaStore = _HeldRemoveStore();
-      await mediaStore.put(restored(referenceDurable: true));
-      final repository = _UploadRecordingRepository();
-      final container = oldModeContainer(
-        mediaStore: mediaStore,
-        strategyStore: MemoryDurableStrategyOutboxStore(),
-        repository: repository,
-        referenceLoader: (_, __) async => <String>{},
-      );
-      addTearDown(container.dispose);
-      final bytes = container.read(pendingMediaBytesProvider.notifier);
-      await bytes.put(key, Uint8List.fromList([1, 2, 3]));
-      final removing = mediaStore.removing = Completer<void>();
-
-      final checking = container
-          .read(cloudMediaUploadQueueProvider.notifier)
-          .retryNow(ignoreBackoff: true);
-      await mediaStore.removeStarted.future;
-      container.read(placedImageProvider.notifier).addImageCopy(PlacedImage(
-            id: 'pasted-copy',
-            position: const Offset(400, 420),
-            aspectRatio: 1.0,
-            scale: ImageScalePolicy.defaultWidth,
-            fileExtension: '.png',
-            assetId: assetId,
-          ));
-      removing.complete();
-      await checking;
-
-      expect(
-        {
-          'jobs': [for (final job in mediaStore.load().jobs) job.assetPublicId],
-          'bytes': bytes.bytesFor(key),
-        },
-        {
-          'jobs': [assetId],
-          'bytes': [1, 2, 3],
-        },
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      expect(repository.uploadedAssetIds, [assetId]);
-    });
-
-    test(
-        'a Discard after access is lost removes the upload of a picture the '
-        'canvas still shows', () async {
-      final mediaStore = MemoryDurableCloudMediaOutboxStore();
-      await mediaStore.put(restored(referenceDurable: true));
-      final container = oldModeContainer(
-        mediaStore: mediaStore,
-        strategyStore: MemoryDurableStrategyOutboxStore(),
-        repository: _UploadRecordingRepository(),
-        referenceLoader: (_, __) async => <String>{},
-      );
-      addTearDown(container.dispose);
-      final bytes = container.read(pendingMediaBytesProvider.notifier);
-      await bytes.put(key, Uint8List.fromList([1, 2, 3]));
-      container.read(placedImageProvider.notifier).fromHive([picture]);
-      container.read(strategyProvider.notifier).setUnsaved();
-      await Future<void>.delayed(Duration.zero);
-      expect(container.read(strategySaveStateProvider.notifier).canvasHeld,
-          isTrue);
-
-      final discarded = await container
-          .read(cloudMediaUploadQueueProvider.notifier)
-          .discardUnreferencedJobs('strategy-a', accountId: 'account-a');
-
-      expect(discarded, UploadsDiscarded.allRemoved);
-      expect(
-        {
-          'jobs': [for (final job in mediaStore.load().jobs) job.assetPublicId],
-          'bytes': bytes.bytesFor(key),
-          'uploads waiting': container
-              .read(cloudMediaUploadQueueProvider)
-              .jobsForStrategy('strategy-a')
-              .length,
-          'media sync pending':
-              container.read(strategySaveStateProvider).hasPendingMediaSync,
-        },
-        {
-          'jobs': [],
-          'bytes': null,
-          'uploads waiting': 0,
-          'media sync pending': false,
-        },
-      );
-    });
-
     for (final referencedOnceSaved in [true, false]) {
       test(
           'an upload staged by an earlier run whose picture the canvas shows '
@@ -2414,125 +2098,59 @@ void main() {
       expect(after.kept, isEmpty);
     });
 
-    for (final placedAfterAll in [false, true]) {
-      test(
-          'cancelled while the canvas is ahead of the store is kept as long as '
-          'the store cannot tell, and then '
-          '${placedAfterAll ? 'kept once a change places it' : 'goes, though the server only ever answers none'}',
-          () async {
-        final mediaStore = MemoryDurableCloudMediaOutboxStore();
-        final oldOutbox = MemoryDurableStrategyOutboxStore();
-        var serverReads = 0;
-        var shown = true;
-        final repository = _UploadAskingRepository();
-        final container = _container(
-          mediaStore,
-          strategyStore: oldOutbox,
-          cloudReady: true,
-          cloudEnabled: true,
-          repository: repository,
-          referenceLoader: (_, __) async {
-            serverReads++;
-            return <String>{};
-          },
-          storePictures: (_, __) async =>
-              shown ? PicturesHeld.unknown : PicturesHeld.nothing,
-        );
-        addTearDown(container.dispose);
-        final queue = container.read(cloudMediaUploadQueueProvider.notifier);
-        await queue.enqueuePlacedImageUpload(
-          strategyPublicId: 'strategy-a',
-          imagePublicId: 'orphan',
-          fileExtension: '.png',
-        );
-        await queue.discardStagedUpload('orphan');
-        for (var pass = 0; pass < 3; pass++) {
-          await queue.retryNow(ignoreBackoff: true);
-        }
-        expect(
-          [for (final job in mediaStore.load().jobs) job.assetPublicId],
-          ['orphan'],
-        );
-
-        if (placedAfterAll) {
-          await oldOutbox.put(_durableRecord(const ElementAddOp(
-            opId: 'placed',
-            elementPublicId: 'orphan',
-            pagePublicId: 'page-a',
-            sortIndex: 0,
-            payload: {'id': 'orphan'},
-          )));
-        }
-        shown = false;
-        await queue.retryNow(ignoreBackoff: true);
-        await queue.retryNow(ignoreBackoff: true);
-        expect(
-          [for (final job in mediaStore.load().jobs) job.assetPublicId],
-          placedAfterAll ? ['orphan'] : isEmpty,
-        );
-        expect(serverReads, greaterThan(0));
-      });
-    }
-
     test(
-        'left by an earlier run, whose removal is undone because the canvas '
-        'comes to show its picture, still uploads in that run', () async {
-      _toastOverlay();
-      final mediaStore = _HeldRemoveStore();
-      await mediaStore.put(CloudMediaUploadJob(
-        jobId: 'shown-orphan',
-        accountId: 'account-a',
-        strategyPublicId: 'strategy-a',
-        assetPublicId: 'shown-orphan',
-        fileExtension: '.png',
-        mimeType: 'image/png',
-        referenceDurable: false,
-        updatedAt: DateTime.utc(2026, 11, 1),
-      ));
+        'cancelled while the canvas is ahead of the store is kept as long as '
+        'the store cannot tell, and then '
+        'kept once a change places it', () async {
+      final mediaStore = MemoryDurableCloudMediaOutboxStore();
+      final oldOutbox = MemoryDurableStrategyOutboxStore();
+      var serverReads = 0;
+      var shown = true;
       final repository = _UploadAskingRepository();
       final container = _container(
         mediaStore,
+        strategyStore: oldOutbox,
         cloudReady: true,
         cloudEnabled: true,
         repository: repository,
-        referenceLoader: (_, __) async => <String>{},
+        referenceLoader: (_, __) async {
+          serverReads++;
+          return <String>{};
+        },
+        storePictures: (_, __) async =>
+            shown ? PicturesHeld.unknown : PicturesHeld.nothing,
       );
       addTearDown(container.dispose);
       final queue = container.read(cloudMediaUploadQueueProvider.notifier);
-      mediaStore.removing = Completer<void>();
-      unawaited(queue.retryNow(ignoreBackoff: true));
-      await mediaStore.removeStarted.future;
-      container.read(placedImageProvider.notifier).fromHive([
-        PlacedImage(
-          id: 'shown-orphan',
-          position: const Offset(10, 10),
-          aspectRatio: 1,
-          scale: 1,
-          fileExtension: '.png',
-        ),
-      ]);
-      mediaStore.removing!.complete();
-      mediaStore.removing = null;
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-      expect(
-        [for (final job in mediaStore.load().jobs) job.assetPublicId],
-        ['shown-orphan'],
-      );
-      expect(repository.uploadsAsked, isEmpty);
-
-      final source = await PlacedImageProvider.getImageFile(
-        strategyID: 'strategy-a',
-        imageID: 'shown-orphan',
+      await queue.enqueuePlacedImageUpload(
+        strategyPublicId: 'strategy-a',
+        imagePublicId: 'orphan',
         fileExtension: '.png',
       );
-      await source.create(recursive: true);
-      await source.writeAsBytes([1, 2, 3]);
-      addTearDown(() async {
-        if (await source.exists()) await source.delete();
-      });
+      await queue.discardStagedUpload('orphan');
+      for (var pass = 0; pass < 3; pass++) {
+        await queue.retryNow(ignoreBackoff: true);
+      }
+      expect(
+        [for (final job in mediaStore.load().jobs) job.assetPublicId],
+        ['orphan'],
+      );
+
+      await oldOutbox.put(_durableRecord(const ElementAddOp(
+        opId: 'placed',
+        elementPublicId: 'orphan',
+        pagePublicId: 'page-a',
+        sortIndex: 0,
+        payload: {'id': 'orphan'},
+      )));
+      shown = false;
       await queue.retryNow(ignoreBackoff: true);
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-      expect(repository.uploadsAsked, contains('shown-orphan'));
+      await queue.retryNow(ignoreBackoff: true);
+      expect(
+        [for (final job in mediaStore.load().jobs) job.assetPublicId],
+        ['orphan'],
+      );
+      expect(serverReads, greaterThan(0));
     });
 
     test(
@@ -2581,122 +2199,6 @@ void main() {
           .retryNow(ignoreBackoff: true);
       await Future<void>.delayed(const Duration(milliseconds: 300));
       expect(repository.uploadsAsked.first, 'newer-placed');
-    });
-
-    test(
-        'staged by the page repair in this run, with the store off, is saved '
-        'once the server shows its picture, and uploads', () async {
-      _toastOverlay();
-      final source = await PlacedImageProvider.getImageFile(
-        strategyID: 'strategy-a',
-        imageID: 'picture-r',
-        fileExtension: '.png',
-      );
-      await source.create(recursive: true);
-      await source.writeAsBytes([1, 2, 3]);
-      addTearDown(() async {
-        if (await source.exists()) await source.delete();
-      });
-      final mediaStore = MemoryDurableCloudMediaOutboxStore();
-      final repository = _UploadAskingRepository();
-      final container = _container(
-        mediaStore,
-        cloudReady: true,
-        cloudEnabled: true,
-        repository: repository,
-        referenceLoader: (_, __) async => {'picture-r'},
-      );
-      addTearDown(container.dispose);
-      final queue = container.read(cloudMediaUploadQueueProvider.notifier);
-      await queue.reconcilePageMedia(
-        strategyPublicId: 'strategy-a',
-        placedImages: [
-          PlacedImage(
-            id: 'picture-r',
-            position: const Offset(10, 10),
-            aspectRatio: 1,
-            scale: 1,
-            fileExtension: '.png',
-          ),
-        ],
-        assetsById: const {},
-      );
-      expect(
-        [for (final job in mediaStore.load().jobs) job.assetPublicId],
-        ['picture-r'],
-      );
-      await queue.retryNow(ignoreBackoff: true);
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-      expect(repository.uploadsAsked, contains('picture-r'));
-    });
-
-    test(
-        'cancelled, whose removal throws on a later pass, stays owed and does '
-        'not stop an unrelated upload', () async {
-      _toastOverlay();
-      final source = await PlacedImageProvider.getImageFile(
-        strategyID: 'strategy-a',
-        imageID: 'picture-other',
-        fileExtension: '.png',
-      );
-      await source.create(recursive: true);
-      await source.writeAsBytes([1, 2, 3]);
-      addTearDown(() async {
-        if (await source.exists()) await source.delete();
-      });
-      final mediaStore = _FailingBatchStore();
-      await mediaStore.put(CloudMediaUploadJob(
-        jobId: 'picture-other',
-        accountId: 'account-a',
-        strategyPublicId: 'strategy-a',
-        assetPublicId: 'picture-other',
-        fileExtension: '.png',
-        mimeType: 'image/png',
-        referenceDurable: true,
-        updatedAt: DateTime.utc(2026, 12, 1),
-      ));
-      var shown = true;
-      final repository = _UploadAskingRepository();
-      final container = _container(
-        mediaStore,
-        cloudReady: true,
-        cloudEnabled: true,
-        repository: repository,
-        referenceLoader: (_, ids) async =>
-            {'picture-other'}.intersection(ids.toSet()),
-        storePictures: (_, pictures) async =>
-            shown && pictures.contains('picture-cancelled')
-                ? PicturesHeld.unknown
-                : PicturesHeld.nothing,
-      );
-      addTearDown(container.dispose);
-      final queue = container.read(cloudMediaUploadQueueProvider.notifier);
-      await queue.enqueuePlacedImageUpload(
-        strategyPublicId: 'strategy-a',
-        imagePublicId: 'picture-cancelled',
-        fileExtension: '.png',
-      );
-      await queue.discardStagedUpload('picture-cancelled');
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-      repository.uploadsAsked.clear();
-      shown = false;
-      mediaStore.failRemove = true;
-      await queue
-          .retryNow(ignoreBackoff: true)
-          .then((_) {}, onError: (Object _) {});
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-      expect(repository.uploadsAsked, contains('picture-other'));
-      expect(
-        mediaStore.load().jobs.map((job) => job.assetPublicId).toSet(),
-        {'picture-other', 'picture-cancelled'},
-      );
-
-      mediaStore.failRemove = false;
-      await queue.retryNow(ignoreBackoff: true);
-      expect(
-        mediaStore.load().jobs.map((job) => job.assetPublicId).toSet(),
-        {'picture-other'},
-      );
     });
   });
 }

@@ -9,7 +9,6 @@ import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/domain/folder.dart';
 import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/library_store/library_store_open.dart';
-import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus_library/icarus_library.dart';
@@ -68,10 +67,6 @@ void main() {
     ]);
     await openLibraryOnStore(
       container,
-      LibraryStoreLaunch.parse(
-        const [LibraryStoreLaunch.storeFlag],
-        mayShadow: true,
-      ),
       hiveDirectory: directory.path,
       allowsLocalLibrary: true,
       build: '',

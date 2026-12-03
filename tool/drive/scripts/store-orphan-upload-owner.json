@@ -13,7 +13,7 @@
   {"wait": 10},
   {"tapIcon": "x", "optional": true},
   {"waitSettled": 60},
-  {"storeExpect": true, "ifCloudStore": true},
+  {"storeExpect": true},
   {"writeText": "{run}", "file": "{out}/store-main/earlier-run.txt"},
   {"shareLink": "editor", "file": "{out}/edit-code.txt"},
   {"signal": "owner-ready"},

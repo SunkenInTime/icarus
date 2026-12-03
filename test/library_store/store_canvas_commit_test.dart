@@ -26,7 +26,6 @@ import 'package:icarus/library_store/call_governor.dart' show ReadOfList;
 import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/library_store_open.dart' show appCanRead;
 import 'package:icarus/library_store/cloud_sender_provider.dart';
-import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/library_store/store_pictures.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/page_copy_id.dart';
@@ -383,7 +382,6 @@ final class _Editor {
   final List<StoreCommitFace> faces;
 
   static _Editor over(World world, {bool pictures = false}) {
-    const cloud = CloudStoreSend(ownsEditor: true);
     TestWidgetsFlutterBinding.ensureInitialized();
     final server = _TwoStrategiesServer(world);
     final oldQueue = _OldQueueServer(IcarusConvexApi(server));
@@ -393,8 +391,6 @@ final class _Editor {
     final container = ProviderContainer(overrides: [
       storeEditNoticeProvider.overrideWithValue(
           (face) => told.add((faces..add(face)).last.runtimeType)),
-      libraryStoreSwitchProvider.overrideWithValue(const StoreSwitchStore()),
-      cloudStoreSwitchProvider.overrideWithValue(cloud),
       convexStrategyRepositoryProvider.overrideWithValue(oldQueue),
       storeRepositoryProvider.overrideWithValue(
         ConvexStrategyRepository.stamped(server),

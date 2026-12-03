@@ -31,7 +31,6 @@ import 'package:icarus/library_store/held_reads.dart'
 import 'package:icarus/library_store/landed_retiring.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/library_store/library_store_sqlite.dart';
-import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/library_store/server_rows.dart';
 import 'package:icarus/library_store/stall_exits.dart';
 import 'package:icarus/library_store/sender_store.dart';
@@ -2334,7 +2333,7 @@ final class CloudStoreLog {
     String folderName,
   ) async {
     final sender = _sending(c);
-    if (!isOn(c) || sender == null || expected.isEmpty) return const [];
+    if (sender == null || expected.isEmpty) return const [];
     final repository = c.read(convexStrategyRepositoryProvider);
     final inFolder = {
       for (final entry in await repository.fetchFolders())
@@ -2375,7 +2374,7 @@ final class CloudStoreLog {
 
   Future<List<CloudStoreLine>> beforeLosingAccess(ProviderContainer c) async {
     final sender = _sending(c);
-    if (!isOn(c) || sender == null || expected.isEmpty) return const [];
+    if (sender == null || expected.isEmpty) return const [];
     final named = [...expected];
     final names = named.map((wanted) => '"${wanted.name}"').join(', ');
     final deadline = DateTime.now().add(finalWait);
@@ -2428,11 +2427,7 @@ final class CloudStoreLog {
     );
   }
 
-  bool isOn(ProviderContainer c) =>
-      c.read(cloudStoreSwitchProvider) is CloudStoreSend;
-
   List<CloudStoreLine> drain(ProviderContainer c) {
-    if (!isOn(c)) return const [];
     return _senderDrain(c);
   }
 
@@ -2475,7 +2470,6 @@ final class CloudStoreLog {
     ProviderContainer c, {
     required DateTime lastStep,
   }) async {
-    if (!isOn(c)) return const [];
     return _senderEnd(c, lastStep);
   }
 
@@ -2695,7 +2689,6 @@ final class CloudStoreLog {
   }
 
   List<CloudStoreLine> closeFailed(ProviderContainer c, Object error) {
-    if (!isOn(c)) return const [];
     return [
       CloudStoreLine(
         'CLOUDSTORE closing the store failed: $error',
@@ -2705,7 +2698,6 @@ final class CloudStoreLog {
   }
 
   Future<List<CloudStoreLine>> readBack(ProviderContainer c) async {
-    if (!isOn(c)) return const [];
     return _heldAheadExcused(await _namedReadBack(
         c, expected, lagging, _comparedBeforeDeleting.length));
   }
@@ -2766,6 +2758,9 @@ Future<List<CloudStoreLine>> _compareWithServer(
     _ => null,
   };
   if (signedIn == null) {
+    if (expected.isEmpty && _storedCloudStrategies(store).isEmpty) {
+      return const [];
+    }
     return [
       CloudStoreLine(
         'CLOUDSTORE compared $when: nobody is signed in at the end, so the '

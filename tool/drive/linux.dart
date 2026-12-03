@@ -13,8 +13,7 @@ Windows with tool/drive/build.ps1 and run.ps1. tool/drive/README.md says more.
   dart tool/drive/linux.dart run --script FILE [--account EMAIL]
       [--companion FILE] [--companion-account EMAIL] [--exe DIR] [--out DIR]
       [--accounts-file FILE] [--accounts-host HOST] [--timeout-seconds N]
-      [--hive-store DIR] [--session-from FILE] [--library-store off|store]
-      [--cloud-store send|own] [--second-account EMAIL]
+      [--hive-store DIR] [--session-from FILE] [--second-account EMAIL]
       [--kill-after-seconds S] [--main-scope UNIT] [--companion-scope UNIT]
       [--ends-by close]
 
@@ -33,17 +32,11 @@ run     Runs --script, and --companion beside it when given, against the
         --hive-store starts the main instance on a copy of DIR, which is
         never opened itself. --session-from starts it signed in with the
         session a run before it saved (that run's session-main.json), so
-        it can start offline still signed in. --library-store passes --library-store=VALUE to
-        every instance. store moves the library into the store once, as the app will when it
-        runs on the store, and leaves the Hive files as they were; with
-        store, the run also fails when an instance's Hive library files
-        (strategy_box.hive, folder_box.hive) are not byte for byte what
-        they were when it started, or were absent then and exist after.
-        --cloud-store send passes --cloud-store=send to every instance: the
-        store reads the open cloud strategy and sends its queue to the
-        server. --cloud-store own does that too, and a cloud strategy
-        with nothing in the old outbox opens owned by the store, not
-        editable until the store takes its edits.
+        it can start offline still signed in. The run fails when an
+        instance's Hive library files (strategy_box.hive, folder_box.hive)
+        are not byte for byte what they were when it started, or were
+        absent then and exist after: the app copies them into the store
+        once and never writes them.
         --second-account gives the main instance a second account, which a
         {"signIn": "second"} step signs in to.
         --kill-after-seconds kills the main instance with SIGKILL S seconds
@@ -205,8 +198,6 @@ Future<void> main(List<String> args) async {
           'timeout-seconds',
           'hive-store',
           'session-from',
-          'library-store',
-          'cloud-store',
           'second-account',
           'kill-after-seconds',
           'main-scope',
@@ -289,27 +280,7 @@ class _Instance {
   final exited = Completer<int>();
 }
 
-List<String> storeArgs(Map<String, String> options) {
-  final libraryStore = options['library-store'];
-  if (libraryStore != null &&
-      !const {'off', 'store'}
-          .contains(libraryStore)) {
-    throw UsageError(
-      '--library-store is off or store, not "$libraryStore"',
-    );
-  }
-  final cloudStore = options['cloud-store'];
-  if (cloudStore != null && !const {'send', 'own'}.contains(cloudStore)) {
-    throw UsageError('--cloud-store is send or own, not "$cloudStore"');
-  }
-  return [
-    if (libraryStore != null) '--library-store=$libraryStore',
-    if (cloudStore != null) '--cloud-store=$cloudStore',
-  ];
-}
-
 Future<int> runScripts(Map<String, String> options) async {
-  final appArgs = storeArgs(options);
   final scriptPath =
       options['script'] ?? (throw UsageError('run needs --script; see --help'));
   final timeout = int.tryParse(options['timeout-seconds'] ?? '900') ??
@@ -452,15 +423,13 @@ Future<int> runScripts(Map<String, String> options) async {
     'close' => true,
     final other => throw UsageError('--ends-by is close, not "$other"'),
   };
-  final hiveLibrary = options['library-store'] == 'store'
-      ? {
-          for (final instance in instances)
-            for (final box in hiveLibraryFiles)
-              '${out.path}/store-${instance.name}/$box': _bytesOrNone(
-                File('${out.path}/store-${instance.name}/$box'),
-              ),
-        }
-      : const <String, List<int>?>{};
+  final hiveLibrary = {
+    for (final instance in instances)
+      for (final box in hiveLibraryFiles)
+        '${out.path}/store-${instance.name}/$box': _bytesOrNone(
+          File('${out.path}/store-${instance.name}/$box'),
+        ),
+  };
 
   try {
     screen = await _Screen.launch(out.path);
@@ -473,7 +442,6 @@ Future<int> runScripts(Map<String, String> options) async {
         run,
         display,
         passwords,
-        appArgs,
         scope: options['${instance.name}-scope'],
       );
     }
@@ -626,8 +594,7 @@ Future<void> _start(
   String out,
   String run,
   String display,
-  Map<String, String> passwords,
-  List<String> appArgs, {
+  Map<String, String> passwords, {
   String? scope,
 }) async {
   final name = instance.name;
@@ -637,7 +604,6 @@ Future<void> _start(
     'setsid',
     exe,
     '--hive-store-dir=$out/store-$name',
-    ...appArgs
   ];
   final process = await Process.start(
     scope == null ? command.first : 'systemd-run',

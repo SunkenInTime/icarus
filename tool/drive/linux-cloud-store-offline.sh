@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ $# -lt 3 ] || [ $# -gt 6 ]; then
-  echo "usage: $0 <exe dir> <new out dir> <account email> [script] [send] [store to start on]" >&2
+if [ $# -lt 3 ] || [ $# -gt 5 ]; then
+  echo "usage: $0 <exe dir> <new out dir> <account email> [script] [store to start on]" >&2
   exit 2
 fi
 exe=$(realpath "$1")
@@ -10,9 +10,8 @@ out=$(realpath -m "$2")
 account=$3
 repo=$(realpath "$(dirname "$0")/../..")
 script=$(realpath "${4:-$repo/tool/drive/scripts/cloud-store-send-offline.json}")
-mode=${5:-send}
 seed=()
-if [ $# -ge 6 ]; then seed=(--hive-store "$(realpath "$6")"); fi
+if [ $# -ge 5 ]; then seed=(--hive-store "$(realpath "$5")"); fi
 unit=icarus-cloud-store-offline-$$
 table=icarus_cloud_store_offline_$$
 parent=$(dirname "$out")
@@ -38,7 +37,7 @@ trap cleanup EXIT
 
 systemd-run --user --scope --unit="$unit" --quiet \
   dart "$repo/tool/drive/linux.dart" run --exe "$exe" --script "$script" \
-  --cloud-store "$mode" --account "$account" --out "$out" "${seed[@]}" \
+  --account "$account" --out "$out" "${seed[@]}" \
   > "$parent/$(basename "$out")-run.log" 2>&1 &
 run_pid=$!
 

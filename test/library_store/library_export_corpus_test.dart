@@ -14,7 +14,6 @@ import 'package:icarus/domain/folder.dart';
 import 'package:icarus/library_store/library_migration.dart';
 import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/library_store/library_store_open.dart';
-import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/library_store/store_library.dart';
 import 'package:icarus/migrations/hidden_folder_repair.dart';
 import 'package:icarus/providers/auth_provider.dart';
@@ -217,10 +216,6 @@ Future<void> _oneStore(Directory store, Directory root, _Totals totals) async {
     final starting = ProviderContainer();
     await openLibraryOnStore(
       starting,
-      LibraryStoreLaunch.parse(
-        const [LibraryStoreLaunch.storeFlag],
-        mayShadow: true,
-      ),
       hiveDirectory: onStore.path,
       allowsLocalLibrary: true,
       build: '',

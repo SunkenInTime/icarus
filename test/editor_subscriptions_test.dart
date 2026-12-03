@@ -10,7 +10,6 @@ import 'package:icarus/collab/page_slices.dart';
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
-import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
@@ -31,14 +30,6 @@ final _pageAParts = [
   'page:getFrame',
   for (final _ in pageSliceStarts(_pageAItems)) 'page:getElementSlice',
 ].join(',');
-
-final todaysCalls = [
-  'query strategy:getShell',
-  'query page:getSnapshot',
-  'subscribe strategy:getShell',
-  'subscribe page:getSnapshot',
-  'subscribeTogether $_pageAParts',
-];
 
 final stampedCalls = [
   'query strategy:getPageList',
@@ -63,9 +54,8 @@ void main() {
 
   setUp(freshServer);
 
-  ProviderContainer start({CloudStoreSwitch? cloud}) {
+  ProviderContainer start() {
     final container = ProviderContainer(overrides: [
-      if (cloud != null) cloudStoreSwitchProvider.overrideWithValue(cloud),
       convexStrategyRepositoryProvider.overrideWithValue(
         ConvexStrategyRepository(IcarusConvexApi(editorTransport)),
       ),
@@ -118,152 +108,102 @@ void main() {
     return shownIn(container);
   }
 
-  group('with the store switch off', () {
-    test(
-        'the editor makes today\'s calls, by name, and none through the '
-        'store\'s transport', () async {
-      final shown = await openThenTeammateEditsPageA(start());
-
-      expect(editorTransport.calls, todaysCalls);
-      expect(storeTransport.calls, isEmpty);
-      expect(shown?.activePage?.elements, hasLength(20));
-    });
-
-    for (final (where, args, mayShadow) in [
-      ('a native start with no switch', <String>[], true),
-      (
-        'a web start, even asked for the store',
-        ['--library-store=store', '--cloud-store=send'],
-        false,
-      ),
-    ]) {
-      test('$where hands the editor today\'s subscriptions', () async {
-        final cloud =
-            LibraryStoreLaunch.parse(args, mayShadow: mayShadow).cloud;
-        expect(cloud, isA<CloudStoreOff>());
-
-        await openThenTeammateEditsPageA(start(cloud: cloud));
-
-        expect(editorTransport.calls, todaysCalls);
-        expect(storeTransport.calls, isEmpty);
-      });
-    }
-  });
-
   group('with the store switch on', () {
     test(
         'a native start asked for the store watches the same queries '
         'stamped, and nothing through the editor\'s transport', () async {
-      final cloud = LibraryStoreLaunch.parse(
-        ['--library-store=store', '--cloud-store=send'],
-        mayShadow: true,
-      ).cloud;
-      expect(cloud, isA<CloudStoreSend>());
-
-      await openThenTeammateEditsPageA(start(cloud: cloud));
+      await openThenTeammateEditsPageA(start());
 
       expect(editorTransport.calls, isEmpty);
       expect(storeTransport.calls, stampedCalls);
     });
   });
 
-  for (final cloud in [const CloudStoreOff(), const CloudStoreSend()]) {
-    test(
-        'with the switch ${cloud is CloudStoreSend ? 'on' : 'off'}, the editor '
-        'shows a teammate\'s edits before and after the page is watched in '
-        'slices, and a new page in the shell', () async {
-      final container = start(cloud: cloud);
+  test(
+      'with the switch on, the editor '
+      'shows a teammate\'s edits before and after the page is watched in '
+      'slices, and a new page in the shell', () async {
+    final container = start();
 
-      final whole = await openThenTeammateEditsPageA(container);
-      expect(_revisionsOf(whole), {_id(1): 2});
+    final whole = await openThenTeammateEditsPageA(container);
+    expect(_revisionsOf(whole), {_id(1): 2});
 
-      final sliced = await thenTeammateEditsAgainAndAddsAPage(container);
-      expect(_revisionsOf(sliced), {_id(1): 2, _id(12): 2});
-      expect(sliced?.shell.pages.map((page) => page.publicId), [
-        'a',
-        'b',
-        'c',
-      ]);
-      final transport =
-          cloud is CloudStoreSend ? storeTransport : editorTransport;
-      expect(
-        transport.calls,
-        cloud is CloudStoreSend ? stampedCalls : todaysCalls,
-      );
-      expect(
-        {
-          for (final (name, args) in transport.watchedWith)
-            '$name ${args['accountSubject'] ?? 'without the account'}',
-        },
-        {
-          cloud is CloudStoreSend
-              ? 'strategy:getPageList account-a'
-              : 'strategy:getShell without the account',
-          for (final name in [
-            'page:getSnapshot',
-            'page:getFrame',
-            'page:getElementSlice',
-          ])
-            '$name ${cloud is CloudStoreSend ? 'account-a' : 'without the account'}',
-        },
-      );
-    });
-  }
+    final sliced = await thenTeammateEditsAgainAndAddsAPage(container);
+    expect(_revisionsOf(sliced), {_id(1): 2, _id(12): 2});
+    expect(sliced?.shell.pages.map((page) => page.publicId), [
+      'a',
+      'b',
+      'c',
+    ]);
+    final transport = storeTransport;
+    expect(
+      transport.calls,
+      stampedCalls,
+    );
+    expect(
+      {
+        for (final (name, args) in transport.watchedWith)
+          '$name ${args['accountSubject'] ?? 'without the account'}',
+      },
+      {
+        'strategy:getPageList account-a',
+        for (final name in [
+          'page:getSnapshot',
+          'page:getFrame',
+          'page:getElementSlice',
+        ])
+          '$name account-a',
+      },
+    );
+  });
 
-  for (final cloud in [const CloudStoreOff(), const CloudStoreSend()]) {
-    test(
-        'with the switch ${cloud is CloudStoreSend ? 'on' : 'off'}, an open '
-        'and a refresh read the shell from the query the editor watches, '
-        'and the page with the account its watch names', () async {
-      final container = start(cloud: cloud);
-      await openThenTeammateEditsPageA(container);
-      await container.read(remoteEditorSnapshotProvider.notifier).refresh();
-      await pumpEventQueue();
-      final transport =
-          cloud is CloudStoreSend ? storeTransport : editorTransport;
-      final shellQuery = cloud is CloudStoreSend
-          ? 'strategy:getPageList'
-          : 'strategy:getShell';
-      expect(
-        [
-          for (final call in transport.calls)
-            if (call.contains('strategy:')) call,
-        ],
-        [
-          'query $shellQuery',
-          '${cloud is CloudStoreSend ? 'subscribeStamped' : 'subscribe'} '
-              '$shellQuery',
-          'query $shellQuery',
-        ],
-      );
-      expect(
-        {
-          for (final (name, args) in transport.queriedWith)
-            if (name == shellQuery) args['accountSubject'],
-        },
-        {if (cloud is CloudStoreSend) 'account-a' else null},
-      );
-      expect(
-        {
-          for (final (name, args) in transport.queriedWith)
-            if (name == 'page:getSnapshot') args['accountSubject'],
-        },
-        {if (cloud is CloudStoreSend) 'account-a' else null},
-      );
-    });
-  }
+  test(
+      'with the switch on, an open '
+      'and a refresh read the shell from the query the editor watches, '
+      'and the page with the account its watch names', () async {
+    final container = start();
+    await openThenTeammateEditsPageA(container);
+    await container.read(remoteEditorSnapshotProvider.notifier).refresh();
+    await pumpEventQueue();
+    final transport = storeTransport;
+    const shellQuery = 'strategy:getPageList';
+    expect(
+      [
+        for (final call in transport.calls)
+          if (call.contains('strategy:')) call,
+      ],
+      [
+        'query $shellQuery',
+        'subscribeStamped '
+            '$shellQuery',
+        'query $shellQuery',
+      ],
+    );
+    expect(
+      {
+        for (final (name, args) in transport.queriedWith)
+          if (name == shellQuery) args['accountSubject'],
+      },
+      {'account-a'},
+    );
+    expect(
+      {
+        for (final (name, args) in transport.queriedWith)
+          if (name == 'page:getSnapshot') args['accountSubject'],
+      },
+      {'account-a'},
+    );
+  });
 
   group('a refused watch reaches the editor the same with either kind', () {
     Future<Outcome> refused(
-      CloudStoreSwitch cloud,
       String code,
       String watch,
     ) async {
       freshServer();
-      final container = start(cloud: cloud);
+      final container = start();
       await openThenTeammateEditsPageA(container);
-      final transport =
-          cloud is CloudStoreSend ? storeTransport : editorTransport;
+      final transport = storeTransport;
       final before = transport.calls.length;
       server.refuse(
         ConvexTransportError(rawCode: code, message: 'refused'),
@@ -342,8 +282,7 @@ void main() {
       ),
     ]) {
       test('$code on the $watch watch, the page watched in slices', () async {
-        expect(await refused(const CloudStoreOff(), code, watch), expected);
-        expect(await refused(const CloudStoreSend(), code, watch), expected);
+        expect(await refused(code, watch), expected);
       });
     }
   });

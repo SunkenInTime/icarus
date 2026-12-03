@@ -7,22 +7,16 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/library_store_open.dart';
-import 'package:icarus/library_store/library_store_switch.dart';
 import 'package:icarus_library/icarus_library.dart' show LibraryStore;
 
-typedef StoreStartup = ({
-  Future<LibraryStoreOpened>? opening,
-  bool cloudSends,
-});
+typedef StoreStartup = ({Future<LibraryStoreOpened>? opening});
 
 StoreStartup openStores(
-  ProviderContainer container,
-  LibraryStoreLaunch launch, {
+  ProviderContainer container, {
   required String? hiveDirectory,
   required String build,
   Future<LibraryStoreOpened>? alreadyOpening,
 }) {
-  final cloudSends = launch.cloud is CloudStoreSend;
   final StorePlace? place = kIsWeb
       ? const StoreDatabase(webLibraryStoreName)
       : switch (hiveDirectory) {
@@ -32,12 +26,10 @@ StoreStartup openStores(
   return (
     opening: alreadyOpening ??
         switch (place) {
-          final StorePlace place when cloudSends => container
-              .read(libraryStoreProvider.notifier)
-              .open(place, build: build),
-          _ => null,
+          final StorePlace place =>
+            container.read(libraryStoreProvider.notifier).open(place, build: build),
+          null => null,
         },
-    cloudSends: cloudSends,
   );
 }
 
@@ -46,11 +38,7 @@ void beginCloudSender(
   StoreStartup startup, {
   required String build,
 }) {
-  if (startup
-      case (
-        opening: final opening?,
-        cloudSends: true,
-      )) {
+  if (startup case (opening: final opening?)) {
     unawaited(
       container.read(cloudSenderProvider.notifier).noteOpening(opening),
     );

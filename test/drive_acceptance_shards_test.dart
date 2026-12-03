@@ -82,10 +82,6 @@ void main() {
     late Directory scratch;
     final (:set, :starts, plan: _, leftOut: _) =
         acceptanceSet(repo, onWindows: Platform.isWindows);
-    final plan = jsonDecode(
-      File('tool/drive/acceptance.json').readAsStringSync(),
-    ) as Map<String, Object?>;
-    final storeOnly = (plan['storeOnly']! as List).cast<String>().toSet();
     final chains = chainsOf(set, (name) => starts[name]!.before);
 
     setUp(() => scratch = Directory.systemTemp.createTempSync('parts-'));
@@ -96,25 +92,17 @@ void main() {
         for (final chain in shardOf(chains, k, n)) ...chain,
       ];
       final folder = Directory('${scratch.path}/part-$k')..createSync();
-      bool alone(String name) => storeOnly.contains(name);
       File('${folder.path}/verdicts.json').writeAsStringSync(jsonEncode({
         'shard': '$k/$n',
         'scripts': scripts,
-        'cleanInBoth': [
+        'clean': [
           for (final name in scripts)
-            if (!alone(name) && !failing.contains(name)) name,
+            if (!failing.contains(name)) name,
         ],
-        'failingInBoth': [
+        'failing': [
           for (final name in scripts)
-            if (!alone(name) && failing.contains(name)) name,
+            if (failing.contains(name)) name,
         ],
-        'failingOnlyOnTheStore': const <String>[],
-        'failingOnlyOnHive': const <String>[],
-        'storeAloneClean': [
-          for (final name in scripts)
-            if (alone(name)) name,
-        ],
-        'storeAloneFailing': const <String>[],
       }));
       return folder.path;
     }
@@ -155,16 +143,14 @@ void main() {
     });
 
     test('a failing script in one part fails the whole and is named', () {
-      final failing = chains
-          .map((chain) => chain.first)
-          .firstWhere((name) => !storeOnly.contains(name));
+      final failing = chains.first.first;
       final (:report, :clean) = combineParts(
         [for (var k = 1; k <= 4; k++) part(k, 4, failing: {failing})],
         repo,
       );
 
       expect(clean, isFalse);
-      expect(report, contains('failing in both: 1 ($failing)'));
+      expect(report, contains('failing: 1 ($failing)'));
     });
   });
 }

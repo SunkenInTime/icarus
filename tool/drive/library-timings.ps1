@@ -16,10 +16,10 @@ $run = Join-Path $PSScriptRoot 'run.ps1'
 $pattern = 'FIRSTFRAME|STORE move|STORE library|MEMORY|SAVETIME|BACKUPTIME|OPENFRAME summary|FRAMES library-scroll n=|SUMMARY'
 $failed = @()
 
-function Start-Run([string]$label, [string]$script, [string]$store, [string]$mode) {
+function Start-Run([string]$label, [string]$script, [string]$store) {
   $runOut = Join-Path $Out $label
   $said = & powershell -NoProfile -ExecutionPolicy Bypass -File $run -Exe $Exe -Script $script `
-    -LibraryStore $mode -HiveStore $store -Out $runOut
+    -HiveStore $store -Out $runOut
   $exit = $LASTEXITCODE
   if ($exit -ne 0) {
     "== $label FAILED (run.ps1 exited $exit); its numbers do not count"
@@ -34,12 +34,11 @@ function Start-Run([string]$label, [string]$script, [string]$store, [string]$mod
 foreach ($library in $Library) {
   $name = Split-Path -Leaf $library
   $migrated = Join-Path $Out "$name-migrated\store-main"
-  Start-Run "$name-migrated" $copyOnly $library 'store'
+  Start-Run "$name-migrated" $copyOnly $library
   for ($round = 1; $round -le $Rounds; $round++) {
-    Start-Run "$name-hive-$round" $timings $library 'off'
-    Start-Run "$name-store-copy-$round" $timings $library 'store'
+    Start-Run "$name-store-copy-$round" $timings $library
     if ($failed -notcontains "$name-migrated") {
-      Start-Run "$name-store-after-copy-$round" $timings $migrated 'store'
+      Start-Run "$name-store-after-copy-$round" $timings $migrated
     }
   }
 }
