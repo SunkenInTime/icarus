@@ -2476,7 +2476,7 @@ class StrategyImportExportService {
 
   /// The local library as it is on disk, whichever store the screen shows.
   _ExportLibrary _localLibraryForExport() {
-    if (LocalLibrary.source is LibraryNotOpened) {
+    if (LocalLibrary.source case LibraryNotOpened() || NoLocalLibrary()) {
       throw const LibraryNotOpenedExport();
     }
     return _localLibraryOnDisk();
@@ -2886,7 +2886,7 @@ class StrategyImportExportService {
     Directory? saveDir,
     String? outputFilePath,
   }) async {
-    if (LocalLibrary.source is LibraryNotOpened) {
+    if (LocalLibrary.source case LibraryNotOpened() || NoLocalLibrary()) {
       throw const LibraryNotOpenedExport();
     }
     final StrategyData? strategy =
