@@ -1,12 +1,10 @@
 import 'dart:convert';
 
-import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:icarus/const/drawing_element.dart';
 import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/settings.dart';
-import 'package:icarus/const/maps.dart';
 import 'package:icarus/domain/folder.dart';
 import 'package:icarus/library_rows/strategy_comparison.dart';
 import 'package:icarus/library_store/library_migration.dart';
@@ -14,9 +12,7 @@ import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/library_store/store_library.dart';
 import 'package:icarus/library_store/stored_strategy.dart';
 import 'package:icarus/strategy/local_library.dart';
-import 'package:icarus/widgets/library_entries.dart';
 import 'package:icarus/strategy/local_library_view.dart';
-import 'package:icarus/providers/strategy_filter_provider.dart';
 import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus_library/icarus_library.dart';
@@ -101,15 +97,6 @@ _Seen _seen() => (
       folders: _foldersOf(const LocalLibrary().storedFolders),
     );
 
-String _hiveOnDisk() => jsonEncode({
-      'strategies': {
-        for (final strategy
-            in Hive.box<StrategyData>(HiveBoxNames.strategiesBox).values)
-          strategy.id: strategyFingerprint(strategy),
-      },
-      'folders': _foldersOf(Hive.box<Folder>(HiveBoxNames.foldersBox).values),
-    });
-
 void _expectSame(_Seen actual, _Seen expected, String step) {
   expect(actual.strategies.keys, expected.strategies.keys, reason: step);
   for (final MapEntry(key: id, value: strategy)
@@ -123,73 +110,6 @@ void _expectSame(_Seen actual, _Seen expected, String step) {
   expect(actual.folders, expected.folders, reason: step);
 }
 
-typedef _Step = (String, Future<LibraryWrite> Function(LocalLibrary library));
-
-final List<_Step> _everyWrite = [
-  ('add a folder', (library) => library.addFolder(_folder('f3'))),
-  (
-    'add a child folder',
-    (library) => library.addFolder(_folder('f4', parentId: 'f3')),
-  ),
-  (
-    'add a strategy',
-    (library) => library.addStrategy(_strategy('n', folderId: 'f3')),
-  ),
-  (
-    'rename a strategy',
-    (library) =>
-        library.renameStrategy(library.storedStrategy('a')!, 'Renamed'),
-  ),
-  (
-    'move a strategy into a folder',
-    (library) => library.moveStrategy(library.storedStrategy('b')!, 'f4'),
-  ),
-  (
-    'move a strategy to the top',
-    (library) => library.moveStrategy(library.storedStrategy('c')!, null),
-  ),
-  (
-    'change pages',
-    (library) => library.changePages(_strategy('c', pages: 3)),
-  ),
-  (
-    'save fields',
-    (library) => library.saveStrategyFields(
-          library.storedStrategy('a')!.copyWith(mapData: MapValue.haven),
-        ),
-  ),
-  (
-    'restyle a folder',
-    (library) => library.restyleFolder(
-          library.storedFolder('folder-1')!,
-          name: 'Restyled',
-          iconId: 3,
-          customColor: const Color(0xff112233),
-          color: FolderColor.custom,
-        ),
-  ),
-  (
-    'move a folder to the top',
-    (library) => library.moveFolder(library.storedFolder('folder-2')!, null),
-  ),
-  ('delete a strategy', (library) => library.deleteStrategy('a')),
-  (
-    'delete a strategy that is not there',
-    (library) => library.deleteStrategy('never-there'),
-  ),
-  (
-    'delete folders with their strategies',
-    (library) => library.deleteFoldersWithStrategies(
-          folderIds: ['f3', 'f4'],
-          strategyIds: ['n', 'b'],
-        ),
-  ),
-  (
-    'delete a folder that is not there',
-    (library) => library.deleteFolder('never-there'),
-  ),
-];
-
 Future<StoreLibrary> _loaded(LibraryStore store, {List<String>? lost}) async =>
     switch (await StoreLibrary.load(store, lost: (why) => lost?.add(why))) {
       StoreLibraryLoaded(:final library) => library,
@@ -200,7 +120,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(openUnitHive);
   tearDown(() async {
-    LocalLibrary.source = const LibraryInHive();
+    LocalLibrary.source = const NoLocalLibrary();
     await closeUnitHive();
   });
 
@@ -230,36 +150,6 @@ void main() {
       folders: _foldersOf(library.folders.values),
     );
   }
-
-  test(
-      'after every write the library on the store is the library in Hive, '
-      'and the store holds it after a reopen; Hive is not written', () async {
-    await _library();
-    await StrategyMigrator.migrateAllStrategies();
-    final inHive = <_Seen>[];
-    for (final (_, write) in _everyWrite) {
-      (await write(const LocalLibrary())).orThrow();
-      inHive.add(_seen());
-    }
-
-    await Hive.close();
-    await openUnitHive();
-    await _library();
-    final hiveBefore = _hiveOnDisk();
-    final storage = MemoryStorage();
-    final store = await moved(MemoryEngine(storage));
-    LocalLibrary.source = LibraryInStore(await _loaded(store));
-    await StrategyMigrator.migrateAllStrategies();
-    for (final (index, (step, write)) in _everyWrite.indexed) {
-      (await write(const LocalLibrary())).orThrow();
-      _expectSame(_seen(), inHive[index], step);
-    }
-    await store.close();
-
-    _expectSame(await reopened(storage), inHive.last, 'after a reopen');
-    LocalLibrary.source = const LibraryInHive();
-    expect(_hiveOnDisk(), hiveBefore);
-  });
 
   test(
       'a load that stops part way holds nothing it read ahead: every '
@@ -425,69 +315,6 @@ void main() {
       hasLength(3),
     );
     await store.close();
-  });
-
-  test(
-      'with the library sorted by last edited, renaming one strategy and '
-      'moving another leaves the order as it was, on Hive and on the store '
-      'alike', () async {
-    final folders = Hive.box<Folder>(HiveBoxNames.foldersBox);
-    await folders.put('folder-1', _folder('folder-1'));
-    final strategies = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
-    for (final (index, id) in ['x', 'y', 'z'].indexed) {
-      await strategies.put(
-        id,
-        _strategy(id).copyWith(lastEdited: DateTime.utc(2026, 3, 1 + index)),
-      );
-    }
-    final byLastEdited = StrategyFilterState(
-      sortBy: SortBy.dateUpdated,
-      sortOrder: SortOrder.descending,
-    );
-    List<String> order() => [
-          for (final row in sortLibraryStrategies([
-            for (final strategy in LocalLibraryView().strategies.value)
-              LibraryStrategyRow.local(strategy, showDeviceBadge: false),
-          ], byLastEdited))
-            row.id,
-        ];
-    Future<(List<String>, List<String>)> aroundRenameAndMove() async {
-      const library = LocalLibrary();
-      final before = order();
-      (await library.renameStrategy(library.storedStrategy('y')!, 'Renamed'))
-          .orThrow();
-      (await library.moveStrategy(library.storedStrategy('z')!, 'folder-1'))
-          .orThrow();
-      return (before, order());
-    }
-
-    LocalLibrary.source = const LibraryInHive();
-    final hive = await aroundRenameAndMove();
-    await strategies.put(
-        'y',
-        _strategy('y').copyWith(
-          lastEdited: DateTime.utc(2026, 3, 2),
-        ));
-    await strategies.put(
-        'z',
-        _strategy('z').copyWith(
-          lastEdited: DateTime.utc(2026, 3, 3),
-        ));
-    final storage = MemoryStorage();
-    final store = await moved(MemoryEngine(storage));
-    LocalLibrary.source = LibraryInStore(await _loaded(store));
-    final onStore = await aroundRenameAndMove();
-    await store.close();
-    final reopened = await _open(MemoryEngine(storage));
-    LocalLibrary.source = LibraryInStore(await _loaded(reopened));
-    final afterReopen = order();
-    await reopened.close();
-
-    expect(hive.$1, ['z', 'y', 'x']);
-    expect(hive.$2, hive.$1);
-    expect(onStore.$1, hive.$1);
-    expect(onStore.$2, hive.$2);
-    expect(afterReopen, hive.$2);
   });
 
   test(

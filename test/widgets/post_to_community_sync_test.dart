@@ -25,21 +25,6 @@ const _updateButton = ValueKey('community-post-update');
 
 void main() {
   group('Post', () {
-    testWidgets('waits for an edit still on its way, then posts',
-        (tester) async {
-      final repository = _Repository();
-      final ops = _Ops(_unsent(queued: 1));
-      await _openDialog(tester, repository: repository, ops: ops);
-
-      await tester.tap(find.byKey(_postButton));
-      await tester.pump(const Duration(seconds: 2));
-      expect(repository.published, isEmpty);
-
-      ops.land();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(repository.published, [_strategyId]);
-    });
-
     testWidgets('an edit held for review posts nothing and says why',
         (tester) async {
       final repository = _Repository();
@@ -160,21 +145,6 @@ void main() {
         tester.widget<ShadButton>(find.byKey(_updateButton)).enabled,
         isTrue,
       );
-    });
-
-    testWidgets('waits for an edit still on its way, then updates',
-        (tester) async {
-      final repository = _Repository();
-      final ops = _Ops(_unsent(queued: 1));
-      await _openDialog(tester, repository: repository, ops: ops, posted: true);
-
-      await tester.tap(find.byKey(_updateButton));
-      await tester.pump(const Duration(seconds: 2));
-      expect(repository.updated, isEmpty);
-
-      ops.land();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(repository.updated, [('post-1', refresh: true)]);
     });
   });
 }

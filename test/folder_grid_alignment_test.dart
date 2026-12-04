@@ -17,6 +17,9 @@ import 'package:icarus/widgets/folder_content.dart';
 import 'package:icarus/widgets/strategy_tile/strategy_tile.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
+import 'library_store/unit_harness.dart'
+    show closeStoreLibraries, storedFolders, storedStrategies, useStoreLibrary;
+
 void main() {
   late Directory hiveDir;
 
@@ -24,13 +27,12 @@ void main() {
     hiveDir = await Directory.systemTemp.createTemp('icarus_grid_alignment');
     Hive.init(hiveDir.path);
     registerIcarusAdapters(Hive);
-    await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
     await Hive.openBox<int>(HiveBoxNames.pinnedItemsBox);
     await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
+    await useStoreLibrary();
 
-    final folders = Hive.box<Folder>(HiveBoxNames.foldersBox);
-    final strategies = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
+    const folders = storedFolders;
+    const strategies = storedStrategies;
     for (var i = 0; i < 9; i++) {
       final folder = Folder(
         name: 'Folder $i',
@@ -42,7 +44,7 @@ void main() {
         id: 'strategy-$i',
         name: 'Strategy $i',
         mapData: MapValue.ascent,
-        versionNumber: 1,
+        versionNumber: Settings.versionNumber,
         lastEdited: DateTime.utc(2026, 2, 1 + i),
         folderID: null,
       );
@@ -51,6 +53,7 @@ void main() {
   });
 
   tearDownAll(() async {
+    await closeStoreLibraries();
     await Hive.deleteFromDisk();
     await hiveDir.delete(recursive: true);
   });

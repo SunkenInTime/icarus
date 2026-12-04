@@ -92,10 +92,29 @@ Future<
   try {
     _useSupportDirectory(scratch);
     await openScratchHive(scratch);
-    await StrategyMigrator.migrateAllStrategies();
-    final strategies = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
-    final folders = Hive.box<Folder>(HiveBoxNames.foldersBox);
-    await moveOrphansToTopLevel();
+    final strategyBox = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
+    final folderBox = Hive.box<Folder>(HiveBoxNames.foldersBox);
+    final strategies = <Object, StrategyData>{
+      for (final key in strategyBox.keys) key as Object: strategyBox.get(key)!,
+    };
+    for (final strategy in [...strategies.values]) {
+      final migrated = StrategyMigrator.migrateToCurrentVersion(
+        await StrategyMigrator.migrateLegacyData(strategy),
+      );
+      if (migrated != strategy) strategies[migrated.id] = migrated;
+    }
+    final folders = <Object, Folder>{
+      for (final key in folderBox.keys) key as Object: folderBox.get(key)!,
+    };
+    bool holdsFolder(String id) => folders.containsKey(id);
+    for (final folder
+        in foldersUnderMissingParents([...folders.values], holdsFolder)) {
+      folder.parentID = null;
+    }
+    for (final strategy
+        in strategiesInMissingFolders([...strategies.values], holdsFolder)) {
+      strategy.folderID = null;
+    }
     final shown = (
       strategies: {
         for (final strategy in strategies.values)

@@ -28,6 +28,8 @@ import 'package:icarus/replay/replay_playback.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 
 import 'replay_test_support.dart';
+import 'library_store/unit_harness.dart'
+    show closeStoreLibraries, storedStrategies, useStoreLibrary;
 
 ReplayFrame frame({Offset position = const Offset(500, 500)}) => ReplayFrame(
       timeMs: 1000,
@@ -49,7 +51,7 @@ ReplayFrame frame({Offset position = const Offset(500, 500)}) => ReplayFrame(
 
 void main() {
   late Directory temp;
-  late Box<StrategyData> box;
+  const box = storedStrategies;
 
   setUpAll(() async {
     temp = await Directory.systemTemp.createTemp('icarus-replay-capture');
@@ -57,10 +59,8 @@ void main() {
     registerIcarusAdapters(Hive);
   });
 
-  setUp(() async {
-    box = await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    await box.clear();
-  });
+  setUp(useStoreLibrary);
+  tearDown(closeStoreLibraries);
 
   tearDownAll(() async {
     await Hive.close();
@@ -99,14 +99,14 @@ void main() {
       final session = capture();
 
       await session.capture(
-        ReplayFrame(
+        const ReplayFrame(
           timeMs: 1000,
           round: null,
           isAttack: true,
-          agents: const [],
-          abilities: const [],
-          utilities: const [],
-          doors: const {'lotus-c': 0.5},
+          agents: [],
+          abilities: [],
+          utilities: [],
+          doors: {'lotus-c': 0.5},
         ),
         pageName: 'Round 1 · 0:10',
       );

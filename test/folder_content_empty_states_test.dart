@@ -9,11 +9,13 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/hive/hive_registration.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/folder_provider.dart';
-import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/widgets/folder_card.dart';
 import 'package:icarus/widgets/folder_content.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+
+import 'library_store/unit_harness.dart'
+    show closeStoreLibraries, storedFolders, useStoreLibrary;
 
 void main() {
   late Directory hiveDir;
@@ -22,17 +24,17 @@ void main() {
     hiveDir = await Directory.systemTemp.createTemp('icarus_empty_states');
     Hive.init(hiveDir.path);
     registerIcarusAdapters(Hive);
-    await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
     await Hive.openBox<int>(HiveBoxNames.pinnedItemsBox);
     await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
   });
 
   setUp(() async {
-    await Hive.box<Folder>(HiveBoxNames.foldersBox).clear();
+    await closeStoreLibraries();
+    await useStoreLibrary();
   });
 
   tearDownAll(() async {
+    await closeStoreLibraries();
     await Hive.deleteFromDisk();
     await hiveDir.delete(recursive: true);
   });
@@ -61,7 +63,7 @@ void main() {
         id: 'team',
         dateCreated: DateTime.utc(2026, 1, 1),
       );
-      await Hive.box<Folder>(HiveBoxNames.foldersBox).put(folder.id, folder);
+      await storedFolders.put(folder.id, folder);
     });
 
     await pumpRoot(tester, () {});

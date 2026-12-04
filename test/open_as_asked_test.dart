@@ -1,11 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hive_ce/hive.dart';
+import 'package:icarus/domain/folder.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/const/agents.dart';
-import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
@@ -53,8 +52,7 @@ final class _CountingRemote extends RemoteEditorSnapshotNotifier {
 
 Future<StrategyData> _stored(String id) async {
   final strategy = generatedStrategy(Optionals.set).copyWith(id: id, name: id);
-  await Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
-      .put(strategy.id, strategy);
+  await storedStrategies.put(strategy.id, strategy);
   return strategy;
 }
 
@@ -74,7 +72,13 @@ void main() {
     container.read(strategyProvider);
     strategies = counting;
   });
-  setUp(openUnitHive);
+  setUp(() async {
+    await openUnitHive();
+    await storedFolders.put(
+      'folder-1',
+      Folder(name: 'folder-1', id: 'folder-1', dateCreated: DateTime.utc(2025)),
+    );
+  });
   tearDown(() async {
     expect(strategies.closeStrategy(asked: strategies.askedByTheUserNow()),
         isA<Changed>());
@@ -204,7 +208,7 @@ void main() {
       expect(container.read(strategySaveStateProvider).isDirty, isTrue);
       await strategies.forceSaveNow('opened-since');
       expect(
-        Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
+        storedStrategies
             .get('opened-since')!
             .pages
             .expand((page) => page.agentData)

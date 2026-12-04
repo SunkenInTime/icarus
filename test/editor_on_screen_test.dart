@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:icarus/domain/folder.dart';
 import 'package:icarus/strategy/autosave_before_exit.dart';
 import 'package:icarus/widgets/strategy_tile/strategy_tile.dart';
 import 'package:icarus/strategy/local_library_view.dart';
@@ -14,7 +15,6 @@ import 'package:icarus/const/agents.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hive_ce/hive.dart';
 import 'package:icarus/const/app_navigator.dart';
 import 'package:icarus/widgets/replay/replay_match_card.dart';
 import 'package:icarus/replay/replay_playback.dart';
@@ -38,7 +38,6 @@ import 'package:icarus/collab/community_repository.dart';
 import 'package:icarus/widgets/mouse_navigation.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/collab/community_models.dart';
-import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
@@ -92,8 +91,14 @@ List<bool> _preventClose(List<MethodCall> calls) => [
 Future<void> _stored(String id, {DateTime? lastEdited}) async {
   final strategy = generatedStrategy(Optionals.set)
       .copyWith(id: id, name: id, lastEdited: lastEdited);
-  await Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
-      .put(strategy.id, strategy);
+  if (strategy.folderID case final folderId?
+      when !storedFolders.containsKey(folderId)) {
+    await storedFolders.put(
+      folderId,
+      Folder(name: folderId, id: folderId, dateCreated: DateTime.utc(2025)),
+    );
+  }
+  await storedStrategies.put(strategy.id, strategy);
 }
 
 final _cloudReady = StateProvider<bool?>((ref) => null);
@@ -512,8 +517,7 @@ void main() {
       contains('placed-on-opened-since'),
     );
     await tester.runAsync(() => strategies.forceSaveNow('opened-since'));
-    final saved =
-        Hive.box<StrategyData>(HiveBoxNames.strategiesBox).get('opened-since')!;
+    final saved = storedStrategies.get('opened-since')!;
     expect(
       saved.pages.expand((page) => page.agentData).map((agent) => agent.id),
       contains('placed-on-opened-since'),
@@ -571,7 +575,7 @@ void main() {
         contains('placed-on-$id'));
     await tester.runAsync(() => strategies.forceSaveNow(id));
     expect(
-      Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
+      storedStrategies
           .get(id)!
           .pages
           .expand((page) => page.agentData)

@@ -7,11 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:hive_ce/src/binary/binary_writer_impl.dart';
+import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/drawing_element.dart';
-import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/map_doors.dart';
 import 'package:icarus/const/placed_classes.dart';
@@ -27,7 +27,6 @@ import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
-import 'package:icarus/strategy/strategy_models.dart';
 
 import '../library_rows/generated_strategies.dart';
 import 'unit_harness.dart';
@@ -522,7 +521,7 @@ Set<String> _publicMethods(String path) {
 
 Uint8List _hiveBytes(String id) {
   final writer = BinaryWriterImpl(Hive)
-    ..write(Hive.box<StrategyData>(HiveBoxNames.strategiesBox).get(id));
+    ..write(const LocalLibrary().storedStrategy(id));
   return writer.toBytes();
 }
 
@@ -573,7 +572,7 @@ void main() {
     for (final MapEntry(key: name, value: edit) in edits.entries) {
       test(
           '${path.split('/').last} $name, then undo and redo, leaves the '
-          'record Hive holds for the strategy byte for byte as it was',
+          'record the library holds for the strategy byte for byte as it was',
           () async {
         opened += 1;
         final id = 'untouched-$opened';

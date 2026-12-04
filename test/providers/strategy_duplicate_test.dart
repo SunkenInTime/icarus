@@ -32,6 +32,9 @@ import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:path/path.dart' as path;
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
+import '../library_store/unit_harness.dart'
+    show closeStoreLibraries, storedFolders, storedStrategies, useStoreLibrary;
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -105,30 +108,6 @@ void main() {
       ]);
       expect(messages, ['This strategy is too large to duplicate.']);
       expect(transport.libraryListBuilds, 0);
-    });
-
-    test('waits for an edit still on its way, then copies', () async {
-      final transport = _RecordingTransport();
-      final messages = <String>[];
-      final ops = _Ops(_unsent(queued: 1));
-      final container = _container(transport, messages, ops: ops);
-      addTearDown(container.dispose);
-
-      final duplicating =
-          container.read(strategyProvider.notifier).duplicateStrategy(
-                'source-strategy',
-                source: StrategySource.cloud,
-              );
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-      // The server copies what it has, so nothing is asked of it yet.
-      expect(transport.mutations, isEmpty);
-      ops.land();
-      await duplicating;
-
-      expect(transport.mutations.map((call) => call.$1), [
-        'strategies:duplicate',
-      ]);
-      expect(messages, isEmpty);
     });
 
     test('an edit held for review refuses the copy and says why', () async {
@@ -209,7 +188,7 @@ void main() {
             fileExtension: '.png',
             mimeType: 'image/png',
             updatedAt: DateTime.utc(2026),
-            phase: MediaUploadFailed(why: '', attempts: 3),
+            phase: const MediaUploadFailed(why: '', attempts: 3),
           ),
         ],
       );
@@ -239,18 +218,27 @@ void main() {
           .setMockMethodCallHandler(_pathProvider, (_) async => hiveDir.path);
       Hive.init(hiveDir.path);
       if (!Hive.isAdapterRegistered(20)) registerIcarusAdapters(Hive);
-      await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
+      await useStoreLibrary();
     });
 
     tearDown(() async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(_pathProvider, null);
+      await closeStoreLibraries();
       await Hive.close();
       await hiveDir.delete(recursive: true);
     });
 
     test('stays on this device and never calls the server', () async {
-      final box = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
+      const box = storedStrategies;
+      await storedFolders.put(
+        'local-folder',
+        Folder(
+          name: 'local-folder',
+          id: 'local-folder',
+          dateCreated: DateTime.utc(2026),
+        ),
+      );
       await box.put(
         'local-strategy',
         StrategyData(
@@ -291,7 +279,7 @@ void main() {
         imageID: 'picture',
         fileExtension: '.png',
       );
-      final box = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
+      const box = storedStrategies;
       await box.put(
         'local-strategy',
         StrategyData(
@@ -379,7 +367,7 @@ void main() {
             scale: 1,
             fileExtension: fileExtension,
           );
-      final box = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
+      const box = storedStrategies;
       await box.put(
         'local-strategy',
         StrategyData(

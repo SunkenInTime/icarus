@@ -21,17 +21,21 @@ import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/const/utilities.dart';
-import 'package:icarus/domain/folder.dart';
 import 'package:icarus/hive/hive_registration.dart';
 import 'package:icarus/providers/action_history_models.dart';
 import 'package:icarus/providers/auth_provider.dart';
-import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/strategy/strategy_import_export.dart';
 import 'package:icarus/strategy/strategy_migrator.dart';
+import 'library_store/unit_harness.dart'
+    show
+        closeStoreLibraries,
+        reloadStoreLibrary,
+        storedStrategies,
+        useStoreLibrary;
 
 const _door = 'summit-mid';
 
@@ -311,11 +315,13 @@ void main() {
     );
   });
 
-  test('Hive reopen, a real .ica and a library backup round-trip it', () async {
+  test('a library reload, a real .ica and a library backup round-trip it',
+      () async {
     final directory = await Directory.systemTemp.createTemp('icarus-door-');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(_pathProvider, (_) async => directory.path);
+    messenger.setMockMethodCallHandler(
+        _pathProvider, (_) async => directory.path);
     addTearDown(() => messenger.setMockMethodCallHandler(_pathProvider, null));
     Hive.init(directory.path);
     final container = ProviderContainer(
@@ -323,18 +329,18 @@ void main() {
     );
     addTearDown(() async {
       container.dispose();
+      await closeStoreLibraries();
       await Hive.close();
       await directory.delete(recursive: true);
     });
-    var box = await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
     await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
     await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
     await Hive.openBox<bool>(HiveBoxNames.favoriteAgentsBox);
+    await useStoreLibrary();
+    const box = storedStrategies;
     await MapThemeProfilesProvider.bootstrap();
     await box.put('door-strategy', _strategy());
-    await box.close();
-    box = await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
+    await reloadStoreLibrary();
     _expectDoors(box.get('door-strategy')!);
 
     final service = StrategyImportExportService(container);

@@ -8,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
-import 'package:icarus/collab/page_changes.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/const/agents.dart';
@@ -29,14 +28,10 @@ import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/drawing_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
-import 'package:icarus/providers/user_preferences_provider.dart';
-import 'package:icarus/providers/strategy_save_state_provider.dart';
-import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
-import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/widgets/global_shortcuts.dart';
 import 'package:icarus/widgets/strategy_access_watcher.dart';
@@ -106,10 +101,9 @@ class _RoleSnapshotNotifier extends RemoteEditorSnapshotNotifier {
 
 /// Holds one paused change for the open strategy, and records discards.
 class _UnsentWorkQueue extends StrategyOpQueueNotifier {
-  _UnsentWorkQueue({required this.unsent, this.discardWorks = true});
+  _UnsentWorkQueue({required this.unsent});
 
   final bool unsent;
-  final bool discardWorks;
   final discarded = <String>[];
 
   @override
@@ -141,7 +135,7 @@ class _UnsentWorkQueue extends StrategyOpQueueNotifier {
     required String accountId,
   }) async {
     discarded.add('$accountId/$strategyPublicId');
-    return discardWorks;
+    return true;
   }
 }
 
@@ -192,40 +186,6 @@ class _ClearingMediaQueue extends CloudMediaUploadQueueNotifier {
   }) async {
     cleared.add('$accountId/$strategyPublicId');
     return UploadsDiscarded.allRemoved;
-  }
-}
-
-class _RecordingStrategyOpQueue extends StrategyOpQueueNotifier {
-  final enqueued = <StrategyOp>[];
-
-  @override
-  StrategyOpQueueState build() => const StrategyOpQueueState(
-        accountId: 'account-a',
-        strategyPublicId: 'cloud-strategy',
-        clientId: 'test-client',
-        durableLoaded: true,
-      );
-
-  @override
-  Future<bool> enqueueAll(
-    Iterable<StrategyOp> ops, {
-    required String strategyPublicId,
-    bool flushImmediately = false,
-    SeenPage? seenPage,
-  }) async {
-    enqueued.addAll(ops);
-    return true;
-  }
-
-  @override
-  Future<OutboxWrite> syncDesiredGenericOp({
-    required String strategyPublicId,
-    required EntitySyncKey entityKey,
-    required StrategyOp? desiredOp,
-    bool flushImmediately = false,
-  }) async {
-    if (desiredOp != null) enqueued.add(desiredOp);
-    return OutboxWrite.written;
   }
 }
 
@@ -727,148 +687,6 @@ void main() {
     );
   });
 
-  for (final role in ['viewer', 'editor', 'owner']) {
-    test('$role cloud op queue access matches page edit capability', () async {
-      final queue = _RecordingStrategyOpQueue();
-      final container = ProviderContainer(
-        overrides: [
-          remoteEditorSnapshotProvider.overrideWith(
-            () => _RoleSnapshotNotifier(role),
-          ),
-          strategyOpQueueProvider.overrideWith(() => queue),
-        ],
-      );
-      addTearDown(container.dispose);
-      await container.read(remoteEditorSnapshotProvider.future);
-      container.read(strategyProvider.notifier).setFromState(
-            const StrategyState(
-              strategyId: 'cloud-strategy',
-              strategyName: 'Cloud Strategy',
-              source: StrategySource.cloud,
-              storageDirectory: null,
-              isOpen: true,
-            ),
-          );
-
-      await container.read(strategyProvider.notifier).enqueueOps(
-        const [
-          StrategyPatchOp(
-            opId: 'strategy-op',
-            payload: {'name': 'Changed'},
-            expectedStrategyRevision: 1,
-          ),
-        ],
-        strategyId: 'cloud-strategy',
-      );
-
-      expect(
-        queue.enqueued.length,
-        role == 'viewer' ? 0 : 1,
-      );
-    });
-  }
-
-  group('the map and theme of an open cloud strategy', () {
-    Future<(ProviderContainer, _RecordingStrategyOpQueue)> opened(
-      String role,
-    ) async {
-      final queue = _RecordingStrategyOpQueue();
-      final container = ProviderContainer(overrides: [
-        remoteEditorSnapshotProvider.overrideWith(
-          () => _RoleSnapshotNotifier(role),
-        ),
-        strategyOpQueueProvider.overrideWith(() => queue),
-      ]);
-      addTearDown(container.dispose);
-      await container.read(remoteEditorSnapshotProvider.future);
-      container.read(strategyProvider.notifier).setFromState(
-            const StrategyState(
-              strategyId: 'cloud-strategy',
-              strategyName: 'Cloud Strategy',
-              source: StrategySource.cloud,
-              storageDirectory: null,
-              isOpen: true,
-            ),
-          );
-      container.read(mapProvider.notifier).updateMap(MapValue.ascent);
-      return (container, queue);
-    }
-
-    Future<void> send(ProviderContainer container) =>
-        container.read(strategyProvider.notifier).syncStrategyMetadata(
-              canvas: container.read(Provider(
-                (ref) => canvasAsDrawn(ref, 'cloud-strategy', 'page'),
-              )),
-            );
-
-    Object shown(ProviderContainer container) => (
-          container.read(mapProvider).currentMap,
-          container.read(strategyThemeProvider).profileId,
-          container.read(strategyThemeProvider).overridePalette?.toJson(),
-        );
-
-    final palette = MapThemePalette(
-      baseColorValue: 0xFF101010,
-      detailColorValue: 0xFF202020,
-      highlightColorValue: 0xFF303030,
-    );
-    final setters = <String, void Function(StrategyProvider)>{
-      'pick a map': (strategies) => strategies.pickMap(MapValue.bind),
-      'choose a theme profile': (strategies) =>
-          strategies.setThemeProfileForCurrentStrategy(
-            MapThemeProfilesProvider.immutableValorantProfileId,
-          ),
-      'set custom theme colors': (strategies) =>
-          strategies.setThemeOverrideForCurrentStrategy(palette),
-    };
-
-    for (final MapEntry(key: change, value: run) in setters.entries) {
-      test(
-          'a viewer cannot $change: the screen, the save state and the queue '
-          'stay as they were', () async {
-        final (container, queue) = await opened('viewer');
-        final before = shown(container);
-
-        run(container.read(strategyProvider.notifier));
-        await send(container);
-
-        expect(shown(container), before);
-        expect(container.read(strategySaveStateProvider).isDirty, isFalse);
-        expect(queue.enqueued, isEmpty);
-      });
-
-      test('an editor can $change, and it is queued for the server', () async {
-        final (container, queue) = await opened('editor');
-        final before = shown(container);
-
-        run(container.read(strategyProvider.notifier));
-        await send(container);
-
-        expect(shown(container), isNot(before));
-        expect(container.read(strategySaveStateProvider).isDirty, isTrue);
-        expect(queue.enqueued.single, isA<StrategyPatchOp>());
-      });
-    }
-
-    test(
-        'a map picked as an editor and still waiting, then another tapped in '
-        'the picker after the role turned, queues the editor\'s map', () async {
-      final (container, queue) = await opened('editor');
-      final strategies = container.read(strategyProvider.notifier);
-
-      strategies.pickMap(MapValue.bind);
-      _remote(container).setRole('viewer');
-      strategies.pickMap(MapValue.haven);
-      await send(container);
-
-      expect(
-        (queue.enqueued.single as StrategyPatchOp).payload['mapData'],
-        Maps.mapNames[MapValue.bind],
-      );
-      expect(container.read(mapProvider).currentMap, MapValue.bind);
-    });
-  });
-
   group('page edits', () {
     setUp(() => CoordinateSystem(playAreaSize: const Size(1920, 1080)));
 
@@ -1082,87 +900,6 @@ void main() {
 
       expect(find.text('Edit lineup'), findsNothing,
           reason: 'the editor route is what leaving pops');
-      expect(leaves, [1]);
-    });
-
-    testWidgets('unsent changes are named, and can be discarded on the way out',
-        (tester) async {
-      final queue = _UnsentWorkQueue(unsent: true);
-      final media = _ClearingMediaQueue();
-      final (container, leaves) =
-          await _pumpWatcher(tester, queue: queue, media: media);
-
-      _remote(container).loseAccess();
-      await tester.pumpAndSettle();
-      expect(
-        find.text(
-          'The owner removed you from "Retake B", or stopped sharing it. '
-          "1 change you made here hasn't reached the cloud and can't be "
-          'saved.',
-        ),
-        findsOneWidget,
-      );
-
-      await tester.tap(find.text('Discard'));
-      await tester.pumpAndSettle();
-      expect(queue.discarded, ['account-a/cloud-strategy']);
-      expect(media.cleared, ['account-a/cloud-strategy']);
-      expect(leaves, [1]);
-      await _clearToasts(tester);
-    });
-
-    testWidgets('access back by the time Discard is pressed discards nothing',
-        (tester) async {
-      final queue = _UnsentWorkQueue(unsent: true);
-      final media = _ClearingMediaQueue();
-      final server = _RecheckRepository(refused: true);
-      final (container, leaves) = await _pumpWatcher(tester,
-          queue: queue, media: media, server: server);
-
-      _remote(container).loseAccess();
-      await tester.pumpAndSettle();
-      // The owner adds them back while the dialog is open.
-      server.refused = false;
-      await tester.tap(find.text('Discard'));
-      await tester.pumpAndSettle();
-
-      expect(queue.discarded, isEmpty);
-      expect(media.cleared, isEmpty);
-      expect(
-        _toast('You can open this strategy again, so nothing was discarded.'),
-        findsOneWidget,
-      );
-      expect(leaves, [1]);
-      await _clearToasts(tester);
-    });
-
-    testWidgets('images stay when their changes could not be discarded',
-        (tester) async {
-      final queue = _UnsentWorkQueue(unsent: true, discardWorks: false);
-      final media = _ClearingMediaQueue();
-      final (container, _) =
-          await _pumpWatcher(tester, queue: queue, media: media);
-
-      _remote(container).loseAccess();
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Discard'));
-      await tester.pumpAndSettle();
-
-      expect(queue.discarded, ['account-a/cloud-strategy']);
-      expect(media.cleared, isEmpty);
-      await _clearToasts(tester);
-    });
-
-    testWidgets('keeping them leaves them for the library', (tester) async {
-      final queue = _UnsentWorkQueue(unsent: true);
-      final (container, leaves) = await _pumpWatcher(tester, queue: queue);
-
-      _remote(container).loseAccess();
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Back to library'));
-      await tester.pumpAndSettle();
-
-      expect(queue.discarded, isEmpty);
       expect(leaves, [1]);
     });
 

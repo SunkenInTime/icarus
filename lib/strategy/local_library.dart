@@ -78,10 +78,6 @@ sealed class LocalLibrarySource {
   const LocalLibrarySource();
 }
 
-final class LibraryInHive extends LocalLibrarySource {
-  const LibraryInHive();
-}
-
 final class LibraryInStore extends LocalLibrarySource {
   const LibraryInStore(this.library);
 
@@ -116,7 +112,7 @@ final _nothingHeld = StoreRecords<Never>();
 final class LocalLibrary {
   const LocalLibrary();
 
-  static LocalLibrarySource source = const LibraryInHive();
+  static LocalLibrarySource source = const NoLocalLibrary();
 
   Box<StrategyData> get _strategyBox =>
       Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
@@ -135,19 +131,16 @@ final class LocalLibrary {
   }
 
   LibraryRecords<StrategyData> get strategyRecords => switch (source) {
-        LibraryInHive() => HiveRecords(_strategyBox),
         LibraryInStore(:final library) => library.strategies,
         LibraryNotOpened() || NoLocalLibrary() => _nothingHeld,
       };
 
   LibraryRecords<Folder> get folderRecords => switch (source) {
-        LibraryInHive() => HiveRecords(_folderBox),
         LibraryInStore(:final library) => library.folders,
         LibraryNotOpened() || NoLocalLibrary() => _nothingHeld,
       };
 
   static bool get isOpen => switch (source) {
-        LibraryInHive() => Hive.isBoxOpen(HiveBoxNames.strategiesBox),
         LibraryInStore() => true,
         LibraryNotOpened() || NoLocalLibrary() => false,
       };
@@ -179,18 +172,6 @@ final class LocalLibrary {
             (key: key as Object, folder: folder),
       ];
 
-  Iterable<({Object key, String id})> get storedStrategyNames => [
-        for (final key in _strategyBox.keys)
-          if (_strategyBox.get(key) case final strategy?)
-            (key: key as Object, id: strategy.id),
-      ];
-
-  Iterable<({Object key, String id})> get storedFolderNames => [
-        for (final key in _folderBox.keys)
-          if (_folderBox.get(key) case final folder?)
-            (key: key as Object, id: folder.id),
-      ];
-
   List<Stream<String>> boxEvents() =>
       [strategyRecords.changes(), folderRecords.changes()];
 
@@ -210,17 +191,12 @@ final class LocalLibrary {
   Future<LibraryWrite> _put(StrategyData strategy) => switch (source) {
         LibraryInStore(:final library) => library.putStrategy(strategy),
         LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
-        LibraryInHive() => _write(() => _strategyBox.put(strategy.id, strategy)),
       };
 
   Future<LibraryWrite> renameStrategy(StrategyData stored, String name) =>
       switch (source) {
         LibraryInStore(:final library) => library.renameStrategy(stored, name),
         LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
-        LibraryInHive() => _saveInHive(
-            stored,
-            () => stored.name = name,
-          ),
       };
 
   Future<LibraryWrite> moveStrategy(StrategyData stored, String? folderId) =>
@@ -228,30 +204,16 @@ final class LocalLibrary {
         LibraryInStore(:final library) =>
           library.moveStrategy(stored, folderId),
         LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
-        LibraryInHive() => _saveInHive(
-            stored,
-            () => stored.folderID = folderId,
-          ),
       };
-
-  Future<LibraryWrite> _saveInHive(
-    StrategyData stored,
-    void Function() change,
-  ) {
-    change();
-    return _write(stored.save);
-  }
 
   Future<LibraryWrite> deleteStrategy(String strategyId) => switch (source) {
         LibraryInStore(:final library) => library.deleteStrategy(strategyId),
         LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
-        LibraryInHive() => _write(() => _strategyBox.delete(strategyId)),
       };
 
   Future<LibraryWrite> addFolder(Folder folder) => switch (source) {
         LibraryInStore(:final library) => library.putFolder(folder),
         LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
-        LibraryInHive() => _write(() => _folderBox.put(folder.id, folder)),
       };
 
   Future<LibraryWrite> restyleFolder(
@@ -269,7 +231,6 @@ final class LocalLibrary {
     return switch (source) {
       LibraryInStore(:final library) => library.restyleFolder(stored, change),
       LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
-      LibraryInHive() => _saveFolderInHive(stored, change),
     };
   }
 
@@ -277,20 +238,7 @@ final class LocalLibrary {
       switch (source) {
         LibraryInStore(:final library) => library.moveFolder(stored, parentId),
         LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
-        LibraryInHive() =>
-          switch (folderPlaceRefused(stored, parentId, folderRecords)) {
-            final refused? => Future.value(refused),
-            null => _saveFolderInHive(stored, () => stored.parentID = parentId),
-          },
       };
-
-  Future<LibraryWrite> _saveFolderInHive(
-    Folder stored,
-    void Function() change,
-  ) {
-    change();
-    return _write(stored.save);
-  }
 
   Future<LibraryWrite> deleteFolder(String folderId) => switch (source) {
         LibraryInStore(:final library) => library.deleteFoldersWithStrategies(
@@ -298,7 +246,6 @@ final class LocalLibrary {
             strategyIds: const [],
           ),
         LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
-        LibraryInHive() => _write(() => _folderBox.delete(folderId)),
       };
 
   Future<LibraryWrite> deleteFoldersWithStrategies({
@@ -311,25 +258,8 @@ final class LocalLibrary {
             strategyIds: strategyIds,
           ),
         LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
-        LibraryInHive() => _write(
-            () => Future.wait([
-              _strategyBox.deleteAll(strategyIds),
-              _folderBox.deleteAll(folderIds),
-            ]),
-          ),
       };
 
   Future<LibraryWrite> _notOpened() async =>
       LibraryWriteFailed(const LibraryNotOpenedWrite(), StackTrace.current);
-
-  Future<LibraryWrite> _write(Future<void> Function() write) async {
-    try {
-      await write();
-    } on HiveError catch (error, stackTrace) {
-      return LibraryWriteFailed(error, stackTrace);
-    } on FileSystemException catch (error, stackTrace) {
-      return LibraryWriteFailed(error, stackTrace);
-    }
-    return const LibraryWritten();
-  }
 }

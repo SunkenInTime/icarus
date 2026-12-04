@@ -1,7 +1,7 @@
 # Puts a picture on the Windows clipboard for the driver's "clipboard" step.
 # A .bmp goes on as CF_DIB, the format apps and screenshots use and the one
 # Icarus reads. With -File the file itself is copied, as Explorer does.
-# scripts\paste-picture.json pastes the paste.bmp in the folder above -Out.
+# scripts\paste-while-busy.json pastes the paste.bmp in the folder above -Out.
 param(
   [Parameter(Mandatory)] [string]$Path,
   [switch]$File

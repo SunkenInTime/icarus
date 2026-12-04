@@ -2,6 +2,13 @@ import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/const/settings.dart';
+import 'library_store/unit_harness.dart'
+    show
+        closeStoreLibraries,
+        reloadStoreLibrary,
+        storedStrategies,
+        useStoreLibrary;
 import 'package:hive_ce/hive.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/coordinate_system.dart';
@@ -70,14 +77,15 @@ void main() {
     hiveDir = await Directory.systemTemp.createTemp('icarus_capture_box');
     Hive.init(hiveDir.path);
     registerIcarusAdapters(Hive);
-    await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
     await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
     await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
     await MapThemeProfilesProvider.bootstrap();
+    await useStoreLibrary();
   });
 
   tearDown(() async {
     CoordinateSystem.instance.setIsScreenshot(false);
+    await closeStoreLibraries();
     await Hive.close();
     await hiveDir.delete(recursive: true);
   });
@@ -89,13 +97,13 @@ void main() {
     // editor's strategy provider took the second load for an edit and
     // autosaved page b over page a in the library.
     final pages = [_page('a', 1, 0), _page('b', 3, 1)];
-    await Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
+    await storedStrategies.put(
       's',
       StrategyData(
         id: 's',
         name: 'S',
         mapData: MapValue.ascent,
-        versionNumber: 1,
+        versionNumber: Settings.versionNumber,
         lastEdited: DateTime(2026),
         folderID: null,
         pages: pages,
@@ -119,8 +127,8 @@ void main() {
       expect(container.read(strategyProvider).isSaved, isTrue);
     }
 
-    final library =
-        Hive.box<StrategyData>(HiveBoxNames.strategiesBox).get('s')!;
+    await reloadStoreLibrary();
+    final library = storedStrategies.get('s')!;
     expect([for (final page in library.pages) page.agentData.length], [1, 3]);
   });
 }

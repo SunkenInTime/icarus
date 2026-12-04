@@ -11,13 +11,13 @@ import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/hive/hive_registration.dart';
-import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'opens_now_support.dart';
+import 'library_store/unit_harness.dart';
 
 // The provider's initial state carries this id, so a strategy stored under it
 // can be activated without going through the file-backed load path.
@@ -71,15 +71,14 @@ void main() {
     if (!Hive.isAdapterRegistered(20)) {
       registerIcarusAdapters(Hive);
     }
-    await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
+    await useStoreLibrary();
     await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
     await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
     await Hive.openBox<bool>(HiveBoxNames.favoriteAgentsBox);
   });
 
   setUp(() async {
-    final box = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
+    const box = storedStrategies;
     await box.put(
       _strategyId,
       StrategyData(
@@ -107,19 +106,18 @@ void main() {
 
   tearDown(() async {
     container.dispose();
-    await Hive.box<StrategyData>(HiveBoxNames.strategiesBox).clear();
+    await storedStrategies.delete(_strategyId);
   });
 
   tearDownAll(() async {
+    await closeStoreLibraries();
     await Hive.close();
     await tempDir.delete(recursive: true);
   });
 
   List<StrategyPage> storedPages() {
     final pages = [
-      ...Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
-          .get(_strategyId)!
-          .pages,
+      ...storedStrategies.get(_strategyId)!.pages,
     ]..sort((a, b) => a.sortIndex.compareTo(b.sortIndex));
     return pages;
   }

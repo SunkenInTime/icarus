@@ -4,13 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
+import 'package:icarus/const/settings.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/hive/hive_registration.dart';
 import 'package:icarus/providers/action_provider.dart';
-import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
@@ -19,6 +19,7 @@ import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/text_draft_provider.dart';
 import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+import 'library_store/unit_harness.dart';
 
 class _NoopActionProvider extends ActionProvider {
   @override
@@ -70,23 +71,22 @@ void main() {
     return container;
   }
 
-  Future<Box<StrategyData>> openStrategyTestBoxes(String prefix) async {
+  Future<StoredStrategies> openStrategyTestBoxes(String prefix) async {
     final tempDir = await Directory.systemTemp.createTemp(prefix);
     Hive.init(tempDir.path);
     if (!Hive.isAdapterRegistered(abilityInfoAdapterTypeId)) {
       registerIcarusAdapters(Hive);
     }
-    final strategyBox =
-        await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
+    await useStoreLibrary();
     await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
     await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
     await Hive.openBox<bool>(HiveBoxNames.favoriteAgentsBox);
     addTearDown(() async {
+      await closeStoreLibraries();
       await Hive.close();
       await tempDir.delete(recursive: true);
     });
-    return strategyBox;
+    return storedStrategies;
   }
 
   test('commitText updates committed text and records one edit action', () {
@@ -224,7 +224,7 @@ void main() {
       id: 'strategy-1',
       name: 'Strategy 1',
       mapData: MapValue.ascent,
-      versionNumber: 1,
+      versionNumber: Settings.versionNumber,
       lastEdited: DateTime(2024),
       folderID: null,
       pages: [page],
@@ -306,7 +306,7 @@ void main() {
       id: 'strategy-1',
       name: 'Strategy 1',
       mapData: MapValue.ascent,
-      versionNumber: 1,
+      versionNumber: Settings.versionNumber,
       lastEdited: DateTime(2024),
       folderID: null,
       pages: [pageOne, pageTwo],

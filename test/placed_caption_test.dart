@@ -23,11 +23,9 @@ import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/const/utilities.dart';
-import 'package:icarus/domain/folder.dart';
 import 'package:icarus/hive/hive_registration.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
-import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
@@ -35,6 +33,12 @@ import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/strategy/strategy_import_export.dart';
 
 import 'desktop_4_6_3_adapters_test_support.dart';
+import 'library_store/unit_harness.dart'
+    show
+        closeStoreLibraries,
+        reloadStoreLibrary,
+        storedStrategies,
+        useStoreLibrary;
 
 const _note = 'Plant behind the box\nhttps://youtu.be/9vxdjCd272k?t=330';
 
@@ -45,7 +49,7 @@ class _SignedOut extends AuthProvider {
 
 class _TestStrategyProvider extends StrategyProvider {
   @override
-  StrategyState build() => StrategyState(
+  StrategyState build() => const StrategyState(
         isSaved: true,
         stratName: null,
         id: 'caption-test',
@@ -332,11 +336,13 @@ void main() {
 
   // Images are left out: a real export needs the picture's file. An image's
   // caption is held by the JSON and Hive tests above, which export reads.
-  test('Hive reopen, a real .ica and a library backup round-trip it', () async {
+  test('a library reload, a real .ica and a library backup round-trip it',
+      () async {
     final directory = await Directory.systemTemp.createTemp('icarus-caption-');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(_pathProvider, (_) async => directory.path);
+    messenger.setMockMethodCallHandler(
+        _pathProvider, (_) async => directory.path);
     addTearDown(() => messenger.setMockMethodCallHandler(_pathProvider, null));
     Hive.init(directory.path);
     final container = ProviderContainer(
@@ -344,18 +350,18 @@ void main() {
     );
     addTearDown(() async {
       container.dispose();
+      await closeStoreLibraries();
       await Hive.close();
       await directory.delete(recursive: true);
     });
-    var box = await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
     await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
     await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
     await Hive.openBox<bool>(HiveBoxNames.favoriteAgentsBox);
+    await useStoreLibrary();
+    const box = storedStrategies;
     await MapThemeProfilesProvider.bootstrap();
     await box.put('caption-strategy', _strategy());
-    await box.close();
-    box = await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
+    await reloadStoreLibrary();
     _expectCaptions(box.get('caption-strategy')!);
 
     final service = StrategyImportExportService(container);

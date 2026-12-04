@@ -19,7 +19,6 @@ import 'package:icarus/migrations/page_name_provenance_migration.dart';
 import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/drawing_provider.dart';
-import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/strategy_page.dart';
@@ -30,13 +29,14 @@ import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
+import 'library_store/unit_harness.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   CoordinateSystem(playAreaSize: const Size(1920, 1080));
 
   late Directory tempDir;
-  late Box<StrategyData> strategyBox;
+  late StoredStrategies strategyBox;
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('icarus-page-semantics-');
@@ -44,14 +44,15 @@ void main() {
     if (!Hive.isAdapterRegistered(9)) {
       registerIcarusAdapters(Hive);
     }
-    strategyBox = await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
+    await useStoreLibrary();
+    strategyBox = storedStrategies;
     await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
     await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
     await Hive.openBox<bool>(HiveBoxNames.favoriteAgentsBox);
   });
 
   tearDown(() async {
+    await closeStoreLibraries();
     await Hive.close();
     await tempDir.delete(recursive: true);
   });
@@ -148,13 +149,11 @@ void main() {
       container.read(strategyPageSessionProvider).activePageId,
       'page-1',
     );
-    expect(container.read(agentProvider).map((agent) => agent.id),
-        ['agent-1']);
+    expect(container.read(agentProvider).map((agent) => agent.id), ['agent-1']);
     expect(container.read(strategySaveStateProvider).isDirty, isTrue);
   });
 
-  test('switching pages with autosave off still saves the page left',
-      () async {
+  test('switching pages with autosave off still saves the page left', () async {
     final pages = [
       _page(id: 'page-1', name: 'Page 1', sortIndex: 0),
       _page(id: 'page-2', name: 'Page 2', sortIndex: 1),

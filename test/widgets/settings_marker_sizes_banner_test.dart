@@ -22,6 +22,9 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../library_rows/generated_strategies.dart';
 
+import '../library_store/unit_harness.dart'
+    show closeStoreLibraries, storedStrategies, useStoreLibrary;
+
 class _SignedOut extends AuthProvider {
   @override
   AppAuthState build() => AppAuthState.fromSession(null);
@@ -118,11 +121,12 @@ void main() {
     Hive.init(tempDir.path);
     await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
     await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
-    await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
     await MapThemeProfilesProvider.bootstrap();
+    await useStoreLibrary();
   });
 
   tearDown(() async {
+    await closeStoreLibraries();
     await Hive.close();
     await tempDir.delete(recursive: true);
   });
@@ -178,21 +182,20 @@ void main() {
       generatedStrategy(Optionals.unset),
     );
     final [first, second, ...rest] = base.pages;
-    await tester
-        .runAsync(() => Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
-              'local-strategy',
-              base.copyWith(
-                id: 'local-strategy',
-                pages: [
-                  first,
-                  second.copyWith(
-                    settings: second.settings
-                        .copyWith(agentSize: first.settings.agentSize + 6),
-                  ),
-                  ...rest,
-                ],
+    await tester.runAsync(() => storedStrategies.put(
+          'local-strategy',
+          base.copyWith(
+            id: 'local-strategy',
+            pages: [
+              first,
+              second.copyWith(
+                settings: second.settings
+                    .copyWith(agentSize: first.settings.agentSize + 6),
               ),
-            ));
+              ...rest,
+            ],
+          ),
+        ));
     await _openSettings(tester, storeOwned: false, local: true);
     expect(_applyButton, findsOneWidget);
   });

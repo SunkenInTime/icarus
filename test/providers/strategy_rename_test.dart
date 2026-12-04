@@ -7,13 +7,15 @@ import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
-import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/hive/hive_registration.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+
+import '../library_store/unit_harness.dart'
+    show closeStoreLibraries, storedStrategies, useStoreLibrary;
 
 void main() {
   test('renaming the open cloud strategy updates the name the title reads',
@@ -45,17 +47,18 @@ void main() {
       hiveDir = await Directory.systemTemp.createTemp('rename_test');
       Hive.init(hiveDir.path);
       registerIcarusAdapters(Hive);
-      await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
+      await useStoreLibrary();
     });
 
     tearDown(() async {
+      await closeStoreLibraries();
       await Hive.close();
       await hiveDir.delete(recursive: true);
     });
 
     test('renaming the open local strategy updates the name the title reads',
         () async {
-      final box = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
+      const box = storedStrategies;
       await box.put('strategy-1', _localStrategy('strategy-1', 'Original'));
       final container = ProviderContainer(overrides: [
         strategyProvider

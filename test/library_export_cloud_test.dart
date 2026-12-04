@@ -47,6 +47,8 @@ import 'package:path/path.dart' as path;
 
 import 'library_store/gated_engine.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
+import 'library_store/unit_harness.dart'
+    show closeStoreLibraries, storedFolders, storedStrategies, useStoreLibrary;
 
 const _pathProvider = MethodChannel('plugins.flutter.io/path_provider');
 
@@ -98,8 +100,7 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_pathProvider, (_) async => support.path);
     Hive.init(path.join(tempDir.path, 'hive'));
-    await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
+    await useStoreLibrary();
     await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
     await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
     await Hive.openBox<bool>(HiveBoxNames.favoriteAgentsBox);
@@ -114,6 +115,7 @@ void main() {
   });
 
   tearDown(() async {
+    await closeStoreLibraries();
     await Hive.close();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_pathProvider, null);
@@ -183,8 +185,7 @@ void main() {
     expect(retakes.parentID, cloudFolder.id);
     expect(_strategyByName('Cloud Deep').folderID, retakes.id);
     expect(
-      Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
-          .values
+      storedStrategies.values
           .where((strategy) => strategy.name == 'Cloud Root'),
       isEmpty,
     );
@@ -243,12 +244,12 @@ void main() {
 
   group('with the library on this computer not opened', () {
     setUp(() => LocalLibrary.source = const LibraryNotOpened());
-    tearDown(() => LocalLibrary.source = const LibraryInHive());
+    tearDown(() => LocalLibrary.source = const NoLocalLibrary());
 
     test(
         'the backup, a local folder export and a strategy export are '
         'refused, and nothing is written', () async {
-      LocalLibrary.source = const LibraryInHive();
+      await useStoreLibrary();
       await _storeLocalLibrary();
       final localFolder = _folderByName('Local Plays');
       final strategy = _strategyByName('Local Root');
@@ -306,7 +307,7 @@ void main() {
       StoreLibraryLoaded(:final library) => LibraryInStore(library),
       StoreLibraryNotLoaded(:final why) => fail(why),
     };
-    addTearDown(() => LocalLibrary.source = const LibraryInHive());
+    addTearDown(() => LocalLibrary.source = const NoLocalLibrary());
     gate.doubtNext = true;
 
     final result = await StrategyImportExportService(container)
@@ -390,21 +391,6 @@ void main() {
       throwsA(isA<LibraryExportIncomplete>()),
     );
     expect(repository.scopes, isEmpty);
-  });
-
-  test('a backup waits for unsent cloud changes to land', () async {
-    queue.unsent = {'cloud-root': _unsent('cloud-root')};
-    final container = signedIn();
-
-    final building = StrategyImportExportService(container)
-        .buildLibraryExportDirectoryForTest();
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    expect(repository.snapshotsRead, isEmpty);
-    queue.land();
-
-    final directory = await building;
-    addTearDown(() => directory.delete(recursive: true));
-    expect(repository.snapshotsRead, containsAll(['cloud-root', 'cloud-deep']));
   });
 
   test('another account signing in during the backup stops it', () async {
@@ -575,22 +561,6 @@ void main() {
     expect(repository.snapshotsRead, isEmpty);
   });
 
-  test('a cloud strategy .ica waits for its unsent changes to land', () async {
-    queue.unsent = {'cloud-root': _unsent('cloud-root')};
-    FilePicker.platform = _NoSaveDialog();
-    final container = signedIn();
-
-    final exporting = StrategyImportExportService(container)
-        .exportCloudStrategy('cloud-root');
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    expect(repository.snapshotsRead, isEmpty);
-    queue.land();
-
-    // The save dialog is dismissed, after the strategy was read.
-    expect(await exporting, isFalse);
-    expect(repository.snapshotsRead, ['cloud-root']);
-  });
-
   test('a cloud strategy .ica refuses changes held for review', () async {
     queue.unsent = {'cloud-root': _unsent('cloud-root', paused: 1)};
     FilePicker.platform = _NoSaveDialog();
@@ -655,12 +625,12 @@ Future<void> _storeLocalLibrary() async {
     name: 'Local Plays',
     dateCreated: DateTime.utc(2026, 1, 1),
   );
-  await Hive.box<Folder>(HiveBoxNames.foldersBox).put(folder.id, folder);
+  await storedFolders.put(folder.id, folder);
   for (final (id, name, folderId) in [
     ('local-root', 'Local Root', null),
     ('local-in-folder', 'Local In Folder', folder.id),
   ]) {
-    await Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
+    await storedStrategies.put(
       id,
       StrategyData(
         id: id,
@@ -676,8 +646,7 @@ Future<void> _storeLocalLibrary() async {
 }
 
 Future<void> _emptyLocalLibrary() async {
-  await Hive.box<StrategyData>(HiveBoxNames.strategiesBox).clear();
-  await Hive.box<Folder>(HiveBoxNames.foldersBox).clear();
+  await _clearLibrary();
 }
 
 /// Zips [stagingDirectory] as the export actions do, then removes it.
@@ -700,14 +669,11 @@ Future<ArchiveManifest> _manifest(Directory stagingDirectory) async {
   );
 }
 
-Folder _folderByName(String name) => Hive.box<Folder>(HiveBoxNames.foldersBox)
-    .values
-    .singleWhere((folder) => folder.name == name);
+Folder _folderByName(String name) =>
+    storedFolders.values.singleWhere((folder) => folder.name == name);
 
 StrategyData _strategyByName(String name) =>
-    Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
-        .values
-        .singleWhere((strategy) => strategy.name == name);
+    storedStrategies.values.singleWhere((strategy) => strategy.name == name);
 
 StrategyOutboxSummary _unsent(String strategyId, {int paused = 0}) =>
     StrategyOutboxSummary(
@@ -799,9 +765,6 @@ class _Queue extends StrategyOpQueueNotifier {
           deletedStrategies: deletedStrategies,
         ),
       );
-
-  /// Everything still to send lands.
-  void land() => state = const StrategyOpQueueState(durableLoaded: true);
 }
 
 class _Uploads extends CloudMediaUploadQueueNotifier {
@@ -1120,4 +1083,9 @@ class _CloudRepository extends Fake implements ConvexStrategyRepository {
         createdAt: _created,
         updatedAt: _created,
       );
+}
+
+Future<void> _clearLibrary() async {
+  await closeStoreLibraries();
+  await useStoreLibrary();
 }

@@ -32,10 +32,13 @@ import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/services/archive_manifest.dart';
+import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus/strategy/strategy_import_export.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus/widgets/ica_drop_target.dart';
 import 'package:path/path.dart' as path;
+import 'library_store/unit_harness.dart'
+    show closeStoreLibraries, storedFolders, storedStrategies, useStoreLibrary;
 
 bool _adaptersRegistered = false;
 
@@ -64,8 +67,7 @@ void main() {
       registerIcarusAdapters(Hive);
       _adaptersRegistered = true;
     }
-    await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
+    await useStoreLibrary();
     await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
     await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
     await Hive.openBox<bool>(HiveBoxNames.favoriteAgentsBox);
@@ -77,6 +79,7 @@ void main() {
 
   tearDown(() async {
     container.dispose();
+    await closeStoreLibraries();
     await Hive.close();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(pathProvider, null);
@@ -141,7 +144,7 @@ void main() {
         _folderByName('No Lineups').parentID, _folderByName('Utility Pack').id);
     expect(
         _folderByName('Deep Empty').parentID, _folderByName('No Lineups').id);
-    expect(Hive.box<StrategyData>(HiveBoxNames.strategiesBox).values, isEmpty);
+    expect(storedStrategies.values, isEmpty);
 
     expect(await emptyGrandchild.exists(), isTrue);
   });
@@ -260,25 +263,20 @@ void main() {
     expect(result.issues.single.path, zipFile.path);
     expect(_folderByName('Manifest Root').parentID, currentFolder.id);
     expect(
-      Hive.box<Folder>(HiveBoxNames.foldersBox)
-          .values
-          .map((folder) => folder.name),
+      storedFolders.values.map((folder) => folder.name),
       containsAll(['Current', 'Manifest Root']),
     );
-    expect(Hive.box<Folder>(HiveBoxNames.foldersBox).values, hasLength(2));
+    expect(storedFolders.values, hasLength(2));
     expect(
-      Hive.box<Folder>(HiveBoxNames.foldersBox)
-          .values
-          .where((folder) => folder.name == 'broken-manifest'),
+      storedFolders.values.where((folder) => folder.name == 'broken-manifest'),
       isEmpty,
     );
     expect(
-      Hive.box<Folder>(HiveBoxNames.foldersBox)
-          .values
+      storedFolders.values
           .where((folder) => folder.name == 'b' || folder.name == 'c'),
       isEmpty,
     );
-    expect(Hive.box<StrategyData>(HiveBoxNames.strategiesBox).values, isEmpty);
+    expect(storedStrategies.values, isEmpty);
   });
 
   test('manifest directory apply failure does not fall back to legacy import',
@@ -314,25 +312,21 @@ void main() {
     expect(result.issues.single.path, sourceRoot.path);
     expect(_folderByName('Manifest Root').parentID, currentFolder.id);
     expect(
-      Hive.box<Folder>(HiveBoxNames.foldersBox)
-          .values
-          .map((folder) => folder.name),
+      storedFolders.values.map((folder) => folder.name),
       containsAll(['Current', 'Manifest Root']),
     );
-    expect(Hive.box<Folder>(HiveBoxNames.foldersBox).values, hasLength(2));
+    expect(storedFolders.values, hasLength(2));
     expect(
-      Hive.box<Folder>(HiveBoxNames.foldersBox)
-          .values
+      storedFolders.values
           .where((folder) => folder.name == 'broken-manifest-dir'),
       isEmpty,
     );
     expect(
-      Hive.box<Folder>(HiveBoxNames.foldersBox)
-          .values
+      storedFolders.values
           .where((folder) => folder.name == 'b' || folder.name == 'c'),
       isEmpty,
     );
-    expect(Hive.box<StrategyData>(HiveBoxNames.strategiesBox).values, isEmpty);
+    expect(storedStrategies.values, isEmpty);
   });
 
   test('folder export manifest preserves folder visuals on round-trip',
@@ -387,8 +381,7 @@ void main() {
         zipPath: path.join(tempDir.path, 'folder-manifest.zip'),
       );
 
-      await Hive.box<StrategyData>(HiveBoxNames.strategiesBox).clear();
-      await Hive.box<Folder>(HiveBoxNames.foldersBox).clear();
+      await _clearLibrary();
 
       final result =
           await StrategyImportExportService(container).loadFromFileDrop(
@@ -475,8 +468,7 @@ void main() {
         zipPath: path.join(tempDir.path, 'library-backup.zip'),
       );
 
-      await Hive.box<StrategyData>(HiveBoxNames.strategiesBox).clear();
-      await Hive.box<Folder>(HiveBoxNames.foldersBox).clear();
+      await _clearLibrary();
       await Hive.box<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox).clear();
       await Hive.box<AppPreferences>(HiveBoxNames.appPreferencesBox).clear();
       await Hive.box<bool>(HiveBoxNames.favoriteAgentsBox).clear();
@@ -567,8 +559,7 @@ void main() {
         zipPath: path.join(tempDir.path, 'legacy-library-backup.zip'),
       );
 
-      await Hive.box<StrategyData>(HiveBoxNames.strategiesBox).clear();
-      await Hive.box<Folder>(HiveBoxNames.foldersBox).clear();
+      await _clearLibrary();
       await Hive.box<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox).clear();
       await MapThemeProfilesProvider.bootstrap();
       await container
@@ -778,9 +769,7 @@ void main() {
     expect(result.issues.single.code, ImportIssueCode.newerVersion);
     expect(_strategyByName('valid').folderID, _folderByName('Version Mix').id);
     expect(
-      Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
-          .values
-          .where((strategy) => strategy.name == 'future'),
+      storedStrategies.values.where((strategy) => strategy.name == 'future'),
       isEmpty,
     );
   });
@@ -858,7 +847,7 @@ void main() {
         zipPath: path.join(tempDir.path, 'library-backup.zip'),
       );
       await exportDirectory.delete(recursive: true);
-      await Hive.box<StrategyData>(HiveBoxNames.strategiesBox).clear();
+      await _clearLibrary();
 
       final result =
           await StrategyImportExportService(container).loadFromFileDrop(
@@ -904,7 +893,7 @@ void main() {
 
         expect(result.hasImports, isFalse);
         expect(
-          Hive.box<StrategyData>(HiveBoxNames.strategiesBox).values,
+          storedStrategies.values,
           isEmpty,
         );
         expect(result.issues.single.code, ImportIssueCode.unreadableDrawing);
@@ -932,7 +921,7 @@ void main() {
       expect(result.hasImports, isFalse);
       expect(result.issues.single.code, ImportIssueCode.unreadableDrawing);
       expect(
-        Hive.box<StrategyData>(HiveBoxNames.strategiesBox).values,
+        storedStrategies.values,
         isEmpty,
       );
     });
@@ -958,9 +947,7 @@ void main() {
       expect(result.issues.single.code, ImportIssueCode.unreadableDrawing);
       expect(_strategyByName('valid').folderID, _folderByName('Retakes').id);
       expect(
-        Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
-            .values
-            .where((strategy) => strategy.name == 'Damaged'),
+        storedStrategies.values.where((strategy) => strategy.name == 'Damaged'),
         isEmpty,
       );
     });
@@ -1114,15 +1101,14 @@ void main() {
     );
     expect(_strategyByName('valid').folderID, _folderByName('Mixed Folder').id);
     expect(
-      Hive.box<Folder>(HiveBoxNames.foldersBox).values.map((f) => f.name),
+      storedFolders.values.map((f) => f.name),
       ['Mixed Folder'],
       reason: 'nothing in Nested came in',
     );
   });
 
   group('a folder whose strategies all fail leaves no folder behind', () {
-    void expectNoFolders() =>
-        expect(Hive.box<Folder>(HiveBoxNames.foldersBox).values, isEmpty);
+    void expectNoFolders() => expect(storedFolders.values, isEmpty);
 
     test('dropped', () async {
       final sourceRoot =
@@ -1181,10 +1167,11 @@ void main() {
               .create(recursive: true);
       await File(path.join(sourceRoot.path, 'broken.ica'))
           .writeAsString('{"mapData": ');
-      final moved = Hive.box<Folder>(HiveBoxNames.foldersBox)
-          .watch()
+      final moved = const LocalLibrary()
+          .folderRecords
+          .changes()
           .first
-          .then((event) => _storeStrategy(name: 'Mine', folderID: event.key));
+          .then((id) => _storeStrategy(name: 'Mine', folderID: id));
 
       await StrategyImportExportService(container).loadFromFileDrop(
         [XFile(sourceRoot.path)],
@@ -1252,8 +1239,8 @@ void main() {
     expect(result.foldersCreated, 0);
     expect(result.issues, hasLength(1));
     expect(result.issues.single.code, ImportIssueCode.unsupportedFile);
-    expect(Hive.box<StrategyData>(HiveBoxNames.strategiesBox).values, isEmpty);
-    expect(Hive.box<Folder>(HiveBoxNames.foldersBox).values, isEmpty);
+    expect(storedStrategies.values, isEmpty);
+    expect(storedFolders.values, isEmpty);
   });
 
   test('Import .ica lands in the local folder on screen', () async {
@@ -1292,10 +1279,10 @@ void main() {
 
     void expectNothingCreated() {
       expect(
-        Hive.box<StrategyData>(HiveBoxNames.strategiesBox).values,
+        storedStrategies.values,
         isEmpty,
       );
-      expect(Hive.box<Folder>(HiveBoxNames.foldersBox).values, isEmpty);
+      expect(storedFolders.values, isEmpty);
     }
 
     test('every historical .ica imports with its extension gone', () async {
@@ -1311,9 +1298,9 @@ void main() {
         final renamed = await fixture.copy(path.join(tempDir.path, name));
 
         final named = await drop(fixture);
-        final strategies = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
+        const strategies = storedStrategies;
         final expectedPages = strategies.values.single.pages.length;
-        await strategies.clear();
+        await _clearLibrary();
 
         final result = await drop(renamed);
 
@@ -1322,7 +1309,7 @@ void main() {
         expect(result.foldersCreated, 0);
         expect(result.issues, isEmpty);
         expect(_strategyByName(name).pages, hasLength(expectedPages));
-        await strategies.clear();
+        await _clearLibrary();
       }
     });
 
@@ -1484,7 +1471,7 @@ void main() {
 
       expect(result.strategiesImported, 1);
       expect(result.foldersCreated, 0);
-      expect(Hive.box<Folder>(HiveBoxNames.foldersBox).values, isEmpty);
+      expect(storedFolders.values, isEmpty);
     });
 
     test('Import .ica takes a backup', () async {
@@ -1644,8 +1631,7 @@ Future<Directory> _libraryBackup(
     final backup = await Directory(
       path.join(exportDirectory.path, libraryBackupRootDirectoryName),
     ).rename(path.join(tempDir.path, libraryBackupRootDirectoryName));
-    await Hive.box<StrategyData>(HiveBoxNames.strategiesBox).clear();
-    await Hive.box<Folder>(HiveBoxNames.foldersBox).clear();
+    await _clearLibrary();
     return backup;
   } finally {
     await exportDirectory.delete(recursive: true);
@@ -1964,18 +1950,19 @@ Future<void> _storeStrategy({
     pages: pages,
     themeProfileId: themeProfileId,
   );
-  await Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
-      .put(strategy.id, strategy);
+  await storedStrategies.put(strategy.id, strategy);
 }
 
 Folder _folderByName(String name) {
-  return Hive.box<Folder>(HiveBoxNames.foldersBox)
-      .values
-      .firstWhere((folder) => folder.name == name);
+  return storedFolders.values.firstWhere((folder) => folder.name == name);
 }
 
 StrategyData _strategyByName(String name) {
-  return Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
-      .values
+  return storedStrategies.values
       .firstWhere((strategy) => strategy.name == name);
+}
+
+Future<void> _clearLibrary() async {
+  await closeStoreLibraries();
+  await useStoreLibrary();
 }

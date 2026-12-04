@@ -20,13 +20,15 @@ import 'package:icarus/hive/hive_registration.dart';
 import 'package:icarus/library_rows/strategy_as_rows.dart';
 import 'package:icarus/providers/action_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
-import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 
 import 'library_rows/generated_strategies.dart';
+
+import 'library_store/unit_harness.dart'
+    show closeStoreLibraries, storedStrategies, useStoreLibrary;
 
 class _QueueThatChanges extends StrategyOpQueueNotifier {
   @override
@@ -286,20 +288,20 @@ void main() {
 
   group('in a strategy on this device', () {
     late Directory store;
-    late Box<StrategyData> strategies;
+    const strategies = storedStrategies;
 
     setUp(() async {
       store = await Directory.systemTemp.createTemp('icarus-lineup-order-');
       Hive.init(store.path);
       if (!Hive.isAdapterRegistered(9)) registerIcarusAdapters(Hive);
-      strategies = await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-      await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
       await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
       await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
       await Hive.openBox<bool>(HiveBoxNames.favoriteAgentsBox);
+      await useStoreLibrary();
     });
 
     tearDown(() async {
+      await closeStoreLibraries();
       await Hive.close();
       await store.delete(recursive: true);
     });
@@ -511,7 +513,7 @@ void main() {
           editor.expectReadOrder('seed $seed: ${steps.join(', ')}');
         }
         editor.container.dispose();
-        await Hive.box<StrategyData>(HiveBoxNames.strategiesBox).clear();
+        await strategies.delete('strategy');
       }
     });
   });

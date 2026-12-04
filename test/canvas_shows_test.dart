@@ -4,10 +4,9 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hive_ce/hive.dart';
+import 'package:icarus/domain/folder.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/app_provider_container.dart';
-import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/placed_classes.dart';
@@ -83,6 +82,10 @@ void main() {
     gate = _DiskGate(await openUnitHive());
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_pathProvider, gate.answer);
+    await storedFolders.put(
+      'folder-1',
+      Folder(name: 'folder-1', id: 'folder-1', dateCreated: DateTime.utc(2025)),
+    );
   });
   tearDown(() async {
     await container.read(strategyProvider.notifier).clearCurrentStrategy();
@@ -113,7 +116,7 @@ void main() {
       ],
     );
     unawaited(
-      Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(id, strategy),
+      storedStrategies.put(id, strategy),
     );
     return strategy;
   }
@@ -402,7 +405,7 @@ void main() {
     final hold = gate.holdNext();
     final opening = editor().loadFromHive(b.id);
     await hold.reached.future;
-    await Hive.box<StrategyData>(HiveBoxNames.strategiesBox).delete(b.id);
+    await storedStrategies.delete(b.id);
     hold.released.complete();
     await opening;
 
@@ -437,8 +440,7 @@ void main() {
       'a Save that a map change and a page click overtake does not put the '
       'old map back', () async {
     final a = stored('overtaken-save');
-    await Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
-        .put(a.id, a.copyWith(mapData: MapValue.haven));
+    await storedStrategies.put(a.id, a.copyWith(mapData: MapValue.haven));
     expect(await editor().loadFromHive(a.id), isTrue);
     expect(container.read(mapProvider).currentMap, MapValue.haven);
 
@@ -458,7 +460,7 @@ void main() {
       'nothing to the strategy opened', () async {
     final a = stored('all-pages-a');
     final b = stored('all-pages-b');
-    final box = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
+    const box = storedStrategies;
     await box.put(a.id, a.copyWith(mapData: MapValue.haven));
     await box.put(b.id, b.copyWith(mapData: MapValue.lotus));
     expect(await editor().loadFromHive(a.id), isTrue);
@@ -514,7 +516,7 @@ void main() {
   test(
       'a Save of one strategy that resumes after another has opened writes '
       'nothing of the other into it', () async {
-    final box = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
+    const box = storedStrategies;
     final a = stored('resumed-a');
     final b = stored('resumed-b', optionals: Optionals.unset);
     await box.put(a.id, a.copyWith(mapData: MapValue.haven));
@@ -546,7 +548,7 @@ void main() {
   test(
       'a strategy closed while its Save writes the page keeps its saved '
       'theme', () async {
-    final box = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
+    const box = storedStrategies;
     final a = stored('closed-while-saving');
     expect(saved(a.id).themeProfileId, 'profile-custom');
     expect(await editor().loadFromHive(a.id), isTrue);
@@ -607,7 +609,7 @@ void main() {
 
     for (final MapEntry(key: step, value: write) in writers.entries) {
       test('$step writes nothing', () async {
-        await Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
+        await storedStrategies.put(
           'writer',
           generatedStrategy(Optionals.set).copyWith(id: 'writer', pages: [
             for (final index in [0, 1, 2])

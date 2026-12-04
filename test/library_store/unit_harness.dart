@@ -11,7 +11,13 @@ import 'package:icarus/hive/hive_registration.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/strategy/strategy_migrator.dart';
+import 'package:icarus/library_store/library_migration.dart';
+import 'package:icarus/library_store/store_library.dart';
+import 'package:icarus/strategy/local_library.dart';
+import 'package:icarus_library/icarus_library.dart'
+    show LibraryStore, MemoryEngine, MemoryStorage;
 import '../opens_now_support.dart';
+import 'hive_scratch.dart' show openStoreOn;
 
 final class UnitHarness {
   UnitHarness._(this.container);
@@ -30,6 +36,37 @@ final class UnitHarness {
 }
 
 final _unitHives = <Directory>[];
+final _unitStores = <LibraryStore>[];
+
+MemoryStorage? _unitStorage;
+
+Future<StoreLibrary> useStoreLibrary() async {
+  final storage = _unitStorage = MemoryStorage();
+  final store = await openStoreOn(MemoryEngine(storage));
+  _unitStores.add(store);
+  await migrateLibraryIntoStore(store, strategies: [], folders: []);
+  return _serve(store);
+}
+
+Future<StoreLibrary> reloadStoreLibrary() async {
+  final storage = _unitStorage!;
+  for (final store in [..._unitStores]) {
+    _unitStores.remove(store);
+    await store.close();
+  }
+  final store = await openStoreOn(MemoryEngine(storage));
+  _unitStores.add(store);
+  return _serve(store);
+}
+
+Future<StoreLibrary> _serve(LibraryStore store) async {
+  final library = switch (await StoreLibrary.load(store, lost: (_) {})) {
+    StoreLibraryLoaded(:final library) => library,
+    StoreLibraryNotLoaded(:final why) => throw StateError(why),
+  };
+  LocalLibrary.source = LibraryInStore(library);
+  return library;
+}
 
 Future<Directory> openUnitHive() async {
   CoordinateSystem(playAreaSize: const Size(1920, 1080));
@@ -50,10 +87,80 @@ Future<Directory> openUnitHive() async {
   await Hive.openBox<int>(HiveBoxNames.pinnedItemsBox);
   await Hive.openBox<dynamic>(HiveBoxNames.strategyOutboxBox);
   await Hive.openBox<dynamic>(HiveBoxNames.cloudMediaOutboxBox);
+  await useStoreLibrary();
   return directory;
 }
 
+const storedStrategies = StoredStrategies();
+const storedFolders = StoredFolders();
+
+final class StoredStrategies {
+  const StoredStrategies();
+
+  LocalLibrary get _library => const LocalLibrary();
+
+  StrategyData? get(String id) => _library.storedStrategy(id);
+
+  bool containsKey(String id) => _library.holdsStrategy(id);
+
+  Iterable<StrategyData> get values => _library.storedStrategies;
+
+  Iterable<String> get keys => values.map((strategy) => strategy.id);
+
+  int get length => values.length;
+
+  bool get isEmpty => values.isEmpty;
+
+  bool get isNotEmpty => values.isNotEmpty;
+
+  Future<void> put(String id, StrategyData strategy) async {
+    if (id != strategy.id) throw ArgumentError.value(id, 'id', 'not its id');
+    (await _library.addStrategy(strategy)).orThrow();
+  }
+
+  Future<void> delete(String id) async =>
+      (await _library.deleteStrategy(id)).orThrow();
+}
+
+final class StoredFolders {
+  const StoredFolders();
+
+  LocalLibrary get _library => const LocalLibrary();
+
+  Folder? get(String id) => _library.storedFolder(id);
+
+  bool containsKey(String id) => _library.holdsFolder(id);
+
+  Iterable<Folder> get values => _library.storedFolders;
+
+  Iterable<String> get keys => values.map((folder) => folder.id);
+
+  int get length => values.length;
+
+  bool get isEmpty => values.isEmpty;
+
+  bool get isNotEmpty => values.isNotEmpty;
+
+  Future<void> put(String id, Folder folder) async {
+    if (id != folder.id) throw ArgumentError.value(id, 'id', 'not its id');
+    (await _library.addFolder(folder)).orThrow();
+  }
+
+  Future<void> delete(String id) async =>
+      (await _library.deleteFolder(id)).orThrow();
+}
+
+Future<void> closeStoreLibraries() async {
+  LocalLibrary.source = const NoLocalLibrary();
+  _unitStorage = null;
+  for (final store in [..._unitStores]) {
+    _unitStores.remove(store);
+    await store.close();
+  }
+}
+
 Future<void> closeUnitHive() async {
+  await closeStoreLibraries();
   await Hive.close();
   for (final directory in [..._unitHives]) {
     _unitHives.remove(directory);
@@ -66,8 +173,15 @@ Future<UnitHarness> openInEditor(
   StrategyData strategy,
 ) async {
   final migrated = StrategyMigrator.migrateToCurrentVersion(strategy);
-  await Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
-      .put(migrated.id, migrated);
+  const library = LocalLibrary();
+  if (migrated.folderID case final folderId?
+      when !library.holdsFolder(folderId)) {
+    (await library.addFolder(
+      Folder(name: folderId, id: folderId, dateCreated: DateTime.utc(2025)),
+    ))
+        .orThrow();
+  }
+  (await library.addStrategy(migrated)).orThrow();
   final harness = UnitHarness._(container);
   expect(
     await container.read(strategyProvider.notifier).loadFromHive(migrated.id),

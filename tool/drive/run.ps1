@@ -4,8 +4,8 @@
 # away from their saved positions, steps that failed. The steps are listed at
 # the top of lib/dev/drive/drive.dart.
 #
-#   tool\drive\run.ps1 -Exe E:\w\drive-exe -Script tool\drive\scripts\editor-soak.json `
-#     -Companion tool\drive\scripts\editor-soak-companion.json -Account <email>
+#   tool\drive\run.ps1 -Exe E:\w\drive-exe -Script tool\drive\scripts\store-edits-pair-owner.json `
+#     -Companion tool\drive\scripts\store-edits-pair-mate.json -Account <email> -CompanionAccount <b>
 #
 # -Companion runs a second instance at the same time, signed in to the same
 # account, like a second device, or with -CompanionAccount to another one,

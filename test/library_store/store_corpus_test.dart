@@ -14,6 +14,8 @@ import 'package:icarus/library_rows/strategy_as_rows.dart';
 import 'package:icarus/library_store/hive_library.dart';
 import 'package:icarus/library_store/library_migration.dart';
 import 'package:icarus/library_store/library_store_open.dart';
+import 'package:icarus/library_store/store_library.dart';
+import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus/migrations/hidden_folder_repair.dart';
 import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:icarus/strategy/strategy_models.dart';
@@ -44,12 +46,28 @@ Future<Directory> _scratchCopyOf(Directory store, Directory scratchRoot) async {
   return scratch;
 }
 
-Future<void> _startAsTheAppDoes(Directory scratch) async {
+Future<LibraryStore> _startAsTheAppDoes(Directory scratch) async {
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
       .setMockMethodCallHandler(_pathProvider, (_) async => scratch.path);
   await openScratchHive(scratch);
+  final strategyBox = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
+  final folderBox = Hive.box<Folder>(HiveBoxNames.foldersBox);
+  final store = await openStoreOn(MemoryEngine(MemoryStorage()));
+  expect(
+    await migrateLibraryIntoStore(
+      store,
+      strategies: [for (final key in strategyBox.keys) strategyBox.get(key)!],
+      folders: [for (final key in folderBox.keys) folderBox.get(key)!],
+    ),
+    isA<MigrationFinishedNow>(),
+  );
+  LocalLibrary.source = switch (await StoreLibrary.load(store, lost: (_) {})) {
+    StoreLibraryLoaded(:final library) => LibraryInStore(library),
+    StoreLibraryNotLoaded(:final why) => fail(why),
+  };
   await StrategyMigrator.migrateAllStrategies();
   await moveOrphansToTopLevel();
+  return store;
 }
 
 List<Directory> storesIn(String corpus) {
@@ -67,14 +85,14 @@ Future<(List<StrategyData>, List<Folder>)> corpusLibrary(
   final folders = <Folder>[];
   for (final store in stores) {
     final scratch = await _scratchCopyOf(store, scratchRoot);
+    LibraryStore? served;
     try {
-      await _startAsTheAppDoes(scratch);
+      served = await _startAsTheAppDoes(scratch);
       final label =
           path.relative(store.path, from: Platform.environment[corpusVariable]);
       String renamed(String id) =>
           const Uuid().v5(Namespace.url.value, '$round$label/$id');
-      for (final strategy
-          in Hive.box<StrategyData>(HiveBoxNames.strategiesBox).values) {
+      for (final strategy in const LocalLibrary().storedStrategies) {
         strategies.add(
           strategy.copyWith(
             id: renamed(strategy.id),
@@ -83,7 +101,7 @@ Future<(List<StrategyData>, List<Folder>)> corpusLibrary(
           ),
         );
       }
-      for (final folder in Hive.box<Folder>(HiveBoxNames.foldersBox).values) {
+      for (final folder in const LocalLibrary().storedFolders) {
         folders.add(
           Folder(
             name: folder.name,
@@ -98,6 +116,8 @@ Future<(List<StrategyData>, List<Folder>)> corpusLibrary(
         );
       }
     } finally {
+      LocalLibrary.source = const NoLocalLibrary();
+      await served?.close();
       await Hive.close();
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(_pathProvider, null);

@@ -243,63 +243,36 @@ final class StoreLibraryListing implements LibraryListing {
       );
 }
 
-final class HiveLibraryListing implements LibraryListing {
-  HiveLibraryListing([this._strategies]);
-
-  final LibraryRecords<StrategyData>? _strategies;
-
-  LibraryRecords<StrategyData> get _strategyBox =>
-      _strategies ?? const LocalLibrary().strategyRecords;
-
-  LibraryRecords<Folder> get _folderBox => const LocalLibrary().folderRecords;
+final class _NothingListed implements LibraryListing {
+  static final _never = ValueNotifier(false);
 
   @override
-  late final ValueListenable<Iterable<LocalStrategySummary>> strategies =
-      _Mapped(
-    _strategyBox.listenable(),
-    () => _strategyBox.values.map(LocalStrategySummary.fromHive),
-  );
+  final ValueListenable<Iterable<LocalStrategySummary>> strategies =
+      ValueNotifier(const []);
 
   @override
-  late final ValueListenable<Iterable<Folder>> folders = _Mapped(
-    _folderBox.listenable(),
-    () => _folderBox.values,
-  );
+  final ValueListenable<Iterable<Folder>> folders = ValueNotifier(const []);
 
   @override
-  LocalStrategySummary? strategy(String id) => switch (_strategyBox.get(id)) {
-        final strategy? => LocalStrategySummary.fromHive(strategy),
-        null => null,
-      };
+  LocalStrategySummary? strategy(String id) => null;
 
   @override
-  Folder? folder(String id) => _folderBox.get(id);
+  Folder? folder(String id) => null;
 
   @override
-  List<Folder> folderChildren(String id) =>
-      _folderBox.values.where((folder) => folder.parentID == id).toList();
+  List<Folder> folderChildren(String id) => const [];
 
   @override
   LocalFolderEntry folderEntry(Folder folder) => HiveFolderRecord(folder);
 
   @override
-  bool get holdsAnything => _strategyBox.isNotEmpty || _folderBox.isNotEmpty;
+  bool get holdsAnything => false;
 
   @override
-  int get strategyCount => _strategyBox.length;
+  int get strategyCount => 0;
 
   @override
-  ValueListenable<bool> mixesSides(String? id) => _Mapped(
-        _strategyBox.listenable(keys: [id]),
-        () {
-          final pages = switch (id) {
-                final id? => _strategyBox.get(id)?.pages,
-                null => null,
-              } ??
-              const [];
-          return pages.any((page) => page.isAttack != pages.first.isAttack);
-        },
-      );
+  ValueListenable<bool> mixesSides(String? id) => _never;
 }
 
 final localLibraryViewProvider = Provider<LocalLibraryView>((ref) {
@@ -308,7 +281,7 @@ final localLibraryViewProvider = Provider<LocalLibraryView>((ref) {
 });
 
 final class LocalLibraryView {
-  final _hive = HiveLibraryListing();
+  final _nothing = _NothingListed();
   StoreLibraryListing? _store;
 
   LibraryListing get onDisk => switch (LocalLibrary.source) {
@@ -317,7 +290,7 @@ final class LocalLibraryView {
               listing,
             _ => _store = StoreLibraryListing(library),
           },
-        LibraryInHive() || LibraryNotOpened() || NoLocalLibrary() => _hive,
+        LibraryNotOpened() || NoLocalLibrary() => _nothing,
       };
 
   LibraryRecords<StrategyData> get _strategyBox =>
