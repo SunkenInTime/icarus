@@ -730,6 +730,9 @@ final class NoOldOutbox implements OldOutbox {
       const [];
 
   @override
+  Set<String> strategiesWithWork({required String accountId}) => const {};
+
+  @override
   Future<OldRecordsRemoved> remove(List<DurableOutboxRecord> records) async =>
       const OldRecordsGone();
 

@@ -1430,6 +1430,12 @@ final class CloudSender implements LiveResults {
       case OldWorkWaits(:final why):
         _oldWorkWaits.add(id);
         _note(id, 'old outbox work waits to move: $why');
+      case OldWorkNeedsPages(:final pages):
+        _oldWorkWaits.add(id);
+        for (final page in pages) {
+          _governor.oweFresh(id, ReadOfPage(page));
+        }
+        _note(id, 'old outbox work waits for pages $pages to be read');
       case OldWorkLeft(:final why):
         _oldWorkWaits.remove(id);
         _note(id, 'old outbox work stays there: $why');

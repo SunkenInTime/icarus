@@ -494,6 +494,12 @@ final class _HoldingOldQueue extends StrategyOpQueueNotifier {
       ];
 
   @override
+  Set<String> strategiesWithWork({required String accountId}) => {
+        for (final record in held)
+          if (record.accountId == accountId) record.strategyPublicId,
+      };
+
+  @override
   Future<OldRecordsRemoved> remove(List<DurableOutboxRecord> records) async {
     held.removeWhere(records.contains);
     return const OldRecordsGone();
@@ -2322,6 +2328,68 @@ void main() {
       world.settle();
     });
   });
+  test(
+      'at startup the app\'s sender reads a strategy the old outbox holds '
+      'work for, though the player never opens it, and the work moves and '
+      'lands', () {
+    inWorld((world) {
+      world.sender.dispose();
+      final container = ProviderContainer(overrides: [
+        storeBatchSendProvider.overrideWithValue(world.server.send),
+        convexSignInsProvider.overrideWithValue(const Stream.empty()),
+        storeReadsProvider.overrideWithValue(world.server.reads),
+        storeGenerationProvider.overrideWithValue(world.server.generation),
+        senderEditorProvider
+            .overrideWithValue(StateProvider<String?>((ref) => null)),
+        senderSignInWatchProvider
+            .overrideWithValue(Provider<Object?>((ref) => null)),
+        senderConnectionProvider.overrideWithValue(() => 1),
+        convexConnectionSnapshotProvider.overrideWith((ref) => true),
+        authChangesProvider.overrideWithValue(
+          () => (changes: 1, authenticated: true, subject: 'account-a'),
+        ),
+        cloudSenderClockProvider.overrideWithValue(
+          () => start.add(world.async.elapsed),
+        ),
+        strategyOpQueueProvider.overrideWith(_HoldingOldQueue.new),
+      ]);
+      final oldQueue =
+          container.read(strategyOpQueueProvider.notifier) as _HoldingOldQueue;
+      const added = ElementAddOp(
+        opId: 'old-add',
+        elementPublicId: 'added-by-an-older-build',
+        pagePublicId: pageId,
+        payload: {
+          'kind': 'agent',
+          'payloadVersion': 1,
+          'data': {'id': 'added-by-an-older-build'},
+        },
+        sortIndex: 7,
+      );
+      oldQueue.held.add(DurableOutboxRecord(
+        accountId: servedAccount.subject,
+        strategyPublicId: strategyId,
+        entityKey: EntitySyncKey.forStrategyOp(added)!,
+        pending: const PendingOp(op: added, clientId: 'old-client'),
+        status: DurableOutboxStatus.queued,
+        createdAt: DateTime.utc(2026, 11, 20),
+        updatedAt: DateTime.utc(2026, 11, 20),
+      ));
+      expect(world.holds(), isFalse);
+      container
+          .read(cloudSenderProvider.notifier)
+          .begin(world.store, build: 'test-build');
+      world.settle(const Duration(seconds: 30));
+      expect(
+        world.server.rows[strategyId]!.element('added-by-an-older-build'),
+        isA<LiveElement>(),
+      );
+      expect(oldQueue.held, isEmpty);
+      container.dispose();
+      world.settle();
+    }, addStrategy: false);
+  });
+
   group('what decide answers for an open the store does not own', () {
     void expectViewOnly(_Editor editor, NotOwnedReason reason) {
       final capabilities =

@@ -1291,6 +1291,12 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState>
       ];
 
   @override
+  Set<String> strategiesWithWork({required String accountId}) => {
+        for (final record in _recordsByStorageKey.values)
+          if (record.accountId == accountId) record.strategyPublicId,
+      };
+
+  @override
   Future<OldRecordsRemoved> remove(List<DurableOutboxRecord> records) =>
       _serializeWrite(() async {
         try {

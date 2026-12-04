@@ -10,6 +10,7 @@ import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/collab/field_merge.dart' as app;
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/page_changes.dart' as app show SeenPage;
+import 'package:icarus/collab/store_batch.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/library_store/old_work_move.dart';
@@ -719,6 +720,214 @@ void main() {
         final state = container.read(strategyOpQueueProvider);
         expect(state.loadIssues.single.storageKey, kept.storageKey);
         expect(state.outboxIsReliable, isFalse);
+      }, addStrategy: false);
+    });
+  });
+
+  group('what a past build left unsent reaches the server as it was made', () {
+    LiveElement onSecondPage(World world) {
+      world.secondPageOnServer();
+      world.server.teammate(
+        strategyId,
+        ElementAddOp(
+          opId: 'teammate-adds-on-p2',
+          elementPublicId: 'on-p2',
+          pagePublicId: 'p2',
+          payload: _served().payload,
+          sortIndex: 0,
+        ),
+      );
+      return world.server.rows[strategyId]!.element('on-p2')! as LiveElement;
+    }
+
+    ProviderContainer moverOver(
+        World world, List<DurableOutboxRecord> records) {
+      final outbox = MemoryDurableStrategyOutboxStore();
+      unawaited(outbox.putAll(records));
+      world.async.flushMicrotasks();
+      final container = _oldQueueOver(outbox);
+      addTearDown(container.dispose);
+      _moverOver(world, container);
+      return container;
+    }
+
+    test(
+        'an old delete of an item on a page the store has not read is sent, '
+        'not taken as already stored', () {
+      inWorld((world) {
+        final element = onSecondPage(world);
+        final container = moverOver(world, [
+          _record(app.ElementDeleteOp(
+            opId: 'old-delete',
+            elementPublicId: element.publicId,
+            pagePublicId: 'p2',
+            expectedElementRevision: element.revision,
+          )),
+        ]);
+
+        world.addServedStrategy();
+        world.settle(const Duration(seconds: 30));
+        expect(
+          world.server.rows[strategyId]!.element('on-p2'),
+          isA<DeletedElement>(),
+        );
+        expect(
+          container
+              .read(strategyOpQueueProvider.notifier)
+              .holdsWorkFor(strategyId, accountId: 'account-a'),
+          isFalse,
+        );
+        expect(world.queueLength(), 0);
+      }, addStrategy: false);
+    });
+
+    test(
+        'an old page delete is checked against the page as the player saw '
+        'it: a page a teammate changed since is held for the player, not '
+        'deleted', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final strategyRevision =
+            world.server.rows[strategyId]!.strategy.revision;
+        const seenThen = app.SeenPage(
+          name: 'Page 2',
+          isAttack: false,
+          content: {'content': 1},
+        );
+        onSecondPage(world);
+        moverOver(world, [
+          DurableOutboxRecord(
+            accountId: 'account-a',
+            strategyPublicId: strategyId,
+            entityKey: const EntitySyncKey.pageChange('old-page-delete'),
+            pending: app.PendingOp(
+              op: app.PageDeleteOp(
+                opId: 'old-page-delete',
+                pagePublicId: 'p2',
+                expectedStrategyRevision: strategyRevision,
+              ),
+              clientId: 'old-client',
+            ),
+            status: DurableOutboxStatus.queued,
+            createdAt: DateTime.utc(2026, 11, 20),
+            updatedAt: DateTime.utc(2026, 11, 20),
+            pageChangeSequence: 1,
+            seenPage: seenThen,
+          ),
+        ]);
+
+        world.addServedStrategy();
+        world.settle(const Duration(seconds: 30));
+        expect(world.server.rows[strategyId]!.page('p2'), isA<LivePage>());
+        expect(world.views().single.state, isA<NeedsUser>());
+      }, addStrategy: false);
+    });
+
+    test(
+        'an old edit the server took before its answer was lost, then a '
+        'teammate changed, is sent again under the past build\'s client and '
+        'lands, not asked about', () {
+      inWorld((world) {
+        final oldMove = _oldMove(_served(), 'old-move', x: 300);
+        expect(
+          world.server.applyAll(ServerCall(
+            strategyId,
+            'old-client',
+            servedAccount,
+            [(translateOldOp(oldMove) as OldOpTranslated).op],
+            const ServerTimeNotAsked(),
+            const {},
+            null,
+          )),
+          isA<StoreBatchAnswered>(),
+        );
+        world.teammateMoves(1);
+        final sentAt = start.add(world.async.elapsed);
+        moverOver(world, [
+          DurableOutboxRecord(
+            accountId: 'account-a',
+            strategyPublicId: strategyId,
+            entityKey: EntitySyncKey.forStrategyOp(oldMove)!,
+            pending: app.PendingOp(
+              op: oldMove,
+              clientId: 'old-client',
+              attempts: 1,
+              lastAttemptAt: sentAt,
+            ),
+            status: DurableOutboxStatus.inFlight,
+            createdAt: sentAt,
+            updatedAt: sentAt,
+          ),
+        ]);
+
+        world.addServedStrategy();
+        world.settle(const Duration(seconds: 30));
+        expect(world.views(), isEmpty);
+        expect(
+          [
+            for (final call in world.server.calls)
+              if (call.strategyId == strategyId)
+                '${call.clientId}: ${call.opIds.join(', ')}',
+          ],
+          ['old-client: old-move'],
+        );
+        expect(world.server.anyAppliedTwice, isFalse);
+      }, addStrategy: false);
+    });
+
+    test(
+        'an old page copy whose source page the store has not read waits for '
+        'that page to be read, and every old edit then moves and lands', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final strategyRevision =
+            world.server.rows[strategyId]!.strategy.revision;
+        final at = DateTime.utc(2026, 11, 20);
+        final container = moverOver(world, [
+          DurableOutboxRecord(
+            accountId: 'account-a',
+            strategyPublicId: strategyId,
+            entityKey: const EntitySyncKey.pageChange('old-copy'),
+            pending: app.PendingOp(
+              op: app.PageAddOp(
+                opId: 'old-copy',
+                pagePublicId: 'p3',
+                payload: const {'name': 'Copy', 'isAttack': false},
+                sortIndex: 2,
+                expectedStrategyRevision: strategyRevision,
+                copyContentFromPagePublicId: 'p2',
+              ),
+              clientId: 'old-client',
+            ),
+            status: DurableOutboxStatus.queued,
+            createdAt: at,
+            updatedAt: at,
+            pageChangeSequence: 1,
+          ),
+          _record(
+            _oldMove(_served(), 'old-move', x: 300),
+            at: at.add(const Duration(minutes: 1)),
+          ),
+        ]);
+
+        world.addServedStrategy();
+        world.settle(const Duration(seconds: 30));
+        expect(
+          (world.server.rows[strategyId]!.element(_served().publicId)!
+                  as LiveElement)
+              .payload
+              .data
+              .toJson()['position'],
+          {'dx': 300.0, 'dy': 300.0},
+        );
+        expect(world.server.rows[strategyId]!.page('p3'), isA<LivePage>());
+        expect(
+          container
+              .read(strategyOpQueueProvider.notifier)
+              .holdsWorkFor(strategyId, accountId: 'account-a'),
+          isFalse,
+        );
+        expect(container.read(strategyOpQueueProvider).loadIssues, isEmpty);
       }, addStrategy: false);
     });
   });

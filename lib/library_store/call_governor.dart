@@ -311,6 +311,8 @@ final class CallGovernor {
     if (id != null) accessConfirmed(id);
   }
 
+  void oweFresh(String id, ReadOf read) => _fresh.add((id, read));
+
   Set<ReadOf> owedFresh(String id) => {
         for (final (owner, read) in _fresh)
           if (owner == id) read,

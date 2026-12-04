@@ -462,7 +462,7 @@ final class StoreDrawSource implements EditorDrawSource {
           .move(moving, reader, strategyPublicId)) {
         case NoOldWork() || OldWorkMoved() || OldWorkLeft():
           _oldWorkMoved = true;
-        case OldWorkWaits():
+        case OldWorkWaits() || OldWorkNeedsPages():
           _moveAgain?.cancel();
           _moveAgain = Timer(const Duration(seconds: 2), _drawSoon);
       }

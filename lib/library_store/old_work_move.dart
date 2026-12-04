@@ -4,6 +4,7 @@ import 'package:icarus/collab/collab_models.dart' as old;
 import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart'
     show EntitySyncKeyKind;
+import 'package:collection/collection.dart' show MapEquality;
 import 'package:icarus_library/icarus_library.dart';
 
 sealed class OldOpTranslation {
@@ -109,6 +110,8 @@ abstract interface class OldOutbox {
     required String accountId,
   });
 
+  Set<String> strategiesWithWork({required String accountId});
+
   Future<OldRecordsRemoved> remove(List<DurableOutboxRecord> records);
 
   void leaveUnmoved(List<DurableOutboxRecord> records, String why);
@@ -140,6 +143,47 @@ final class OldWorkWaits extends OldWorkMove {
   final String why;
 }
 
+final class OldWorkNeedsPages extends OldWorkMove {
+  OldWorkNeedsPages(Set<String> pages) : pages = Set.unmodifiable(pages);
+
+  final Set<String> pages;
+}
+
+bool sentByAnOlderBuild(DurableOutboxRecord record) =>
+    record.status == DurableOutboxStatus.inFlight ||
+    record.pending.attempts > 0 ||
+    record.pending.lastAttemptAt != null;
+
+final _heldAsChanged = SeenPage(
+  pageDigest: '',
+  pageRevision: 0,
+  content: ContentSeen(const {}),
+);
+
+Map<String, int> _contentRevisions(PageContent page) => {
+      if (page.settings
+          case SettingsStored(row: ReadablePageSettings(:final revision)))
+        'content': revision,
+      for (final element in page.elements)
+        if (element case LiveElement(:final publicId, :final revision))
+          'element:$publicId': revision,
+      for (final group in page.lineupGroups)
+        if (group case LiveLineupGroup(:final publicId, :final revision))
+          'lineup:$publicId': revision,
+    };
+
+bool _asSeen(
+  ({String name, bool isAttack, Map<String, int> content}) seen,
+  PageContent now,
+) =>
+    switch (now.page) {
+      LivePage(:final name, :final isAttack) => name == seen.name &&
+          isAttack == seen.isAttack &&
+          const MapEquality<String, int>()
+              .equals(_contentRevisions(now), seen.content),
+      _ => false,
+    };
+
 final class OldWorkMover {
   OldWorkMover(this._outbox);
 
@@ -159,6 +203,9 @@ final class OldWorkMover {
     });
     return _moving[key] = moving;
   }
+
+  Set<String> strategiesWithWork(Account account) =>
+      _outbox.strategiesWithWork(accountId: account.subject);
 
   bool holdsWorkFor(String strategyPublicId, Account account) => _outbox
       .workFor(strategyPublicId, accountId: account.subject)
@@ -181,13 +228,11 @@ final class OldWorkMover {
     ];
     if (records.isEmpty) return const NoOldWork();
     final moving = <DurableOutboxRecord>[];
-    final ops = <StrategyOp>[];
     final untranslated = <String>[];
     for (final record in inRecordOrder(records)) {
       switch (translateOldRecord(record)) {
-        case OldRecordTranslated(ops: final translated):
+        case OldRecordTranslated():
           moving.add(record);
-          ops.addAll(translated);
         case OldRecordNotTranslated(:final why):
           _leave([record], why);
           untranslated.add(why);
@@ -215,17 +260,68 @@ final class OldWorkMover {
       case InUnreadableStrategy():
         return const OldWorkWaits('the store cannot read it');
     }
+    final pagesAsSeen = <String, SeenPage>{};
+    final needed = <String>{};
+    for (final record in moving) {
+      final op = record.pending.op;
+      final (page, seenThen) = switch (op) {
+        old.PageAddOp(:final copyContentFromPagePublicId?) => (
+            copyContentFromPagePublicId,
+            null,
+          ),
+        old.PageDeleteOp(:final pagePublicId) when record.seenPage != null => (
+            pagePublicId,
+            record.seenPage,
+          ),
+        _ => (null, null),
+      };
+      if (page == null) continue;
+      switch (await store.readPage(strategyPublicId, page)) {
+        case Found(value: PageContent(content: ContentNotRead())):
+          needed.add(page);
+        case Found(value: final content) when seenThen != null:
+          final revisions = seenThen.content;
+          if (revisions == null ||
+              !_asSeen(
+                (
+                  name: seenThen.name,
+                  isAttack: seenThen.isAttack,
+                  content: revisions,
+                ),
+                content,
+              )) {
+            pagesAsSeen[page] = _heldAsChanged;
+          }
+        case Found() || NotFound():
+          break;
+        case NotRead(:final failure):
+          return OldWorkWaits('the store could not read page $page: $failure');
+        case InUnreadableStrategy():
+          return const OldWorkWaits('the store cannot read it');
+      }
+    }
+    if (needed.isNotEmpty) return OldWorkNeedsPages(needed);
     final held = {
       for (final entry in cloud.queue.entries) entry.id,
       for (final work in cloud.queue.landed) work.op.opId,
       if (cloud.queue.strategy.setAside case SetAside(:final entries))
         for (final entry in entries) entry.id,
     };
-    final unmoved = [
-      for (final op in ops)
-        if (!held.contains(op.opId)) op,
-    ];
-    if (unmoved.isNotEmpty) {
+    var committed = 0;
+    while (true) {
+      final opsOf = {
+        for (final record in moving)
+          record: switch (translateOldRecord(record)) {
+            OldRecordTranslated(:final ops) => [
+                for (final op in ops)
+                  if (!held.contains(op.opId)) op,
+              ],
+            OldRecordNotTranslated() => const <StrategyOp>[],
+          },
+      };
+      final unmoved = [for (final ops in opsOf.values) ...ops];
+      if (unmoved.isEmpty) break;
+      final ids = {for (final op in unmoved) op.opId};
       final AnsweredBatch answered;
       try {
         answered = await store.commitEachAs(
@@ -233,26 +329,51 @@ final class OldWorkMover {
           strategyPublicId,
           unmoved,
           seen: seen,
-          made: MadeByAnOlderBuild(),
+          made: MadeByAnOlderBuild(
+            pagesAsSeen: pagesAsSeen,
+            sent: {
+              for (final record in moving)
+                if (sentByAnOlderBuild(record) &&
+                    ids.contains(record.pending.op.opId))
+                  record.pending.op.opId: SentByAnOlderBuild(
+                    record.pending.op.opId,
+                    clientId: record.pending.clientId,
+                    at: (record.pending.lastAttemptAt ?? record.updatedAt)
+                        .toUtc(),
+                  ),
+            },
+          ),
         );
       } catch (error) {
         return OldWorkWaits('the store threw: $error');
       }
       switch (answered) {
         case Saved() || NothingToSave():
-          break;
+          committed = unmoved.length;
+        case Refused(reason: CopyNeedsContent(:final pagePublicId)):
+          return OldWorkNeedsPages({pagePublicId});
+        case Refused(reason: OpRefusal(opId: final opId?) && final reason)
+            when moving
+                .any((record) => opsOf[record]!.any((op) => op.opId == opId)):
+          final refused = moving.firstWhere(
+            (record) => opsOf[record]!.any((op) => op.opId == opId),
+          );
+          _leave([refused], 'the store refused it: $reason');
+          moving.remove(refused);
+          continue;
         case Refused(:final reason):
-          _leave(moving, 'the store refused it: $reason');
-          return OldWorkLeft('the store refused it: $reason');
+          return OldWorkWaits('the store refused it: $reason');
         case NotSaved(:final failure):
           return OldWorkWaits('the store did not save it: $failure');
         case SaveInDoubt(:final failure):
           return OldWorkWaits('the store is in doubt whether it saved it: '
               '$failure');
       }
+      break;
     }
+    if (moving.isEmpty) return const OldWorkLeft('the store refused it');
     return switch (await _outbox.remove(moving)) {
-      OldRecordsGone() => OldWorkMoved(unmoved.length),
+      OldRecordsGone() => OldWorkMoved(committed),
       OldRecordsNotRemoved(:final why) =>
         OldWorkWaits('moved, but the old outbox kept it: $why'),
     };

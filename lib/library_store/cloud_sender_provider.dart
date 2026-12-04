@@ -280,9 +280,20 @@ class CloudSenderNotifier extends Notifier<CloudSender?> {
       }
     }
 
+    void adoptOldWork() {
+      if (sender.inputs.account case final account?) {
+        for (final strategyId
+            in ref.read(oldWorkMoverProvider).strategiesWithWork(account)) {
+          sender.adopt(strategyId);
+        }
+      }
+    }
+
     void refresh() {
+      final before = sender.inputs.account;
       sender.inputs = _inputs();
       adoptOpen();
+      if (sender.inputs.account != before) adoptOldWork();
     }
 
     final signIns = ref.read(convexSignInsProvider).listen((_) => refresh());
@@ -302,6 +313,7 @@ class CloudSenderNotifier extends Notifier<CloudSender?> {
       sender.dispose();
     });
     sender.start();
+    adoptOldWork();
     return sender;
   }
 
