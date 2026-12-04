@@ -324,6 +324,30 @@ void main() {
     );
   });
 
+  test('an older build\'s move the server replays as applied with no life, '
+      'after a read showed its row replaced, is not drawn over the '
+      'replacement, and the row is read again', () {
+    final client = Client();
+    client.edit(movePatch('move', x: 40));
+    final attempt = client.claim(['move']);
+    client.base = withE1BornAgain(x: 7);
+    client.arrive(pageReadOf(client.base, 'page-a'));
+    client.must(
+      OpAnswered(
+        attempt,
+        const AnswerWithoutLife(
+          'move',
+          revision: 5,
+          replay: NoopReplay.appliedWhenFirstReceived,
+        ),
+        point: tick(),
+      ),
+    );
+    expect(client.queue.entry('move'), isNull);
+    expect(client.visible.element('e1')!.toJson(), e1BornAgain(x: 7).toJson());
+    expect(client.queue.shown.pageRead('page-a'), owed());
+  });
+
   group(
     'stored lives and debts read back as written, and nothing else does',
     () {
