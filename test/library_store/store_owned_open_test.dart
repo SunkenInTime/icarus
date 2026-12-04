@@ -6,7 +6,9 @@ import 'dart:ui' show Locale;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/collab/cloud_library_copy.dart';
 import 'package:icarus/collab/cloud_lineup_rows.dart';
+import 'package:icarus/collab/cloud_strategy_copy_box.dart';
 import 'package:icarus/collab/cloud_results.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
@@ -344,6 +346,8 @@ final class _Editor {
     bool senderReady = true,
     Completer<void>? answersLater,
     MemoryDurableStrategyOutboxStore? outboxStore,
+    StrategyOpQueueNotifier Function()? oldOutbox,
+    StateProvider<bool>? offline,
   }) {
     TestWidgetsFlutterBinding.ensureInitialized();
     final server = _TwoStrategiesServer(world);
@@ -365,13 +369,26 @@ final class _Editor {
           .overrideWith(() => _Running(senderReady ? world.sender : null)),
       cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
       cloudMediaAccountIdProvider.overrideWithValue(null),
-      cloudCopyScopeProvider.overrideWithValue(null),
+      if (offline == null)
+        cloudCopyScopeProvider.overrideWithValue(null)
+      else ...[
+        cloudStrategyCopyStoreProvider
+            .overrideWithValue(MemoryCloudStrategyCopyStore()),
+        cloudCopyScopeProvider.overrideWithValue(CloudCopyScope.begin(
+          deploymentUrl: 'https://one.convex.cloud',
+          accountId: servedAccount.subject,
+        )),
+      ],
       convexConnectionSnapshotProvider.overrideWithValue(true),
       convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
-      cloudOfflineProvider.overrideWithValue(false),
+      if (offline == null)
+        cloudOfflineProvider.overrideWithValue(false)
+      else
+        cloudOfflineProvider.overrideWith((ref) => ref.watch(offline)),
       strategyProvider.overrideWith(_Strategies.new),
       if (libraryReady)
         libraryStoreProvider.overrideWith(() => _WorldLibrary(world.store)),
+      if (oldOutbox != null) strategyOpQueueProvider.overrideWith(oldOutbox),
     ]);
     container.read(storeLiveResultsProvider).attach(world.sender);
     final mover = container.read(oldWorkMoverProvider);
@@ -502,6 +519,33 @@ final class _HoldingOldQueue extends StrategyOpQueueNotifier {
   @override
   Future<OldRecordsRemoved> remove(List<DurableOutboxRecord> records) async {
     held.removeWhere(records.contains);
+    return const OldRecordsGone();
+  }
+}
+
+final class _RewrittenAsItMoves extends _HoldingOldQueue {
+  var rewrites = 0;
+
+  @override
+  Future<OldRecordsRemoved> remove(List<DurableOutboxRecord> records) async {
+    if (rewrites > 0) return const OldRecordsNotRemoved('the file is locked');
+    for (final record in records) {
+      final at = held.indexOf(record);
+      if (at == -1) continue;
+      final op = record.pending.op as ElementPatchOp;
+      held[at] = record.copyWith(
+        pending: PendingOp(
+          op: ElementPatchOp(
+            opId: 'rewritten-${++rewrites}',
+            elementPublicId: op.elementPublicId,
+            pagePublicId: op.pagePublicId,
+            payload: op.payload,
+            expectedElementRevision: op.expectedElementRevision,
+          ),
+          clientId: record.pending.clientId,
+        ),
+      );
+    }
     return const OldRecordsGone();
   }
 }
@@ -2084,6 +2128,54 @@ void main() {
   });
 
   test(
+      'old work rewritten while it moved keeps the page closed to edits while '
+      'the rewrite waits to move', () {
+    inWorld((world) {
+      final served = serverRows()
+          .elements
+          .whereType<LiveElement>()
+          .firstWhere((element) => element.publicId == 'a1');
+      final oldMove = ElementPatchOp(
+        opId: 'old-move',
+        elementPublicId: served.publicId,
+        pagePublicId: served.pagePublicId,
+        payload: Map<String, dynamic>.from(
+          jsonDecode(jsonEncode(served.payload.toJson())) as Map,
+        ),
+        expectedElementRevision: served.revision,
+      );
+      late final _RewrittenAsItMoves oldOutbox;
+      final editor = _Editor.over(
+        world,
+        oldOutbox: () => oldOutbox = _RewrittenAsItMoves()
+          ..held.add(DurableOutboxRecord(
+            accountId: servedAccount.subject,
+            strategyPublicId: strategyId,
+            entityKey: EntitySyncKey.forStrategyOp(oldMove)!,
+            pending: PendingOp(op: oldMove, clientId: 'old-client'),
+            status: DurableOutboxStatus.queued,
+            createdAt: DateTime.utc(2026, 11, 20),
+            updatedAt: DateTime.utc(2026, 11, 20),
+          )),
+      );
+      world.moveOldWork = (strategy, account) async =>
+          const OldWorkWaits('the editor moves it in this test');
+      expect(editor.open(), isTrue);
+      expect(oldOutbox.rewrites, 1);
+      expect(oldOutbox.held, isNotEmpty);
+      expect(
+        editor.container.read(storePageNotReadProvider)?.oldWorkToMove,
+        isTrue,
+      );
+      expect(
+        editor.container.read(currentStrategyCapabilitiesProvider).canAddPage,
+        isFalse,
+      );
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
       'while old work waits to move, a canvas with nothing unsaved hands over '
       'nothing to keep, so the player can still leave the page', () {
     inWorld((world) {
@@ -2486,6 +2578,37 @@ void main() {
         expect(
             ownership.decide(strategyId, heard: heard!), isA<NotStoreOwned>());
         expectViewOnly(editor, NotOwnedReason.notOnThisDevice);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'opened offline before the store kept it, then back online as an '
+        'editor: the same open is owned and takes edits', () {
+      inWorld((world) {
+        final offline = StateProvider<bool>((ref) => false);
+        final editor =
+            _Editor.over(world, senderReady: false, offline: offline);
+        expect(editor.open(), isTrue);
+        editor.close();
+        (editor.container.read(cloudSenderProvider.notifier) as _Running)
+            .replace(world.sender);
+        editor.container.read(offline.notifier).state = true;
+        world.settle();
+
+        expect(editor.open(), isTrue);
+        expectViewOnly(editor, NotOwnedReason.notOnThisDevice);
+
+        editor.container.read(offline.notifier).state = false;
+        world.settle(const Duration(seconds: 5));
+        expect(editor.owned?.strategyId, strategyId);
+        expect(editor.container.read(viewOnlyBecauseProvider), isNull);
+        expect(
+          editor.container
+              .read(currentStrategyCapabilitiesProvider)
+              .canEditPages,
+          isTrue,
+        );
         editor.dispose();
       }, addStrategy: false);
     });

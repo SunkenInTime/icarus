@@ -457,16 +457,19 @@ final class StoreDrawSource implements EditorDrawSource {
     if (strategyPublicId == null || _store.isClosing) return;
     if (!_oldWorkMoved) {
       final moving = _store;
-      final moved = await _ref
-          .read(oldWorkMoverProvider)
-          .move(moving, reader, strategyPublicId);
+      final mover = _ref.read(oldWorkMoverProvider);
+      final moved = await mover.move(moving, reader, strategyPublicId);
       if (_closed || !_stillOpen(moving)) return;
-      switch (moved) {
-        case NoOldWork() || OldWorkMoved() || OldWorkLeft():
-          _oldWorkMoved = true;
-        case OldWorkWaits() || OldWorkNeedsPages():
-          _moveAgain?.cancel();
-          _moveAgain = Timer(const Duration(seconds: 2), _drawSoon);
+      _oldWorkMoved = switch (moved) {
+        NoOldWork() ||
+        OldWorkMoved() ||
+        OldWorkLeft() =>
+          !mover.holdsWorkFor(strategyPublicId, reader),
+        OldWorkWaits() || OldWorkNeedsPages() => false,
+      };
+      if (!_oldWorkMoved) {
+        _moveAgain?.cancel();
+        _moveAgain = Timer(const Duration(seconds: 2), _drawSoon);
       }
     }
     final RemoteStrategyShell shell;

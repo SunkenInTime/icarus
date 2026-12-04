@@ -122,7 +122,9 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
       if (previous == true && !next) _source?.incidentCleared();
     });
     ref.listen<bool>(cloudOfflineProvider, (previous, next) {
-      _source?.offlineChanged(before: previous, now: next);
+      final source = _source;
+      source?.offlineChanged(before: previous, now: next);
+      if (source is ServerDrawSource && !next) _storeMayBeReady(source);
     });
     ref.listen<CloudSender?>(cloudSenderProvider, (previous, next) {
       final source = _source;
@@ -255,8 +257,15 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
     if (ref.read(storeNotOwnedProvider)
         case NotStoreOwned(
           strategyId: final waiting,
-          reason: NotOwnedReason.storeNotReady,
-        ) when waiting == strategyPublicId) {
+          :final reason,
+        )
+        when waiting == strategyPublicId &&
+            switch (reason) {
+              NotOwnedReason.storeNotReady => true,
+              NotOwnedReason.notOnThisDevice => !server.serverCannotAnswer &&
+                  state.valueOrNull?.shell.fromCopy == false,
+              NotOwnedReason.linkView || NotOwnedReason.cannotEdit => false,
+            }) {
       _handingOver = true;
       unawaited(_handOverOnceClear(server, strategyPublicId)
           .whenComplete(() => _handingOver = false));
@@ -352,6 +361,10 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
   void draw(EditorDrawSource from, RemoteEditorSnapshot? snapshot) {
     if (_disposed || !identical(from, _source)) return;
     state = AsyncData(snapshot);
+    if ((from, snapshot?.shell.fromCopy)
+        case (final ServerDrawSource server, false)) {
+      _storeMayBeReady(server);
+    }
   }
 
   @override
