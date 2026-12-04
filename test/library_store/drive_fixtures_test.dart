@@ -19,12 +19,14 @@ import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/strategy/strategy_import_export.dart';
+import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus_library/icarus_library.dart';
 import 'package:icarus_library/sqlite_storage.dart';
 
 import '../library_rows/generated_strategies.dart';
 import 'aged_summaries.dart';
 import 'hive_scratch.dart';
+import 'unit_harness.dart';
 
 final _resultsToMakeNewer = Platform.environment['ICARUS_NEWER_RESULTS_STORE'];
 final _storeToAge = Platform.environment['ICARUS_AGE_STORE'];
@@ -280,12 +282,19 @@ Future<void> writeAcceptanceLibraryFixture(Directory out) async {
     overrides: [authProvider.overrideWith(_SignedOut.new)],
   );
   try {
+    await useStoreLibrary();
     final imported = await StrategyImportExportService(container)
         .loadFromFilePath(
       'test/fixtures/strategy_integrity/canvas-compatibility-v97.ica',
     );
     expect(imported.issues, isEmpty);
+    final strategies = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
+    for (final strategy in storedStrategies.values) {
+      await strategies.put(strategy.id, strategy);
+    }
+    expect(storedStrategies.values, hasLength(1));
   } finally {
+    await closeStoreLibraries();
     container.dispose();
     appProviderContainer.dispose();
     await Hive.close();
