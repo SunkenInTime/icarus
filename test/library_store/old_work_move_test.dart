@@ -565,6 +565,52 @@ void main() {
         ['first', 'second'],
       );
     });
+
+    test(
+        'a copied item goes after the add of its page even when the clock '
+        'went back between them', () {
+      final at = DateTime.utc(2026, 11, 20);
+      final add = DurableOutboxRecord(
+        accountId: 'account-a',
+        strategyPublicId: strategyId,
+        entityKey: const EntitySyncKey.pageChange('copy-add'),
+        pending: app.PendingOp(
+          op: app.PageAddOp(
+            opId: 'copy-add',
+            pagePublicId: 'p3',
+            payload: const {'name': 'Copy', 'isAttack': true},
+            sortIndex: 2,
+            expectedStrategyRevision: 1,
+          ),
+          clientId: 'old-client',
+        ),
+        status: DurableOutboxStatus.queued,
+        createdAt: at.add(const Duration(minutes: 1)),
+        updatedAt: at.add(const Duration(minutes: 1)),
+        pageChangeSequence: 1,
+      );
+      expect(
+        [
+          for (final record in inRecordOrder([
+            _record(
+              const app.ElementAddOp(
+                opId: 'copied-item',
+                elementPublicId: 'copied-a1',
+                pagePublicId: 'p3',
+                payload: _agent,
+                sortIndex: 0,
+              ),
+              at: at,
+            ),
+            _record(_oldMoveOf('other-item'),
+                at: at.add(const Duration(seconds: 30))),
+            add,
+          ]))
+            record.pending.op.opId,
+        ],
+        ['other-item', 'copy-add', 'copied-item'],
+      );
+    });
   });
 
   group('old work moves into the store\'s queue', () {
@@ -932,6 +978,7 @@ void main() {
         world.addServedStrategy();
         world.settle(const Duration(seconds: 30));
         expect(world.views(), isEmpty);
+        expect(world.face(), isNull);
         expect(
           [
             for (final call in world.server.calls)
@@ -986,6 +1033,7 @@ void main() {
           world.settle(const Duration(seconds: 30));
           expect(world.views(), isEmpty);
           expect(world.queueLength(), 0);
+          expect(world.face(), isNull);
           expect(
             (world.server.rows[strategyId]!.element(_served().publicId)!
                     as LiveElement)
@@ -1142,6 +1190,81 @@ void main() {
           contains('old-copy'),
         );
       });
+    });
+
+    test(
+        'an old page copy an older build sent, whose page the server made, '
+        'still moves the rename waiting behind it', () {
+      inWorld((world) {
+        final strategyRevision =
+            world.server.rows[strategyId]!.strategy.revision;
+        world.server.applyAll(ServerCall(
+          strategyId,
+          'old-client',
+          servedAccount,
+          [
+            PageAddOp(
+              opId: 'old-copy',
+              pagePublicId: 'p3',
+              name: 'Copy',
+              isAttack: true,
+              sortIndex: 2,
+              expectedStrategyRevision: strategyRevision,
+            ),
+          ],
+          const ServerTimeNotAsked(),
+          const {},
+          null,
+        ));
+        final sentAt = start.add(world.async.elapsed);
+        final container = moverOver(world, [
+          DurableOutboxRecord(
+            accountId: 'account-a',
+            strategyPublicId: strategyId,
+            entityKey: const EntitySyncKey.pageDescriptor('p3'),
+            pending: app.PendingOp(
+              op: app.PageAddOp(
+                opId: 'old-copy',
+                pagePublicId: 'p3',
+                payload: const {'name': 'Copy', 'isAttack': true},
+                sortIndex: 2,
+                expectedStrategyRevision: strategyRevision,
+                copyContentFromPagePublicId: pageId,
+              ),
+              clientId: 'old-client',
+              attempts: 1,
+              lastAttemptAt: sentAt,
+            ),
+            successorPending: app.PendingOp(
+              op: const app.PagePatchOp(
+                opId: 'old-rename',
+                pagePublicId: 'p3',
+                payload: {'name': 'Retake B'},
+                expectedPageRevision: 1,
+              ),
+              clientId: 'old-client',
+            ),
+            status: DurableOutboxStatus.inFlight,
+            createdAt: sentAt,
+            updatedAt: sentAt,
+          ),
+        ]);
+
+        world.addServedStrategy();
+        world.settle(const Duration(seconds: 30));
+        expect(
+          (world.server.rows[strategyId]!.page('p3')! as LivePage).name,
+          'Retake B',
+        );
+        expect(
+          container
+              .read(strategyOpQueueProvider.notifier)
+              .holdsWorkFor(strategyId, accountId: 'account-a'),
+          isFalse,
+        );
+        expect(container.read(strategyOpQueueProvider).loadIssues, isEmpty);
+        expect(world.views(), isEmpty);
+      }, addStrategy: false);
     });
 
     test(
@@ -1478,6 +1601,26 @@ void main() {
             .opId,
         'rewritten-op',
       );
+    });
+
+    test(
+        'a rewritten record that moves clears the warning its earlier version '
+        'left on the banner', () async {
+      final left = _record(_oldMoveOf('left-op'));
+      final rewritten = _record(_oldMoveOf('rewritten-op'));
+      final outbox = MemoryDurableStrategyOutboxStore();
+      await outbox.put(rewritten);
+      final container = _oldQueueOver(outbox);
+      addTearDown(container.dispose);
+      final queue = container.read(strategyOpQueueProvider.notifier)
+        ..setActiveStrategy(strategyId, accountId: 'account-a');
+      queue.leaveUnmoved([left], 'refused');
+      expect(container.read(strategyOpQueueProvider).loadIssues, hasLength(1));
+
+      expect(await queue.remove([rewritten]), isA<OldRecordsGone>());
+      expect(outbox.values, isEmpty);
+      expect(container.read(strategyOpQueueProvider).loadIssues, isEmpty);
+      expect(container.read(strategyOpQueueProvider).outboxIsReliable, isTrue);
     });
 
     test('discarding a record the move left on the banner clears its warning',

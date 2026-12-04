@@ -140,7 +140,24 @@ List<DurableOutboxRecord> inRecordOrder(Iterable<DurableOutboxRecord> records) {
       ordered.add(others[other++]);
     }
   }
-  return ordered;
+  final addOf = {
+    for (final change in changes)
+      if (change.pending.op case old.PageAddOp(:final pagePublicId))
+        pagePublicId: change,
+  };
+  final placed = <DurableOutboxRecord>[];
+  final behindAdd = <DurableOutboxRecord, List<DurableOutboxRecord>>{};
+  for (final record in ordered) {
+    if (addOf[record.entityKey.pageId] case final add?
+        when !listed(record) && !placed.contains(add)) {
+      (behindAdd[add] ??= []).add(record);
+      continue;
+    }
+    placed
+      ..add(record)
+      ..addAll(behindAdd.remove(record) ?? const []);
+  }
+  return placed;
 }
 
 sealed class OldRecordsRemoved {
@@ -349,17 +366,21 @@ final class OldWorkMover {
         return const OldWorkWaits('the store cannot read it');
     }
     final landed = <DurableOutboxRecord>[];
+    final copyLanded = <DurableOutboxRecord>{};
     for (final record in [...moving]) {
       if ((record.pending.op, sentByAnOlderBuild(record))
           case (old.PageAddOp(copyContentFromPagePublicId: _?), true)) {
-        moving.remove(record);
         switch (await store.readPage(
           strategyPublicId,
           record.pending.op.pagePublicId!,
         )) {
+          case Found() when record.successorPending != null:
+            copyLanded.add(record);
           case Found():
+            moving.remove(record);
             landed.add(record);
           case NotFound() || InUnreadableStrategy():
+            moving.remove(record);
             _leave(
               [record],
               'a page copy an older build may have sent, which the server '
@@ -374,6 +395,7 @@ final class OldWorkMover {
     final pagesAsSeen = <String, SeenPage>{};
     final needed = <String>{};
     for (final record in moving) {
+      if (copyLanded.contains(record)) continue;
       final op = record.pending.op;
       final (page, seenThen) = switch (op) {
         old.PageAddOp(:final copyContentFromPagePublicId?) => (
@@ -431,7 +453,8 @@ final class OldWorkMover {
         for (final record in moving)
           record: switch (translateOldRecord(record)) {
             OldRecordTranslated(:final ops) => [
-                for (final op in ops)
+                for (final op
+                    in copyLanded.contains(record) ? ops.skip(1) : ops)
                   if (!held.contains(op.opId)) op,
               ],
             OldRecordNotTranslated() => const <StrategyOp>[],

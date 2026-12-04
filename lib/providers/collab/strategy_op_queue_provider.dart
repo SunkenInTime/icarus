@@ -1299,6 +1299,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState>
   @override
   Future<OldRecordsRemoved> remove(List<DurableOutboxRecord> records) =>
       _serializeWrite(() async {
+        final removed = <String>{};
         try {
           for (final record in records) {
             final current = _recordsByStorageKey[record.storageKey];
@@ -1310,12 +1311,20 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState>
             }
             await _store.remove(record.storageKey);
             _recordsByStorageKey.remove(record.storageKey);
+            removed.add(record.storageKey);
           }
         } catch (error, stackTrace) {
           log('Old outbox records were not removed: $error',
               name: 'strategy_outbox', error: error, stackTrace: stackTrace);
           return OldRecordsNotRemoved('$error');
         } finally {
+          if (state.loadIssues
+              .any((issue) => removed.contains(issue.storageKey))) {
+            state = state.copyWith(loadIssues: [
+              for (final issue in state.loadIssues)
+                if (!removed.contains(issue.storageKey)) issue,
+            ]);
+          }
           _publishAccountSummary();
         }
         return const OldRecordsGone();
