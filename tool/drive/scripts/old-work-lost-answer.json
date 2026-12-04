@@ -1,5 +1,5 @@
 [
-  {"loseOldOutboxAnswers": 1},
+  {"loseOldOutboxAnswers": 6},
   {"wait": 10},
   {"tapIcon": "x", "optional": true},
   {"resize": [1600, 900]},
@@ -7,6 +7,10 @@
   {"wait": 4},
   {"openShareLink": "{out}/../old-work-offline/edit-code.txt"},
   {"expectSyncTooltip": "View only · Sending your earlier changes", "seconds": 15},
+  {"hoverAt": [28, 142]},
+  {"wait": 1},
+  {"shot": "{out}/0-view-only-while-draining.png"},
+  {"hoverAt": [800, 450]},
   {"wait": 10},
   {"tapIcon": "x", "optional": true},
   {"waitOldOutboxEmpty": 120},
