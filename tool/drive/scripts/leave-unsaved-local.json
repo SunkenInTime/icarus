@@ -47,7 +47,7 @@
   {"tapIcon": "x", "optional": true},
   {"addAgent": "switch-dont-save", "agent": "omen", "at": [800, 430]},
   {"tapAt": [691, 20]},
-  {"waitStill": 30},
+  {"wait": 1.5},
   {"tapText": "Leave unsaved other"},
   {"waitText": "Don't save", "seconds": 10},
   {"tapText": "Don't save"},

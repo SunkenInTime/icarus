@@ -91,13 +91,20 @@ String _viewWords(SenderView view) => [
         '$key: $value',
     ].join('; ');
 
-bool _nothingToSend(ProviderContainer c, SenderView view) =>
-    c.read(libraryStoreProvider) is! LibraryStoreReady &&
+bool _nothingToSend(
+  ProviderContainer c,
+  CloudSender sender,
+  SenderView view,
+) =>
+    switch (c.read(libraryStoreProvider)) {
+      LibraryStoreReady(:final store) => !identical(store, sender.store.store),
+      _ => true,
+    } &&
     (c.read(authProvider).user?.id ?? '').isEmpty &&
     view.strategies.isEmpty;
 
-const _nothingToSendWords = ' (the library store was not open, nobody was '
-    'signed in and the sender had served no strategy)';
+const _nothingToSendWords = ' (the store it served is no longer open, nobody '
+    'was signed in and it had served no strategy)';
 
 Account _signedIn(ProviderContainer c) =>
     switch (c.read(authProvider).user?.id) {
@@ -2446,7 +2453,7 @@ final class CloudStoreLog {
     );
     _senderViews = sender.views.listen((next) {
       final ended = next.run.startsWith('ended');
-      final excused = ended && _nothingToSend(c, next);
+      final excused = ended && _nothingToSend(c, sender, next);
       _senderLines.add(
         CloudStoreLine(
           'CLOUDSTORE sender at ${_clockTime(DateTime.now())}: '
@@ -2592,7 +2599,7 @@ final class CloudStoreLog {
     }
     return [
       if (sender.ended case final why?)
-        _nothingToSend(c, sender.view)
+        _nothingToSend(c, sender, sender.view)
             ? CloudStoreLine(
                 'CLOUDSTORE the sender ended: $why$_nothingToSendWords',
                 problem: false,

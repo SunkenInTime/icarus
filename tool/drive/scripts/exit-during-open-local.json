@@ -27,7 +27,7 @@
   {"waitEditor": "Left first {run}"},
   {"tapIcon": "x", "optional": true},
   {"tapAt": [691, 20]},
-  {"waitStill": 30},
+  {"wait": 1.5},
   {"tapText": "Opened slowly {run}"},
   {"tapIcon": "house300"},
   {"wait": 0.5},
