@@ -141,15 +141,15 @@ List<DurableOutboxRecord> inRecordOrder(Iterable<DurableOutboxRecord> records) {
     }
   }
   final addOf = {
-    for (final change in changes)
-      if (change.pending.op case old.PageAddOp(:final pagePublicId))
-        pagePublicId: change,
+    for (final record in ordered)
+      if (record.pending.op case old.PageAddOp(:final pagePublicId))
+        pagePublicId: record,
   };
   final placed = <DurableOutboxRecord>[];
   final behindAdd = <DurableOutboxRecord, List<DurableOutboxRecord>>{};
   for (final record in ordered) {
     if (addOf[record.entityKey.pageId] case final add?
-        when !listed(record) && !placed.contains(add)) {
+        when add != record && !listed(record) && !placed.contains(add)) {
       (behindAdd[add] ??= []).add(record);
       continue;
     }

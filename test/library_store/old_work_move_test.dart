@@ -611,6 +611,42 @@ void main() {
         ['other-item', 'copy-add', 'copied-item'],
       );
     });
+
+    test(
+        'an item goes after the add of its page saved before the ordered '
+        'page list, even when the clock went back between them', () {
+      final at = DateTime.utc(2026, 11, 20);
+      final add = _record(
+        const app.PageAddOp(
+          opId: 'legacy-add',
+          pagePublicId: 'p3',
+          payload: {'name': 'Added', 'isAttack': true},
+          sortIndex: 2,
+          expectedStrategyRevision: 1,
+        ),
+        at: at.add(const Duration(minutes: 1)),
+      );
+      expect(add.entityKey, const EntitySyncKey.pageDescriptor('p3'));
+      expect(
+        [
+          for (final record in inRecordOrder([
+            _record(
+              const app.ElementAddOp(
+                opId: 'item',
+                elementPublicId: 'placed-a1',
+                pagePublicId: 'p3',
+                payload: _agent,
+                sortIndex: 0,
+              ),
+              at: at,
+            ),
+            add,
+          ]))
+            record.pending.op.opId,
+        ],
+        ['legacy-add', 'item'],
+      );
+    });
   });
 
   group('old work moves into the store\'s queue', () {

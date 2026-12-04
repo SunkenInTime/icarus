@@ -98,6 +98,7 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
     implements EditorDrawHost {
   EditorDrawSource? _source;
   var _handingOver = false;
+  var _checkAfterHandover = false;
   var _disposed = false;
   var _opens = 0;
   String? _opening;
@@ -248,8 +249,11 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
 
   void _storeMayBeReady(ServerDrawSource server) {
     final strategyPublicId = server.strategyPublicId;
-    if (_handingOver ||
-        strategyPublicId == null ||
+    if (_handingOver) {
+      _checkAfterHandover = true;
+      return;
+    }
+    if (strategyPublicId == null ||
         ref.read(storeOwnedProvider) != null ||
         ref.read(cloudSenderProvider) == null) {
       return;
@@ -267,8 +271,14 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
               NotOwnedReason.linkView || NotOwnedReason.cannotEdit => false,
             }) {
       _handingOver = true;
-      unawaited(_handOverOnceClear(server, strategyPublicId)
-          .whenComplete(() => _handingOver = false));
+      unawaited(_handOverOnceClear(server, strategyPublicId).whenComplete(() {
+        _handingOver = false;
+        if (!_checkAfterHandover) return;
+        _checkAfterHandover = false;
+        if (_source case final ServerDrawSource shown when !_disposed) {
+          _storeMayBeReady(shown);
+        }
+      }));
     }
   }
 

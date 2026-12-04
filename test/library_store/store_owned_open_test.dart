@@ -2613,6 +2613,43 @@ void main() {
       }, addStrategy: false);
     });
 
+    test(
+        'the connection back while a handover is still ending, not on this '
+        'device, is checked again once that handover ends', () {
+      inWorld((world) {
+        final offline = StateProvider<bool>((ref) => false);
+        final editor =
+            _Editor.over(world, senderReady: false, offline: offline);
+        expect(editor.open(), isTrue);
+        editor.close();
+        editor.container.read(offline.notifier).state = true;
+        world.settle();
+        expect(editor.open(), isTrue);
+        expect(editor.container.read(viewOnlyBecauseProvider),
+            NotOwnedReason.storeNotReady);
+
+        editor.container.listen(storeNotOwnedProvider, (_, next) {
+          if (next?.reason == NotOwnedReason.notOnThisDevice) {
+            editor.container.read(offline.notifier).state = false;
+            expect(editor.container.read(cloudOfflineProvider), isFalse);
+          }
+        });
+        (editor.container.read(cloudSenderProvider.notifier) as _Running)
+            .replace(world.sender);
+        world.settle(const Duration(seconds: 5));
+
+        expect(editor.owned?.strategyId, strategyId);
+        expect(editor.container.read(viewOnlyBecauseProvider), isNull);
+        expect(
+          editor.container
+              .read(currentStrategyCapabilitiesProvider)
+              .canEditPages,
+          isTrue,
+        );
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
     test('a signed-in editor reading through a share link: view only', () {
       inWorld((world) {
         final editor = _Editor.over(world);
