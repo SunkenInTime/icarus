@@ -218,4 +218,64 @@ void main() {
     );
     expect(await queued(store), ['old-delete']);
   });
+
+  test('a delete of an item the store holds as deleted is left to the server, '
+      'which may have it back', () async {
+    final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+    await addCloud(store, withOp(initialRows(), elementDelete('their-delete')));
+
+    expect(await answersOf(store, [elementDelete('old-delete')]), [
+      'left to the server old-delete: notFound',
+    ]);
+    expect(await queued(store), ['old-delete']);
+  });
+
+  test('an edit an older build sent is never held at commit: it is left to '
+      'the server, whose replay under that build\'s client says whether it '
+      'landed', () async {
+    final (store, _) = await teammateMovedE1();
+    final drag = movePatch(
+      'old-drag',
+      x: 30,
+      pageId: 'page-a',
+      merge: FieldMerge(
+        fields: const ['position'],
+        base: {
+          'position': {'dx': 0.0, 'dy': 0},
+        },
+      ),
+    );
+
+    expect(
+      [
+        for (final answer in savedValue(
+          await store.commitEachAs(
+            testAccount,
+            strategyId,
+            [drag],
+            seen: await seenIn(store),
+            made: MadeByAnOlderBuild(
+              sent: {
+                'old-drag': SentByAnOlderBuild(
+                  'old-drag',
+                  clientId: 'old-client',
+                  at: DateTime.utc(2026, 11, 20, 9),
+                ),
+              },
+            ),
+          ),
+        ))
+          answer.runtimeType,
+      ],
+      [ChangeLeftToServer],
+    );
+    expect(
+      await stateOf(store, 'old-drag'),
+      isA<Unanswered>().having(
+        (state) => state.clientId,
+        'client',
+        'old-client',
+      ),
+    );
+  });
 }

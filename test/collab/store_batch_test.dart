@@ -353,6 +353,26 @@ void main() {
 
   group('the server\'s answers as the queue reads them', () {
     test(
+        'a replay of an op an older build sent, which the server applied when '
+        'it first got it, answers with its revision and no life, and says it '
+        'was applied', () {
+      expect(
+        storeAnswerOf(const app.NoopOpAck(
+          opId: 'old-move',
+          currentRevision: 3,
+          wasApplied: true,
+        )),
+        isA<AnswerWithoutLife>()
+            .having((answer) => answer.revision, 'revision', 3)
+            .having(
+              (answer) => answer.replay,
+              'replay',
+              NoopReplay.appliedWhenFirstReceived,
+            ),
+      );
+    });
+
+    test(
         'an answer without a life is its own answer for that op, applied, '
         'replayed or rejected with a copy, and the batch\'s other answers '
         'are kept', () {

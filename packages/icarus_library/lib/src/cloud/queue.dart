@@ -3139,6 +3139,12 @@ Step _answered(_Edit edit, int attempt, OpAnswer answer, ResultPoint point) {
     ):
       landed(revision, life: life, ours: false);
       edit.remove(entry.id, const Delivered(Delivery.alreadyThere));
+    case AnswerWithoutLife(
+      revision: final revision?,
+      replay: NoopReplay.appliedWhenFirstReceived,
+    ):
+      landed(revision, life: null, ours: true);
+      edit.remove(entry.id, const Delivered(Delivery.applied));
     case AnswerWithoutLife(:final revision):
       edit.put(
         entry.copyWith(refusal: RefusedWith(AnsweredWithoutLife(revision))),

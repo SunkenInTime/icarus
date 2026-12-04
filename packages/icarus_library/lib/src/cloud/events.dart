@@ -504,9 +504,10 @@ final class NoopAnswer extends OpAnswer {
 }
 
 final class AnswerWithoutLife extends OpAnswer {
-  const AnswerWithoutLife(super.opId, {required this.revision});
+  const AnswerWithoutLife(super.opId, {required this.revision, this.replay});
 
   final int? revision;
+  final NoopReplay? replay;
 }
 
 enum NoopReplay { appliedWhenFirstReceived, notApplied }

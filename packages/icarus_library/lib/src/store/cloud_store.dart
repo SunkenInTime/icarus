@@ -2226,12 +2226,16 @@ extension _CloudStore on LibraryStore {
 
     for (final op in asked) {
       final StrategyOp form;
-      switch (atCommit(
-        rows,
-        op,
-        madeAs: madeAs,
-        drawnLives: made?.drawnLives ?? const {},
-      )) {
+      switch (switch (made) {
+        MadeByAnOlderBuild(:final sent) when sent.containsKey(op.opId) =>
+          AppliedAs(op),
+        _ => atCommit(
+          rows,
+          op,
+          madeAs: madeAs,
+          drawnLives: made?.drawnLives ?? const {},
+        ),
+      }) {
         case HeldForUser(:final reason):
           final edit = _editAt(rows, op, op, pagesAsSeen);
           if (edit == null) {
@@ -2266,7 +2270,13 @@ extension _CloudStore on LibraryStore {
       switch (applyOp(rows, form)) {
         case OpUnchanged()
             when made is MadeByAnOlderBuild &&
-                rowAt(rows, targetOf(op)) == null:
+                switch (rowAt(rows, targetOf(op))) {
+                  null ||
+                  DeletedElement() ||
+                  DeletedLineupGroup() ||
+                  TrashedPage() => true,
+                  _ => false,
+                }:
           const refusal = Rejected(RejectionReason.notFound);
           final edit = _editAt(rows, op, op, pagesAsSeen, pageOfOp: true);
           if (edit == null) return Refused(OpRefusal(refusal, opId: op.opId));
