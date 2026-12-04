@@ -2388,12 +2388,43 @@ class StrategyImportExportService {
   }
 
   @visibleForTesting
-  Future<Directory> buildLibraryExportDirectoryForTest() async {
-    final libraries = [
-      _localLibraryForExport(),
-      if (await _cloudLibraryForExport() case final cloud?) cloud,
-    ];
+  Future<Directory> buildLibraryExportDirectoryForTest() async =>
+      _libraryExportDirectory([
+        _localLibraryForExport(),
+        if (await _cloudLibraryForExport() case final cloud?) cloud,
+      ]);
 
+  @visibleForTesting
+  Future<Directory> buildLibraryExportDirectoryOfRecordsForTest({
+    required List<StrategyData> strategies,
+    required List<Folder> folders,
+  }) {
+    final byId = {for (final strategy in strategies) strategy.id: strategy};
+    return _libraryExportDirectory([
+      _exportLibraryOf(
+        folders: folders,
+        strategies: [
+          for (final strategy in strategies)
+            (
+              id: strategy.id,
+              name: strategy.name,
+              folderId: strategy.folderID,
+            ),
+        ],
+        writeStrategy: (strategy, directory) async => (
+          path: await zipStrategyData(
+            strategy: byId[strategy.id]!,
+            saveDir: directory,
+          ),
+          name: strategy.name,
+        ),
+      ),
+    ]);
+  }
+
+  Future<Directory> _libraryExportDirectory(
+    List<_ExportLibrary> libraries,
+  ) {
     return _stagingDirectory('icarus-library-export', (stagingDirectory) async {
       final rootDirectory = Directory(
         path.join(stagingDirectory.path, libraryBackupRootDirectoryName),
@@ -2482,8 +2513,31 @@ class StrategyImportExportService {
     return _localLibraryOnDisk();
   }
 
-  _ExportLibrary _localLibraryOnDisk() {
-    final folders = ref.read(localLibraryViewProvider).onDisk.folders.value;
+  _ExportLibrary _localLibraryOnDisk() => _exportLibraryOf(
+        folders: ref.read(localLibraryViewProvider).onDisk.folders.value,
+        strategies: [
+          for (final strategy
+              in ref.read(localLibraryViewProvider).onDisk.strategies.value)
+            (
+              id: strategy.id,
+              name: strategy.name,
+              folderId: strategy.folderId,
+            ),
+        ],
+        writeStrategy: (strategy, directory) async => (
+          path: await zipStrategy(id: strategy.id, saveDir: directory),
+          name: strategy.name,
+        ),
+      );
+
+  _ExportLibrary _exportLibraryOf({
+    required Iterable<Folder> folders,
+    required Iterable<_ExportStrategy> strategies,
+    required Future<({String path, String name})> Function(
+      _ExportStrategy strategy,
+      Directory directory,
+    ) writeStrategy,
+  }) {
     final folderIds = {for (final folder in folders) folder.id};
     final underMissingParents =
         foldersUnderMissingParents(folders, folderIds.contains).toSet();
@@ -2502,8 +2556,7 @@ class StrategyImportExportService {
           ),
       ],
       strategies: [
-        for (final strategy
-            in ref.read(localLibraryViewProvider).onDisk.strategies.value)
+        for (final strategy in strategies)
           (
             id: strategy.id,
             name: strategy.name,
@@ -2512,10 +2565,7 @@ class StrategyImportExportService {
                 : null,
           ),
       ],
-      writeStrategy: (strategy, directory) async => (
-        path: await zipStrategy(id: strategy.id, saveDir: directory),
-        name: strategy.name,
-      ),
+      writeStrategy: writeStrategy,
     );
   }
 

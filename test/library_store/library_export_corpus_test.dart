@@ -145,9 +145,14 @@ void _useSupport(Directory directory) =>
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_pathProvider, (_) async => directory.path);
 
-Future<String> _backup(ProviderContainer container, File into) async {
-  final staging = await StrategyImportExportService(container)
-      .buildLibraryExportDirectoryForTest();
+Future<String> _backup(ProviderContainer container, File into) => _zipped(
+      StrategyImportExportService(container)
+          .buildLibraryExportDirectoryForTest(),
+      into,
+    );
+
+Future<String> _zipped(Future<Directory> building, File into) async {
+  final staging = await building;
   try {
     final encoder = ZipFileEncoder()..create(into.path);
     await encoder.addDirectory(staging, includeDirName: false);
@@ -169,7 +174,6 @@ Future<void> _oneStore(Directory store, Directory root, _Totals totals) async {
   final onHive = await _scratchCopyOf(store, root);
   final String fromHive;
   final String hiveAgain;
-  final reference = await _open(MemoryEngine(MemoryStorage()));
   final restored = await _open(MemoryEngine(MemoryStorage()));
   try {
     _useSupport(onHive);
@@ -193,16 +197,16 @@ Future<void> _oneStore(Directory store, Directory root, _Totals totals) async {
     totals
       ..stores += 1
       ..strategies += box.length;
-    await _serve(
-      reference,
-      strategies: [for (final key in box.keys) box.get(key)!],
-      folders: [for (final key in folders.keys) folders.get(key)!],
-      problem: problem,
-    );
-    await StrategyMigrator.migrateAllStrategies();
-    await moveOrphansToTopLevel();
+    final records = await _asTheOldAppBackedItUp(box, folders);
     final hiveBackup = File(path.join(onHive.path, 'h.zip'));
-    fromHive = await _backup(container, hiveBackup);
+    fromHive = await _zipped(
+      StrategyImportExportService(container)
+          .buildLibraryExportDirectoryOfRecordsForTest(
+        strategies: records.strategies,
+        folders: records.folders,
+      ),
+      hiveBackup,
+    );
     await _serve(restored, problem: problem);
     await StrategyImportExportService(container)
         .loadFromFileDrop([XFile(hiveBackup.path)]);
@@ -211,7 +215,6 @@ Future<void> _oneStore(Directory store, Directory root, _Totals totals) async {
     if (hiveAgain != fromHive) totals.changedByImport++;
   } finally {
     LocalLibrary.source = const NoLocalLibrary();
-    await reference.close();
     await restored.close();
     await Hive.close();
   }
@@ -294,6 +297,39 @@ Future<void> _oneStore(Directory store, Directory root, _Totals totals) async {
     await onHive.delete(recursive: true);
     await onStore.delete(recursive: true);
   }
+}
+
+Future<({List<StrategyData> strategies, List<Folder> folders})>
+    _asTheOldAppBackedItUp(Box<StrategyData> box, Box<Folder> folderBox) async {
+  final strategies = <Object, StrategyData>{
+    for (final key in box.keys) key as Object: box.get(key)!,
+  };
+  for (final strategy in [...strategies.values]) {
+    final migrated = StrategyMigrator.migrateToCurrentVersion(
+      await StrategyMigrator.migrateLegacyData(strategy),
+    );
+    if (migrated != strategy) strategies[migrated.id] = migrated;
+  }
+  final folders = <Object, Folder>{
+    for (final key in folderBox.keys) key as Object: folderBox.get(key)!,
+  };
+  bool holdsFolder(String id) => folders.containsKey(id);
+  for (final folder
+      in foldersUnderMissingParents([...folders.values], holdsFolder)) {
+    folder.parentID = null;
+  }
+  for (final strategy
+      in strategiesInMissingFolders([...strategies.values], holdsFolder)) {
+    strategy.folderID = null;
+  }
+  return (
+    strategies: {
+      for (final strategy in strategies.values) strategy.id: strategy,
+    }.values.toList(),
+    folders: {for (final folder in folders.values) folder.id: folder}
+        .values
+        .toList(),
+  );
 }
 
 Future<void> _serve(
