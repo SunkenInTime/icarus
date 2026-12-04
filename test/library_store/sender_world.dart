@@ -5,12 +5,15 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/cloud_results.dart';
 import 'package:icarus/collab/collab_models.dart' as app;
+import 'package:icarus/collab/durable_strategy_outbox.dart'
+    show DurableOutboxRecord;
 import 'package:icarus/collab/store_batch.dart';
 import 'package:icarus/collab/store_reads.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
 import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/call_governor.dart';
 import 'package:icarus/library_store/library_store_open.dart' show appCanRead;
+import 'package:icarus/library_store/old_work_move.dart';
 import 'package:icarus/library_store/sender_store.dart';
 import 'package:icarus/library_store/store_sessions.dart';
 import 'package:icarus_library/icarus_library.dart';
@@ -419,6 +422,21 @@ final class FakeServer {
   OpAnswer teammate(String strategyId, StrategyOp op) =>
       _applyOne(strategyId, 'teammate', op);
 
+  OpAnswer sentByAnOlderBuild(
+    String strategyId,
+    String client,
+    StrategyOp op,
+  ) {
+    final answer = _applyOne(strategyId, client, op);
+    if (answer case AppliedAnswer(:final revision)) {
+      receipts[(strategyId, client, op.opId)] = storeAnswerOf(
+        app.NoopOpAck(
+            opId: op.opId, currentRevision: revision, wasApplied: true),
+      )!;
+    }
+    return answer;
+  }
+
   Future<StoreBatchOutcome> send({
     required String strategyPublicId,
     required String clientId,
@@ -714,7 +732,27 @@ final class _Shows {
 }
 
 final class _OldWork {
-  bool Function(String strategyId, String? accountId) first = (_, __) => false;
+  Future<OldWorkMove> Function(String strategyId, Account account) move =
+      (_, __) async => const NoOldWork();
+}
+
+final class NoOldOutbox implements OldOutbox {
+  @override
+  List<DurableOutboxRecord> workFor(
+    String strategyPublicId, {
+    required String accountId,
+  }) =>
+      const [];
+
+  @override
+  Set<String> strategiesWithWork({required String accountId}) => const {};
+
+  @override
+  Future<OldRecordsRemoved> remove(List<DurableOutboxRecord> records) async =>
+      const OldRecordsGone();
+
+  @override
+  void leaveUnmoved(List<DurableOutboxRecord> records, String why) {}
 }
 
 final class _Reconnects {
@@ -881,8 +919,10 @@ final class World {
   late _Shows _shows;
   late _OldWork _oldWork;
 
-  set oldWorkFirst(bool Function(String strategyId, String? accountId) first) =>
-      _oldWork.first = first;
+  set moveOldWork(
+    Future<OldWorkMove> Function(String strategyId, Account account) move,
+  ) =>
+      _oldWork.move = move;
   late _Reconnects _reconnects;
 
   int get reconnects => _reconnects.count;
@@ -1015,7 +1055,7 @@ final class World {
         return async.elapsed - slept.value;
       },
       recordsConnectionLost: () => !dropsConnectionLost.value,
-      oldWorkFirst: (strategy, account) => oldWork.first(strategy, account),
+      moveOldWork: (strategy, account) => oldWork.move(strategy, account),
       reconnect: () async {
         reconnects.count++;
         reconnects.then?.call();

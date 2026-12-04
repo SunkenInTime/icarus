@@ -1512,6 +1512,8 @@ Step _step(_Edit edit, CloudQueue queue, QueueEvent event, DateTime now) {
       return _userEdited(edit, change, madeAs, conflict, now);
     case BatchClaimed(:final clientId, :final opIds, :final at, :final elapsed):
       return _claim(edit, clientId, opIds, at, elapsed?.call(), now);
+    case SentByAnOlderBuild(:final opId, :final clientId, :final at):
+      return _sentByAnOlderBuild(edit, opId, clientId, at);
     case ServerTimeHeld(
       :final serverTime,
       :final at,
@@ -2909,6 +2911,35 @@ bool _foldableHold(Hold hold, Map<String, EntryView> views) => switch (hold) {
   BehindEntry() || AwaitingResult() => false,
 };
 
+Step _sentByAnOlderBuild(
+  _Edit edit,
+  String opId,
+  String clientId,
+  DateTime at,
+) {
+  final queue = edit.original;
+  final index = edit.indexOf(opId);
+  if (index == -1) return NotApplicable(queue, NoSuchOp(opId));
+  final entry = edit.entries[index];
+  if (entry is! PendingOp) {
+    return NotApplicable(queue, NotInThatState(opId, 'not a pending op'));
+  }
+  if ((queue._index.attemptsByOp[opId] ?? const []).isNotEmpty) {
+    return NotApplicable(queue, NotInThatState(opId, 'already sent'));
+  }
+  edit.setAttempt(
+    AttemptFact(
+      number: edit.nextAttempt++,
+      clientId: clientId,
+      build: queue.session.build,
+      at: at,
+      ops: [entry.op],
+      outcome: AttemptFailed(const TransportCut(TransportFailure.network), at),
+    ),
+  );
+  return edit.done();
+}
+
 Step _claim(
   _Edit edit,
   String clientId,
@@ -3108,6 +3139,9 @@ Step _answered(_Edit edit, int attempt, OpAnswer answer, ResultPoint point) {
     ):
       landed(revision, life: life, ours: false);
       edit.remove(entry.id, const Delivered(Delivery.alreadyThere));
+    case AnswerWithoutLife(replay: NoopReplay.appliedWhenFirstReceived):
+      _oweTheRowsRead(edit, entry, point, null);
+      edit.remove(entry.id, const Delivered(Delivery.applied));
     case AnswerWithoutLife(:final revision):
       edit.put(
         entry.copyWith(refusal: RefusedWith(AnsweredWithoutLife(revision))),

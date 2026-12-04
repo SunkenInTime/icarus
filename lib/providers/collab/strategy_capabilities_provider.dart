@@ -6,7 +6,7 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
-    show storeOwnedOpenProvider;
+    show storeOwnedOpenProvider, viewOnlyBecauseProvider;
 
 export 'package:icarus/collab/strategy_capabilities.dart';
 
@@ -19,15 +19,18 @@ final currentStrategyCapabilitiesProvider =
     return StrategyCapabilities.fullAccess();
   }
   // The role last read is stale once access is confirmed gone.
-  if (ref.watch(strategyAccessLostProvider)) {
+  if (ref.watch(strategyAccessLostProvider) ||
+      ref.watch(viewOnlyBecauseProvider) != null) {
     return StrategyCapabilities.fromCloudRole(null);
   }
   final header = ref.watch(remoteEditorSnapshotProvider).valueOrNull?.header;
   final role = header?.publicId == strategy.$2 ? header?.role : null;
   final capabilities = StrategyCapabilities.fromCloudRole(role);
   if (!ref.watch(storeOwnedOpenProvider)) return capabilities;
+  final notRead = ref.watch(storePageNotReadProvider);
   return capabilities.storeOwned(
-    pageLoading: ref.watch(storePageNotReadProvider) != null,
+    pageLoading: notRead != null,
+    oldWorkToMove: notRead?.oldWorkToMove ?? false,
   );
 });
 
@@ -46,7 +49,10 @@ EditGate editGateOf(
   final role =
       header != null && header.publicId == strategyId ? header.role : null;
   if (role == null) return const EditRefusedWithoutReason();
-  if (!allows(StrategyCapabilities.fromCloudRole(role))) {
+  if (!allows(StrategyCapabilities.fromCloudRole(role)) ||
+      strategyId == open.strategyId &&
+          container.read(viewOnlyBecauseProvider) != null &&
+          !allows(StrategyCapabilities.fromCloudRole(null))) {
     return const EditRefusedViewOnly();
   }
   if (strategyId == open.strategyId &&
@@ -95,7 +101,8 @@ final isViewOnlyStrategyProvider = Provider<bool>((ref) {
   final source = ref.watch(strategyProvider.select((value) => value.source));
   return source == StrategySource.cloud &&
       (ref.watch(lastKnownCloudRoleProvider) == 'viewer' ||
-          ref.watch(strategyAccessLostProvider));
+          ref.watch(strategyAccessLostProvider) ||
+          ref.watch(viewOnlyBecauseProvider) != null);
 });
 
 /// Last non-null cloud role reported for the currently open strategy.

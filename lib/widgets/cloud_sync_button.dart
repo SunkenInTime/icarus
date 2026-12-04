@@ -32,7 +32,11 @@ import 'package:icarus/strategy/store_choices.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
-    show StoreOwned, storeOwnedProvider;
+    show
+        NotOwnedReason,
+        StoreOwned,
+        storeOwnedProvider,
+        viewOnlyBecauseProvider;
 import 'package:icarus_library/icarus_library.dart' show Account, LibraryStore;
 import 'package:icarus/strategy/store_sync_face.dart';
 import 'package:icarus/widgets/store_sync_words.dart';
@@ -183,7 +187,6 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       final opQueue = ref.read(strategyOpQueueProvider.notifier);
       await opQueue.retryPaused(flushImmediately: false);
       await opQueue.retryRejected(flushImmediately: false);
-      await opQueue.flushNow();
       opQueue.clearStaleError();
     } finally {
       if (mounted) setState(() => _isResolving = false);
@@ -618,10 +621,26 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     // edits do not stick.
     final tellsViewOnly =
         storeFace is HeldForYou && storeFace.leading == HeldFor.viewOnly;
-    final tooltip =
-        ref.watch(lastKnownCloudRoleProvider) == 'viewer' && !tellsViewOnly
-            ? context.l10n.syncButtonViewOnlyTooltip(syncTooltip)
-            : syncTooltip;
+    final storeRefused = switch (ref.watch(libraryStoreProvider)) {
+      LibraryStoreRefused() || LibraryStoreTooSmall() => true,
+      _ => false,
+    };
+    final l10n = context.l10n;
+    final viewOnlyLine = switch (ref.watch(viewOnlyBecauseProvider)) {
+      null => null,
+      _ when status == _SyncStatus.attention || storeStopped =>
+        l10n.syncButtonViewOnlyTooltip(syncTooltip),
+      NotOwnedReason.storeNotReady when storeRefused =>
+        l10n.saveButtonViewOnlyTooltip,
+      final reason => switch (viewOnlyReasonWords(l10n, reason)) {
+          final words? => l10n.syncButtonViewOnlyTooltip(words),
+          null => null,
+        },
+    };
+    final tooltip = viewOnlyLine ??
+        (ref.watch(lastKnownCloudRoleProvider) == 'viewer' && !tellsViewOnly
+            ? l10n.syncButtonViewOnlyTooltip(syncTooltip)
+            : syncTooltip);
     final foreground = status == _SyncStatus.attention
         ? Settings.tacticalVioletTheme.destructive
         : null;
@@ -834,6 +853,13 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     }
   }
 }
+
+String? viewOnlyReasonWords(AppLocalizations l10n, NotOwnedReason? reason) =>
+    switch (reason) {
+      NotOwnedReason.storeNotReady => l10n.syncButtonViewOnlyLibraryNotOpen,
+      NotOwnedReason.notOnThisDevice => l10n.syncButtonViewOnlyGoOnline,
+      NotOwnedReason.linkView || NotOwnedReason.cannotEdit || null => null,
+    };
 
 class _SyncStatusPopover extends StatelessWidget {
   const _SyncStatusPopover({

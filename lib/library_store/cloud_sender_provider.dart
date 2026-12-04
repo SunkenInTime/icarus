@@ -13,6 +13,7 @@ import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/library_store/live_results.dart';
 import 'package:icarus/library_store/held_reads.dart';
+import 'package:icarus/library_store/old_work_move.dart';
 import 'package:icarus/library_store/sender_store.dart';
 import 'package:icarus/library_store/store_sessions.dart';
 import 'package:icarus/providers/auth_provider.dart';
@@ -267,7 +268,8 @@ class CloudSenderNotifier extends Notifier<CloudSender?> {
       timing: ref.read(cloudSenderTimingProvider),
       clock: ref.read(cloudSenderClockProvider),
       reconnect: ref.read(storeReconnectProvider),
-      oldWorkFirst: ref.read(oldOutboxWorkProvider).holds,
+      moveOldWork: (strategyId, account) =>
+          ref.read(oldWorkMoverProvider).move(store, account, strategyId),
     );
     state = sender;
     final live = ref.read(storeLiveResultsProvider)..attach(sender);
@@ -278,15 +280,25 @@ class CloudSenderNotifier extends Notifier<CloudSender?> {
       }
     }
 
+    void adoptOldWork() {
+      if (sender.inputs.account case final account?) {
+        for (final strategyId
+            in ref.read(oldWorkMoverProvider).strategiesWithWork(account)) {
+          sender.adopt(strategyId);
+        }
+      }
+    }
+
     void refresh() {
+      final before = sender.inputs.account;
       sender.inputs = _inputs();
       adoptOpen();
+      if (sender.inputs.account != before) adoptOldWork();
     }
 
     final signIns = ref.read(convexSignInsProvider).listen((_) => refresh());
     ref.listen(ref.read(senderSignInWatchProvider), (_, __) => refresh());
     ref.listen<bool>(convexConnectionSnapshotProvider, (_, __) => refresh());
-    final oldWorkChanges = ref.read(oldOutboxWorkProvider).changes(sender.wake);
     ref.listen<String?>(
       editor,
       (_, open) {
@@ -296,12 +308,12 @@ class CloudSenderNotifier extends Notifier<CloudSender?> {
       fireImmediately: true,
     );
     ref.onDispose(() {
-      oldWorkChanges();
       unawaited(signIns.cancel());
       live.detach(sender);
       sender.dispose();
     });
     sender.start();
+    adoptOldWork();
     return sender;
   }
 
@@ -323,32 +335,6 @@ class CloudSenderNotifier extends Notifier<CloudSender?> {
   }
 }
 
-final class OldOutboxWork {
-  const OldOutboxWork({required this.holds, required this.changes});
-
-  final bool Function(String strategyId, String? accountId) holds;
-  final void Function() Function(void Function() changed) changes;
-}
-
-final oldOutboxWorkProvider = Provider<OldOutboxWork>((ref) {
-  final queue = ref.read(strategyOpQueueProvider.notifier);
-  final queueChanges = <ProviderSubscription<StrategyOpQueueState>>{};
-  ref.onDispose(() {
-    for (final subscription in [...queueChanges]) {
-      subscription.close();
-    }
-  });
-  return OldOutboxWork(
-    holds: (strategyId, accountId) =>
-        queue.holdsWorkFor(strategyId, accountId: accountId),
-    changes: (listener) {
-      final subscription = ref.container
-          .listen(strategyOpQueueProvider, (_, __) => listener());
-      queueChanges.add(subscription);
-      return () {
-        queueChanges.remove(subscription);
-        subscription.close();
-      };
-    },
-  );
-});
+final oldWorkMoverProvider = Provider<OldWorkMover>(
+  (ref) => OldWorkMover(ref.read(strategyOpQueueProvider.notifier)),
+);

@@ -46,10 +46,19 @@ final class MadeChecked extends HowMade {
   MadeChecked({super.pagesAsSeen, super.drawnLives});
 }
 
+final class MadeByAnOlderBuild extends HowMade {
+  MadeByAnOlderBuild({
+    super.pagesAsSeen,
+    Map<String, SentByAnOlderBuild> sent = const {},
+  }) : sent = Map.unmodifiable(sent);
+
+  final Map<String, SentByAnOlderBuild> sent;
+}
+
 MadeAs madeAsIn(int session, HowMade? made) => switch (made) {
   null => MadeAs.unmarked,
   MadeLive(session: final drawn) when drawn == session => MadeAs.live,
-  MadeLive() || MadeChecked() => MadeAs.checked,
+  MadeLive() || MadeChecked() || MadeByAnOlderBuild() => MadeAs.checked,
 };
 
 sealed class Edit {
@@ -186,6 +195,18 @@ Edit editOfAnotherLife(StrategyOp op) => PlainEdit._(op, switch (op) {
   ElementPatchOp(pagePublicId: null) ||
   LineupGroupPatchOp(pagePublicId: null) => const StrategyWide(),
 }, const AuthoredNoRow());
+
+final class SentByAnOlderBuild extends QueueEvent {
+  const SentByAnOlderBuild(
+    this.opId, {
+    required this.clientId,
+    required this.at,
+  });
+
+  final String opId;
+  final String clientId;
+  final DateTime at;
+}
 
 final class BatchClaimed extends QueueEvent {
   BatchClaimed({
@@ -483,9 +504,10 @@ final class NoopAnswer extends OpAnswer {
 }
 
 final class AnswerWithoutLife extends OpAnswer {
-  const AnswerWithoutLife(super.opId, {required this.revision});
+  const AnswerWithoutLife(super.opId, {required this.revision, this.replay});
 
   final int? revision;
+  final NoopReplay? replay;
 }
 
 enum NoopReplay { appliedWhenFirstReceived, notApplied }

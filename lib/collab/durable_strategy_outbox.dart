@@ -104,8 +104,6 @@ class DurableOutboxRecord {
   /// (see page_made_here.dart). It is stored at
   /// [pageChangeOutboxRecordVersion], so a build from before the ordered
   /// list leaves it alone instead of sending it before its page exists.
-  /// This build sends it once the add lands (see
-  /// StrategyOpQueueNotifier._selectBatch).
   final bool waitsForPageAdd;
 
   /// For the add of a page "+" copied on this computer: the entity key of
@@ -534,11 +532,51 @@ class UnavailableDurableStrategyOutboxStore
       Future.error(CloudUnavailableException(reason));
 }
 
+class EmptyDurableStrategyOutboxStore implements DurableStrategyOutboxStore {
+  const EmptyDurableStrategyOutboxStore();
+
+  @override
+  DurableOutboxLoadResult load() =>
+      const DurableOutboxLoadResult(records: [], issues: []);
+
+  @override
+  Future<void> put(DurableOutboxRecord record) => _notOpened();
+
+  @override
+  Future<void> putAll(List<DurableOutboxRecord> records) => _notOpened();
+
+  @override
+  Future<void> remove(String storageKey) => _notOpened();
+
+  static Future<void> _notOpened() =>
+      Future.error(StateError('The old outbox was not opened in this run.'));
+}
+
+sealed class StrategyOutboxOnDisk {
+  const StrategyOutboxOnDisk();
+}
+
+final class NoOldWorkOnDisk extends StrategyOutboxOnDisk {
+  const NoOldWorkOnDisk();
+}
+
+final class OldWorkMayBeOnDisk extends StrategyOutboxOnDisk {
+  const OldWorkMayBeOnDisk();
+}
+
+final strategyOutboxOnDiskProvider = StateProvider<StrategyOutboxOnDisk>(
+  (ref) => const OldWorkMayBeOnDisk(),
+);
+
 final durableStrategyOutboxStoreProvider = Provider<DurableStrategyOutboxStore>(
   (ref) {
     final unavailableReason = ref.watch(cloudStartupProvider).unavailableReason;
-    return unavailableReason == null
-        ? HiveDurableStrategyOutboxStore()
-        : UnavailableDurableStrategyOutboxStore(unavailableReason);
+    if (unavailableReason != null) {
+      return UnavailableDurableStrategyOutboxStore(unavailableReason);
+    }
+    return switch (ref.watch(strategyOutboxOnDiskProvider)) {
+      NoOldWorkOnDisk() => const EmptyDurableStrategyOutboxStore(),
+      OldWorkMayBeOnDisk() => HiveDurableStrategyOutboxStore(),
+    };
   },
 );

@@ -35,8 +35,14 @@ import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/store_page_structure.dart'
     show OfferedPage, StorePageStructure, storePageStructureProvider;
 import 'package:icarus/strategy/strategy_page_source.dart'
-    show storeOwnedOpenProvider;
-import 'package:icarus_library/icarus_library.dart' show DeletedByYou, Version;
+    show
+        NotOwnedReason,
+        NotStoreOwned,
+        storeNotOwnedProvider,
+        storeOwnedOpenProvider;
+import 'package:icarus/library_store/library_store_open.dart';
+import 'package:icarus_library/icarus_library.dart'
+    show DeletedByYou, DeviceFailure, NoAnswer, Released, Version;
 import 'package:icarus/strategy/store_sync_face.dart' show HeldForYou, SendingStopped;
 import 'package:icarus/strategy/store_choices.dart'
     show ConflictRow, HeldKind, Kept;
@@ -179,7 +185,6 @@ class _AttentionOpQueue extends StrategyOpQueueNotifier {
   final List<Map<EntitySyncKey, String>> deletedAnyway = [];
   final List<Set<EntitySyncKey>> discarded = [];
   int retryRejectedCount = 0;
-  int flushNowCount = 0;
 
   @override
   StrategyOpQueueState build() => StrategyOpQueueState(
@@ -275,11 +280,6 @@ class _AttentionOpQueue extends StrategyOpQueueNotifier {
   }) async {
     discarded.add(entityKeys);
     return entityKeys;
-  }
-
-  @override
-  Future<void> flushNow() async {
-    flushNowCount += 1;
   }
 }
 
@@ -397,9 +397,12 @@ ProviderContainer _createContainer({
   ActivePageLiveSyncState? liveSyncState,
   ConvexAuthStatus? sessionStatus,
   ({DateTime? copiedAt})? shownCopy,
+  LibraryStoreState? libraryStore,
 }) {
   return ProviderContainer(
     overrides: [
+      if (libraryStore != null)
+        libraryStoreProvider.overrideWith(() => _FixedLibrary(libraryStore)),
       if (shownCopy != null)
         editorShownCopyProvider.overrideWithValue(shownCopy),
       if (sessionStatus != null)
@@ -444,6 +447,15 @@ ProviderContainer _createConflictContainer({
       convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
     ],
   );
+}
+
+final class _FixedLibrary extends LibraryStoreNotifier {
+  _FixedLibrary(this.fixed);
+
+  final LibraryStoreState fixed;
+
+  @override
+  LibraryStoreState build() => fixed;
 }
 
 Finder _syncButton(String status) =>
@@ -667,6 +679,92 @@ void main() {
       await statusFor(ConvexAuthStatus.incident),
       CloudSyncStatus.attention,
     );
+  });
+
+  testWidgets(
+      'an editor kept view only by an open the store does not own reads why '
+      'in one line; a viewer and a link view keep their own words',
+      (tester) async {
+    for (final (reason, label) in [
+      (
+        NotOwnedReason.storeNotReady,
+        'View only · Waiting for your library to open',
+      ),
+      (
+        NotOwnedReason.notOnThisDevice,
+        'View only · Go online to edit this strategy',
+      ),
+      (NotOwnedReason.cannotEdit, 'Synced'),
+      (NotOwnedReason.linkView, 'Synced'),
+    ]) {
+      final container = _createContainer(
+        sessionStatus: ConvexAuthStatus.ready,
+        libraryStore: const LibraryStoreOpening(StoreDatabase('icarus-library')),
+      );
+      await container.read(convexConnectionProvider.future);
+      container.read(storeNotOwnedProvider.notifier).state =
+          NotStoreOwned('cloud-strategy', reason);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const ShadApp(
+            home: Scaffold(
+                body: CloudSyncButton(style: kEditorToolbarButtonStyle)),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(_syncTooltip(tester), label, reason: '$reason');
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
+    }
+  });
+
+  testWidgets(
+      'an editor kept view only because the library on this device stopped '
+      'or could not open is never told it is waiting for it', (tester) async {
+    for (final (store, label) in [
+      (
+        LibraryStoreStopped(
+          const StoreDatabase('icarus-library'),
+          const NoAnswer('a write', Duration(seconds: 1)),
+          () async => const Released(),
+        ),
+        'View only · Saving stopped',
+      ),
+      (
+        const LibraryStoreRefused(
+          StoreDatabase('icarus-library'),
+          DeviceFailure('the disk is full'),
+        ),
+        'View only',
+      ),
+      (
+        const LibraryStoreTooSmall(StoreDatabase('icarus-library'), 64),
+        'View only',
+      ),
+    ]) {
+      final container = _createContainer(
+        sessionStatus: ConvexAuthStatus.ready,
+        libraryStore: store,
+      );
+      await container.read(convexConnectionProvider.future);
+      container.read(storeNotOwnedProvider.notifier).state =
+          const NotStoreOwned('cloud-strategy', NotOwnedReason.storeNotReady);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const ShadApp(
+            home: Scaffold(
+                body: CloudSyncButton(style: kEditorToolbarButtonStyle)),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(_syncTooltip(tester), label, reason: '$store');
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
+    }
   });
 
   testWidgets(
@@ -1395,7 +1493,6 @@ void main() {
 
     expect(session.useCloudCount, 1);
     expect(queue.retryRejectedCount, 0);
-    expect(queue.flushNowCount, 0);
   });
 
   group('lineup conflicts', () {
@@ -1518,7 +1615,6 @@ void main() {
       expect(session.keepBothCount, 1);
       expect(session.useCloudCount, 0);
       expect(queue.retryRejectedCount, 0);
-      expect(queue.flushNowCount, 0);
     });
 
     testWidgets(
@@ -1898,7 +1994,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(queue.retryRejectedCount, 1);
-    expect(queue.flushNowCount, 1);
     expect(session.useCloudCount, 0);
   });
 

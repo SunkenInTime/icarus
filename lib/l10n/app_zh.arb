@@ -316,6 +316,8 @@
   "syncButtonKeepBothCopiesOnly": "你的版本已添加为副本，但冲突仍未解决。",
   "syncButtonKeepBothFailed": "无法保留两个版本。你的版本仍保存在此设备上。",
   "syncButtonViewOnlyTooltip": "仅查看 · {status}",
+  "syncButtonViewOnlyLibraryNotOpen": "正在等待你的资料库打开",
+  "syncButtonViewOnlyGoOnline": "联网后即可编辑此战术",
   "syncButtonOfflineCopyTooltip": "{count, plural, =0{离线。正在显示这台电脑上的副本；更改会保留在此设备上} other{离线。正在显示这台电脑上的副本 · {count} 项更改已保存在这台电脑上}}",
   "syncButtonOfflineCopyFromTooltip": "{count, plural, =0{离线。正在显示这台电脑上 {when} 的副本；更改会保留在此设备上} other{离线。正在显示这台电脑上 {when} 的副本 · {count} 项更改已保存在这台电脑上}}",
   "syncButtonCopyDateTime": "{date} {time}",

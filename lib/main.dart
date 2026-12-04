@@ -19,6 +19,8 @@ import 'package:icarus/widgets/press_scale.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce_flutter/adapters.dart';
+import 'package:icarus/collab/durable_strategy_outbox.dart'
+    show strategyOutboxOnDiskProvider;
 import 'package:icarus/services/deep_link_registrar.dart';
 import 'package:icarus/services/desktop_runtime.dart';
 
@@ -332,7 +334,9 @@ Future<void> main(List<String> args) async {
       // must never keep anyone from the library on this device.
       appProviderContainer.read(cloudStartupProvider.notifier).state =
           await startCloud(
-        openOutboxes: openCloudOutboxes,
+        openOutboxes: () async => appProviderContainer
+            .read(strategyOutboxOnDiskProvider.notifier)
+            .state = await openCloudOutboxes(hiveDirectory: hiveDirectoryPath),
         initializeClients: () => initializeCloudClients(cloudBuildConfig),
       );
       // The cloud library kept for offline use. Desktop only: the web app

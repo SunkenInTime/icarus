@@ -100,9 +100,6 @@ class _MoveWaitingQueue extends StrategyOpQueueNotifier {
       OutboxWrite.written;
 
   @override
-  Future<void> flushNow() async {}
-
-  @override
   List<StrategyOp> pageChangesToDraw(RemoteEditorSnapshot snapshot) => [
         PageReorderOp(
           opId: 'move-offline',

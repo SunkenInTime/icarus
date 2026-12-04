@@ -1,5 +1,4 @@
 [
-  {"loseOldOutboxAnswers": 1},
   {"wait": 10},
   {"tapIcon": "x", "optional": true},
   {"resize": [1600, 900]},
@@ -8,8 +7,9 @@
   {"openShareLink": "{out}/../old-work-offline/edit-code.txt"},
   {"wait": 10},
   {"tapIcon": "x", "optional": true},
-  {"waitOldOutboxEmpty": 120},
-  {"expectOldAnswersLost": true},
+  {"expectOpenPath": "store"},
+  {"expectStoreEditable": true},
+  {"waitOldWorkMoved": 60},
   {"storeExpect": true},
   {"waitPositions": "{out}/../old-work-offline/offline.json", "seconds": 30},
   {"expectAgents": 2, "seconds": 10},

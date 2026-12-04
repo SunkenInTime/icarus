@@ -10,6 +10,9 @@ import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/live_watch.dart';
 import 'package:icarus/collab/store_editor_snapshot.dart';
 import 'package:icarus/config/drive_build.dart';
+import 'package:icarus/library_store/cloud_sender_provider.dart'
+    show oldWorkMoverProvider;
+import 'package:icarus/library_store/old_work_move.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
@@ -113,6 +116,8 @@ final class StoreDrawSource implements EditorDrawSource {
   StreamSubscription<RemoteStrategyShell>? _shellWatch;
   Set<String>? _serverPages;
   Timer? _confirmAccess;
+  Timer? _moveAgain;
+  var _oldWorkMoved = true;
   Future<void>? _drawing;
   var _drawAgain = false;
   var _drew = false;
@@ -167,6 +172,9 @@ final class StoreDrawSource implements EditorDrawSource {
           .keepOpenedStrategy(strategyPublicId);
     }
     _listenToStore(strategyPublicId);
+    _oldWorkMoved =
+        !_ref.read(oldWorkMoverProvider).holdsWorkFor(strategyPublicId, reader);
+    _noteNotRead(opened?.activePage);
     final bound = Timer(showsWithin, _settle);
     _drawSoon();
     await _settled.future;
@@ -273,6 +281,8 @@ final class StoreDrawSource implements EditorDrawSource {
     _pagePublicId = null;
     _confirmAccess?.cancel();
     _confirmAccess = null;
+    _moveAgain?.cancel();
+    _moveAgain = null;
     unawaited(_changes?.cancel());
     _changes = null;
     unawaited(_shellWatch?.cancel());
@@ -445,6 +455,23 @@ final class StoreDrawSource implements EditorDrawSource {
   Future<void> _drawOnce() async {
     final strategyPublicId = _strategyPublicId;
     if (strategyPublicId == null || _store.isClosing) return;
+    if (!_oldWorkMoved) {
+      final moving = _store;
+      final mover = _ref.read(oldWorkMoverProvider);
+      final moved = await mover.move(moving, reader, strategyPublicId);
+      if (_closed || !_stillOpen(moving)) return;
+      _oldWorkMoved = switch (moved) {
+        NoOldWork() ||
+        OldWorkMoved() ||
+        OldWorkLeft() =>
+          !mover.holdsWorkFor(strategyPublicId, reader),
+        OldWorkWaits() || OldWorkNeedsPages() => false,
+      };
+      if (!_oldWorkMoved) {
+        _moveAgain?.cancel();
+        _moveAgain = Timer(const Duration(seconds: 2), _drawSoon);
+      }
+    }
     final RemoteStrategyShell shell;
     switch (await _storeShell(strategyPublicId)) {
       case _ShellNotYet() || _ShellFromAStoppedStore():
@@ -598,6 +625,14 @@ final class StoreDrawSource implements EditorDrawSource {
 
   void _noteNotRead(RemotePageSnapshot? shown) {
     if (_closed) return;
+    if (!_oldWorkMoved) {
+      _host.notRead(StorePageNotRead(
+        shown?.page.publicId ?? _pagePublicId,
+        needsConnection: false,
+        oldWorkToMove: true,
+      ));
+      return;
+    }
     _host.notRead(
       shown != null && _notRead[shown] == true
           ? StorePageNotRead(

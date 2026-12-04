@@ -11,6 +11,7 @@ import 'package:icarus/dev/drive/drive_session.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/services/local_image_file.dart' show deviceHasImageFiles;
 import 'package:icarus/startup/app_instance.dart';
+import 'package:icarus/startup/strategy_outbox_files.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 const cloudOutboxUnavailableReason =
@@ -60,9 +61,14 @@ CloudStartup _unavailable(String reason, Object error, StackTrace stackTrace) {
 /// recovery trims only that write, which never completed and was never
 /// reported saved. Turning it off would leave cloud sync off after any such
 /// crash, with no way back.
-Future<void> openCloudOutboxes() async {
-  await Hive.openBox<dynamic>(HiveBoxNames.strategyOutboxBox);
-  await prepareDurableStrategyOutbox();
+Future<StrategyOutboxOnDisk> openCloudOutboxes({String? hiveDirectory}) async {
+  final strategyOutbox = hiveDirectory == null
+      ? const OldWorkMayBeOnDisk()
+      : strategyOutboxOnDisk(hiveDirectory);
+  if (strategyOutbox is OldWorkMayBeOnDisk) {
+    await Hive.openBox<dynamic>(HiveBoxNames.strategyOutboxBox);
+    await prepareDurableStrategyOutbox();
+  }
   await Hive.openBox<dynamic>(HiveBoxNames.cloudMediaOutboxBox);
   await prepareDurableCloudMediaOutbox();
   // Moves to the cloud that have not finished (see MoveToCloudNotifier).
@@ -73,6 +79,7 @@ Future<void> openCloudOutboxes() async {
     await Hive.openBox<dynamic>(HiveBoxNames.pendingMediaBytesBox);
   }
   await openCloudStrategyCopy();
+  return strategyOutbox;
 }
 
 /// Opens the copy of cloud strategies kept on this computer for reading

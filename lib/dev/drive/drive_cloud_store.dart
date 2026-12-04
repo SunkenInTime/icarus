@@ -351,7 +351,7 @@ String expectOpenPath(ProviderContainer c, String path) {
       'for it: $oldWork';
 }
 
-Future<String> waitOldOutboxEmpty(ProviderContainer c, int seconds) async {
+Future<String> waitOldWorkMoved(ProviderContainer c, int seconds) async {
   final open = c.read(strategyProvider).strategyId;
   if (open == null) throw StateError('no strategy is open');
   final accountId = c.read(authProvider).user?.id;
@@ -360,11 +360,31 @@ Future<String> waitOldOutboxEmpty(ProviderContainer c, int seconds) async {
   while (queue.holdsWorkFor(open, accountId: accountId)) {
     if (DateTime.now().isAfter(until)) {
       throw StateError('the old outbox still holds work for $open after '
-          '$seconds s');
+          '$seconds s: it was not moved into the store\'s queue');
     }
     await Future<void>.delayed(const Duration(milliseconds: 250));
   }
-  return 'OLDOUTBOX holds nothing for $open';
+  final ofOpen = '${Uri.encodeComponent(accountId ?? '')}|'
+      '${Uri.encodeComponent(open)}|';
+  final left = [
+    for (final issue in c.read(strategyOpQueueProvider).loadIssues)
+      if (issue.storageKey.startsWith(ofOpen)) issue,
+  ];
+  if (left.isNotEmpty) {
+    throw StateError('old outbox work stays there: '
+        '${[for (final issue in left) issue.error]}');
+  }
+  return 'OLDOUTBOX holds nothing for $open: its work moved into the store';
+}
+
+String expectOldOutboxEmpty(ProviderContainer c) {
+  final queue = c.read(strategyOpQueueProvider);
+  final work = queue.accountOutbox.workCount;
+  if (work != 0 || queue.loadIssues.isNotEmpty) {
+    throw StateError('the old outbox holds $work record(s) and '
+        '${queue.loadIssues.length} it cannot read or move');
+  }
+  return 'OLDOUTBOX holds nothing for the signed-in account';
 }
 
 String expectOldQueueEmpty(ProviderContainer c) {
@@ -1882,6 +1902,8 @@ String _answerWords(OpAnswer answer) => switch (answer) {
       NoopWithoutRevision() => 'changed nothing, with no revision',
       RejectedAnswer(:final reason) => 'rejected (${reason.name})',
       FailedAnswer(:final message) => 'failed ($message)',
+      AnswerWithoutLife(replay: NoopReplay.appliedWhenFirstReceived) =>
+        'applied when first received, answered with no life',
       AnswerWithoutLife() => 'answered with no life',
     };
 

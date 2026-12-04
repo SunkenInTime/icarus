@@ -1,16 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icarus/collab/cloud_sync_error_message.dart';
-import 'package:icarus/collab/collab_models.dart';
-import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
-import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
@@ -28,54 +24,6 @@ void main() {
   });
 
   tearDownAll(() => appProviderContainer.dispose());
-
-  group('cloud', () {
-    testWidgets('a failed outbox write is not called saved', (tester) async {
-      final container = _cloudContainer(
-        store: _FailingPutStore(),
-        connected: true,
-      );
-      await _pressSave(tester, container);
-
-      expect(find.text(unverifiedCloudWorkMessage), findsOneWidget);
-      expect(find.text('Saved'), findsNothing);
-      expect(
-          container.read(strategyOpQueueProvider).hasDurabilityFailure, isTrue);
-      await _finish(tester, container);
-    });
-
-    testWidgets('offline, the change is saved here and waits to sync',
-        (tester) async {
-      final store = MemoryDurableStrategyOutboxStore();
-      final container = _cloudContainer(store: store, connected: false);
-      await _pressSave(tester, container);
-
-      expect(
-        find.text('Offline · 1 change saved on this computer'),
-        findsOneWidget,
-      );
-      expect(find.text('Saved'), findsNothing);
-      expect(store.values, hasLength(1));
-      await _finish(tester, container);
-    });
-
-    testWidgets('once the server accepts the change, it is saved',
-        (tester) async {
-      final store = MemoryDurableStrategyOutboxStore();
-      final repository = _AckingRepository();
-      final container = _cloudContainer(
-        store: store,
-        connected: true,
-        repository: repository,
-      );
-      await _pressSave(tester, container);
-
-      expect(repository.batches, 1);
-      expect(store.values, isEmpty);
-      expect(find.text('Saved'), findsOneWidget);
-      await _finish(tester, container);
-    });
-  });
 
   testWidgets(
       'a store-owned canvas the store has not taken is not called saved on '
@@ -172,29 +120,6 @@ Future<void> _finish(WidgetTester tester, ProviderContainer container) async {
   await tester.pump(const Duration(seconds: 1));
 }
 
-ProviderContainer _cloudContainer({
-  required DurableStrategyOutboxStore store,
-  required bool connected,
-  ConvexStrategyRepository? repository,
-}) {
-  final container = ProviderContainer(overrides: [
-    strategyProvider.overrideWith(_CloudStrategy.new),
-    durableStrategyOutboxStoreProvider.overrideWithValue(store),
-    convexStrategyRepositoryProvider
-        .overrideWithValue(repository ?? _AckingRepository()),
-    authProvider.overrideWith(_ReadyAuth.new),
-    convexConnectionProvider.overrideWith((ref) => Stream.value(connected)),
-    convexConnectionSnapshotProvider.overrideWith((ref) => connected),
-    cloudMediaUploadQueueProvider.overrideWith(_EmptyMediaQueue.new),
-    activePageLiveSyncProvider.overrideWith(_IdleLiveSync.new),
-  ]);
-  container.read(strategySaveStateProvider);
-  container
-      .read(strategyOpQueueProvider.notifier)
-      .setActiveStrategy('cloud-strategy', accountId: 'account-a');
-  return container;
-}
-
 ProviderContainer _localContainer(_LocalStrategy Function() strategy) {
   final container = ProviderContainer(overrides: [
     strategyProvider.overrideWith(strategy),
@@ -203,8 +128,6 @@ ProviderContainer _localContainer(_LocalStrategy Function() strategy) {
   return container;
 }
 
-/// Saves a cloud strategy the way the editor does: the change goes to the
-/// outbox, then the outbox is flushed.
 class _CloudStrategy extends StrategyProvider {
   @override
   StrategyState build() => const StrategyState(
@@ -215,23 +138,6 @@ class _CloudStrategy extends StrategyProvider {
         isOpen: true,
       );
 
-  @override
-  Future<void> forceSaveNow(String id) async {
-    ref.read(strategySaveStateProvider.notifier)
-      ..markDirty()
-      ..setPendingCloudSync(true);
-    final queue = ref.read(strategyOpQueueProvider.notifier);
-    await queue.enqueue(
-      const ElementPatchOp(
-        opId: 'save-press',
-        elementPublicId: 'element-1',
-        pagePublicId: 'page-1',
-        payload: {'value': 'mine'},
-        expectedElementRevision: 1,
-      ),
-    );
-    await queue.flushNow();
-  }
 }
 
 class _StoreRefusesCanvas extends _CloudStrategy {
@@ -257,28 +163,6 @@ class _LocalStrategy extends StrategyProvider {
 
   @override
   Future<void> forceSaveNow(String id) => save(ref);
-}
-
-class _FailingPutStore extends MemoryDurableStrategyOutboxStore {
-  @override
-  Future<void> put(DurableOutboxRecord record) async {
-    throw StateError('disk write failed');
-  }
-}
-
-class _AckingRepository extends Fake implements ConvexStrategyRepository {
-  int batches = 0;
-
-  @override
-  Future<List<OpAck>> applyBatch({
-    required String strategyPublicId,
-    required String clientId,
-    required List<StrategyOp> ops,
-    String? accountSubject,
-  }) async {
-    batches += 1;
-    return [for (final op in ops) AppliedOpAck(opId: op.opId, revision: 2)];
-  }
 }
 
 class _ReadyAuth extends AuthProvider {

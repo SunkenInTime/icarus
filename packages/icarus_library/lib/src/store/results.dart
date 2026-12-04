@@ -96,6 +96,14 @@ final class ChangeHeldForUser extends ChangeAnswer {
   final Row? stored;
 }
 
+final class ChangeLeftToServer extends ChangeAnswer {
+  const ChangeLeftToServer(this.opId, this.refusedHere);
+
+  @override
+  final String opId;
+  final Rejected refusedHere;
+}
+
 sealed class CommitRefusal {
   const CommitRefusal();
 }

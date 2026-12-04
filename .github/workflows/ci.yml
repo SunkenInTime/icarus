@@ -224,13 +224,12 @@ jobs:
           lane bridge '^third_party/'
           # Sync: the app's save path (the editor code that turns an edit
           # into an op: the strategy and page session providers and the page
-          # source, apply and merge code under lib/strategy/; its op queue,
-          # outbox, repository and the providers under lib/providers/collab/,
-          # the save state and the cloud startup that opens the outbox), the
-          # op path on the server (convex/ops.ts, what it imports from
-          # convex/lib/, and the functions the gauntlet calls), the native
-          # client, and the gauntlet itself.
-          lane gauntlet '^(lib/collab/|lib/providers/collab/|lib/providers/strategy_(provider|page_session_provider|save_state_provider)\.dart$|lib/strategy/(strategy_page_(source|apply|models)|cloud_element_decoding|remote_page_merge|lineup_group_changes)\.dart$|lib/const/hive_boxes\.dart$|lib/startup/cloud_bootstrap\.dart$|third_party/convex_(flutter|rs)/|convex/(ops|schema|strategy|strategies|folders|users)\.ts$|convex/lib/|package-lock\.json$|tool/sync_gauntlet/|tool/convex_client_gauntlet/runtime/tool/run_with_local_deployment\.mjs$|tool/convex_cost/lib/backend\.mjs$|tool/convex_client_gauntlet/runtime/test/timed_results_test\.dart$|test/collab/live/)' guarded
+          # source, apply and merge code under lib/strategy/; the repository
+          # and the providers under lib/providers/collab/, the save state and
+          # the cloud startup), the op path on the server (convex/ops.ts,
+          # what it imports from convex/lib/, and the functions the checks
+          # call), the native client, and the live deployment checks.
+          lane gauntlet '^(lib/collab/|lib/providers/collab/|lib/providers/strategy_(provider|page_session_provider|save_state_provider)\.dart$|lib/strategy/(strategy_page_(source|apply|models)|cloud_element_decoding|remote_page_merge|lineup_group_changes)\.dart$|lib/const/hive_boxes\.dart$|lib/startup/cloud_bootstrap\.dart$|third_party/convex_(flutter|rs)/|convex/(ops|schema|strategy|strategies|folders|users)\.ts$|convex/lib/|package-lock\.json$|tool/convex_client_gauntlet/runtime/tool/run_with_local_deployment\.mjs$|tool/convex_cost/lib/backend\.mjs$|tool/convex_client_gauntlet/runtime/test/timed_results_test\.dart$|test/collab/live/)' guarded
           # View cones: the C++ cutter desktop builds use, the Dart one the
           # web build uses, the wall height data both cut, the door, map and
           # coordinate code that turns a map into their input, and the tests
@@ -650,17 +649,10 @@ jobs:
           cargo test --manifest-path third_party/convex_flutter/rust/Cargo.toml
           cargo test --manifest-path third_party/convex_rs/Cargo.toml
 
-  # The save-path gauntlet in tool/sync_gauntlet: three seeds of a user
-  # editing cloud strategies through the app's own op queue, Hive outbox,
-  # repository and native client, while answers are lost, delayed and
-  # repeated, the network drops, the native client reconnects, the token is
-  # refused and refreshed, a teammate edits and deletes the same items, and
-  # the process dies with a batch in flight. At every check the sync chip
-  # must tell the truth: synced means the outbox is empty and the server
-  # holds every edit; anything else must list each edit the server lacks,
-  # kept in the outbox. It runs against a throwaway local Convex deployment
-  # and signs in with tokens from an issuer made for the run, so it needs no
-  # secrets and reaches no cloud deployment.
+  # The native client's timed results and the stamped transport, natively
+  # and in Chrome, against a throwaway local Convex deployment. It signs in
+  # with tokens from an issuer made for the run, so it needs no secrets and
+  # reaches no cloud deployment.
   gauntlet:
     needs: changes
     if: needs.changes.outputs.gauntlet == 'true'
@@ -703,19 +695,10 @@ jobs:
       - name: Build Native Convex Bridge
         run: cargo build --release --locked --manifest-path third_party/convex_flutter/rust/Cargo.toml
 
-      - name: Run Gauntlet
+      - name: Run Live Deployment Checks
         env:
           FLUTTER: fvm flutter
-          GAUNTLET_REPORT: ${{ runner.temp }}/gauntlet-report.json
         run: node tool/convex_client_gauntlet/runtime/tool/run_with_local_deployment.mjs
-
-      - name: Upload Gauntlet Report
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: gauntlet-report-${{ env.HEAD_SHA }}
-          path: ${{ runner.temp }}/gauntlet-report.json
-          if-no-files-found: ignore
 
   # The tests that load data an older version wrote, or check what this one
   # writes: the .ica fixtures, the Hive store and its adapters, migrations,

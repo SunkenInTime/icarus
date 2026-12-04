@@ -30,8 +30,17 @@ import 'package:icarus/providers/collab/editor_draw_source.dart';
 import 'package:icarus/providers/collab/store_draw_source.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
+import 'package:icarus/strategy/strategy_page_models.dart' show StrategySource;
 import 'package:icarus/strategy/strategy_page_source.dart'
-    show StoreOwned, storeOwnedProvider;
+    show
+        NotOwnedReason,
+        NotStoreOwned,
+        RoleHeard,
+        RoleOf,
+        StoreOwned,
+        storeNotOwnedProvider,
+        storeOwnedProvider;
+import 'package:icarus/providers/strategy_provider.dart' show strategyProvider;
 import 'package:icarus_library/icarus_library.dart'
     show LibraryStore, StrategyRead;
 
@@ -88,6 +97,8 @@ final storePageNotReadProvider = StateProvider<StorePageNotRead?>(
 class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
     implements EditorDrawHost {
   EditorDrawSource? _source;
+  var _handingOver = false;
+  var _checkAfterHandover = false;
   var _disposed = false;
   var _opens = 0;
   String? _opening;
@@ -112,11 +123,17 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
       if (previous == true && !next) _source?.incidentCleared();
     });
     ref.listen<bool>(cloudOfflineProvider, (previous, next) {
-      _source?.offlineChanged(before: previous, now: next);
+      final source = _source;
+      source?.offlineChanged(before: previous, now: next);
+      if (source is ServerDrawSource && !next) _storeMayBeReady(source);
     });
     ref.listen<CloudSender?>(cloudSenderProvider, (previous, next) {
       final source = _source;
       if (next == null || identical(previous, next)) return;
+      if (source is ServerDrawSource) {
+        _storeMayBeReady(source);
+        return;
+      }
       if (source is! StoreDrawSource) return;
       final store = next.store.store;
       ref.read(storeOwnedProvider.notifier).rebind(store);
@@ -182,38 +199,128 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
       await server.read();
     }
     if (!_stillOpening(server, strategyPublicId)) return;
-    final ownership = ref.read(storeOwnedProvider.notifier);
-    final heard = offline ? null : state.valueOrNull?.shell;
-    final ({String? role})? asked;
-    if (offline || (heard?.fromCopy ?? false)) {
-      asked = (role: await ownership.savedRoleOf(strategyPublicId));
-      if (!_stillOpening(server, strategyPublicId)) return;
-    } else {
-      asked = heard == null || heard.header.publicId != strategyPublicId
-          ? null
-          : (role: heard.header.role);
-    }
+    final heard = await _roleHeard(server, strategyPublicId, offline: offline);
+    if (!_stillOpening(server, strategyPublicId)) return;
     await ref.read(strategyOpQueueProvider.notifier).writesIdle;
     if (!_stillOpening(server, strategyPublicId)) return;
-    final StoreOwned? owned = switch (asked) {
-      (:final role) => ownership.decide(strategyPublicId, role: role),
+    final ownership = switch (heard) {
+      final heard? => ref
+          .read(storeOwnedProvider.notifier)
+          .decide(strategyPublicId, heard: heard),
       null => null,
     };
-    if (owned == null) {
-      if (offline) await server.read();
-      await server.watch();
+    if (ownership case final StoreOwned owned) {
+      await _handOver(server, owned);
       return;
     }
+    if (offline) await server.read();
+    await server.watch();
+  }
+
+  Future<RoleHeard?> _roleHeard(
+    ServerDrawSource server,
+    String strategyPublicId, {
+    required bool offline,
+  }) async {
+    final heard = offline ? null : state.valueOrNull?.shell;
+    if (offline || (heard?.fromCopy ?? false)) {
+      return ref
+          .read(storeOwnedProvider.notifier)
+          .savedRoleOf(strategyPublicId);
+    }
+    if (heard == null || heard.header.publicId != strategyPublicId) {
+      return null;
+    }
+    return RoleOf(heard.header.role);
+  }
+
+  Future<void> _handOver(ServerDrawSource server, StoreOwned owned) async {
     final store = StoreDrawSource(
       this,
       store: owned.store,
       reader: owned.reader,
-      strategyPublicId: strategyPublicId,
+      strategyPublicId: owned.strategyId,
       activePagePublicId: server.pagePublicId,
     );
     server.close();
     _source = store;
     await store.watch();
+  }
+
+  void _storeMayBeReady(ServerDrawSource server) {
+    final strategyPublicId = server.strategyPublicId;
+    if (_handingOver) {
+      _checkAfterHandover = true;
+      return;
+    }
+    if (strategyPublicId == null ||
+        ref.read(storeOwnedProvider) != null ||
+        ref.read(cloudSenderProvider) == null) {
+      return;
+    }
+    if (ref.read(storeNotOwnedProvider)
+        case NotStoreOwned(
+          strategyId: final waiting,
+          :final reason,
+        )
+        when waiting == strategyPublicId &&
+            switch (reason) {
+              NotOwnedReason.storeNotReady => true,
+              NotOwnedReason.notOnThisDevice => !server.serverCannotAnswer &&
+                  state.valueOrNull?.shell.fromCopy == false,
+              NotOwnedReason.linkView || NotOwnedReason.cannotEdit => false,
+            }) {
+      _handingOver = true;
+      unawaited(_handOverOnceClear(server, strategyPublicId).whenComplete(() {
+        _handingOver = false;
+        if (!_checkAfterHandover) return;
+        _checkAfterHandover = false;
+        if (_source case final ServerDrawSource shown when !_disposed) {
+          _storeMayBeReady(shown);
+        }
+      }));
+    }
+  }
+
+  Future<void> _handOverOnceClear(
+    ServerDrawSource server,
+    String strategyPublicId,
+  ) async {
+    bool stillShown() =>
+        !_disposed &&
+        identical(_source, server) &&
+        ref.read(storeOwnedProvider) == null;
+    await ref.read(strategyOpQueueProvider.notifier).writesIdle;
+    if (!stillShown()) return;
+    final heard = await _roleHeard(
+      server,
+      strategyPublicId,
+      offline: server.serverCannotAnswer,
+    );
+    if (heard == null || !stillShown()) return;
+    switch (ref
+        .read(storeOwnedProvider.notifier)
+        .decide(strategyPublicId, heard: heard)) {
+      case final StoreOwned owned:
+        await _handOver(server, owned);
+        final open = ref.container.read(strategyProvider);
+        if (_disposed ||
+            !open.isOpen ||
+            open.strategyId != strategyPublicId ||
+            ref.read(storeOwnedProvider)?.strategyId != strategyPublicId) {
+          return;
+        }
+        await ref.container
+            .read(strategyPageSessionProvider.notifier)
+            .initializeForStrategy(
+              strategyId: strategyPublicId,
+              source: StrategySource.cloud,
+              selectFirstPageIfNeeded: true,
+              preferredPageId:
+                  ref.container.read(strategyPageSessionProvider).activePageId,
+            );
+      case NotStoreOwned():
+    }
   }
 
   bool _stillOpening(ServerDrawSource server, String strategyPublicId) =>
@@ -264,6 +371,10 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
   void draw(EditorDrawSource from, RemoteEditorSnapshot? snapshot) {
     if (_disposed || !identical(from, _source)) return;
     state = AsyncData(snapshot);
+    if ((from, snapshot?.shell.fromCopy)
+        case (final ServerDrawSource server, false)) {
+      _storeMayBeReady(server);
+    }
   }
 
   @override

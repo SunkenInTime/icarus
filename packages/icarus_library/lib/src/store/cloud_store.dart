@@ -626,6 +626,8 @@ QueueEvent _atStoredPrecision(QueueEvent event) => switch (event) {
     failure,
     at: _storedPrecision(at),
   ),
+  SentByAnOlderBuild(:final opId, :final clientId, :final at) =>
+    SentByAnOlderBuild(opId, clientId: clientId, at: _storedPrecision(at)),
   BatchRefused(
     :final attempt,
     :final refusal,
@@ -2224,12 +2226,16 @@ extension _CloudStore on LibraryStore {
 
     for (final op in asked) {
       final StrategyOp form;
-      switch (atCommit(
-        rows,
-        op,
-        madeAs: madeAs,
-        drawnLives: made?.drawnLives ?? const {},
-      )) {
+      switch (switch (made) {
+        MadeByAnOlderBuild(:final sent) when sent.containsKey(op.opId) =>
+          AppliedAs(op),
+        _ => atCommit(
+          rows,
+          op,
+          madeAs: madeAs,
+          drawnLives: made?.drawnLives ?? const {},
+        ),
+      }) {
         case HeldForUser(:final reason):
           final edit = _editAt(rows, op, op, pagesAsSeen);
           if (edit == null) {
@@ -2262,11 +2268,34 @@ extension _CloudStore on LibraryStore {
       }
       final OpApplied result;
       switch (applyOp(rows, form)) {
+        case OpUnchanged()
+            when made is MadeByAnOlderBuild &&
+                switch (rowAt(rows, targetOf(op))) {
+                  null ||
+                  DeletedElement() ||
+                  DeletedLineupGroup() ||
+                  TrashedPage() => true,
+                  _ => false,
+                }:
+          const refusal = Rejected(RejectionReason.notFound);
+          final edit = _editAt(rows, op, op, pagesAsSeen, pageOfOp: true);
+          if (edit == null) return Refused(OpRefusal(refusal, opId: op.opId));
+          if (queued(edit, null) case final refusal?) return Refused(refusal);
+          edited.addAll(pagesNeeded(op));
+          notWritten[op.opId] = ChangeLeftToServer(op.opId, refusal);
+          continue;
         case OpUnchanged():
           notWritten[op.opId] = ChangeAlreadyStored(
             op.opId,
             rowAt(rows, targetOf(op)),
           );
+          continue;
+        case OpRefused(:final Rejected refusal) when made is MadeByAnOlderBuild:
+          final edit = _editAt(rows, op, op, pagesAsSeen, pageOfOp: true);
+          if (edit == null) return Refused(OpRefusal(refusal, opId: op.opId));
+          if (queued(edit, null) case final refusal?) return Refused(refusal);
+          edited.addAll(pagesNeeded(op));
+          notWritten[op.opId] = ChangeLeftToServer(op.opId, refusal);
           continue;
         case OpRefused(:final refusal):
           final stop = switch (op) {
@@ -2315,8 +2344,20 @@ extension _CloudStore on LibraryStore {
       rows = rows.withRows(result.rows);
       applied.add((op, result));
     }
+    if (made case MadeByAnOlderBuild(:final sent)) {
+      for (final MapEntry(key: opId, value: event) in sent.entries) {
+        if (queue.entry(opId) is! PendingOp) continue;
+        switch (transition(queue, _atStoredPrecision(event), now: now)) {
+          case NotApplicable(:final why):
+            return Refused(QueueRefusal(why));
+          case Stepped(queue: final stepped):
+            queue = stepped;
+        }
+      }
+    }
     final heldForUser = notWritten.values.whereType<ChangeHeldForUser>();
-    if (applied.isEmpty && heldForUser.isEmpty) {
+    final leftToServer = notWritten.values.whereType<ChangeLeftToServer>();
+    if (applied.isEmpty && heldForUser.isEmpty && leftToServer.isEmpty) {
       return Saved([for (final op in asked) ?notWritten[op.opId]]);
     }
     StrategySummary? summaryAfter;
@@ -2349,7 +2390,8 @@ extension _CloudStore on LibraryStore {
       for (final each in written.values) {
         _emit(each.change);
       }
-      if (summaryAfter case final summary? when heldForUser.isNotEmpty) {
+      if (summaryAfter case final summary?
+          when heldForUser.isNotEmpty || leftToServer.isNotEmpty) {
         _emit(
           StrategyRefreshed(
             strategyPublicId: cloud.header.publicId,
@@ -2365,13 +2407,16 @@ extension _CloudStore on LibraryStore {
     StrategyRows at,
     StrategyOp each,
     StrategyOp form,
-    Map<String, SeenPage> pagesAsSeen,
-  ) {
+    Map<String, SeenPage> pagesAsSeen, {
+    bool pageOfOp = false,
+  }) {
     final rowPage = switch (each) {
-      ElementPatchOp(:final elementPublicId) =>
-        at.element(elementPublicId)?.pagePublicId,
-      LineupGroupPatchOp(:final lineupPublicId) =>
-        at.lineupGroup(lineupPublicId)?.pagePublicId,
+      ElementPatchOp(:final elementPublicId, :final pagePublicId) =>
+        at.element(elementPublicId)?.pagePublicId ??
+            (pageOfOp ? pagePublicId : null),
+      LineupGroupPatchOp(:final lineupPublicId, :final pagePublicId) =>
+        at.lineupGroup(lineupPublicId)?.pagePublicId ??
+            (pageOfOp ? pagePublicId : null),
       _ => null,
     };
     final authored = authoredFor(at, form);

@@ -185,8 +185,16 @@ store.OpAnswer? storeAnswerOf(OpAck ack) => switch (ack) {
           life: life,
           replay: _replayOf(wasApplied),
         ),
-      NoopOpAck(:final opId, currentRevision: final revision?) =>
-        store.AnswerWithoutLife(opId, revision: revision),
+      NoopOpAck(
+        :final opId,
+        currentRevision: final revision?,
+        :final wasApplied
+      ) =>
+        store.AnswerWithoutLife(
+          opId,
+          revision: revision,
+          replay: _replayOf(wasApplied),
+        ),
       NoopOpAck(:final opId) => store.NoopWithoutRevision(opId),
       RejectedOpAck(:final opId, :final rejectionReason, :final current) =>
         switch ((_rejectionOf(rejectionReason), _copyOf(current))) {

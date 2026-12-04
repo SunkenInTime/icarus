@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
@@ -22,9 +21,6 @@ final class OldQueueWrites extends CloudWrites {
     unawaited(_ref
         .read(strategyProvider.notifier)
         .syncStrategyMetadata(flushImmediately: flushImmediately));
-    if (flushImmediately) {
-      await _ref.read(strategyOpQueueProvider.notifier).flushNow();
-    }
   }
 }
 

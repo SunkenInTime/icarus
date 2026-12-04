@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce_flutter/adapters.dart';
+import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/config/cloud_startup.dart';
 import 'package:icarus/config/platform_policy.dart';
 import 'package:icarus/const/app_provider_container.dart';
@@ -20,6 +21,8 @@ import 'package:icarus/providers/update_status_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/welcome_tour_provider.dart';
 import 'package:icarus/startup/cloud_bootstrap.dart';
+import 'package:icarus/startup/strategy_outbox_files_io.dart'
+    show versionKeyOnlyBoxBytes;
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus/widgets/dialogs/auth/auth_dialog.dart';
 import 'package:icarus/widgets/folder_navigator.dart';
@@ -108,6 +111,86 @@ void main() {
       expect(outbox.get('first-op'), 'saved');
       expect(outbox.get('second-op'), 'also saved');
       expect(outbox.containsKey('torn-op'), isFalse);
+    });
+
+    File box() =>
+        File('${tempDir.path}/${HiveBoxNames.strategyOutboxBox}.hive');
+
+    Future<void> leaveOnlyTheVersionKey() async {
+      await Hive.openBox<dynamic>(HiveBoxNames.strategyOutboxBox);
+      await prepareDurableStrategyOutbox();
+      await Hive.box<dynamic>(HiveBoxNames.strategyOutboxBox).close();
+      expect(box().lengthSync(), versionKeyOnlyBoxBytes);
+    }
+
+    DurableStrategyOutboxStore storeFor(StrategyOutboxOnDisk onDisk) {
+      final container = ProviderContainer(overrides: [
+        strategyOutboxOnDiskProvider.overrideWith((ref) => onDisk),
+      ]);
+      addTearDown(container.dispose);
+      return container.read(durableStrategyOutboxStoreProvider);
+    }
+
+    test(
+        'with no strategy outbox file the box is not opened and the outbox is '
+        'empty and loaded', () async {
+      final onDisk = await openCloudOutboxes(hiveDirectory: tempDir.path);
+
+      expect(onDisk, isA<NoOldWorkOnDisk>());
+      expect(Hive.isBoxOpen(HiveBoxNames.strategyOutboxBox), isFalse);
+      expect(box().existsSync(), isFalse);
+      expect(Hive.isBoxOpen(HiveBoxNames.cloudMediaOutboxBox), isTrue);
+      final store = storeFor(onDisk);
+      expect(store, isA<EmptyDurableStrategyOutboxStore>());
+      expect(store.load().records, isEmpty);
+      expect(store.load().issues, isEmpty);
+    });
+
+    test('a box holding only its version key is not opened', () async {
+      await leaveOnlyTheVersionKey();
+      final before = box().readAsBytesSync();
+
+      final onDisk = await openCloudOutboxes(hiveDirectory: tempDir.path);
+
+      expect(onDisk, isA<NoOldWorkOnDisk>());
+      expect(Hive.isBoxOpen(HiveBoxNames.strategyOutboxBox), isFalse);
+      expect(box().readAsBytesSync(), before);
+      expect(storeFor(onDisk), isA<EmptyDurableStrategyOutboxStore>());
+    });
+
+    test('a box holding saved work is opened and read', () async {
+      final outbox =
+          await Hive.openBox<dynamic>(HiveBoxNames.strategyOutboxBox);
+      await outbox.put('saved-op', 'saved');
+      await outbox.close();
+
+      final onDisk = await openCloudOutboxes(hiveDirectory: tempDir.path);
+
+      expect(onDisk, isA<OldWorkMayBeOnDisk>());
+      expect(
+        Hive.box<dynamic>(HiveBoxNames.strategyOutboxBox).get('saved-op'),
+        'saved',
+      );
+      expect(storeFor(onDisk), isA<HiveDurableStrategyOutboxStore>());
+    });
+
+    test('a box with a compaction file beside it is opened', () async {
+      await leaveOnlyTheVersionKey();
+      File('${tempDir.path}/${HiveBoxNames.strategyOutboxBox}.hivec')
+          .writeAsBytesSync(box().readAsBytesSync());
+
+      final onDisk = await openCloudOutboxes(hiveDirectory: tempDir.path);
+
+      expect(onDisk, isA<OldWorkMayBeOnDisk>());
+      expect(Hive.isBoxOpen(HiveBoxNames.strategyOutboxBox), isTrue);
+    });
+
+    test('with no directory to look in, as on the web, the box is opened',
+        () async {
+      final onDisk = await openCloudOutboxes();
+
+      expect(onDisk, isA<OldWorkMayBeOnDisk>());
+      expect(Hive.isBoxOpen(HiveBoxNames.strategyOutboxBox), isTrue);
     });
   });
 

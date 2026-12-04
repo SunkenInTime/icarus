@@ -1,0 +1,13 @@
+[
+  {"loseOldOutboxAnswers": 1000},
+  {"wait": 10},
+  {"tapIcon": "x", "optional": true},
+  {"resize": [1600, 900]},
+  {"signIn": true},
+  {"wait": 4},
+  {"openShareLink": "{out}/../old-work-offline/edit-code.txt"},
+  {"wait": 20},
+  {"tapIcon": "x", "optional": true},
+  {"expectOpenPath": "old"},
+  {"exit": 1}
+]
