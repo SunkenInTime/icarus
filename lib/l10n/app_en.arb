@@ -1524,10 +1524,6 @@
       }
     }
   },
-  "syncButtonViewOnlySendingEarlier": "Sending your earlier changes…",
-  "@syncButtonViewOnlySendingEarlier": {
-    "description": "Draft for Dara. Why a cloud strategy the player can edit opens view only: changes an older version of Icarus saved on this computer are still being sent. Editing comes back by itself once they are. Shown after 'View only · ' on the cloud save button."
-  },
   "syncButtonViewOnlyLibraryNotOpen": "Waiting for your library to open",
   "@syncButtonViewOnlyLibraryNotOpen": {
     "description": "Draft for Dara. Why a cloud strategy the player can edit opens view only: the library on this computer is not open yet (still opening, failed, or open in another tab). Editing comes back by itself once it opens. Shown after 'View only · ' on the cloud save button."

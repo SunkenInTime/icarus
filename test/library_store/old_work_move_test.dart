@@ -1,0 +1,769 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/collab/canonical_json.dart' show cloudJsonEquivalent;
+import 'package:icarus/collab/collab_models.dart' as app;
+import 'package:icarus/collab/convex_strategy_repository.dart';
+import 'package:icarus/collab/durable_strategy_outbox.dart';
+import 'package:icarus/collab/field_merge.dart' as app;
+import 'package:icarus/collab/generated/generated.dart';
+import 'package:icarus/collab/page_changes.dart' as app show SeenPage;
+import 'package:icarus/collab/transport/convex_transport.dart';
+import 'package:icarus/const/app_provider_container.dart';
+import 'package:icarus/library_store/old_work_move.dart';
+import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
+import 'package:icarus/providers/collab/convex_connection_provider.dart';
+import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
+import 'package:icarus/providers/in_app_debug_provider.dart';
+import 'package:icarus_library/icarus_library.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show User;
+
+import 'sender_world.dart';
+import 'server_fixtures.dart'
+    show pageId, servedAccount, serverRows, strategyId;
+
+const _agent = {
+  'kind': 'agent',
+  'payloadVersion': 1,
+  'data': {'id': 'a1'},
+};
+
+const _lineups = {
+  'kind': lineupGroupPayloadKind,
+  'payloadVersion': lineupGroupPayloadVersion,
+  'data': {'id': 'g1'},
+};
+
+final _everyOldOpKind = <app.StrategyOp>[
+  const app.StrategyPatchOp(
+    opId: 'strategy-patch',
+    payload: {'name': 'Renamed'},
+    expectedStrategyRevision: 4,
+  ),
+  const app.PageAddOp(
+    opId: 'page-add',
+    pagePublicId: 'page-2',
+    payload: {'name': 'Page 2', 'isAttack': true},
+    sortIndex: 1,
+    expectedStrategyRevision: 4,
+  ),
+  const app.PageAddOp(
+    opId: 'page-copy',
+    pagePublicId: 'page-3',
+    payload: {'name': 'Page 3', 'isAttack': true},
+    sortIndex: 2,
+    expectedStrategyRevision: 4,
+    copyContentFromPagePublicId: 'page-1',
+  ),
+  const app.PagePatchOp(
+    opId: 'page-patch',
+    pagePublicId: 'page-1',
+    payload: {'name': 'B', 'isAutoNamed': false},
+    expectedPageRevision: 2,
+  ),
+  const app.PageDeleteOp(
+    opId: 'page-delete',
+    pagePublicId: 'page-1',
+    expectedStrategyRevision: 4,
+  ),
+  const app.PageReorderOp(
+    opId: 'page-reorder',
+    pagePublicId: 'page-1',
+    sortIndex: 3,
+    expectedStrategyRevision: 4,
+  ),
+  const app.PageContentPatchOp(
+    opId: 'page-settings',
+    pagePublicId: 'page-1',
+    settings: {
+      'agentSize': 30,
+      'abilitySize': 25,
+      'useNeutralTeamColors': false,
+    },
+    expectedPageContentRevision: 1,
+  ),
+  const app.ElementAddOp(
+    opId: 'element-add',
+    elementPublicId: 'a1',
+    pagePublicId: 'page-1',
+    payload: _agent,
+    sortIndex: 0,
+  ),
+  const app.ElementAddOp(
+    opId: 'element-restore',
+    elementPublicId: 'a1',
+    pagePublicId: 'page-1',
+    payload: _agent,
+    sortIndex: 0,
+    expectedElementRevision: 3,
+  ),
+  const app.ElementPatchOp(
+    opId: 'element-patch',
+    elementPublicId: 'a1',
+    pagePublicId: 'page-1',
+    payload: _agent,
+    sortIndex: 0,
+    expectedElementRevision: 1,
+  ),
+  const app.ElementPatchOp(
+    opId: 'element-merge',
+    elementPublicId: 'a1',
+    pagePublicId: 'page-1',
+    payload: _agent,
+    expectedElementRevision: 1,
+    merge: app.FieldMerge(fields: ['id'], base: {'id': 'a0'}),
+  ),
+  const app.ElementDeleteOp(
+    opId: 'element-delete',
+    elementPublicId: 'a1',
+    pagePublicId: 'page-1',
+    expectedElementRevision: 1,
+  ),
+  const app.ElementDeleteOp(
+    opId: 'element-delete-anyway',
+    elementPublicId: 'a1',
+    pagePublicId: 'page-1',
+    expectedElementRevision: 1,
+    lastWriterWins: true,
+  ),
+  const app.ElementReorderOp(
+    opId: 'element-reorder',
+    elementPublicId: 'a1',
+    pagePublicId: 'page-1',
+    sortIndex: 4,
+    expectedElementRevision: 1,
+  ),
+  const app.LineupAddOp(
+    opId: 'lineup-add',
+    lineupPublicId: 'g1',
+    pagePublicId: 'page-1',
+    payload: _lineups,
+    sortIndex: 0,
+  ),
+  const app.LineupPatchOp(
+    opId: 'lineup-patch',
+    lineupPublicId: 'g1',
+    pagePublicId: 'page-1',
+    payload: _lineups,
+    expectedLineupRevision: 1,
+  ),
+  const app.LineupDeleteOp(
+    opId: 'lineup-delete',
+    lineupPublicId: 'g1',
+    pagePublicId: 'page-1',
+    expectedLineupRevision: 1,
+  ),
+  const app.LineupReorderOp(
+    opId: 'lineup-reorder',
+    lineupPublicId: 'g1',
+    pagePublicId: 'page-1',
+    sortIndex: 2,
+    expectedLineupRevision: 1,
+  ),
+];
+
+app.CloudPayload _payloadOf(ElementPayload payload) =>
+    Map<String, dynamic>.from(
+      jsonDecode(jsonEncode(payload.toJson())) as Map,
+    );
+
+app.ElementPatchOp _oldMove(
+  LiveElement element,
+  String opId, {
+  required double x,
+  int? expected,
+}) {
+  final payload = _payloadOf(element.payload);
+  return app.ElementPatchOp(
+    opId: opId,
+    elementPublicId: element.publicId,
+    pagePublicId: element.pagePublicId,
+    payload: {
+      ...payload,
+      'data': {
+        ...(payload['data'] as Map),
+        'position': {'dx': x, 'dy': x},
+      },
+    },
+    expectedElementRevision: expected ?? element.revision,
+  );
+}
+
+DurableOutboxRecord _record(
+  app.StrategyOp op, {
+  String accountId = 'account-a',
+  DurableOutboxStatus status = DurableOutboxStatus.queued,
+  DateTime? at,
+  String? lastError,
+}) {
+  final made = at ?? DateTime.utc(2026, 11, 20);
+  return DurableOutboxRecord(
+    accountId: accountId,
+    strategyPublicId: strategyId,
+    entityKey: EntitySyncKey.forStrategyOp(op)!,
+    pending: app.PendingOp(op: op, clientId: 'old-client', attempts: 1),
+    status: status,
+    createdAt: made,
+    updatedAt: made,
+    lastError: lastError,
+  );
+}
+
+class _ReadyAuth extends AuthProvider {
+  @override
+  AppAuthState build() => AppAuthState(
+        isLoading: false,
+        isAuthenticated: true,
+        isConvexUserReady: true,
+        convexAuthStatus: ConvexAuthStatus.ready,
+        user: User(
+          id: servedAccount.subject,
+          appMetadata: const <String, dynamic>{},
+          userMetadata: const <String, dynamic>{},
+          aud: 'authenticated',
+          createdAt: '2026-01-01T00:00:00.000Z',
+        ),
+      );
+}
+
+final class _RecordingRepository extends ConvexStrategyRepository {
+  _RecordingRepository() : super(IcarusConvexApi(_NoTransport()));
+
+  final sent = <List<String>>[];
+
+  @override
+  Future<List<app.OpAck>> applyBatch({
+    required String strategyPublicId,
+    required String clientId,
+    required List<app.StrategyOp> ops,
+    String? accountSubject,
+  }) async {
+    sent.add([for (final op in ops) op.opId]);
+    throw StateError('the old queue sent a batch');
+  }
+}
+
+final class _NoTransport implements ConvexTransport {
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
+final class _RemoveCrashes extends MemoryDurableStrategyOutboxStore {
+  _RemoveCrashes(super.initialValues);
+
+  @override
+  Future<void> remove(String storageKey) =>
+      Future.error(StateError('the app closed'));
+}
+
+ProviderContainer _oldQueueOver(
+  DurableStrategyOutboxStore outbox, {
+  ConvexStrategyRepository? repository,
+  bool online = false,
+}) =>
+    ProviderContainer(overrides: [
+      durableStrategyOutboxStoreProvider.overrideWithValue(outbox),
+      convexStrategyRepositoryProvider
+          .overrideWithValue(repository ?? _RecordingRepository()),
+      authProvider.overrideWith(_ReadyAuth.new),
+      convexConnectionSnapshotProvider.overrideWithValue(online),
+      convexConnectionProvider.overrideWith((ref) => Stream.value(online)),
+    ]);
+
+OldWorkMover _moverOver(World world, ProviderContainer container) {
+  final mover = OldWorkMover(container.read(strategyOpQueueProvider.notifier));
+  world.moveOldWork = (id, account) => mover.move(world.store, account, id);
+  return mover;
+}
+
+LiveElement _served() => serverRows().elements.whereType<LiveElement>().first;
+
+List<List<String>> _sentFor(World world) => [
+      for (final call in world.server.calls)
+        if (call.strategyId == strategyId) call.opIds,
+    ];
+
+void main() {
+  setUpAll(() => appProviderContainer = ProviderContainer());
+  setUp(
+      () => appProviderContainer.read(inAppDebugProvider.notifier).clearLogs());
+
+  group('an old op reads as the store\'s op with its op ID', () {
+    for (final op in _everyOldOpKind) {
+      test('${op.type.wireName} ${op.opId}', () {
+        final translated = translateOldOp(op);
+        expect(
+          translated,
+          isA<OldOpTranslated>(),
+          reason: switch (translated) {
+            OldOpNotTranslated(:final why) => why,
+            OldOpTranslated() => null,
+          },
+        );
+        final store = (translated as OldOpTranslated).op;
+        expect(store.opId, op.opId);
+        expect(store.type.wireName, op.type.wireName);
+        expect(cloudJsonEquivalent(store.toJson(), op.toConvexJson()), isTrue);
+      });
+    }
+
+    test('every op kind an older build queued is covered', () {
+      expect(
+        {for (final op in _everyOldOpKind) op.type},
+        app.StrategyOpType.values.toSet(),
+      );
+    });
+
+    test(
+        'a lineup in the cloud format from before one row per lineup, and an '
+        'element the store cannot read, are not translated', () {
+      expect(
+        translateOldOp(const app.LineupDeleteOp(
+          opId: 'retired-delete',
+          lineupPublicId: 'lineupOrigin:o1',
+          pagePublicId: 'page-1',
+          expectedLineupRevision: 1,
+        )),
+        isA<OldOpNotTranslated>(),
+      );
+      expect(
+        translateOldOp(const app.LineupAddOp(
+          opId: 'retired-add',
+          lineupPublicId: 'g1',
+          pagePublicId: 'page-1',
+          payload: {
+            'kind': 'lineupOrigin',
+            'payloadVersion': 1,
+            'data': {'id': 'g1'},
+          },
+          sortIndex: 0,
+        )),
+        isA<OldOpNotTranslated>(),
+      );
+      expect(
+        translateOldOp(const app.ElementAddOp(
+          opId: 'unknown-kind',
+          elementPublicId: 'a1',
+          pagePublicId: 'page-1',
+          payload: {
+            'kind': 'hologram',
+            'payloadVersion': 1,
+            'data': {'id': 'a1'},
+          },
+          sortIndex: 0,
+        )),
+        isA<OldOpNotTranslated>(),
+      );
+    });
+
+    test('a record reads as its op, then the op that waited behind it', () {
+      const first = app.ElementPatchOp(
+        opId: 'first',
+        elementPublicId: 'a1',
+        pagePublicId: 'page-1',
+        payload: _agent,
+        expectedElementRevision: 1,
+      );
+      const then = app.ElementPatchOp(
+        opId: 'then',
+        elementPublicId: 'a1',
+        pagePublicId: 'page-1',
+        payload: _agent,
+        expectedElementRevision: 1,
+      );
+      final record = _record(first).copyWith(
+        successorPending: const app.PendingOp(op: then, clientId: 'old-client'),
+      );
+      expect(
+        switch (translateOldRecord(record)) {
+          OldRecordTranslated(:final ops) => [for (final op in ops) op.opId],
+          OldRecordNotTranslated(:final why) => fail(why),
+        },
+        ['first', 'then'],
+      );
+    });
+  });
+
+  group('the old outbox\'s records as the migration reads them', () {
+    test('page descriptor and page content cannot coalesce together', () {
+      const descriptor = EntitySyncKey.pageDescriptor('page:1');
+      const content = EntitySyncKey.pageContent('page:1');
+      expect(descriptor, isNot(content));
+      expect(descriptor.kind, EntitySyncKeyKind.pageDescriptor);
+      expect(content.kind, EntitySyncKeyKind.pageContent);
+      expect(
+        descriptor.overlayType,
+        ActivePageOverlayEntityType.pageDescriptor,
+      );
+      expect(content.overlayType, ActivePageOverlayEntityType.pageContent);
+      expect(descriptor.toString(), 'page:page%3A1:descriptor');
+    });
+
+    test('corrupt persisted record produces attention and remains present', () {
+      final store = MemoryDurableStrategyOutboxStore();
+      store.values['broken'] = {'outboxVersion': 999};
+      final container = _oldQueueOver(store);
+      addTearDown(container.dispose);
+      final loaded = container.read(strategyOpQueueProvider);
+      expect(loaded.durableLoaded, isTrue);
+      expect(loaded.needsAttention, isTrue);
+      expect(loaded.loadIssues.single.storageKey, 'broken');
+      expect(store.values, contains('broken'));
+    });
+
+    test('unknown future outbox records fail closed instead of converting', () {
+      final future = _record(_oldMoveOf('op-1')).toJson()
+        ..['outboxVersion'] = pageChangeOutboxRecordVersion + 1;
+
+      expect(
+        () => DurableOutboxRecord.fromJson(future),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('its record keeps the page as seen through JSON', () {
+      final record = DurableOutboxRecord(
+        accountId: 'account-a',
+        strategyPublicId: strategyId,
+        entityKey: const EntitySyncKey.pageChange('change-1'),
+        pending: const app.PendingOp(
+          op: app.PageDeleteOp(
+            opId: 'delete-page-2',
+            pagePublicId: 'page-2',
+            expectedStrategyRevision: 1,
+          ),
+          clientId: 'client',
+        ),
+        status: DurableOutboxStatus.queued,
+        createdAt: DateTime.utc(2026, 10, 18),
+        updatedAt: DateTime.utc(2026, 10, 18),
+        pageChangeSequence: 1,
+        seenPage: const app.SeenPage(
+          name: 'Page 2',
+          isAttack: true,
+          content: {'content': 1, 'element:element-1': 3},
+        ),
+      );
+      final read = DurableOutboxRecord.fromJson(
+        jsonDecode(jsonEncode(record.toJson())) as Map<String, dynamic>,
+      );
+      expect(read.seenPage!.toJson(), record.seenPage!.toJson());
+    });
+
+    test(
+        'records go in the order they were made, page changes in their list '
+        'order', () {
+      final at = DateTime.utc(2026, 11, 20);
+      DurableOutboxRecord pageChange(String opId, int place, DateTime made) =>
+          DurableOutboxRecord(
+            accountId: 'account-a',
+            strategyPublicId: strategyId,
+            entityKey: EntitySyncKey.pageChange(opId),
+            pending: app.PendingOp(
+              op: app.PageReorderOp(
+                opId: opId,
+                pagePublicId: 'page-1',
+                sortIndex: place,
+                expectedStrategyRevision: 1,
+              ),
+              clientId: 'old-client',
+            ),
+            status: DurableOutboxStatus.queued,
+            createdAt: made,
+            updatedAt: made,
+            pageChangeSequence: place,
+          );
+      final records = [
+        _record(_oldMoveOf('item-later'),
+            at: at.add(const Duration(minutes: 2))),
+        pageChange('second-change', 2, at),
+        _record(_oldMoveOf('item-first'), at: at),
+        pageChange('first-change', 1, at),
+      ];
+      expect(
+        [
+          for (final record in inRecordOrder(records)) record.pending.op.opId,
+        ],
+        ['first-change', 'second-change', 'item-first', 'item-later'],
+      );
+    });
+  });
+
+  group('old work moves into the store\'s queue', () {
+    test(
+        'once the store\'s sender has read the strategy, before anything is '
+        'sent for it: the old move goes out through the store\'s sender with '
+        'its op ID, lands, and leaves the old outbox', () {
+      inWorld((world) {
+        final outbox = MemoryDurableStrategyOutboxStore();
+        unawaited(outbox.put(_record(_oldMove(_served(), 'old-move', x: 300))));
+        world.async.flushMicrotasks();
+        final container = _oldQueueOver(outbox);
+        addTearDown(container.dispose);
+        final queue = container.read(strategyOpQueueProvider.notifier);
+        expect(queue.holdsWorkFor(strategyId, accountId: 'account-a'), isTrue);
+        _moverOver(world, container);
+        bool? movedBeforeFirstSend;
+        world.server.onCall =
+            (call) => movedBeforeFirstSend ??= outbox.values.isEmpty;
+
+        world.addServedStrategy();
+        world.settle(const Duration(seconds: 15));
+        expect(movedBeforeFirstSend, isTrue);
+        expect(_sentFor(world), [
+          ['old-move'],
+        ]);
+        expect(outbox.values, isEmpty);
+        expect(queue.holdsWorkFor(strategyId, accountId: 'account-a'), isFalse);
+        expect(world.queueLength(), 0);
+        expect(world.server.anyAppliedTwice, isFalse);
+        expect(
+          (world.server.rows[strategyId]!.element(_served().publicId)!
+                  as LiveElement)
+              .payload
+              .data
+              .toJson()['position'],
+          {'dx': 300.0, 'dy': 300.0},
+        );
+        expect(container.read(strategyOpQueueProvider).loadIssues, isEmpty);
+      }, addStrategy: false);
+    });
+
+    test(
+        'with nothing sent, every old record of a strategy the store holds '
+        'goes into its queue in record order, in one commit, and leaves the '
+        'old outbox', () {
+      inWorld((world) {
+        final at = DateTime.utc(2026, 11, 20);
+        final outbox = MemoryDurableStrategyOutboxStore();
+        unawaited(outbox.putAll([
+          _record(
+            _oldMove(world.firstElement(), 'old-later', x: 320),
+            at: at.add(const Duration(minutes: 1)),
+          ),
+          _record(
+            const app.ElementAddOp(
+              opId: 'old-add',
+              elementPublicId: 'added-here',
+              pagePublicId: pageId,
+              payload: _agent,
+              sortIndex: 9,
+            ),
+            at: at,
+          ),
+        ]));
+        world.async.flushMicrotasks();
+        final container = _oldQueueOver(outbox);
+        addTearDown(container.dispose);
+        final mover = OldWorkMover(
+          container.read(strategyOpQueueProvider.notifier),
+        );
+        world.account = null;
+        world.settle();
+        final commits = world.lease.commits;
+
+        OldWorkMove? moved;
+        mover
+            .move(world.store, servedAccount, strategyId)
+            .then((value) => moved = value);
+        world.settle();
+        expect(moved, isA<OldWorkMoved>());
+        expect(world.lease.commits, commits + 1);
+        expect(
+          [for (final entry in world.cloud().queue.entries) entry.id],
+          ['old-add', 'old-later'],
+        );
+        expect(outbox.values, isEmpty);
+        expect(world.server.calls, isEmpty);
+      });
+    });
+
+    test(
+        'the app closing between the commit and the removal commits nothing '
+        'twice: the next launch finds the ops in the store\'s queue, removes '
+        'the records, and the move is sent once', () {
+      inWorld((world) {
+        final record = _record(_oldMove(_served(), 'old-move', x: 300));
+        final crashing = _RemoveCrashes({
+          record.storageKey: Map<String, dynamic>.from(
+            jsonDecode(jsonEncode(record.toJson())) as Map,
+          ),
+        });
+        final before = _oldQueueOver(crashing);
+        _moverOver(world, before);
+        world.addServedStrategy();
+        world.settle(const Duration(seconds: 15));
+        expect(
+          [for (final entry in world.cloud().queue.entries) entry.id],
+          ['old-move'],
+        );
+        expect(_sentFor(world), isEmpty);
+        expect(crashing.values.keys, [record.storageKey]);
+        before.dispose();
+
+        final relaunched = MemoryDurableStrategyOutboxStore(crashing.values);
+        final after = _oldQueueOver(relaunched);
+        addTearDown(after.dispose);
+        _moverOver(world, after);
+        world.sender.wake();
+        world.settle(const Duration(seconds: 15));
+        expect(relaunched.values, isEmpty);
+        expect(_sentFor(world), [
+          ['old-move'],
+        ]);
+        expect(world.queueLength(), 0);
+        expect(world.server.anyAppliedTwice, isFalse);
+      }, addStrategy: false);
+    });
+
+    test(
+        'another account\'s records wait in the old outbox, and the store '
+        'sends nothing of theirs', () {
+      inWorld((world) {
+        final theirs = _record(
+          _oldMove(_served(), 'their-move', x: 300),
+          accountId: 'account-b',
+        );
+        final outbox = MemoryDurableStrategyOutboxStore();
+        unawaited(outbox.put(theirs));
+        world.async.flushMicrotasks();
+        final container = _oldQueueOver(outbox);
+        addTearDown(container.dispose);
+        _moverOver(world, container);
+
+        world.addServedStrategy();
+        world.commitMove(1);
+        world.settle(const Duration(seconds: 15));
+        expect(_sentFor(world), [
+          ['move-1'],
+        ]);
+        expect(outbox.values.keys, [theirs.storageKey]);
+        expect(
+          container
+              .read(strategyOpQueueProvider.notifier)
+              .holdsWorkFor(strategyId, accountId: 'account-b'),
+          isTrue,
+        );
+      }, addStrategy: false);
+    });
+
+    test(
+        'a refused old record, waiting for Keep mine or Use cloud, goes out '
+        'as it was made and is refused again, for the store\'s own faces to '
+        'show', () {
+      inWorld((world) {
+        world.teammateMoves(1);
+        final refused = _record(
+          _oldMove(_served(), 'old-refused', x: 300),
+          status: DurableOutboxStatus.attention,
+          lastError: 'revision_mismatch',
+        );
+        final outbox = MemoryDurableStrategyOutboxStore();
+        unawaited(outbox.put(refused));
+        world.async.flushMicrotasks();
+        final container = _oldQueueOver(outbox);
+        addTearDown(container.dispose);
+        _moverOver(world, container);
+
+        world.addServedStrategy();
+        world.settle(const Duration(seconds: 15));
+        expect(_sentFor(world), [
+          ['old-refused'],
+        ]);
+        expect(outbox.values, isEmpty);
+        expect(
+          world.views().single.state,
+          isA<NeedsUser>().having(
+            (state) => state.reason,
+            'reason',
+            isA<RefusedByServer>().having(
+              (reason) => (reason.refusal as RejectedByServer).reason,
+              'reason',
+              RejectionReason.revisionMismatch,
+            ),
+          ),
+        );
+      }, addStrategy: false);
+    });
+
+    test(
+        'a record that does not translate stays in the old outbox, unmoved, '
+        'and the old outbox tells it as work it cannot read', () {
+      inWorld((world) {
+        final kept = _record(const app.LineupDeleteOp(
+          opId: 'retired-delete',
+          lineupPublicId: 'lineupOrigin:o1',
+          pagePublicId: pageId,
+          expectedLineupRevision: 1,
+        ));
+        final outbox = MemoryDurableStrategyOutboxStore();
+        unawaited(outbox.putAll([
+          kept,
+          _record(_oldMove(_served(), 'old-move', x: 300)),
+        ]));
+        world.async.flushMicrotasks();
+        final container = _oldQueueOver(outbox);
+        addTearDown(container.dispose);
+        _moverOver(world, container);
+
+        world.addServedStrategy();
+        world.settle(const Duration(seconds: 15));
+        expect(_sentFor(world), [
+          ['old-move'],
+        ]);
+        expect(outbox.values.keys, [kept.storageKey]);
+        final state = container.read(strategyOpQueueProvider);
+        expect(state.loadIssues.single.storageKey, kept.storageKey);
+        expect(state.outboxIsReliable, isFalse);
+      }, addStrategy: false);
+    });
+  });
+
+  group('the old queue never sends', () {
+    test(
+        'signed in and online with work in its outbox, at startup and with '
+        'its strategy open, it sends nothing and takes no new write', () async {
+      final outbox = MemoryDurableStrategyOutboxStore();
+      await outbox.put(_record(_oldMoveOf('old-move')));
+      final repository = _RecordingRepository();
+      final container = _oldQueueOver(
+        outbox,
+        repository: repository,
+        online: true,
+      );
+      addTearDown(container.dispose);
+      final queue = container.read(strategyOpQueueProvider.notifier);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      queue.setActiveStrategy(strategyId, accountId: 'account-a');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final write = await queue.syncDesiredOpsForPage(
+        strategyPublicId: strategyId,
+        pageId: pageId,
+        desiredOpsByEntityKey: {
+          EntitySyncKey.forStrategyOp(_oldMoveOf('new-edit'))!:
+              _oldMoveOf('new-edit'),
+        },
+        clearMissing: false,
+      );
+      await queue.retryPaused();
+      await queue.retryRejected();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(write, OutboxWrite.failed);
+      expect(repository.sent, isEmpty);
+      expect(outbox.values.keys, [_record(_oldMoveOf('old-move')).storageKey]);
+    });
+  });
+}
+
+app.ElementPatchOp _oldMoveOf(String opId) => app.ElementPatchOp(
+      opId: opId,
+      elementPublicId: 'a1',
+      pagePublicId: pageId,
+      payload: _agent,
+      expectedElementRevision: 1,
+    );

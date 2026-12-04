@@ -23,6 +23,7 @@ import 'package:icarus_library/icarus_library.dart'
         ChangeAlreadyStored,
         ChangeAnswer,
         ChangeHeldForUser,
+        ChangeLeftToServer,
         ChangeWritten,
         Committed,
         ContentSeen,
@@ -1461,7 +1462,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
             final store? when sameStoredRow(edit.after, store) => store,
             _ => _sent(edit, before),
           },
-        ChangeHeldForUser() => _sent(edit, before),
+        ChangeHeldForUser() || ChangeLeftToServer() => _sent(edit, before),
         null => null,
       };
       if (base != null) _baseFromStore(edit.key, base);

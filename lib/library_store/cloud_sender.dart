@@ -8,6 +8,7 @@ import 'package:icarus/library_store/landed_retiring.dart';
 import 'package:icarus/library_store/call_governor.dart';
 import 'package:icarus/library_store/library_store_open.dart' show appCanRead;
 import 'package:icarus/library_store/live_results.dart';
+import 'package:icarus/library_store/old_work_move.dart';
 import 'package:icarus/library_store/sender_store.dart';
 import 'package:icarus/library_store/stall_exits.dart';
 import 'package:icarus/library_store/store_sessions.dart';
@@ -438,9 +439,10 @@ final class CloudSender implements LiveResults {
     bool Function()? recordsConnectionLost,
     Future<void> Function()? reconnect,
     CanRead? canRead,
-    bool Function(String strategyId, String? accountId)? oldWorkFirst,
+    Future<OldWorkMove> Function(String strategyId, Account account)?
+        moveOldWork,
   })  : _store = store,
-        _oldWorkFirst = oldWorkFirst ?? ((_, __) => false),
+        _moveOldWork = moveOldWork ?? ((_, __) async => const NoOldWork()),
         _canRead = canRead ?? appCanRead,
         _reconnect = reconnect ?? (() async {}),
         _governor = CallGovernor(
@@ -475,7 +477,9 @@ final class CloudSender implements LiveResults {
   }
 
   final bool Function() _recordsLost;
-  final bool Function(String strategyId, String? accountId) _oldWorkFirst;
+  final Future<OldWorkMove> Function(String strategyId, Account account)
+      _moveOldWork;
+  final _oldWorkWaits = <String>{};
   final String build;
   final String clientId;
 
@@ -598,9 +602,11 @@ final class CloudSender implements LiveResults {
       _governor.bind(id, readsUnder(snap));
 
   bool looksAt(StoredStrategy strategy) => switch (strategy.tally) {
-        null => !_checkedClean.contains(strategy.id),
+        null => !_checkedClean.contains(strategy.id) ||
+            _oldWorkWaits.contains(strategy.id),
         _ => strategy.hasWorkToSend ||
             strategy.needsReading ||
+            _oldWorkWaits.contains(strategy.id) ||
             _livePending(strategy.id) ||
             _unread.contains(strategy.id) ||
             retiring.mayRetire(strategy.id) ||
@@ -1416,6 +1422,21 @@ final class CloudSender implements LiveResults {
         return _troubled(id, trouble);
     }
     if (disposed) return const _Ended();
+    switch (await _moveOldWork(id, owner)) {
+      case OldWorkMoved(:final ops):
+        _oldWorkWaits.remove(id);
+        _note(id, 'moved $ops ops from the old outbox into its queue');
+        return disposed ? const _Ended() : const _Acted();
+      case OldWorkWaits(:final why):
+        _oldWorkWaits.add(id);
+        _note(id, 'old outbox work waits to move: $why');
+      case OldWorkLeft(:final why):
+        _oldWorkWaits.remove(id);
+        _note(id, 'old outbox work stays there: $why');
+      case NoOldWork():
+        _oldWorkWaits.remove(id);
+    }
+    if (disposed) return const _Ended();
     if (await _writeKept(id, owner, cloud) case final step?) return step;
     retiring.looked(id, cloud, now);
     _forgetResolved(id, cloud, snap);
@@ -1501,8 +1522,8 @@ final class CloudSender implements LiveResults {
         }
         _note(
           id,
-          _oldWorkFirst(id, _inputs.account?.subject)
-              ? 'held: the old outbox holds work for it'
+          _oldWorkWaits.contains(id)
+              ? 'held: old outbox work waits to move into its queue'
               : 'held: ${standingOf(cloud.queue).name}',
         );
         return _Skipped(
@@ -1733,8 +1754,7 @@ final class CloudSender implements LiveResults {
   }
 
   bool _sendable(String id, CloudStrategy cloud) =>
-      standingOf(cloud.queue) == Standing.good &&
-      !_oldWorkFirst(id, _inputs.account?.subject);
+      standingOf(cloud.queue) == Standing.good && !_oldWorkWaits.contains(id);
 
   static int _accessLostAt(CloudStrategy cloud) =>
       cloud.queue.strategy.accessLostAt;
@@ -2857,8 +2877,8 @@ final class CloudSender implements LiveResults {
       return 'the connection, the sign-in or the account changed during the '
           'claim';
     }
-    if (_oldWorkFirst(id, now.account?.subject)) {
-      return 'the old outbox holds work for it';
+    if (_oldWorkWaits.contains(id)) {
+      return 'old outbox work waits to move into its queue';
     }
     return null;
   }

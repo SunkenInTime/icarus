@@ -46,10 +46,14 @@ final class MadeChecked extends HowMade {
   MadeChecked({super.pagesAsSeen, super.drawnLives});
 }
 
+final class MadeByAnOlderBuild extends HowMade {
+  MadeByAnOlderBuild();
+}
+
 MadeAs madeAsIn(int session, HowMade? made) => switch (made) {
   null => MadeAs.unmarked,
   MadeLive(session: final drawn) when drawn == session => MadeAs.live,
-  MadeLive() || MadeChecked() => MadeAs.checked,
+  MadeLive() || MadeChecked() || MadeByAnOlderBuild() => MadeAs.checked,
 };
 
 sealed class Edit {

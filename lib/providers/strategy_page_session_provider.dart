@@ -728,9 +728,8 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   }
 
   /// Hands the page on screen to its store (see
-  /// [StrategyPageSource.flushCurrentPage]); with [flushImmediately], a
-  /// cloud page's ops are sent too. With no strategy open there is nothing
-  /// to hand over.
+  /// [StrategyPageSource.flushCurrentPage]). With no strategy open there is
+  /// nothing to hand over.
   @useResult
   Future<PageHandover> flushCurrentPage({bool flushImmediately = false}) async {
     final strategyState = ref.read(strategyProvider);
@@ -745,11 +744,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     if (strategyState.source == StrategySource.cloud) {
       ref.read(strategyProvider.notifier).consumeScheduledCloudPageSync();
     }
-    final handover = await source.flushCurrentPage();
-    if (flushImmediately && strategyState.source == StrategySource.cloud) {
-      await ref.read(strategyOpQueueProvider.notifier).flushNow();
-    }
-    return handover;
+    return source.flushCurrentPage();
   }
 
   Future<void> handOverForSyncStatus({bool flushImmediately = false}) async {
@@ -1494,11 +1489,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     if (superseded()) return _PageSwitch.superseded;
     if (staysFor(handover)) return _PageSwitch.stayed;
     if (source == StrategySource.cloud) {
-      await ref
-          .read(strategyOpQueueProvider.notifier)
-          .flushNow()
-          .timeout(const Duration(milliseconds: 750), onTimeout: () {});
-      // The page may have been deleted while its work was flushed.
       if (_deletedPageHoldsWork()) return _PageSwitch.stayed;
       // Read the page before leaving this one. Leaving first dropped this
       // page's server copy, and with it every later edit's way into the
@@ -2573,9 +2563,8 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
           ),
         CanvasNotShown() => null,
       };
-      final viewOnly = ref.container.read(viewOnlyBecauseProvider);
       if (desiredOpsByEntityKey != null &&
-          (viewOnly == null || viewOnly == NotOwnedReason.draining)) {
+          ref.container.read(viewOnlyBecauseProvider) == null) {
         await ref.read(strategyOpQueueProvider.notifier).syncDesiredOpsForPage(
               strategyPublicId: strategyId,
               pageId: activePageId,

@@ -3,20 +3,6 @@ import 'dart:async';
 import 'package:icarus/library_store/sender_store.dart';
 import 'package:icarus_library/icarus_library.dart';
 
-abstract final class LostOldAnswers {
-  static var _left = 0;
-
-  static int get left => _left;
-
-  static void lose(int answers) => _left = answers;
-
-  static bool take() {
-    if (_left == 0) return false;
-    _left--;
-    return true;
-  }
-}
-
 abstract final class SenderStepThrows {
   static const words = 'the driver made a sender step throw';
 

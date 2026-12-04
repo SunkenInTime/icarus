@@ -3205,12 +3205,6 @@ Future<void> _run(Map<String, dynamic> step) async {
     case 'storeTimeWire':
       HeldReads.timing = value == true ? _log : null;
       _log('CLOUDSTORE wire timing ${value == true ? 'on' : 'off'}');
-    case 'expectOldAnswersLost':
-      if (LostOldAnswers.left != 0) {
-        throw StateError(
-            '${LostOldAnswers.left} old outbox answer(s) were never lost');
-      }
-      _log('OLDOUTBOX every answer the script asked to lose was lost');
     case 'writeUnreadableOldWork':
       final open = c.read(strategyProvider).strategyId!;
       final account = c.read(authProvider).user!.id;
@@ -3220,10 +3214,6 @@ Future<void> _run(Map<String, dynamic> step) async {
           .put(key, 'not a record');
       _log('OLDOUTBOX wrote $key, a record this version cannot read; the '
           'old outbox reads it at the next launch');
-    case 'loseOldOutboxAnswers':
-      LostOldAnswers.lose((value as num).toInt());
-      _log('OLDOUTBOX the next $value answer(s) to old outbox batches are '
-          'lost after the server takes them');
     case 'senderStepThrows':
       SenderStepThrows.arm((value as num).toInt());
       _log('CLOUDSTORE the store\'s sender throws at its next $value '
@@ -3317,8 +3307,10 @@ Future<void> _run(Map<String, dynamic> step) async {
       _log(expectOldQueueEmpty(c));
     case 'expectOpenPath':
       _log(expectOpenPath(c, value as String));
-    case 'waitOldOutboxEmpty':
-      _log(await waitOldOutboxEmpty(c, (value as num).toInt()));
+    case 'waitOldWorkMoved':
+      _log(await waitOldWorkMoved(c, (value as num).toInt()));
+    case 'expectOldOutboxEmpty':
+      _log(expectOldOutboxEmpty(c));
     case 'expectChipTellsServer':
       _log(await expectChipTellsServer(
           c, shownSyncTooltip(), _cloudStore.lagging));

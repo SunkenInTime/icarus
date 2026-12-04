@@ -185,7 +185,6 @@ class _AttentionOpQueue extends StrategyOpQueueNotifier {
   final List<Map<EntitySyncKey, String>> deletedAnyway = [];
   final List<Set<EntitySyncKey>> discarded = [];
   int retryRejectedCount = 0;
-  int flushNowCount = 0;
 
   @override
   StrategyOpQueueState build() => StrategyOpQueueState(
@@ -281,11 +280,6 @@ class _AttentionOpQueue extends StrategyOpQueueNotifier {
   }) async {
     discarded.add(entityKeys);
     return entityKeys;
-  }
-
-  @override
-  Future<void> flushNow() async {
-    flushNowCount += 1;
   }
 }
 
@@ -692,7 +686,6 @@ void main() {
       'in one line; a viewer and a link view keep their own words',
       (tester) async {
     for (final (reason, label) in [
-      (NotOwnedReason.draining, 'View only · Sending your earlier changes…'),
       (
         NotOwnedReason.storeNotReady,
         'View only · Waiting for your library to open',
@@ -1500,7 +1493,6 @@ void main() {
 
     expect(session.useCloudCount, 1);
     expect(queue.retryRejectedCount, 0);
-    expect(queue.flushNowCount, 0);
   });
 
   group('lineup conflicts', () {
@@ -1623,7 +1615,6 @@ void main() {
       expect(session.keepBothCount, 1);
       expect(session.useCloudCount, 0);
       expect(queue.retryRejectedCount, 0);
-      expect(queue.flushNowCount, 0);
     });
 
     testWidgets(
@@ -2003,7 +1994,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(queue.retryRejectedCount, 1);
-    expect(queue.flushNowCount, 1);
     expect(session.useCloudCount, 0);
   });
 

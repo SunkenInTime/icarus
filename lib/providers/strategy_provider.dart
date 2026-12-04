@@ -712,8 +712,6 @@ class StrategyProvider extends Notifier<StrategyState> {
     if (!await enqueueOps([op], strategyId: strategyId, seenPage: seenPage)) {
       return (taken: false, ack: null);
     }
-    final queue = ref.read(strategyOpQueueProvider.notifier);
-    await queue.flushNow();
     return (
       taken: true,
       ack: ref

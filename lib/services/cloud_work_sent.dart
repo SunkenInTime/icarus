@@ -135,7 +135,6 @@ Future<SameAccountCheck> sendCloudWork(
       open.strategyId != null &&
       covers(open.strategyId!);
   var canvasQueued = !editorCovered;
-  var sent = false;
 
   final ownedOpen = read(storeOwnedProvider)?.strategyId;
   final inStoreElsewhere = [
@@ -172,14 +171,6 @@ Future<SameAccountCheck> sendCloudWork(
         HeldOnCanvas() || NothingShown() => false,
         SavedToLibrary() || QueuedForServer() || NothingToHandOver() => true,
       };
-      // Sends what is queued: once at the start, and again once the canvas
-      // is in. Each send skips the retry backoff, so not on every check.
-      // Not awaited: a stalled request must not hold the copy past the
-      // deadline.
-      if (!sent || canvasQueued) {
-        sent = true;
-        unawaited(read(strategyOpQueueProvider.notifier).flushNow());
-      }
     }
     final ops = read(strategyOpQueueProvider);
     final media = read(cloudMediaUploadQueueProvider);

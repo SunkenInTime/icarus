@@ -187,7 +187,6 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       final opQueue = ref.read(strategyOpQueueProvider.notifier);
       await opQueue.retryPaused(flushImmediately: false);
       await opQueue.retryRejected(flushImmediately: false);
-      await opQueue.flushNow();
       opQueue.clearStaleError();
     } finally {
       if (mounted) setState(() => _isResolving = false);
@@ -857,7 +856,6 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
 
 String? viewOnlyReasonWords(AppLocalizations l10n, NotOwnedReason? reason) =>
     switch (reason) {
-      NotOwnedReason.draining => l10n.syncButtonViewOnlySendingEarlier,
       NotOwnedReason.storeNotReady => l10n.syncButtonViewOnlyLibraryNotOpen,
       NotOwnedReason.notOnThisDevice => l10n.syncButtonViewOnlyGoOnline,
       NotOwnedReason.linkView || NotOwnedReason.cannotEdit || null => null,

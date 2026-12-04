@@ -148,7 +148,6 @@ final class NotStoreOwned extends OpenOwnership {
 }
 
 enum NotOwnedReason {
-  draining,
   storeNotReady,
   notOnThisDevice,
   linkView,
@@ -284,11 +283,6 @@ class StoreOwnership extends Notifier<StoreOwned?> {
     }
     if (ref.read(shareLinkViewProvider)?.strategyPublicId == strategyId) {
       return _notOwned(strategyId, NotOwnedReason.linkView);
-    }
-    if (ref
-        .read(strategyOpQueueProvider.notifier)
-        .holdsWorkFor(strategyId, accountId: subject)) {
-      return _notOwned(strategyId, NotOwnedReason.draining);
     }
     if (sender == null) {
       return _notOwned(strategyId, NotOwnedReason.storeNotReady);
@@ -689,7 +683,7 @@ class CloudStrategyPageSource implements StrategyPageSource {
     final viewOnly = ref.read(viewOnlyBecauseProvider);
     if (!StrategyCapabilities.fromCloudRole(snapshot.header.role)
             .canEditPages ||
-        viewOnly != null && viewOnly != NotOwnedReason.draining) {
+        viewOnly != null) {
       return const NothingToHandOver();
     }
     if (pageId == null) {

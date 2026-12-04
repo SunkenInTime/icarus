@@ -2268,6 +2268,13 @@ extension _CloudStore on LibraryStore {
             rowAt(rows, targetOf(op)),
           );
           continue;
+        case OpRefused(:final Rejected refusal) when made is MadeByAnOlderBuild:
+          final edit = _editAt(rows, op, op, pagesAsSeen, pageOfOp: true);
+          if (edit == null) return Refused(OpRefusal(refusal, opId: op.opId));
+          if (queued(edit, null) case final refusal?) return Refused(refusal);
+          edited.addAll(pagesNeeded(op));
+          notWritten[op.opId] = ChangeLeftToServer(op.opId, refusal);
+          continue;
         case OpRefused(:final refusal):
           final stop = switch (op) {
             PageAddOp(copyContentFromPagePublicId: final source?) => _copyStop(
@@ -2316,7 +2323,8 @@ extension _CloudStore on LibraryStore {
       applied.add((op, result));
     }
     final heldForUser = notWritten.values.whereType<ChangeHeldForUser>();
-    if (applied.isEmpty && heldForUser.isEmpty) {
+    final leftToServer = notWritten.values.whereType<ChangeLeftToServer>();
+    if (applied.isEmpty && heldForUser.isEmpty && leftToServer.isEmpty) {
       return Saved([for (final op in asked) ?notWritten[op.opId]]);
     }
     StrategySummary? summaryAfter;
@@ -2349,7 +2357,8 @@ extension _CloudStore on LibraryStore {
       for (final each in written.values) {
         _emit(each.change);
       }
-      if (summaryAfter case final summary? when heldForUser.isNotEmpty) {
+      if (summaryAfter case final summary?
+          when heldForUser.isNotEmpty || leftToServer.isNotEmpty) {
         _emit(
           StrategyRefreshed(
             strategyPublicId: cloud.header.publicId,
@@ -2365,13 +2374,16 @@ extension _CloudStore on LibraryStore {
     StrategyRows at,
     StrategyOp each,
     StrategyOp form,
-    Map<String, SeenPage> pagesAsSeen,
-  ) {
+    Map<String, SeenPage> pagesAsSeen, {
+    bool pageOfOp = false,
+  }) {
     final rowPage = switch (each) {
-      ElementPatchOp(:final elementPublicId) =>
-        at.element(elementPublicId)?.pagePublicId,
-      LineupGroupPatchOp(:final lineupPublicId) =>
-        at.lineupGroup(lineupPublicId)?.pagePublicId,
+      ElementPatchOp(:final elementPublicId, :final pagePublicId) =>
+        at.element(elementPublicId)?.pagePublicId ??
+            (pageOfOp ? pagePublicId : null),
+      LineupGroupPatchOp(:final lineupPublicId, :final pagePublicId) =>
+        at.lineupGroup(lineupPublicId)?.pagePublicId ??
+            (pageOfOp ? pagePublicId : null),
       _ => null,
     };
     final authored = authoredFor(at, form);

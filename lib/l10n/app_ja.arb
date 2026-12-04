@@ -316,7 +316,6 @@
   "syncButtonKeepBothCopiesOnly": "あなたの版をコピーとして追加しましたが、競合はまだ解決していません。",
   "syncButtonKeepBothFailed": "両方の版を保持できませんでした。あなたの版はこのデバイスに保存されたままです。",
   "syncButtonViewOnlyTooltip": "閲覧のみ · {status}",
-  "syncButtonViewOnlySendingEarlier": "以前の変更を送信しています…",
   "syncButtonViewOnlyLibraryNotOpen": "ライブラリが開くのを待っています",
   "syncButtonViewOnlyGoOnline": "この作戦を編集するにはオンラインにしてください",
   "syncButtonOfflineCopyTooltip": "{count, plural, =0{オフライン。このPCのコピーを表示中。変更はこのデバイスに残ります} other{オフライン。このPCのコピーを表示中 · {count}件の変更をこのPCに保存済み}}",

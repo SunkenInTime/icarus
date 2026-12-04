@@ -13,6 +13,7 @@ import 'package:icarus/library_store/call_governor.dart';
 import 'package:icarus/library_store/stall_exits.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/landed_retiring.dart';
+import 'package:icarus/library_store/old_work_move.dart';
 import 'package:icarus/library_store/sender_store.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus_library/icarus_library.dart';
@@ -3736,9 +3737,7 @@ void main() {
             authChangesProvider.overrideWithValue(
               () => (changes: 1, authenticated: true, subject: 'account-a'),
             ),
-            oldOutboxWorkProvider.overrideWithValue(
-              OldOutboxWork(holds: (_, __) => false, changes: (_) => () {}),
-            ),
+            oldWorkMoverProvider.overrideWithValue(OldWorkMover(NoOldOutbox())),
           ],
         );
         final sender = container
@@ -3902,19 +3901,19 @@ void main() {
   });
 
   test(
-      'old work that appears for the strategy between the claim and the send '
-      'holds that send; once the old work is gone the edit goes out', () {
+      'old outbox work that waits to move into the strategy\'s queue holds '
+      'its sends; once it has moved the edit goes out', () {
     inWorld((world) {
-      var oldWork = false;
-      world.oldWorkFirst = (strategy, account) => oldWork;
-      world.slowStore.afterClaim = () async => oldWork = true;
+      var waits = true;
+      world.moveOldWork = (strategy, account) async =>
+          waits ? const OldWorkWaits('the test holds it') : const NoOldWork();
       final sends = world.server.calls.length;
       world.commitMove(1);
       world.settle(const Duration(seconds: 15));
       expect(world.server.calls.skip(sends), isEmpty);
       expect(world.queueLength(), 1);
 
-      oldWork = false;
+      waits = false;
       world.sender.wake();
       world.settle(const Duration(seconds: 15));
       expect(

@@ -9,16 +9,13 @@ import 'package:icarus/collab/cloud_lineup_rows.dart';
 import 'package:icarus/collab/cloud_sync_error_message.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/field_merge.dart';
-import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/collab/page_changes.dart';
-import 'package:icarus/collab/strategy_capabilities.dart';
+import 'package:icarus/library_store/old_work_move.dart'
+    show OldOutbox, OldRecordsGone, OldRecordsNotRemoved, OldRecordsRemoved;
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
-import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
-import 'package:icarus/providers/collab/cloud_collab_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
-import 'package:icarus/providers/collab/strategy_conflict_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
     show
@@ -28,10 +25,6 @@ import 'package:icarus/strategy/strategy_page_source.dart'
         storeOwnedProvider,
         storeOwns;
 import 'package:uuid/uuid.dart';
-import 'package:icarus/services/cloud_usage_meter.dart';
-import 'package:icarus/services/product_metrics.dart';
-import 'package:icarus/config/drive_build.dart';
-import 'package:icarus/library_store/held_reads.dart' show LostOldAnswers;
 
 class StrategyOutboxSession {
   const StrategyOutboxSession({
@@ -190,6 +183,7 @@ class StrategyOpQueueState {
     List<OpAck>? lastAcks,
     List<AckedEntityIntent>? lastAckBatch,
     AccountStrategyOutboxSummary? accountOutbox,
+    List<DurableOutboxLoadIssue>? loadIssues,
   }) {
     return StrategyOpQueueState(
       accountId: accountId,
@@ -200,7 +194,7 @@ class StrategyOpQueueState {
       successorByEntityKey: successorByEntityKey ?? this.successorByEntityKey,
       pausedByEntityKey: pausedByEntityKey ?? this.pausedByEntityKey,
       attentionByEntityKey: attentionByEntityKey ?? this.attentionByEntityKey,
-      loadIssues: loadIssues,
+      loadIssues: loadIssues ?? this.loadIssues,
       durableLoaded: durableLoaded,
       hasDurabilityFailure: hasDurabilityFailure ?? this.hasDurabilityFailure,
       isFlushing: isFlushing ?? this.isFlushing,
@@ -214,6 +208,9 @@ class StrategyOpQueueState {
 }
 
 enum OutboxWrite { written, failed, noAccount, otherStrategy }
+
+const unreadableOutboxMessage =
+    'The cloud outbox contains unreadable saved work.';
 
 final strategyOpQueueProvider =
     NotifierProvider<StrategyOpQueueNotifier, StrategyOpQueueState>(
@@ -291,17 +288,8 @@ RemoteStrategyHeader drawnStrategyHeader(
   return waiting == null ? known : known.withPatch(waiting.payload);
 }
 
-class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
-  static const int _maxBatchSize = 40;
-  static const int _maxAttempts = 8;
-  static const Duration _debounceDelay = Duration(milliseconds: 180);
-  static const Duration _busyBackgroundRetryDelay = Duration(seconds: 1);
-  Timer? _debounceTimer;
-  Timer? _retryTimer;
-  Timer? _backgroundRetryTimer;
-  int _offlineRetryCount = 0;
-  bool _networkBusy = false;
-  ({String accountId, String strategyPublicId})? _drainingStrategy;
+class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState>
+    implements OldOutbox {
   bool _isDisposed = false;
   late DurableStrategyOutboxStore _store;
   Map<String, DurableOutboxRecord> _recordsByStorageKey = {};
@@ -379,9 +367,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
   String? _uncertainOversizedParkingMessage;
   Future<void> _writeTail = Future<void>.value();
 
-  ConvexStrategyRepository get _repo =>
-      ref.read(convexStrategyRepositoryProvider);
-
   @override
   StrategyOpQueueState build() {
     _isDisposed = false;
@@ -393,24 +378,12 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     });
     ref.onDispose(() {
       _isDisposed = true;
-      _retryTimer?.cancel();
-      _debounceTimer?.cancel();
-      _backgroundRetryTimer?.cancel();
     });
     ref.listen<StrategyOutboxSession>(strategyOutboxSessionProvider,
         (previous, next) {
       if (previous?.accountId != next.accountId) {
         _accountChanged(next.accountId);
       }
-      final becameReady = !(previous?.isReady ?? false) && next.isReady;
-      final recovered =
-          (previous?.hasAuthIncident ?? false) && !next.hasAuthIncident;
-      if (becameReady || recovered) {
-        retryCurrentAccount();
-      }
-    });
-    ref.listen<bool>(clientUpgradeRequiredProvider, (previous, next) {
-      if (previous == true && !next) retryCurrentAccount();
     });
     void connectionIs(bool connected) {
       if (_connected && !connected) _disconnects++;
@@ -424,19 +397,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
       onError: (_, __) => connectionIs(false),
       fireImmediately: true,
     );
-    ref.listen<AsyncValue<bool>>(convexConnectionProvider, (previous, next) {
-      if (previous?.valueOrNull != true && next.valueOrNull == true) {
-        _scheduleBackgroundDrain(ignoreBackoff: true);
-      }
-    });
     final session = ref.read(strategyOutboxSessionProvider);
-    if (session.accountId != null &&
-        loaded.records.any((record) => record.accountId == session.accountId)) {
-      _backgroundRetryTimer = Timer(
-        Duration.zero,
-        () => retryCurrentAccount(),
-      );
-    }
     return StrategyOpQueueState(
       accountId: session.accountId,
       clientId: const Uuid().v4(),
@@ -445,7 +406,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
       hasDurabilityFailure: false,
       lastError: loaded.issues.isEmpty
           ? null
-          : 'The cloud outbox contains unreadable saved work.',
+          : unreadableOutboxMessage,
       accountOutbox: _accountSummary(session.accountId),
     );
   }
@@ -526,7 +487,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
   void _accountChanged(String? accountId) {
     if (_moving == null && state.accountId == accountId) {
       _publishAccountSummary();
-      _scheduleBackgroundDrain(ignoreBackoff: true);
       return;
     }
     unawaited(moveWhenIdle(null, accountId: accountId));
@@ -536,7 +496,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
   void setCurrentAccount(String? accountId) {
     if (state.accountId == accountId) {
       _publishAccountSummary();
-      _scheduleBackgroundDrain(ignoreBackoff: true);
       return;
     }
     setActiveStrategy(null, accountId: accountId);
@@ -550,16 +509,12 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     if (state.strategyPublicId == strategyPublicId &&
         state.accountId == accountId) {
       _publishAccountSummary();
-      _scheduleBackgroundDrain(ignoreBackoff: true);
       return;
     }
 
-    _debounceTimer?.cancel();
-    _retryTimer?.cancel();
     _awaitingRemoteAdoption.clear();
     _landedPageChanges.clear();
     _ownLanded.clear();
-    _offlineRetryCount = 0;
     final matching = accountId == null || strategyPublicId == null
         ? const <DurableOutboxRecord>[]
         : _recordsByStorageKey.values
@@ -594,16 +549,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
         case DurableOutboxStatus.inFlight:
           if (cloudOperationExceedsPolicy(record.pending.op)) {
             attention[record.entityKey] = intent;
-          } else if (_drainingStrategy ==
-              (accountId: accountId, strategyPublicId: strategyPublicId)) {
-            inFlight[record.entityKey] = InFlightEntityIntent(
-              entityKey: record.entityKey,
-              pending: record.pending,
-              sentAt: record.updatedAt,
-            );
           } else {
-            // An interrupted request is replayed with its original op/client
-            // id after restart.
             queued[record.entityKey] = intent;
           }
         case DurableOutboxStatus.paused:
@@ -661,10 +607,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
             ),
       accountOutbox: _accountSummary(accountId),
     );
-    if (queued.isNotEmpty && inFlight.isEmpty) {
-      _scheduleFlush(flushImmediately: true);
-    }
-    _scheduleBackgroundDrain(ignoreBackoff: true);
   }
 
   /// The canvas dropped everything it drew and is drawn fresh from the
@@ -778,7 +720,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     }
     final pageChangesTaken = (await Future.wait(taking)).every((took) => took);
     final writes = await Future.wait(writing);
-    _scheduleFlush(flushImmediately: flushImmediately);
     final refused = [
       for (final write in writes)
         if (write != OutboxWrite.written) write.name,
@@ -795,9 +736,8 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
   }
 
   /// Adds [op], a page change (see isPageChangeOp), to the end of the
-  /// active strategy's ordered list of them. They are sent one at a time in
-  /// that order (see [_selectBatch]), so no change to a page replaces
-  /// another. Only a change the server has never been sent is folded into:
+  /// active strategy's ordered list of them, so no change to a page
+  /// replaces another. Only a change the server has never been sent is folded into:
   /// a rename into the newest change to its page, if that is an add or a
   /// rename, and a move into the move of the same page made just before it.
   /// Anything else waits behind what is already there, a delete included:
@@ -923,7 +863,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     }
     _pruneCanvasOpIds();
     _refreshActiveQueueView();
-    _scheduleFlush(flushImmediately: flushImmediately);
   }
 
   static bool _isPageChange(DurableOutboxRecord record) =>
@@ -951,9 +890,8 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
   /// Whether [record] holds page changes as builds before the list saved
   /// them (outbox versions 1 to 3): in its page's descriptor slot, as its
   /// change or the one waiting behind it. Such a record is read, merged
-  /// and sent as those builds did until it drains, and the list's own
-  /// changes wait for it (see [_selectBatch]). Nothing rewrites it into
-  /// the list.
+  /// as those builds did, and the list's own changes wait for it. Nothing
+  /// rewrites it into the list.
   static bool _isOldPageChange(DurableOutboxRecord record) =>
       record.entityKey.kind == EntitySyncKeyKind.pageDescriptor &&
       [record.pending.op, record.successorPending?.op]
@@ -1086,8 +1024,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
   /// strategy: [add], which copies nothing on the server, at the end of the
   /// page changes, then [content], what the copy holds, as work for its page
   /// made off the canvas (see [enqueueOffCanvas]). The add and its content
-  /// are stored in one write, so the copy is kept whole or not at all, and
-  /// the content is sent once the add lands (see [_selectBatch]). False,
+  /// are stored in one write, so the copy is kept whole or not at all. False,
   /// with nothing queued, when that write fails (the queue reports the
   /// failure) or another strategy is active.
   Future<bool> enqueuePageCopy(
@@ -1229,7 +1166,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     }
     _publishAccountSummary();
     _refreshActiveQueueView();
-    _scheduleFlush(flushImmediately: true);
     return true;
   }
 
@@ -1316,9 +1252,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     }
     if (ref.read(storeNotOwnedProvider)
         case NotStoreOwned(strategyId: final open, :final reason)
-        when open == strategyPublicId &&
-            reason != NotOwnedReason.cannotEdit &&
-            reason != NotOwnedReason.draining) {
+        when open == strategyPublicId && reason != NotOwnedReason.cannotEdit) {
       AppErrorReporter.reportError(
         '$what of $strategyPublicId, which is open view only, was written to '
         'the old cloud queue; nothing was queued.',
@@ -1327,13 +1261,10 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
       );
       return OutboxWrite.failed;
     }
-    if (holdsWorkFor(strategyPublicId, accountId: state.accountId)) {
-      return null;
-    }
     AppErrorReporter.reportError(
       '$what of $strategyPublicId was written to the old cloud queue, which '
-      'only sends the work it already holds; nothing was queued.',
-      source: 'strategy_op_queue:drain_only',
+      'takes no new work; nothing was queued.',
+      source: 'strategy_op_queue:no_new_work',
       promptUser: false,
     );
     return OutboxWrite.failed;
@@ -1346,6 +1277,56 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
         final boundTo? => _refusedFor(boundTo, what),
         null => false,
       };
+
+  @override
+  List<DurableOutboxRecord> workFor(
+    String strategyPublicId, {
+    required String accountId,
+  }) =>
+      [
+        for (final record in _recordsByStorageKey.values)
+          if (record.accountId == accountId &&
+              record.strategyPublicId == strategyPublicId)
+            record,
+      ];
+
+  @override
+  Future<OldRecordsRemoved> remove(List<DurableOutboxRecord> records) =>
+      _serializeWrite(() async {
+        try {
+          for (final record in records) {
+            await _store.remove(record.storageKey);
+            _recordsByStorageKey.remove(record.storageKey);
+          }
+        } catch (error, stackTrace) {
+          log('Old outbox records were not removed: $error',
+              name: 'strategy_outbox', error: error, stackTrace: stackTrace);
+          return OldRecordsNotRemoved('$error');
+        } finally {
+          _publishAccountSummary();
+        }
+        return const OldRecordsGone();
+      });
+
+  @override
+  void leaveUnmoved(List<DurableOutboxRecord> records, String why) {
+    final known = {for (final issue in state.loadIssues) issue.storageKey};
+    final left = [
+      for (final record in records)
+        if (!known.contains(record.storageKey))
+          DurableOutboxLoadIssue(storageKey: record.storageKey, error: why),
+    ];
+    if (left.isEmpty) return;
+    AppErrorReporter.reportError(
+      '${left.length} old outbox record(s) stay in the old outbox: $why',
+      source: 'strategy_op_queue:not_moved',
+      promptUser: false,
+    );
+    state = state.copyWith(
+      loadIssues: [...state.loadIssues, ...left],
+      lastError: unreadableOutboxMessage,
+    );
+  }
 
   bool holdsWorkFor(String strategyPublicId, {required String? accountId}) =>
       !state.durableLoaded ||
@@ -1832,7 +1813,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
       lastError: attentionMessage,
       clearError: attentionMessage == null,
     );
-    _scheduleFlush(flushImmediately: flushImmediately);
     return OutboxWrite.written;
   }
 
@@ -1858,14 +1838,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
               // Refused for a reason of its own (a deleted page, lost edit
               // access, an older format): that reason stands.
               (record.status == DurableOutboxStatus.attention &&
-                  !_refusedAsConflict(record.lastError)) ||
-              // Being sent now: the server's answer decides.
-              (record.status == DurableOutboxStatus.inFlight &&
-                  _drainingStrategy ==
-                      (
-                        accountId: record.accountId,
-                        strategyPublicId: record.strategyPublicId,
-                      ))) {
+                  !_refusedAsConflict(record.lastError))) {
             continue;
           }
           await _putRecord(record.copyWith(
@@ -1949,7 +1922,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
         hasDurabilityFailure: _hasDurabilityFailureForCurrentAccount,
         clearError: attention.isEmpty && state.loadIssues.isEmpty,
       );
-      _scheduleFlush(flushImmediately: flushImmediately);
     });
   }
 
@@ -2136,7 +2108,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
         lastError: attentionMessage,
         clearError: attentionMessage == null,
       );
-      _scheduleFlush(flushImmediately: flushImmediately);
     });
   }
 
@@ -2269,9 +2240,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
         lastError: errorMessage,
         clearError: errorMessage == null,
       );
-      // Work the dropped change held back (a page change behind a refused
-      // one, an edit behind a refused delete) can go now.
-      if (discarded.isNotEmpty) _scheduleFlush(flushImmediately: true);
       return Set<EntitySyncKey>.unmodifiable(discarded);
     });
   }
@@ -2279,625 +2247,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
   void completeRemoteAdoption(Set<EntitySyncKey> entityKeys) {
     _awaitingRemoteAdoption.removeAll(entityKeys);
   }
-
-  Future<bool> _parkOversizedQueuedOps() async {
-    if (_hasUncertainParkingForActiveStrategy) return false;
-    final oversized = state.queuedByEntityKey.entries
-        .where((entry) => cloudOperationExceedsPolicy(entry.value.pending.op))
-        .toList(growable: false);
-    if (oversized.isEmpty) return true;
-
-    final queued = Map<EntitySyncKey, QueuedEntityIntent>.from(
-      state.queuedByEntityKey,
-    );
-    final attention = Map<EntitySyncKey, QueuedEntityIntent>.from(
-      state.attentionByEntityKey,
-    );
-    Object? persistenceError;
-    StackTrace? persistenceStackTrace;
-    for (final entry in oversized) {
-      final record = _recordForActiveKey(entry.key);
-      if (record == null ||
-          record.pending.op.opId != entry.value.pending.op.opId) {
-        persistenceError ??=
-            StateError('Durable queued record is missing for ${entry.key}.');
-        queued.remove(entry.key);
-        attention[entry.key] = entry.value;
-        _uncertainOversizedParking.add(
-          DurableOutboxRecord.createStorageKey(
-            accountId: state.accountId!,
-            strategyPublicId: state.strategyPublicId!,
-            entityKey: entry.key,
-          ),
-        );
-        continue;
-      }
-      // Keep an already-durable queued record untouched. The in-memory view
-      // and restart loader both classify it as attention, so parking never
-      // risks destroying the only recoverable copy with an overwrite.
-      queued.remove(entry.key);
-      attention[entry.key] = entry.value;
-    }
-    if (persistenceError != null) {
-      log(
-        'Durable outbox persistence failed: $persistenceError',
-        name: 'strategy_outbox',
-        error: persistenceError,
-        stackTrace: persistenceStackTrace,
-      );
-      _debounceTimer?.cancel();
-      _debounceTimer = null;
-      _retryTimer?.cancel();
-      _retryTimer = null;
-      _uncertainOversizedParkingMessage =
-          'Cloud work could not be verified in the durable outbox. '
-          'Nothing was sent. The change still needs attention: '
-          '$persistenceError';
-    }
-    final attentionMessage = _loadedAttentionMessage(
-      loadIssues: state.loadIssues,
-      paused: state.pausedByEntityKey,
-      attention: attention,
-    );
-    state = state.copyWith(
-      queuedByEntityKey: queued,
-      attentionByEntityKey: attention,
-      hasDurabilityFailure: _hasDurabilityFailureForCurrentAccount,
-      lastError: persistenceError == null
-          ? attentionMessage
-          : _uncertainOversizedParkingMessage,
-      clearError: persistenceError == null && attentionMessage == null,
-    );
-    return persistenceError == null;
-  }
-
-  Future<void> flushNow() async {
-    await _writeTail;
-    if (_isDisposed || _networkBusy) return;
-    final accountId = state.accountId;
-    final strategyPublicId = state.strategyPublicId;
-    if (accountId == null ||
-        strategyPublicId == null ||
-        state.queuedByEntityKey.isEmpty) {
-      return;
-    }
-
-    if (!await _parkOversizedQueuedOps() || _isDisposed) return;
-    if (state.queuedByEntityKey.isEmpty) return;
-
-    await _flushStrategy(
-      accountId: accountId,
-      strategyPublicId: strategyPublicId,
-      isBackground: false,
-    );
-  }
-
-  Future<void> _flushStrategy({
-    required String accountId,
-    required String strategyPublicId,
-    required bool isBackground,
-    bool ignoreBackoff = false,
-  }) async {
-    if (_isDisposed || _networkBusy) return;
-
-    final mode = ref.read(cloudCollabModeProvider);
-    if (!mode.featureFlagEnabled || mode.forceLocalFallback) return;
-    final auth = ref.read(authProvider);
-    if (auth.hasActiveAuthIncident) {
-      if (!isBackground && _isActive(accountId, strategyPublicId)) {
-        state = state.copyWith(
-          lastError: 'Cloud auth incident active. Saved work is paused.',
-        );
-      }
-      return;
-    }
-    // The server refuses this build, so nothing sent would land. The work
-    // waits, with no failure counted, for the reload or update that brings
-    // a build it accepts.
-    if (ref.read(clientUpgradeRequiredProvider)) {
-      if (!isBackground && _isActive(accountId, strategyPublicId)) {
-        state = state.copyWith(lastError: clientUpgradeRequiredQueueError);
-      }
-      return;
-    }
-    if (auth.user?.id != accountId) {
-      if (!isBackground && _isActive(accountId, strategyPublicId)) {
-        state = state.copyWith(
-          lastError: 'Cloud outbox belongs to a different account.',
-        );
-      }
-      return;
-    }
-    if (!auth.isAuthenticated ||
-        !auth.isConvexUserReady ||
-        !ref.read(convexConnectionSnapshotProvider)) {
-      final message = !auth.isAuthenticated
-          ? 'Not authenticated for cloud sync.'
-          : (!auth.isConvexUserReady
-              ? 'Cloud user setup is not ready.'
-              : 'Cloud connection is offline.');
-      if (!isBackground && _isActive(accountId, strategyPublicId)) {
-        _scheduleRetry(
-          state.queuedByEntityKey.values.map((item) => item.pending).toList(),
-          delay: _offlineRetryDelay(),
-        );
-        if (state.lastError != message) {
-          AppErrorReporter.reportWarning(
-            'Cloud sync is holding changes for strategy $strategyPublicId: '
-            '$message',
-            source: 'cloud_sync.op_queue',
-          );
-        }
-        state = state.copyWith(lastError: message);
-      }
-      return;
-    }
-
-    _networkBusy = true;
-    _drainingStrategy = (
-      accountId: accountId,
-      strategyPublicId: strategyPublicId,
-    );
-    List<DurableOutboxRecord> batch;
-    var batchSucceeded = false;
-    try {
-      batch = await _claimBatch(
-        accountId: accountId,
-        strategyPublicId: strategyPublicId,
-        ignoreBackoff: ignoreBackoff || !isBackground,
-      );
-    } catch (error, stackTrace) {
-      _recordPersistenceFailure(error, stackTrace);
-      _finishNetworkLane();
-      return;
-    }
-    if (batch.isEmpty) {
-      _finishNetworkLane();
-      _scheduleBackgroundDrain();
-      return;
-    }
-    if (_isDisposed) {
-      _finishNetworkLane();
-      return;
-    }
-    // The claim awaited durable writes, and the account may have signed out
-    // or changed meanwhile. The batch belongs to the account that queued it,
-    // so it goes back to that account's queue, untouched, to send once it is
-    // signed in again.
-    if (!_canSendAs(accountId)) {
-      await _releaseClaimedRecords(batch);
-      _finishNetworkLane();
-      _scheduleBackgroundDrain();
-      return;
-    }
-    final batchClientId = batch.first.pending.clientId;
-    final isActiveStrategy = _isActive(accountId, strategyPublicId);
-    _refreshActiveQueueView(
-      isFlushing: isActiveStrategy,
-      clearError: isActiveStrategy,
-    );
-
-    try {
-      _retryTimer?.cancel();
-      _retryTimer = null;
-      _offlineRetryCount = 0;
-      // A batch's page change goes last (see _selectBatch). A delete whose
-      // page changed since the user saw it stays behind, for the user.
-      if (await _pageChangedSinceDelete(batch.last)) {
-        await _holdChangedPageDelete(batch.last);
-        batch = batch.sublist(0, batch.length - 1);
-      }
-      if (batch.isNotEmpty) {
-        CloudUsageMeter.instance.batchSent(batch.length);
-        final acks = await _repo.applyBatch(
-          strategyPublicId: strategyPublicId,
-          clientId: batchClientId,
-          ops: [
-            for (final record in batch)
-              record.pending.op.forSend(
-                live: _liveOpIds.contains(record.pending.op.opId),
-              ),
-          ],
-          // The transport can deliver this after a later sign-in (it
-          // resends pending requests on reconnect), so the server checks the
-          // batch's own account, not whoever is signed in then.
-          accountSubject: batch.first.accountId,
-        );
-        if (driveBuild && LostOldAnswers.take()) {
-          throw StateError('the driver lost the answer to this batch');
-        }
-        await _applyAcksForRecords(batch, acks);
-      }
-      batchSucceeded = true;
-    } catch (error, stackTrace) {
-      // applyBatch raises NOT_FOUND only for the strategy itself (a missing
-      // page or element is a per-op result); the shell query confirms it is
-      // gone. Retrying could never succeed.
-      final strategyDeleted = isTypedConvexNotFoundError(error) &&
-          await _strategyIsConfirmedDeleted(strategyPublicId);
-      // FORBIDDEN refuses the whole batch. Sending it again can only work
-      // once edit access is back, so it waits for the user's Retry.
-      final editAccessGone = !strategyDeleted &&
-          isTypedConvexForbiddenError(error) &&
-          await _editAccessIsConfirmedGone(
-            strategyPublicId,
-            accountId: accountId,
-          );
-      if (strategyDeleted) {
-        await _resolveDeletedStrategy(
-          accountId: accountId,
-          strategyPublicId: strategyPublicId,
-        );
-      } else if (editAccessGone) {
-        AppErrorReporter.reportWarning(
-          'Cloud sync paused ${batch.length} change(s) for strategy '
-          '$strategyPublicId: this account can no longer edit it',
-          source: 'cloud_sync.op_queue',
-        );
-        await _restoreRecordsAfterFailure(
-          batch,
-          lastError: editAccessRemovedMessage,
-          countsAsFailure: false,
-          pause: true,
-        );
-      } else {
-        final upgradeRequired =
-            ref.read(clientUpgradeRequiredProvider.notifier).noteError(error);
-        if (isConvexUnauthenticatedError(error)) {
-          unawaited(ref.read(authProvider.notifier).reportConvexUnauthenticated(
-                source: 'strategy_op_queue:flush',
-                error: error,
-                stackTrace: stackTrace,
-              ));
-        } else {
-          AppErrorReporter.reportWarning(
-            'Cloud sync could not send ${batch.length} change(s) for strategy '
-            '$strategyPublicId',
-            source: 'cloud_sync.op_queue',
-            error: redactSyncDiagnosticText(error),
-            stackTrace: stackTrace,
-          );
-        }
-        await _restoreRecordsAfterFailure(
-          batch,
-          lastError:
-              upgradeRequired ? clientUpgradeRequiredQueueError : '$error',
-          countsAsFailure: !upgradeRequired,
-        );
-      }
-    } finally {
-      _finishNetworkLane();
-    }
-
-    if (!_isDisposed) {
-      if (state.queuedByEntityKey.isNotEmpty &&
-          (isBackground || batchSucceeded)) {
-        unawaited(flushNow());
-      }
-      _scheduleBackgroundDrain();
-    }
-  }
-
-  Future<List<DurableOutboxRecord>> _claimBatch({
-    required String accountId,
-    required String strategyPublicId,
-    required bool ignoreBackoff,
-  }) {
-    return _serializeWrite(() async {
-      final held = _holdIncompletePageCopies(_recordsByStorageKey);
-      if (!identical(held, _recordsByStorageKey)) {
-        _recordsByStorageKey = held;
-        _refreshActiveQueueView();
-      }
-      final now = DateTime.now();
-      final selected = _selectBatch(
-        accountId: accountId,
-        strategyPublicId: strategyPublicId,
-        ignoreBackoff: ignoreBackoff,
-        now: now,
-      );
-      final claimed = <DurableOutboxRecord>[];
-      for (final record in selected) {
-        final current = _recordsByStorageKey[record.storageKey];
-        if (current == null ||
-            current.pending.op.opId != record.pending.op.opId ||
-            (current.status != DurableOutboxStatus.queued &&
-                current.status != DurableOutboxStatus.inFlight)) {
-          continue;
-        }
-        final inFlight = current.copyWith(
-          status: DurableOutboxStatus.inFlight,
-          updatedAt: now,
-          clearError: true,
-        );
-        await _putRecord(inFlight);
-        claimed.add(inFlight);
-      }
-      // Shown in flight before this write ends: an edit queued behind it
-      // runs before the flush goes on, and must see these records as sent
-      // or it folds itself into one (a delete folded into an add drops both).
-      if (claimed.isNotEmpty) _refreshActiveQueueView();
-      return claimed;
-    });
-  }
-
-  /// Whether [record] could go out now: waiting or interrupted mid-send,
-  /// saved, within the size the server takes, and past its backoff unless
-  /// [ignoreBackoff].
-  bool _sendableNow(
-    DurableOutboxRecord record, {
-    required bool ignoreBackoff,
-    required DateTime now,
-  }) =>
-      (record.status == DurableOutboxStatus.queued ||
-          record.status == DurableOutboxStatus.inFlight) &&
-      !_uncertainDurableRecords.contains(record.storageKey) &&
-      !cloudOperationExceedsPolicy(record.pending.op) &&
-      (ignoreBackoff || !_nextAttemptAt(record).isAfter(now));
-
-  /// The next batch to send for [strategyPublicId], in the order the server
-  /// is to apply it.
-  ///
-  /// It holds at most one page change, and that goes last, after the
-  /// batch's other work: work queued before it is in this batch or an
-  /// earlier one, so an add copies its source page with the edit made just
-  /// before "+". A refused page change is answered before the next is sent,
-  /// each checked against the revision it was made on. Renames go before
-  /// adds, deletes and reorders: those renumber pages, which moves the
-  /// revision of every page that moves on, so a rename made before one
-  /// landed would be refused for a change this device made. The result is
-  /// the same either way, since a rename does not depend on where the page
-  /// is. Adds, deletes and reorders go strictly in the order they were
-  /// made, each placed against the ones before it: one refused, paused or
-  /// still backing off holds those after it. Everything else on a page
-  /// whose add has not landed waits for it. A delete waits for the rest of
-  /// its page's work, so the page's last edits are in the trash with it; a
-  /// rename or side change made after it waits behind it (see
-  /// [_isBehindDelete]).
-  ///
-  /// Page changes saved by a build before the list are sent as that build
-  /// sends them, with the rest of the outbox (see [_oldPageChangeRecords]).
-  /// The list waits until none is left, landed or settled by the user.
-  List<DurableOutboxRecord> _selectBatch({
-    required String accountId,
-    required String strategyPublicId,
-    required bool ignoreBackoff,
-    required DateTime now,
-  }) {
-    bool sendable(DurableOutboxRecord record) =>
-        _sendableNow(record, ignoreBackoff: ignoreBackoff, now: now);
-    bool waiting(DurableOutboxRecord record) =>
-        (record.status == DurableOutboxStatus.queued ||
-            record.status == DurableOutboxStatus.inFlight) &&
-        !cloudOperationExceedsPolicy(record.pending.op);
-    final records = _recordsByStorageKey.values
-        .where((record) =>
-            record.accountId == accountId &&
-            record.strategyPublicId == strategyPublicId)
-        .toList(growable: false);
-    final list = records.where(_isPageChange).toList()..sort(_inListOrder);
-    final behindDelete = _isBehindDelete(list);
-    final unlandedAdds = {
-      for (final record in list)
-        if (record.pending.op is PageAddOp) record.pending.op.pagePublicId,
-    };
-    final renames = list
-        .where((record) =>
-            record.pending.op is PagePatchOp &&
-            !unlandedAdds.contains(record.pending.op.pagePublicId) &&
-            !behindDelete(record))
-        .toList(growable: false);
-    final renumbering =
-        list.where((record) => renumbersPages(record.pending.op)).firstOrNull;
-    // Side changes, like renames, land before anything that renumbers.
-    final sideChangesWaiting = records.any((record) =>
-        record.entityKey.kind == EntitySyncKeyKind.pageDescriptor &&
-        !unlandedAdds.contains(record.entityKey.pageId) &&
-        !behindDelete(record) &&
-        waiting(record));
-    final next = records.any(_isOldPageChange)
-        ? null
-        : renames.where(sendable).firstOrNull ??
-            (renumbering != null &&
-                    sendable(renumbering) &&
-                    !renames.any(waiting) &&
-                    !sideChangesWaiting
-                ? renumbering
-                : null);
-    final nextOp = next?.pending.op;
-    final nextPage = nextOp?.pagePublicId;
-    // A change to the strategy's revision that was sent and got no answer
-    // may have landed. Its answer moves the strategy's other waiting
-    // changes onto the revision it made (see _advanceOwnStrategyRevision),
-    // so until it comes they are not sent: the server would check them
-    // against the revision before it.
-    // One paused after failing still has no answer, and holds the others
-    // until the user retries it.
-    final strategyChangeUnanswered = records.any((record) =>
-        _takesStrategyRevision(record.pending.op) &&
-        _mayHaveLanded(record) &&
-        (waiting(record) || record.status == DurableOutboxStatus.paused));
-    bool waitsForStrategyAnswer(DurableOutboxRecord record) =>
-        strategyChangeUnanswered &&
-        _takesStrategyRevision(record.pending.op) &&
-        !_mayHaveLanded(record);
-    final others = records
-        .where((record) =>
-            !_isPageChange(record) &&
-            sendable(record) &&
-            !unlandedAdds.contains(record.entityKey.pageId) &&
-            !behindDelete(record) &&
-            // One change to a page's side or name per batch: the second
-            // waits to be moved onto the revision the first lands at.
-            !(nextOp is PagePatchOp &&
-                record.entityKey == EntitySyncKey.pageDescriptor(nextPage!)) &&
-            !waitsForStrategyAnswer(record))
-        .toList(growable: false);
-
-    final batchClientId = (others.firstOrNull ?? next)?.pending.clientId;
-    if (batchClientId == null) return const <DurableOutboxRecord>[];
-    final selected = <DurableOutboxRecord>[];
-    bool fits(DurableOutboxRecord candidate) =>
-        selected.length < _maxBatchSize &&
-        serializedCloudBatchUtf8Bytes(
-              strategyPublicId: strategyPublicId,
-              clientId: batchClientId,
-              ops: [...selected, candidate].map((record) => record.pending.op),
-            ) <=
-            maxCloudBatchBytes;
-    final room = next?.pending.clientId == batchClientId ? 1 : 0;
-    for (final candidate in others) {
-      if (candidate.pending.clientId != batchClientId) continue;
-      if (selected.length + room >= _maxBatchSize || !fits(candidate)) break;
-      selected.add(candidate);
-    }
-    if (room == 1 && !waitsForStrategyAnswer(next!) && fits(next)) {
-      // A delete takes its page's last edits to the trash, and a copy on the
-      // server takes its source page as it is then: either goes only once
-      // all of that page's waiting work is in this batch ahead of it.
-      final workPage = switch (nextOp) {
-        PageDeleteOp() => nextPage,
-        PageAddOp(:final copyContentFromPagePublicId) =>
-          copyContentFromPagePublicId,
-        _ => null,
-      };
-      final pageWork = workPage == null
-          ? const <DurableOutboxRecord>[]
-          : records.where((record) =>
-              !_isPageChange(record) &&
-              record.entityKey.pageId == workPage &&
-              !behindDelete(record) &&
-              waiting(record));
-      if (pageWork.every(selected.contains)) selected.add(next);
-    }
-    return selected;
-  }
-
-  /// The revision [ack] says this device's own change moved its row to, or
-  /// null when it cannot say the change was this device's. An applied
-  /// answer can, and so can the no-change answer to an op sent again whose
-  /// first send the server applied (wasApplied): its revision is the one
-  /// that write made. Any other no-change answer carries a revision that
-  /// may be a teammate's (an add sent again after its op record expired on
-  /// the server is answered that way too).
-  static int? _ownRevision(OpAck ack) => switch (ack) {
-        AppliedOpAck(:final revision) => revision,
-        NoopOpAck(wasApplied: true, :final currentRevision) => currentRevision,
-        _ => null,
-      };
-
-  /// [delete], this device's delete of a page, landed: the renames and side
-  /// changes made after it (see [_isBehindDelete]) go with the page, unsent.
-  /// The user deleted the page, and nothing of them shows anywhere.
-  Future<void> _dropEditsBehindDelete(DurableOutboxRecord delete) async {
-    final behind = _isBehindDelete([delete]);
-    final dropped = [
-      for (final record in _recordsByStorageKey.values)
-        if (record.accountId == delete.accountId &&
-            record.strategyPublicId == delete.strategyPublicId &&
-            record.storageKey != delete.storageKey &&
-            record.status != DurableOutboxStatus.inFlight &&
-            behind(record))
-          record.storageKey,
-    ];
-    for (final storageKey in dropped) {
-      await _removeRecordByStorageKey(storageKey);
-    }
-  }
-
-  /// Whether a record is a rename or side change made after its page's
-  /// delete in [list] (a strategy's page changes, in order) was. It waits
-  /// behind the delete: once the delete lands it is dropped with the page
-  /// (see [_dropEditsBehindDelete]); while the delete is refused it waits
-  /// with it, and if the user discards the delete it goes as made.
-  bool Function(DurableOutboxRecord) _isBehindDelete(
-    List<DurableOutboxRecord> list,
-  ) {
-    final deletes = <String, DurableOutboxRecord>{};
-    for (final record in list) {
-      final op = record.pending.op;
-      if (op is PageDeleteOp)
-        deletes.putIfAbsent(op.pagePublicId, () => record);
-    }
-    if (deletes.isEmpty) return (_) => false;
-    return (record) {
-      if (_isPageChange(record)) {
-        final delete = deletes[record.pending.op.pagePublicId];
-        return delete != null &&
-            record.pending.op is PagePatchOp &&
-            _inListOrder(delete, record) < 0;
-      }
-      final delete = deletes[record.entityKey.pageId];
-      return delete != null &&
-          record.entityKey.kind == EntitySyncKeyKind.pageDescriptor &&
-          !_isOldPageChange(record) &&
-          record.createdAt.isAfter(delete.createdAt);
-    };
-  }
-
-  /// Whether [record] is a page delete to hold for the user: its page
-  /// changed since the user saw it ([DurableOutboxRecord.seenPage]), so a
-  /// teammate may have put work there meanwhile.
-  ///
-  /// The page is read again only for a delete that was not made and sent
-  /// within one connection: made offline, kept across a restart, or sent
-  /// before with no answer. A delete made and sent while connected goes
-  /// unread, as it always has. A page the server no longer has gives the
-  /// delete nothing to take, so it goes. When the page can't be read this
-  /// throws, and the delete waits to be tried again, never sent unread.
-  Future<bool> _pageChangedSinceDelete(DurableOutboxRecord record) async {
-    final seen = record.seenPage;
-    final op = record.pending.op;
-    if (seen == null || op is! PageDeleteOp || _liveOpIds.contains(op.opId)) {
-      return false;
-    }
-    final RemotePageSnapshot now;
-    try {
-      now = await _repo.fetchPageSnapshot(
-        strategyPublicId: record.strategyPublicId,
-        pagePublicId: op.pagePublicId,
-      );
-    } catch (error) {
-      if (isTypedConvexNotFoundError(error)) return false;
-      rethrow;
-    }
-    return !seen.unchangedIn(now);
-  }
-
-  /// Holds [delete], whose page changed since the user saw it or could not
-  /// be checked (see heldPageDeleteReason), in attention until the user
-  /// chooses: Delete anyway sends it (Keep mine, see
-  /// [retryRejected]: the retried delete keeps no seen page, so it goes
-  /// unread), and Keep the page discards it, which sends what waited behind
-  /// it ([discardRejected]).
-  Future<void> _holdChangedPageDelete(DurableOutboxRecord delete) =>
-      _serializeWrite(() async {
-        final current = _recordsByStorageKey[delete.storageKey];
-        if (current == null ||
-            current.pending.op.opId != delete.pending.op.opId) {
-          return;
-        }
-        // Saved as every build reads a held delete (see
-        // pageChangedSinceDelete), so one from before the unchecked wording
-        // still offers Keep the page and Delete anyway. What the user is told
-        // comes from the seen page (see heldPageDeleteReason).
-        final seen = delete.seenPage!;
-        final reason = heldPageDeleteReason(seen);
-        await _putRecord(current.copyWith(
-          status: DurableOutboxStatus.attention,
-          updatedAt: DateTime.now(),
-          lastError: '${seen.name} $pageChangedSinceDeleteReason',
-        ));
-        if (_isDisposed) return;
-        _refreshActiveQueueView();
-        if (_isActive(delete.accountId, delete.strategyPublicId)) {
-          ref.read(strategyConflictProvider.notifier).push(ConflictResolution(
-                type: ConflictResolutionType.rebase,
-                opId: delete.pending.op.opId,
-                message: reason,
-              ));
-        }
-      });
 
   static bool _isHeldPageDelete(DurableOutboxRecord? record) =>
       record != null &&
@@ -2951,285 +2300,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
         }
         _pruneCanvasOpIds();
         _refreshActiveQueueView(clearError: true);
-        _scheduleFlush(flushImmediately: true);
       });
-
-  /// This device's own [sent] landed, applied at [revision]: a waiting
-  /// delete of its page sees the page with it (see SeenPage.after), so it is
-  /// not taken for a teammate's change. Deletes in [batch] were checked
-  /// already.
-  Future<void> _advanceSeenPage(
-    DurableOutboxRecord sent,
-    int revision,
-    List<DurableOutboxRecord> batch,
-  ) async {
-    final pageId = sent.entityKey.pageId ?? sent.pending.op.pagePublicId;
-    if (pageId == null || renumbersPages(sent.pending.op)) return;
-    for (final record
-        in _pageChangeRecords(sent.accountId, sent.strategyPublicId)) {
-      final seen = record.seenPage;
-      if (seen == null ||
-          record.pending.op is! PageDeleteOp ||
-          record.pending.op.pagePublicId != pageId ||
-          batch.any((item) => item.storageKey == record.storageKey)) {
-        continue;
-      }
-      final advanced = seen.after(sent.pending.op, revision);
-      if (identical(advanced, seen)) continue;
-      await _putRecord(record.copyWith(seenPage: advanced));
-    }
-  }
-
-  Future<void> _applyAcksForRecords(
-    List<DurableOutboxRecord> batch,
-    List<OpAck> acks,
-  ) {
-    return _serializeWrite(() => _applyAcksForRecordsLocked(batch, acks));
-  }
-
-  Future<void> _applyAcksForRecordsLocked(
-    List<DurableOutboxRecord> batch,
-    List<OpAck> acks,
-  ) async {
-    final byOpId = {for (final item in batch) item.pending.op.opId: item};
-    final ackByOpId = {for (final ack in acks) ack.opId: ack};
-    if (ackByOpId.length != batch.length ||
-        !ackByOpId.keys.toSet().containsAll(byOpId.keys)) {
-      throw StateError(
-        'Server returned an incomplete operation result batch.',
-      );
-    }
-    final refusedByReason = <String, int>{};
-    for (final ack in acks) {
-      final sent = byOpId[ack.opId];
-      if (sent == null) continue;
-      final ownRevision = _ownRevision(ack);
-      if (ownRevision != null && _takesStrategyRevision(sent.pending.op)) {
-        await _advanceOwnStrategyRevision(sent, ownRevision);
-      }
-      if ((sent.pending.op, ack.appliedRevision)
-          case (StrategyPatchOp(:final payload), final revision?)
-          when ack.isAck &&
-              revision >
-                  (_landedStrategyPatches[sent.strategyPublicId]?.revision ??
-                      -1)) {
-        _landedStrategyPatches[sent.strategyPublicId] =
-            (payload: payload, revision: revision);
-      }
-      if (ownRevision != null && sent.pending.op is PagePatchOp) {
-        await _advanceOwnPageRevision(sent, ownRevision);
-      }
-      if ((ack.isAck, ownRevision ?? ack.appliedRevision)
-          case (true, final revision?)
-          when (_isPageChange(sent) || isPageChangeOp(sent.pending.op)) &&
-              _isActive(sent.accountId, sent.strategyPublicId)) {
-        _landedPageChanges.add((
-          op: sent.pending.op,
-          revision: revision,
-          applied: ownRevision != null,
-        ));
-      }
-      if (ack.isAck && sent.pending.op is PageDeleteOp) {
-        await _dropEditsBehindDelete(sent);
-      }
-      if (ownRevision != null) {
-        await _advanceSeenPage(sent, ownRevision, batch);
-      }
-      if (!_isPageChange(sent)) {
-        // Only the canvas's own work, drawn in this session: the canvas
-        // made its later ops on top of it.
-        if ((ack.isAck, ack.appliedRevision) case (true, final revision?)
-            when _canvasOpIds.contains(sent.pending.op.opId) &&
-                _isActive(sent.accountId, sent.strategyPublicId)) {
-          _ownLanded[sent.storageKey] = (
-            op: sent.pending.op,
-            revision: revision,
-            session: _canvasSession,
-          );
-        } else {
-          _ownLanded.remove(sent.storageKey);
-        }
-      }
-      final current = _recordsByStorageKey[sent.storageKey];
-      if (current?.pending.op.opId != ack.opId) continue;
-      final successor = current!.successorPending;
-      // Only an accepted predecessor establishes a revision for automatic
-      // promotion. A rejected predecessor leaves both intents in attention.
-      final successorRevision = ack.appliedRevision;
-      if (successor != null && ack.isAck && successorRevision != null) {
-        final promoted = PendingOp(
-          op: _landedBehind(
-            successor.op,
-            predecessor: sent.pending.op,
-            revision: successorRevision,
-          ),
-          clientId: successor.clientId,
-        );
-        _keepCanvasWritten(successor.op, promoted.op, keepLive: true);
-        final isPromotedOversized = cloudOperationExceedsPolicy(promoted.op);
-        await _putRecord(current.copyWith(
-          pending: promoted,
-          status: isPromotedOversized
-              ? DurableOutboxStatus.attention
-              : DurableOutboxStatus.queued,
-          updatedAt: DateTime.now(),
-          clearSuccessorPending: true,
-          lastError: isPromotedOversized ? cloudOperationTooLargeMessage : null,
-          clearError: !isPromotedOversized,
-          clearLatestServerRevision: true,
-        ));
-      } else if (successor != null) {
-        final retained = current.copyWith(
-          status: DurableOutboxStatus.attention,
-          updatedAt: DateTime.now(),
-          lastError: ack.reason ??
-              'The final change is waiting for conflict resolution.',
-          latestServerRevision: ack.latestRevision,
-          latestServerPayload: ack.latestPayload,
-        );
-        await _putRecord(retained);
-      } else if (ack.isAck) {
-        await _removeRecordByStorageKeyIfCurrent(sent.storageKey, ack.opId);
-      } else {
-        AppErrorReporter.reportWarning(
-          'The server rejected change ${ack.opId} for strategy '
-          '${sent.strategyPublicId}',
-          source: 'cloud_sync.op_queue',
-          error: redactSyncDiagnosticText(
-            ack.reason ?? 'no reason given',
-          ),
-        );
-        final rejected = current.copyWith(
-          status: DurableOutboxStatus.attention,
-          updatedAt: DateTime.now(),
-          lastError: ack.reason ?? 'The server rejected this change.',
-          latestServerRevision: ack.latestRevision,
-          latestServerPayload: ack.latestPayload,
-        );
-        await _putRecord(rejected);
-        final reason = syncReason(ack is FailedOpAck ? ack.code : ack.reason);
-        refusedByReason[reason] = (refusedByReason[reason] ?? 0) + 1;
-      }
-    }
-    for (final MapEntry(key: reason, value: changes)
-        in refusedByReason.entries) {
-      ProductMetrics.instance.syncFailed(reason: reason, changes: changes);
-    }
-    // Judged once the records are stored: the canvas may have been drawn
-    // fresh meanwhile, and then none of this is on it.
-    final acked = [
-      for (final ack in acks)
-        if (byOpId[ack.opId] case final sent?)
-          AckedEntityIntent(
-            entityKey: sent.entityKey,
-            op: sent.pending.op,
-            ack: ack,
-            restored: !_canvasOpIds.contains(ack.opId),
-          ),
-    ];
-    _pruneCanvasOpIds();
-    if (_isDisposed) return;
-    final first = batch.first;
-    if (_isActive(first.accountId, first.strategyPublicId)) {
-      _refreshActiveQueueView(
-        isFlushing: false,
-        lastAcks: acks,
-        lastAckBatch: acked,
-        lastFlushAt: DateTime.now(),
-      );
-    } else {
-      _refreshActiveQueueView();
-    }
-  }
-
-  /// Whether the server confirms [strategyPublicId] is gone. Anything short
-  /// of a confirmation (offline, auth) is false, and the send is retried as
-  /// an ordinary failure.
-  Future<bool> _strategyIsConfirmedDeleted(String strategyPublicId) async {
-    try {
-      return await _repo.strategyIsDeleted(strategyPublicId);
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// Whether [accountId], whose batch was refused, can no longer edit
-  /// [strategyPublicId]: a fresh read of its shell names a role that cannot
-  /// edit, or is itself refused. applyBatch also answers FORBIDDEN to a
-  /// batch bound to another account, which is not this. So the read must
-  /// run as [accountId], with the session unchanged until it answers: a
-  /// refusal read as anyone else says nothing about this account. A read
-  /// that fails otherwise could not tell either.
-  Future<bool> _editAccessIsConfirmedGone(
-    String strategyPublicId, {
-    required String accountId,
-  }) async {
-    final session = ref.read(authProvider);
-    if (!_canSendAs(accountId)) return false;
-    bool gone;
-    try {
-      final shell = await _repo.fetchShell(strategyPublicId);
-      gone =
-          !StrategyCapabilities.fromCloudRole(shell.header.role).canEditPages;
-    } catch (error) {
-      gone = isTypedConvexForbiddenError(error);
-    }
-    return gone && !_isDisposed && identical(ref.read(authProvider), session);
-  }
-
-  /// Settles every outbox record of a strategy the server no longer has.
-  /// If none of its changes carries anything the user authored (only
-  /// removals and reorders of a strategy that is gone), they are dropped
-  /// with a warning. Otherwise they stay on this device marked
-  /// [cloudStrategyDeletedMessage], never retried, until the user discards
-  /// them from the library.
-  Future<void> _resolveDeletedStrategy({
-    required String accountId,
-    required String strategyPublicId,
-  }) {
-    return _serializeWrite(() async {
-      final records = _recordsByStorageKey.values
-          .where((record) =>
-              record.accountId == accountId &&
-              record.strategyPublicId == strategyPublicId)
-          .toList(growable: false);
-      final keepsAuthoredWork = records.any(
-        (record) =>
-            _carriesAuthoredContent(record.pending.op) ||
-            (record.successorPending != null &&
-                _carriesAuthoredContent(record.successorPending!.op)),
-      );
-      try {
-        for (final record in records) {
-          if (keepsAuthoredWork) {
-            await _putRecord(record.copyWith(
-              status: DurableOutboxStatus.attention,
-              updatedAt: DateTime.now(),
-              lastError: cloudStrategyDeletedMessage,
-            ));
-          } else {
-            await _removeRecordByStorageKey(record.storageKey);
-          }
-        }
-      } catch (error, stackTrace) {
-        _recordPersistenceFailure(error, stackTrace);
-        return;
-      } finally {
-        _pruneCanvasOpIds();
-      }
-      AppErrorReporter.reportWarning(
-        keepsAuthoredWork
-            ? 'Strategy $strategyPublicId was deleted on the server; '
-                '${records.length} unsent change(s) are kept on this device '
-                'until discarded.'
-            : 'Strategy $strategyPublicId was deleted on the server; dropped '
-                '${records.length} unsent removal(s) that had nothing left to '
-                'remove.',
-        source: 'cloud_sync.op_queue',
-      );
-      _refreshActiveQueueView(isFlushing: false);
-    });
-  }
 
   /// Drops [accountId]'s changes to [strategyPublicId] that are waiting,
   /// after the server refused that account the strategy and the user chose
@@ -3304,8 +2375,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
       final accountId = state.accountId;
       final strategyPublicId = state.strategyPublicId;
       if (accountId == null || strategyPublicId == null) return;
-      final isSending = _drainingStrategy ==
-          (accountId: accountId, strategyPublicId: strategyPublicId);
       final storageKeys = {
         for (final record in [
           ..._recordsByStorageKey.values,
@@ -3315,8 +2384,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
               record.strategyPublicId == strategyPublicId &&
               (record.entityKey.pageId == pageId ||
                   (_isPageChange(record) &&
-                      record.pending.op.pagePublicId == pageId)) &&
-              !(isSending && record.status == DurableOutboxStatus.inFlight))
+                      record.pending.op.pagePublicId == pageId)))
             record.storageKey,
       };
       Object? persistenceError;
@@ -3348,8 +2416,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
             : 'Cloud work could not be removed from the durable outbox: '
                 '$persistenceError',
       );
-      // Work the dropped work held back can go now.
-      _scheduleFlush(flushImmediately: true);
     });
     final left = state;
     return ![
@@ -3359,134 +2425,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
       left.pausedByEntityKey,
       left.attentionByEntityKey,
     ].any((intents) => intents.keys.any((key) => key.pageId == pageId));
-  }
-
-  /// Whether [op] carries something the user authored, as opposed to only
-  /// removing or reordering. Exhaustive, so a new op type must be placed.
-  static bool _carriesAuthoredContent(StrategyOp op) => switch (op) {
-        StrategyPatchOp() ||
-        PageAddOp() ||
-        PagePatchOp() ||
-        PageContentPatchOp() ||
-        ElementAddOp() ||
-        ElementPatchOp() ||
-        LineupAddOp() ||
-        LineupPatchOp() =>
-          true,
-        PageDeleteOp() ||
-        PageReorderOp() ||
-        ElementDeleteOp() ||
-        ElementReorderOp() ||
-        LineupDeleteOp() ||
-        LineupReorderOp() =>
-          false,
-      };
-
-  /// Whether [accountId] is the account signed in, ready, with no auth
-  /// incident: the only time its work may be sent.
-  bool _canSendAs(String accountId) {
-    final auth = ref.read(authProvider);
-    return !auth.hasActiveAuthIncident &&
-        auth.user?.id == accountId &&
-        auth.isAuthenticated &&
-        auth.isConvexUserReady;
-  }
-
-  /// Returns a claimed batch that was never sent to its account's queue:
-  /// same op ids, no attempt counted.
-  Future<void> _releaseClaimedRecords(List<DurableOutboxRecord> batch) {
-    return _serializeWrite(() async {
-      try {
-        for (final claimed in batch) {
-          final current = _recordsByStorageKey[claimed.storageKey];
-          if (current == null ||
-              current.pending.op.opId != claimed.pending.op.opId ||
-              current.status != DurableOutboxStatus.inFlight) {
-            continue;
-          }
-          await _putRecord(current.copyWith(
-            status: DurableOutboxStatus.queued,
-            updatedAt: DateTime.now(),
-          ));
-        }
-      } catch (error, stackTrace) {
-        _recordPersistenceFailure(error, stackTrace);
-        return;
-      }
-      _refreshActiveQueueView();
-    });
-  }
-
-  /// Puts [batch] back in the queue after a send failed. Unless
-  /// [countsAsFailure] is false, each record counts a failure, and one that
-  /// has failed too often is paused until the user retries it. With [pause]
-  /// every record is paused at once.
-  Future<void> _restoreRecordsAfterFailure(
-    List<DurableOutboxRecord> batch, {
-    required String lastError,
-    bool countsAsFailure = true,
-    bool pause = false,
-  }) {
-    return _serializeWrite(
-      () => _restoreRecordsAfterFailureLocked(
-        batch,
-        lastError: lastError,
-        countsAsFailure: countsAsFailure,
-        pause: pause,
-      ),
-    );
-  }
-
-  Future<void> _restoreRecordsAfterFailureLocked(
-    List<DurableOutboxRecord> batch, {
-    required String lastError,
-    required bool countsAsFailure,
-    required bool pause,
-  }) async {
-    // A send that failed is retried later, by when a teammate may have
-    // changed the same fields: it goes checked.
-    _liveOpIds.removeAll([
-      for (final sent in batch) sent.pending.op.opId,
-    ]);
-    final retrying = <PendingOp>[];
-    try {
-      for (final sent in batch) {
-        final current = _recordsByStorageKey[sent.storageKey];
-        if (current == null ||
-            current.pending.op.opId != sent.pending.op.opId) {
-          continue;
-        }
-        final pending = countsAsFailure
-            ? current.pending.incrementAttempt()
-            : current.pending;
-        final isPaused = pause || pending.attempts >= _maxAttempts;
-        await _putRecord(current.copyWith(
-          pending: pending,
-          status: isPaused
-              ? DurableOutboxStatus.paused
-              : DurableOutboxStatus.queued,
-          updatedAt: DateTime.now(),
-          lastError: lastError,
-        ));
-        if (!isPaused) retrying.add(pending);
-      }
-    } catch (error, stackTrace) {
-      _recordPersistenceFailure(error, stackTrace);
-      return;
-    }
-    if (_isDisposed) return;
-    final draining = _drainingStrategy;
-    if (draining != null &&
-        _isActive(draining.accountId, draining.strategyPublicId)) {
-      _refreshActiveQueueView(
-        isFlushing: false,
-        lastError: lastError,
-        useProvidedError: true,
-      );
-      _scheduleRetry(retrying);
-    } else {
-      _refreshActiveQueueView();
-    }
   }
 
   DurableOutboxRecord _recordFor({
@@ -3665,20 +2603,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     await _removeRecordByStorageKey(record.storageKey);
   }
 
-  Future<void> _removeRecordByStorageKeyIfCurrent(
-    String storageKey,
-    String opId,
-  ) async {
-    final record = _recordsByStorageKey[storageKey];
-    if (record == null || record.pending.op.opId != opId) return;
-    await _removeRecordByStorageKey(storageKey);
-  }
-
-  bool _isActive(String accountId, String strategyPublicId) {
-    return state.accountId == accountId &&
-        state.strategyPublicId == strategyPublicId;
-  }
-
   void _refreshActiveQueueView({
     bool? isFlushing,
     String? lastError,
@@ -3697,8 +2621,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     final paused = <EntitySyncKey, QueuedEntityIntent>{};
     final attention = <EntitySyncKey, QueuedEntityIntent>{};
     if (accountId != null && strategyPublicId != null) {
-      final isActivelyDraining = _drainingStrategy ==
-          (accountId: accountId, strategyPublicId: strategyPublicId);
       for (final record in _recordsByStorageKey.values) {
         if (record.accountId != accountId ||
             record.strategyPublicId != strategyPublicId) {
@@ -3725,12 +2647,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
           case DurableOutboxStatus.inFlight:
             if (cloudOperationExceedsPolicy(record.pending.op)) {
               attention[record.entityKey] = intent;
-            } else if (isActivelyDraining) {
-              inFlight[record.entityKey] = InFlightEntityIntent(
-                entityKey: record.entityKey,
-                pending: record.pending,
-                sentAt: record.updatedAt,
-              );
             } else {
               queued[record.entityKey] = intent;
             }
@@ -3785,14 +2701,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
       lastAcks: lastAcks,
       lastAckBatch: lastAckBatch,
     );
-  }
-
-  void _finishNetworkLane() {
-    _networkBusy = false;
-    _drainingStrategy = null;
-    if (!_isDisposed && state.isFlushing) {
-      _refreshActiveQueueView(isFlushing: false);
-    }
   }
 
   AccountStrategyOutboxSummary _accountSummary(String? accountId) {
@@ -4032,144 +2940,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
     );
   }
 
-  void _scheduleFlush({required bool flushImmediately}) {
-    if (_isDisposed) return;
-    if (flushImmediately) {
-      unawaited(flushNow());
-      return;
-    }
-    _debounceTimer?.cancel();
-    _debounceTimer = Timer(_debounceDelay, () => unawaited(flushNow()));
-  }
-
-  void retryCurrentAccount() {
-    if (_isDisposed) return;
-    _scheduleBackgroundDrain(ignoreBackoff: true);
-    if (state.queuedByEntityKey.isNotEmpty) {
-      unawaited(flushNow());
-    }
-  }
-
-  void _scheduleBackgroundDrain({bool ignoreBackoff = false}) {
-    if (_isDisposed) return;
-    _backgroundRetryTimer?.cancel();
-    final accountId = state.accountId;
-    if (accountId == null) return;
-    final now = DateTime.now();
-    final candidates = _backgroundBatches(
-      accountId,
-      ignoreBackoff: true,
-      now: now,
-    ).expand((batch) => batch).toList(growable: false);
-    if (candidates.isEmpty) return;
-    final nextAttempt = candidates
-        .map(_nextAttemptAt)
-        .reduce((left, right) => left.isBefore(right) ? left : right);
-    final delay = ignoreBackoff || !nextAttempt.isAfter(now)
-        ? Duration.zero
-        : nextAttempt.difference(now);
-    _backgroundRetryTimer = Timer(
-      delay,
-      () => unawaited(_drainNextBackgroundStrategy(
-        ignoreBackoff: ignoreBackoff,
-      )),
-    );
-  }
-
-  Future<void> _drainNextBackgroundStrategy({
-    required bool ignoreBackoff,
-  }) async {
-    if (_isDisposed) return;
-    if (_networkBusy) {
-      _backgroundRetryTimer = Timer(
-        _busyBackgroundRetryDelay,
-        () => unawaited(_drainNextBackgroundStrategy(
-          ignoreBackoff: ignoreBackoff,
-        )),
-      );
-      return;
-    }
-    await _writeTail;
-    if (_isDisposed) return;
-    final accountId = state.accountId;
-    if (accountId == null) return;
-    final now = DateTime.now();
-    final candidates = _backgroundBatches(
-      accountId,
-      ignoreBackoff: ignoreBackoff,
-      now: now,
-    ).expand((batch) => batch).toList(growable: false)
-      ..sort((left, right) => left.updatedAt.compareTo(right.updatedAt));
-    if (candidates.isEmpty) {
-      _scheduleBackgroundDrain();
-      return;
-    }
-    await _flushStrategy(
-      accountId: accountId,
-      strategyPublicId: candidates.first.strategyPublicId,
-      isBackground: true,
-      ignoreBackoff: ignoreBackoff,
-    );
-  }
-
-  /// The batch each strategy other than the active one would send now
-  /// (see [_selectBatch]), for those with one. Work that waits on other
-  /// work, like a page change behind one refused, is not here, so the
-  /// drain does not spin on it.
-  Iterable<List<DurableOutboxRecord>> _backgroundBatches(
-    String accountId, {
-    required bool ignoreBackoff,
-    required DateTime now,
-  }) {
-    final activeStrategyId = state.strategyPublicId;
-    final strategies = {
-      for (final record in _recordsByStorageKey.values)
-        if (record.accountId == accountId &&
-            record.strategyPublicId != activeStrategyId &&
-            _sendableNow(record, ignoreBackoff: ignoreBackoff, now: now))
-          record.strategyPublicId,
-    };
-    return [
-      for (final strategyPublicId in strategies)
-        _selectBatch(
-          accountId: accountId,
-          strategyPublicId: strategyPublicId,
-          ignoreBackoff: ignoreBackoff,
-          now: now,
-        ),
-    ].where((batch) => batch.isNotEmpty);
-  }
-
-  DateTime _nextAttemptAt(DurableOutboxRecord record) {
-    final lastAttemptAt = record.pending.lastAttemptAt;
-    if (lastAttemptAt == null ||
-        record.status == DurableOutboxStatus.inFlight) {
-      return DateTime.fromMillisecondsSinceEpoch(0);
-    }
-    final exponent = record.pending.attempts.clamp(0, 6);
-    return lastAttemptAt.add(
-      Duration(milliseconds: 300 * (1 << exponent)),
-    );
-  }
-
-  void _scheduleRetry(List<PendingOp> pending, {Duration? delay}) {
-    if (_isDisposed || pending.isEmpty) return;
-    final maxAttempt = pending.fold<int>(
-      0,
-      (value, item) => math.max(value, item.attempts),
-    );
-    final retryDelay =
-        delay ?? Duration(milliseconds: 300 * (1 << maxAttempt.clamp(0, 6)));
-    _retryTimer?.cancel();
-    _retryTimer = Timer(retryDelay, () => unawaited(flushNow()));
-  }
-
-  Duration _offlineRetryDelay() {
-    final exponent = _offlineRetryCount.clamp(0, 6);
-    _offlineRetryCount += 1;
-    return Duration(milliseconds: 300 * (1 << exponent));
-  }
-
   /// [op] for [key], made from a version older than the one this device's
   /// last change to the item landed at: the canvas made it before it heard
   /// that change landed (while the queue stored its answer, say). It goes
@@ -4289,9 +3059,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
         // The waiting change was made against its revision, and a strategy
         // patch has no field merge: carried into a newer edit, it keeps
         // that revision, so a teammate's header that landed since is
-        // refused and the user asked, never written over in silence. (It
-        // moves on past this device's own changes as they land: see
-        // _advanceOwnStrategyRevision.)
+        // refused and the user asked, never written over in silence.
         return StrategyPatchOp(
           opId: replacementOpId,
           payload: {...existing.payload, ...desired.payload},
@@ -4423,132 +3191,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
       successor.merge == null && predecessor.merge != null
           ? original
           : successor;
-
-  /// Whether [op] is checked against the strategy's revision, and moves it
-  /// on when it lands: a strategy patch, or a page added, deleted or
-  /// reordered (see applyStrategyOp and applyPageOp in convex/ops.ts).
-  static bool _takesStrategyRevision(StrategyOp op) =>
-      op is StrategyPatchOp ||
-      op is PageAddOp ||
-      op is PageDeleteOp ||
-      op is PageReorderOp;
-
-  /// [sent], this device's own change to the strategy, landed and moved the
-  /// strategy from [revision] - 1 to [revision]. A waiting change made
-  /// against [revision] - 1 knows everything in [revision] (this device
-  /// made it), so it now waits against [revision]: a map changed while a
-  /// page reorder was being sent is not refused for the reorder. Only an
-  /// answer to this device's own change moves waiting work on. A revision
-  /// read live says nothing about who made it, and one a teammate made
-  /// leaves the work to be refused, so the user is asked. Work being sent,
-  /// or already refused, is left as it is.
-  Future<void> _advanceOwnStrategyRevision(
-    DurableOutboxRecord sent,
-    int revision,
-  ) async {
-    final waiting = _recordsByStorageKey.values
-        .where((record) =>
-            record.accountId == sent.accountId &&
-            record.strategyPublicId == sent.strategyPublicId &&
-            (record.status == DurableOutboxStatus.queued ||
-                record.status == DurableOutboxStatus.paused) &&
-            _takesStrategyRevision(record.pending.op) &&
-            record.pending.op.expectedRevision == revision - 1)
-        .toList(growable: false);
-    for (final record in waiting) {
-      final pending = record.pending;
-      await _putRecord(record.copyWith(
-        pending: PendingOp(
-          op: _atStrategyRevision(pending.op, revision),
-          clientId: pending.clientId,
-          attempts: pending.attempts,
-          lastAttemptAt: pending.lastAttemptAt,
-        ),
-        updatedAt: DateTime.now(),
-      ));
-    }
-  }
-
-  /// [sent], this device's own change to a page's name or side, landed and
-  /// moved the page from [revision] - 1 to [revision]. Another such change
-  /// to the page made against [revision] - 1 knows everything in
-  /// [revision], so it now waits against [revision], as
-  /// [_advanceOwnStrategyRevision] does for the strategy: a rename and a
-  /// side change made offline both land.
-  Future<void> _advanceOwnPageRevision(
-    DurableOutboxRecord sent,
-    int revision,
-  ) async {
-    final pageId = sent.pending.op.pagePublicId;
-    final waiting = _recordsByStorageKey.values
-        .where((record) =>
-            record.accountId == sent.accountId &&
-            record.strategyPublicId == sent.strategyPublicId &&
-            record.storageKey != sent.storageKey &&
-            (record.status == DurableOutboxStatus.queued ||
-                record.status == DurableOutboxStatus.paused) &&
-            record.pending.op is PagePatchOp &&
-            record.pending.op.pagePublicId == pageId &&
-            record.pending.op.expectedRevision == revision - 1)
-        .toList(growable: false);
-    for (final record in waiting) {
-      final pending = record.pending;
-      final op = pending.op as PagePatchOp;
-      await _putRecord(record.copyWith(
-        pending: PendingOp(
-          op: PagePatchOp(
-            opId: op.opId,
-            pagePublicId: op.pagePublicId,
-            payload: op.payload,
-            expectedPageRevision: revision,
-          ),
-          clientId: pending.clientId,
-          attempts: pending.attempts,
-          lastAttemptAt: pending.lastAttemptAt,
-        ),
-        updatedAt: DateTime.now(),
-      ));
-    }
-  }
-
-  /// [op] (see [_takesStrategyRevision]) made against the strategy at
-  /// [revision]. It keeps its op id: it is the same change.
-  static StrategyOp _atStrategyRevision(StrategyOp op, int revision) =>
-      switch (op) {
-        StrategyPatchOp(:final opId, :final payload) => StrategyPatchOp(
-            opId: opId,
-            payload: payload,
-            expectedStrategyRevision: revision,
-          ),
-        PageAddOp(
-          :final opId,
-          :final pagePublicId,
-          :final payload,
-          :final sortIndex,
-          :final copyContentFromPagePublicId,
-        ) =>
-          PageAddOp(
-            opId: opId,
-            pagePublicId: pagePublicId,
-            payload: payload,
-            sortIndex: sortIndex,
-            expectedStrategyRevision: revision,
-            copyContentFromPagePublicId: copyContentFromPagePublicId,
-          ),
-        PageDeleteOp(:final opId, :final pagePublicId) => PageDeleteOp(
-            opId: opId,
-            pagePublicId: pagePublicId,
-            expectedStrategyRevision: revision,
-          ),
-        PageReorderOp(:final opId, :final pagePublicId, :final sortIndex) =>
-          PageReorderOp(
-            opId: opId,
-            pagePublicId: pagePublicId,
-            sortIndex: sortIndex,
-            expectedStrategyRevision: revision,
-          ),
-        _ => throw ArgumentError.value(op, 'op', 'Takes no strategy revision'),
-      };
 
   /// [op], made to wait behind [predecessor], which is sent first. When the
   /// predecessor is this canvas's own work ([drawn]) and merges by field,
@@ -4834,7 +3476,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
                 entityKey: key,
               )];
     if (loadIssues.isNotEmpty) {
-      return 'The cloud outbox contains unreadable saved work.';
+      return unreadableOutboxMessage;
     }
     if (_hasUncertainParkingForActiveStrategy) {
       return _uncertainOversizedParkingMessage ??

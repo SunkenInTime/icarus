@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -80,19 +79,9 @@ class _Queue extends StrategyOpQueueNotifier {
   _Queue(this.initial);
 
   final StrategyOpQueueState initial;
-  var flushes = 0;
-
-  /// Sends that never answer, like a stalled connection.
-  var hangs = false;
 
   @override
   StrategyOpQueueState build() => initial;
-
-  @override
-  Future<void> flushNow() {
-    flushes++;
-    return hangs ? Completer<void>().future : Future.value();
-  }
 
   /// Everything this device queued has landed.
   void settle() => state = const StrategyOpQueueState(durableLoaded: true);
@@ -278,8 +267,6 @@ void main() {
           () async {
             final loading = loadVideoExportSource(ref, pageIds: {'a'}, pixelRatio: 1);
             await Future<void>.delayed(const Duration(milliseconds: 250));
-            // The edits were pushed, but nothing is read until they land.
-            expect(queue.flushes, 1);
             expect(repository.fetches, 0);
             queue.settle();
             return loading;
@@ -310,9 +297,7 @@ void main() {
       final queue = _Queue(const StrategyOpQueueState(
         durableLoaded: true,
         isFlushing: true,
-      ))
-        // A connection that never answers: an export would wait on it.
-        ..hangs = true;
+      ));
       final repository = _Repository();
       final ref = await _pumpRef(tester, cloud(queue, repository));
 
@@ -320,7 +305,6 @@ void main() {
         () => readSavedStrategy(ref, saveFirst: false),
       );
 
-      expect(queue.flushes, 0);
       expect(repository.fetches, 1);
       expect(
         [for (final page in read!.strategy.pages) page.id],
@@ -388,8 +372,7 @@ void main() {
       final queue = _Queue(const StrategyOpQueueState(
         durableLoaded: true,
         isFlushing: true,
-      ))
-        ..hangs = true;
+      ));
       final ref = await _pumpRef(tester, cloud(queue, repository));
 
       Object? error;
@@ -399,7 +382,6 @@ void main() {
       );
       await tester.pump(cloudWorkSendTimeout + const Duration(seconds: 1));
 
-      expect(queue.flushes, 1);
       expect(error, isA<VideoExportNotSynced>());
       expect(repository.fetches, 0);
     });

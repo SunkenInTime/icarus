@@ -97,7 +97,6 @@ final storePageNotReadProvider = StateProvider<StorePageNotRead?>(
 class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
     implements EditorDrawHost {
   EditorDrawSource? _source;
-  void Function()? _stopWaitingForOwner;
   var _handingOver = false;
   var _disposed = false;
   var _opens = 0;
@@ -113,7 +112,6 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
   Future<RemoteEditorSnapshot?> build() async {
     ref.onDispose(() {
       _disposed = true;
-      _stopWaitingForOwner?.call();
       _source?.close();
     });
     ref.listen<bool>(clientUpgradeRequiredProvider, (previous, next) {
@@ -130,7 +128,7 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
       final source = _source;
       if (next == null || identical(previous, next)) return;
       if (source is ServerDrawSource) {
-        _ownerMayHaveCleared(NotOwnedReason.storeNotReady);
+        _storeMayBeReady(source);
         return;
       }
       if (source is! StoreDrawSource) return;
@@ -166,7 +164,6 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
     final open = ++_opens;
     final linkView = ref.read(shareLinkViewProvider);
     _opening = strategyPublicId;
-    _stopWaiting();
     _source?.close();
     _source = null;
     _lastReconciled = null;
@@ -214,10 +211,6 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
       return;
     }
     if (offline) await server.read();
-    if (ownership case NotStoreOwned(:final reason)
-        when _stillOpening(server, strategyPublicId)) {
-      _waitForOwner(reason);
-    }
     await server.watch();
   }
 
@@ -239,6 +232,10 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
   }
 
   Future<void> _handOver(ServerDrawSource server, StoreOwned owned) async {
+    await ref
+        .read(oldWorkMoverProvider)
+        .move(owned.store, owned.reader, owned.strategyId);
+    if (_disposed || !identical(_source, server)) return;
     final store = StoreDrawSource(
       this,
       store: owned.store,
@@ -251,49 +248,23 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
     await store.watch();
   }
 
-  void _waitForOwner(NotOwnedReason reason) {
-    if (reason == NotOwnedReason.draining) {
-      _stopWaitingForOwner = ref
-          .read(oldOutboxWorkProvider)
-          .changes(() => _ownerMayHaveCleared(NotOwnedReason.draining));
-    }
-  }
-
-  void _stopWaiting() {
-    _stopWaitingForOwner?.call();
-    _stopWaitingForOwner = null;
-  }
-
-  void _ownerMayHaveCleared(NotOwnedReason cleared) {
-    final server = _source;
-    final strategyPublicId = server?.strategyPublicId;
+  void _storeMayBeReady(ServerDrawSource server) {
+    final strategyPublicId = server.strategyPublicId;
     if (_handingOver ||
-        server is! ServerDrawSource ||
         strategyPublicId == null ||
-        ref.read(storeOwnedProvider) != null) {
+        ref.read(storeOwnedProvider) != null ||
+        ref.read(cloudSenderProvider) == null) {
       return;
     }
-    final waiting = ref.read(storeNotOwnedProvider);
-    if (waiting == null ||
-        waiting.strategyId != strategyPublicId ||
-        waiting.reason != cleared) {
-      return;
+    if (ref.read(storeNotOwnedProvider)
+        case NotStoreOwned(
+          strategyId: final waiting,
+          reason: NotOwnedReason.storeNotReady,
+        ) when waiting == strategyPublicId) {
+      _handingOver = true;
+      unawaited(_handOverOnceClear(server, strategyPublicId)
+          .whenComplete(() => _handingOver = false));
     }
-    final blocked = switch (cleared) {
-      NotOwnedReason.draining => ref
-          .read(strategyOpQueueProvider.notifier)
-          .holdsWorkFor(strategyPublicId,
-              accountId: ref.read(authProvider).user?.id),
-      NotOwnedReason.storeNotReady => ref.read(cloudSenderProvider) == null,
-      NotOwnedReason.notOnThisDevice ||
-      NotOwnedReason.linkView ||
-      NotOwnedReason.cannotEdit =>
-        true,
-    };
-    if (blocked) return;
-    _handingOver = true;
-    unawaited(_handOverOnceClear(server, strategyPublicId)
-        .whenComplete(() => _handingOver = false));
   }
 
   Future<void> _handOverOnceClear(
@@ -316,7 +287,6 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
         .read(storeOwnedProvider.notifier)
         .decide(strategyPublicId, heard: heard)) {
       case final StoreOwned owned:
-        _stopWaiting();
         await _handOver(server, owned);
         final open = ref.container.read(strategyProvider);
         if (_disposed ||
@@ -366,7 +336,6 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
   void clear() {
     _opens++;
     _opening = null;
-    _stopWaiting();
     _source?.close();
     _source = null;
     _lastReconciled = null;
