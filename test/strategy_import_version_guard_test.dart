@@ -3,12 +3,16 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'library_store/unit_harness.dart'
+    show
+        closeStoreLibraries,
+        reloadStoreLibrary,
+        storedStrategies,
+        useStoreLibrary;
 import 'package:hive_ce/hive.dart';
-import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/hive/hive_registration.dart';
 import 'package:icarus/strategy/strategy_import_export.dart';
-import 'package:icarus/strategy/strategy_models.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -33,7 +37,8 @@ void main() {
         await Directory.systemTemp.createTemp('icarus-import-test-');
     Hive.init(tempDir.path);
     registerIcarusAdapters(Hive);
-    final box = await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
+    await useStoreLibrary();
+    const box = storedStrategies;
 
     final badVersionFile = File('${tempDir.path}/newer.ica');
     await badVersionFile.writeAsString(
@@ -51,8 +56,10 @@ void main() {
       throwsA(isA<NewerVersionImportException>()),
     );
 
+    await reloadStoreLibrary();
     expect(box.isEmpty, isTrue);
 
+    await closeStoreLibraries();
     await Hive.close();
     await tempDir.delete(recursive: true);
   });

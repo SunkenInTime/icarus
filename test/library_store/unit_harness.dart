@@ -38,10 +38,28 @@ final class UnitHarness {
 final _unitHives = <Directory>[];
 final _unitStores = <LibraryStore>[];
 
+MemoryStorage? _unitStorage;
+
 Future<StoreLibrary> useStoreLibrary() async {
-  final store = await openStoreOn(MemoryEngine(MemoryStorage()));
+  final storage = _unitStorage = MemoryStorage();
+  final store = await openStoreOn(MemoryEngine(storage));
   _unitStores.add(store);
   await migrateLibraryIntoStore(store, strategies: [], folders: []);
+  return _serve(store);
+}
+
+Future<StoreLibrary> reloadStoreLibrary() async {
+  final storage = _unitStorage!;
+  for (final store in [..._unitStores]) {
+    _unitStores.remove(store);
+    await store.close();
+  }
+  final store = await openStoreOn(MemoryEngine(storage));
+  _unitStores.add(store);
+  return _serve(store);
+}
+
+Future<StoreLibrary> _serve(LibraryStore store) async {
   final library = switch (await StoreLibrary.load(store, lost: (_) {})) {
     StoreLibraryLoaded(:final library) => library,
     StoreLibraryNotLoaded(:final why) => throw StateError(why),
@@ -134,6 +152,7 @@ final class StoredFolders {
 
 Future<void> closeStoreLibraries() async {
   LocalLibrary.source = const NoLocalLibrary();
+  _unitStorage = null;
   for (final store in [..._unitStores]) {
     _unitStores.remove(store);
     await store.close();

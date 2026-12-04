@@ -8,6 +8,7 @@ import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/weapons.dart';
+import 'package:icarus/domain/folder.dart';
 import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
@@ -96,8 +97,17 @@ void main() {
       itemPrefix: '$id-p1',
     );
     const box = storedStrategies;
-    final stored = generatedStrategy(Optionals.set)
+    final written = generatedStrategy(Optionals.set)
         .copyWith(id: id, pages: [_first(id), second]);
+    if (written.folderID case final folderId?) {
+      await storedFolders.put(
+        folderId,
+        Folder(name: folderId, id: folderId, dateCreated: DateTime.utc(2025)),
+      );
+    }
+    await box.put(id, written);
+    await reloadStoreLibrary();
+    final stored = box.get(id)!;
     final record = _bytes(stored);
     final storedItems = {
       for (final page in stored.pages)
@@ -135,6 +145,7 @@ void main() {
         .updatePosition(spike.position + const Offset(21.5, 13.25), moved);
     await container.read(strategyProvider.notifier).forceSaveNow(id);
     await h.settle();
+    await reloadStoreLibrary();
     final saved = box.get(id)!;
 
     for (final item in _items(saved.pages[0])) {

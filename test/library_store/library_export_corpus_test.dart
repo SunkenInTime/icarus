@@ -169,6 +169,8 @@ Future<void> _oneStore(Directory store, Directory root, _Totals totals) async {
   final onHive = await _scratchCopyOf(store, root);
   final String fromHive;
   final String hiveAgain;
+  final reference = await _open(MemoryEngine(MemoryStorage()));
+  final restored = await _open(MemoryEngine(MemoryStorage()));
   try {
     _useSupport(onHive);
     await openScratchHive(onHive);
@@ -188,21 +190,29 @@ Future<void> _oneStore(Directory store, Directory root, _Totals totals) async {
     final folders = Hive.box<Folder>(HiveBoxNames.foldersBox);
     totals.keyedOtherwise +=
         folders.keys.where((key) => '$key' != folders.get(key)!.id).length;
-    await StrategyMigrator.migrateAllStrategies();
-    await moveOrphansToTopLevel();
     totals
       ..stores += 1
       ..strategies += box.length;
+    await _serve(
+      reference,
+      strategies: [for (final key in box.keys) box.get(key)!],
+      folders: [for (final key in folders.keys) folders.get(key)!],
+      problem: problem,
+    );
+    await StrategyMigrator.migrateAllStrategies();
+    await moveOrphansToTopLevel();
     final hiveBackup = File(path.join(onHive.path, 'h.zip'));
     fromHive = await _backup(container, hiveBackup);
-    await box.clear();
-    await folders.clear();
+    await _serve(restored, problem: problem);
     await StrategyImportExportService(container)
         .loadFromFileDrop([XFile(hiveBackup.path)]);
     hiveAgain =
         await _backup(container, File(path.join(onHive.path, 'h2.zip')));
     if (hiveAgain != fromHive) totals.changedByImport++;
   } finally {
+    LocalLibrary.source = const NoLocalLibrary();
+    await reference.close();
+    await restored.close();
     await Hive.close();
   }
 
@@ -284,6 +294,29 @@ Future<void> _oneStore(Directory store, Directory root, _Totals totals) async {
     await onHive.delete(recursive: true);
     await onStore.delete(recursive: true);
   }
+}
+
+Future<void> _serve(
+  LibraryStore store, {
+  List<StrategyData> strategies = const [],
+  List<Folder> folders = const [],
+  required void Function(String what) problem,
+}) async {
+  final migration = await migrateLibraryIntoStore(
+    store,
+    strategies: strategies,
+    folders: folders,
+  );
+  if (migration is! MigrationFinishedNow) {
+    problem('the copy into a store did not finish: $migration');
+  }
+  LocalLibrary.source = switch (await StoreLibrary.load(
+    store,
+    lost: (why) => problem('a store was lost: $why'),
+  )) {
+    StoreLibraryLoaded(:final library) => LibraryInStore(library),
+    StoreLibraryNotLoaded(:final why) => throw StateError(why),
+  };
 }
 
 Future<LibraryStore> _open(StorageEngine engine) async =>

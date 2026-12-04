@@ -29,7 +29,11 @@ import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/strategy/strategy_import_export.dart';
 import 'library_store/unit_harness.dart'
-    show closeStoreLibraries, storedStrategies, useStoreLibrary;
+    show
+        closeStoreLibraries,
+        reloadStoreLibrary,
+        storedStrategies,
+        useStoreLibrary;
 
 class _SignedOut extends AuthProvider {
   @override
@@ -253,7 +257,8 @@ void main() {
     });
   });
 
-  test('the library, a real .ica and a library backup round-trip it', () async {
+  test('a library reload, a real .ica and a library backup round-trip it',
+      () async {
     final directory = await Directory.systemTemp.createTemp('icarus-zone-');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -277,6 +282,7 @@ void main() {
     const box = storedStrategies;
     await MapThemeProfilesProvider.bootstrap();
     await box.put('zone-strategy', _strategy());
+    await reloadStoreLibrary();
     _expectShapes(box.get('zone-strategy')!);
 
     final service = StrategyImportExportService(container);

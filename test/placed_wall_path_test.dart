@@ -35,7 +35,11 @@ import 'package:icarus/strategy/strategy_import_export.dart';
 
 import 'desktop_4_6_3_adapters_test_support.dart';
 import 'library_store/unit_harness.dart'
-    show closeStoreLibraries, storedStrategies, useStoreLibrary;
+    show
+        closeStoreLibraries,
+        reloadStoreLibrary,
+        storedStrategies,
+        useStoreLibrary;
 
 const _wall = [Offset(40, -30), Offset(90, -35.5), Offset(120, -80)];
 
@@ -386,7 +390,8 @@ void main() {
     });
   });
 
-  test('the library, a real .ica and a library backup round-trip it', () async {
+  test('a library reload, a real .ica and a library backup round-trip it',
+      () async {
     final directory = await Directory.systemTemp.createTemp('icarus-wall-');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -410,6 +415,7 @@ void main() {
     const box = storedStrategies;
     await MapThemeProfilesProvider.bootstrap();
     await box.put('wall-strategy', _strategy());
+    await reloadStoreLibrary();
     _expectWalls(box.get('wall-strategy')!);
 
     final service = StrategyImportExportService(container);

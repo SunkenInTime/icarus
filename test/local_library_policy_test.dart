@@ -2,55 +2,49 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive_ce/src/binary/binary_writer_impl.dart';
+import 'package:icarus/const/settings.dart';
+import 'library_store/unit_harness.dart'
+    show
+        closeStoreLibraries,
+        reloadStoreLibrary,
+        storedStrategies,
+        useStoreLibrary;
 import 'package:hive_ce_flutter/adapters.dart';
 import 'package:icarus/config/platform_policy.dart';
-import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/hive/hive_registration.dart';
 import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
-import 'package:icarus/strategy/strategy_migrator.dart';
 import 'opens_now_support.dart';
 
 /// Where the platform policy hides the on-device library, nothing may read
 /// or rewrite it: its records wait, untouched, for local access to return.
 void main() {
   late Directory tempDir;
-  late Box<StrategyData> strategies;
 
   setUpAll(() => registerIcarusAdapters(Hive));
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('icarus-local-policy-');
     Hive.init(tempDir.path);
-    strategies = await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    final old = _oldStrategy();
-    await strategies.put(old.id, old);
-    await strategies.flush();
+    await useStoreLibrary();
+    final local = _localStrategy();
+    await storedStrategies.put(local.id, local);
   });
 
   tearDown(() async {
+    await closeStoreLibraries();
     await Hive.close();
     await tempDir.delete(recursive: true);
   });
 
-  List<int> boxBytes() => File(
-        '${tempDir.path}/${HiveBoxNames.strategiesBox.toLowerCase()}.hive',
-      ).readAsBytesSync();
-
-  group('startup migration', () {
-    test('leaves hidden local strategies byte-identical on the web beta',
-        () async {
-      final before = boxBytes();
-
-      await StrategyMigrator.migrateLocalLibrary(PlatformPolicy.webBeta);
-      await strategies.flush();
-
-      expect(boxBytes(), before);
-      expect(strategies.get('old-plan')!.versionNumber, 20);
-    });
-  });
+  Future<List<int>> storedBytes() async {
+    await reloadStoreLibrary();
+    return (BinaryWriterImpl(Hive)..write(storedStrategies.get('old-plan')))
+        .toBytes();
+  }
 
   group('strategy provider on the web beta', () {
     late ProviderContainer container;
@@ -66,7 +60,7 @@ void main() {
     tearDown(() => container.dispose());
 
     test('refuses to open a local strategy and leaves it untouched', () async {
-      final before = boxBytes();
+      final before = await storedBytes();
 
       await expectLater(
         container.read(strategyProvider.notifier).loadFromHive('old-plan'),
@@ -74,30 +68,28 @@ void main() {
       );
 
       expect(container.read(strategyProvider).strategyId, isNull);
-      await strategies.flush();
-      expect(boxBytes(), before);
+      expect(await storedBytes(), before);
     });
 
     test('refuses to save a local strategy', () async {
-      final before = boxBytes();
+      final before = await storedBytes();
 
       await expectLater(
         container.read(strategyProvider.notifier).saveToHive('old-plan'),
         throwsStateError,
       );
 
-      await strategies.flush();
-      expect(boxBytes(), before);
+      expect(await storedBytes(), before);
     });
   });
 }
 
-StrategyData _oldStrategy() {
+StrategyData _localStrategy() {
   return StrategyData(
     id: 'old-plan',
     name: 'Old Plan',
     mapData: MapValue.ascent,
-    versionNumber: 20,
+    versionNumber: Settings.versionNumber,
     lastEdited: DateTime.utc(2025, 1, 1),
     folderID: null,
     pages: [

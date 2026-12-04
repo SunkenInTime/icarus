@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
+import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/domain/folder.dart';
 import 'package:icarus/library_rows/folder_as_row.dart';
@@ -16,7 +17,6 @@ import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/library_store/stored_strategy.dart';
 import 'package:icarus/migrations/hidden_folder_repair.dart';
-import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus_library/icarus_library.dart';
@@ -92,9 +92,10 @@ Future<
   try {
     _useSupportDirectory(scratch);
     await openScratchHive(scratch);
-    const hive = LocalLibrary();
+    final strategyBox = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
+    final folderBox = Hive.box<Folder>(HiveBoxNames.foldersBox);
     final strategies = <Object, StrategyData>{
-      for (final (:key, :strategy) in hive.hiveStrategyRecords) key: strategy,
+      for (final key in strategyBox.keys) key as Object: strategyBox.get(key)!,
     };
     for (final strategy in [...strategies.values]) {
       final migrated = StrategyMigrator.migrateToCurrentVersion(
@@ -103,7 +104,7 @@ Future<
       if (migrated != strategy) strategies[migrated.id] = migrated;
     }
     final folders = <Object, Folder>{
-      for (final (:key, :folder) in hive.hiveFolderRecords) key: folder,
+      for (final key in folderBox.keys) key as Object: folderBox.get(key)!,
     };
     bool holdsFolder(String id) => folders.containsKey(id);
     for (final folder

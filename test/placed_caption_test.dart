@@ -34,7 +34,11 @@ import 'package:icarus/strategy/strategy_import_export.dart';
 
 import 'desktop_4_6_3_adapters_test_support.dart';
 import 'library_store/unit_harness.dart'
-    show closeStoreLibraries, storedStrategies, useStoreLibrary;
+    show
+        closeStoreLibraries,
+        reloadStoreLibrary,
+        storedStrategies,
+        useStoreLibrary;
 
 const _note = 'Plant behind the box\nhttps://youtu.be/9vxdjCd272k?t=330';
 
@@ -332,7 +336,8 @@ void main() {
 
   // Images are left out: a real export needs the picture's file. An image's
   // caption is held by the JSON and Hive tests above, which export reads.
-  test('the library, a real .ica and a library backup round-trip it', () async {
+  test('a library reload, a real .ica and a library backup round-trip it',
+      () async {
     final directory = await Directory.systemTemp.createTemp('icarus-caption-');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -356,6 +361,7 @@ void main() {
     const box = storedStrategies;
     await MapThemeProfilesProvider.bootstrap();
     await box.put('caption-strategy', _strategy());
+    await reloadStoreLibrary();
     _expectCaptions(box.get('caption-strategy')!);
 
     final service = StrategyImportExportService(container);
