@@ -3216,7 +3216,7 @@ Future<void> _run(Map<String, dynamic> step) async {
       final account = c.read(authProvider).user!.id;
       final key = '${Uri.encodeComponent(account)}|'
           '${Uri.encodeComponent(open)}|unreadable-$value';
-      await Hive.box<dynamic>(HiveBoxNames.strategyOutboxBox)
+      await (await Hive.openBox<dynamic>(HiveBoxNames.strategyOutboxBox))
           .put(key, 'not a record');
       _log('OLDOUTBOX wrote $key, a record this version cannot read; the '
           'old outbox reads it at the next launch');
@@ -4302,7 +4302,7 @@ Future<void> _run(Map<String, dynamic> step) async {
     case 'outboxWrites':
       if (value == true) {
         await Hive.openBox<dynamic>(HiveBoxNames.strategyOutboxBox);
-      } else {
+      } else if (Hive.isBoxOpen(HiveBoxNames.strategyOutboxBox)) {
         await Hive.box<dynamic>(HiveBoxNames.strategyOutboxBox).close();
       }
     case 'dropOpenPage':

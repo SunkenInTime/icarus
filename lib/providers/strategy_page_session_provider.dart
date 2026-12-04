@@ -2573,7 +2573,9 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
           ),
         CanvasNotShown() => null,
       };
-      if (desiredOpsByEntityKey != null) {
+      final viewOnly = ref.container.read(viewOnlyBecauseProvider);
+      if (desiredOpsByEntityKey != null &&
+          (viewOnly == null || viewOnly == NotOwnedReason.draining)) {
         await ref.read(strategyOpQueueProvider.notifier).syncDesiredOpsForPage(
               strategyPublicId: strategyId,
               pageId: activePageId,

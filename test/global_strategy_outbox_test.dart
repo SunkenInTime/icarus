@@ -192,17 +192,19 @@ void main() {
   test('active work waits for a background request then runs next', () async {
     final store = MemoryDurableStrategyOutboxStore();
     await store.put(_record(strategyId: 'closed-strategy', opId: 'closed'));
+    await store.put(_record(
+      strategyId: 'active-strategy',
+      opId: 'active',
+      elementId: 'active-element',
+    ).copyWith(updatedAt: DateTime(2026, 2)));
     final repository = _HeldFirstRepository();
     final container = _container(store: store, repository: repository);
     addTearDown(container.dispose);
     final notifier = container.read(strategyOpQueueProvider.notifier)
-      ..setActiveStrategy('active-strategy', accountId: 'account-a');
+      ..setCurrentAccount('account-a');
     await repository.firstStarted.future;
 
-    await notifier.enqueue(
-      _op(opId: 'active', elementId: 'active-element'),
-      flushImmediately: false,
-    );
+    notifier.setActiveStrategy('active-strategy', accountId: 'account-a');
     await Future<void>.delayed(const Duration(milliseconds: 220));
     expect(repository.calls, hasLength(1));
 
@@ -370,7 +372,12 @@ void main() {
 
   test('inactive failed writes remain account-visible and unreliable',
       () async {
-    final store = _FailingPutStore();
+    final store = _FailingPutStore(_holding(_record(
+      strategyId: 'failed-strategy',
+      opId: 'held',
+      elementId: 'failed-element',
+      status: DurableOutboxStatus.paused,
+    )));
     final repository = _RecordingRepository();
     final container = _container(store: store, repository: repository);
     addTearDown(container.dispose);
@@ -500,7 +507,6 @@ void main() {
     await store.put(_record(strategyId: 'offline-strategy', opId: 'offline'));
     final repository = _RecordingRepository();
     final container = ProviderContainer(overrides: [
-      oldPathTakesEditsProvider.overrideWithValue(true),
       durableStrategyOutboxStoreProvider.overrideWithValue(store),
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       authProvider.overrideWith(() => _ReadyAuthProvider('account-a')),
@@ -729,7 +735,13 @@ void main() {
   test('a deleted page drops work whose first save could not be verified',
       () async {
     final container = _container(
-      store: _FailingPutStore(),
+      store: _FailingPutStore(
+        _holding(_record(
+          strategyId: 'active',
+          opId: 'held',
+          status: DurableOutboxStatus.paused,
+        )),
+      ),
       repository: _RecordingRepository(),
       connected: () => false,
     );
@@ -873,7 +885,6 @@ void main() {
     final repository = _RecordingRepository();
     final auth = _MutableAuthProvider();
     final container = ProviderContainer(overrides: [
-      oldPathTakesEditsProvider.overrideWithValue(true),
       durableStrategyOutboxStoreProvider.overrideWithValue(store),
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       authProvider.overrideWith(() => auth),
@@ -901,7 +912,6 @@ ProviderContainer _container({
   AuthProvider Function()? createAuth,
 }) {
   return ProviderContainer(overrides: [
-    oldPathTakesEditsProvider.overrideWithValue(true),
     durableStrategyOutboxStoreProvider.overrideWithValue(store),
     convexStrategyRepositoryProvider.overrideWithValue(repository),
     authProvider.overrideWith(
@@ -938,6 +948,9 @@ DurableOutboxRecord _record({
     lastError: lastError,
   );
 }
+
+Map<String, Object?> _holding(DurableOutboxRecord record) =>
+    {record.storageKey: record.toJson()};
 
 ElementPatchOp _op({
   required String opId,
@@ -1055,6 +1068,8 @@ User _user(String accountId) => User(
 typedef _Call = ({String strategyId, List<StrategyOp> ops});
 
 class _FailingPutStore extends MemoryDurableStrategyOutboxStore {
+  _FailingPutStore([super.initialValues]);
+
   @override
   Future<void> put(DurableOutboxRecord record) async {
     throw StateError('disk write failed');

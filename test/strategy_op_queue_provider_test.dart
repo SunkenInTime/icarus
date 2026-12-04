@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:ui' show Locale;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +9,7 @@ import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/collab/field_merge.dart';
+import 'package:icarus/collab/page_changes.dart';
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
 import 'package:icarus/l10n/cloud_sync_error_text.dart';
@@ -51,7 +51,6 @@ void main() {
     }) {
       container?.dispose();
       container = ProviderContainer(overrides: [
-        oldPathTakesEditsProvider.overrideWithValue(true),
         durableStrategyOutboxStoreProvider.overrideWithValue(store),
         strategyOutboxSessionProvider.overrideWithValue(
           const StrategyOutboxSession(
@@ -113,20 +112,25 @@ void main() {
       String strategyId = 'strategy-1',
       String opId = 'op-1',
       int attempts = 0,
+      StrategyOp? op,
     }) {
-      final op = elementOp(opId: opId);
+      final saved = op ?? elementOp(opId: opId);
+      final pageChange = isPageChangeOp(saved);
       return DurableOutboxRecord(
         accountId: accountId,
         strategyPublicId: strategyId,
-        entityKey: const EntitySyncKey.element('page-1', 'element-1'),
+        entityKey: pageChange
+            ? const EntitySyncKey.pageChange('change-1')
+            : EntitySyncKey.forStrategyOp(saved)!,
         pending: PendingOp(
-          op: op,
+          op: saved,
           clientId: 'stable-client',
           attempts: attempts,
         ),
         status: status,
         createdAt: DateTime(2026),
         updatedAt: DateTime(2026),
+        pageChangeSequence: pageChange ? 1 : null,
       );
     }
 
@@ -134,8 +138,8 @@ void main() {
     tearDown(() => container?.dispose());
 
     test('restart after enqueue and before send restores the intent', () async {
-      final notifier = start();
-      await notifier.enqueue(elementOp(), flushImmediately: false);
+      await store.put(record(status: DurableOutboxStatus.queued));
+      start();
       expect(store.values, hasLength(1));
 
       start();
@@ -147,9 +151,9 @@ void main() {
 
     test('page descriptor mutation survives restart in the durable outbox',
         () async {
-      final notifier = start();
-      await notifier.enqueue(
-        const PageAddOp(
+      await store.put(record(
+        status: DurableOutboxStatus.queued,
+        op: const PageAddOp(
           opId: 'add-page',
           pagePublicId: 'page-2',
           payload: {
@@ -165,8 +169,8 @@ void main() {
           expectedStrategyRevision: 4,
           copyContentFromPagePublicId: 'page-1',
         ),
-        flushImmediately: false,
-      );
+      ));
+      start();
       expect(store.values, hasLength(1));
 
       start();
@@ -209,8 +213,8 @@ void main() {
     });
 
     test('strategy switch retains another page pending op', () async {
+      await store.put(record(status: DurableOutboxStatus.queued));
       final notifier = start();
-      await notifier.enqueue(elementOp());
       notifier.setActiveStrategy('strategy-2', accountId: 'account-a');
       expect(container!.read(strategyOpQueueProvider).pending, isEmpty);
       notifier.setActiveStrategy('strategy-1', accountId: 'account-a');
@@ -218,8 +222,8 @@ void main() {
     });
 
     test('sign-out and same-account recovery restores work', () async {
+      await store.put(record(status: DurableOutboxStatus.queued));
       final notifier = start();
-      await notifier.enqueue(elementOp());
       notifier.setActiveStrategy(null, accountId: null);
       expect(container!.read(strategyOpQueueProvider).pending, isEmpty);
       notifier.setActiveStrategy('strategy-1', accountId: 'account-a');
@@ -227,8 +231,8 @@ void main() {
     });
 
     test('different account cannot see or submit saved work', () async {
+      await store.put(record(status: DurableOutboxStatus.queued));
       final notifier = start();
-      await notifier.enqueue(elementOp());
       notifier.setActiveStrategy('strategy-1', accountId: 'account-b');
       expect(container!.read(strategyOpQueueProvider).pending, isEmpty);
       expect(store.values, hasLength(1));
@@ -646,8 +650,11 @@ void main() {
     });
 
     test('coalesces add and patch only after durable replacement', () async {
+      await store.put(record(
+        status: DurableOutboxStatus.queued,
+        op: elementOp(kind: StrategyOpKind.add),
+      ));
       final notifier = start();
-      await notifier.enqueue(elementOp(kind: StrategyOpKind.add));
       await notifier.enqueue(elementOp(opId: 'patch', value: 'b'));
       final pending = container!.read(strategyOpQueueProvider).pending.single;
       expect(pending.op.kind, StrategyOpKind.add);
@@ -658,8 +665,8 @@ void main() {
     });
 
     test('byte-for-byte equivalent work keeps its durable op ID', () async {
+      await store.put(record(status: DurableOutboxStatus.queued));
       final notifier = start();
-      await notifier.enqueue(elementOp(), flushImmediately: false);
       await notifier.enqueue(
         elementOp(opId: 'unused-equivalent-id'),
         flushImmediately: false,
@@ -671,8 +678,8 @@ void main() {
     });
 
     test('patch replacement gets a new durable op ID', () async {
+      await store.put(record(status: DurableOutboxStatus.queued));
       final notifier = start();
-      await notifier.enqueue(elementOp(), flushImmediately: false);
       await notifier.enqueue(
         elementOp(opId: 'desired-patch', value: 'b'),
         flushImmediately: false,
@@ -685,7 +692,6 @@ void main() {
     });
 
     test('reorder replacement gets a new durable op ID', () async {
-      final notifier = start();
       const first = PageReorderOp(
         opId: 'reorder-a',
         pagePublicId: 'page-1',
@@ -698,7 +704,8 @@ void main() {
         sortIndex: 3,
         expectedStrategyRevision: 2,
       );
-      await notifier.enqueue(first, flushImmediately: false);
+      await store.put(record(status: DurableOutboxStatus.queued, op: first));
+      final notifier = start();
       await notifier.enqueue(second, flushImmediately: false);
 
       final pending = container!.read(strategyOpQueueProvider).pending.single;
@@ -708,11 +715,11 @@ void main() {
 
     test('delete cancels a queued add and removes its durable record',
         () async {
+      await store.put(record(
+        status: DurableOutboxStatus.queued,
+        op: elementOp(kind: StrategyOpKind.add),
+      ));
       final notifier = start();
-      await notifier.enqueue(
-        elementOp(kind: StrategyOpKind.add),
-        flushImmediately: false,
-      );
       await notifier.enqueue(
         elementOp(opId: 'delete', kind: StrategyOpKind.delete),
         flushImmediately: false,
@@ -724,11 +731,11 @@ void main() {
 
     test('restoring after a queued delete creates new immutable work',
         () async {
+      await store.put(record(
+        status: DurableOutboxStatus.queued,
+        op: elementOp(opId: 'delete', kind: StrategyOpKind.delete),
+      ));
       final notifier = start();
-      await notifier.enqueue(
-        elementOp(opId: 'delete', kind: StrategyOpKind.delete),
-        flushImmediately: false,
-      );
       await notifier.enqueue(
         elementOp(opId: 'restore', kind: StrategyOpKind.add, value: 'restored'),
         flushImmediately: false,
@@ -770,60 +777,8 @@ void main() {
     });
   });
 
-  test('provider state waits for durable persistence before showing Syncing',
-      () async {
-    final store = _BlockingStore();
-    final container = ProviderContainer(overrides: [
-      oldPathTakesEditsProvider.overrideWithValue(true),
-      durableStrategyOutboxStoreProvider.overrideWithValue(store),
-      strategyOutboxSessionProvider.overrideWithValue(
-        const StrategyOutboxSession(
-          accountId: null,
-          isReady: false,
-          hasAuthIncident: false,
-        ),
-      ),
-    ]);
-    addTearDown(container.dispose);
-    final notifier = container.read(strategyOpQueueProvider.notifier)
-      ..setActiveStrategy('strategy-1', accountId: 'account-a');
-    container
-        .read(cloudCollabModeProvider.notifier)
-        .setForceLocalFallback(true);
-    final enqueue = notifier.enqueue(const ElementPatchOp(
-      opId: 'op-1',
-      elementPublicId: 'element-1',
-      pagePublicId: 'page-1',
-      payload: {'value': 'safe'},
-      expectedElementRevision: 1,
-    ));
-    await Future<void>.delayed(Duration.zero);
-    expect(container.read(strategyOpQueueProvider).pending, isEmpty);
-    store.allowWrite.complete();
-    await enqueue;
-    expect(container.read(strategyOpQueueProvider).pending, hasLength(1));
-  });
-
   test('replacement stays hidden until the durable record is written',
       () async {
-    final store = _BlockingReplacementStore();
-    final container = ProviderContainer(overrides: [
-      oldPathTakesEditsProvider.overrideWithValue(true),
-      durableStrategyOutboxStoreProvider.overrideWithValue(store),
-      strategyOutboxSessionProvider.overrideWithValue(
-        const StrategyOutboxSession(
-          accountId: null,
-          isReady: false,
-          hasAuthIncident: false,
-        ),
-      ),
-    ]);
-    addTearDown(container.dispose);
-    final notifier = container.read(strategyOpQueueProvider.notifier)
-      ..setActiveStrategy('strategy-1', accountId: 'account-a');
-    container
-        .read(cloudCollabModeProvider.notifier)
-        .setForceLocalFallback(true);
     const first = ElementPatchOp(
       opId: 'first',
       elementPublicId: 'element-1',
@@ -838,7 +793,24 @@ void main() {
       payload: {'value': 'b'},
       expectedElementRevision: 1,
     );
-    await notifier.enqueue(first, flushImmediately: false);
+    final store = _BlockingReplacementStore();
+    await store.put(_savedRecord(first));
+    final container = ProviderContainer(overrides: [
+      durableStrategyOutboxStoreProvider.overrideWithValue(store),
+      strategyOutboxSessionProvider.overrideWithValue(
+        const StrategyOutboxSession(
+          accountId: null,
+          isReady: false,
+          hasAuthIncident: false,
+        ),
+      ),
+    ]);
+    addTearDown(container.dispose);
+    final notifier = container.read(strategyOpQueueProvider.notifier)
+      ..setActiveStrategy('strategy-1', accountId: 'account-a');
+    container
+        .read(cloudCollabModeProvider.notifier)
+        .setForceLocalFallback(true);
 
     final replacement = notifier.enqueue(desired, flushImmediately: false);
     await Future<void>.delayed(Duration.zero);
@@ -923,60 +895,19 @@ void main() {
       expect(utf8.encode(serialized).length, greaterThan(serialized.length));
     });
 
-    test(
-        'an initial durable enqueue failure stays unreliable until the exact '
-        'record is rewritten', () async {
-      final store = _FirstPutFailureStore();
-      final container = _cloudQueueContainer(
-        store: store,
-        repository: _RecordingAckRepository(),
-      );
-      addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
-      const op = ElementPatchOp(
-        opId: 'initial-write-failure',
-        elementPublicId: 'element-1',
-        pagePublicId: 'page-1',
-        payload: {'value': 'unsaved'},
-        expectedElementRevision: 1,
-      );
-      const key = EntitySyncKey.element('page-1', 'element-1');
-
-      await notifier.enqueue(op, flushImmediately: false);
-
-      var current = container.read(strategyOpQueueProvider);
-      expect(current.attentionByEntityKey[key]!.pending.op, op);
-      expect(current.hasDurabilityFailure, isTrue);
-      expect(current.needsAttention, isTrue);
-      expect(current.outboxIsReliable, isFalse);
-      expect(current.lastError, contains('could not be saved'));
-      expect(store.values, isEmpty);
-
-      await notifier.enqueue(op, flushImmediately: false);
-
-      current = container.read(strategyOpQueueProvider);
-      expect(current.queuedByEntityKey, contains(key));
-      expect(current.hasDurabilityFailure, isFalse);
-      expect(current.outboxIsReliable, isTrue);
-      expect(current.lastError, isNull);
-      expect(store.load().records.single.pending.op.opId, op.opId);
-    });
-
     test('a lineup refused for another page stays saved and keeps that reason',
         () async {
       final store = MemoryDurableStrategyOutboxStore();
+      final lineup = _lineupAdd(opId: 'add-lineup', pageId: 'page-2');
+      final key = EntitySyncKey.forStrategyOp(lineup)!;
+      await store.put(_savedRecord(lineup));
       final container = _cloudQueueContainer(
         store: store,
         repository: _FailingLineupRepository(),
       );
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
-      final lineup = _lineupAdd(opId: 'add-lineup', pageId: 'page-2');
-      final key = EntitySyncKey.forStrategyOp(lineup)!;
+      final notifier = await _openHeld(container);
 
-      await notifier.enqueue(lineup, flushImmediately: false);
       await notifier.flushNow();
 
       final current = container.read(strategyOpQueueProvider);
@@ -997,6 +928,9 @@ void main() {
         'a lineup group refused for overlapping another stays saved and keeps '
         'that reason', () async {
       final store = MemoryDurableStrategyOutboxStore();
+      final lineup = _lineupAdd(opId: 'add-group');
+      final key = EntitySyncKey.forStrategyOp(lineup)!;
+      await store.put(_savedRecord(lineup));
       final container = _cloudQueueContainer(
         store: store,
         repository: _FailingLineupRepository(
@@ -1005,12 +939,8 @@ void main() {
         ),
       );
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
-      final lineup = _lineupAdd(opId: 'add-group');
-      final key = EntitySyncKey.forStrategyOp(lineup)!;
+      final notifier = await _openHeld(container);
 
-      await notifier.enqueue(lineup, flushImmediately: false);
       await notifier.flushNow();
 
       final current = container.read(strategyOpQueueProvider);
@@ -1055,18 +985,17 @@ void main() {
     test('undoing an edit to a refused lineup keeps why it was refused',
         () async {
       final store = MemoryDurableStrategyOutboxStore();
+      LineupAddOp lineup(String name) =>
+          _lineupAdd(opId: 'add-$name', name: name);
+      final key = EntitySyncKey.forStrategyOp(lineup('first'))!;
+      await store.put(_savedRecord(lineup('first')));
       final container = _cloudQueueContainer(
         store: store,
         repository: _FailingLineupRepository(),
       );
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
-      LineupAddOp lineup(String name) =>
-          _lineupAdd(opId: 'add-$name', name: name);
-      final key = EntitySyncKey.forStrategyOp(lineup('first'))!;
+      final notifier = await _openHeld(container);
 
-      await notifier.enqueue(lineup('first'), flushImmediately: false);
       await notifier.flushNow();
       await notifier.syncDesiredGenericOp(
         strategyPublicId: 'strategy-1',
@@ -1429,15 +1358,6 @@ void main() {
         () async {
       final store = MemoryDurableStrategyOutboxStore();
       final repository = _RecordingAckRepository();
-      var container = _cloudQueueContainer(
-        store: store,
-        repository: repository,
-      );
-      var notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
-      container
-          .read(cloudCollabModeProvider.notifier)
-          .setForceLocalFallback(true);
       final oversized = _largeElementPatch(
         opId: 'oversized',
         elementId: 'element-large',
@@ -1453,11 +1373,17 @@ void main() {
         serializedCloudOperationUtf8Bytes(oversized),
         greaterThan(maxCloudOperationBytes),
       );
-      await notifier.enqueue(oversized, flushImmediately: false);
-      await notifier.enqueue(valid, flushImmediately: false);
-      container
-          .read(cloudCollabModeProvider.notifier)
-          .setForceLocalFallback(false);
+      await store.put(_savedRecord(
+        oversized,
+        status: DurableOutboxStatus.attention,
+        lastError: cloudOperationTooLargeMessage,
+      ));
+      await store.put(_savedRecord(valid));
+      var container = _cloudQueueContainer(
+        store: store,
+        repository: repository,
+      );
+      var notifier = await _openHeld(container);
 
       await notifier.flushNow();
 
@@ -1496,13 +1422,6 @@ void main() {
     test('an over-wide array is parked before independent transport', () async {
       final store = MemoryDurableStrategyOutboxStore();
       final repository = _RecordingAckRepository();
-      final container = _cloudQueueContainer(
-        store: store,
-        repository: repository,
-      );
-      addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
       final wide = ElementPatchOp(
         opId: 'wide-array',
         elementPublicId: 'element-wide',
@@ -1519,17 +1438,24 @@ void main() {
         lessThan(maxCloudOperationBytes),
       );
       expect(cloudOperationExceedsPolicy(wide), isTrue);
-      await notifier.enqueue(wide, flushImmediately: false);
-      await notifier.enqueue(
-        const ElementPatchOp(
-          opId: 'wide-array-sibling',
-          elementPublicId: 'element-small',
-          pagePublicId: 'page-1',
-          payload: {'value': 'safe'},
-          expectedElementRevision: 1,
-        ),
-        flushImmediately: false,
+      await store.put(_savedRecord(
+        wide,
+        status: DurableOutboxStatus.attention,
+        lastError: cloudOperationTooLargeMessage,
+      ));
+      await store.put(_savedRecord(const ElementPatchOp(
+        opId: 'wide-array-sibling',
+        elementPublicId: 'element-small',
+        pagePublicId: 'page-1',
+        payload: {'value': 'safe'},
+        expectedElementRevision: 1,
+      )));
+      final container = _cloudQueueContainer(
+        store: store,
+        repository: repository,
       );
+      addTearDown(container.dispose);
+      final notifier = await _openHeld(container);
 
       await notifier.flushNow();
 
@@ -1543,105 +1469,6 @@ void main() {
       );
       expect(
           store.load().records.single.lastError, cloudOperationTooLargeMessage);
-    });
-
-    test('a failed oversized parking write blocks all transport and retries',
-        () async {
-      final store = _OversizedParkingFailureStore();
-      final repository = _RecordingAckRepository();
-      final container = _cloudQueueContainer(
-        store: store,
-        repository: repository,
-      );
-      addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
-      await notifier.enqueue(
-        _largeElementPatch(
-          opId: 'oversized-write-failure',
-          elementId: 'element-large',
-        ),
-        flushImmediately: false,
-      );
-      await notifier.enqueue(
-        const ElementPatchOp(
-          opId: 'independent-after-write-failure',
-          elementPublicId: 'element-small',
-          pagePublicId: 'page-1',
-          payload: {'value': 'safe'},
-          expectedElementRevision: 1,
-        ),
-        flushImmediately: false,
-      );
-
-      await notifier.flushNow();
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-
-      final current = container.read(strategyOpQueueProvider);
-      expect(repository.calls, isEmpty);
-      expect(current.outboxIsReliable, isFalse);
-      expect(current.hasDurabilityFailure, isTrue);
-      expect(
-        current.attentionByEntityKey,
-        contains(const EntitySyncKey.element('page-1', 'element-large')),
-      );
-      expect(
-        current.queuedByEntityKey,
-        contains(const EntitySyncKey.element('page-1', 'element-small')),
-      );
-      expect(current.lastError, contains('Nothing was sent'));
-      expect(store.attentionWrites, 1);
-    });
-
-    test('a missing durable oversized record blocks all transport', () async {
-      final store = _OversizedParkingFailureStore(dropBeforeThrow: true);
-      final repository = _RecordingAckRepository();
-      final container = _cloudQueueContainer(
-        store: store,
-        repository: repository,
-      );
-      addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
-      await notifier.enqueue(
-        _largeElementPatch(
-          opId: 'oversized-missing-record',
-          elementId: 'element-large',
-        ),
-        flushImmediately: false,
-      );
-      await notifier.enqueue(
-        const ElementPatchOp(
-          opId: 'independent-after-missing-record',
-          elementPublicId: 'element-small',
-          pagePublicId: 'page-1',
-          payload: {'value': 'safe'},
-          expectedElementRevision: 1,
-        ),
-        flushImmediately: false,
-      );
-
-      await notifier.flushNow();
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-
-      final current = container.read(strategyOpQueueProvider);
-      expect(repository.calls, isEmpty);
-      expect(current.outboxIsReliable, isFalse);
-      expect(current.hasDurabilityFailure, isTrue);
-      expect(
-        current.attentionByEntityKey,
-        contains(const EntitySyncKey.element('page-1', 'element-large')),
-      );
-      expect(
-        current.queuedByEntityKey,
-        contains(const EntitySyncKey.element('page-1', 'element-small')),
-      );
-      expect(current.lastError, contains('Nothing was sent'));
-      expect(
-        store.load().records.map((record) => record.pending.op.opId),
-        isNot(contains('oversized-missing-record')),
-      );
-      expect(store.attentionWrites, 1);
     });
 
     test(
@@ -1701,78 +1528,15 @@ void main() {
       expect(store.load().records, isEmpty);
     });
 
-    test('Use cloud clears an uncertain oversized first-write failure',
-        () async {
-      final store = _OversizedParkingFailureStore(dropBeforeThrow: true);
-      final container = _cloudQueueContainer(
-        store: store,
-        repository: _RecordingAckRepository(),
-      );
-      addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
-      const key = EntitySyncKey.element('page-1', 'element-large');
-      await notifier.enqueue(
-        _largeElementPatch(
-          opId: 'oversized-explicit-discard',
-          elementId: 'element-large',
-        ),
-        flushImmediately: false,
-      );
-      await notifier.flushNow();
-
-      var current = container.read(strategyOpQueueProvider);
-      expect(current.attentionByEntityKey, contains(key));
-      expect(current.hasDurabilityFailure, isTrue);
-      expect(current.outboxIsReliable, isFalse);
-      expect(store.load().records, isEmpty);
-
-      final discarded = await notifier.discardRejected({key});
-
-      expect(discarded, {key});
-      current = container.read(strategyOpQueueProvider);
-      expect(current.attentionByEntityKey, isEmpty);
-      expect(current.hasDurabilityFailure, isFalse);
-      expect(current.outboxIsReliable, isTrue);
-      expect(current.lastError, isNull);
-      expect(store.load().records, isEmpty);
-      expect(store.removalAttempts, 1);
-    });
-
-    test('Use cloud remains fail-closed when uncertain removal fails',
-        () async {
-      final store = _OversizedParkingFailureStore(failRemove: true);
-      final container = _cloudQueueContainer(
-        store: store,
-        repository: _RecordingAckRepository(),
-      );
-      addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
-      const key = EntitySyncKey.element('page-1', 'element-large');
-      await notifier.enqueue(
-        _largeElementPatch(
-          opId: 'oversized-failed-discard',
-          elementId: 'element-large',
-        ),
-        flushImmediately: false,
-      );
-      await notifier.flushNow();
-
-      final discarded = await notifier.discardRejected({key});
-
-      expect(discarded, isEmpty);
-      final current = container.read(strategyOpQueueProvider);
-      expect(current.attentionByEntityKey, contains(key));
-      expect(current.hasDurabilityFailure, isTrue);
-      expect(current.outboxIsReliable, isFalse);
-      expect(current.lastError, contains('could not be removed'));
-      expect(store.load().records, isEmpty);
-      expect(store.removalAttempts, 1);
-    });
-
     test('batches split below the conservative argument byte cap', () async {
       final store = MemoryDurableStrategyOutboxStore();
+      for (var index = 0; index < 20; index += 1) {
+        await store.put(_savedRecord(_largeElementPatch(
+          opId: 'batch-$index',
+          elementId: 'element-$index',
+          value: _repeat('x', 820 * 1024),
+        )));
+      }
       final repository = _RecordingAckRepository();
       final container = _cloudQueueContainer(
         store: store,
@@ -1784,16 +1548,6 @@ void main() {
           .setForceLocalFallback(true);
       final notifier = container.read(strategyOpQueueProvider.notifier)
         ..setActiveStrategy('strategy-1', accountId: 'account-a');
-      for (var index = 0; index < 20; index += 1) {
-        await notifier.enqueue(
-          _largeElementPatch(
-            opId: 'batch-$index',
-            elementId: 'element-$index',
-            value: _repeat('x', 820 * 1024),
-          ),
-          flushImmediately: false,
-        );
-      }
       final allOps = container
           .read(strategyOpQueueProvider)
           .queuedByEntityKey
@@ -1840,19 +1594,18 @@ void main() {
     test('an oversized same-entity successor is retained in attention',
         () async {
       final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(_elementPatch(
+        opId: 'safe-predecessor',
+        value: 'safe',
+        expectedRevision: 1,
+      )));
       final repository = _SequencedAckRepository();
       var container = _cloudQueueContainer(
         store: store,
         repository: repository,
       );
-      var notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
+      var notifier = await _openHeld(container);
       const key = EntitySyncKey.element('page-1', 'element-1');
-      await notifier.enqueue(_elementPatch(
-        opId: 'safe-predecessor',
-        value: 'safe',
-        expectedRevision: 1,
-      ));
       final firstFlush = notifier.flushNow();
       await repository.firstStarted.future;
       final oversizedSuccessor = _largeElementPatch(
@@ -1909,18 +1662,7 @@ void main() {
     test('a valid successor behind an oversized predecessor can land',
         () async {
       final store = MemoryDurableStrategyOutboxStore();
-      final repository = _RecordingAckRepository();
-      var container = _cloudQueueContainer(
-        store: store,
-        repository: repository,
-      );
-      container
-          .read(cloudCollabModeProvider.notifier)
-          .setForceLocalFallback(true);
-      var notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
-      const key = EntitySyncKey.element('page-1', 'element-1');
-      await notifier.enqueue(
+      await store.put(_savedRecord(
         ElementAddOp(
           opId: 'oversized-predecessor',
           elementPublicId: 'element-1',
@@ -1932,8 +1674,20 @@ void main() {
           },
           sortIndex: 0,
         ),
-        flushImmediately: false,
+        status: DurableOutboxStatus.attention,
+        lastError: cloudOperationTooLargeMessage,
+      ));
+      final repository = _RecordingAckRepository();
+      var container = _cloudQueueContainer(
+        store: store,
+        repository: repository,
       );
+      container
+          .read(cloudCollabModeProvider.notifier)
+          .setForceLocalFallback(true);
+      var notifier = container.read(strategyOpQueueProvider.notifier)
+        ..setActiveStrategy('strategy-1', accountId: 'account-a');
+      const key = EntitySyncKey.element('page-1', 'element-1');
       await notifier.flushNow();
       await notifier.syncDesiredOpsForPage(
         strategyPublicId: 'strategy-1',
@@ -1990,15 +1744,14 @@ void main() {
   group('acknowledgement persistence recovery', () {
     test('accepted ack remove failure restores the batch for retry', () async {
       final store = _OneShotAckFailureStore(failRemove: true);
+      await store.put(_savedRecord(_cloudElementOp()));
       final container = _cloudQueueContainer(
         store: store,
         repository: _AckRepository(reject: false),
       );
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
+      final notifier = await _openHeld(container);
 
-      await notifier.enqueue(_cloudElementOp(), flushImmediately: false);
       await notifier.flushNow();
 
       _expectBatchRestored(container, store);
@@ -2006,15 +1759,14 @@ void main() {
 
     test('rejected ack put failure restores the batch for retry', () async {
       final store = _OneShotAckFailureStore(failAttentionPut: true);
+      await store.put(_savedRecord(_cloudElementOp()));
       final container = _cloudQueueContainer(
         store: store,
         repository: _AckRepository(reject: true),
       );
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
+      final notifier = await _openHeld(container);
 
-      await notifier.enqueue(_cloudElementOp(), flushImmediately: false);
       await notifier.flushNow();
 
       _expectBatchRestored(container, store);
@@ -2025,21 +1777,20 @@ void main() {
     test('rebases and sends the final side after an in-flight side patch',
         () async {
       final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(_pageSideOp(
+        opId: 'defense',
+        isAttack: false,
+        expectedRevision: 1,
+      )));
       final repository = _SequencedAckRepository();
       final container = _cloudQueueContainer(
         store: store,
         repository: repository,
       );
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
+      final notifier = await _openHeld(container);
       const key = EntitySyncKey.pageDescriptor('page-1');
 
-      await notifier.enqueue(_pageSideOp(
-        opId: 'defense',
-        isAttack: false,
-        expectedRevision: 1,
-      ));
       final firstFlush = notifier.flushNow();
       await repository.firstStarted.future;
 
@@ -2094,20 +1845,19 @@ void main() {
     test('restart replays the predecessor before its durable final side',
         () async {
       final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(_pageSideOp(
+        opId: 'defense-before-restart',
+        isAttack: false,
+        expectedRevision: 4,
+      )));
       final firstRepository = _SequencedAckRepository();
       var container = _cloudQueueContainer(
         store: store,
         repository: firstRepository,
       );
-      var notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
+      var notifier = await _openHeld(container);
       const key = EntitySyncKey.pageDescriptor('page-1');
 
-      await notifier.enqueue(_pageSideOp(
-        opId: 'defense-before-restart',
-        isAttack: false,
-        expectedRevision: 4,
-      ));
       unawaited(notifier.flushNow());
       await firstRepository.firstStarted.future;
       await notifier.syncDesiredOpsForPage(
@@ -2166,21 +1916,20 @@ void main() {
     test('keeps an element successor behind its in-flight predecessor',
         () async {
       final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(_elementPatch(
+        opId: 'first-edit',
+        value: 'first',
+        expectedRevision: 1,
+      )));
       final repository = _SequencedAckRepository();
       final container = _cloudQueueContainer(
         store: store,
         repository: repository,
       );
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
+      final notifier = await _openHeld(container);
       const key = EntitySyncKey.element('page-1', 'element-1');
 
-      await notifier.enqueue(_elementPatch(
-        opId: 'first-edit',
-        value: 'first',
-        expectedRevision: 1,
-      ));
       final firstFlush = notifier.flushNow();
       await repository.firstStarted.future;
 
@@ -2239,21 +1988,20 @@ void main() {
     test('a replayed predecessor rebases its successor where it was applied',
         () async {
       final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(_elementPatch(
+        opId: 'first-edit',
+        value: 'first',
+        expectedRevision: 1,
+      )));
       final repository = _SequencedAckRepository();
       final container = _cloudQueueContainer(
         store: store,
         repository: repository,
       );
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
+      final notifier = await _openHeld(container);
       const key = EntitySyncKey.element('page-1', 'element-1');
 
-      await notifier.enqueue(_elementPatch(
-        opId: 'first-edit',
-        value: 'first',
-        expectedRevision: 1,
-      ));
       final firstFlush = notifier.flushNow();
       await repository.firstStarted.future;
       await notifier.syncDesiredOpsForPage(
@@ -2317,20 +2065,19 @@ void main() {
     test('restart replays an element predecessor before its successor',
         () async {
       final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(_elementPatch(
+        opId: 'first-before-restart',
+        value: 'first',
+        expectedRevision: 4,
+      )));
       final firstRepository = _SequencedAckRepository();
       var container = _cloudQueueContainer(
         store: store,
         repository: firstRepository,
       );
-      var notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
+      var notifier = await _openHeld(container);
       const key = EntitySyncKey.element('page-1', 'element-1');
 
-      await notifier.enqueue(_elementPatch(
-        opId: 'first-before-restart',
-        value: 'first',
-        expectedRevision: 4,
-      ));
       unawaited(notifier.flushNow());
       await firstRepository.firstStarted.future;
       await notifier.syncDesiredOpsForPage(
@@ -2391,18 +2138,17 @@ void main() {
           () async {
         final store = MemoryDurableStrategyOutboxStore();
         const key = EntitySyncKey.element('page-1', 'element-1');
+        await store.put(_savedRecord(_elementPatch(
+          opId: 'first',
+          value: 'first',
+          expectedRevision: 4,
+        )));
         final firstRepository = _SequencedAckRepository();
         var container = _cloudQueueContainer(
           store: store,
           repository: firstRepository,
         );
-        var notifier = container.read(strategyOpQueueProvider.notifier)
-          ..setActiveStrategy('strategy-1', accountId: 'account-a');
-        await notifier.enqueue(_elementPatch(
-          opId: 'first',
-          value: 'first',
-          expectedRevision: 4,
-        ));
+        var notifier = await _openHeld(container);
         Future<void> editAgain() => notifier.syncDesiredOpsForPage(
               strategyPublicId: 'strategy-1',
               pageId: 'page-1',
@@ -2498,17 +2244,17 @@ void main() {
 
     test('work sent before the canvas was drawn fresh lands restored',
         () async {
+      final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(
+        _elementPatch(opId: 'first', value: 'first', expectedRevision: 4),
+      ));
       final repository = _SequencedAckRepository();
       final container = _cloudQueueContainer(
-        store: MemoryDurableStrategyOutboxStore(),
+        store: store,
         repository: repository,
       );
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
-      await notifier.enqueue(
-        _elementPatch(opId: 'first', value: 'first', expectedRevision: 4),
-      );
+      final notifier = await _openHeld(container);
       unawaited(notifier.flushNow());
       await repository.firstStarted.future;
       // The user leaves for a local strategy and comes back: the queue
@@ -2601,15 +2347,15 @@ void main() {
     test('an ack stored after the canvas is drawn fresh lands restored',
         () async {
       final store = _GatedRemoveStore();
+      await store.put(_savedRecord(
+        _elementPatch(opId: 'edit', value: 'edit', expectedRevision: 1),
+      ));
       final repository = _SequencedAckRepository();
       final container =
           _cloudQueueContainer(store: store, repository: repository);
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
-      await notifier.enqueue(
-        _elementPatch(opId: 'edit', value: 'edit', expectedRevision: 1),
-      );
+      final notifier = await _openHeld(container)
+        ..noteDrawnWork(['edit']);
       unawaited(notifier.flushNow());
       await repository.firstStarted.future;
       repository.completeFirst(const AppliedOpAck(opId: 'edit', revision: 2));
@@ -2625,70 +2371,18 @@ void main() {
       expect(acked.single.restored, isTrue);
     });
 
-    test(
-        'an edit drawn fresh after a reset during an ack is not taken as '
-        'made behind the acked change', () async {
-      final store = _GatedRemoveStore();
-      final repository = _SequencedAckRepository();
-      final container =
-          _cloudQueueContainer(store: store, repository: repository);
-      addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
-      Map<String, dynamic> agent(String position, String weapon) => {
-            'kind': 'agent',
-            'payloadVersion': 1,
-            'data': {'id': 'element-1', 'position': position, 'weapon': weapon},
-          };
-      await notifier.enqueue(ElementPatchOp(
-        opId: 'move',
-        elementPublicId: 'element-1',
-        pagePublicId: 'page-1',
-        payload: agent('B', 'none'),
-        sortIndex: 0,
-        expectedElementRevision: 1,
-        merge: const FieldMerge(fields: ['position'], base: {'position': 'A'}),
-      ));
-      unawaited(notifier.flushNow());
-      await repository.firstStarted.future;
-      repository.completeFirst(const AppliedOpAck(opId: 'move', revision: 2));
-      await store.removeStarted.future;
-      // The strategy is opened again while the move's answer is stored: the
-      // canvas is drawn fresh from a read that still shows A, and the user
-      // changes only the weapon.
-      notifier.forgetCanvasWork();
-      store.releaseRemove.complete();
-      await Future<void>.delayed(Duration.zero);
-      await notifier.enqueue(ElementPatchOp(
-        opId: 'weapon',
-        elementPublicId: 'element-1',
-        pagePublicId: 'page-1',
-        payload: agent('A', 'vandal'),
-        sortIndex: 0,
-        expectedElementRevision: 1,
-        merge: const FieldMerge(fields: ['weapon'], base: {'weapon': 'none'}),
-      ));
-      unawaited(notifier.flushNow());
-      await repository.secondStarted.future;
-
-      // The weapon change names only the weapon: it must not write A over
-      // the move this canvas never showed.
-      final sent = repository.calls[1].single;
-      expect(sent.merge!.fields, ['weapon']);
-      repository.completeSecond(AppliedOpAck(opId: sent.opId, revision: 3));
-    });
-
     test('discarding refused work forgets it as the canvas\'s', () async {
+      final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(
+        _elementPatch(opId: 'edit', value: 'edit', expectedRevision: 1),
+      ));
       final container = _cloudQueueContainer(
-        store: MemoryDurableStrategyOutboxStore(),
+        store: store,
         repository: _AckRepository(reject: true),
       );
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
-      await notifier.enqueue(
-        _elementPatch(opId: 'edit', value: 'edit', expectedRevision: 1),
-      );
+      final notifier = await _openHeld(container)
+        ..noteDrawnWork(['edit']);
       await notifier.flushNow();
       const key = EntitySyncKey.element('page-1', 'element-1');
       expect(
@@ -2703,21 +2397,20 @@ void main() {
     test('rejected predecessor leaves its element successor in attention',
         () async {
       final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(_elementPatch(
+        opId: 'conflicting-first',
+        value: 'first',
+        expectedRevision: 1,
+      )));
       final repository = _SequencedAckRepository();
       final container = _cloudQueueContainer(
         store: store,
         repository: repository,
       );
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
+      final notifier = await _openHeld(container);
       const key = EntitySyncKey.element('page-1', 'element-1');
 
-      await notifier.enqueue(_elementPatch(
-        opId: 'conflicting-first',
-        value: 'first',
-        expectedRevision: 1,
-      ));
       final firstFlush = notifier.flushNow();
       await repository.firstStarted.future;
       await notifier.syncDesiredOpsForPage(
@@ -2803,23 +2496,22 @@ void main() {
 
     test('promotes an edit after an element add as a patch', () async {
       final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(const ElementAddOp(
+        opId: 'element-add-in-flight',
+        elementPublicId: 'element-1',
+        pagePublicId: 'page-1',
+        payload: {'value': 'first'},
+        sortIndex: 0,
+      )));
       final repository = _SequencedAckRepository();
       final container = _cloudQueueContainer(
         store: store,
         repository: repository,
       );
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
+      final notifier = await _openHeld(container);
       const key = EntitySyncKey.element('page-1', 'element-1');
 
-      await notifier.enqueue(const ElementAddOp(
-        opId: 'element-add-in-flight',
-        elementPublicId: 'element-1',
-        pagePublicId: 'page-1',
-        payload: {'value': 'first'},
-        sortIndex: 0,
-      ));
       final firstFlush = notifier.flushNow();
       await repository.firstStarted.future;
       await notifier.syncDesiredOpsForPage(
@@ -2855,14 +2547,18 @@ void main() {
 
     test('promotes an edit after a lineup add as a patch', () async {
       final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(_lineupAdd(
+        opId: 'lineup-add-in-flight',
+        id: 'lineup-1',
+        name: 'first',
+      )));
       final repository = _SequencedAckRepository();
       final container = _cloudQueueContainer(
         store: store,
         repository: repository,
       );
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
+      final notifier = await _openHeld(container);
       const key = EntitySyncKey.lineup('page-1', 'lineup-1');
 
       final successor = _lineupAdd(
@@ -2871,11 +2567,6 @@ void main() {
         name: 'second',
       );
 
-      await notifier.enqueue(_lineupAdd(
-        opId: 'lineup-add-in-flight',
-        id: 'lineup-1',
-        name: 'first',
-      ));
       final firstFlush = notifier.flushNow();
       await repository.firstStarted.future;
       await notifier.syncDesiredOpsForPage(
@@ -2904,22 +2595,21 @@ void main() {
 
     test('keeps a restore add after an accepted element delete', () async {
       final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(const ElementDeleteOp(
+        opId: 'element-delete-in-flight',
+        elementPublicId: 'element-1',
+        pagePublicId: 'page-1',
+        expectedElementRevision: 1,
+      )));
       final repository = _SequencedAckRepository();
       final container = _cloudQueueContainer(
         store: store,
         repository: repository,
       );
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
+      final notifier = await _openHeld(container);
       const key = EntitySyncKey.element('page-1', 'element-1');
 
-      await notifier.enqueue(const ElementDeleteOp(
-        opId: 'element-delete-in-flight',
-        elementPublicId: 'element-1',
-        pagePublicId: 'page-1',
-        expectedElementRevision: 1,
-      ));
       final firstFlush = notifier.flushNow();
       await repository.firstStarted.future;
       await notifier.syncDesiredOpsForPage(
@@ -2956,23 +2646,22 @@ void main() {
 
     test('keeps a final element delete behind an in-flight add', () async {
       final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(const ElementAddOp(
+        opId: 'element-add-in-flight',
+        elementPublicId: 'element-1',
+        pagePublicId: 'page-1',
+        payload: {'value': 'first'},
+        sortIndex: 0,
+      )));
       final repository = _SequencedAckRepository();
       final container = _cloudQueueContainer(
         store: store,
         repository: repository,
       );
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
+      final notifier = await _openHeld(container);
       const key = EntitySyncKey.element('page-1', 'element-1');
 
-      await notifier.enqueue(const ElementAddOp(
-        opId: 'element-add-in-flight',
-        elementPublicId: 'element-1',
-        pagePublicId: 'page-1',
-        payload: {'value': 'first'},
-        sortIndex: 0,
-      ));
       final firstFlush = notifier.flushNow();
       await repository.firstStarted.future;
 
@@ -3026,21 +2715,20 @@ void main() {
 
     test('keeps a final lineup delete behind an in-flight add', () async {
       final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(_lineupAdd(
+        opId: 'lineup-add-in-flight',
+        id: 'lineup-1',
+        name: 'first',
+      )));
       final repository = _SequencedAckRepository();
       final container = _cloudQueueContainer(
         store: store,
         repository: repository,
       );
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
+      final notifier = await _openHeld(container);
       const key = EntitySyncKey.lineup('page-1', 'lineup-1');
 
-      await notifier.enqueue(_lineupAdd(
-        opId: 'lineup-add-in-flight',
-        id: 'lineup-1',
-        name: 'first',
-      ));
       final firstFlush = notifier.flushNow();
       await repository.firstStarted.future;
 
@@ -3097,16 +2785,15 @@ void main() {
       MemoryDurableStrategyOutboxStore store,
       List<StrategyOp> ops,
     ) async {
+      for (final op in ops) {
+        await store.put(_savedRecord(op));
+      }
       final container = _cloudQueueContainer(
         store: store,
         repository: repository,
       );
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
-      for (final op in ops) {
-        await notifier.enqueue(op, flushImmediately: false);
-      }
+      final notifier = await _openHeld(container);
       await notifier.flushNow();
       await _settle();
 
@@ -3280,107 +2967,6 @@ void main() {
     });
 
     test(
-        'work deleted on both sides is settled, and keep mine cannot revive it',
-        () async {
-      final store = MemoryDurableStrategyOutboxStore();
-      final repository = _TombstoneRepository();
-      const elementPatch = ElementPatchOp(
-        opId: 'move-element',
-        elementPublicId: 'element-1',
-        pagePublicId: 'page-1',
-        payload: {'value': 'moved'},
-        sortIndex: 4,
-        expectedElementRevision: 1,
-      );
-      final lineupPatch = LineupPatchOp(
-        opId: 'move-lineup',
-        lineupPublicId: 'k',
-        pagePublicId: 'page-1',
-        payload: _lineupAdd(opId: 'unused', name: 'moved').payload,
-        sortIndex: 3,
-        expectedLineupRevision: 1,
-      );
-      // Refused alongside them, and not deleted on the canvas.
-      const unrelatedPatch = ElementPatchOp(
-        opId: 'move-other',
-        elementPublicId: 'element-2',
-        pagePublicId: 'page-1',
-        payload: {'value': 'other'},
-        sortIndex: 5,
-        expectedElementRevision: 1,
-      );
-      final elementKey = EntitySyncKey.forStrategyOp(elementPatch)!;
-      final lineupKey = EntitySyncKey.forStrategyOp(lineupPatch)!;
-      final unrelatedKey = EntitySyncKey.forStrategyOp(unrelatedPatch)!;
-      final (container, notifier) = await refused(
-        repository,
-        store,
-        [elementPatch, lineupPatch, unrelatedPatch],
-      );
-
-      // The user deleted element-1 and lineup k on the canvas.
-      final settled = await notifier.settleAttention({elementKey, lineupKey});
-
-      expect(settled, {elementKey, lineupKey});
-      expect(
-        container.read(strategyOpQueueProvider).attentionByEntityKey.keys,
-        [unrelatedKey],
-      );
-      expect(
-        [for (final record in store.load().records) record.entityKey],
-        [unrelatedKey],
-      );
-
-      // Keep mine brings back only the work still in attention.
-      await notifier.retryRejected(flushImmediately: false);
-      expect(
-        container.read(strategyOpQueueProvider).queuedByEntityKey.keys,
-        [unrelatedKey],
-      );
-      await notifier.flushNow();
-      await _settle();
-      expect(repository.restored.keys, ['element-2']);
-      expect(repository.calls, hasLength(2));
-      expect(
-        [for (final op in repository.calls.last) op.entityPublicId],
-        ['element-2'],
-      );
-
-      // Settling adopts nothing from the server: a later edit to a settled
-      // entity is queued and sent as any other.
-      const restore = ElementAddOp(
-        opId: 'add-again',
-        elementPublicId: 'element-1',
-        pagePublicId: 'page-1',
-        payload: {'value': 'again'},
-        sortIndex: 4,
-        expectedElementRevision: 2,
-      );
-      await notifier.syncDesiredOpsForPage(
-        strategyPublicId: 'strategy-1',
-        pageId: 'page-1',
-        desiredOpsByEntityKey: {elementKey: restore},
-        clearMissing: false,
-      );
-      expect(
-        container
-            .read(strategyOpQueueProvider)
-            .queuedByEntityKey[elementKey]!
-            .pending
-            .op
-            .payload,
-        {'value': 'again'},
-      );
-      await notifier.flushNow();
-      await _settle();
-      expect(repository.restored.keys, ['element-2', 'element-1']);
-      final current = container.read(strategyOpQueueProvider);
-      expect(current.attentionByEntityKey, isEmpty);
-      expect(current.queuedByEntityKey, isEmpty);
-      expect(store.load().records, isEmpty);
-    });
-
-    test(
         'work deleted on both sides stays in attention when its refusal was '
         'not a deletion', () async {
       final store = MemoryDurableStrategyOutboxStore();
@@ -3407,15 +2993,14 @@ void main() {
       );
       final elementKey = EntitySyncKey.forStrategyOp(elementPatch)!;
       final lineupKey = EntitySyncKey.forStrategyOp(staleAdd)!;
+      await store.put(_savedRecord(elementPatch));
+      await store.put(_savedRecord(staleAdd));
       final container = _cloudQueueContainer(
         store: store,
         repository: repository,
       );
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
-      await notifier.enqueue(elementPatch, flushImmediately: false);
-      await notifier.enqueue(staleAdd, flushImmediately: false);
+      final notifier = await _openHeld(container);
       await notifier.flushNow();
       await _settle();
       expect(
@@ -3585,6 +3170,7 @@ void main() {
 
     test('holds the work, uncounted, however often it is refused', () async {
       final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(_cloudElementOp()));
       final repository = _UpgradeRequiredRepository();
       // Each start is a reload into a build the server still refuses; more
       // starts than the pause limit allows failures.
@@ -3593,9 +3179,7 @@ void main() {
           store: store,
           repository: repository,
         );
-        final notifier = container.read(strategyOpQueueProvider.notifier)
-          ..setActiveStrategy('strategy-1', accountId: 'account-a');
-        if (start == 0) await notifier.enqueue(_cloudElementOp());
+        final notifier = await _openHeld(container);
         await notifier.flushNow();
         await _settle();
         // Held after the refusal: no second send in this process.
@@ -3696,15 +3280,14 @@ void main() {
     test('sends the held work once the server accepts this build again',
         () async {
       final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(_cloudElementOp()));
       final repository = _UpgradeRequiredRepository();
       final container = _cloudQueueContainer(
         store: store,
         repository: repository,
       );
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
-      await notifier.enqueue(_cloudElementOp());
+      final notifier = await _openHeld(container);
       await notifier.flushNow();
       await _settle();
       expect(container.read(clientUpgradeRequiredProvider), isTrue);
@@ -3748,13 +3331,12 @@ void main() {
     );
 
     /// A queue sending to [repository], connected while [online] holds.
-    (ProviderContainer, StrategyOpQueueNotifier) open(
+    Future<(ProviderContainer, StrategyOpQueueNotifier)> open(
       DurableStrategyOutboxStore store,
       ConvexStrategyRepository repository,
       StateProvider<bool> online,
-    ) {
+    ) async {
       final container = ProviderContainer(overrides: [
-        oldPathTakesEditsProvider.overrideWithValue(true),
         durableStrategyOutboxStoreProvider.overrideWithValue(store),
         convexStrategyRepositoryProvider.overrideWithValue(repository),
         authProvider.overrideWith(_CloudReadyAuthProvider.new),
@@ -3762,34 +3344,17 @@ void main() {
             .overrideWith((ref) => ref.watch(online)),
       ]);
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
-      return (container, notifier);
+      return (container, await _openHeld(container));
     }
-
-    test('work made and sent while connected wins as the last write', () async {
-      final online = StateProvider<bool>((ref) => true);
-      final repository = _ScriptedRepository();
-      final (_, notifier) =
-          open(MemoryDurableStrategyOutboxStore(), repository, online);
-
-      await notifier.enqueue(patch('op-1'), flushImmediately: false);
-      await notifier.enqueue(delete, flushImmediately: false);
-      await notifier.flushNow();
-
-      final sent = repository.calls.expand((batch) => batch).toList();
-      expect(sent.whereType<ElementPatchOp>().single.merge?.base, isNull);
-      expect(sent.whereType<ElementDeleteOp>().single.lastWriterWins, isTrue);
-    });
 
     test('work queued while disconnected carries its base', () async {
       final online = StateProvider<bool>((ref) => false);
       final repository = _ScriptedRepository();
-      final (container, notifier) =
-          open(MemoryDurableStrategyOutboxStore(), repository, online);
+      final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(patch('op-1')));
+      await store.put(_savedRecord(delete));
+      final (container, notifier) = await open(store, repository, online);
 
-      await notifier.enqueue(patch('op-1'), flushImmediately: false);
-      await notifier.enqueue(delete, flushImmediately: false);
       container.read(online.notifier).state = true;
       await notifier.flushNow();
 
@@ -3799,33 +3364,15 @@ void main() {
       expect(sent.whereType<ElementDeleteOp>().single.lastWriterWins, isFalse);
     });
 
-    test('a disconnect before sending turns live work into checked work',
-        () async {
-      final online = StateProvider<bool>((ref) => true);
-      final repository = _ScriptedRepository();
-      final (container, notifier) =
-          open(MemoryDurableStrategyOutboxStore(), repository, online);
-
-      await notifier.enqueue(patch('op-1'), flushImmediately: false);
-      container.read(online.notifier).state = false;
-      await Future<void>.delayed(Duration.zero);
-      container.read(online.notifier).state = true;
-      await notifier.flushNow();
-
-      expect(
-        repository.calls.single.single.merge?.base,
-        {'isAlly': true},
-      );
-    });
-
     test('an edit folded into work that waited offline stays checked',
         () async {
       final online = StateProvider<bool>((ref) => false);
       final repository = _ScriptedRepository();
-      final (container, notifier) =
-          open(MemoryDurableStrategyOutboxStore(), repository, online);
+      final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(patch('op-1')));
+      final (container, notifier) = await open(store, repository, online);
+      notifier.noteDrawnWork(['op-1']);
 
-      await notifier.enqueue(patch('op-1'), flushImmediately: false);
       container.read(online.notifier).state = true;
       await notifier.enqueue(patch('op-2', isAlly: true),
           flushImmediately: false);
@@ -3837,12 +3384,10 @@ void main() {
     test('work recovered after a restart carries its base', () async {
       final online = StateProvider<bool>((ref) => true);
       final store = MemoryDurableStrategyOutboxStore();
-      final (first, firstQueue) = open(store, _ScriptedRepository(), online);
-      await firstQueue.enqueue(patch('op-1'), flushImmediately: false);
-      first.dispose();
+      await store.put(_savedRecord(patch('op-1')));
 
       final repository = _ScriptedRepository();
-      final (_, notifier) = open(store, repository, online);
+      final (_, notifier) = await open(store, repository, online);
       await notifier.flushNow();
       // The restored queue drains in the background.
       for (var i = 0; i < 20 && repository.calls.isEmpty; i++) {
@@ -3861,9 +3406,9 @@ void main() {
       final online = StateProvider<bool>((ref) => false);
       final repository =
           _ScriptedRepository(refusals: [OpRejectionReason.fieldConflict]);
-      final (container, notifier) =
-          open(MemoryDurableStrategyOutboxStore(), repository, online);
-      await notifier.enqueue(patch('op-1'), flushImmediately: false);
+      final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(patch('op-1')));
+      final (container, notifier) = await open(store, repository, online);
       container.read(online.notifier).state = true;
       await notifier.flushNow();
       expect(container.read(strategyOpQueueProvider).attentionByEntityKey,
@@ -3885,9 +3430,9 @@ void main() {
       final online = StateProvider<bool>((ref) => true);
       final repository =
           _ScriptedRepository(refusals: [OpRejectionReason.mergeInvalid]);
-      final (container, notifier) =
-          open(MemoryDurableStrategyOutboxStore(), repository, online);
-      await notifier.enqueue(patch('op-1'), flushImmediately: false);
+      final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(patch('op-1')));
+      final (container, notifier) = await open(store, repository, online);
       await notifier.flushNow();
 
       await notifier.retryRejected(flushImmediately: false);
@@ -3905,9 +3450,10 @@ void main() {
       final store = MemoryDurableStrategyOutboxStore();
       final gate = Completer<void>();
       final repository = _ScriptedRepository(hold: gate);
-      final (container, notifier) = open(store, repository, online);
+      await store.put(_savedRecord(patch('op-1')));
+      final (container, notifier) = await open(store, repository, online);
+      notifier.noteDrawnWork(['op-1']);
       // Queued offline, so both stay checked.
-      await notifier.enqueue(patch('op-1'), flushImmediately: false);
       container.read(online.notifier).state = true;
       final sending = notifier.flushNow();
       await repository.started.future;
@@ -3938,8 +3484,9 @@ void main() {
       final gate = Completer<void>();
       final repository = _ScriptedRepository(hold: gate);
       final store = MemoryDurableStrategyOutboxStore();
-      final (_, notifier) = open(store, repository, online);
-      await notifier.enqueue(patch('op-1'), flushImmediately: false);
+      await store.put(_savedRecord(patch('op-1')));
+      final (_, notifier) = await open(store, repository, online);
+      notifier.noteDrawnWork(['op-1']);
       final sending = notifier.flushNow();
       await repository.started.future;
       // Set back to what the user first saw: against that, nothing changed.
@@ -3969,34 +3516,15 @@ void main() {
     });
 
     test(
-        'work made offline stays checked though it is queued after reconnecting',
-        () async {
-      final online = StateProvider<bool>((ref) => false);
-      final gate = Completer<void>();
-      final store = _GatedPutStore(gate);
-      final repository = _ScriptedRepository();
-      final (container, notifier) = open(store, repository, online);
-
-      // Made offline; its write waits behind the store.
-      final queued = notifier.enqueue(patch('op-1'), flushImmediately: false);
-      container.read(online.notifier).state = true;
-      await Future<void>.delayed(Duration.zero);
-      gate.complete();
-      await queued;
-      await notifier.flushNow();
-
-      expect(repository.calls.single.single.merge?.base, {'isAlly': true});
-    });
-
-    test(
         "a promoted successor's base comes only from what its predecessor wrote",
         () async {
       final online = StateProvider<bool>((ref) => false);
       final store = MemoryDurableStrategyOutboxStore();
       final gate = Completer<void>();
       final repository = _ScriptedRepository(hold: gate);
-      final (container, notifier) = open(store, repository, online);
-      await notifier.enqueue(patch('op-1'), flushImmediately: false);
+      await store.put(_savedRecord(patch('op-1')));
+      final (container, notifier) = await open(store, repository, online);
+      notifier.noteDrawnWork(['op-1']);
       container.read(online.notifier).state = true;
       final sending = notifier.flushNow();
       await repository.started.future;
@@ -4043,10 +3571,11 @@ void main() {
       final gate = Completer<void>();
       final repository = _ScriptedRepository(
           hold: gate, refusals: [OpRejectionReason.fieldConflict]);
-      final (container, notifier) =
-          open(MemoryDurableStrategyOutboxStore(), repository, online);
+      final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(patch('op-1')));
+      final (container, notifier) = await open(store, repository, online);
+      notifier.noteDrawnWork(['op-1']);
       // Made offline: the side changes.
-      await notifier.enqueue(patch('op-1'), flushImmediately: false);
       container.read(online.notifier).state = true;
       final sending = notifier.flushNow();
       await repository.started.future;
@@ -4089,8 +3618,9 @@ void main() {
       final store = MemoryDurableStrategyOutboxStore();
       final gate = Completer<void>();
       final repository = _ScriptedRepository(hold: gate);
-      final (_, notifier) = open(store, repository, online);
-      await notifier.enqueue(patch('op-1'), flushImmediately: false);
+      await store.put(_savedRecord(patch('op-1')));
+      final (_, notifier) = await open(store, repository, online);
+      notifier.noteDrawnWork(['op-1']);
       final sending = notifier.flushNow();
       await repository.started.future;
       // The element is turned into something else: a whole write.
@@ -4122,14 +3652,12 @@ void main() {
         () async {
       final online = StateProvider<bool>((ref) => true);
       final store = MemoryDurableStrategyOutboxStore();
-      final (first, firstQueue) = open(store, _ScriptedRepository(), online);
       // Saved before a restart: it changed the side.
-      await firstQueue.enqueue(patch('op-1'), flushImmediately: false);
-      first.dispose();
+      await store.put(_savedRecord(patch('op-1')));
 
       final gate = Completer<void>();
       final repository = _ScriptedRepository(hold: gate);
-      final (_, notifier) = open(store, repository, online);
+      final (_, notifier) = await open(store, repository, online);
       final sending = notifier.flushNow();
       await repository.started.future;
       // The canvas, drawn without the recovered side, moves the element.
@@ -4165,47 +3693,14 @@ void main() {
       expect(promoted.merge?.fields, ['position']);
     });
 
-    test('work a caller judged made offline stays checked', () async {
-      final online = StateProvider<bool>((ref) => true);
-      final repository = _ScriptedRepository();
-      final (_, notifier) =
-          open(MemoryDurableStrategyOutboxStore(), repository, online);
-
-      await notifier.syncDesiredOpsForPage(
-        strategyPublicId: 'strategy-1',
-        pageId: 'page-1',
-        desiredOpsByEntityKey: {key: patch('op-1')},
-        clearMissing: false,
-        madeLive: null,
-      );
-      await notifier.flushNow();
-
-      expect(repository.calls.single.single.merge?.base, {'isAlly': true});
-    });
-
-    test('a retry of live work is sent checked', () async {
-      final online = StateProvider<bool>((ref) => true);
-      final repository =
-          _ScriptedRepository(refusals: [OpRejectionReason.fieldConflict]);
-      final (_, notifier) =
-          open(MemoryDurableStrategyOutboxStore(), repository, online);
-      await notifier.enqueue(patch('op-1'), flushImmediately: false);
-      await notifier.flushNow();
-      expect(repository.calls.single.single.merge?.base, isNull);
-
-      await notifier.retryRejected(flushImmediately: false);
-      await notifier.flushNow();
-
-      expect(repository.calls.last.single.merge?.base, {'isAlly': 'theirs'});
-    });
-
     test('a change set back in flight is still sent after a restart', () async {
       final online = StateProvider<bool>((ref) => true);
       final store = MemoryDurableStrategyOutboxStore();
       final gate = Completer<void>();
+      await store.put(_savedRecord(patch('op-1')));
       final (first, firstQueue) =
-          open(store, _ScriptedRepository(hold: gate), online);
-      await firstQueue.enqueue(patch('op-1'), flushImmediately: false);
+          await open(store, _ScriptedRepository(hold: gate), online);
+      firstQueue.noteDrawnWork(['op-1']);
       unawaited(firstQueue.flushNow());
       for (var i = 0;
           i < 50 &&
@@ -4231,7 +3726,7 @@ void main() {
       first.dispose();
 
       final repository = _ScriptedRepository();
-      final (_, notifier) = open(store, repository, online);
+      final (_, notifier) = await open(store, repository, online);
       await notifier.flushNow();
       for (var i = 0; i < 50 && repository.calls.length < 2; i++) {
         await notifier.flushNow();
@@ -4247,13 +3742,11 @@ void main() {
       final online = StateProvider<bool>((ref) => true);
       final store = MemoryDurableStrategyOutboxStore();
       final gate = Completer<void>();
-      final (first, firstQueue) =
-          open(store, _ScriptedRepository(hold: gate), online);
       // A whole write, as Keep mine sends after a merge that could not stand.
-      await firstQueue.enqueue(
-        patch('op-1').withMerge(null),
-        flushImmediately: false,
-      );
+      await store.put(_savedRecord(patch('op-1').withMerge(null)));
+      final (first, firstQueue) =
+          await open(store, _ScriptedRepository(hold: gate), online);
+      firstQueue.noteDrawnWork(['op-1']);
       unawaited(firstQueue.flushNow());
       for (var i = 0;
           i < 50 &&
@@ -4279,7 +3772,7 @@ void main() {
       first.dispose();
 
       final repository = _ScriptedRepository();
-      final (_, notifier) = open(store, repository, online);
+      final (_, notifier) = await open(store, repository, online);
       await notifier.flushNow();
       for (var i = 0; i < 50 && repository.calls.length < 2; i++) {
         await notifier.flushNow();
@@ -4293,22 +3786,6 @@ void main() {
       // exactly what the canvas drew.
       expect(setBack.expectedRevision, 2);
     });
-
-    test('a send that failed is retried checked', () async {
-      final online = StateProvider<bool>((ref) => true);
-      final repository = _ScriptedRepository(failFirst: true);
-      final (_, notifier) =
-          open(MemoryDurableStrategyOutboxStore(), repository, online);
-      await notifier.enqueue(patch('op-1'), flushImmediately: false);
-      await notifier.flushNow();
-      for (var i = 0; i < 100 && repository.calls.length < 2; i++) {
-        await notifier.flushNow();
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
-
-      expect(repository.calls.first.single.merge?.base, isNull);
-      expect(repository.calls[1].single.merge?.base, {'isAlly': true});
-    });
   });
 
   group('a batch refused because edit access is gone', () {
@@ -4318,14 +3795,13 @@ void main() {
       _EditAccessRepository repository,
     ) async {
       final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(_cloudElementOp()));
       final container = _cloudQueueContainer(
         store: store,
         repository: repository,
       );
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
-      await notifier.enqueue(_cloudElementOp());
+      final notifier = await _openHeld(container);
       await notifier.flushNow();
       await _settle();
       return (container, store);
@@ -4436,18 +3912,16 @@ void main() {
           _SwitchableAuthProvider,
         )> queuedAsA(_EditAccessRepository server) async {
       final store = MemoryDurableStrategyOutboxStore();
+      await store.put(_savedRecord(_cloudElementOp()));
       final auth = _SwitchableAuthProvider();
       final container = ProviderContainer(overrides: [
-        oldPathTakesEditsProvider.overrideWithValue(true),
         durableStrategyOutboxStoreProvider.overrideWithValue(store),
         convexStrategyRepositoryProvider.overrideWithValue(server),
         authProvider.overrideWith(() => auth),
         convexConnectionSnapshotProvider.overrideWithValue(true),
       ]);
       addTearDown(container.dispose);
-      final notifier = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy('strategy-1', accountId: 'account-a');
-      await notifier.enqueue(_cloudElementOp());
+      final notifier = await _openHeld(container);
       return (notifier, store, auth);
     }
 
@@ -4529,12 +4003,16 @@ void main() {
 
     late ProviderContainer opened;
 
+    void saved(MemoryDurableStrategyOutboxStore store, StrategyOp op) {
+      final record = _savedRecord(op);
+      store.values[record.storageKey] = record.toJson();
+    }
+
     StrategyOpQueueNotifier open(
       DurableStrategyOutboxStore store, {
       StateProvider<String?>? signedIn,
     }) {
       final container = opened = ProviderContainer(overrides: [
-        oldPathTakesEditsProvider.overrideWithValue(true),
         durableStrategyOutboxStoreProvider.overrideWithValue(store),
         convexStrategyRepositoryProvider
             .overrideWithValue(_ScriptedRepository()),
@@ -4611,6 +4089,7 @@ void main() {
         () async {
       final gate = Completer<void>();
       final store = _GatedPutStore(gate);
+      saved(store, patch('op-1'));
       final queue = open(store);
 
       final first = queue.syncDesiredOpsForPage(
@@ -4650,6 +4129,7 @@ void main() {
         'that strategy after the move is turned away', () async {
       final gate = Completer<void>();
       final store = _GatedPutStore(gate);
+      saved(store, patch('op-1'));
       final queue = open(store);
 
       final first = queue.syncDesiredOpsForPage(
@@ -4699,7 +4179,9 @@ void main() {
       Completer<void> gate, {
       StateProvider<String?>? signedIn,
     }) async {
-      final queue = open(_GatedPutStore(gate), signedIn: signedIn);
+      final store = _GatedPutStore(gate);
+      saved(store, patch('op-2', element: 'element-2'));
+      final queue = open(store, signedIn: signedIn);
       await Future<void>.delayed(Duration.zero);
       unawaited(queue.syncDesiredOpsForPage(
         strategyPublicId: 'strategy-1',
@@ -4747,7 +4229,6 @@ void main() {
         'it, and is the one that stands', () async {
       final store = MemoryDurableStrategyOutboxStore();
       final container = ProviderContainer(overrides: [
-        oldPathTakesEditsProvider.overrideWithValue(true),
         durableStrategyOutboxStoreProvider.overrideWithValue(store),
         convexStrategyRepositoryProvider
             .overrideWithValue(_ScriptedRepository()),
@@ -4989,12 +4470,21 @@ ProviderContainer _cloudQueueContainer({
   required ConvexStrategyRepository repository,
 }) {
   return ProviderContainer(overrides: [
-    oldPathTakesEditsProvider.overrideWithValue(true),
     durableStrategyOutboxStoreProvider.overrideWithValue(store),
     convexStrategyRepositoryProvider.overrideWithValue(repository),
     authProvider.overrideWith(_CloudReadyAuthProvider.new),
     convexConnectionSnapshotProvider.overrideWithValue(true),
   ]);
+}
+
+Future<StrategyOpQueueNotifier> _openHeld(ProviderContainer container) async {
+  final mode = container.read(cloudCollabModeProvider.notifier)
+    ..setForceLocalFallback(true);
+  final notifier = container.read(strategyOpQueueProvider.notifier)
+    ..setActiveStrategy('strategy-1', accountId: 'account-a');
+  await _settle();
+  mode.setForceLocalFallback(false);
+  return notifier;
 }
 
 ElementPatchOp _cloudElementOp() {
@@ -5381,27 +4871,12 @@ class _OneShotAckFailureStore extends MemoryDurableStrategyOutboxStore {
   }
 }
 
-class _FirstPutFailureStore extends MemoryDurableStrategyOutboxStore {
-  var failNextPut = true;
-
-  @override
-  Future<void> put(DurableOutboxRecord record) async {
-    if (failNextPut) {
-      failNextPut = false;
-      throw StateError('initial write failed');
-    }
-    await super.put(record);
-  }
-}
-
 class _OversizedParkingFailureStore extends MemoryDurableStrategyOutboxStore {
   _OversizedParkingFailureStore({
     this.dropBeforeThrow = false,
-    this.failRemove = false,
   });
 
   final bool dropBeforeThrow;
-  final bool failRemove;
   var attentionWrites = 0;
   var removalAttempts = 0;
 
@@ -5419,7 +4894,6 @@ class _OversizedParkingFailureStore extends MemoryDurableStrategyOutboxStore {
   @override
   Future<void> remove(String storageKey) async {
     removalAttempts += 1;
-    if (failRemove) throw StateError('uncertain removal failed');
     await super.remove(storageKey);
   }
 }
@@ -5460,16 +4934,6 @@ class _UnusedTransport implements ConvexTransport {
       throw UnimplementedError();
 }
 
-class _BlockingStore extends MemoryDurableStrategyOutboxStore {
-  final allowWrite = Completer<void>();
-
-  @override
-  Future<void> put(DurableOutboxRecord record) async {
-    await allowWrite.future;
-    await super.put(record);
-  }
-}
-
 class _BlockingReplacementStore extends MemoryDurableStrategyOutboxStore {
   final allowReplacement = Completer<void>();
   var _writes = 0;
@@ -5491,12 +4955,8 @@ class _ScriptedRepository extends ConvexStrategyRepository {
   _ScriptedRepository({
     List<OpRejectionReason> refusals = const [],
     this.hold,
-    this.failFirst = false,
   })  : _refusals = [...refusals],
         super(IcarusConvexApi(_UnusedTransport()));
-
-  /// Whether the first batch fails in transit, as a dropped request does.
-  bool failFirst;
 
   final List<OpRejectionReason> _refusals;
   Completer<void>? hold;
@@ -5515,10 +4975,6 @@ class _ScriptedRepository extends ConvexStrategyRepository {
     if (hold case final gate?) {
       hold = null;
       await gate.future;
-    }
-    if (failFirst) {
-      failFirst = false;
-      throw const SocketException('The request was lost.');
     }
     return [
       for (final op in ops)

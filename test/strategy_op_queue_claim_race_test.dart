@@ -8,6 +8,7 @@ import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
 import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -20,9 +21,26 @@ void main() {
   test('an edit made while a batch is being claimed waits behind the sent op',
       () async {
     final store = _GatedStore();
+    await store.put(DurableOutboxRecord(
+      accountId: 'account-a',
+      strategyPublicId: 'strategy-1',
+      entityKey: const EntitySyncKey.element('page-1', 'element-1'),
+      pending: const PendingOp(
+        op: ElementAddOp(
+          opId: 'add',
+          elementPublicId: 'element-1',
+          pagePublicId: 'page-1',
+          payload: {'value': 'a'},
+          sortIndex: 0,
+        ),
+        clientId: 'client-a',
+      ),
+      status: DurableOutboxStatus.queued,
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+    ));
     final server = _Server();
     final container = ProviderContainer(overrides: [
-      oldPathTakesEditsProvider.overrideWithValue(true),
       durableStrategyOutboxStoreProvider.overrideWithValue(store),
       convexStrategyRepositoryProvider.overrideWithValue(server),
       authProvider.overrideWith(_ReadyAuthProvider.new),
@@ -33,13 +51,6 @@ void main() {
     final queue = container.read(strategyOpQueueProvider.notifier)
       ..setActiveStrategy('strategy-1', accountId: 'account-a');
 
-    await queue.enqueue(const ElementAddOp(
-      opId: 'add',
-      elementPublicId: 'element-1',
-      pagePublicId: 'page-1',
-      payload: {'value': 'a'},
-      sortIndex: 0,
-    ));
     final claimWrite = store.holdNextPut();
     final flushing = queue.flushNow();
     await claimWrite.reached;

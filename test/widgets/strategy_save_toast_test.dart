@@ -7,6 +7,7 @@ import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
@@ -32,7 +33,7 @@ void main() {
   group('cloud', () {
     testWidgets('a failed outbox write is not called saved', (tester) async {
       final container = _cloudContainer(
-        store: _FailingPutStore(),
+        store: _FailingPutStore(_holdingAnEdit()),
         connected: true,
       );
       await _pressSave(tester, container);
@@ -46,7 +47,7 @@ void main() {
 
     testWidgets('offline, the change is saved here and waits to sync',
         (tester) async {
-      final store = MemoryDurableStrategyOutboxStore();
+      final store = MemoryDurableStrategyOutboxStore(_holdingAnEdit());
       final container = _cloudContainer(store: store, connected: false);
       await _pressSave(tester, container);
 
@@ -61,7 +62,7 @@ void main() {
 
     testWidgets('once the server accepts the change, it is saved',
         (tester) async {
-      final store = MemoryDurableStrategyOutboxStore();
+      final store = MemoryDurableStrategyOutboxStore(_holdingAnEdit());
       final repository = _AckingRepository();
       final container = _cloudContainer(
         store: store,
@@ -81,7 +82,6 @@ void main() {
       'a store-owned canvas the store has not taken is not called saved on '
       'this device', (tester) async {
     final container = ProviderContainer(overrides: [
-      oldPathTakesEditsProvider.overrideWithValue(true),
       strategyProvider.overrideWith(_StoreRefusesCanvas.new),
       durableStrategyOutboxStoreProvider
           .overrideWithValue(MemoryDurableStrategyOutboxStore()),
@@ -179,7 +179,6 @@ ProviderContainer _cloudContainer({
   ConvexStrategyRepository? repository,
 }) {
   final container = ProviderContainer(overrides: [
-    oldPathTakesEditsProvider.overrideWithValue(true),
     strategyProvider.overrideWith(_CloudStrategy.new),
     durableStrategyOutboxStoreProvider.overrideWithValue(store),
     convexStrategyRepositoryProvider
@@ -199,11 +198,32 @@ ProviderContainer _cloudContainer({
 
 ProviderContainer _localContainer(_LocalStrategy Function() strategy) {
   final container = ProviderContainer(overrides: [
-    oldPathTakesEditsProvider.overrideWithValue(true),
     strategyProvider.overrideWith(strategy),
   ]);
   container.read(strategySaveStateProvider);
   return container;
+}
+
+Map<String, Object?> _holdingAnEdit() {
+  final record = DurableOutboxRecord(
+    accountId: 'account-a',
+    strategyPublicId: 'cloud-strategy',
+    entityKey: const EntitySyncKey.element('page-1', 'element-1'),
+    pending: const PendingOp(
+      op: ElementPatchOp(
+        opId: 'held',
+        elementPublicId: 'element-1',
+        pagePublicId: 'page-1',
+        payload: {'value': 'earlier'},
+        expectedElementRevision: 1,
+      ),
+      clientId: 'client-a',
+    ),
+    status: DurableOutboxStatus.paused,
+    createdAt: DateTime(2026),
+    updatedAt: DateTime(2026),
+  );
+  return {record.storageKey: record.toJson()};
 }
 
 /// Saves a cloud strategy the way the editor does: the change goes to the
@@ -263,6 +283,8 @@ class _LocalStrategy extends StrategyProvider {
 }
 
 class _FailingPutStore extends MemoryDurableStrategyOutboxStore {
+  _FailingPutStore([super.initialValues]);
+
   @override
   Future<void> put(DurableOutboxRecord record) async {
     throw StateError('disk write failed');

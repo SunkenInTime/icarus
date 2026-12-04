@@ -243,30 +243,6 @@ class _FakeRemoteEditorNotifier extends RemoteEditorSnapshotNotifier {
       page != null && !page.fromCopy && !_staleAnswers.contains(page);
 }
 
-class _GatedOutboxStore extends MemoryDurableStrategyOutboxStore {
-  Completer<void>? gate;
-  int waited = 0;
-
-  Future<void> _pass() async {
-    final held = gate;
-    if (held == null) return;
-    waited++;
-    await held.future;
-  }
-
-  @override
-  Future<void> put(DurableOutboxRecord record) async {
-    await _pass();
-    await super.put(record);
-  }
-
-  @override
-  Future<void> putAll(List<DurableOutboxRecord> records) async {
-    await _pass();
-    await super.putAll(records);
-  }
-}
-
 class _FakeStrategyOpQueueNotifier extends StrategyOpQueueNotifier {
   _FakeStrategyOpQueueNotifier({this.blockFlush = false});
 
@@ -704,45 +680,6 @@ class _RestoringRepository implements ConvexStrategyRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// Plays the server for the real queue: holds its first batch until
-/// [landFirst], and accepts every later one at once.
-class _HeldFirstBatchRepository implements ConvexStrategyRepository {
-  final List<List<StrategyOp>> calls = [];
-  final firstSent = Completer<void>();
-  final _firstAnswer = Completer<void>();
-  final _sent = StreamController<StrategyOp>.broadcast();
-
-  void landFirst() => _firstAnswer.complete();
-
-  /// The next element op for [elementId] sent after this call.
-  Future<StrategyOp> nextEditOf(String elementId) => _sent.stream
-      .firstWhere((op) => op.entityPublicId == elementId)
-      .timeout(const Duration(seconds: 5));
-
-  @override
-  Future<List<OpAck>> applyBatch({
-    required String strategyPublicId,
-    required String clientId,
-    required List<StrategyOp> ops,
-    String? accountSubject,
-  }) async {
-    calls.add(ops);
-    if (calls.length == 1) {
-      firstSent.complete();
-      await _firstAnswer.future;
-    } else {
-      ops.forEach(_sent.add);
-    }
-    return [
-      for (final op in ops)
-        AppliedOpAck(opId: op.opId, revision: (op.expectedRevision ?? 0) + 1),
-    ];
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 class _CloudReadyAuthProvider extends AuthProvider {
   @override
   AppAuthState build() => const AppAuthState(
@@ -774,8 +711,6 @@ class _RecordingMediaQueue extends CloudMediaUploadQueueNotifier {
 }
 
 final _online = StateProvider<bool>((ref) => true);
-
-final _refProvider = Provider<Ref>((ref) => ref);
 
 Future<void> _settle() async {
   await Future<void>.delayed(Duration.zero);
@@ -864,8 +799,6 @@ class _ServerRepository implements ConvexStrategyRepository {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
-
-const _copyUuid = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
 RemotePage _page(String id, int index,
     {int revision = 1, String? name, bool isAttack = true}) {
@@ -1675,7 +1608,6 @@ Future<ProviderContainer> _cloudContainer({
   List<Override> overrides = const [],
 }) async {
   final container = ProviderContainer(overrides: [
-    oldPathTakesEditsProvider.overrideWithValue(true),
     ...overrides,
     remoteEditorSnapshotProvider.overrideWith(() => remote),
     strategyOpQueueProvider.overrideWith(() => queue),
@@ -1716,7 +1648,6 @@ Future<ProviderContainer> _syncContainer({
   required _FakeStrategyOpQueueNotifier queue,
 }) async {
   final container = ProviderContainer(overrides: [
-    oldPathTakesEditsProvider.overrideWithValue(true),
     remoteEditorSnapshotProvider.overrideWith(() => remote),
     strategyOpQueueProvider.overrideWith(() => queue),
   ]);
@@ -1785,468 +1716,6 @@ void main() {
     );
     // Only what the user changed goes: the theme is the server's to keep.
     expect((op.payload! as Map).keys, ['mapData']);
-  });
-
-  test('cloud page reorder is persisted as a page descriptor op', () async {
-    final first = _page('page-1', 0);
-    final second = _page('page-2', 1);
-    final queue = _FakeStrategyOpQueueNotifier();
-    final container = await _cloudContainer(
-      remote: _FakeRemoteEditorNotifier(_editorSnapshot(
-        pages: [first, second],
-        activePage: _pageSnapshot(first),
-        shellRevision: 17,
-      )),
-      queue: queue,
-    );
-
-    await container.read(strategyProvider.notifier).reorderPage(0, 2);
-
-    final intent = container
-        .read(strategyOpQueueProvider)
-        .queuedByEntityKey
-        .entries
-        .single;
-    final pending = intent.value.pending;
-    expect(pending.op.entityType, StrategyOpEntityType.page);
-    expect(pending.op.kind, StrategyOpKind.reorder);
-    expect(pending.op.entityPublicId, 'page-1');
-    expect(pending.op.sortIndex, 1);
-    expect(pending.op.expectedRevision, 17);
-    expect(intent.key.kind, EntitySyncKeyKind.pageChange);
-    expect(queue.flushNowCount, 1);
-  });
-
-  test('cloud page add is persisted with its descriptor and content', () async {
-    final page = _page('page-1', 0);
-    final queue = _FakeStrategyOpQueueNotifier();
-    final container = await _cloudContainer(
-      remote: _FakeRemoteEditorNotifier(_editorSnapshot(
-        pages: [page],
-        activePage: _pageSnapshot(page),
-        shellRevision: 8,
-      )),
-      queue: queue,
-    );
-    // This server never answers; "+" stops waiting at once.
-    StrategyProvider.cloudPageAddWait = Duration.zero;
-    addTearDown(
-        () => StrategyProvider.cloudPageAddWait = const Duration(seconds: 5));
-
-    await container.read(strategyProvider.notifier).addPage('Execute');
-
-    final intent = container
-        .read(strategyOpQueueProvider)
-        .queuedByEntityKey
-        .entries
-        .single;
-    final pending = intent.value.pending;
-    expect(pending.op.entityType, StrategyOpEntityType.page);
-    expect(pending.op.kind, StrategyOpKind.add);
-    expect(pending.op.entityPublicId, isNotEmpty);
-    expect(pending.op.sortIndex, 1);
-    expect(pending.op.expectedRevision, 8);
-    expect(pending.op.payload, {
-      'name': 'Execute',
-      'isAutoNamed': false,
-      'isAttack': true,
-      'settings': container.read(strategySettingsProvider).toJson(),
-    });
-    expect(intent.key.kind, EntitySyncKeyKind.pageChange);
-    // The server copies the page on screen onto it.
-    expect((pending.op as PageAddOp).copyContentFromPagePublicId, 'page-1');
-    expect(queue.flushNowCount, 1);
-  });
-
-  group('"+" on a cloud strategy', () {
-    RemoteElement image(String pageId, String id, {String? assetId}) =>
-        RemoteElement(
-          publicId: id,
-          strategyPublicId: 'cloud-strategy',
-          pagePublicId: pageId,
-          elementType: 'image',
-          payload: cloudElementPayload(kind: 'image', data: {
-            ...cloudImagePayloadFromPlacedImage(PlacedImage(
-              id: id,
-              position: const Offset(10, 20),
-              aspectRatio: 1,
-              scale: ImageScalePolicy.defaultWidth,
-              fileExtension: '.png',
-              assetId: assetId,
-            )),
-            'elementType': 'image',
-          }),
-          sortIndex: 0,
-          revision: 1,
-          deleted: false,
-        );
-
-    RemoteImageAsset asset(String id, String uploadStatus) => RemoteImageAsset(
-          publicId: id,
-          fileExtension: '.png',
-          width: 64,
-          height: 64,
-          url: uploadStatus == 'active' ? 'https://media.test/$id.png' : null,
-          legacyStoragePath: null,
-          provider: 'r2',
-          uploadStatus: uploadStatus,
-        );
-
-    /// Opens page 1, showing two images, one still uploading. [land] makes the server add the
-    /// page "+" sends, with the copy of page 1 it makes, and answers it.
-    Future<
-        (
-          ProviderContainer,
-          _FakeStrategyOpQueueNotifier,
-          void Function(PageAddOp add, List<RemoteElement> copied) land,
-        )> open() async {
-      final page = _page('page-1', 0);
-      final remote = _FakeRemoteEditorNotifier(_editorSnapshot(
-        pages: [page],
-        activePage: _pageSnapshot(
-          page,
-          elements: [
-            image('page-1', 'uploaded'),
-            image('page-1', 'uploading'),
-          ],
-          assetsById: {
-            'uploaded': asset('uploaded', 'active'),
-            'uploading': asset('uploading', 'pending'),
-          },
-        ),
-        shellRevision: 8,
-      ));
-      final queue = _FakeStrategyOpQueueNotifier();
-      final container = await _cloudContainer(remote: remote, queue: queue);
-      await container
-          .read(strategyPageSessionProvider.notifier)
-          .initializeForStrategy(
-            strategyId: 'cloud-strategy',
-            source: StrategySource.cloud,
-            selectFirstPageIfNeeded: true,
-          );
-      await _settle();
-      expect(container.read(placedImageProvider).images, hasLength(2));
-      void land(PageAddOp add, List<RemoteElement> copied) {
-        final added = _page(add.pagePublicId, 1);
-        remote.pageCatalog[added.publicId] =
-            _pageSnapshot(added, elements: copied);
-        remote.initialSnapshot = _editorSnapshot(
-          pages: [page, added],
-          activePage: remote.initialSnapshot.activePage!,
-          shellRevision: 9,
-        );
-        queue.ackQueued();
-      }
-
-      return (container, queue, land);
-    }
-
-    PageAddOp? queuedAdd(_FakeStrategyOpQueueNotifier queue) =>
-        queue.state.queuedByEntityKey.values
-            .map((intent) => intent.pending.op)
-            .whereType<PageAddOp>()
-            .firstOrNull;
-
-    tearDown(
-        () => StrategyProvider.cloudPageAddWait = const Duration(seconds: 5));
-
-    test('turns to the copy the server made', () async {
-      final (container, queue, land) = await open();
-      PageAddOp? sent;
-      queue.onFlush = () async {
-        final add = queuedAdd(queue);
-        if (add == null) return queue.ackQueued();
-        sent = add;
-        // The server copies both images, the one still uploading too: each
-        // copy shows its original's picture.
-        land(add, [
-          image(add.pagePublicId, 'uploaded~cp1~$_copyUuid',
-              assetId: 'uploaded'),
-          image(add.pagePublicId, 'uploading~cp1~$_copyUuid',
-              assetId: 'uploading'),
-        ]);
-      };
-
-      final gaps = await container.read(strategyProvider.notifier).addPage();
-
-      expect(sent!.copyContentFromPagePublicId, 'page-1');
-      expect(
-        container.read(strategyPageSessionProvider).activePageId,
-        sent!.pagePublicId,
-      );
-      expect(
-        container.read(placedImageProvider).images.map((i) => i.pictureId),
-        unorderedEquals(['uploaded', 'uploading']),
-      );
-      expect(
-          gaps, (unsavedEdits: false, waitingForCloud: false, notSaved: false));
-      await _settle();
-    });
-
-    test('an answer that comes after the first send still turns to the page',
-        () async {
-      final (container, queue, land) = await open();
-      // The add waits behind another send; the server answers later.
-      PageAddOp? sent;
-      queue.onFlush = () async {
-        final add = queuedAdd(queue);
-        if (add == null) return queue.ackQueued();
-        sent = add;
-        Timer(const Duration(milliseconds: 200), () {
-          land(add, [image(add.pagePublicId, 'uploaded~cp1~$_copyUuid')]);
-        });
-      };
-
-      final gaps = await container.read(strategyProvider.notifier).addPage();
-
-      expect(
-        container.read(strategyPageSessionProvider).activePageId,
-        sent!.pagePublicId,
-      );
-      expect(gaps.waitingForCloud, isFalse);
-      await _settle();
-    });
-
-    test('says when the page has not reached the cloud yet', () async {
-      final (container, queue, _) = await open();
-      StrategyProvider.cloudPageAddWait = const Duration(milliseconds: 200);
-
-      final gaps = await container.read(strategyProvider.notifier).addPage();
-
-      expect(
-          gaps, (unsavedEdits: false, waitingForCloud: true, notSaved: false));
-      expect(
-          container.read(strategyPageSessionProvider).activePageId, 'page-1');
-      expect(queuedAdd(queue), isNotNull);
-      await _settle();
-    });
-
-    test('a send that stalls still answers "+" in time', () async {
-      final (container, queue, _) = await open();
-      StrategyProvider.cloudPageAddWait = const Duration(milliseconds: 200);
-      queue.onFlush = () => Completer<void>().future;
-
-      final started = DateTime.now();
-      final gaps = await container.read(strategyProvider.notifier).addPage();
-
-      expect(DateTime.now().difference(started).inSeconds, lessThan(2));
-      expect(gaps.waitingForCloud, isTrue);
-    });
-
-    test('says when edits to the page were refused, so are not in its copy',
-        () async {
-      final (container, queue, land) = await open();
-      queue.state = queue.state.copyWith(attentionByEntityKey: {
-        const EntitySyncKey.element('page-1', 'uploaded'):
-            const QueuedEntityIntent(
-          entityKey: EntitySyncKey.element('page-1', 'uploaded'),
-          pending: PendingOp(
-            op: ElementDeleteOp(
-              opId: 'refused-op',
-              pagePublicId: 'page-1',
-              elementPublicId: 'uploaded',
-              expectedElementRevision: 1,
-            ),
-            clientId: 'test-client',
-          ),
-        ),
-      });
-      queue.onFlush = () async {
-        final add = queuedAdd(queue);
-        if (add == null) return queue.ackQueued();
-        land(add, [image(add.pagePublicId, 'uploaded~cp1~$_copyUuid')]);
-      };
-
-      final gaps = await container.read(strategyProvider.notifier).addPage();
-
-      expect(gaps.unsavedEdits, isTrue);
-      await _settle();
-    });
-
-    test('names an edit to the page refused in the same send as the add',
-        () async {
-      final (container, queue, land) = await open();
-      queue.onFlush = () async {
-        final add = queuedAdd(queue);
-        if (add == null) return queue.ackQueued();
-        land(add, [image(add.pagePublicId, 'uploaded~cp1~$_copyUuid')]);
-        // The server refused an edit to page 1 sent ahead of the add.
-        queue.state = queue.state.copyWith(attentionByEntityKey: {
-          const EntitySyncKey.element('page-1', 'uploaded'):
-              const QueuedEntityIntent(
-            entityKey: EntitySyncKey.element('page-1', 'uploaded'),
-            pending: PendingOp(
-              op: ElementDeleteOp(
-                opId: 'refused-op',
-                pagePublicId: 'page-1',
-                elementPublicId: 'uploaded',
-                expectedElementRevision: 1,
-              ),
-              clientId: 'test-client',
-            ),
-          ),
-        });
-      };
-
-      final gaps = await container.read(strategyProvider.notifier).addPage();
-
-      expect(gaps.unsavedEdits, isTrue);
-      await _settle();
-    });
-  });
-
-  test('cloud page rename is persisted with the page revision', () async {
-    final page = _page('page-1', 0, revision: 6);
-    final queue = _FakeStrategyOpQueueNotifier();
-    final container = await _cloudContainer(
-      remote: _FakeRemoteEditorNotifier(_editorSnapshot(
-        pages: [page],
-        activePage: _pageSnapshot(page),
-      )),
-      queue: queue,
-    );
-
-    await container.read(strategyProvider.notifier).renamePage(
-          'page-1',
-          '  Retake  ',
-        );
-
-    final intent = container
-        .read(strategyOpQueueProvider)
-        .queuedByEntityKey
-        .entries
-        .single;
-    final pending = intent.value.pending;
-    expect(pending.op.entityType, StrategyOpEntityType.page);
-    expect(pending.op.kind, StrategyOpKind.patch);
-    expect(pending.op.entityPublicId, 'page-1');
-    expect(pending.op.payload, {
-      'name': 'Retake',
-      'isAutoNamed': false,
-    });
-    expect(pending.op.expectedRevision, 6);
-    expect(intent.key.kind, EntitySyncKeyKind.pageChange);
-    expect(queue.flushNowCount, 1);
-  });
-
-  test('a cloud page delete reports whether the server took it', () async {
-    final first = _page('page-1', 0);
-    final second = _page('page-2', 1);
-    Future<ProviderContainer> open(_FakeStrategyOpQueueNotifier queue) =>
-        _cloudContainer(
-          remote: _FakeRemoteEditorNotifier(_editorSnapshot(
-            pages: [first, second],
-            activePage: _pageSnapshot(first),
-          )),
-          queue: queue,
-        );
-
-    // No answer from the server: nothing to undo, so no undo is offered.
-    final unanswered = await open(_FakeStrategyOpQueueNotifier());
-    expect(
-      await unanswered.read(strategyProvider.notifier).deletePage('page-2'),
-      isA<PageNotDeleted>(),
-    );
-
-    final queue = _FakeStrategyOpQueueNotifier();
-    queue.onFlush = () async => queue.ackQueued();
-    final accepted = await open(queue);
-    expect(
-      await accepted.read(strategyProvider.notifier).deletePage('page-2'),
-      isA<PageDeleted>(),
-    );
-
-    // A teammate deleted it first: this delete lands as a no-op, so there is
-    // nothing of this user's to undo.
-    final noopQueue = _FakeStrategyOpQueueNotifier();
-    noopQueue.onFlush =
-        () async => noopQueue.ackQueued(ack: (opId) => NoopOpAck(opId: opId));
-    final alreadyGone = await open(noopQueue);
-    expect(
-      await alreadyGone.read(strategyProvider.notifier).deletePage('page-2'),
-      isA<PageNotDeleted>(),
-    );
-  });
-
-  test(
-      'deleting the page on screen while the delete waits to be sent moves '
-      'to another page, as a delete that lands does', () async {
-    final first = _page('page-1', 0);
-    final second = _page('page-2', 1);
-    final queue = _FakeStrategyOpQueueNotifier();
-    final container = await _cloudContainer(
-      remote: _FakeRemoteEditorNotifier(
-        _editorSnapshot(
-          pages: [first, second],
-          activePage: _pageSnapshot(first),
-        ),
-        pageCatalog: {
-          'page-1': _pageSnapshot(first),
-          'page-2': _pageSnapshot(second),
-        },
-      ),
-      queue: queue,
-    );
-    final session = container.read(strategyPageSessionProvider.notifier);
-    await session.initializeForStrategy(
-      strategyId: 'cloud-strategy',
-      source: StrategySource.cloud,
-      selectFirstPageIfNeeded: true,
-    );
-    expect(container.read(strategyPageSessionProvider).activePageId, 'page-1');
-
-    // Offline: the server never answers.
-    final deleted =
-        await container.read(strategyProvider.notifier).deletePage('page-1');
-
-    expect(deleted, isA<PageNotDeleted>());
-    expect(
-      queue.state.pending.map((pending) => pending.op),
-      contains(isA<PageDeleteOp>()),
-    );
-    expect(container.read(strategyPageSessionProvider).activePageId, 'page-2');
-  });
-
-  test(
-      'deleting the page on screen while the delete waits moves past a page '
-      'whose add has not landed to one that can open', () async {
-    final first = _page('page-1', 0);
-    final second = _page('page-2', 1);
-    final queue = _FakeStrategyOpQueueNotifier();
-    final container = await _cloudContainer(
-      remote: _FakeRemoteEditorNotifier(
-        _editorSnapshot(
-          pages: [first, second],
-          activePage: _pageSnapshot(first),
-        ),
-        pageCatalog: {
-          'page-1': _pageSnapshot(first),
-          'page-2': _pageSnapshot(second),
-        },
-      ),
-      queue: queue,
-    );
-    final session = container.read(strategyPageSessionProvider.notifier);
-    await session.initializeForStrategy(
-      strategyId: 'cloud-strategy',
-      source: StrategySource.cloud,
-      selectFirstPageIfNeeded: true,
-    );
-    // A page added second for the server to copy, its add not landed:
-    // [page-1, added, page-2]. (One this computer copied would open.)
-    await queue.enqueuePageChange(const PageAddOp(
-      opId: 'add-x',
-      pagePublicId: 'page-x',
-      payload: {'name': 'Page 2', 'isAutoNamed': true},
-      sortIndex: 1,
-      expectedStrategyRevision: 1,
-      copyContentFromPagePublicId: 'page-1',
-    ));
-
-    await container.read(strategyProvider.notifier).deletePage('page-1');
-
-    expect(container.read(strategyPageSessionProvider).activePageId, 'page-2');
   });
 
   QueuedEntityIntent refusedOnPage2() => const QueuedEntityIntent(
@@ -2674,35 +2143,6 @@ void main() {
     ));
     await _settle();
     expect(queue.livePageRetries.single, contains('page-2'));
-  });
-
-  test('cloud page delete is persisted with the shell revision', () async {
-    final first = _page('page-1', 0);
-    final second = _page('page-2', 1);
-    final queue = _FakeStrategyOpQueueNotifier();
-    final container = await _cloudContainer(
-      remote: _FakeRemoteEditorNotifier(_editorSnapshot(
-        pages: [first, second],
-        activePage: _pageSnapshot(first),
-        shellRevision: 12,
-      )),
-      queue: queue,
-    );
-
-    await container.read(strategyProvider.notifier).deletePage('page-2');
-
-    final intent = container
-        .read(strategyOpQueueProvider)
-        .queuedByEntityKey
-        .entries
-        .single;
-    final pending = intent.value.pending;
-    expect(pending.op.entityType, StrategyOpEntityType.page);
-    expect(pending.op.kind, StrategyOpKind.delete);
-    expect(pending.op.entityPublicId, 'page-2');
-    expect(pending.op.expectedRevision, 12);
-    expect(intent.key.kind, EntitySyncKeyKind.pageChange);
-    expect(queue.flushNowCount, 1);
   });
 
   test('tombstone restore op carries the remote entity revision', () async {
@@ -4141,83 +3581,6 @@ void main() {
     expect(session.deletedPage, isNull);
     expect(session.activePageId, two.publicId);
   });
-
-  for (final snapshotFirst in [false, true]) {
-    test(
-        "the user's own deletion says nothing over an earlier paused edit "
-        '(snapshot first: $snapshotFirst)', () async {
-      final one = _page('page-1', 0);
-      final two = _page('page-2', 1);
-      final remote = _FakeRemoteEditorNotifier(
-          _editorSnapshot(
-            pages: [one, two],
-            activePage: _pageSnapshot(one, text: 'one'),
-            themeProfileId: MapThemeProfilesProvider.immutableDefaultProfileId,
-          ),
-          pageCatalog: {
-            one.publicId: _pageSnapshot(one, text: 'one'),
-            two.publicId: _pageSnapshot(two, text: 'two'),
-          });
-      final queue = _FakeStrategyOpQueueNotifier();
-      final container = await _cloudContainer(remote: remote, queue: queue);
-      await container
-          .read(strategyPageSessionProvider.notifier)
-          .initializeForStrategy(
-            strategyId: 'cloud-strategy',
-            source: StrategySource.cloud,
-            selectFirstPageIfNeeded: true,
-          );
-      // An earlier edit on the page that the server kept failing.
-      final paused = ElementPatchOp(
-        opId: 'paused-edit',
-        pagePublicId: one.publicId,
-        elementPublicId: 'text-${one.publicId}',
-        payload: const {'value': 'kept'},
-        expectedElementRevision: 1,
-      );
-      queue.pause(paused);
-      // The server accepts the delete, and the live read drops the page,
-      // before or after the ack arrives.
-      queue.onFlush = () async {
-        final deleting = container
-            .read(strategyOpQueueProvider)
-            .queuedByEntityKey
-            .values
-            .any((intent) => intent.pending.op is PageDeleteOp);
-        if (!deleting) return;
-        // The delete moves the strategy from revision 1 to 2.
-        void dropPage() => remote.setSnapshot(_editorSnapshot(
-              pages: [two],
-              activePage: _pageSnapshot(two, text: 'two'),
-              shellRevision: 2,
-              themeProfileId:
-                  MapThemeProfilesProvider.immutableDefaultProfileId,
-            ));
-        if (snapshotFirst) {
-          dropPage();
-          await _settle();
-          queue.ackQueued(ack: (opId) => AppliedOpAck(opId: opId, revision: 2));
-        } else {
-          queue.ackQueued(ack: (opId) => AppliedOpAck(opId: opId, revision: 2));
-          dropPage();
-        }
-      };
-
-      await container.read(strategyProvider.notifier).deletePage(one.publicId);
-      queue.onFlush = null;
-      await _settle();
-
-      final session = container.read(strategyPageSessionProvider);
-      expect(session.deletedPage, isNull);
-      expect(session.activePageId, two.publicId);
-      expect(container.read(textProvider).single.text, 'two');
-      // The paused edit still shows in the sync status.
-      expect(
-        container.read(strategyOpQueueProvider).pausedByEntityKey.keys,
-        [EntitySyncKey.forStrategyOp(paused)],
-      );
-    });
-  }
 
   test('a deletion landing while a switch reads the next page tells the user',
       () async {
@@ -6026,140 +5389,6 @@ void main() {
         await _settle();
       });
 
-      test(
-          'an edit still on its way when the user leaves for a local '
-          'strategy and comes back is drawn, and a drop over it goes against '
-          'what landed', () async {
-        final box = await _openStrategyBox();
-        await box.put(
-          'local-strategy',
-          StrategyData(
-            id: 'local-strategy',
-            name: 'Local',
-            mapData: MapValue.ascent,
-            versionNumber: 1,
-            lastEdited: DateTime.utc(2026),
-            folderID: null,
-            pages: [
-              StrategyPage(
-                id: 'local-page',
-                name: 'Page 1',
-                drawingData: const [],
-                agentData: const [],
-                abilityData: const [],
-                textData: const [],
-                imageData: const [],
-                utilityData: const [],
-                sortIndex: 0,
-                isAttack: true,
-                settings: StrategySettings(),
-              ),
-            ],
-          ),
-        );
-        final settings = StrategySettings().toJson();
-        RemoteEditorSnapshot withSettings(List<RemoteElement> elements,
-                {int contentRevision = 1}) =>
-            _editorSnapshot(
-              pages: [page],
-              activePage: _pageSnapshot(page,
-                  contentRevision: contentRevision,
-                  settings: settings,
-                  elements: elements),
-            );
-        final remote = _FakeRemoteEditorNotifier(withSettings([text('a', 0)]));
-        final repository = _HeldFirstBatchRepository();
-        final container = ProviderContainer(overrides: [
-          oldPathTakesEditsProvider.overrideWithValue(true),
-          remoteEditorSnapshotProvider.overrideWith(() => remote),
-          durableStrategyOutboxStoreProvider
-              .overrideWithValue(MemoryDurableStrategyOutboxStore()),
-          convexStrategyRepositoryProvider.overrideWithValue(repository),
-          authProvider.overrideWith(_CloudReadyAuthProvider.new),
-          convexConnectionSnapshotProvider.overrideWithValue(true),
-          cloudMediaAccountIdProvider.overrideWithValue('account-a'),
-          cloudMediaUploadQueueProvider
-              .overrideWith(() => _RecordingMediaQueue()),
-        ]);
-        addTearDown(container.dispose);
-        container.listen(strategyPageSessionProvider, (_, __) {});
-        await container.read(remoteEditorSnapshotProvider.future);
-        final strategy = container.read(strategyProvider.notifier);
-        final session = container.read(strategyPageSessionProvider.notifier);
-        Future<void> open(String id, StrategySource source) async {
-          // As openCloudStrategy and loadFromHive do. The queue stays on the
-          // cloud strategy throughout: leaving for a local one never
-          // switches it.
-          strategy.setFromState(StrategyState(
-            strategyId: id,
-            strategyName: id,
-            source: source,
-            storageDirectory: null,
-            isOpen: true,
-          ));
-          container.read(strategySaveStateProvider.notifier).reset();
-          await session.initializeForStrategy(
-            strategyId: id,
-            source: source,
-            selectFirstPageIfNeeded: true,
-          );
-        }
-
-        container
-            .read(strategyOpQueueProvider.notifier)
-            .setActiveStrategy('cloud-strategy', accountId: 'account-a');
-        await open('cloud-strategy', StrategySource.cloud);
-        final drawnAt = container.read(textProvider).single.position;
-        container
-            .read(textProvider.notifier)
-            .updatePosition(const Offset(200, 200), 'a');
-        await repository.firstSent.future.timeout(const Duration(seconds: 5));
-        final move = repository.calls.first
-            .whereType<ElementPatchOp>()
-            .singleWhere((op) => op.elementPublicId == 'a');
-
-        await open('local-strategy', StrategySource.local);
-        await open('cloud-strategy', StrategySource.cloud);
-        // The server has not applied the move yet; the canvas draws it over
-        // the server's version.
-        final moved = container.read(textProvider).single.position;
-        expect(moved, isNot(drawnAt));
-
-        container.read(editorPointersProvider.notifier)
-          ..holdEntity(1, 'a')
-          ..down(1);
-        remote.setSnapshot(withSettings([
-          RemoteElement(
-            publicId: 'a',
-            strategyPublicId: 'cloud-strategy',
-            pagePublicId: page.publicId,
-            elementType: 'text',
-            payload: move.payload!,
-            sortIndex: 0,
-            revision: 2,
-            deleted: false,
-          ),
-        ], contentRevision: 2));
-        final nextEdit = repository.nextEditOf('a');
-        repository.landFirst();
-        await _settle();
-        await _settle();
-        final landing = container
-            .read(strategyOpQueueProvider)
-            .lastAckBatch
-            .singleWhere((acked) => acked.entityKey == key);
-        expect(container.read(textProvider).single.position, moved);
-
-        container
-            .read(textProvider.notifier)
-            .updatePosition(const Offset(300, 300), 'a');
-        final sent = await nextEdit;
-        // Against the move the user saw, which is what landed.
-        expect(sent.expectedRevision, 2);
-        // The queue took the move it accepted as the canvas's: it drew it.
-        expect(landing.restored, isFalse);
-        await _settle();
-      });
     });
 
     test('moving past an element with the same sortIndex is sent', () async {
@@ -7573,32 +6802,22 @@ void main() {
       sortIndex: 0,
     );
     final store = MemoryDurableStrategyOutboxStore();
-    final firstContainer = ProviderContainer(overrides: [
-      oldPathTakesEditsProvider.overrideWithValue(true),
-      durableStrategyOutboxStoreProvider.overrideWithValue(store),
-      strategyOutboxSessionProvider.overrideWithValue(
-        const StrategyOutboxSession(
-          accountId: null,
-          isReady: false,
-          hasAuthIncident: false,
-        ),
-      ),
-    ]);
-    firstContainer
-        .read(cloudCollabModeProvider.notifier)
-        .setForceLocalFallback(true);
-    final firstQueue = firstContainer.read(strategyOpQueueProvider.notifier)
-      ..setActiveStrategy('cloud-strategy', accountId: 'account-a');
-    await firstQueue.enqueue(add, flushImmediately: false);
+    await store.put(DurableOutboxRecord(
+      accountId: 'account-a',
+      strategyPublicId: 'cloud-strategy',
+      entityKey: key,
+      pending: PendingOp(op: add, clientId: 'client-before-restart'),
+      status: DurableOutboxStatus.queued,
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    ));
     expect(store.load().records.single.pending.op.opId, 'add-before-restart');
-    firstContainer.dispose();
 
     final remote = _FakeRemoteEditorNotifier(_editorSnapshot(
       pages: [page],
       activePage: _pageSnapshot(page),
     ));
     final restarted = ProviderContainer(overrides: [
-      oldPathTakesEditsProvider.overrideWithValue(true),
       durableStrategyOutboxStoreProvider.overrideWithValue(store),
       strategyOutboxSessionProvider.overrideWithValue(
         const StrategyOutboxSession(
@@ -8545,102 +7764,6 @@ void main() {
       }
       expect(sent, isEmpty);
     }, timeout: const Timeout(Duration(minutes: 5)));
-  });
-
-  group('switching side on all cloud pages', () {
-    Future<(ProviderContainer, _FakeStrategyOpQueueNotifier)>
-        openTwoPages() async {
-      final first = _page('page-a', 0, revision: 4);
-      final second = _page('page-b', 1, revision: 7);
-      final remote = _FakeRemoteEditorNotifier(_editorSnapshot(
-        pages: [first, second],
-        activePage: _pageSnapshot(first),
-      ));
-      final queue = _FakeStrategyOpQueueNotifier();
-      final container = await _cloudContainer(remote: remote, queue: queue);
-      await container
-          .read(strategyPageSessionProvider.notifier)
-          .initializeForStrategy(
-            strategyId: 'cloud-strategy',
-            source: StrategySource.cloud,
-            selectFirstPageIfNeeded: true,
-          );
-      return (container, queue);
-    }
-
-    bool? queuedSideOf(_FakeStrategyOpQueueNotifier queue, String pageId) {
-      final op = queue.state
-          .queuedByEntityKey[EntitySyncKey.pageDescriptor(pageId)]?.pending.op;
-      return op is PagePatchOp ? op.payload['isAttack'] as bool? : null;
-    }
-
-    test('a second toggle supersedes the first while it is still queued',
-        () async {
-      final (container, queue) = await openTwoPages();
-      final notifier = container.read(strategyProvider.notifier);
-
-      await notifier.switchSide(allPages: true);
-      expect(queuedSideOf(queue, 'page-b'), isFalse);
-
-      // The server has not taken the first change yet: page B still reads
-      // Attack remotely, the side this toggle asks for.
-      await notifier.switchSide(allPages: true);
-
-      expect(container.read(mapProvider).isAttack, isTrue);
-      expect(queuedSideOf(queue, 'page-b'), isTrue);
-      await _settle();
-    });
-
-    test('a second toggle follows a side change that is in flight', () async {
-      final (container, queue) = await openTwoPages();
-      final notifier = container.read(strategyProvider.notifier);
-      const key = EntitySyncKey.pageDescriptor('page-b');
-
-      await notifier.switchSide(allPages: true);
-      final sent = queue.state.queuedByEntityKey[key]!.pending.op;
-      queue.state = queue.state.copyWith(
-        queuedByEntityKey: const <EntitySyncKey, QueuedEntityIntent>{},
-      );
-      queue.holdInFlight(key, sent);
-
-      await notifier.switchSide(allPages: true);
-
-      expect(queuedSideOf(queue, 'page-b'), isTrue);
-      await _settle();
-    });
-
-    test('overlapping toggles reconcile across unpublished durable writes',
-        () async {
-      final first = _page('page-a', 0, revision: 4);
-      final second = _page('page-b', 1, revision: 7);
-      final third = _page('page-c', 2, revision: 9);
-      final remote = _FakeRemoteEditorNotifier(_editorSnapshot(
-        pages: [first, second, third],
-        activePage: _pageSnapshot(first),
-      ));
-      final queue = _FakeStrategyOpQueueNotifier();
-      final container = await _cloudContainer(remote: remote, queue: queue);
-      await container
-          .read(strategyPageSessionProvider.notifier)
-          .initializeForStrategy(
-            strategyId: 'cloud-strategy',
-            source: StrategySource.cloud,
-            selectFirstPageIfNeeded: true,
-          );
-      final notifier = container.read(strategyProvider.notifier);
-
-      queue.writeGate = Completer<void>();
-      final toDefense = notifier.switchSide(allPages: true);
-      // Starts before the first toggle's writes have published anything.
-      final backToAttack = notifier.switchSide(allPages: true);
-      queue.writeGate!.complete();
-      await Future.wait([toDefense, backToAttack]);
-
-      expect(container.read(mapProvider).isAttack, isTrue);
-      expect(queuedSideOf(queue, 'page-b'), isTrue);
-      expect(queuedSideOf(queue, 'page-c'), isTrue);
-      await _settle();
-    });
   });
 
   group('lineup history through cloud sync', () {
@@ -10175,10 +9298,6 @@ void main() {
     /// Shows the page as [server] now holds it, as the live read would.
     late void Function() showServer;
 
-    /// Has the live read show [pageId] from now on, as it does once the
-    /// session selects that page.
-    late void Function(String pageId) readPage;
-
     /// Opens [page] on the real queue, its outbox kept in [store], which
     /// sends to [server] through [repository] and reads it back after every
     /// batch. A batch waits for [hold] while it is set. The queue reaches
@@ -10246,10 +9365,6 @@ void main() {
         reread();
         remote.setSnapshot(remote.initialSnapshot);
       };
-      readPage = (pageId) {
-        shown = pageId;
-        reread();
-      };
       repository = _ServerRepository(server, afterBatch: reread)
         ..hold = hold
         ..readPage = (pageId) => pageId == page.publicId
@@ -10261,7 +9376,6 @@ void main() {
               )
             : others[pageId]!;
       final container = ProviderContainer(overrides: [
-        oldPathTakesEditsProvider.overrideWithValue(true),
         remoteEditorSnapshotProvider.overrideWith(() => remote),
         durableStrategyOutboxStoreProvider
             .overrideWithValue(store ?? MemoryDurableStrategyOutboxStore()),
@@ -10359,592 +9473,72 @@ void main() {
       return sent().last;
     }
 
-    test(
-        'pressing save with everything synced and nothing to send leaves '
-        'the strategy synced', () async {
-      final page = _page('page-1', 0);
-      server = _FakeServer(page.publicId);
-      final (container, batches) = await openOnRealQueue(page);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
+    /// Keeps in [store] the work [edit] makes on [page] as [server] holds
+    /// it now: the outbox as an earlier run of the app left it, unsent.
+    Future<void> savedEarlier(
+      DurableStrategyOutboxStore store,
+      RemotePage page,
+      FutureOr<void> Function(ProviderContainer container) edit, {
+      List<RemotePage> otherPages = const [],
+      String? themeProfileId,
+    }) async {
+      if (themeProfileId != null) {
+        server.strategyThemeProfileId = themeProfileId;
       }
-      expect(container.read(cloudSyncStatusProvider), CloudSyncStatus.synced);
-
+      final drafting = _FakeStrategyOpQueueNotifier();
+      final container = await _cloudContainer(
+        remote: _FakeRemoteEditorNotifier(_editorSnapshot(
+          pages: [page, ...otherPages],
+          mapData: server.strategyMap,
+          shellRevision: server.strategyRevision,
+          themeProfileId: server.strategyThemeProfileId,
+          themeOverridePalette: server.strategyThemePalette,
+          activePage: _pageSnapshot(
+            page,
+            settings: settingsFor(1),
+            elements: server.elements,
+            lineups: server.rows,
+          ),
+        )),
+        queue: drafting,
+      );
+      await container
+          .read(strategyPageSessionProvider.notifier)
+          .initializeForStrategy(
+            strategyId: 'cloud-strategy',
+            source: StrategySource.cloud,
+            selectFirstPageIfNeeded: true,
+          );
+      await edit(container);
       await container
           .read(strategyProvider.notifier)
           .forceSaveNow('cloud-strategy');
-
-      // Nothing was sent and nothing waits, so the chip says so at once
-      // instead of "Syncing…" until some later queue change.
-      expect(batches, isEmpty);
-      expect(container.read(strategyOpQueueProvider).pending, isEmpty);
-      expect(container.read(strategySaveStateProvider).canLeaveSafely, isTrue);
-      expect(container.read(cloudSyncStatusProvider), CloudSyncStatus.synced);
-    });
-
-    test(
-        'pressing save keeps an edit unsaved when the page read goes away '
-        'before the canvas is handed over', () async {
-      final page = _page('page-1', 0);
-      server = _FakeServer(page.publicId);
-      final (container, batches) = await openOnRealQueue(page);
       for (var i = 0; i < 10; i++) {
         await _settle();
       }
-
-      // The user places text and presses save at once; the page's read
-      // goes away while the save runs, so nothing can diff the canvas
-      // against the server and the text lives only on screen.
-      container.read(textProvider.notifier).fromHive([
-        PlacedText(id: 'local', position: const Offset(5, 5))..text = 'edit',
-      ]);
-      container.read(strategyProvider.notifier)
-        ..setUnsaved()
-        // The save hands the page over itself; the edit's own sync, which
-        // would mark it unsaved again, doesn't run. Only the failed handover
-        // can keep the mark.
-        ..consumeScheduledCloudPageSync();
-      final save = container
-          .read(strategyProvider.notifier)
-          .forceSaveNow('cloud-strategy');
-      liveRead.failRead();
-      await save;
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-
-      expect(batches, isEmpty);
-      final saveState = container.read(strategySaveStateProvider);
-      expect(saveState.isDirty, isTrue);
-      expect(saveState.canLeaveSafely, isFalse);
-
-      showServer();
-      await _until(() =>
-          batches.isNotEmpty &&
-          container.read(strategyOpQueueProvider).pending.isEmpty &&
-          !container.read(strategyOpQueueProvider).isFlushing);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      expect(server.elements.map((element) => element.publicId), ['local']);
-      expect(container.read(strategySaveStateProvider).canLeaveSafely, isTrue);
-      expect(container.read(cloudSyncStatusProvider), CloudSyncStatus.synced);
-    });
-
-    test(
-        'a page switch whose outbox write fails stays on the page with the '
-        'edit still on the canvas', () async {
-      final page = _page('page-1', 0);
-      final other = _page('page-2', 1);
-      server = _FakeServer(page.publicId);
-      final store = _FailingOutboxStore();
-      final (container, _) =
-          await openOnRealQueue(page, store: store, otherPages: [other]);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      final session = container.read(strategyPageSessionProvider.notifier);
-      store.failPut = (_) => true;
-      container.read(textProvider.notifier).fromHive([
-        PlacedText(id: 'local', position: const Offset(5, 5))..text = 'edit',
-      ]);
-      container.read(strategyProvider.notifier)
-        ..setUnsaved()
-        ..consumeScheduledCloudPageSync();
-
-      await session.setActivePage(other.publicId);
-
-      expect(container.read(strategyPageSessionProvider).activePageId,
-          page.publicId);
-      expect(container.read(textProvider).map((text) => text.text), ['edit']);
-      expect(container.read(strategySaveStateProvider).canLeaveSafely, isFalse);
-
-      store.failPut = null;
-      await session.setActivePage(other.publicId);
-      readPage(other.publicId);
-      await _until(
-          () => server.elements.any((element) => element.publicId == 'local'));
-      expect(container.read(strategyPageSessionProvider).activePageId,
-          other.publicId);
-    });
-
-    test(
-        'a page switch after the edit\'s own outbox write failed stays on the '
-        'page with the edit still on the canvas', () async {
-      final page = _page('page-1', 0);
-      final other = _page('page-2', 1);
-      server = _FakeServer(page.publicId);
-      final store = _FailingOutboxStore();
-      final (container, _) =
-          await openOnRealQueue(page, store: store, otherPages: [other]);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      store.failPut = (_) => true;
-      container.read(agentProvider.notifier).addAgent(PlacedAgent(
-            id: 'agent-b',
-            type: AgentType.jett,
-            position: const Offset(40, 40),
-          ));
-      await _until(
-          () => container.read(strategyOpQueueProvider).hasDurabilityFailure);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-
-      container
-          .read(agentProvider.notifier)
-          .updatePosition(const Offset(80, 60), 'agent-b');
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      await container
-          .read(strategyPageSessionProvider.notifier)
-          .switchRelativePage(PageSwitchDirection.next);
-
-      expect(container.read(strategyPageSessionProvider).activePageId,
-          page.publicId);
-      expect(
-          container.read(agentProvider).map((agent) => agent.id), ['agent-b']);
-
-      store.failPut = null;
-      await container
-          .read(strategyPageSessionProvider.notifier)
-          .switchRelativePage(PageSwitchDirection.next);
-      readPage(other.publicId);
-      expect(container.read(strategyPageSessionProvider).activePageId,
-          other.publicId);
-      final stored = store.load().records.singleWhere((record) =>
-          record.entityKey == EntitySyncKey.element(page.publicId, 'agent-b'));
-      final newest = stored.successorPending ?? stored.pending;
-      expect(
-        jsonEncode(newest.op.payload),
-        contains('"position":{"dx":80.0,"dy":60.0}'),
-      );
-    });
-
-    test(
-        'an edit whose outbox write failed and was then undone does not keep '
-        'the user on the page once storage recovers', () async {
-      final page = _page('page-1', 0);
-      final other = _page('page-2', 1);
-      server = _FakeServer(page.publicId);
-      final store = _FailingOutboxStore();
-      final (container, _) =
-          await openOnRealQueue(page, store: store, otherPages: [other]);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      store.failPut = (_) => true;
-      container.read(agentProvider.notifier).addAgent(PlacedAgent(
-            id: 'agent-b',
-            type: AgentType.jett,
-            position: const Offset(40, 40),
-          ));
-      await _until(
-          () => container.read(strategyOpQueueProvider).hasDurabilityFailure);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      container.read(agentProvider.notifier).removeAgent('agent-b');
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-
-      store.failPut = null;
-      expect(
-          await container
-              .read(strategyPageSessionProvider.notifier)
-              .useCloudVersionsForRejected(),
-          isTrue);
-      expect(container.read(strategyOpQueueProvider).outboxIsReliable, isTrue);
-      expect(container.read(strategyOpQueueProvider).pending, isEmpty);
-      await container
-          .read(strategyPageSessionProvider.notifier)
-          .switchRelativePage(PageSwitchDirection.next);
-      readPage(other.publicId);
-
-      expect(container.read(strategyPageSessionProvider).activePageId,
-          other.publicId);
-    });
-
-    /// Opens page 1 with text on it and page 2 after it, copies the text to
-    /// page 2 with the copy's answer held back (the returned completer lets
-    /// it go), then a teammate deletes page 1 and the user moves the text
-    /// there: the move is held only on screen and the deleted-page notice is
-    /// open. With [landing], the copy is answered before the move, and the
-    /// outbox write that removes it waits until the move is being handed
-    /// over: the copy lands while the handover waits behind that write.
-    Future<(ProviderContainer, List<List<StrategyOp>>, Completer<void>)>
-        moveOnPageDeletedWhileCopyIsSent({_GatedRemoveOutbox? landing}) async {
-      final source = _page('page-1', 0);
-      final target = _page('page-2', 1);
-      server = _FakeServer(target.publicId);
-      final (container, batches) = await openOnRealQueue(
-        target,
-        store: landing,
-        otherPages: [source],
-        otherElements: {
-          source.publicId: [
-            _textElement(source.publicId, 'text-1', 'one', worldSized: true),
-          ],
-        },
-      );
-      readPage(source.publicId);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      expect(container.read(strategyPageSessionProvider).activePageId,
-          source.publicId);
-
-      final hold = repository.hold = Completer<void>();
-      expect(
-        await container
-            .read(strategyProvider.notifier)
-            .copyPlacedWidgetToAdjacentPage(
-              widgetId: 'text-1',
-              direction: PageTransitionDirection.forward,
-            ),
-        PageCopyResult.copied,
-      );
-      await _until(() => batches.isNotEmpty);
-
-      // Meanwhile a teammate deletes the page on screen, and the read moves
-      // to the next page. The canvas stays while the copy is on its way.
-      server
-        ..deletedPageIds.add(source.publicId)
-        ..strategyRevision += 1;
-      readPage(target.publicId);
-      showServer();
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      expect(container.read(strategyPageSessionProvider).activePageId,
-          source.publicId);
-
-      // The user moves the text. Nothing on the server can take it, so it
-      // is held only on screen, and the deleted-page notice opens.
-      final gate = landing?.gate = Completer<void>();
-      if (landing != null) {
-        hold.complete();
-        await landing.removing.future;
-      }
-      container
-          .read(textProvider.notifier)
-          .updatePosition(const Offset(40, 40), 'text-1');
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      gate?.complete();
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      expect(container.read(strategyPageSessionProvider).deletedPage?.pageId,
-          source.publicId);
-      return (container, batches, hold);
-    }
-
-    Future<void> copyLands(
-        ProviderContainer container, Completer<void> hold) async {
-      StrategyOpQueueState queueState() =>
-          container.read(strategyOpQueueProvider);
-      if (!hold.isCompleted) hold.complete();
-      await _until(
-          () => queueState().pending.isEmpty && !queueState().isFlushing);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
+      for (final intent in drafting.state.queuedByEntityKey.values) {
+        await store.put(DurableOutboxRecord(
+          accountId: 'account-a',
+          strategyPublicId: 'cloud-strategy',
+          entityKey: intent.entityKey,
+          pending: intent.pending,
+          status: DurableOutboxStatus.queued,
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ));
       }
     }
 
-    test(
-        'an edit on a page a teammate deleted stays unsaved when an earlier '
-        'change lands', () async {
-      final (container, batches, hold) =
-          await moveOnPageDeletedWhileCopyIsSent();
+    void noteOn(ProviderContainer container, String linkId, String notes) =>
+        container.read(lineUpProvider.notifier).updateLink(container
+            .read(lineUpProvider)
+            .linkById(linkId)!
+            .copyWith(notes: notes));
 
-      // The copy's answer arrives and empties the queue. The move was never
-      // handed to it, so it is still unsaved: closing the window must still
-      // ask, and the sync button must not say synced.
-      await copyLands(container, hold);
-      expect(batches, hasLength(1));
-      final saveState = container.read(strategySaveStateProvider);
-      expect(saveState.isDirty, isTrue);
-      expect(saveState.canLeaveSafely, isFalse);
-      expect(
-        container.read(cloudSyncStatusProvider),
-        isNot(CloudSyncStatus.synced),
-      );
-    });
-
-    test(
-        'an edit on a page a teammate deleted stays unsaved when an earlier '
-        'change lands while the edit is handed over', () async {
-      final (container, batches, hold) =
-          await moveOnPageDeletedWhileCopyIsSent(landing: _GatedRemoveOutbox());
-
-      await copyLands(container, hold);
-      expect(batches, hasLength(1));
-      final saveState = container.read(strategySaveStateProvider);
-      expect(saveState.isDirty, isTrue);
-      expect(saveState.canLeaveSafely, isFalse);
-      expect(
-        container.read(cloudSyncStatusProvider),
-        isNot(CloudSyncStatus.synced),
-      );
-    });
-
-    test(
-        'discarding the edit on a deleted page while an earlier change is '
-        'on its way leaves the strategy synced once that change lands',
-        () async {
-      final (container, batches, hold) =
-          await moveOnPageDeletedWhileCopyIsSent();
-
-      // The user discards the move before the copy lands. The canvas holds
-      // nothing unsent now; only the copy keeps the strategy syncing.
-      expect(
-        await container
-            .read(strategyPageSessionProvider.notifier)
-            .leaveDeletedPage(),
-        isTrue,
-      );
-      expect(container.read(strategySaveStateProvider).isDirty, isTrue);
-
-      await copyLands(container, hold);
-      expect(batches, hasLength(1));
-      expect(container.read(strategySaveStateProvider).canLeaveSafely, isTrue);
-      expect(container.read(cloudSyncStatusProvider), CloudSyncStatus.synced);
-    });
-
-    test(
-        'a save that could not hand over the canvas settles once the read '
-        'is back, though the canvas has nothing new to send', () async {
-      final page = _page('page-1', 0);
-      server = _FakeServer(page.publicId);
-      final hold = Completer<void>();
-      final (container, batches) = await openOnRealQueue(page, hold: hold);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      StrategyOpQueueState queueState() =>
-          container.read(strategyOpQueueProvider);
-
-      container.read(textProvider.notifier).fromHive([
-        PlacedText(id: 'local', position: const Offset(5, 5))..text = 'edit',
-      ]);
-      container.read(strategyProvider.notifier).setUnsaved();
-      await _until(() => batches.isNotEmpty);
-
-      // The user presses save, and the page's read goes away while it runs:
-      // the canvas can't be checked against the server, so it is held.
-      final save = container
-          .read(strategyProvider.notifier)
-          .forceSaveNow('cloud-strategy');
-      liveRead.failRead();
-      await save;
-      expect(container.read(strategySaveStateProvider.notifier).canvasHeld,
-          isTrue);
-
-      // The text lands, and the read comes back with it. The canvas matches
-      // the server, so handing it over queues nothing and no queue change
-      // follows; the strategy is synced all the same.
-      hold.complete();
-      await _until(
-          () => queueState().pending.isEmpty && !queueState().isFlushing);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      expect(batches, hasLength(1));
-      expect(container.read(strategySaveStateProvider.notifier).canvasHeld,
-          isFalse);
-      expect(container.read(strategySaveStateProvider).canLeaveSafely, isTrue);
-      expect(container.read(cloudSyncStatusProvider), CloudSyncStatus.synced);
-    });
-
-    test(
-        'an item copied to the next page shows there when the user gets '
-        'there before it lands', () async {
-      final source = _page('page-1', 0);
-      final target = _page('page-2', 1);
-      server = _FakeServer(target.publicId);
-      final (container, batches) = await openOnRealQueue(
-        target,
-        otherPages: [source],
-        otherElements: {
-          source.publicId: [
-            _textElement(source.publicId, 'text-1', 'one', worldSized: true),
-          ],
-        },
-      );
-      readPage(source.publicId);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      expect(container.read(textProvider).map((t) => t.id), ['text-1']);
-
-      final hold = repository.hold = Completer<void>();
-      expect(
-        await container
-            .read(strategyProvider.notifier)
-            .copyPlacedWidgetToAdjacentPage(
-              widgetId: 'text-1',
-              direction: PageTransitionDirection.forward,
-            ),
-        PageCopyResult.copied,
-      );
-      await _until(() => batches.isNotEmpty);
-      final copyId = (batches.single.single as ElementAddOp).elementPublicId;
-      expect(pageCopyRoot(copyId), 'text-1');
-
-      final session = container.read(strategyPageSessionProvider.notifier);
-      await session.setActivePage(target.publicId);
-      readPage(target.publicId);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      // A press off the canvas (the sidebar) holds the page's updates back
-      // while the copy lands and the page's read shows it. The user places
-      // an agent meanwhile.
-      final pointers = container.read(editorPointersProvider.notifier)..down(1);
-      hold.complete();
-      final copyKey = EntitySyncKey.element(target.publicId, copyId);
-      await _until(() => !container.read(strategyOpQueueProvider).pending.any(
-          (pending) => EntitySyncKey.forStrategyOp(pending.op) == copyKey));
-      showServer();
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      expect(
-        container
-            .read(remoteEditorSnapshotProvider)
-            .valueOrNull!
-            .activePage!
-            .elements
-            .map((e) => e.publicId),
-        [copyId],
-      );
-      // Drawn from the outbox on arrival, before it landed.
-      expect(container.read(textProvider).map((t) => t.id), [copyId]);
-      container.read(agentProvider.notifier).addAgent(PlacedAgent(
-            id: 'agent-1',
-            type: AgentType.jett,
-            position: const Offset(40, 40),
-          ));
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      pointers.release(1);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-
+    Future<void> reconnect(ProviderContainer container) async {
+      container.read(_online.notifier).state = true;
       await container.read(strategyOpQueueProvider.notifier).flushNow();
-      await _until(
-          () => container.read(strategyOpQueueProvider).pending.isEmpty);
-      showServer();
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-
-      expect(container.read(textProvider).map((t) => t.id), [copyId]);
-      expect(
-        [
-          for (final batch in batches)
-            for (final op in batch)
-              if (EntitySyncKey.forStrategyOp(op)?.pageId == target.publicId)
-                (op.kind, op.entityPublicId),
-        ],
-        [(StrategyOpKind.add, copyId), (StrategyOpKind.add, 'agent-1')],
-      );
-      expect(server.element(copyId).deleted, isFalse);
-    });
-
-    test(
-        'lineups copied to another page show there when the user gets there '
-        'before they land', () async {
-      final source = _page('page-1', 0);
-      final target = _page('page-2', 1);
-      server = _FakeServer(target.publicId);
-      final (container, batches) = await openOnRealQueue(
-        target,
-        otherPages: [source],
-        otherLineups: {
-          source.publicId: [_lineup(source.publicId, 'a', linkName: 'Smoke')],
-        },
-      );
-      readPage(source.publicId);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      expect(container.read(lineUpProvider).links.map((link) => link.id),
-          ['link-a']);
-
-      final hold = repository.hold = Completer<void>();
-      expect(
-        await container
-            .read(strategyProvider.notifier)
-            .copyLineUpsToAdjacentPage(
-          linkIds: {'link-a'},
-          direction: PageTransitionDirection.forward,
-        ),
-        PageCopyResult.copied,
-      );
-      await _until(() => batches.isNotEmpty);
-      final groupId = (batches.single.single as LineupAddOp).lineupPublicId;
-
-      final session = container.read(strategyPageSessionProvider.notifier);
-      await session.setActivePage(target.publicId);
-      readPage(target.publicId);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      // A press off the canvas (the sidebar) holds the page's updates back
-      // while the copy lands and the page's read shows it. The user places
-      // an agent meanwhile.
-      final pointers = container.read(editorPointersProvider.notifier)..down(1);
-      hold.complete();
-      final copyKey = EntitySyncKey.lineup(target.publicId, groupId);
-      await _until(() => !container.read(strategyOpQueueProvider).pending.any(
-          (pending) => EntitySyncKey.forStrategyOp(pending.op) == copyKey));
-      showServer();
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      // Drawn from the outbox on arrival, before they landed.
-      expect(container.read(lineUpProvider).links, hasLength(1));
-      container.read(agentProvider.notifier).addAgent(PlacedAgent(
-            id: 'agent-1',
-            type: AgentType.jett,
-            position: const Offset(40, 40),
-          ));
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      pointers.release(1);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-
-      await container.read(strategyOpQueueProvider.notifier).flushNow();
-      await _until(
-          () => container.read(strategyOpQueueProvider).pending.isEmpty);
-      showServer();
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-
-      expect(container.read(lineUpProvider).links.map((link) => link.name),
-          ['Smoke']);
-      expect(
-        [
-          for (final batch in batches)
-            for (final op in batch)
-              if (EntitySyncKey.forStrategyOp(op)?.pageId == target.publicId)
-                (op.kind, op.entityPublicId),
-        ],
-        [(StrategyOpKind.add, groupId), (StrategyOpKind.add, 'agent-1')],
-      );
-    });
+    }
 
     test(
         'Keep mine restores a lineup a teammate deleted while the user '
@@ -10952,7 +9546,11 @@ void main() {
       final page = _page('page-1', 0);
       server =
           _FakeServer(page.publicId, lineups: [_lineup(page.publicId, 'a')]);
-      final (container, batches) = await openOnRealQueue(page);
+      final store = MemoryDurableStrategyOutboxStore();
+      await savedEarlier(
+          store, page, (container) => noteOn(container, 'link-a', 'mine'));
+      final (container, batches) =
+          await openOnRealQueue(page, store: store, online: false);
       LineUpLink? onScreen() =>
           container.read(lineUpProvider).linkById('link-a');
       expect(onScreen(), isNotNull);
@@ -10961,12 +9559,10 @@ void main() {
       server.teammateDelete('link-a');
       expect(server.row('link-a').revision, 2);
 
-      // The user edits its notes. The server refuses the change to the
+      // The user's notes edit goes. The server refuses the change to the
       // tombstone rather than store an edit nobody would see; the user still
       // sees their work.
-      container
-          .read(lineUpProvider.notifier)
-          .updateLink(onScreen()!.copyWith(notes: 'mine'));
+      await reconnect(container);
       final restore = await refusedThenKeptMine(
           container, batches, _lineupKey(page.publicId, 'a'));
 
@@ -10992,23 +9588,30 @@ void main() {
         _lineup(page.publicId, 'c', sortIndex: 1),
       ])
         ..mergesByField = true;
-      final (container, batches) = await openOnRealQueue(page);
-      List<String> drawn() => [
+      List<String> drawnOn(ProviderContainer container) => [
             for (final link in container.read(lineUpProvider).links) link.id,
           ];
-      expect(drawn(), ['link-a', 'link-b', 'link-c']);
+      final store = MemoryDurableStrategyOutboxStore();
+      late final LineUpLink added;
+      await savedEarlier(store, page, (container) {
+        expect(drawnOn(container), ['link-a', 'link-b', 'link-c']);
+        final lineUps = container.read(lineUpProvider.notifier)
+          ..startToLanding('landing');
+        lineUps.setDraftAgent(PlacedAgent(
+          id: 'agent-kept',
+          type: AgentType.sova,
+          position: const Offset(150, 150),
+        ));
+        added = lineUps.commitPlacement()!;
+      });
+      final (container, batches) =
+          await openOnRealQueue(page, store: store, online: false);
+      List<String> drawn() => drawnOn(container);
 
       server.teammateDelete('link-a');
-      final lineUps = container.read(lineUpProvider.notifier)
-        ..startToLanding('landing');
-      lineUps.setDraftAgent(PlacedAgent(
-        id: 'agent-kept',
-        type: AgentType.sova,
-        position: const Offset(150, 150),
-      ));
-      final added = lineUps.commitPlacement()!;
       expect(drawn(), ['link-a', 'link-b', added.id, 'link-c']);
 
+      await reconnect(container);
       final restore = await refusedThenKeptMine(
           container, batches, _lineupKey(page.publicId, 'a'));
 
@@ -11034,7 +9637,15 @@ void main() {
       final page = _page('page-1', 0);
       server = _FakeServer(page.publicId,
           elements: [_textElement(page.publicId, 'text-a', 'hello')]);
-      final (container, batches) = await openOnRealQueue(page);
+      final store = MemoryDurableStrategyOutboxStore();
+      await savedEarlier(
+          store,
+          page,
+          (container) => container
+              .read(textProvider.notifier)
+              .updatePosition(const Offset(300, 300), 'text-a'));
+      final (container, batches) =
+          await openOnRealQueue(page, store: store, online: false);
       PlacedText? onScreen() => container
           .read(textProvider)
           .where((text) => text.id == 'text-a')
@@ -11044,9 +9655,7 @@ void main() {
       // A teammate deletes the text; this canvas has not read that yet.
       server.teammateDeleteElement('text-a');
 
-      container
-          .read(textProvider.notifier)
-          .updatePosition(const Offset(300, 300), 'text-a');
+      await reconnect(container);
       final restore = await refusedThenKeptMine(
           container, batches, EntitySyncKey.element(page.publicId, 'text-a'));
 
@@ -11059,113 +9668,6 @@ void main() {
       expect(element.payload, restore.payload);
       expect(onScreen()?.position, const Offset(300, 300));
       expect(onScreen()?.text, 'hello');
-    });
-
-    /// After [refusedAsDeleted], the user deletes the item on the canvas
-    /// with [delete]. Both sides agree it is gone, so the refused change is
-    /// settled, in the queue and in [store], and Keep mine then brings
-    /// nothing back.
-    Future<void> deletedAfterRefusal(
-      ProviderContainer container,
-      List<List<StrategyOp>> batches,
-      MemoryDurableStrategyOutboxStore store,
-      EntitySyncKey key,
-      void Function() delete,
-    ) async {
-      StrategyOpQueueState queueState() =>
-          container.read(strategyOpQueueProvider);
-      Iterable<DurableOutboxRecord> stored() =>
-          store.load().records.where((record) => record.entityKey == key);
-      await refusedAsDeleted(container, batches, key);
-      expect(stored().single.status, DurableOutboxStatus.attention);
-
-      delete();
-      await _until(() =>
-          !queueState().attentionByEntityKey.containsKey(key) &&
-          queueState().pending.isEmpty);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      expect(queueState().attentionByEntityKey, isEmpty);
-      expect(queueState().successorByEntityKey, isEmpty);
-      expect(queueState().needsAttention, isFalse);
-      expect(stored(), isEmpty);
-      // Its refusal is not announced after the fact either.
-      expect(container.read(strategyConflictProvider), isEmpty);
-
-      // Keep mine has nothing left to send.
-      final opQueue = container.read(strategyOpQueueProvider.notifier);
-      await opQueue.retryRejected(flushImmediately: false);
-      await opQueue.flushNow();
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      expect(
-        sentFor(batches, key).where((op) => op.kind == StrategyOpKind.add),
-        isEmpty,
-      );
-      expect(queueState().pending, isEmpty);
-      expect(stored(), isEmpty);
-    }
-
-    test(
-        'a lineup the user deletes after a teammate deleted it and their '
-        'edit was refused stays deleted through Keep mine', () async {
-      final page = _page('page-1', 0);
-      server =
-          _FakeServer(page.publicId, lineups: [_lineup(page.publicId, 'a')]);
-      final store = MemoryDurableStrategyOutboxStore();
-      final (container, batches) = await openOnRealQueue(page, store: store);
-      LineUpLink? onScreen() =>
-          container.read(lineUpProvider).linkById('link-a');
-
-      server.teammateDelete('link-a');
-      container
-          .read(lineUpProvider.notifier)
-          .updateLink(onScreen()!.copyWith(notes: 'mine'));
-      await deletedAfterRefusal(
-        container,
-        batches,
-        store,
-        _lineupKey(page.publicId, 'a'),
-        () => container.read(lineUpProvider.notifier).deleteLink('link-a'),
-      );
-
-      expect(onScreen(), isNull);
-      expect(server.row('link-a').deleted, isTrue);
-      expect(server.row('link-a').revision, 2);
-      expect(server.liveRows, isEmpty);
-    });
-
-    test(
-        'an element the user deletes after a teammate deleted it and their '
-        'move was refused stays deleted through Keep mine', () async {
-      final page = _page('page-1', 0);
-      server = _FakeServer(page.publicId,
-          elements: [_textElement(page.publicId, 'text-a', 'hello')]);
-      final store = MemoryDurableStrategyOutboxStore();
-      final (container, batches) = await openOnRealQueue(page, store: store);
-      PlacedText? onScreen() => container
-          .read(textProvider)
-          .where((text) => text.id == 'text-a')
-          .firstOrNull;
-
-      server.teammateDeleteElement('text-a');
-      container
-          .read(textProvider.notifier)
-          .updatePosition(const Offset(300, 300), 'text-a');
-      await deletedAfterRefusal(
-        container,
-        batches,
-        store,
-        EntitySyncKey.element(page.publicId, 'text-a'),
-        () =>
-            container.read(textProvider.notifier).removeTextAsAction('text-a'),
-      );
-
-      expect(onScreen(), isNull);
-      expect(server.element('text-a').deleted, isTrue);
-      expect(server.element('text-a').revision, 2);
     });
 
     test(
@@ -11269,7 +9771,11 @@ void main() {
       server =
           _FakeServer(page.publicId, lineups: [_lineup(page.publicId, 'a')]);
       final hold = Completer<void>();
-      final (container, batches) = await openOnRealQueue(page, hold: hold);
+      final store = MemoryDurableStrategyOutboxStore();
+      await savedEarlier(
+          store, page, (container) => noteOn(container, 'link-a', 'one'));
+      final (container, batches) =
+          await openOnRealQueue(page, store: store, hold: hold);
       final key = _lineupKey(page.publicId, 'a');
       StrategyOpQueueState queueState() =>
           container.read(strategyOpQueueProvider);
@@ -11281,9 +9787,6 @@ void main() {
       // right after.
       repository.loseNextAnswer = () => server.teammateEdit(
           'link-a', _eachLink((link) => link['name'] = 'theirs'));
-      container
-          .read(lineUpProvider.notifier)
-          .updateLink(onScreen().copyWith(notes: 'one'));
       await _until(() => queueState().inFlightByEntityKey.containsKey(key));
       container
           .read(lineUpProvider.notifier)
@@ -11310,57 +9813,6 @@ void main() {
       expect(container.read(strategyConflictProvider), hasLength(1));
     });
 
-    test(
-        'a lineup edited twice while the first edit is sent, then set back, '
-        'stays set back', () async {
-      final page = _page('page-1', 0);
-      server =
-          _FakeServer(page.publicId, lineups: [_lineup(page.publicId, 'a')]);
-      final hold = Completer<void>();
-      final (container, batches) = await openOnRealQueue(page, hold: hold);
-      final key = _lineupKey(page.publicId, 'a');
-      StrategyOpQueueState queueState() =>
-          container.read(strategyOpQueueProvider);
-      LineUpLink onScreen() =>
-          container.read(lineUpProvider).linkById('link-a')!;
-      final original = onScreen().notes;
-
-      container
-          .read(lineUpProvider.notifier)
-          .updateLink(onScreen().copyWith(notes: 'one'));
-      await _until(() => queueState().inFlightByEntityKey.containsKey(key));
-      container
-          .read(lineUpProvider.notifier)
-          .updateLink(onScreen().copyWith(notes: 'two'));
-      await _until(() => queueState().successorByEntityKey.containsKey(key));
-      // Back to what the server has: the edit waiting behind the one being
-      // sent must not land and undo it.
-      container
-          .read(lineUpProvider.notifier)
-          .updateLink(onScreen().copyWith(notes: original));
-      String? waitingNotes() => _onlyLinkIn(
-          (queueState().successorByEntityKey[key]!.pending.op as LineupPatchOp)
-              .payload)['notes'] as String?;
-      await _until(() => waitingNotes() == original);
-      hold.complete();
-      await _until(() => queueState().pending.isEmpty);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-
-      expect(
-        [
-          for (final op in sentFor(batches, key))
-            _onlyLinkIn((op as LineupPatchOp).payload)['notes'],
-        ],
-        ['one', original],
-      );
-      expect(_onlyLinkIn(server.row('link-a').payload)['notes'], original);
-      expect(onScreen().notes, original);
-      expect(queueState().attentionByEntityKey, isEmpty);
-      expect(container.read(strategyConflictProvider), isEmpty);
-    });
-
     Set<String> idsIn(LineUpGraph graph) => {
           for (final origin in graph.origins) ...[origin.id, origin.agent.id],
           for (final landing in graph.landings) ...[
@@ -11381,25 +9833,24 @@ void main() {
         ];
 
     group('merged by field', () {
-      /// [page] on a server that merges by field, holding the fan-in group
-      /// and [elements], open on the real queue.
+      /// [page] on a server that merges by field, holding the fan-in group,
+      /// open offline on the real queue with A's notes set to 'mine' saved
+      /// in its outbox by an earlier run.
       Future<(ProviderContainer, List<List<StrategyOp>>)> openMerging(
-        RemotePage page, {
-        List<RemoteElement> elements = const [],
-        Completer<void>? hold,
-      }) {
-        server = _FakeServer(page.publicId,
-            lineups: [fanIn(page.publicId)], elements: elements)
+        RemotePage page,
+      ) async {
+        server = _FakeServer(page.publicId, lineups: [fanIn(page.publicId)])
           ..mergesByField = true;
+        final store = MemoryDurableStrategyOutboxStore();
+        await savedEarlier(
+            store,
+            page,
+            themeProfileId: 'immutable-default-map-theme',
+            (container) => noteOn(container, 'link-a', 'mine'));
         return openOnRealQueue(page,
-            hold: hold, themeProfileId: 'immutable-default-map-theme');
-      }
-
-      void editNotes(ProviderContainer container, String link, String notes) {
-        container.read(lineUpProvider.notifier).updateLink(container
-            .read(lineUpProvider)
-            .linkById(link)!
-            .copyWith(notes: notes));
+            store: store,
+            themeProfileId: 'immutable-default-map-theme',
+            online: false);
       }
 
       Future<void> drained(ProviderContainer container) async {
@@ -11413,121 +9864,6 @@ void main() {
       List<String> linkIds(ProviderContainer container) => [
             for (final link in container.read(lineUpProvider).links) link.id,
           ];
-      List<String> serverLinkIds() => [
-            for (final link
-                in lineUpGraphFromRemoteLineups(server.liveRows).links)
-              link.id,
-          ];
-
-      test('undoing a delete while it is sent settles where the server puts it',
-          () async {
-        final page = _page('page-1', 0);
-        final hold = Completer<void>();
-        final (container, _) = await openMerging(page, hold: hold);
-        final key = _lineupKey(page.publicId, 'a');
-        StrategyOpQueueState queueState() =>
-            container.read(strategyOpQueueProvider);
-        expect(linkIds(container), ['link-a', 'link-b']);
-
-        container.read(lineUpProvider.notifier).deleteLink('link-a');
-        await _until(() => queueState().inFlightByEntityKey.containsKey(key));
-        container.read(actionProvider.notifier).undoAction();
-        await _until(() => queueState().successorByEntityKey.containsKey(key));
-        for (var i = 0; i < 10; i++) {
-          await _settle();
-        }
-        expect(linkIds(container), ['link-b', 'link-a']);
-
-        hold.complete();
-        await drained(container);
-        expect(serverLinkIds(), ['link-b', 'link-a']);
-        showServer();
-        await drained(container);
-        expect(linkIds(container), ['link-b', 'link-a']);
-      });
-
-      test(
-          'a delete undone while it is sent keeps its settled order while '
-          'its answer is read and written', () async {
-        final page = _page('page-1', 0);
-        server = _FakeServer(page.publicId, lineups: [fanIn(page.publicId)])
-          ..mergesByField = true;
-        final hold = Completer<void>();
-        final store = _GatedOutboxStore();
-        final (container, _) = await openOnRealQueue(page,
-            store: store,
-            hold: hold,
-            themeProfileId: 'immutable-default-map-theme');
-        final key = _lineupKey(page.publicId, 'a');
-        StrategyOpQueueState queueState() =>
-            container.read(strategyOpQueueProvider);
-
-        container.read(lineUpProvider.notifier).deleteLink('link-a');
-        await _until(() => queueState().inFlightByEntityKey.containsKey(key));
-        container.read(actionProvider.notifier).undoAction();
-        await _until(() => queueState().successorByEntityKey.containsKey(key));
-        for (var i = 0; i < 10; i++) {
-          await _settle();
-        }
-        expect(linkIds(container), ['link-b', 'link-a']);
-
-        final seen = <List<String>>[];
-        final listening = container.listen(
-          lineUpProvider.select((s) => [for (final link in s.links) link.id]),
-          (_, next) => seen.add(next),
-        );
-        addTearDown(listening.close);
-        final read = liveRead.refreshGate = Completer<void>();
-        hold.complete();
-        await _until(() => !queueState().inFlightByEntityKey.containsKey(key));
-        for (var i = 0; i < 10; i++) {
-          await _settle();
-        }
-        expect(linkIds(container), ['link-b', 'link-a'],
-            reason: 'answered, before the server is read');
-
-        final write = store.gate = Completer<void>();
-        read.complete();
-        for (var i = 0; i < 10; i++) {
-          await _settle();
-        }
-        expect(linkIds(container), ['link-b', 'link-a'],
-            reason: 'read, with any outbox write held');
-        store.gate = null;
-        write.complete();
-        await drained(container);
-        showServer();
-        await drained(container);
-
-        expect(serverLinkIds(), ['link-b', 'link-a']);
-        expect(linkIds(container), ['link-b', 'link-a']);
-        expect(seen, everyElement(['link-b', 'link-a']));
-      });
-
-      test('undoing a delete while offline settles where the server puts it',
-          () async {
-        final page = _page('page-1', 0);
-        final (container, _) = await openMerging(page);
-        container.read(_online.notifier).state = false;
-
-        container.read(lineUpProvider.notifier).deleteLink('link-a');
-        for (var i = 0; i < 10; i++) {
-          await _settle();
-        }
-        container.read(actionProvider.notifier).undoAction();
-        for (var i = 0; i < 10; i++) {
-          await _settle();
-        }
-        expect(linkIds(container), ['link-a', 'link-b']);
-
-        container.read(_online.notifier).state = true;
-        await container.read(strategyOpQueueProvider.notifier).flushNow();
-        await drained(container);
-        expect(serverLinkIds(), ['link-a', 'link-b']);
-        showServer();
-        await drained(container);
-        expect(linkIds(container), ['link-a', 'link-b']);
-      });
 
       test('a group whose work waits for a choice keeps the editor order',
           () async {
@@ -11537,16 +9873,21 @@ void main() {
           _lineup(page.publicId, 'c', sortIndex: 1),
         ])
           ..mergesByField = true;
-        final (container, batches) = await openOnRealQueue(page);
+        final store = MemoryDurableStrategyOutboxStore();
+        late final LineUpLink added;
+        await savedEarlier(store, page, (container) {
+          final lineUps = container.read(lineUpProvider.notifier)
+            ..startToLanding('landing');
+          lineUps.setDraftAgent(PlacedAgent(
+            id: 'agent-waits',
+            type: AgentType.sova,
+            position: const Offset(150, 150),
+          ));
+          added = lineUps.commitPlacement()!;
+        });
+        final (container, batches) =
+            await openOnRealQueue(page, store: store, online: false);
         server.teammateDelete('link-a');
-        final lineUps = container.read(lineUpProvider.notifier)
-          ..startToLanding('landing');
-        lineUps.setDraftAgent(PlacedAgent(
-          id: 'agent-waits',
-          type: AgentType.sova,
-          position: const Offset(150, 150),
-        ));
-        final added = lineUps.commitPlacement()!;
         final drawn = linkIds(container);
         expect(drawn, ['link-a', 'link-b', added.id, 'link-c']);
         final seen = <List<String>>[];
@@ -11556,41 +9897,12 @@ void main() {
         );
         addTearDown(listening.close);
 
+        await reconnect(container);
         await refusedAsDeleted(
             container, batches, _lineupKey(page.publicId, 'a'));
 
         expect(linkIds(container), drawn);
         expect(seen, everyElement(drawn));
-      });
-
-      test(
-          'two editors changing different lineups of one group both land, '
-          'with nothing to choose', () async {
-        final page = _page('page-1', 0);
-        final (container, batches) = await openMerging(page);
-        final key = keyOf(page, 'link-a');
-
-        // Both start from revision 7; the teammate's save lands first.
-        server.teammateEdit('link-a',
-            (data) => _entry(data, 'links', 'link-b')['notes'] = 'theirs');
-        editNotes(container, 'link-a', 'mine');
-        await _until(() => sentFor(batches, key).isNotEmpty);
-        await drained(container);
-
-        // Sent while connected: it names only the lineup it changed, with
-        // no base to check.
-        final sent = sentFor(batches, key).single as LineupPatchOp;
-        expect(sent.merge?.fields, ['links/link-a']);
-        expect(sent.merge?.base, isNull);
-        expect(container.read(strategyOpQueueProvider).attentionByEntityKey,
-            isEmpty);
-        expect(lineupsIn(server.liveRows), ['Heaven: mine', 'Mid: theirs']);
-
-        showServer();
-        await drained(container);
-        final lineUps = container.read(lineUpProvider);
-        expect(lineUps.linkById('link-a')!.notes, 'mine');
-        expect(lineUps.linkById('link-b')!.notes, 'theirs');
       });
 
       test(
@@ -11602,15 +9914,9 @@ void main() {
         StrategyOpQueueState queueState() =>
             container.read(strategyOpQueueProvider);
 
-        container.read(_online.notifier).state = false;
-        editNotes(container, 'link-a', 'mine');
-        for (var i = 0; i < 10; i++) {
-          await _settle();
-        }
         server.teammateEdit('link-a',
             (data) => _entry(data, 'links', 'link-a')['notes'] = 'theirs');
-        container.read(_online.notifier).state = true;
-        await container.read(strategyOpQueueProvider.notifier).flushNow();
+        await reconnect(container);
         await _until(() => queueState().attentionByEntityKey.containsKey(key));
 
         // Sent with the base it was made from, and refused: the teammate
@@ -11643,71 +9949,15 @@ void main() {
       });
 
       test(
-          'a lineup edited twice while sent, then set back offline, lands '
-          'set back over what the first edit wrote', () async {
-        final page = _page('page-1', 0);
-        final hold = Completer<void>();
-        final (container, batches) = await openMerging(page, hold: hold);
-        final key = keyOf(page, 'link-a');
-        StrategyOpQueueState queueState() =>
-            container.read(strategyOpQueueProvider);
-        final original =
-            container.read(lineUpProvider).linkById('link-a')!.notes;
-
-        editNotes(container, 'link-a', 'one');
-        await _until(() => queueState().inFlightByEntityKey.containsKey(key));
-        editNotes(container, 'link-a', 'two');
-        await _until(() => queueState().successorByEntityKey.containsKey(key));
-        container.read(_online.notifier).state = false;
-        await _settle();
-        editNotes(container, 'link-a', original);
-        LineupPatchOp waiting() =>
-            queueState().successorByEntityKey[key]!.pending.op as LineupPatchOp;
-        await _until(() =>
-            _entry(cloudPayloadData(waiting().payload!), 'links', 'link-a')[
-                'notes'] ==
-            original);
-        container.read(_online.notifier).state = true;
-        hold.complete();
-        await container.read(strategyOpQueueProvider.notifier).flushNow();
-        await drained(container);
-
-        final sent = [
-          for (final op in sentFor(batches, key)) op as LineupPatchOp
-        ];
-        expect(
-          [
-            for (final op in sent)
-              _entry(cloudPayloadData(op.payload!), 'links', 'link-a')['notes'],
-          ],
-          ['one', original],
-        );
-        // Made offline, it carries its base: what the first edit wrote,
-        // which the server holds once that lands.
-        final setBack = sent.last.merge!;
-        expect(setBack.fields, contains('links/link-a'));
-        expect((setBack.base?['links/link-a'] as Map?)?['notes'], 'one');
-        expect(queueState().attentionByEntityKey, isEmpty);
-        expect(lineupsIn(server.liveRows),
-            ['Heaven: $original', 'Mid: remote lineup']);
-      });
-
-      test(
           'an offline edit lands without asking when the teammate changed '
           'another lineup', () async {
         final page = _page('page-1', 0);
         final (container, batches) = await openMerging(page);
         final key = keyOf(page, 'link-a');
 
-        container.read(_online.notifier).state = false;
-        editNotes(container, 'link-a', 'mine');
-        for (var i = 0; i < 10; i++) {
-          await _settle();
-        }
         server.teammateEdit('link-a',
             (data) => _entry(data, 'links', 'link-b')['notes'] = 'theirs');
-        container.read(_online.notifier).state = true;
-        await container.read(strategyOpQueueProvider.notifier).flushNow();
+        await reconnect(container);
         await drained(container);
 
         expect(sentFor(batches, key).single.merge?.base, isNotNull);
@@ -11715,263 +9965,6 @@ void main() {
             isEmpty);
         expect(lineupsIn(server.liveRows), ['Heaven: mine', 'Mid: theirs']);
       });
-
-      test("a teammate's move and the user's new words on one text both land",
-          () async {
-        final page = _page('page-1', 0);
-        final (container, batches) = await openMerging(page, elements: [
-          _textElement(page.publicId, 'text-a', 'hello', worldSized: true),
-        ]);
-        final key = EntitySyncKey.element(page.publicId, 'text-a');
-
-        server.teammateEditElement(
-            'text-a', (data) => data['position'] = {'dx': 300.0, 'dy': 300.0});
-        container.read(textProvider.notifier).commitText('text-a', 'typed');
-        await _until(() => sentFor(batches, key).isNotEmpty);
-        await drained(container);
-
-        expect(sentFor(batches, key).single.merge?.fields, ['text']);
-        final data = server.element('text-a').payload['data'] as Map;
-        expect(data['text'], 'typed');
-        expect(data['position'], {'dx': 300.0, 'dy': 300.0});
-        expect(container.read(strategyOpQueueProvider).attentionByEntityKey,
-            isEmpty);
-      });
-    });
-
-    test(
-        'an edit that just landed stays on screen while the page it landed '
-        'on is still being read', () async {
-      final page = _page('page-1', 0);
-      server = _FakeServer(page.publicId, elements: [
-        _textElement(page.publicId, 'text-a', 'a', worldSized: true),
-        _textElement(page.publicId, 'text-b', 'b',
-            worldSized: true, sortIndex: 1),
-      ]);
-      final (container, batches) = await openOnRealQueue(page,
-          themeProfileId: 'immutable-default-map-theme');
-      Offset positionOf(String id) =>
-          container.read(textProvider).singleWhere((t) => t.id == id).position;
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-
-      // A teammate's change to text A waits behind the user's open draft
-      // on it.
-      container.read(textDraftProvider.notifier).setDraft('text-a', 'a');
-      server.teammateEditElement(
-          'text-a', (data) => data['position'] = {'dx': 90.0, 'dy': 90.0});
-      showServer();
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      final hold = repository.hold = Completer<void>();
-      const moved = Offset(300, 300);
-      container.read(textProvider.notifier).updatePosition(moved, 'text-b');
-      await _until(() => batches.isNotEmpty);
-      // The draft closes, so the teammate's change may apply once nothing
-      // is pending.
-      container.read(textDraftProvider.notifier).clearDraft('text-a');
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-
-      final gate = liveRead.refreshGate = Completer<void>();
-      var lost = false;
-      container.listen(textProvider, (_, next) {
-        if (next.singleWhere((t) => t.id == 'text-b').position != moved) {
-          lost = true;
-        }
-      });
-      repository.hold = null;
-      hold.complete();
-      for (var i = 0; i < 20; i++) {
-        await _settle();
-      }
-      expect(lost, isFalse, reason: 'the move went back to where it was');
-
-      gate.complete();
-      await _until(
-          () => container.read(strategyOpQueueProvider).pending.isEmpty);
-      await _until(() => positionOf('text-a') == const Offset(90, 90));
-      expect(positionOf('text-b'), moved);
-      expect(lost, isFalse);
-    });
-
-    test(
-        'an edit made while a merged edit waits to be read again still '
-        'merges', () async {
-      final page = _page('page-1', 0);
-      server = _FakeServer(page.publicId, elements: [
-        _textElement(page.publicId, 'text-a', 'a', worldSized: true),
-        _textElement(page.publicId, 'text-b', 'b',
-            worldSized: true, sortIndex: 1),
-      ])
-        ..mergesByField = true;
-      final (container, batches) = await openOnRealQueue(page,
-          themeProfileId: 'immutable-default-map-theme');
-      final key = EntitySyncKey.element(page.publicId, 'text-b');
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-
-      // A teammate's change to text A waits behind the user's open draft.
-      container.read(textDraftProvider.notifier).setDraft('text-a', 'a');
-      server.teammateEditElement(
-          'text-a', (data) => data['position'] = {'dx': 90.0, 'dy': 90.0});
-      showServer();
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      // The user moves text B; while that is on its way, a teammate
-      // rewords it, and the move merges in beside the new words.
-      final hold = repository.hold = Completer<void>();
-      container
-          .read(textProvider.notifier)
-          .updatePosition(const Offset(300, 300), 'text-b');
-      await _until(() => batches.isNotEmpty);
-      server.teammateEditElement('text-b', (data) => data['text'] = 'theirs');
-      container.read(textDraftProvider.notifier).clearDraft('text-a');
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      final gate = liveRead.refreshGate = Completer<void>();
-      repository.hold = null;
-      hold.complete();
-      for (var i = 0; i < 20; i++) {
-        await _settle();
-      }
-
-      container
-          .read(textProvider.notifier)
-          .updatePosition(const Offset(320, 320), 'text-b');
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      gate.complete();
-      await _until(
-          () => container.read(strategyOpQueueProvider).pending.isEmpty);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-
-      // Both moves merged; the teammate's words stand.
-      // (A text's position moves with its size.)
-      expect(sentFor(batches, key).map((op) => op.merge?.fields),
-          everyElement(['fontSize', 'position', 'size', 'sizeVersion']));
-      final data = server.element('text-b').payload['data'] as Map;
-      expect(data['text'], 'theirs');
-      expect(data['position'], {'dx': 320.0, 'dy': 320.0});
-    });
-
-    /// Opens text A and text B on a server that merges by field, with a
-    /// teammate's change to text A held back behind the user's open draft,
-    /// so a page read is waiting to apply. Returns the container and the
-    /// batches sent.
-    Future<(ProviderContainer, List<List<StrategyOp>>)> withHeldBackChange(
-      RemotePage page,
-    ) async {
-      server = _FakeServer(page.publicId, elements: [
-        _textElement(page.publicId, 'text-a', 'a', worldSized: true),
-        _textElement(page.publicId, 'text-b', 'b',
-            worldSized: true, sortIndex: 1),
-      ])
-        ..mergesByField = true;
-      final (container, batches) = await openOnRealQueue(page,
-          themeProfileId: 'immutable-default-map-theme');
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      container.read(textDraftProvider.notifier).setDraft('text-a', 'a');
-      server.teammateEditElement(
-          'text-a', (data) => data['position'] = {'dx': 90.0, 'dy': 90.0});
-      showServer();
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      return (container, batches);
-    }
-
-    test(
-        'an offline delete after a merge landed claims the revision the '
-        'client drew, so it asks', () async {
-      final page = _page('page-1', 0);
-      final (container, batches) = await withHeldBackChange(page);
-      final key = EntitySyncKey.element(page.publicId, 'text-b');
-
-      // The user moves text B; a teammate rewords it meanwhile; the move
-      // merges in at revision 3, and the page read after it is held up.
-      final hold = repository.hold = Completer<void>();
-      container
-          .read(textProvider.notifier)
-          .updatePosition(const Offset(300, 300), 'text-b');
-      await _until(() => batches.isNotEmpty);
-      server.teammateEditElement('text-b', (data) => data['text'] = 'theirs');
-      container.read(textDraftProvider.notifier).clearDraft('text-a');
-      final gate = liveRead.refreshGate = Completer<void>();
-      repository.hold = null;
-      hold.complete();
-      for (var i = 0; i < 20; i++) {
-        await _settle();
-      }
-      expect(server.element('text-b').revision, 3);
-
-      // Offline, the user deletes it, never having seen the new words.
-      container.read(_online.notifier).state = false;
-      container.read(textProvider.notifier).removeText('text-b');
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      container.read(_online.notifier).state = true;
-      await container.read(strategyOpQueueProvider.notifier).flushNow();
-      await _until(() => container
-          .read(strategyOpQueueProvider)
-          .attentionByEntityKey
-          .containsKey(key));
-      gate.complete();
-
-      final delete = sentFor(batches, key).last as ElementDeleteOp;
-      expect(delete.lastWriterWins, isFalse);
-      expect(delete.expectedElementRevision, 1);
-      expect(server.element('text-b').deleted, isFalse);
-    });
-
-    test('an edit to a text added while the page read waits still merges',
-        () async {
-      final page = _page('page-1', 0);
-      final (container, batches) = await withHeldBackChange(page);
-      final key = EntitySyncKey.element(page.publicId, 'text-c');
-
-      final hold = repository.hold = Completer<void>();
-      container
-          .read(textProvider.notifier)
-          .addText(PlacedText(id: 'text-c', position: const Offset(40, 40))
-            ..text = 'c'
-            ..markSizeAsWorld());
-      await _until(() => batches.isNotEmpty);
-      container.read(textDraftProvider.notifier).clearDraft('text-a');
-      final gate = liveRead.refreshGate = Completer<void>();
-      repository.hold = null;
-      hold.complete();
-      for (var i = 0; i < 20; i++) {
-        await _settle();
-      }
-
-      container
-          .read(textProvider.notifier)
-          .updatePosition(const Offset(60, 60), 'text-c');
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      gate.complete();
-      await _until(
-          () => container.read(strategyOpQueueProvider).pending.isEmpty);
-
-      final sent = sentFor(batches, key);
-      expect(sent.first, isA<ElementAddOp>());
-      expect(sent.last.merge, isNotNull);
-      expect((server.element('text-c').payload['data'] as Map)['position'],
-          {'dx': 60.0, 'dy': 60.0});
     });
 
     /// The fan-in group is on the server and on screen; a teammate's notes
@@ -11992,17 +9985,19 @@ void main() {
       server = _FakeServer(page.publicId,
           lineups: [fanIn(page.publicId)], elements: elements);
       store ??= MemoryDurableStrategyOutboxStore();
-      final (container, batches) =
-          await openOnRealQueue(page, store: store, otherPages: otherPages);
+      await savedEarlier(
+          store,
+          page,
+          otherPages: otherPages,
+          (container) => noteOn(container, 'link-a', 'mine'));
+      final (container, batches) = await openOnRealQueue(page,
+          store: store, otherPages: otherPages, online: false);
       final key = keyOf(page, 'link-a');
 
       // Both clients start from revision 7; the teammate's save lands first.
       server.teammateEdit('link-a',
           (data) => _entry(data, 'links', 'link-b')['notes'] = 'theirs');
-      container.read(lineUpProvider.notifier).updateLink(container
-          .read(lineUpProvider)
-          .linkById('link-a')!
-          .copyWith(notes: 'mine'));
+      await reconnect(container);
       await _until(() => container
           .read(strategyOpQueueProvider)
           .attentionByEntityKey
@@ -12056,19 +10051,18 @@ void main() {
       final page = _page('page-1', 0);
       server = _FakeServer(page.publicId, lineups: [fanIn(page.publicId)]);
       final store = MemoryDurableStrategyOutboxStore();
-      final (container, batches) = await openOnRealQueue(page, store: store);
+      const moved = Offset(400, 400);
+      await savedEarlier(store, page, (container) {
+        noteOn(container, 'link-a', 'offline');
+        container
+            .read(lineUpProvider.notifier)
+            .updateOriginAgentPosition('origin-a', moved);
+      });
+      final (container, batches) =
+          await openOnRealQueue(page, store: store, online: false);
       final key = keyOf(page, 'link-a');
       StrategyOpQueueState queueState() =>
           container.read(strategyOpQueueProvider);
-      const moved = Offset(400, 400);
-
-      container.read(_online.notifier).state = false;
-      final lineUps = container.read(lineUpProvider.notifier);
-      lineUps.updateLink(container
-          .read(lineUpProvider)
-          .linkById('link-a')!
-          .copyWith(notes: 'offline'));
-      lineUps.updateOriginAgentPosition('origin-a', moved);
       for (var i = 0; i < 10; i++) {
         await _settle();
       }
@@ -12078,8 +10072,7 @@ void main() {
       server.teammateEdit(
           'link-a', (data) => _entry(data, 'links', 'link-b')['name'] = 'B');
 
-      container.read(_online.notifier).state = true;
-      await container.read(strategyOpQueueProvider.notifier).flushNow();
+      await reconnect(container);
       await _until(() => queueState().attentionByEntityKey.containsKey(key));
       for (var i = 0; i < 10; i++) {
         await _settle();
@@ -12293,396 +10286,6 @@ void main() {
       });
     });
 
-    group("a strategy change and this device's own page changes", () {
-      const valorant = MapThemeProfilesProvider.immutableValorantProfileId;
-
-      /// Opens two pages online, every batch held until [hold] completes.
-      Future<(ProviderContainer, List<List<StrategyOp>>)> openTwoPages(
-        Completer<void> hold,
-      ) async {
-        final page = _page('page-1', 0);
-        server = _FakeServer(page.publicId);
-        final opened = await openOnRealQueue(page,
-            hold: hold,
-            otherPages: [_page('page-2', 1)],
-            themeProfileId: 'immutable-default-map-theme');
-        for (var i = 0; i < 10; i++) {
-          await _settle();
-        }
-        return opened;
-      }
-
-      Future<void> waitForSend<T extends StrategyOp>(
-        List<List<StrategyOp>> batches,
-      ) =>
-          _until(() => batches.any((batch) => batch.any((op) => op is T)));
-
-      /// Waits until nothing is left to send: landed, or refused.
-      Future<void> settled(ProviderContainer container) async {
-        await _until(() {
-          final queue = container.read(strategyOpQueueProvider);
-          return queue.queuedByEntityKey.isEmpty &&
-              queue.inFlightByEntityKey.isEmpty &&
-              queue.successorByEntityKey.isEmpty;
-        });
-        for (var i = 0; i < 10; i++) {
-          await _settle();
-        }
-      }
-
-      void expectLandedWithoutConflict(ProviderContainer container) {
-        expect(container.read(strategyOpQueueProvider).attentionByEntityKey,
-            isEmpty);
-        expect(container.read(strategyConflictProvider), isEmpty);
-      }
-
-      test(
-          'a map and theme changed while a page reorder is sent land after '
-          'it, its live read arriving before its answer', () async {
-        final hold = Completer<void>();
-        final (container, batches) = await openTwoPages(hold);
-        final answer = repository.holdAnswer = Completer<void>();
-        unawaited(container.read(strategyProvider.notifier).reorderPage(0, 1));
-        await waitForSend<PageReorderOp>(batches);
-        container.read(mapProvider.notifier).updateMap(MapValue.bind);
-        for (var i = 0; i < 10; i++) {
-          await _settle();
-        }
-
-        hold.complete();
-        await _until(() => server.strategyRevision == 2);
-        showServer();
-        for (var i = 0; i < 5; i++) {
-          await _settle();
-        }
-        container.read(strategyThemeProvider.notifier).setProfile(valorant);
-        for (var i = 0; i < 5; i++) {
-          await _settle();
-        }
-        answer.complete();
-        await settled(container);
-
-        expect(
-          (server.strategyMap, server.strategyThemeProfileId),
-          ('bind', valorant),
-        );
-        expect(server.strategyRevision, 3);
-        expectLandedWithoutConflict(container);
-      });
-
-      for (final (name, change) in [
-        (
-          'reorder',
-          (ProviderContainer container) =>
-              container.read(strategyProvider.notifier).reorderPage(0, 1),
-        ),
-        (
-          'delete',
-          (ProviderContainer container) =>
-              container.read(strategyProvider.notifier).deletePage('page-2'),
-        ),
-        (
-          'add',
-          (ProviderContainer container) =>
-              container.read(strategyProvider.notifier).addPage(),
-        ),
-      ]) {
-        test('a page $name made while a map change is sent lands after it',
-            () async {
-          final hold = Completer<void>();
-          final (container, batches) = await openTwoPages(hold);
-          container.read(mapProvider.notifier).updateMap(MapValue.bind);
-          await waitForSend<StrategyPatchOp>(batches);
-          unawaited(change(container));
-          for (var i = 0; i < 10; i++) {
-            await _settle();
-          }
-          hold.complete();
-          await settled(container);
-
-          expectLandedWithoutConflict(container);
-          expect(server.strategyMap, 'bind');
-          expect(server.strategyRevision, 3);
-        });
-      }
-
-      test(
-          "a teammate's change landing after this device's own still "
-          'refuses the change waiting behind it', () async {
-        final hold = Completer<void>();
-        final (container, batches) = await openTwoPages(hold);
-        final answer = repository.holdAnswer = Completer<void>();
-        unawaited(container.read(strategyProvider.notifier).reorderPage(0, 1));
-        await waitForSend<PageReorderOp>(batches);
-        container.read(mapProvider.notifier).updateMap(MapValue.bind);
-        for (var i = 0; i < 10; i++) {
-          await _settle();
-        }
-
-        hold.complete();
-        await _until(() => server.strategyRevision == 2);
-        // Before this device hears its reorder landed, a teammate moves
-        // the strategy to Haven.
-        server.teammateSetsMap('haven');
-        answer.complete();
-        await _until(() => container
-            .read(strategyOpQueueProvider)
-            .attentionByEntityKey
-            .containsKey(const EntitySyncKey.strategy()));
-
-        expect((server.strategyMap, server.strategyRevision), ('haven', 3));
-        final refused = sentFor(batches, const EntitySyncKey.strategy());
-        expect(
-          [for (final op in refused) op.expectedRevision],
-          [2],
-        );
-        for (var i = 0; i < 10; i++) {
-          await _settle();
-        }
-      });
-    });
-
-    group('a map or theme set back while its change is being sent', () {
-      const defaultTheme = 'immutable-default-map-theme';
-      const valorant = MapThemeProfilesProvider.immutableValorantProfileId;
-
-      /// Opens a page online, every batch held until [hold] completes.
-      Future<(ProviderContainer, List<List<StrategyOp>>)> open(
-        Completer<void> hold,
-      ) async {
-        final page = _page('page-1', 0);
-        server = _FakeServer(page.publicId);
-        final opened = await openOnRealQueue(page,
-            hold: hold, themeProfileId: defaultTheme);
-        for (var i = 0; i < 10; i++) {
-          await _settle();
-        }
-        return opened;
-      }
-
-      Future<void> waitForStrategySend(List<List<StrategyOp>> batches) =>
-          _until(() =>
-              batches.any((batch) => batch.any((op) => op is StrategyPatchOp)));
-
-      Future<void> settle() async {
-        for (var i = 0; i < 10; i++) {
-          await _settle();
-        }
-      }
-
-      /// Waits until nothing is left to send: landed, or refused.
-      Future<void> settled(ProviderContainer container) async {
-        await _until(() {
-          final queue = container.read(strategyOpQueueProvider);
-          return queue.queuedByEntityKey.isEmpty &&
-              queue.inFlightByEntityKey.isEmpty &&
-              queue.successorByEntityKey.isEmpty;
-        });
-        await settle();
-      }
-
-      void expectNothingToAnswer(ProviderContainer container) {
-        expect(container.read(strategyOpQueueProvider).attentionByEntityKey,
-            isEmpty);
-        expect(container.read(strategyConflictProvider), isEmpty);
-      }
-
-      /// Adds a page while the map change being sent is held, then lets it
-      /// land: the new page is drawn from a read that may predate it.
-      Future<void> addPageThenLand(
-        ProviderContainer container,
-        Completer<void> hold,
-      ) async {
-        final adding = container.read(strategyProvider.notifier).addPage();
-        await settle();
-        hold.complete();
-        await adding;
-        await settled(container);
-      }
-
-      test(
-          'a page added after the map is changed twice keeps the second '
-          'change', () async {
-        final hold = Completer<void>();
-        final (container, batches) = await open(hold);
-        container.read(mapProvider.notifier).updateMap(MapValue.bind);
-        await waitForStrategySend(batches);
-        container.read(mapProvider.notifier).updateMap(MapValue.haven);
-        await settle();
-        await addPageThenLand(container, hold);
-
-        expect(
-          [for (final op in server.strategyPatches) op.payload['mapData']],
-          ['bind', 'haven'],
-        );
-        expect(server.strategyMap, 'haven');
-        expect(container.read(mapProvider).currentMap, MapValue.haven);
-        expectNothingToAnswer(container);
-      });
-
-      test('a page added after the map is set back keeps it set back',
-          () async {
-        final hold = Completer<void>();
-        final (container, batches) = await open(hold);
-        container.read(mapProvider.notifier).updateMap(MapValue.bind);
-        await waitForStrategySend(batches);
-        container.read(mapProvider.notifier).updateMap(MapValue.ascent);
-        await settle();
-        await addPageThenLand(container, hold);
-
-        expect(
-          [for (final op in server.strategyPatches) op.payload['mapData']],
-          ['bind', 'ascent'],
-        );
-        expect(server.strategyMap, 'ascent');
-        expect(container.read(mapProvider).currentMap, MapValue.ascent);
-        expectNothingToAnswer(container);
-      });
-
-      test('with a save after each change, the map set back stays', () async {
-        final hold = Completer<void>();
-        final (container, batches) = await open(hold);
-        container.read(mapProvider.notifier).updateMap(MapValue.bind);
-        unawaited(container
-            .read(strategyProvider.notifier)
-            .forceSaveNow('cloud-strategy'));
-        await waitForStrategySend(batches);
-        container.read(mapProvider.notifier).updateMap(MapValue.ascent);
-        await settle();
-        unawaited(container
-            .read(strategyProvider.notifier)
-            .forceSaveNow('cloud-strategy'));
-        await settle();
-
-        hold.complete();
-        await settled(container);
-
-        expect(
-          [for (final op in server.strategyPatches) op.payload['mapData']],
-          ['bind', 'ascent'],
-        );
-        expect((server.strategyMap, server.strategyRevision), ('ascent', 3));
-        expect(container.read(mapProvider).currentMap, MapValue.ascent);
-        expectNothingToAnswer(container);
-      });
-
-      for (final through in [
-        <MapValue>[],
-        [MapValue.haven]
-      ]) {
-        test(
-            'changed${through.isEmpty ? '' : ' twice'} and quickly set back, '
-            'the map stays as set back', () async {
-          final hold = Completer<void>();
-          final (container, batches) = await open(hold);
-          container.read(mapProvider.notifier).updateMap(MapValue.bind);
-          await waitForStrategySend(batches);
-          for (final map in through) {
-            container.read(mapProvider.notifier).updateMap(map);
-            await _until(() => container
-                .read(strategyOpQueueProvider)
-                .successorByEntityKey
-                .containsKey(const EntitySyncKey.strategy()));
-          }
-          container.read(mapProvider.notifier).updateMap(MapValue.ascent);
-          await settle();
-
-          hold.complete();
-          await settled(container);
-          showServer();
-          await settle();
-
-          expect(
-            [for (final op in server.strategyPatches) op.payload['mapData']],
-            ['bind', 'ascent'],
-          );
-          expect((server.strategyMap, server.strategyRevision), ('ascent', 3));
-          expect(container.read(mapProvider).currentMap, MapValue.ascent);
-          expectNothingToAnswer(container);
-        });
-      }
-
-      test('changed and quickly set back, the theme stays as set back',
-          () async {
-        final hold = Completer<void>();
-        final (container, batches) = await open(hold);
-        container.read(strategyThemeProvider.notifier).setProfile(valorant);
-        await waitForStrategySend(batches);
-        container.read(strategyThemeProvider.notifier).setProfile(defaultTheme);
-        await settle();
-
-        hold.complete();
-        await settled(container);
-        showServer();
-        await settle();
-
-        expect(
-          (server.strategyThemeProfileId, server.strategyRevision),
-          (defaultTheme, 3),
-        );
-        expect(container.read(strategyThemeProvider).profileId, defaultTheme);
-        expectNothingToAnswer(container);
-      });
-
-      test(
-          "a teammate's map landing first refuses the change being sent, and "
-          'the user is asked', () async {
-        final hold = Completer<void>();
-        final (container, batches) = await open(hold);
-        container.read(mapProvider.notifier).updateMap(MapValue.bind);
-        await waitForStrategySend(batches);
-        container.read(mapProvider.notifier).updateMap(MapValue.ascent);
-        await settle();
-        server.teammateSetsMap('haven');
-
-        hold.complete();
-        await _until(() => container
-            .read(strategyOpQueueProvider)
-            .attentionByEntityKey
-            .containsKey(const EntitySyncKey.strategy()));
-        await settle();
-
-        expect((server.strategyMap, server.strategyRevision), ('haven', 2));
-        expect(
-          [for (final op in server.strategyPatches) op.payload['mapData']],
-          ['bind'],
-        );
-      });
-
-      test(
-          "a teammate's map landing after this device's change refuses the "
-          'one setting it back, and the user is asked', () async {
-        final hold = Completer<void>();
-        final (container, batches) = await open(hold);
-        final answer = repository.holdAnswer = Completer<void>();
-        container.read(mapProvider.notifier).updateMap(MapValue.bind);
-        await waitForStrategySend(batches);
-        container.read(mapProvider.notifier).updateMap(MapValue.ascent);
-        await settle();
-
-        hold.complete();
-        await _until(() => server.strategyRevision == 2);
-        // Before this device hears its change landed, a teammate moves the
-        // strategy to Haven.
-        server.teammateSetsMap('haven');
-        answer.complete();
-        await _until(() => container
-            .read(strategyOpQueueProvider)
-            .attentionByEntityKey
-            .containsKey(const EntitySyncKey.strategy()));
-        await settle();
-
-        expect((server.strategyMap, server.strategyRevision), ('haven', 3));
-        expect(
-          [
-            for (final op in server.strategyPatches)
-              (op.payload['mapData'], op.expectedRevision),
-          ],
-          [('bind', 1), ('ascent', 2)],
-        );
-      });
-    });
-
     group('a map or theme changed by a teammate, or sent with no answer', () {
       const defaultTheme = 'immutable-default-map-theme';
 
@@ -12729,419 +10332,6 @@ void main() {
         expect(server.strategyMap, 'haven');
         expect(container.read(mapProvider).currentMap, MapValue.haven);
       });
-
-      test(
-          "a teammate's map stays when it lands after the user's own change "
-          'did, and the user then edits the page', () async {
-        final (container, _) = await open();
-        container.read(mapProvider.notifier).updateMap(MapValue.bind);
-        await _until(() => server.strategyMap == 'bind');
-        await drained(container);
-
-        // Mid-drag, so the teammate's map waits to be drawn.
-        container.read(editorPointersProvider.notifier).down(1);
-        server.teammateSetsMap('haven');
-        showServer();
-        await settle();
-        expect(container.read(mapProvider).currentMap, MapValue.bind);
-
-        container.read(agentProvider.notifier).addAgent(PlacedAgent(
-              id: 'agent-1',
-              type: AgentType.jett,
-              position: const Offset(40, 40),
-            ));
-        container.read(editorPointersProvider.notifier).release(1);
-        await settle();
-        await container
-            .read(strategyProvider.notifier)
-            .forceSaveNow('cloud-strategy');
-        await drained(container);
-
-        expect(server.strategyMap, 'haven');
-        expect(container.read(mapProvider).currentMap, MapValue.haven);
-      });
-
-      test(
-          "a theme change leaves a teammate's map the canvas has not drawn "
-          'yet', () async {
-        final (container, _) = await open();
-        // Mid-drag, so the teammate's map waits to be drawn.
-        container.read(editorPointersProvider.notifier).down(1);
-        server.teammateSetsMap('haven');
-        showServer();
-        await settle();
-        expect(container.read(mapProvider).currentMap, MapValue.ascent);
-
-        container
-            .read(strategyThemeProvider.notifier)
-            .setProfile(MapThemeProfilesProvider.immutableValorantProfileId);
-        container.read(editorPointersProvider.notifier).release(1);
-        await settle();
-        await container
-            .read(strategyProvider.notifier)
-            .forceSaveNow('cloud-strategy');
-        await drained(container);
-        showServer();
-        await settle();
-
-        expect(server.strategyMap, 'haven');
-        expect(server.strategyThemeProfileId,
-            MapThemeProfilesProvider.immutableValorantProfileId);
-        expect(container.read(mapProvider).currentMap, MapValue.haven);
-        expect(container.read(strategyThemeProvider).profileId,
-            MapThemeProfilesProvider.immutableValorantProfileId);
-      });
-
-      test(
-          "taking the cloud's version of an item draws a teammate's map, "
-          'with only a theme change waiting', () async {
-        final page = _page('page-1', 0);
-        server = _FakeServer(page.publicId, elements: [
-          _textElement(page.publicId, 'a', 'alpha', worldSized: true),
-        ]);
-        final (container, _) =
-            await openOnRealQueue(page, themeProfileId: defaultTheme);
-        await settle();
-        final key = EntitySyncKey.element(page.publicId, 'a');
-        StrategyOpQueueState queue() => container.read(strategyOpQueueProvider);
-
-        // The server refuses the user's edit to the text: they are asked.
-        repository.refuse = (op) => op is ElementPatchOp
-            ? RejectedOpAck(
-                opId: op.opId,
-                rejectionReason: OpRejectionReason.revisionMismatch,
-              )
-            : null;
-        container.read(textProvider.notifier).commitText('a', 'mine');
-        await _until(() => queue().attentionByEntityKey.containsKey(key));
-        await settle();
-
-        // A theme change waits, held on its way, when a teammate's map
-        // arrives. The canvas is not saved, so the map is not drawn yet.
-        repository.hold = Completer<void>();
-        container
-            .read(strategyThemeProvider.notifier)
-            .setProfile(MapThemeProfilesProvider.immutableValorantProfileId);
-        await settle();
-        server.teammateSetsMap('haven');
-        showServer();
-        await settle();
-        expect(container.read(mapProvider).currentMap, MapValue.ascent);
-
-        await container
-            .read(strategyPageSessionProvider.notifier)
-            .useCloudVersionsForRejected();
-        await settle();
-
-        expect(container.read(mapProvider).currentMap, MapValue.haven);
-        expect(container.read(strategyThemeProvider).profileId,
-            MapThemeProfilesProvider.immutableValorantProfileId);
-        repository.hold!.complete();
-      });
-
-      test(
-          'a map change sent with no answer, then set back, is written back '
-          'on the server too', () async {
-        final (container, batches) = await open();
-        repository.loseNextAnswer = () {};
-        container.read(mapProvider.notifier).updateMap(MapValue.bind);
-        await _until(() =>
-            batches.any((batch) => batch.any((op) => op is StrategyPatchOp)));
-        await settle();
-        // The send failed; the server took it all the same.
-        expect(server.strategyMap, 'bind');
-
-        container.read(mapProvider.notifier).updateMap(MapValue.ascent);
-        await settle();
-        await container
-            .read(strategyProvider.notifier)
-            .forceSaveNow('cloud-strategy');
-        await container.read(strategyOpQueueProvider.notifier).flushNow();
-        await drained(container);
-        showServer();
-        await settle();
-
-        expect(container.read(mapProvider).currentMap, MapValue.ascent);
-        expect(server.strategyMap, 'ascent');
-      });
-    });
-
-    // One user edits a page and its strategy's map and theme while the
-    // network fails under them and a teammate edits too, in an order drawn
-    // from a seed. Whatever the order, once everything is sent and read back
-    // the canvas shows what the server holds, the user's last edit to each
-    // thing is there unless they were asked about it, and a teammate's edit
-    // to something the user left alone is still there.
-    group('random schedules', () {
-      const defaultTheme = 'immutable-default-map-theme';
-      const valorant = MapThemeProfilesProvider.immutableValorantProfileId;
-      const maps = {
-        'ascent': MapValue.ascent,
-        'bind': MapValue.bind,
-        'haven': MapValue.haven,
-        'split': MapValue.split,
-      };
-      const strategyKey = EntitySyncKey.strategy();
-
-      Future<void> settle([int turns = 6]) async {
-        for (var i = 0; i < turns; i++) {
-          await _settle();
-        }
-      }
-
-      Future<void> run(int seed, {int steps = 30}) async {
-        final random = Random(seed);
-        final log = <String>[];
-        final page = _page('page-1', 0);
-        server = _FakeServer(page.publicId, elements: [
-          _textElement(page.publicId, 'a', 'alpha', worldSized: true),
-          _textElement(page.publicId, 'b', 'bravo',
-              sortIndex: 1, worldSized: true),
-          _textElement(page.publicId, 'c', 'charlie',
-              sortIndex: 2, worldSized: true),
-        ])
-          ..mergesByField = true;
-        final (container, sentBatches) =
-            await openOnRealQueue(page, themeProfileId: defaultTheme);
-        await settle(10);
-
-        StrategyOpQueueState queue() => container.read(strategyOpQueueProvider);
-        final texts = container.read(textProvider.notifier);
-        PlacedText? onCanvas(String id) => container
-            .read(textProvider)
-            .where((text) => text.id == id)
-            .firstOrNull;
-        Map<String, dynamic> onServer(String id) =>
-            cloudPayloadData(server.element(id).payload);
-
-        final userWords = <String, String>{};
-        final userPlaces = <String, Offset>{};
-        var teammateWords = 'charlie';
-        var pointerDown = false;
-        var edit = 0;
-
-        for (var step = 0; step < steps; step++) {
-          switch (random.nextInt(12)) {
-            case 0:
-              final name = maps.keys.elementAt(random.nextInt(maps.length));
-              if (container.read(mapProvider).currentMap == maps[name]) break;
-              // Set to what this device last read from the server, there is
-              // nothing to send: a teammate's change it has not read stands.
-              final read = container
-                  .read(remoteEditorSnapshotProvider)
-                  .requireValue!
-                  .header;
-              final known = knownStrategyHeader(
-                container.read(_refProvider),
-                read,
-              ).mapData;
-              log.add(name == known
-                  ? 'user sets the map back to $name'
-                  : 'user map $name');
-              container.read(mapProvider.notifier).updateMap(maps[name]!);
-            case 1:
-              final theme = random.nextBool() ? valorant : defaultTheme;
-              log.add('user theme $theme');
-              container.read(strategyThemeProvider.notifier).setProfile(theme);
-            case 2:
-              final id = random.nextBool() ? 'a' : 'b';
-              if (onCanvas(id) == null) break;
-              final to = Offset(100.0 + random.nextInt(8) * 25,
-                  100.0 + random.nextInt(8) * 25);
-              log.add('user moves $id to $to');
-              texts.updatePosition(to, id);
-              userPlaces[id] = to;
-            case 3:
-              final id = random.nextBool() ? 'a' : 'b';
-              if (onCanvas(id) == null) break;
-              final words = '$id-${edit++}';
-              log.add('user retypes $id as $words');
-              texts.commitText(id, words);
-              userWords[id] = words;
-            case 4:
-              final name = maps.keys.elementAt(random.nextInt(maps.length));
-              if (name == server.strategyMap) break;
-              log.add('teammate map $name');
-              server.teammateSetsMap(name);
-            case 5:
-              teammateWords = 'theirs-${edit++}';
-              log.add('teammate retypes c as $teammateWords');
-              final words = teammateWords;
-              server.teammateEditElement('c', (data) => data['text'] = words);
-            case 6:
-              log.add('next answer is lost');
-              repository.loseNextAnswer = () {};
-            case 7:
-              final online = !container.read(_online);
-              log.add(online ? 'online' : 'offline');
-              container.read(_online.notifier).state = online;
-            case 8:
-              log.add('the live read arrives');
-              showServer();
-            case 9:
-              log.add(pointerDown ? 'pointer up' : 'pointer down');
-              final pointers = container.read(editorPointersProvider.notifier);
-              pointerDown ? pointers.release(1) : pointers.down(1);
-              pointerDown = !pointerDown;
-            case 10:
-              log.add('save');
-              unawaited(container
-                  .read(strategyProvider.notifier)
-                  .forceSaveNow('cloud-strategy'));
-            case 11:
-              log.add('send');
-              unawaited(
-                  container.read(strategyOpQueueProvider.notifier).flushNow());
-          }
-          await settle(1 + random.nextInt(4));
-        }
-
-        log.add('settle');
-        container.read(_online.notifier).state = true;
-        repository.loseNextAnswer = null;
-        if (pointerDown) {
-          container.read(editorPointersProvider.notifier).release(1);
-        }
-        // Work the user is asked about waits for their answer, and so does
-        // an edit made behind it; the canvas stays unsaved meanwhile.
-        bool asking() => queue().attentionByEntityKey.isNotEmpty;
-        bool waiting() =>
-            queue().queuedByEntityKey.isNotEmpty ||
-            queue().inFlightByEntityKey.isNotEmpty ||
-            queue()
-                .successorByEntityKey
-                .keys
-                .any((key) => !queue().attentionByEntityKey.containsKey(key)) ||
-            queue().isFlushing ||
-            container.read(strategySaveStateProvider).isSaving ||
-            (container.read(strategySaveStateProvider).isDirty && !asking());
-        for (var round = 0; round < 40; round++) {
-          await container
-              .read(strategyProvider.notifier)
-              .forceSaveNow('cloud-strategy');
-          await container.read(strategyOpQueueProvider.notifier).flushNow();
-          await settle();
-          log.add('  round $round before read: a=${onCanvas('a')?.text} '
-              'b=${onCanvas('b')?.text} pending '
-              '${queue().pending.map((p) => '${p.op.runtimeType}:${p.op.entityPublicId}:${p.op.expectedRevision}').toList()} '
-              'attention ${queue().attentionByEntityKey.keys.length} '
-              'server a=${onServer('a')['text']} b=${onServer('b')['text']} '
-              'conflicts ${container.read(strategyConflictProvider).length} '
-              'dirty ${container.read(strategySaveStateProvider).isDirty}');
-          showServer();
-          await settle();
-          log.add('  round $round after read: a=${onCanvas('a')?.text} '
-              'b=${onCanvas('b')?.text}');
-          if (!waiting() && round > 1) break;
-        }
-        // Asked about work the server refused, the user takes the cloud's
-        // version, and the canvas catches up with everything since.
-        final asked = queue().attentionByEntityKey.keys.toSet();
-        if (asked.isNotEmpty) {
-          log.add('use cloud for $asked');
-          await container
-              .read(strategyPageSessionProvider.notifier)
-              .useCloudVersionsForRejected();
-          for (var round = 0; round < 10; round++) {
-            await container
-                .read(strategyProvider.notifier)
-                .forceSaveNow('cloud-strategy');
-            await container.read(strategyOpQueueProvider.notifier).flushNow();
-            await settle();
-            showServer();
-            await settle();
-          }
-        }
-        String told(StrategyOp op) {
-          final payload = op.payload;
-          final data = payload is Map ? payload['data'] : null;
-          final words = data is Map ? data['text'] : null;
-          return '${op.runtimeType}:${op.entityPublicId}:'
-              '${op.expectedRevision}:$words';
-        }
-
-        log.add('sent: ${[
-          for (final batch in sentBatches) batch.map(told).toList()
-        ]}');
-        final why = 'seed $seed:\n  ${log.join('\n  ')}';
-        final save = container.read(strategySaveStateProvider);
-        expect(waiting(), isFalse,
-            reason:
-                'Work still waits: queued ${queue().queuedByEntityKey.keys} '
-                'inFlight ${queue().inFlightByEntityKey.keys} '
-                'successor ${queue().successorByEntityKey.keys} '
-                'paused ${queue().pausedByEntityKey.keys} '
-                'attention ${queue().attentionByEntityKey.keys} '
-                'flushing ${queue().isFlushing} dirty ${save.isDirty} '
-                'saving ${save.isSaving} error ${queue().lastError}. $why');
-
-        expect(asking(), isFalse, reason: 'The user is still asked. $why');
-
-        expect(
-          Maps.mapNames[container.read(mapProvider).currentMap],
-          server.strategyMap,
-          reason: 'The canvas and the server show different maps. $why',
-        );
-        expect(
-          container.read(strategyThemeProvider).profileId,
-          server.strategyThemeProfileId,
-          reason: 'The canvas and the server show different themes. $why',
-        );
-        // The last change to the map is the one kept, unless the user was
-        // asked and took the cloud's.
-        final lastMap =
-            log.lastWhere((line) => line.contains(' map '), orElse: () => '');
-        // A map set back to what this device last read sends nothing, so a
-        // teammate's change it had not read stands; with no teammate
-        // changing the map, the user's last choice is the one kept.
-        final teammateChangedMap =
-            log.any((line) => line.startsWith('teammate map'));
-        if (!asked.contains(strategyKey) &&
-            lastMap.isNotEmpty &&
-            (!lastMap.contains('back') || !teammateChangedMap)) {
-          expect(server.strategyMap, lastMap.split(' ').last,
-              reason: 'The last map change is not the one kept. $why');
-        }
-        for (final id in ['a', 'b']) {
-          final canvas = onCanvas(id)!;
-          final data = onServer(id);
-          expect(data['text'], canvas.text,
-              reason: 'The server has other words for $id. $why');
-          expect(
-            Offset((data['position'] as Map)['dx'] as double,
-                (data['position'] as Map)['dy'] as double),
-            canvas.position,
-            reason: 'The server has $id somewhere else. $why',
-          );
-          // Nobody else touches these: the user's last edit is there, unless
-          // they were asked and took the cloud's.
-          if (asked.contains(EntitySyncKey.element(page.publicId, id))) {
-            continue;
-          }
-          if (userWords[id] case final words?) {
-            expect(canvas.text, words,
-                reason: "The user's last words for $id are gone. $why");
-          }
-          if (userPlaces[id] case final place?) {
-            expect(canvas.position, place,
-                reason: "The user's last place for $id is gone. $why");
-          }
-        }
-        expect(onServer('c')['text'], teammateWords,
-            reason: "The teammate's words for c were written over. $why");
-        expect(onCanvas('c')?.text, teammateWords,
-            reason: "The canvas never drew the teammate's words. $why");
-      }
-
-      // 200 schedules by default. SYNC_SEEDS runs others: a count
-      // ("5000"), or the seeds themselves ("1907,2673") to replay failures.
-      final wanted = Platform.environment['SYNC_SEEDS'] ?? '200';
-      final seeds = wanted.contains(',')
-          ? wanted.split(',').map(int.parse)
-          : Iterable<int>.generate(int.parse(wanted));
-      for (final seed in seeds) {
-        test('seed $seed', () => run(seed));
-      }
     });
 
     test(
@@ -13154,13 +10344,18 @@ void main() {
             sortIndex: 1, worldSized: true),
       ])
         ..mergesByField = true;
-      final (container, _) = await openOnRealQueue(page);
+      final store = MemoryDurableStrategyOutboxStore();
+      await savedEarlier(
+          store,
+          page,
+          (container) =>
+              container.read(textProvider.notifier).commitText('a', 'mine'));
+      final (container, _) =
+          await openOnRealQueue(page, store: store, online: false);
       for (var i = 0; i < 10; i++) {
         await _settle();
       }
 
-      container.read(_online.notifier).state = false;
-      container.read(textProvider.notifier).commitText('a', 'mine');
       // The teammate's edit waits to be drawn until the user's is saved.
       server.teammateEditElement('c', (data) => data['text'] = 'theirs');
       showServer();
@@ -13194,26 +10389,24 @@ void main() {
       final page = _page('page-1', 0);
       server = _FakeServer(page.publicId, lineups: [fanIn(page.publicId)]);
       final store = MemoryDurableStrategyOutboxStore();
-      final (container, batches) = await openOnRealQueue(page, store: store);
+      const moved = Offset(400, 400);
+      await savedEarlier(store, page, (container) {
+        noteOn(container, 'link-a', 'offline');
+        container
+            .read(lineUpProvider.notifier)
+            .updateOriginAgentPosition('origin-a', moved);
+      });
+      final (container, batches) =
+          await openOnRealQueue(page, store: store, online: false);
       final key = keyOf(page, 'link-a');
       StrategyOpQueueState queueState() =>
           container.read(strategyOpQueueProvider);
-      const moved = Offset(400, 400);
-
-      container.read(_online.notifier).state = false;
-      final lineUps = container.read(lineUpProvider.notifier);
-      lineUps.updateLink(container
-          .read(lineUpProvider)
-          .linkById('link-a')!
-          .copyWith(notes: 'offline'));
-      lineUps.updateOriginAgentPosition('origin-a', moved);
       for (var i = 0; i < 10; i++) {
         await _settle();
       }
       expect(sentFor(batches, key), isEmpty);
 
-      container.read(_online.notifier).state = true;
-      await container.read(strategyOpQueueProvider.notifier).flushNow();
+      await reconnect(container);
       await _until(() =>
           queueState().pending.isEmpty && sentFor(batches, key).isNotEmpty);
       for (var i = 0; i < 10; i++) {
@@ -13238,10 +10431,9 @@ void main() {
     group('after a restart with changes still in the outbox', () {
       const theme = 'immutable-default-map-theme';
 
-      /// Opens [page] (texts a, b and c on a server that merges by field),
-      /// takes the connection away, then moves a, retypes b, deletes c and
-      /// adds d, and returns the outbox they are saved in: the app is then
-      /// closed with them unsent.
+      /// On [page] (texts a, b and c on a server that merges by field), the
+      /// outbox an earlier run left after it moved a, retyped b, deleted c
+      /// and added d offline: the app was then closed with them unsent.
       Future<DurableStrategyOutboxStore> editOffline(RemotePage page) async {
         server = _FakeServer(page.publicId, elements: [
           _textElement(page.publicId, 'a', 'alpha', worldSized: true),
@@ -13252,23 +10444,15 @@ void main() {
         ])
           ..mergesByField = true;
         final store = MemoryDurableStrategyOutboxStore();
-        final (container, batches) =
-            await openOnRealQueue(page, store: store, themeProfileId: theme);
-        container.read(_online.notifier).state = false;
-        final texts = container.read(textProvider.notifier);
-        texts.updatePosition(const Offset(300, 300), 'a');
-        texts.commitText('b', 'bravo offline');
-        texts.removeText('c');
-        texts.addText(PlacedText(id: 'd', position: const Offset(50, 60))
-          ..text = 'delta'
-          ..markSizeAsWorld());
-        await container
-            .read(strategyProvider.notifier)
-            .forceSaveNow('cloud-strategy');
-        for (var i = 0; i < 10; i++) {
-          await _settle();
-        }
-        expect(batches, isEmpty);
+        await savedEarlier(store, page, themeProfileId: theme, (container) {
+          final texts = container.read(textProvider.notifier);
+          texts.updatePosition(const Offset(300, 300), 'a');
+          texts.commitText('b', 'bravo offline');
+          texts.removeText('c');
+          texts.addText(PlacedText(id: 'd', position: const Offset(50, 60))
+            ..text = 'delta'
+            ..markSizeAsWorld());
+        });
         expect(store.load().records, hasLength(4));
         return store;
       }
@@ -13390,69 +10574,6 @@ void main() {
                   .payload)['position'],
         );
         expect(edit.merge!.base!['text'], 'alpha');
-      });
-
-      test(
-          'a landed change stays drawn when an older answer arrives late, and '
-          'nothing writes the older version back', () async {
-        final page = _page('page-1', 0);
-        final store = await editOffline(page);
-        final hold = Completer<void>();
-        final (container, batches) = await openOnRealQueue(page,
-            store: store, hold: hold, themeProfileId: theme);
-        for (var i = 0; i < 10; i++) {
-          await _settle();
-        }
-        expect(textOn(container, 'b').text, 'bravo offline');
-        final before = server.elements;
-
-        final gate = liveRead.refreshGate = Completer<void>();
-        hold.complete();
-        await _until(
-            () => container.read(strategyOpQueueProvider).pending.isEmpty);
-        for (var i = 0; i < 10; i++) {
-          await _settle();
-        }
-        expect(cloudPayloadData(server.element('b').payload)['text'],
-            'bravo offline');
-
-        // An older answer arrives late: the rows from before, with an
-        // unrelated change to the page's settings.
-        liveRead.setSnapshot(_editorSnapshot(
-          pages: [page],
-          themeProfileId: theme,
-          activePage: _pageSnapshot(
-            page,
-            settings: settingsFor(1),
-            contentRevision: 2,
-            elements: before,
-          ),
-        ));
-        for (var i = 0; i < 10; i++) {
-          await _settle();
-        }
-        expect(textOn(container, 'b').text, 'bravo offline');
-
-        // Moving b sends its move, never its old text.
-        container
-            .read(textProvider.notifier)
-            .updatePosition(const Offset(320, 320), 'b');
-        await container
-            .read(strategyProvider.notifier)
-            .forceSaveNow('cloud-strategy');
-        await _until(() =>
-            sentFor(batches, EntitySyncKey.element(page.publicId, 'b'))
-                    .length ==
-                2 &&
-            container.read(strategyOpQueueProvider).pending.isEmpty);
-        gate.complete();
-        showServer();
-        for (var i = 0; i < 10; i++) {
-          await _settle();
-        }
-        expect(cloudPayloadData(server.element('b').payload)['text'],
-            'bravo offline');
-        expect(textOn(container, 'b').text, 'bravo offline');
       });
 
       for (final refused in [true, false]) {
@@ -13862,47 +10983,6 @@ void main() {
         expect(
             container.read(cloudSyncStatusProvider), CloudSyncStatus.attention);
       });
-
-      test(
-          'an edit on a page not read again since the connection came back '
-          'keeps its conflict check', () async {
-        final page = _page('page-1', 0);
-        server = _FakeServer(page.publicId, elements: [
-          _textElement(page.publicId, 'a', 'alpha', worldSized: true),
-        ])
-          ..mergesByField = true;
-        final (container, batches) =
-            await openOnRealQueue(page, themeProfileId: theme);
-        final key = EntitySyncKey.element(page.publicId, 'a');
-        Future<ElementPatchOp> move(Offset to, int count) async {
-          container.read(textProvider.notifier).updatePosition(to, 'a');
-          await container
-              .read(strategyProvider.notifier)
-              .forceSaveNow('cloud-strategy');
-          await _until(() =>
-              sentFor(batches, key).length == count &&
-              container.read(strategyOpQueueProvider).pending.isEmpty);
-          for (var i = 0; i < 10; i++) {
-            await _settle();
-          }
-          return sentFor(batches, key).last as ElementPatchOp;
-        }
-
-        // The connection drops and comes back; the page is not read again.
-        container.read(_online.notifier).state = false;
-        await _settle();
-        container.read(_online.notifier).state = true;
-        liveRead.markAnswersStale();
-        await _settle();
-
-        final checked = await move(const Offset(300, 300), 1);
-        expect(checked.merge?.base, isNotNull);
-
-        // Its landing read the page again, live: the next edit is the last
-        // write.
-        final live = await move(const Offset(320, 320), 2);
-        expect(live.merge?.base, isNull);
-      });
     });
 
     test(
@@ -13916,6 +10996,8 @@ void main() {
             ..recordsRevisions = false;
       final hold = Completer<void>();
       final store = MemoryDurableStrategyOutboxStore();
+      await savedEarlier(
+          store, page, (container) => noteOn(container, 'link-a', 'one'));
       final (container, batches) =
           await openOnRealQueue(page, store: store, hold: hold);
       final key = _lineupKey(page.publicId, 'a');
@@ -13928,9 +11010,6 @@ void main() {
       // teammate renames the lineup right after.
       repository.loseNextAnswer = () => server.teammateEdit(
           'link-a', _eachLink((link) => link['name'] = 'theirs'));
-      container
-          .read(lineUpProvider.notifier)
-          .updateLink(onScreen().copyWith(notes: 'one'));
       await _until(() => queueState().inFlightByEntityKey.containsKey(key));
       container
           .read(lineUpProvider.notifier)
@@ -13982,20 +11061,18 @@ void main() {
       RemotePage page,
     ) async {
       server = _FakeServer(page.publicId, lineups: [fanIn(page.publicId)]);
-      final (container, batches) = await openOnRealQueue(page);
-      container.read(_online.notifier).state = false;
-      container.read(lineUpProvider.notifier).updateLink(container
-          .read(lineUpProvider)
-          .linkById('link-a')!
-          .copyWith(notes: 'mine'));
+      final store = MemoryDurableStrategyOutboxStore();
+      await savedEarlier(
+          store, page, (container) => noteOn(container, 'link-a', 'mine'));
+      final (container, batches) =
+          await openOnRealQueue(page, store: store, online: false);
       for (var i = 0; i < 10; i++) {
         await _settle();
       }
       server.teammateDelete('link-a');
       expect(server.row('link-a').revision, 8);
 
-      container.read(_online.notifier).state = true;
-      await container.read(strategyOpQueueProvider.notifier).flushNow();
+      await reconnect(container);
       await refusedAsDeleted(container, batches, keyOf(page, 'link-a'));
       expect(container.read(lineUpProvider).links.map((link) => link.notes),
           ['mine', 'remote lineup']);
@@ -14026,6 +11103,29 @@ void main() {
       expect(lineupsIn([row]), ['Heaven: mine', 'Mid: remote lineup']);
       expect(container.read(lineUpProvider).links.map((link) => link.notes),
           ['mine', 'remote lineup']);
+    });
+
+    test(
+        'Keep both on a strategy open view only while its old work drains '
+        'still adds the user\'s version as a copy', () async {
+      final page = _page('page-1', 0);
+      final (container, _) = await deletedWhileOffline(page);
+      container.read(storeNotOwnedProvider.notifier).state =
+          const NotStoreOwned('cloud-strategy', NotOwnedReason.draining);
+
+      final kept = await container
+          .read(strategyPageSessionProvider.notifier)
+          .keepBothForRejected();
+      expect(kept, KeepBothOutcome.kept);
+      await _until(
+          () => container.read(strategyOpQueueProvider).pending.isEmpty);
+      for (var i = 0; i < 10; i++) {
+        await _settle();
+      }
+
+      expect(server.row('link-a').deleted, isTrue);
+      expect(lineupsIn([server.liveRows.single]),
+          ['Heaven: mine', 'Mid: remote lineup']);
     });
 
     test(
@@ -14129,14 +11229,20 @@ void main() {
         fanIn(page.publicId),
         _lineup(page.publicId, 'z', sortIndex: 1),
       ]);
+      final outbox = store ?? MemoryDurableStrategyOutboxStore();
+      await savedEarlier(
+        outbox,
+        page,
+        themeProfileId: 'immutable-default-map-theme',
+        (container) => noteOn(container, 'link-a', 'mine'),
+      );
       final (container, _) = await openOnRealQueue(page,
-          store: store, themeProfileId: 'immutable-default-map-theme');
+          store: outbox,
+          themeProfileId: 'immutable-default-map-theme',
+          online: false);
       server.teammateEdit('link-a',
           (data) => _entry(data, 'links', 'link-b')['notes'] = 'theirs');
-      container.read(lineUpProvider.notifier).updateLink(container
-          .read(lineUpProvider)
-          .linkById('link-a')!
-          .copyWith(notes: 'mine'));
+      await reconnect(container);
       await _until(() => container
           .read(strategyOpQueueProvider)
           .attentionByEntityKey
@@ -14167,171 +11273,6 @@ void main() {
         await _settle();
       }
     }
-
-    for (final keepBoth in [false, true]) {
-      test(
-          '${keepBoth ? 'Keep both' : 'Use cloud'} on another group keeps a '
-          'placement edit open, and Save sends its drag as one undo step',
-          () async {
-        final page = _page('page-1', 0);
-        const dragTo = Offset(400, 250);
-        final container = await refusedWhileEditing(page,
-            editing: 'link-z', landing: 'landing-z', dragTo: dragTo);
-
-        final session = container.read(strategyPageSessionProvider.notifier);
-        if (keepBoth) {
-          expect(await session.keepBothForRejected(), KeepBothOutcome.kept);
-        } else {
-          expect(await session.useCloudVersionsForRejected(), isTrue);
-        }
-        await settled(container);
-
-        expect(
-            container.read(lineUpProvider).linkById('link-b')!.notes, 'theirs');
-        expect(container.read(strategyOpQueueProvider).attentionByEntityKey,
-            isEmpty);
-        expect(container.read(interactionStateProvider),
-            InteractionState.lineUpEditing);
-        final edit = container.read(lineUpProvider).edit!;
-        expect(edit.linkIds, {'link-z'});
-        expect(edit.movedLandings, {'landing-z': dragTo});
-        expect(serverLandingZ(), const Offset(30, 40));
-
-        final undoSteps = container.read(actionProvider).length;
-        container.read(lineUpProvider.notifier).saveEdit();
-        container
-            .read(interactionStateProvider.notifier)
-            .update(InteractionState.navigation);
-        await _until(() => serverLandingZ() == dragTo);
-        await settled(container);
-
-        expect(container.read(strategyOpQueueProvider).attentionByEntityKey,
-            isEmpty);
-        expect(container.read(actionProvider), hasLength(undoSteps + 1));
-        container.read(actionProvider.notifier).undoAction();
-        expect(
-          container
-              .read(lineUpProvider)
-              .landingById('landing-z')!
-              .ability
-              .position,
-          const Offset(30, 40),
-        );
-        await _until(() => serverLandingZ() == const Offset(30, 40));
-        await settled(container);
-      });
-    }
-
-    test(
-        'Use cloud keeps a drag of a spot a teammate moved meanwhile, and '
-        'Save of it is checked against the version the edit started from',
-        () async {
-      // This server checks each group whole, as servers did before they
-      // merged by field: Save waits as a conflict instead of overwriting the
-      // teammate's move. One that merges is the next test.
-      final page = _page('page-1', 0);
-      const dragTo = Offset(400, 250);
-      const theirs = Offset(90, 90);
-      final container = await refusedWhileEditing(page,
-          editing: 'link-z', landing: 'landing-z', dragTo: dragTo);
-      server.teammateEdit(
-          'link-z',
-          (data) => _entry(data, 'landings', 'landing-z')['ability'] =
-              _abilityJson('landing-z', theirs));
-      // The live read shows it; the edit holds it back.
-      showServer();
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-
-      expect(
-          await container
-              .read(strategyPageSessionProvider.notifier)
-              .useCloudVersionsForRejected(),
-          isTrue);
-      await settled(container);
-      // The teammate's move waits behind the edit, which keeps the drag.
-      expect(container.read(lineUpProvider).edit!.movedLandings,
-          {'landing-z': dragTo});
-
-      container.read(lineUpProvider.notifier).saveEdit();
-      container
-          .read(interactionStateProvider.notifier)
-          .update(InteractionState.navigation);
-      await _until(() => container
-          .read(strategyOpQueueProvider)
-          .attentionByEntityKey
-          .containsKey(keyOf(page, 'link-z')));
-
-      expect(serverLandingZ(), theirs);
-      expect(
-        container
-            .read(lineUpProvider)
-            .landingById('landing-z')!
-            .ability
-            .position,
-        dragTo,
-      );
-    });
-
-    test(
-        "Save of a drag merges by spot: it wins over a teammate's move of "
-        'that spot, and their move of another stays', () async {
-      final page = _page('page-1', 0);
-      const dragTo = Offset(400, 250);
-      server = _FakeServer(page.publicId, lineups: [fanIn(page.publicId)])
-        ..mergesByField = true;
-      final (container, batches) = await openOnRealQueue(page,
-          themeProfileId: 'immutable-default-map-theme');
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      container
-          .read(interactionStateProvider.notifier)
-          .editLineUpPlacement('link-a');
-      container
-          .read(lineUpProvider.notifier)
-          .moveEditedLanding('landing', dragTo);
-      // Meanwhile a teammate moves that landing and origin B, which the edit
-      // also holds: both wait behind it.
-      server.teammateEdit('link-a', (data) {
-        _entry(data, 'landings', 'landing')['ability'] =
-            _abilityJson('landing', const Offset(90, 90));
-        _entry(data, 'origins', 'origin-b')['agent'] =
-            _agentJson('origin-b', const Offset(70, 70));
-      });
-      showServer();
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-
-      container.read(lineUpProvider.notifier).saveEdit();
-      container
-          .read(interactionStateProvider.notifier)
-          .update(InteractionState.navigation);
-      await _until(() => sentFor(batches, keyOf(page, 'link-a')).isNotEmpty);
-      await settled(container);
-
-      // Save names only the spot the user dragged, measured from the version
-      // the edit started from, so the origin the teammate moved is not sent
-      // back to where it was.
-      final saved = sentFor(batches, keyOf(page, 'link-a')).last;
-      expect(saved.merge?.fields, ['landings/landing']);
-      final row = lineUpGraphFromRemoteLineups([server.row('link-a')]);
-      expect(row.landings.single.ability.position, dragTo);
-      expect(row.origins.singleWhere((o) => o.id == 'origin-b').agent.position,
-          const Offset(70, 70));
-      expect(container.read(strategyOpQueueProvider).attentionByEntityKey,
-          isEmpty);
-      showServer();
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      final lineUps = container.read(lineUpProvider);
-      expect(lineUps.landingById('landing')!.ability.position, dragTo);
-      expect(
-          lineUps.originById('origin-b')!.agent.position, const Offset(70, 70));
-    });
 
     test(
         'Use cloud on the group being edited takes its cloud version and '
@@ -14432,34 +11373,6 @@ void main() {
               .position ==
           theirs);
       expect(serverLandingZ(), theirs);
-    });
-
-    test(
-        "Use cloud whose discard fails puts the user's version back on a "
-        'group they are placing a lineup from', () async {
-      final page = _page('page-1', 0);
-      final store = _FailingOutboxStore();
-      final (container, _, _) = await refusedBesideTeammate(page, store: store);
-      container.read(lineUpProvider.notifier).startFromOrigin('origin-a');
-      container
-          .read(interactionStateProvider.notifier)
-          .update(InteractionState.lineUpPlacing);
-      store.failRemove = (storageKey) => true;
-
-      expect(
-          await container
-              .read(strategyPageSessionProvider.notifier)
-              .useCloudVersionsForRejected(),
-          isFalse);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-
-      final lineUps = container.read(lineUpProvider);
-      expect(lineUps.linkById('link-a')!.notes, 'mine');
-      expect(lineUps.linkById('link-b')!.notes, 'remote lineup');
-      expect(container.read(strategyOpQueueProvider).attentionByEntityKey.keys,
-          [keyOf(page, 'link-a')]);
     });
 
     test(
@@ -14611,104 +11524,6 @@ void main() {
       expect(
         store.load().records.singleWhere((r) => r.entityKey == key).status,
         DurableOutboxStatus.attention,
-      );
-    });
-
-    test(
-        'switching page while Keep both loads the cloud version stops it: '
-        'no copy on either page', () async {
-      final page = _page('page-1', 0);
-      final other = _page('page-2', 1);
-      final (container, _, _) =
-          await refusedBesideTeammate(page, otherPages: [other]);
-      final key = keyOf(page, 'link-a');
-      final session = container.read(strategyPageSessionProvider.notifier);
-      StrategyOpQueueState queueState() =>
-          container.read(strategyOpQueueProvider);
-      bool copyQueued() => queueState().pending.any((pending) =>
-          pending.op is LineupAddOp ||
-          EntitySyncKey.forStrategyOp(pending.op)?.pageId == other.publicId);
-      final refreshes = liveRead.refreshCount;
-      final gate = liveRead.refreshGate = Completer<void>();
-
-      final keepBoth = session.keepBothForRejected();
-      await _until(() => liveRead.refreshCount > refreshes);
-      await session.setActivePage(other.publicId);
-      readPage(other.publicId);
-      gate.complete();
-
-      expect(await keepBoth, KeepBothOutcome.unchanged);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      expect(container.read(strategyPageSessionProvider).activePageId,
-          other.publicId);
-      expect(container.read(lineUpProvider).links, isEmpty);
-      expect(copyQueued(), isFalse);
-
-      await session.setActivePage(page.publicId);
-      readPage(page.publicId);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      expect(onScreenOf(container), ['Heaven: mine', 'Mid: remote lineup']);
-      expect(copyQueued(), isFalse);
-      expect(server.liveRows.map((row) => row.publicId), ['link-a']);
-      expect(queueState().attentionByEntityKey.keys, [key]);
-    });
-
-    test(
-        'once the page is drawn again, the conflict lists how the user\'s '
-        'version differs from the cloud\'s, not who changed what', () async {
-      final page = _page('page-1', 0);
-      final other = _page('page-2', 1);
-      final (container, _, _) =
-          await refusedBesideTeammate(page, otherPages: [other]);
-      final key = keyOf(page, 'link-a');
-      final session = container.read(strategyPageSessionProvider.notifier);
-      expect(container.read(lineupConflictsProvider)!.single.cloud, isNotNull);
-
-      // The user leaves the page and comes back while the conflict waits:
-      // the page is drawn from the cloud's version, revision 8.
-      await session.setActivePage(other.publicId);
-      readPage(other.publicId);
-      await _settle();
-      await session.setActivePage(page.publicId);
-      readPage(page.publicId);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      expect(
-        container
-            .read(activePageLiveSyncProvider.notifier)
-            .hydratedBase(key)
-            ?.revision,
-        8,
-      );
-
-      final conflict = container.read(lineupConflictsProvider)!.single;
-      expect(conflict.key, key);
-      // Against revision 8, the teammate's notes on Mid would read as the
-      // user's, so the sides are not told apart: only the difference.
-      expect(conflict.cloud, isNull);
-      expect(described(conflict.yours),
-          ['Heaven: notes edited', 'Mid: notes edited']);
-      expect(
-        described(conflict.yours),
-        described(lineupChanges(
-          from: lineUpGraphFromRemoteLineups([server.row('link-a')]),
-          to: lineUpGraphFromCloudRows([
-            CloudLineupRow(
-              publicId: 'link-a',
-              payload: container
-                  .read(strategyOpQueueProvider)
-                  .attentionByEntityKey[key]!
-                  .pending
-                  .op
-                  .payload as CloudPayload,
-            ),
-          ]).graph,
-        )),
       );
     });
 
@@ -15177,14 +11992,15 @@ void main() {
         'sync button as exactly that reason', () async {
       final page = _page('page-1', 0);
       server = _FakeServer(page.publicId, lineups: [fanIn(page.publicId)]);
-      final (container, _) = await openOnRealQueue(page);
+      final store = MemoryDurableStrategyOutboxStore();
+      await savedEarlier(
+          store, page, (container) => noteOn(container, 'link-a', 'mine'));
+      final (container, _) =
+          await openOnRealQueue(page, store: store, online: false);
       final key = keyOf(page, 'link-a');
       repository.refuse = refuseAsOverlapping(key);
 
-      container.read(lineUpProvider.notifier).updateLink(container
-          .read(lineUpProvider)
-          .linkById('link-a')!
-          .copyWith(notes: 'mine'));
+      await reconnect(container);
       await _until(() => container
           .read(strategyOpQueueProvider)
           .attentionByEntityKey
@@ -15207,20 +12023,18 @@ void main() {
         fanIn(page.publicId),
         _lineup(page.publicId, 'd', sortIndex: 1),
       ]);
-      final (container, _) = await openOnRealQueue(page);
+      final store = MemoryDurableStrategyOutboxStore();
+      await savedEarlier(store, page, (container) {
+        noteOn(container, 'link-a', 'mine');
+        noteOn(container, 'link-d', 'mine');
+      });
+      final (container, _) =
+          await openOnRealQueue(page, store: store, online: false);
       final overlapping = keyOf(page, 'link-a');
       final deleted = keyOf(page, 'link-d');
       repository.refuse = refuseAsOverlapping(overlapping);
       server.teammateDelete('link-d');
-      final lineUps = container.read(lineUpProvider.notifier);
-      lineUps.updateLink(container
-          .read(lineUpProvider)
-          .linkById('link-a')!
-          .copyWith(notes: 'mine'));
-      lineUps.updateLink(container
-          .read(lineUpProvider)
-          .linkById('link-d')!
-          .copyWith(notes: 'mine'));
+      await reconnect(container);
       await _until(() =>
           container.read(strategyOpQueueProvider).attentionByEntityKey.length ==
           2);
@@ -15281,69 +12095,6 @@ void main() {
       // The refused work still waits: its record could not be removed.
       expect(container.read(strategyOpQueueProvider).attentionByEntityKey.keys,
           [key]);
-    });
-
-    test(
-        'Use cloud after storage recovers from a failed discard does not '
-        'claim success while the work goes out again, and the next press '
-        'resolves it', () async {
-      final page = _page('page-1', 0);
-      final store = _FailingOutboxStore();
-      final (container, batches, _) =
-          await refusedBesideTeammate(page, store: store);
-      final key = keyOf(page, 'link-a');
-      final session = container.read(strategyPageSessionProvider.notifier);
-      StrategyOpQueueState queueState() =>
-          container.read(strategyOpQueueProvider);
-
-      store.failRemove = (storageKey) => true;
-      expect(await session.useCloudVersionsForRejected(), isFalse);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      expect(queueState().attentionByEntityKey.keys, [key]);
-      expect(queueState().lastError, contains('could not be removed'));
-      expect(onScreenOf(container), ['Heaven: mine', 'Mid: remote lineup']);
-
-      // Storage recovers. The record the removal left uncertain goes back
-      // to the send queue on the next save, so this press finds nothing to
-      // resolve; it says so rather than claim the cloud's version is shown.
-      store.failRemove = null;
-      expect(await session.useCloudVersionsForRejected(), isFalse);
-      expect(onScreenOf(container), ['Heaven: mine', 'Mid: remote lineup']);
-
-      await _until(() =>
-          sentFor(batches, key).length == 2 &&
-          queueState().attentionByEntityKey.containsKey(key));
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      expect(sentFor(batches, key)[1].opId, sentFor(batches, key)[0].opId);
-      expect(
-        queueState()
-            .lastAckBatch
-            .singleWhere((acked) => acked.entityKey == key)
-            .ack,
-        isA<RejectedOpAck>().having((ack) => ack.rejectionReason, 'reason',
-            OpRejectionReason.revisionMismatch),
-      );
-      expect(server.row('link-a').revision, 8);
-      expect(
-          lineupsIn(server.liveRows), ['Heaven: remote lineup', 'Mid: theirs']);
-
-      // A further press takes the cloud's version. (The strategy's own
-      // details it saves on the way land too.)
-      expect(await session.useCloudVersionsForRejected(), isTrue);
-      await _until(() => queueState().pending.isEmpty);
-      for (var i = 0; i < 10; i++) {
-        await _settle();
-      }
-      expect(onScreenOf(container), ['Heaven: remote lineup', 'Mid: theirs']);
-      expect(queueState().attentionByEntityKey, isEmpty);
-      expect(queueState().needsAttention, isFalse);
-      expect(queueState().pending, isEmpty);
-      expect(store.load().records, isEmpty);
-      expect(sentFor(batches, key), hasLength(2));
     });
 
     test(
@@ -15480,16 +12231,16 @@ void main() {
       server =
           _FakeServer(page.publicId, lineups: [_lineup(page.publicId, 'a')]);
       final store = MemoryDurableStrategyOutboxStore();
-      final (container, batches) = await openOnRealQueue(page, store: store);
+      await savedEarlier(
+          store, page, (container) => noteOn(container, 'link-a', 'mine'));
+      final (container, batches) =
+          await openOnRealQueue(page, store: store, online: false);
       final key = _lineupKey(page.publicId, 'a');
       StrategyOpQueueState queueState() =>
           container.read(strategyOpQueueProvider);
 
       server.teammateDelete('link-a');
-      container.read(lineUpProvider.notifier).updateLink(container
-          .read(lineUpProvider)
-          .linkById('link-a')!
-          .copyWith(notes: 'mine'));
+      await reconnect(container);
       await refusedAsDeleted(container, batches, key);
 
       // The user deletes it too and, before that is saved, presses Use
@@ -15650,14 +12401,6 @@ void main() {
                 elementPublicId,
           ];
 
-      void placeText(ProviderContainer container, String id) {
-        container.read(textProvider.notifier).fromHive([
-          ...container.read(textProvider),
-          PlacedText(id: id, position: const Offset(5, 5))..text = id,
-        ]);
-        container.read(strategyProvider.notifier).setUnsaved();
-      }
-
       void paste(ProviderContainer container) =>
           container.read(placedImageProvider.notifier).addImageCopy(PlacedImage(
                 id: 'pasted-copy',
@@ -15771,33 +12514,6 @@ void main() {
             () => !container.read(cloudMediaUploadQueueProvider).isProcessing);
       }
 
-      test(
-          'is kept when the server answers while the paste waits behind an '
-          'outbox write', () async {
-        final store = _GatedOutboxStore();
-        final (:container, :batches, :mediaStore, :serverAnswer, :asked) =
-            await openWithRestoredUpload(store: store);
-        final write = store.gate = Completer<void>();
-        placeText(container, 'earlier-text');
-        await _until(() => store.waited == 1);
-        paste(container);
-        for (var i = 0; i < 10; i++) {
-          await _settle();
-        }
-        expect(queuedAdds(container), isNot(contains('pasted-copy')));
-
-        await serverAnswersNoReferences(container, serverAnswer, asked);
-
-        expect(queuedAdds(container), isNot(contains('pasted-copy')),
-            reason: 'the server answered before the queue heard of the paste');
-        await expectKept(container, mediaStore);
-        store.gate = null;
-        write.complete();
-        await _until(() => queuedAdds(container).contains('pasted-copy'));
-        expect([for (final job in mediaStore.load().jobs) job.assetPublicId],
-            [assetId]);
-      });
-
       test('is kept when the strategy turns view-only while the paste is held',
           () async {
         final (:container, :batches, :mediaStore, :serverAnswer, :asked) =
@@ -15826,33 +12542,6 @@ void main() {
         await serverAnswersNoReferences(container, serverAnswer, asked);
 
         expect(queuedAdds(container), isEmpty);
-        await expectKept(container, mediaStore);
-      });
-
-      test(
-          'is kept when the paste lands and leaves the outbox before an older '
-          'server answer arrives', () async {
-        final (:container, :batches, :mediaStore, :serverAnswer, :asked) =
-            await openWithRestoredUpload();
-        final checking = container
-            .read(cloudMediaUploadQueueProvider.notifier)
-            .retryNow(ignoreBackoff: true);
-        await asked.future;
-        paste(container);
-        await _until(() => queuedAdds(container).contains('pasted-copy'));
-        await container.read(strategyOpQueueProvider.notifier).flushNow();
-        await _until(() =>
-            container.read(strategyOpQueueProvider).pending.isEmpty &&
-            batches.any((batch) => batch.any((op) =>
-                op is ElementAddOp && op.elementPublicId == 'pasted-copy')));
-        expect(
-          container.read(durableStrategyOutboxStoreProvider).load().records,
-          isEmpty,
-        );
-
-        serverAnswer.complete(<String>{});
-        await checking;
-
         await expectKept(container, mediaStore);
       });
     });
@@ -16292,7 +12981,6 @@ void main() {
       ),
     );
     final container = ProviderContainer(overrides: [
-      oldPathTakesEditsProvider.overrideWithValue(true),
       strategyOpQueueProvider.overrideWith(
         () => _FakeStrategyOpQueueNotifier(),
       ),
@@ -18191,23 +14879,6 @@ class _PageReader extends Fake implements ConvexStrategyRepository {
     await gate?.future;
     if (fails) throw const SocketException('offline');
     return pages[pagePublicId]!;
-  }
-}
-
-/// Holds the first record removal once [gate] is set (an accepted op leaving
-/// the outbox) until [gate] completes; [removing] completes when it starts.
-class _GatedRemoveOutbox extends MemoryDurableStrategyOutboxStore {
-  Completer<void>? gate;
-  final removing = Completer<void>();
-
-  @override
-  Future<void> remove(String storageKey) async {
-    final held = gate;
-    if (held != null && !removing.isCompleted) {
-      removing.complete();
-      await held.future;
-    }
-    await super.remove(storageKey);
   }
 }
 

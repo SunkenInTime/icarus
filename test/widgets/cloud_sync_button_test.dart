@@ -40,7 +40,9 @@ import 'package:icarus/strategy/strategy_page_source.dart'
         NotStoreOwned,
         storeNotOwnedProvider,
         storeOwnedOpenProvider;
-import 'package:icarus_library/icarus_library.dart' show DeletedByYou, Version;
+import 'package:icarus/library_store/library_store_open.dart';
+import 'package:icarus_library/icarus_library.dart'
+    show DeletedByYou, DeviceFailure, NoAnswer, Released, Version;
 import 'package:icarus/strategy/store_sync_face.dart' show HeldForYou, SendingStopped;
 import 'package:icarus/strategy/store_choices.dart'
     show ConflictRow, HeldKind, Kept;
@@ -401,9 +403,12 @@ ProviderContainer _createContainer({
   ActivePageLiveSyncState? liveSyncState,
   ConvexAuthStatus? sessionStatus,
   ({DateTime? copiedAt})? shownCopy,
+  LibraryStoreState? libraryStore,
 }) {
   return ProviderContainer(
     overrides: [
+      if (libraryStore != null)
+        libraryStoreProvider.overrideWith(() => _FixedLibrary(libraryStore)),
       if (shownCopy != null)
         editorShownCopyProvider.overrideWithValue(shownCopy),
       if (sessionStatus != null)
@@ -448,6 +453,15 @@ ProviderContainer _createConflictContainer({
       convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
     ],
   );
+}
+
+final class _FixedLibrary extends LibraryStoreNotifier {
+  _FixedLibrary(this.fixed);
+
+  final LibraryStoreState fixed;
+
+  @override
+  LibraryStoreState build() => fixed;
 }
 
 Finder _syncButton(String status) =>
@@ -692,6 +706,7 @@ void main() {
     ]) {
       final container = _createContainer(
         sessionStatus: ConvexAuthStatus.ready,
+        libraryStore: const LibraryStoreOpening(StoreDatabase('icarus-library')),
       );
       await container.read(convexConnectionProvider.future);
       container.read(storeNotOwnedProvider.notifier).state =
@@ -707,6 +722,53 @@ void main() {
       );
       await tester.pump();
       expect(_syncTooltip(tester), label, reason: '$reason');
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
+    }
+  });
+
+  testWidgets(
+      'an editor kept view only because the library on this device stopped '
+      'or could not open is never told it is waiting for it', (tester) async {
+    for (final (store, label) in [
+      (
+        LibraryStoreStopped(
+          const StoreDatabase('icarus-library'),
+          const NoAnswer('a write', Duration(seconds: 1)),
+          () async => const Released(),
+        ),
+        'View only · Saving stopped',
+      ),
+      (
+        const LibraryStoreRefused(
+          StoreDatabase('icarus-library'),
+          DeviceFailure('the disk is full'),
+        ),
+        'View only',
+      ),
+      (
+        const LibraryStoreTooSmall(StoreDatabase('icarus-library'), 64),
+        'View only',
+      ),
+    ]) {
+      final container = _createContainer(
+        sessionStatus: ConvexAuthStatus.ready,
+        libraryStore: store,
+      );
+      await container.read(convexConnectionProvider.future);
+      container.read(storeNotOwnedProvider.notifier).state =
+          const NotStoreOwned('cloud-strategy', NotOwnedReason.storeNotReady);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const ShadApp(
+            home: Scaffold(
+                body: CloudSyncButton(style: kEditorToolbarButtonStyle)),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(_syncTooltip(tester), label, reason: '$store');
       await tester.pumpWidget(const SizedBox());
       container.dispose();
     }

@@ -268,7 +268,6 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
     final server = _source;
     final strategyPublicId = server?.strategyPublicId;
     if (_handingOver ||
-        ref.read(oldPathTakesEditsProvider) ||
         server is! ServerDrawSource ||
         strategyPublicId == null ||
         ref.read(storeOwnedProvider) != null) {

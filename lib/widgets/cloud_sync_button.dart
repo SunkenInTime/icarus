@@ -622,17 +622,26 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     // edits do not stick.
     final tellsViewOnly =
         storeFace is HeldForYou && storeFace.leading == HeldFor.viewOnly;
-    final viewOnlyBecause = status == _SyncStatus.attention
-        ? null
-        : viewOnlyReasonWords(
-            context.l10n,
-            ref.watch(viewOnlyBecauseProvider),
-          );
-    final tooltip = viewOnlyBecause != null
-        ? context.l10n.syncButtonViewOnlyTooltip(viewOnlyBecause)
-        : ref.watch(lastKnownCloudRoleProvider) == 'viewer' && !tellsViewOnly
-            ? context.l10n.syncButtonViewOnlyTooltip(syncTooltip)
-            : syncTooltip;
+    final storeRefused = switch (ref.watch(libraryStoreProvider)) {
+      LibraryStoreRefused() || LibraryStoreTooSmall() => true,
+      _ => false,
+    };
+    final l10n = context.l10n;
+    final viewOnlyLine = switch (ref.watch(viewOnlyBecauseProvider)) {
+      null => null,
+      _ when status == _SyncStatus.attention || storeStopped =>
+        l10n.syncButtonViewOnlyTooltip(syncTooltip),
+      NotOwnedReason.storeNotReady when storeRefused =>
+        l10n.saveButtonViewOnlyTooltip,
+      final reason => switch (viewOnlyReasonWords(l10n, reason)) {
+          final words? => l10n.syncButtonViewOnlyTooltip(words),
+          null => null,
+        },
+    };
+    final tooltip = viewOnlyLine ??
+        (ref.watch(lastKnownCloudRoleProvider) == 'viewer' && !tellsViewOnly
+            ? l10n.syncButtonViewOnlyTooltip(syncTooltip)
+            : syncTooltip);
     final foreground = status == _SyncStatus.attention
         ? Settings.tacticalVioletTheme.destructive
         : null;

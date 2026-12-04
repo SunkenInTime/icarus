@@ -44,11 +44,9 @@ DurableOutboxRecord _record(
 }
 
 Future<StrategyOpQueueNotifier> _queueOver(
-  DurableStrategyOutboxStore outbox, {
-  bool oldPathTakesEdits = false,
-}) async {
+  DurableStrategyOutboxStore outbox,
+) async {
   final container = ProviderContainer(overrides: [
-    oldPathTakesEditsProvider.overrideWithValue(oldPathTakesEdits),
     durableStrategyOutboxStoreProvider.overrideWithValue(outbox),
     convexStrategyRepositoryProvider.overrideWithValue(_Offline()),
     authProvider.overrideWith(_ReadyAuthProvider.new),
@@ -59,7 +57,7 @@ Future<StrategyOpQueueNotifier> _queueOver(
   return container.read(strategyOpQueueProvider.notifier);
 }
 
-DurableOutboxRecord _refused(String element) {
+DurableOutboxRecord _refused(String element, {String strategy = 'strategy-1'}) {
   final op = ElementPatchOp(
     opId: 'refused-$element',
     elementPublicId: element,
@@ -73,7 +71,7 @@ DurableOutboxRecord _refused(String element) {
   );
   return DurableOutboxRecord(
     accountId: 'account-a',
-    strategyPublicId: 'strategy-1',
+    strategyPublicId: strategy,
     entityKey: EntitySyncKey.forStrategyOp(op)!,
     pending: PendingOp(op: op, clientId: 'old-client', attempts: 1),
     status: DurableOutboxStatus.attention,
@@ -170,7 +168,10 @@ void main() {
   });
 
   test('a failed outbox write keeps every strategy on the old path', () async {
-    final queue = await _queueOver(_FailingOutbox(), oldPathTakesEdits: true);
+    final waiting = _refused('a2', strategy: 'strategy-2');
+    final queue = await _queueOver(
+      _FailingOutbox({waiting.storageKey: waiting.toJson()}),
+    );
     queue.setActiveStrategy('strategy-2', accountId: 'account-a');
     await queue.enqueue(_move('write-fails'));
 
@@ -194,6 +195,8 @@ void main() {
 }
 
 final class _FailingOutbox extends MemoryDurableStrategyOutboxStore {
+  _FailingOutbox(super.initialValues);
+
   @override
   Future<void> put(DurableOutboxRecord record) =>
       Future.error(StateError('the disk is full'));

@@ -35,7 +35,6 @@ void main() {
     container?.dispose();
     final connection = StateProvider<bool>((ref) => false);
     container = ProviderContainer(overrides: [
-      oldPathTakesEditsProvider.overrideWithValue(true),
       durableStrategyOutboxStoreProvider.overrideWithValue(store),
       convexStrategyRepositoryProvider.overrideWithValue(server),
       authProvider.overrideWith(_CloudReadyAuthProvider.new),
@@ -99,9 +98,31 @@ void main() {
         },
       );
 
+  var held = 0;
+
+  Future<void> hold(StrategyOp op, {SeenPage? seenPage}) {
+    held += 1;
+    final at = DateTime.utc(2026, 10, 18).add(Duration(seconds: held));
+    final pageChange = isPageChangeOp(op);
+    return store.put(DurableOutboxRecord(
+      accountId: 'account-a',
+      strategyPublicId: _strategyId,
+      entityKey: pageChange
+          ? EntitySyncKey.pageChange('held-$held')
+          : EntitySyncKey.forStrategyOp(op)!,
+      pending: PendingOp(op: op, clientId: 'client'),
+      status: DurableOutboxStatus.queued,
+      createdAt: at,
+      updatedAt: at,
+      pageChangeSequence: pageChange ? held : null,
+      seenPage: seenPage,
+    ));
+  }
+
   setUp(() {
     server = _PageServer(['page-1', 'page-2', 'page-3']);
     store = MemoryDurableStrategyOutboxStore();
+    held = 0;
   });
   tearDown(() {
     container?.dispose();
@@ -109,8 +130,8 @@ void main() {
   });
 
   test('a rename then a move of the same page both land', () async {
+    await hold(rename('page-2', 'Retake'));
     final notifier = open();
-    await notifier.enqueue(rename('page-2', 'Retake'));
     await notifier.enqueue(move('page-2', 0));
 
     open();
@@ -123,8 +144,8 @@ void main() {
   });
 
   test('a move then a rename of the same page both land', () async {
+    await hold(move('page-2', 0));
     final notifier = open();
-    await notifier.enqueue(move('page-2', 0));
     await notifier.enqueue(rename('page-2', 'Retake'));
 
     await reconnectAndSend(notifier);
@@ -136,8 +157,8 @@ void main() {
 
   test('a delete then a side change of the same page: the delete lands',
       () async {
+    await hold(delete('page-2'));
     final notifier = open();
-    await notifier.enqueue(delete('page-2'));
     await flipSide(notifier, 'page-2');
 
     await reconnectAndSend(notifier);
@@ -149,8 +170,8 @@ void main() {
   });
 
   test('a rename and a side change of one page both land', () async {
+    await hold(rename('page-2', 'Retake'));
     final notifier = open();
-    await notifier.enqueue(rename('page-2', 'Retake'));
     await flipSide(notifier, 'page-2');
 
     await reconnectAndSend(notifier);
@@ -172,8 +193,8 @@ void main() {
     // Ids whose stored order is not the order the moves are made in.
     server = _PageServer(['z-first', 'a-second', 'm-third']);
 
+    await hold(move('z-first', 2));
     final notifier = open();
-    await notifier.enqueue(move('z-first', 2));
     await notifier.enqueue(move('a-second', 2));
     container!.dispose();
     container = null;
@@ -190,8 +211,8 @@ void main() {
   test(
       'changes made offline draw over the server pages until a read shows '
       'them', () async {
+    await hold(rename('page-2', 'Retake'));
     final notifier = open();
-    await notifier.enqueue(rename('page-2', 'Retake'));
     await notifier.enqueue(move('page-3', 0));
     await notifier.enqueue(delete('page-1'));
     final before = server.snapshot();
@@ -217,14 +238,14 @@ void main() {
   });
 
   test('a delete waits for the edits made on its page before it', () async {
-    final notifier = open();
-    await notifier.enqueue(const ElementPatchOp(
+    await hold(const ElementPatchOp(
       opId: 'edit',
       elementPublicId: 'element-1',
       pagePublicId: 'page-2',
       payload: {'value': 'last stroke'},
       expectedElementRevision: 1,
     ));
+    final notifier = open();
     await notifier.enqueue(delete('page-2'));
 
     await reconnectAndSend(notifier);
@@ -237,9 +258,8 @@ void main() {
   test(
       'a copy on the server waits for every edit made on its source page '
       'before "+", even when they take more than one batch', () async {
-    final notifier = open();
     for (var i = 0; i < 41; i++) {
-      await notifier.enqueue(ElementPatchOp(
+      await hold(ElementPatchOp(
         opId: 'before-$i',
         elementPublicId: 'element-$i',
         pagePublicId: 'page-1',
@@ -247,6 +267,7 @@ void main() {
         expectedElementRevision: 1,
       ));
     }
+    final notifier = open();
     await notifier.enqueue(const PageAddOp(
       opId: 'copy',
       pagePublicId: 'page-copy',
@@ -278,8 +299,8 @@ void main() {
       );
 
   test('a delete of a page whose add has not landed waits behind it', () async {
+    await hold(add('page-new', at: 3, revision: 1));
     final notifier = open();
-    await notifier.enqueue(add('page-new', at: 3, revision: 1));
     await notifier.enqueue(const PageDeleteOp(
       opId: 'delete-new',
       pagePublicId: 'page-new',
@@ -298,22 +319,21 @@ void main() {
 
   /// Online, [op] reaches the server, which applies it, and the connection
   /// drops before its answer comes.
-  Future<void> answerLost(
-      StrategyOpQueueNotifier notifier, StrategyOp op) async {
+  Future<StrategyOpQueueNotifier> answerLost(StrategyOp op) async {
+    await hold(op);
+    final notifier = open();
+    server.loseNextReply = true;
     online.state = true;
     await _settle();
-    await notifier.enqueue(op);
-    server.loseNextReply = true;
-    await notifier.flushNow();
     await _settle();
     online.state = false;
+    return notifier;
   }
 
   test(
       'an add whose answer was lost, then a delete of its page: the delete is '
       'refused once and waits for the user, and Keep mine lands it', () async {
-    final notifier = open();
-    await answerLost(notifier, add('page-new', at: 3, revision: 1));
+    final notifier = await answerLost(add('page-new', at: 3, revision: 1));
     expect(server.order, ['page-1', 'page-2', 'page-3', 'page-new']);
     expect(queue().pending.single.op.opId, 'add-page-new');
 
@@ -345,8 +365,7 @@ void main() {
   test(
       'an add sent again after the server forgot it: a delete made behind it '
       'is not moved past a teammate\'s change', () async {
-    final notifier = open();
-    await answerLost(notifier, add('page-new', at: 3, revision: 1));
+    final notifier = await answerLost(add('page-new', at: 3, revision: 1));
     // A read showed the page; the user deletes page 1 against it.
     await notifier.enqueue(delete('page-1'));
     server.teammateMoves('page-2', 0);
@@ -364,10 +383,10 @@ void main() {
   test(
       'a page added, a page moved after it, then the added page deleted: '
       'the pages end as the user saw them', () async {
-    final notifier = open();
     // [1, 2, 3] -> add X second: [1, X, 2, 3] -> move 3 after X:
     // [1, X, 3, 2] -> delete X: [1, 3, 2].
-    await notifier.enqueue(add('page-x', at: 1, revision: 1));
+    await hold(add('page-x', at: 1, revision: 1));
+    final notifier = open();
     await notifier.enqueue(const PageReorderOp(
       opId: 'move-3',
       pagePublicId: 'page-3',
@@ -394,8 +413,8 @@ void main() {
 
   group('a rename and a side change made after a page\'s delete', () {
     Future<StrategyOpQueueNotifier> deleteThenEdit() async {
+      await hold(delete('page-2'));
       final notifier = open();
-      await notifier.enqueue(delete('page-2'));
       await Future<void>.delayed(const Duration(milliseconds: 5));
       await notifier.enqueue(rename('page-2', 'Retake'));
       await flipSide(notifier, 'page-2');
@@ -446,69 +465,9 @@ void main() {
     });
   });
 
-  test(
-      'a second rename before a read is made against the revision the first '
-      'one landed at', () async {
-    final notifier = open();
-    final read = server.snapshot();
-    await notifier.enqueue(rename('page-2', 'Retake'));
-    await reconnectAndSend(notifier);
-
-    // No read since: the page as the bar draws it.
-    final drawn = drawPages(
-      read.pages,
-      notifier.pageChangesToDraw(read),
-      pageRevisions: notifier.landedPageRevisions(read),
-    ).firstWhere((page) => page.publicId == 'page-2');
-    expect((drawn.name, drawn.revision), ('Retake', 2));
-    await notifier.enqueue(PagePatchOp(
-      opId: 'rename-again',
-      pagePublicId: 'page-2',
-      payload: const {'name': 'Execute', 'isAutoNamed': false},
-      expectedPageRevision: drawn.revision!,
-    ));
-    await notifier.flushNow();
-    await _settle();
-
-    expect(server.page('page-2').name, 'Execute');
-    expect(queue().needsAttention, isFalse);
-  });
-
-  test(
-      'connected, an edit made before "+" is sent ahead of the add, so the '
-      'page it copies has it', () async {
-    final notifier = open();
-    online.state = true;
-    await _settle();
-    await notifier.enqueue(const ElementPatchOp(
-      opId: 'edit',
-      elementPublicId: 'element-1',
-      pagePublicId: 'page-1',
-      payload: {'value': 'last stroke'},
-      expectedElementRevision: 1,
-    ));
-    await notifier.enqueue(const PageAddOp(
-      opId: 'add-copy',
-      pagePublicId: 'page-new',
-      payload: {'name': 'Page 2', 'isAutoNamed': true},
-      sortIndex: 1,
-      expectedStrategyRevision: 1,
-      copyContentFromPagePublicId: 'page-1',
-    ));
-    await notifier.flushNow();
-    await _settle();
-
-    final sent = [
-      for (final ops in server.calls)
-        for (final op in ops) op.opId,
-    ];
-    expect(sent, containsAllInOrder(['edit', 'add-copy']));
-    expect(queue().pending, isEmpty);
-  });
-
   test('a refused move holds the moves made after it, and says so', () async {
+    await hold(move('page-1', 2));
     final notifier = open();
-    await notifier.enqueue(move('page-1', 2));
     await notifier.enqueue(move('page-2', 0));
     server.teammateMoves('page-3', 0);
 
@@ -522,9 +481,9 @@ void main() {
 
   group('a delete made offline is checked before it goes', () {
     /// The user deletes [pageId], seeing it as the server has it now.
-    Future<void> deleteSeen(StrategyOpQueueNotifier notifier, String pageId) {
+    Future<void> deleteSeen(String pageId) {
       final read = server.pageSnapshot(pageId);
-      return notifier.enqueuePageChange(
+      return hold(
         delete(pageId),
         seenPage: SeenPage.of(
           DrawnPage(
@@ -544,8 +503,8 @@ void main() {
     /// Offline: page 2 deleted, then renamed (the rename waits behind the
     /// delete), and a teammate edits page 2 meanwhile.
     Future<StrategyOpQueueNotifier> heldByTeammateEdit() async {
+      await deleteSeen('page-2');
       final notifier = open();
-      await deleteSeen(notifier, 'page-2');
       await Future<void>.delayed(const Duration(milliseconds: 5));
       await notifier.enqueue(rename('page-2', 'Retake'));
       server.teammateEdits('page-2', 'element-1');
@@ -655,8 +614,8 @@ void main() {
     });
 
     test("a teammate's rename of the page meanwhile holds it", () async {
+      await deleteSeen('page-2');
       final notifier = open();
-      await deleteSeen(notifier, 'page-2');
       server.teammateRenames('page-2', 'B main');
 
       await reconnectAndSend(notifier);
@@ -666,8 +625,8 @@ void main() {
     });
 
     test('with no change meanwhile it goes after the read, unasked', () async {
+      await deleteSeen('page-2');
       final notifier = open();
-      await deleteSeen(notifier, 'page-2');
 
       await reconnectAndSend(notifier);
 
@@ -678,10 +637,9 @@ void main() {
     });
 
     test("this device's own edits to the page do not hold it", () async {
-      final notifier = open();
       // More edits than one batch takes, so some land before the delete's
       // batch is read for.
-      await notifier.enqueue(const ElementPatchOp(
+      await hold(const ElementPatchOp(
         opId: 'edit',
         elementPublicId: 'element-1',
         pagePublicId: 'page-2',
@@ -689,7 +647,7 @@ void main() {
         expectedElementRevision: 1,
       ));
       for (var i = 0; i < 45; i++) {
-        await notifier.enqueue(ElementAddOp(
+        await hold(ElementAddOp(
           opId: 'add-$i',
           elementPublicId: 'element-new-$i',
           pagePublicId: 'page-2',
@@ -697,7 +655,8 @@ void main() {
           sortIndex: i,
         ));
       }
-      await deleteSeen(notifier, 'page-2');
+      await deleteSeen('page-2');
+      final notifier = open();
 
       await reconnectAndSend(notifier);
 
@@ -707,7 +666,8 @@ void main() {
     });
 
     test('kept across a restart, it is still checked', () async {
-      await deleteSeen(open(), 'page-2');
+      await deleteSeen('page-2');
+      open();
       server.teammateEdits('page-2', 'element-1');
 
       await reconnectAndSend(open());
@@ -716,24 +676,10 @@ void main() {
       expect(queue().lastError, 'Page 2 $pageChangedSinceDeleteReason');
     });
 
-    test('made online, it goes as it always has: unread', () async {
-      final notifier = open();
-      online.state = true;
-      await _settle();
-      await deleteSeen(notifier, 'page-2');
-      await notifier.flushNow();
-      await _settle();
-
-      expect(server.reads, 0);
-      expect(server.page('page-2').trashed, isTrue);
-      expect(queue().pending, isEmpty);
-    });
-
     /// Offline: page 2 deleted by a device that never had its content.
     Future<StrategyOpQueueNotifier> heldUnchecked() async {
-      final notifier = open();
       final read = server.pageSnapshot('page-2');
-      await notifier.enqueuePageChange(
+      await hold(
         delete('page-2'),
         seenPage: SeenPage.of(
           DrawnPage(
@@ -746,6 +692,7 @@ void main() {
           null,
         ),
       );
+      final notifier = open();
 
       await reconnectAndSend(notifier);
       return notifier;
@@ -844,8 +791,8 @@ void main() {
     test(
         'paused after failed reads, Retry still reads it and holds it for a '
         "teammate's change", () async {
+      await deleteSeen('page-2');
       final notifier = open();
-      await deleteSeen(notifier, 'page-2');
       server.dropReads = true;
       online.state = true;
       for (var i = 0; i < 12 && queue().pausedByEntityKey.isEmpty; i++) {
@@ -868,8 +815,8 @@ void main() {
     test(
         'when the read fails as the connection drops, it waits and is read '
         'again, never sent unread', () async {
+      await deleteSeen('page-2');
       final notifier = open();
-      await deleteSeen(notifier, 'page-2');
       server.dropReads = true;
 
       online.state = true;
@@ -923,34 +870,6 @@ void main() {
         jsonDecode(jsonEncode(record.toJson())) as Map<String, dynamic>,
       );
       expect(read.seenPage!.toJson(), record.seenPage!.toJson());
-    });
-  });
-
-  group('connected, one person', () {
-    test('a rename, a move and a delete each land as they are made', () async {
-      final notifier = open();
-      online.state = true;
-      await _settle();
-      for (final op in <StrategyOp Function()>[
-        () => rename('page-2', 'Retake'),
-        () => move('page-2', 0),
-        () => delete('page-3'),
-      ]) {
-        final made = op();
-        await notifier.enqueue(made);
-        await notifier.flushNow();
-        expect(
-          queue().lastAcks.map((ack) => (ack.opId, ack.isAck)),
-          [(made.opId, true)],
-        );
-      }
-
-      expect(server.calls, hasLength(3));
-      expect(server.order, ['page-2', 'page-1']);
-      expect(server.page('page-2').name, 'Retake');
-      expect(queue().pending, isEmpty);
-      expect(queue().needsAttention, isFalse);
-      expect(queue().lastError, isNull);
     });
   });
 

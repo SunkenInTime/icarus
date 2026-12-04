@@ -21,7 +21,12 @@ import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/strategy_conflict_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
-    show storeOwnedProvider, storeOwns;
+    show
+        NotOwnedReason,
+        NotStoreOwned,
+        storeNotOwnedProvider,
+        storeOwnedProvider,
+        storeOwns;
 import 'package:uuid/uuid.dart';
 import 'package:icarus/services/cloud_usage_meter.dart';
 import 'package:icarus/services/product_metrics.dart';
@@ -209,8 +214,6 @@ class StrategyOpQueueState {
 }
 
 enum OutboxWrite { written, failed, noAccount, otherStrategy }
-
-final oldPathTakesEditsProvider = Provider<bool>((ref) => false);
 
 final strategyOpQueueProvider =
     NotifierProvider<StrategyOpQueueNotifier, StrategyOpQueueState>(
@@ -1311,8 +1314,20 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState> {
       );
       return OutboxWrite.failed;
     }
-    if (ref.read(oldPathTakesEditsProvider) ||
-        holdsWorkFor(strategyPublicId, accountId: state.accountId)) {
+    if (ref.read(storeNotOwnedProvider)
+        case NotStoreOwned(strategyId: final open, :final reason)
+        when open == strategyPublicId &&
+            reason != NotOwnedReason.cannotEdit &&
+            reason != NotOwnedReason.draining) {
+      AppErrorReporter.reportError(
+        '$what of $strategyPublicId, which is open view only, was written to '
+        'the old cloud queue; nothing was queued.',
+        source: 'strategy_op_queue:view_only',
+        promptUser: false,
+      );
+      return OutboxWrite.failed;
+    }
+    if (holdsWorkFor(strategyPublicId, accountId: state.accountId)) {
       return null;
     }
     AppErrorReporter.reportError(

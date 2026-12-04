@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/durable_strategy_outbox.dart';
+import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
@@ -89,16 +90,56 @@ const _caps = StrategyCapabilities(
   canMoveFolder: false,
 );
 
+Map<String, Object?> _waiting(StrategyOp op, {required int sequence}) {
+  final record = DurableOutboxRecord(
+    accountId: 'account-a',
+    strategyPublicId: 'strategy-a',
+    entityKey: EntitySyncKey.pageChange(op.opId),
+    pending: PendingOp(op: op, clientId: 'client-a'),
+    status: DurableOutboxStatus.paused,
+    createdAt: _at,
+    updatedAt: _at,
+    pageChangeSequence: sequence,
+  );
+  return {record.storageKey: record.toJson()};
+}
+
 void main() {
   tearDown(() => toastification.dismissAll(delayForAnimation: false));
 
   testWidgets(
       'the pages bar shows a rename, a move and a delete still waiting to '
       'be sent', (tester) async {
-    final store = MemoryDurableStrategyOutboxStore();
+    final store = MemoryDurableStrategyOutboxStore({
+      ..._waiting(
+        const PagePatchOp(
+          opId: 'rename',
+          pagePublicId: 'page-2',
+          payload: {'name': 'Retake', 'isAutoNamed': false},
+          expectedPageRevision: 1,
+        ),
+        sequence: 1,
+      ),
+      ..._waiting(
+        const PageReorderOp(
+          opId: 'move',
+          pagePublicId: 'page-3',
+          sortIndex: 0,
+          expectedStrategyRevision: 3,
+        ),
+        sequence: 2,
+      ),
+      ..._waiting(
+        const PageDeleteOp(
+          opId: 'delete',
+          pagePublicId: 'page-1',
+          expectedStrategyRevision: 3,
+        ),
+        sequence: 3,
+      ),
+    });
     await tester.pumpWidget(ProviderScope(
       overrides: [
-        oldPathTakesEditsProvider.overrideWithValue(true),
         remoteEditorSnapshotProvider.overrideWith(_Remote.new),
         durableStrategyOutboxStoreProvider.overrideWithValue(store),
         strategyOutboxSessionProvider.overrideWithValue(
@@ -127,27 +168,9 @@ void main() {
     // Made offline: the queue holds them, and nothing reaches the server.
     final container =
         ProviderScope.containerOf(tester.element(find.byType(PagesBar)));
-    final queue = container.read(strategyOpQueueProvider.notifier)
-      ..setActiveStrategy('strategy-a', accountId: 'account-a');
-    await tester.runAsync(() async {
-      await queue.enqueue(const PagePatchOp(
-        opId: 'rename',
-        pagePublicId: 'page-2',
-        payload: {'name': 'Retake', 'isAutoNamed': false},
-        expectedPageRevision: 1,
-      ));
-      await queue.enqueue(const PageReorderOp(
-        opId: 'move',
-        pagePublicId: 'page-3',
-        sortIndex: 0,
-        expectedStrategyRevision: 3,
-      ));
-      await queue.enqueue(const PageDeleteOp(
-        opId: 'delete',
-        pagePublicId: 'page-1',
-        expectedStrategyRevision: 3,
-      ));
-    });
+    container
+        .read(strategyOpQueueProvider.notifier)
+        .setActiveStrategy('strategy-a', accountId: 'account-a');
     await tester.pumpAndSettle();
 
     // [1, 2, 3] -> 2 renamed -> 3 moved first: [3, 1, 2] -> 1 deleted.

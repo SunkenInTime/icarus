@@ -472,8 +472,7 @@ final class SavePathGauntlet {
     var raced = 0;
     // Edits made after a move's answer reached the app and before the editor
     // heard it: some reach the queue while it promotes the change waiting
-    // behind the move (test/strategy_op_queue_stale_patch_test.dart holds
-    // that moment for certain).
+    // behind the move.
     var racedPromotion = 0;
     for (var step = 0; step < 6; step += 1) {
       final id = '${_prefix(seed)}element-answered-$step';

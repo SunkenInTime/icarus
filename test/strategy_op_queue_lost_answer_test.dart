@@ -41,11 +41,12 @@ void main() {
 
   test('an edit after a lost accept lands behind the resent op', () async {
     final server = _Server(row: text('a'));
-    final (container, queue) = _start(server);
+    final (container, queue) =
+        _start(server, store: await _holding(patch('first', 'a', 'b', 1)));
 
-    await queue.enqueue(patch('first', 'a', 'b', 1));
     server.loseNextAnswer = true;
     await queue.flushNow();
+    await _answerLost(container, server);
     expect(server.row, text('b'), reason: 'the server applied it');
 
     // Offline, the canvas still knows the element at revision 1, holding a.
@@ -240,17 +241,20 @@ void main() {
 
   test('a delete after a lost add is not dropped with the add', () async {
     final server = _Server();
-    final (container, queue) = _start(server);
+    final (container, queue) = _start(
+      server,
+      store: await _holding(ElementAddOp(
+        opId: 'add',
+        elementPublicId: 'element-1',
+        pagePublicId: 'page-1',
+        payload: text('a'),
+        sortIndex: 0,
+      )),
+    );
 
-    await queue.enqueue(ElementAddOp(
-      opId: 'add',
-      elementPublicId: 'element-1',
-      pagePublicId: 'page-1',
-      payload: text('a'),
-      sortIndex: 0,
-    ));
     server.loseNextAnswer = true;
     await queue.flushNow();
+    await _answerLost(container, server);
     expect(server.row, text('a'), reason: 'the server added it');
 
     await queue.syncDesiredOpsForPage(
@@ -279,7 +283,6 @@ void main() {
   DurableStrategyOutboxStore? store,
 }) {
   final container = ProviderContainer(overrides: [
-    oldPathTakesEditsProvider.overrideWithValue(true),
     durableStrategyOutboxStoreProvider.overrideWithValue(
       store ?? MemoryDurableStrategyOutboxStore(),
     ),
@@ -293,6 +296,25 @@ void main() {
     ..setActiveStrategy('strategy-1', accountId: 'account-a');
   return (container, queue);
 }
+
+Future<MemoryDurableStrategyOutboxStore> _holding(StrategyOp op) async {
+  final store = MemoryDurableStrategyOutboxStore();
+  await store.put(DurableOutboxRecord(
+    accountId: 'account-a',
+    strategyPublicId: 'strategy-1',
+    entityKey: EntitySyncKey.forStrategyOp(op)!,
+    pending: PendingOp(op: op, clientId: 'client-a'),
+    status: DurableOutboxStatus.queued,
+    createdAt: DateTime(2026),
+    updatedAt: DateTime(2026),
+  ));
+  return store;
+}
+
+Future<void> _answerLost(ProviderContainer container, _Server server) =>
+    _until(() =>
+        !server.loseNextAnswer &&
+        !container.read(strategyOpQueueProvider).isFlushing);
 
 Future<void> _until(bool Function() done) async {
   for (var i = 0; i < 300 && !done(); i += 1) {

@@ -34,11 +34,12 @@ void main() {
   test('a rename made after a lost page add lands once the add is resent',
       () async {
     final server = _Server();
-    final (container, queue) = _start(server);
+    final (container, queue) =
+        _start(server, store: await _holding(_pageChange(addPage)));
 
-    await queue.enqueuePageChange(addPage);
     server.loseNextAnswer = true;
     await queue.flushNow();
+    await _answerLost(container, server);
     expect(server.revision, 6, reason: 'the server added the page');
 
     await queue.enqueue(rename);
@@ -53,11 +54,12 @@ void main() {
   test('a rename waits for a lost page add even behind a page rename',
       () async {
     final server = _Server();
-    final (container, queue) = _start(server);
+    final (container, queue) =
+        _start(server, store: await _holding(_pageChange(addPage)));
 
-    await queue.enqueuePageChange(addPage);
     server.loseNextAnswer = true;
     await queue.flushNow();
+    await _answerLost(container, server);
 
     // Offline, the user renames another page and the strategy. The page
     // rename goes before the add is sent again, and the strategy rename
@@ -115,17 +117,20 @@ void main() {
 
   test('a page rename after a lost rename of that page lands', () async {
     final server = _Server();
-    final (container, queue) = _start(server);
     PagePatchOp renamePage(String opId, String name) => PagePatchOp(
           opId: opId,
           pagePublicId: 'page-1',
           payload: {'name': name},
           expectedPageRevision: 1,
         );
+    final (container, queue) = _start(
+      server,
+      store: await _holding(_pageChange(renamePage('first', 'Defaults'))),
+    );
 
-    await queue.enqueuePageChange(renamePage('first', 'Defaults'));
     server.loseNextAnswer = true;
     await queue.flushNow();
+    await _answerLost(container, server);
     expect(server.pageName, 'Defaults', reason: 'the server renamed it');
 
     await queue.enqueuePageChange(renamePage('second', 'Retakes'));
@@ -139,11 +144,12 @@ void main() {
   test('a page added after a lost rename lands once the rename is resent',
       () async {
     final server = _Server();
-    final (container, queue) = _start(server);
+    final (container, queue) =
+        _start(server, store: await _holding(_strategyChange(rename)));
 
-    await queue.enqueue(rename);
     server.loseNextAnswer = true;
     await queue.flushNow();
+    await _answerLost(container, server);
     expect(server.name, 'Offline name', reason: 'the server renamed it');
 
     await queue.enqueuePageChange(addPage);
@@ -157,11 +163,12 @@ void main() {
 
   test('a replay that made no write of its own moves nothing', () async {
     final server = _Server()..appliedReplays = false;
-    final (container, queue) = _start(server);
+    final (container, queue) =
+        _start(server, store: await _holding(_pageChange(addPage)));
 
-    await queue.enqueuePageChange(addPage);
     server.loseNextAnswer = true;
     await queue.flushNow();
+    await _answerLost(container, server);
     await queue.enqueue(rename);
     await queue.flushNow();
     await _until(
@@ -180,7 +187,6 @@ void main() {
   DurableStrategyOutboxStore? store,
 }) {
   final container = ProviderContainer(overrides: [
-    oldPathTakesEditsProvider.overrideWithValue(true),
     durableStrategyOutboxStoreProvider.overrideWithValue(
       store ?? MemoryDurableStrategyOutboxStore(),
     ),
@@ -194,6 +200,40 @@ void main() {
     ..setActiveStrategy('strategy-1', accountId: 'account-a');
   return (container, queue);
 }
+
+Future<MemoryDurableStrategyOutboxStore> _holding(
+  DurableOutboxRecord record,
+) async {
+  final store = MemoryDurableStrategyOutboxStore();
+  await store.put(record);
+  return store;
+}
+
+DurableOutboxRecord _pageChange(StrategyOp op) => DurableOutboxRecord(
+      accountId: 'account-a',
+      strategyPublicId: 'strategy-1',
+      entityKey: EntitySyncKey.pageChange(op.opId),
+      pending: PendingOp(op: op, clientId: 'client-a'),
+      status: DurableOutboxStatus.queued,
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+      pageChangeSequence: 1,
+    );
+
+DurableOutboxRecord _strategyChange(StrategyOp op) => DurableOutboxRecord(
+      accountId: 'account-a',
+      strategyPublicId: 'strategy-1',
+      entityKey: const EntitySyncKey.strategy(),
+      pending: PendingOp(op: op, clientId: 'client-a'),
+      status: DurableOutboxStatus.queued,
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+    );
+
+Future<void> _answerLost(ProviderContainer container, _Server server) =>
+    _until(() =>
+        !server.loseNextAnswer &&
+        !container.read(strategyOpQueueProvider).isFlushing);
 
 Future<void> _until(bool Function() done) async {
   for (var i = 0; i < 300 && !done(); i += 1) {

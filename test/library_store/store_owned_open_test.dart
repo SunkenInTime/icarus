@@ -319,19 +319,25 @@ DurableOutboxRecord _oldOutboxRecord({
 }
 
 final class _Editor {
-  _Editor._(this.world, this.server, this.oldQueue, this.container);
+  _Editor._(
+    this.world,
+    this.server,
+    this.oldQueue,
+    this.container,
+    this.outboxStore,
+  );
 
   final World world;
   final _TwoStrategiesServer server;
   final _OldQueueServer oldQueue;
   final ProviderContainer container;
+  final MemoryDurableStrategyOutboxStore outboxStore;
 
   static _Editor over(
     World world, {
     List<DurableOutboxRecord> outbox = const [],
     bool libraryReady = false,
     bool senderReady = true,
-    bool oldPathTakesEdits = false,
     Completer<void>? answersLater,
     MemoryDurableStrategyOutboxStore? outboxStore,
   }) {
@@ -345,7 +351,6 @@ final class _Editor {
     }
     world.async.flushMicrotasks();
     final container = ProviderContainer(overrides: [
-      oldPathTakesEditsProvider.overrideWithValue(oldPathTakesEdits),
       convexStrategyRepositoryProvider.overrideWithValue(oldQueue),
       storeRepositoryProvider.overrideWithValue(
         ConvexStrategyRepository.stamped(server),
@@ -371,7 +376,7 @@ final class _Editor {
     container.read(strategyOpQueueProvider);
     container.read(remoteEditorSnapshotProvider);
     world.settle();
-    return _Editor._(world, server, oldQueue, container);
+    return _Editor._(world, server, oldQueue, container, store);
   }
 
   StrategyProvider get strategies => container.read(strategyProvider.notifier);
@@ -454,16 +459,6 @@ final class _Editor {
   void dispose() {
     container.dispose();
     world.settle();
-  }
-}
-
-final class _GatedOutbox extends MemoryDurableStrategyOutboxStore {
-  Completer<void>? gate;
-
-  @override
-  Future<void> put(DurableOutboxRecord record) async {
-    await gate?.future;
-    return super.put(record);
   }
 }
 
@@ -2151,132 +2146,6 @@ void main() {
         editor.close();
         editor.open();
         expect(editor.owned?.strategyId, strategyId);
-        editor.dispose();
-      }, addStrategy: false);
-    });
-
-    test(
-        'an old write still being saved when the strategy opens again keeps '
-        'it on the old path: the open waits for the write', () {
-      inWorld((world) {
-        final outbox = _GatedOutbox();
-        final editor = _Editor.over(
-          world,
-          outbox: [_oldOutboxRecord(element: 'b1')],
-          outboxStore: outbox,
-          oldPathTakesEdits: true,
-        );
-        editor.oldQueue.accepts = true;
-        expect(editor.open(), isTrue);
-        expect(editor.owned, isNull);
-        world.settle(const Duration(seconds: 30));
-        expect(editor.oldQueueHoldsWork, isFalse);
-
-        outbox.gate = Completer<void>();
-        bool? kept;
-        editor.container
-            .read(strategyOpQueueProvider.notifier)
-            .enqueueOffCanvas(
-                strategyPublicId: strategyId,
-                _oldOutboxRecord(element: 'c1').pending.op)
-            .then((value) => kept = value);
-        world.async.flushMicrotasks();
-        expect(kept, isNull);
-        editor.close();
-        world.openInEditor(strategyId);
-        bool? opened;
-        editor.strategies
-            .openCloudStrategy(strategyId)
-            .then((value) => opened = value);
-        world.settle(const Duration(seconds: 2));
-        expect(kept, isNull);
-        expect(editor.owned, isNull);
-
-        outbox.gate!.complete();
-        world.settle(const Duration(seconds: 2));
-        expect(kept, isTrue);
-        expect(opened, isTrue);
-        expect(editor.owned, isNull);
-        editor.dispose();
-      }, addStrategy: false);
-    });
-
-    test(
-        'an old write held when the strategy opens: the open waits for it '
-        'before it moves the old queue, '
-        'where the store can own the editor', () {
-      inWorld((world) {
-        final outbox = _GatedOutbox();
-        final editor = _Editor.over(
-          world,
-          outboxStore: outbox,
-          oldPathTakesEdits: true,
-        );
-        final queue = editor.container.read(strategyOpQueueProvider.notifier);
-        queue.setActiveStrategy(strategyId, accountId: servedAccount.subject);
-        outbox.gate = Completer<void>();
-        bool? kept;
-        queue
-            .enqueueOffCanvas(
-                strategyPublicId: strategyId,
-                _oldOutboxRecord(element: 'c1').pending.op)
-            .then((value) => kept = value);
-        world.async.flushMicrotasks();
-
-        world.openInEditor(strategyId);
-        unawaited(editor.strategies.openCloudStrategy(strategyId));
-        world.settle(const Duration(seconds: 2));
-        bool watching() => editor.server.calls
-            .any((call) => call.startsWith('subscribeStamped'));
-        expect(kept, isNull);
-        expect(watching(), isFalse);
-
-        outbox.gate!.complete();
-        world.settle(const Duration(seconds: 2));
-        expect(kept, isTrue);
-        expect(editor.owned, isNull);
-        expect(watching(), isTrue);
-        editor.dispose();
-      }, addStrategy: false);
-    });
-
-    test(
-        'an old write for the strategy, taken after the open moved the queue '
-        'to it and before the open decides, is waited for and keeps the '
-        'strategy on the old path', () {
-      inWorld((world) {
-        final outbox = _GatedOutbox();
-        final editor = _Editor.over(
-          world,
-          outboxStore: outbox,
-          oldPathTakesEdits: true,
-        );
-        final queue = editor.container.read(strategyOpQueueProvider.notifier);
-        final read = Completer<void>();
-        editor.server.readsHeld = read;
-        world.openInEditor(strategyId);
-        unawaited(editor.strategies.openCloudStrategy(strategyId));
-        world.settle(const Duration(seconds: 2));
-        expect(queue.state.strategyPublicId, strategyId);
-
-        final held = Completer<void>();
-        outbox.gate = held;
-        bool? kept;
-        queue
-            .enqueueOffCanvas(
-                strategyPublicId: strategyId,
-                _oldOutboxRecord(element: 'c1').pending.op)
-            .then((value) => kept = value);
-        read.complete();
-        world.settle(const Duration(seconds: 2));
-        expect(kept, isNull);
-        expect(editor.owned, isNull);
-
-        held.complete();
-        world.settle(const Duration(seconds: 2));
-        expect(kept, isTrue);
-        expect(editor.owned, isNull);
-        expect(editor.oldQueueHoldsWork, isTrue);
         editor.dispose();
       }, addStrategy: false);
     });

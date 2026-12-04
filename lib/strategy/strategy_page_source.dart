@@ -188,7 +188,6 @@ final storeOwnedProvider = NotifierProvider<StoreOwnership, StoreOwned?>(
 final storeNotOwnedProvider = StateProvider<NotStoreOwned?>((ref) => null);
 
 final viewOnlyBecauseProvider = Provider<NotOwnedReason?>((ref) {
-  if (ref.watch(oldPathTakesEditsProvider)) return null;
   final open = ref.watch(strategyProvider.select(
       (open) => open.source == StrategySource.cloud ? open.strategyId : null));
   return switch (ref.watch(storeNotOwnedProvider)) {
