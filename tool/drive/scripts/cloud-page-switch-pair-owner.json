@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1600, 900]},
   {"signIn": true},
@@ -8,9 +8,9 @@
   {"openCloudFolder": "Switch pair folder {run}"},
   {"wait": 3},
   {"newCloud": "Switch pair {run}"},
-  {"wait": 4},
+  {"waitText": "Switch pair {run}", "seconds": 30},
   {"tapText": "Switch pair {run}"},
-  {"wait": 8},
+  {"waitEditor": "Switch pair {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"key": "keyC"},
   {"wait": 3},

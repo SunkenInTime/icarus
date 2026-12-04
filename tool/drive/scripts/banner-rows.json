@@ -1,6 +1,6 @@
 [
  {
-  "wait": 10
+  "waitAppReady": 60
  },
  {
   "tapIcon": "x",
@@ -32,13 +32,15 @@
   "map": "bind"
  },
  {
-  "wait": 4
+  "waitText": "{run} B split retake against a stacked site v1",
+  "seconds": 30
  },
  {
   "tapText": "{run} B split retake against a stacked site v1"
  },
  {
-  "wait": 10
+  "waitEditor": "{run} B split retake against a stacked site v1",
+  "seconds": 120
  },
  {
   "tapIcon": "x",
@@ -78,13 +80,15 @@
   "map": "bind"
  },
  {
-  "wait": 4
+  "waitText": "{run} B split retake against a stacked site v2",
+  "seconds": 30
  },
  {
   "tapText": "{run} B split retake against a stacked site v2"
  },
  {
-  "wait": 10
+  "waitEditor": "{run} B split retake against a stacked site v2",
+  "seconds": 120
  },
  {
   "tapIcon": "x",
@@ -121,13 +125,15 @@
   "map": "bind"
  },
  {
-  "wait": 4
+  "waitText": "{run} B split retake against a stacked site v3",
+  "seconds": 30
  },
  {
   "tapText": "{run} B split retake against a stacked site v3"
  },
  {
-  "wait": 10
+  "waitEditor": "{run} B split retake against a stacked site v3",
+  "seconds": 120
  },
  {
   "tapIcon": "x",
@@ -164,13 +170,15 @@
   "map": "bind"
  },
  {
-  "wait": 4
+  "waitText": "{run} B split retake against a stacked site v4",
+  "seconds": 30
  },
  {
   "tapText": "{run} B split retake against a stacked site v4"
  },
  {
-  "wait": 10
+  "waitEditor": "{run} B split retake against a stacked site v4",
+  "seconds": 120
  },
  {
   "tapIcon": "x",
@@ -207,13 +215,15 @@
   "map": "bind"
  },
  {
-  "wait": 4
+  "waitText": "{run} B split retake against a stacked site v5",
+  "seconds": 30
  },
  {
   "tapText": "{run} B split retake against a stacked site v5"
  },
  {
-  "wait": 10
+  "waitEditor": "{run} B split retake against a stacked site v5",
+  "seconds": 120
  },
  {
   "tapIcon": "x",
@@ -250,13 +260,15 @@
   "map": "bind"
  },
  {
-  "wait": 4
+  "waitText": "{run} B split retake against a stacked site v6",
+  "seconds": 30
  },
  {
   "tapText": "{run} B split retake against a stacked site v6"
  },
  {
-  "wait": 10
+  "waitEditor": "{run} B split retake against a stacked site v6",
+  "seconds": 120
  },
  {
   "tapIcon": "x",
@@ -293,13 +305,15 @@
   "map": "bind"
  },
  {
-  "wait": 4
+  "waitText": "{run} B split retake against a stacked site v7",
+  "seconds": 30
  },
  {
   "tapText": "{run} B split retake against a stacked site v7"
  },
  {
-  "wait": 10
+  "waitEditor": "{run} B split retake against a stacked site v7",
+  "seconds": 120
  },
  {
   "tapIcon": "x",
@@ -336,13 +350,15 @@
   "map": "bind"
  },
  {
-  "wait": 4
+  "waitText": "{run} B split retake against a stacked site v8",
+  "seconds": 30
  },
  {
   "tapText": "{run} B split retake against a stacked site v8"
  },
  {
-  "wait": 10
+  "waitEditor": "{run} B split retake against a stacked site v8",
+  "seconds": 120
  },
  {
   "tapIcon": "x",

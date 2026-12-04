@@ -238,6 +238,8 @@ import 'package:icarus/const/app_navigator.dart';
 import 'package:icarus/const/routes.dart';
 import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/widgets/mouse_navigation.dart';
+import 'package:icarus/widgets/folder_navigator.dart';
+import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/screen_zoom_provider.dart';
 import 'package:icarus/providers/share_link_provider.dart';
 import 'package:icarus/providers/community_provider.dart';
@@ -2145,6 +2147,82 @@ bool _settled() {
       c.read(cloudSyncStatusProvider) == CloudSyncStatus.synced;
 }
 
+String? _notStill() {
+  final c = appProviderContainer;
+  final scheduler = SchedulerBinding.instance;
+  if (c.read(strategyOpeningProvider) case final opening?) {
+    return 'strategy ${opening.strategyId} is still opening';
+  }
+  final phase = c.read(transitionProvider).phase;
+  if (phase != PageTransitionPhase.idle) {
+    return 'the page transition is ${phase.name}';
+  }
+  if (c.read(strategyPageSessionProvider).isApplyingPage) {
+    return 'a page is still being applied';
+  }
+  if (scheduler.transientCallbackCount > 0) {
+    return '${scheduler.transientCallbackCount} animations are running';
+  }
+  if (scheduler.hasScheduledFrame) return 'a frame is waiting to be drawn';
+  return null;
+}
+
+String? _appNotReady() {
+  if (appProviderContainer.read(launchIntroProvider)?.intro ==
+      LaunchIntro.splash) {
+    return 'the splash is still playing';
+  }
+  if (_countOf((widget) => widget is FolderNavigator) == 0) {
+    return 'the library is not on screen';
+  }
+  return _notStill();
+}
+
+String? _editorNotReady(String? name) {
+  final c = appProviderContainer;
+  final strategy = c.read(strategyProvider);
+  final id = strategy.strategyId;
+  if (id == null) return 'no strategy is open';
+  if (name != null && strategy.strategyName != name) {
+    return '"${strategy.strategyName}" is open, not "$name"';
+  }
+  final route = mouseNavigationRouteObserver.editorRoute;
+  if (route is! ModalRoute || route.animation?.isCompleted != true) {
+    return 'the editor is not on screen';
+  }
+  if (c.read(strategyOpeningProvider) != null) return 'the open is running';
+  final page = c.read(strategyPageSessionProvider).activePageId;
+  if (page == null) return 'no page is shown';
+  if (!c.read(canvasShowsProvider.notifier).shows(id, page)) {
+    return 'the canvas does not show page $page yet';
+  }
+  if (c.read(storePageNotReadProvider) case final notRead?) {
+    return 'the store has not read page ${notRead.pagePublicId}';
+  }
+  if (!c.read(currentStrategyCapabilitiesProvider).canEditPages) {
+    return 'page $page cannot be edited';
+  }
+  return _notStill();
+}
+
+Future<void> _waitUntilReady(String? Function() notReady, num seconds) async {
+  final deadline = DateTime.now().add(
+    Duration(milliseconds: (seconds * 1000).round()),
+  );
+  Duration? readyAtFrame;
+  while (true) {
+    final why = notReady();
+    final frame = SchedulerBinding.instance.currentSystemFrameTimeStamp;
+    if (why == null && readyAtFrame == frame) return;
+    readyAtFrame = why == null ? frame : null;
+    if (DateTime.now().isAfter(deadline)) {
+      throw StateError('not ready after $seconds s: ${why ?? 'a frame was '
+          'drawn between two looks'}');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+}
+
 String _pageItems(ProviderContainer c) => jsonEncode([
       AgentProvider.objectToJson(c.read(agentProvider)),
       AbilityProvider.objectToJson(c.read(abilityProvider)),
@@ -2365,6 +2443,15 @@ Future<void> _run(Map<String, dynamic> step) async {
       } on TimeoutException {
         throw StateError('not settled: ${_probe()}');
       }
+    case 'waitAppReady':
+      await _waitUntilReady(_appNotReady, value as num);
+    case 'waitEditor':
+      await _waitUntilReady(
+        () => _editorNotReady(value is String ? value : null),
+        (step['seconds'] ?? 60) as num,
+      );
+    case 'waitStill':
+      await _waitUntilReady(_notStill, value as num);
     case 'waitFile':
       await _waitUntil(
         () => _host.exists(value as String),

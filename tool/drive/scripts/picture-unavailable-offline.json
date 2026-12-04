@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1600, 900]},
   {"signIn": true},
@@ -8,9 +8,9 @@
   {"openCloudFolder": "Offline folder {run}"},
   {"wait": 3},
   {"newCloud": "Pic {run}"},
-  {"wait": 4},
+  {"waitText": "Pic {run}", "seconds": 30},
   {"tapText": "Pic {run}"},
-  {"wait": 8},
+  {"waitEditor": "Pic {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"addImage": "{here}/../../../assets/logo.png", "at": [700, 400]},
   {"hoverAt": [300, 150]},

@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1600, 900]},
   {"signIn": true},
@@ -8,9 +8,9 @@
   {"openCloudFolder": "Restore unread folder {run}"},
   {"wait": 3},
   {"newCloud": "Restore unread {run}", "map": "bind"},
-  {"wait": 4},
+  {"waitText": "Restore unread {run}", "seconds": 30},
   {"tapText": "Restore unread {run}"},
-  {"wait": 10},
+  {"waitEditor": "Restore unread {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"waitSettled": 60},
   {"storeExpect": true},

@@ -1,10 +1,10 @@
 [
-  {"wait": 8},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"newLocal": "lotus", "name": "Wall old build"},
-  {"wait": 4},
+  {"waitText": "Wall old build", "seconds": 30},
   {"tapText": "Wall old build"},
-  {"wait": 5},
+  {"waitEditor": "Wall old build"},
   {"addHighTide": "walled", "at": [470, 520], "wall": [[40, -80], [130, -100], [190, -150]]},
   {"addHighTide": "icon", "at": [640, 520]},
   {"logWalls": "written"},

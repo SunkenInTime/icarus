@@ -1,13 +1,13 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"newLocal": "ascent", "name": "Reopened"},
-  {"wait": 3},
+  {"waitText": "Reopened", "seconds": 30},
   {"tapText": "Reopened"},
-  {"wait": 6},
+  {"waitEditor": "Reopened"},
   {"tapIcon": "x", "optional": true},
   {"tapIcon": "pencil"},
-  {"wait": 2},
+  {"waitStill": 30},
   {"hoverAt": [700, 800]},
   {"shot": "{out}/5-after-restart.png"},
   {"exit": 1}

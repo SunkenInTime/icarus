@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1600, 900]},
   {"signIn": true},
@@ -8,9 +8,9 @@
   {"openCloudFolder": "Page unheard folder {run}"},
   {"wait": 3},
   {"newCloud": "Page unheard {run}"},
-  {"wait": 4},
+  {"waitText": "Page unheard {run}", "seconds": 30},
   {"tapText": "Page unheard {run}"},
-  {"wait": 8},
+  {"waitEditor": "Page unheard {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"addAgent": "p1-{run}", "agent": "jett", "at": [600, 400]},
   {"waitSettled": 60},

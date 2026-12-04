@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1600, 900]},
   {"signIn": true},
@@ -8,9 +8,9 @@
   {"openCloudFolder": "Offline strategy folder {run}"},
   {"wait": 3},
   {"newCloud": "Offline strategy {run}", "map": "bind"},
-  {"wait": 4},
+  {"waitText": "Offline strategy {run}", "seconds": 30},
   {"tapText": "Offline strategy {run}"},
-  {"wait": 12},
+  {"waitEditor": "Offline strategy {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"waitSettled": 60},
   {"storeExpect": true},

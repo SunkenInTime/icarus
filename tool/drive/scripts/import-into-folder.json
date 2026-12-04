@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
 
   {"dropFiles": ["{here}/../../../test/fixtures/map_calibration"], "at": [640, 400]},

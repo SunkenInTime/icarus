@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1600, 900]},
   {"signIn": true},
@@ -8,9 +8,9 @@
   {"openCloudFolder": "Undo delete folder {run}"},
   {"wait": 3},
   {"newCloud": "Undo delete {run}", "map": "bind"},
-  {"wait": 4},
+  {"waitText": "Undo delete {run}", "seconds": 30},
   {"tapText": "Undo delete {run}"},
-  {"wait": 8},
+  {"waitEditor": "Undo delete {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"waitSettled": 60},
   {"storeExpect": true},

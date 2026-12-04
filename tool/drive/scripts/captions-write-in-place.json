@@ -1,11 +1,11 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1280, 760]},
   {"newLocal": "ascent", "name": "Write in place {run}"},
   {"wait": 4},
   {"tapText": "Write in place {run}", "optional": true},
-  {"wait": 6},
+  {"waitEditor": "Write in place {run}"},
   {"tapIcon": "x", "optional": true},
   {"addAgent": "jett-{run}", "agent": "jett", "at": [560, 430]},
   {"addAgent": "astra-{run}", "agent": "astra", "at": [800, 430]},

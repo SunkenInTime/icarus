@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"signIn": true},
   {"storeMayLag": "r1-{run}", "why": "the teammate's kept move on the restored page is read by nothing the owner's queue asks for"},
@@ -8,9 +8,9 @@
   {"openCloudFolder": "Folder {run}"},
   {"wait": 3},
   {"newCloud": "Restore {run}", "map": "bind"},
-  {"wait": 4},
+  {"waitText": "Restore {run}", "seconds": 30},
   {"tapText": "Restore {run}"},
-  {"wait": 12},
+  {"waitEditor": "Restore {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"waitSettled": 60},
   {"storeExpect": true},

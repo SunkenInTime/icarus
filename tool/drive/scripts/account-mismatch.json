@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"signIn": true},
   {"wait": 4},
@@ -7,9 +7,9 @@
   {"openCloudFolder": "Folder {run}"},
   {"wait": 3},
   {"newCloud": "Mismatch {run}", "map": "bind"},
-  {"wait": 4},
+  {"waitText": "Mismatch {run}", "seconds": 30},
   {"tapText": "Mismatch {run}"},
-  {"wait": 12},
+  {"waitEditor": "Mismatch {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"waitSettled": 60},
   {"expectPageListRefusedNaming": "2ded1e73-7313-4657-82fd-fbc771b45e83"},

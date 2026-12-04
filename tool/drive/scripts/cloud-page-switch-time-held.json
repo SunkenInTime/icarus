@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1600, 900]},
   {"signIn": true},
@@ -8,9 +8,9 @@
   {"openCloudFolder": "Switch held time folder {run}"},
   {"wait": 3},
   {"newCloud": "Switch held time {run}"},
-  {"wait": 4},
+  {"waitText": "Switch held time {run}", "seconds": 30},
   {"tapText": "Switch held time {run}"},
-  {"wait": 8},
+  {"waitEditor": "Switch held time {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"key": "keyC"},
   {"wait": 3},

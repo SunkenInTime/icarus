@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"signIn": true},
   {"recoverStops": true},
@@ -8,9 +8,9 @@
   {"openCloudFolder": "Web send folder {run}"},
   {"wait": 3},
   {"newCloud": "Web send {run}", "map": "bind"},
-  {"wait": 4},
+  {"waitText": "Web send {run}", "seconds": 30},
   {"tapText": "Web send {run}"},
-  {"wait": 12},
+  {"waitEditor": "Web send {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"waitSettled": 60},
   {"storeExpect": true},

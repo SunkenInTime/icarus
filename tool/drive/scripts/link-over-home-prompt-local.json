@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1280, 760]},
   {"signIn": true},
@@ -12,7 +12,7 @@
   {"newLocal": "ascent", "name": "Opened next {run}"},
   {"wait": 4},
   {"tapText": "Slow save {run}"},
-  {"wait": 6},
+  {"waitEditor": "Slow save {run}"},
   {"tapIcon": "x", "optional": true},
   {"tapAt": [166, 142]},
   {"wait": 2},

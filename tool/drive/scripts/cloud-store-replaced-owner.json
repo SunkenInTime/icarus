@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"signIn": true},
   {"wait": 4},
@@ -7,9 +7,9 @@
   {"openCloudFolder": "Replaced folder {run}"},
   {"wait": 3},
   {"newCloud": "Replaced {run}", "map": "bind"},
-  {"wait": 4},
+  {"waitText": "Replaced {run}", "seconds": 30},
   {"tapText": "Replaced {run}"},
-  {"wait": 12},
+  {"waitEditor": "Replaced {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"waitSettled": 60},
   {"storeExpect": true},

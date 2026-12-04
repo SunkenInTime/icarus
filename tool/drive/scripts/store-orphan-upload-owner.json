@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1600, 900]},
   {"signIn": true},
@@ -8,9 +8,9 @@
   {"openCloudFolder": "Orphan folder {run}"},
   {"wait": 3},
   {"newCloud": "Orphan upload {run}", "map": "bind"},
-  {"wait": 4},
+  {"waitText": "Orphan upload {run}", "seconds": 30},
   {"tapText": "Orphan upload {run}"},
-  {"wait": 10},
+  {"waitEditor": "Orphan upload {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"waitSettled": 60},
   {"storeExpect": true},

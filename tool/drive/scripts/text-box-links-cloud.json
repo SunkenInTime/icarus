@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1280, 760]},
   {"signIn": true},
@@ -8,9 +8,9 @@
   {"openCloudFolder": "Links {run}"},
   {"wait": 3},
   {"newCloud": "Cloud links {run}"},
-  {"wait": 4},
+  {"waitText": "Cloud links {run}", "seconds": 30},
   {"tapText": "Cloud links {run}"},
-  {"wait": 8},
+  {"waitEditor": "Cloud links {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"addText": "note-{run}", "at": [640, 300], "text": "Plant default, then watch:\nhttps://www.youtube.com/shorts/H36dywKYmI4"},
   {"waitSettled": 60},

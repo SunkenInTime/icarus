@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1600, 900]},
   {"signIn": true},
@@ -8,9 +8,9 @@
   {"openCloudFolder": "Keep folder {run}"},
   {"wait": 3},
   {"newCloud": "Keep {run}", "map": "bind"},
-  {"wait": 4},
+  {"waitText": "Keep {run}", "seconds": 30},
   {"tapText": "Keep {run}"},
-  {"wait": 12},
+  {"waitEditor": "Keep {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"waitSettled": 60},
   {"storeExpect": true},

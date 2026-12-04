@@ -1,8 +1,8 @@
 [
-  {"wait": 8},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"tapText": "High Tide menu"},
-  {"wait": 5},
+  {"waitEditor": "High Tide menu"},
   {"logWalls": "reopened"},
   {"logPage": "reopened"},
   {"shot": "{out}/6-reopened.png"},

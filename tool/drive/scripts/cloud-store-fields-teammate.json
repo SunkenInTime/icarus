@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"signIn": true},
   {"storeMayLag": "o1-{run}", "why": "the other person's field edit reaches this store only when its queue asks for o1"},

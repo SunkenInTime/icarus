@@ -1,10 +1,10 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"newLocal": "ascent", "name": "Busy {run}"},
   {"wait": 4},
   {"tapText": "Busy {run}", "optional": true},
-  {"wait": 6},
+  {"waitEditor": "Busy {run}"},
   {"tapIcon": "x", "optional": true},
   {"clipboard": "{out}/../paste.bmp"},
   {"wait": 0.5},
