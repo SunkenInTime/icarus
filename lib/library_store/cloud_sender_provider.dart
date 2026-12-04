@@ -299,7 +299,7 @@ class CloudSenderNotifier extends Notifier<CloudSender?> {
     final signIns = ref.read(convexSignInsProvider).listen((_) => refresh());
     ref.listen(ref.read(senderSignInWatchProvider), (_, __) => refresh());
     ref.listen<bool>(convexConnectionSnapshotProvider, (_, __) => refresh());
-    ref.listen<String?>(
+    final editorOpens = ref.container.listen<String?>(
       editor,
       (_, open) {
         sender.editorOpened(open);
@@ -308,6 +308,7 @@ class CloudSenderNotifier extends Notifier<CloudSender?> {
       fireImmediately: true,
     );
     ref.onDispose(() {
+      editorOpens.close();
       unawaited(signIns.cancel());
       live.detach(sender);
       sender.dispose();
