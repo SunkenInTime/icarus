@@ -91,6 +91,14 @@ String _viewWords(SenderView view) => [
         '$key: $value',
     ].join('; ');
 
+bool _nothingToSend(ProviderContainer c, SenderView view) =>
+    c.read(libraryStoreProvider) is! LibraryStoreReady &&
+    (c.read(authProvider).user?.id ?? '').isEmpty &&
+    view.strategies.isEmpty;
+
+const _nothingToSendWords = ' (the library store was not open, nobody was '
+    'signed in and the sender had served no strategy)';
+
 Account _signedIn(ProviderContainer c) =>
     switch (c.read(authProvider).user?.id) {
       final String id when id.isNotEmpty => Account(id),
@@ -2436,17 +2444,20 @@ final class CloudStoreLog {
         problem: false,
       ),
     );
-    _senderViews = sender.views.listen(
-      (next) => _senderLines.add(
+    _senderViews = sender.views.listen((next) {
+      final ended = next.run.startsWith('ended');
+      final excused = ended && _nothingToSend(c, next);
+      _senderLines.add(
         CloudStoreLine(
           'CLOUDSTORE sender at ${_clockTime(DateTime.now())}: '
-          '${_viewWords(next)}',
-          problem: next.run.startsWith('ended') &&
+          '${_viewWords(next)}${excused ? _nothingToSendWords : ''}',
+          problem: ended &&
+              !excused &&
               !_stoppedByTheScript &&
               !_threwForTheScript(sender),
         ),
-      ),
-    );
+      );
+    });
   }
 
   List<CloudStoreLine> drain(ProviderContainer c) {
@@ -2581,10 +2592,15 @@ final class CloudStoreLog {
     }
     return [
       if (sender.ended case final why?)
-        CloudStoreLine(
-          'CLOUDSTORE the sender ended: $why',
-          problem: !_threwForTheScript(sender),
-        ),
+        _nothingToSend(c, sender.view)
+            ? CloudStoreLine(
+                'CLOUDSTORE the sender ended: $why$_nothingToSendWords',
+                problem: false,
+              )
+            : CloudStoreLine(
+                'CLOUDSTORE the sender ended: $why',
+                problem: !_threwForTheScript(sender),
+              ),
     ];
   }
 
