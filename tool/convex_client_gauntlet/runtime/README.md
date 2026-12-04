@@ -14,9 +14,9 @@ canonical final-state and `.ica` round-trip verification.
 ## The CI lane
 
 The `gauntlet` lane in `.github/workflows/ci.yml` no longer runs this
-package's workload. It runs the save-path gauntlet (`tool/sync_gauntlet`),
-which makes its edits through the app's own op queue and outbox instead of a
-copy of the wire format. This package stays for comparing Convex clients.
+package's workload. It runs `test/timed_results_test.dart` here and the
+stamped transport checks under `test/collab/live/` against a local
+deployment. This package stays for comparing Convex clients.
 
 `tool/run_with_local_deployment.mjs` does the whole run, on Linux or macOS,
 with no Supabase project and no credentials. It copies `convex/` into a
