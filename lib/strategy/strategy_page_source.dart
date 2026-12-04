@@ -848,6 +848,9 @@ class StorePageSource extends CloudStrategyPageSource {
       if (ownership.session != session) {
         return const HeldOnCanvas(HeldReason.strategyMissing);
       }
+      if (ref.read(storePageNotReadProvider)?.oldWorkToMove ?? false) {
+        return const HeldOnCanvas(HeldReason.noServerRead);
+      }
       final owned = ref.read(storeOwnedProvider);
       ownership._handoverReports.clear();
       final saveState = ref.read(strategySaveStateProvider.notifier);

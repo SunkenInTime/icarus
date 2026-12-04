@@ -160,6 +160,10 @@ final class OldWorkMover {
     return _moving[key] = moving;
   }
 
+  bool holdsWorkFor(String strategyPublicId, Account account) => _outbox
+      .workFor(strategyPublicId, accountId: account.subject)
+      .any((record) => !_leftThisRun.contains(record.storageKey));
+
   void _leave(List<DurableOutboxRecord> records, String why) {
     _leftThisRun.addAll([for (final record in records) record.storageKey]);
     _outbox.leaveUnmoved(records, why);

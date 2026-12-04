@@ -232,10 +232,6 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
   }
 
   Future<void> _handOver(ServerDrawSource server, StoreOwned owned) async {
-    await ref
-        .read(oldWorkMoverProvider)
-        .move(owned.store, owned.reader, owned.strategyId);
-    if (_disposed || !identical(_source, server)) return;
     final store = StoreDrawSource(
       this,
       store: owned.store,

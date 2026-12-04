@@ -49,22 +49,25 @@ class StrategyCapabilities {
     );
   }
 
-  StrategyCapabilities storeOwned({required bool pageLoading}) =>
+  StrategyCapabilities storeOwned({
+    required bool pageLoading,
+    required bool oldWorkToMove,
+  }) =>
       StrategyCapabilities(
-        canRenameStrategy: canRenameStrategy,
+        canRenameStrategy: canRenameStrategy && !oldWorkToMove,
         canDeleteStrategy: canDeleteStrategy,
         canDuplicateStrategy: canDuplicateStrategy,
         canMoveStrategy: canMoveStrategy,
         canEditPages: canEditPages && !pageLoading,
-        canAddPage: canAddPage,
-        canRenamePage: canRenamePage,
-        canDeletePage: canDeletePage,
-        canReorderPages: canReorderPages,
+        canAddPage: canAddPage && !oldWorkToMove,
+        canRenamePage: canRenamePage && !oldWorkToMove,
+        canDeletePage: canDeletePage && !oldWorkToMove,
+        canReorderPages: canReorderPages && !oldWorkToMove,
         canCreateFolder: canCreateFolder,
         canEditFolder: canEditFolder,
         canDeleteFolder: canDeleteFolder,
         canMoveFolder: canMoveFolder,
-        canChangeEveryPage: canChangeEveryPage,
+        canChangeEveryPage: canChangeEveryPage && !oldWorkToMove,
       );
 
   factory StrategyCapabilities.fromCloudRole(String? role) {

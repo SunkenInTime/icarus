@@ -27,8 +27,10 @@ final currentStrategyCapabilitiesProvider =
   final role = header?.publicId == strategy.$2 ? header?.role : null;
   final capabilities = StrategyCapabilities.fromCloudRole(role);
   if (!ref.watch(storeOwnedOpenProvider)) return capabilities;
+  final notRead = ref.watch(storePageNotReadProvider);
   return capabilities.storeOwned(
-    pageLoading: ref.watch(storePageNotReadProvider) != null,
+    pageLoading: notRead != null,
+    oldWorkToMove: notRead?.oldWorkToMove ?? false,
   );
 });
 

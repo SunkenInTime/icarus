@@ -3,19 +3,25 @@ import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/live_watch.dart';
 
 final class StorePageNotRead {
-  const StorePageNotRead(this.pagePublicId, {required this.needsConnection});
+  const StorePageNotRead(
+    this.pagePublicId, {
+    required this.needsConnection,
+    this.oldWorkToMove = false,
+  });
 
   final String pagePublicId;
   final bool needsConnection;
+  final bool oldWorkToMove;
 
   @override
   bool operator ==(Object other) =>
       other is StorePageNotRead &&
       other.pagePublicId == pagePublicId &&
-      other.needsConnection == needsConnection;
+      other.needsConnection == needsConnection &&
+      other.oldWorkToMove == oldWorkToMove;
 
   @override
-  int get hashCode => Object.hash(pagePublicId, needsConnection);
+  int get hashCode => Object.hash(pagePublicId, needsConnection, oldWorkToMove);
 }
 
 sealed class EditorOutcome {
