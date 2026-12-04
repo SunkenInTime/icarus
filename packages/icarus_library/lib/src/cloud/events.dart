@@ -47,7 +47,12 @@ final class MadeChecked extends HowMade {
 }
 
 final class MadeByAnOlderBuild extends HowMade {
-  MadeByAnOlderBuild();
+  MadeByAnOlderBuild({
+    super.pagesAsSeen,
+    Map<String, SentByAnOlderBuild> sent = const {},
+  }) : sent = Map.unmodifiable(sent);
+
+  final Map<String, SentByAnOlderBuild> sent;
 }
 
 MadeAs madeAsIn(int session, HowMade? made) => switch (made) {
@@ -190,6 +195,18 @@ Edit editOfAnotherLife(StrategyOp op) => PlainEdit._(op, switch (op) {
   ElementPatchOp(pagePublicId: null) ||
   LineupGroupPatchOp(pagePublicId: null) => const StrategyWide(),
 }, const AuthoredNoRow());
+
+final class SentByAnOlderBuild extends QueueEvent {
+  const SentByAnOlderBuild(
+    this.opId, {
+    required this.clientId,
+    required this.at,
+  });
+
+  final String opId;
+  final String clientId;
+  final DateTime at;
+}
 
 final class BatchClaimed extends QueueEvent {
   BatchClaimed({

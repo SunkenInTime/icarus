@@ -152,4 +152,70 @@ void main() {
     expect(server.landed('old-add'), isTrue);
     expect(server.landed('old-move'), isTrue);
   });
+
+  test('two field edits an older build left on one item stay two entries, '
+      'each with its own op ID, so a later launch finds both', () async {
+    final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+    await addCloud(store, initialRows());
+    final drag = FieldMerge(fields: const ['position']);
+
+    expect(
+      await answersOf(store, [
+        movePatch('old-first', x: 20, pageId: 'page-a', merge: drag),
+        movePatch('old-then', x: 30, pageId: 'page-a', merge: drag),
+      ]),
+      ['written old-first', 'written old-then'],
+    );
+    expect(await queued(store), ['old-first', 'old-then']);
+  });
+
+  test('an older build\'s send is kept as a sent attempt under its client, '
+      'so the op goes out again under that client', () async {
+    final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+    await addCloud(store, initialRows());
+    final at = DateTime.utc(2026, 11, 20, 9);
+
+    await store.commitEachAs(
+      testAccount,
+      strategyId,
+      [movePatch('old-move', elementId: 'e2', x: 25)],
+      seen: await seenIn(store),
+      made: MadeByAnOlderBuild(
+        sent: {
+          'old-move': SentByAnOlderBuild(
+            'old-move',
+            clientId: 'old-client',
+            at: at,
+          ),
+        },
+      ),
+    );
+    final attempt = (await syncOf(store)).queue.attempts.values.single;
+    expect(attempt.clientId, 'old-client');
+    expect(attempt.ops.single.opId, 'old-move');
+    expect(
+      await stateOf(store, 'old-move'),
+      isA<Unanswered>().having(
+        (state) => state.clientId,
+        'client',
+        'old-client',
+      ),
+    );
+    expect(
+      (await claimAll(store, client: 'old-client')).ops.single.opId,
+      'old-move',
+    );
+  });
+
+  test('a delete of an item the store holds no row for is left to the '
+      'server, never taken as already stored', () async {
+    final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+    await addCloud(store, initialRows());
+
+    expect(
+      await answersOf(store, [elementDelete('old-delete', elementId: 'e9')]),
+      ['left to the server old-delete: notFound'],
+    );
+    expect(await queued(store), ['old-delete']);
+  });
 }

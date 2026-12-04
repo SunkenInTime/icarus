@@ -626,6 +626,8 @@ QueueEvent _atStoredPrecision(QueueEvent event) => switch (event) {
     failure,
     at: _storedPrecision(at),
   ),
+  SentByAnOlderBuild(:final opId, :final clientId, :final at) =>
+    SentByAnOlderBuild(opId, clientId: clientId, at: _storedPrecision(at)),
   BatchRefused(
     :final attempt,
     :final refusal,
@@ -2262,6 +2264,16 @@ extension _CloudStore on LibraryStore {
       }
       final OpApplied result;
       switch (applyOp(rows, form)) {
+        case OpUnchanged()
+            when made is MadeByAnOlderBuild &&
+                rowAt(rows, targetOf(op)) == null:
+          const refusal = Rejected(RejectionReason.notFound);
+          final edit = _editAt(rows, op, op, pagesAsSeen, pageOfOp: true);
+          if (edit == null) return Refused(OpRefusal(refusal, opId: op.opId));
+          if (queued(edit, null) case final refusal?) return Refused(refusal);
+          edited.addAll(pagesNeeded(op));
+          notWritten[op.opId] = ChangeLeftToServer(op.opId, refusal);
+          continue;
         case OpUnchanged():
           notWritten[op.opId] = ChangeAlreadyStored(
             op.opId,
@@ -2321,6 +2333,17 @@ extension _CloudStore on LibraryStore {
       }
       rows = rows.withRows(result.rows);
       applied.add((op, result));
+    }
+    if (made case MadeByAnOlderBuild(:final sent)) {
+      for (final MapEntry(key: opId, value: event) in sent.entries) {
+        if (queue.entry(opId) is! PendingOp) continue;
+        switch (transition(queue, _atStoredPrecision(event), now: now)) {
+          case NotApplicable(:final why):
+            return Refused(QueueRefusal(why));
+          case Stepped(queue: final stepped):
+            queue = stepped;
+        }
+      }
     }
     final heldForUser = notWritten.values.whereType<ChangeHeldForUser>();
     final leftToServer = notWritten.values.whereType<ChangeLeftToServer>();
