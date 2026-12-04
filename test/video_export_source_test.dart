@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:icarus/const/settings.dart';
 import 'package:icarus/collab/cloud_media_models.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
@@ -14,7 +15,6 @@ import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/drawing_element.dart';
 import 'package:icarus/providers/drawing_provider.dart';
 import 'package:icarus/screenshot/offscreen_capture.dart';
-import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/hive/hive_registration.dart';
@@ -37,6 +37,7 @@ import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as path;
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
+import 'library_store/unit_harness.dart';
 
 const _strategyId = 'strategy-1';
 const _imageUrl = 'https://media.example.com/image-1.png';
@@ -104,7 +105,8 @@ class _Canvas extends StrategyPageSessionNotifier {
       );
 
   @override
-  Future<PageHandover> flushCurrentPage({bool flushImmediately = false}) async =>
+  Future<PageHandover> flushCurrentPage(
+          {bool flushImmediately = false}) async =>
       queued
           ? const QueuedForServer()
           : const HeldOnCanvas(HeldReason.noServerRead);
@@ -265,7 +267,8 @@ void main() {
       final source = await tester.runAsync(
         () => http.runWithClient(
           () async {
-            final loading = loadVideoExportSource(ref, pageIds: {'a'}, pixelRatio: 1);
+            final loading =
+                loadVideoExportSource(ref, pageIds: {'a'}, pixelRatio: 1);
             await Future<void>.delayed(const Duration(milliseconds: 250));
             expect(repository.fetches, 0);
             queue.settle();
@@ -432,7 +435,8 @@ void main() {
       final source = await tester.runAsync(
         () => http.runWithClient(
           () async {
-            final loading = loadVideoExportSource(ref, pageIds: {'a'}, pixelRatio: 1);
+            final loading =
+                loadVideoExportSource(ref, pageIds: {'a'}, pixelRatio: 1);
             await Future<void>.delayed(const Duration(milliseconds: 300));
             expect(repository.fetches, 0);
             // The page reads again, and the canvas is queued.
@@ -582,7 +586,8 @@ void main() {
       Object? error;
       await tester.runAsync(() async {
         try {
-          await loadVideoExportSource(ref, pageIds: {'a', 'deleted'}, pixelRatio: 1);
+          await loadVideoExportSource(ref,
+              pageIds: {'a', 'deleted'}, pixelRatio: 1);
         } catch (caught) {
           error = caught;
         }
@@ -644,10 +649,11 @@ void main() {
       dir = await Directory.systemTemp.createTemp('icarus_video_source');
       Hive.init(dir.path);
       registerIcarusAdapters(Hive);
-      await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
+      await useStoreLibrary();
     });
 
     tearDownAll(() async {
+      await closeStoreLibraries();
       await Hive.close();
       await dir.delete(recursive: true);
     });
@@ -664,13 +670,13 @@ void main() {
       )..rebuildPath(CoordinateSystem.instance);
       final editorBounds = stroke.path.getBounds();
       await tester.runAsync(
-        () => Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
+        () => storedStrategies.put(
           _strategyId,
           StrategyData(
             id: _strategyId,
             name: 'Strategy',
             mapData: MapValue.bind,
-            versionNumber: 1,
+            versionNumber: Settings.versionNumber,
             lastEdited: DateTime(2026),
             folderID: null,
             pages: [
@@ -708,7 +714,7 @@ void main() {
             .fromHive(source.strategy.pages.single.drawingData);
       });
 
-      final library = Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
+      final library = storedStrategies
           .get(_strategyId)!
           .pages
           .single
@@ -719,13 +725,13 @@ void main() {
 
     testWidgets('a preview reads the library without saving', (tester) async {
       await tester.runAsync(
-        () => Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
+        () => storedStrategies.put(
           _strategyId,
           StrategyData(
             id: _strategyId,
             name: 'Strategy',
             mapData: MapValue.bind,
-            versionNumber: 1,
+            versionNumber: Settings.versionNumber,
             lastEdited: DateTime(2026),
             folderID: null,
             pages: [
@@ -766,13 +772,13 @@ void main() {
         final file = File(path.join(storage, 'images', 'image-a.png'));
         await file.parent.create(recursive: true);
         await file.writeAsBytes(_png);
-        await Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
+        await storedStrategies.put(
           _strategyId,
           StrategyData(
             id: _strategyId,
             name: 'Strategy',
             mapData: MapValue.bind,
-            versionNumber: 1,
+            versionNumber: Settings.versionNumber,
             lastEdited: DateTime(2026),
             folderID: null,
             pages: [

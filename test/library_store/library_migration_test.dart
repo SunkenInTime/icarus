@@ -49,6 +49,18 @@ List<StrategyData> _hiveStrategies() =>
 List<Folder> _hiveFolders() =>
     Hive.box<Folder>(HiveBoxNames.foldersBox).values.toList();
 
+void _repairOrphansAsHiveStartUpDid() {
+  final folders = Hive.box<Folder>(HiveBoxNames.foldersBox);
+  for (final folder
+      in foldersUnderMissingParents(_hiveFolders(), folders.containsKey)) {
+    folder.parentID = null;
+  }
+  for (final strategy
+      in strategiesInMissingFolders(_hiveStrategies(), folders.containsKey)) {
+    strategy.folderID = null;
+  }
+}
+
 Future<LibraryMigration> _migrate(LibraryStore store) =>
     migrateLibraryIntoStore(
       store,
@@ -512,7 +524,7 @@ void main() {
     addTearDown(store.close);
 
     final migration = await _migrate(store) as MigrationFinishedNow;
-    await moveOrphansToTopLevel();
+    _repairOrphansAsHiveStartUpDid();
 
     expect(migration.record.strategies, isEmpty);
     expect(migration.record.folders, isEmpty);

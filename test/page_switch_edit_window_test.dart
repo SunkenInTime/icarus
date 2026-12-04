@@ -3,12 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart' show Colors;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hive_ce/hive.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/drawing_element.dart';
-import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/transition_data.dart';
 import 'package:icarus/const/traversal_speed.dart';
@@ -39,7 +37,7 @@ final class _SignedOut extends AuthProvider {
   AppAuthState build() => AppAuthState.fromSession(null);
 }
 
-enum _Library { hive, store }
+enum _Library { store }
 
 enum _When {
   beforeTheSwitch,
@@ -50,25 +48,15 @@ enum _When {
 
 final class _WritesOfTheStrategy {
   _WritesOfTheStrategy(this.library, this.gate, String strategyId)
-      : _commitsBefore = gate.commits {
-    _watching = Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
-        .watch(key: strategyId)
-        .listen((_) => _hive++);
-  }
+      : _commitsBefore = gate.commits;
 
   final _Library library;
   final CommitGate gate;
   final int _commitsBefore;
-  late final StreamSubscription<BoxEvent> _watching;
-  var _hive = 0;
 
   Future<int> stop() async {
     await Future<void>.delayed(Duration.zero);
-    await _watching.cancel();
-    return switch (library) {
-      _Library.hive => _hive,
-      _Library.store => gate.commits - _commitsBefore,
-    };
+    return gate.commits - _commitsBefore;
   }
 }
 
@@ -83,7 +71,7 @@ void main() {
   });
   tearDown(() async {
     await container.read(strategyProvider.notifier).clearCurrentStrategy();
-    LocalLibrary.source = const LibraryInHive();
+    LocalLibrary.source = const NoLocalLibrary();
     await closeUnitHive();
   });
 
@@ -115,23 +103,19 @@ void main() {
 
   Future<CommitGate> open(_Library library) async {
     await openUnitHive();
-    await Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
-        .put(strategy.id, written());
     final gate = CommitGate();
-    if (library == _Library.store) {
-      final store =
-          await openStoreOn(GatedEngine(MemoryEngine(MemoryStorage()), gate));
-      await migrateLibraryIntoStore(
-        store,
-        strategies: [written()],
-        folders: const [],
-      );
-      LocalLibrary.source =
-          switch (await StoreLibrary.load(store, lost: (_) {})) {
-        StoreLibraryLoaded(:final library) => LibraryInStore(library),
-        StoreLibraryNotLoaded(:final why) => fail(why),
-      };
-    }
+    final store =
+        await openStoreOn(GatedEngine(MemoryEngine(MemoryStorage()), gate));
+    await migrateLibraryIntoStore(
+      store,
+      strategies: [written()],
+      folders: const [],
+    );
+    LocalLibrary.source =
+        switch (await StoreLibrary.load(store, lost: (_) {})) {
+      StoreLibraryLoaded(:final library) => LibraryInStore(library),
+      StoreLibraryNotLoaded(:final why) => fail(why),
+    };
     expect(await editor().loadFromHive(strategy.id), isTrue);
     return gate;
   }
@@ -142,28 +126,15 @@ void main() {
     String to,
     void Function() during,
   ) async {
-    switch (library) {
-      case _Library.hive:
-        late final StreamSubscription<BoxEvent> watching;
-        watching = Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
-            .watch(key: strategy.id)
-            .listen((_) {
-          watching.cancel();
-          during();
-        });
-        await session().setActivePage(to);
-        await watching.cancel();
-      case _Library.store:
-        final commitsBefore = gate.commits;
-        gate.hold();
-        final switching = session().setActivePage(to);
-        while (gate.commits == commitsBefore) {
-          await Future<void>.delayed(Duration.zero);
-        }
-        during();
-        gate.release();
-        await switching;
+    final commitsBefore = gate.commits;
+    gate.hold();
+    final switching = session().setActivePage(to);
+    while (gate.commits == commitsBefore) {
+      await Future<void>.delayed(Duration.zero);
     }
+    during();
+    gate.release();
+    await switching;
   }
 
   void addEdit() => container.read(agentProvider.notifier).addAgent(
@@ -181,19 +152,20 @@ void main() {
 
   for (final library in _Library.values) {
     for (final when in _When.values) {
-      final belongsTo =
-          when == _When.afterTheSwitch ? 'the page switched to' : 'the page left';
+      final belongsTo = when == _When.afterTheSwitch
+          ? 'the page switched to'
+          : 'the page left';
       test(
           'on ${library.name}, an edit made ${when.name} ends on $belongsTo, '
-          'and only there',
-          () async {
+          'and only there', () async {
         final gate = await open(library);
         if (when == _When.beforeTheSwitch) addEdit();
         final writes = _WritesOfTheStrategy(library, gate, strategy.id);
 
         switch (when) {
           case _When.whileTheLeftPageIsWritten:
-            await switchCallingWhileThePageLeftIsWritten(library, gate, target, addEdit);
+            await switchCallingWhileThePageLeftIsWritten(
+                library, gate, target, addEdit);
           case _When.afterTheTargetIsRead:
             var preparing = 0;
             final reading = container.listen(transitionProvider, (_, now) {
@@ -313,37 +285,35 @@ void main() {
       expect(storedPage(left).isAttack, !wasAttack);
     });
 
-    if (library == _Library.store) {
-      test(
-          'on the store, a second write of the page left that fails keeps the '
-          'player on that page with the edit still on the canvas', () async {
-        final gate = await open(library);
-        final commitsBefore = gate.commits;
-        gate.hold();
-        final switching = session().setActivePage(target);
-        while (gate.commits == commitsBefore) {
-          await Future<void>.delayed(Duration.zero);
-        }
-        addEdit();
-        await gate.releaseOne();
-        while (gate.commits == commitsBefore + 1) {
-          await Future<void>.delayed(Duration.zero);
-        }
-        gate.failNext = true;
-        gate.release();
-        await switching;
+    test(
+        'on the store, a second write of the page left that fails keeps the '
+        'player on that page with the edit still on the canvas', () async {
+      final gate = await open(library);
+      final commitsBefore = gate.commits;
+      gate.hold();
+      final switching = session().setActivePage(target);
+      while (gate.commits == commitsBefore) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      addEdit();
+      await gate.releaseOne();
+      while (gate.commits == commitsBefore + 1) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      gate.failNext = true;
+      gate.release();
+      await switching;
 
-        expect(gate.commits, commitsBefore + 2);
-        expect(
-          container.read(strategyPageSessionProvider).activePageId,
-          left,
-        );
-        expect(
-          container.read(agentProvider).map((agent) => agent.id),
-          contains('the-edit'),
-        );
-      });
-    }
+      expect(gate.commits, commitsBefore + 2);
+      expect(
+        container.read(strategyPageSessionProvider).activePageId,
+        left,
+      );
+      expect(
+        container.read(agentProvider).map((agent) => agent.id),
+        contains('the-edit'),
+      );
+    });
 
     test(
         'on ${library.name}, a switch overtaken by another after reading its '

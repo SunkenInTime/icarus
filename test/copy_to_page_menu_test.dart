@@ -11,7 +11,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/coordinate_system.dart';
-import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/settings.dart';
@@ -24,6 +23,7 @@ import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/widgets/draggable_widgets/agents/agent_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/placed_widget_builder.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+import 'library_store/unit_harness.dart';
 
 const _viewport = Size(1200, 800);
 const _captureKey = ValueKey('copy-to-page-capture');
@@ -37,11 +37,12 @@ void main() {
     hiveDir = await Directory.systemTemp.createTemp('icarus-copy-menu-');
     Hive.init(hiveDir.path);
     registerIcarusAdapters(Hive);
-    await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
+    await useStoreLibrary();
     if (_artifactDir != null) await _loadFonts();
   });
 
   tearDownAll(() async {
+    await closeStoreLibraries();
     await Hive.close();
     await hiveDir.delete(recursive: true);
   });
@@ -81,9 +82,7 @@ void main() {
       folderID: null,
       pages: pages,
     );
-    await tester.runAsync(() => Hive.box<StrategyData>(
-          HiveBoxNames.strategiesBox,
-        ).put(strategy.id, strategy));
+    await tester.runAsync(() => storedStrategies.put(strategy.id, strategy));
 
     final container = ProviderContainer();
     addTearDown(() async {

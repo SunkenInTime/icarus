@@ -10,6 +10,7 @@ import 'package:icarus/collab/cloud_sync_error_message.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/config/platform_policy.dart';
 import 'package:icarus/const/hive_boxes.dart';
+import 'package:icarus/const/settings.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/update_checker.dart';
 import 'package:icarus/hive/hive_registration.dart';
@@ -25,12 +26,14 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/update_status_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/welcome_tour_provider.dart';
-import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus/widgets/dialogs/auth/auth_dialog.dart';
 import 'package:icarus/widgets/dialogs/web_beta_dialog.dart';
 import 'package:icarus/widgets/folder_navigator.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:toastification/toastification.dart';
+
+import '../library_store/unit_harness.dart'
+    show closeStoreLibraries, storedFolders, storedStrategies, useStoreLibrary;
 
 /// The library as a user reaches it: the real FolderNavigator, workspace,
 /// navigation, and create dialogs. Only auth and the Convex repository are
@@ -38,7 +41,8 @@ import 'package:toastification/toastification.dart';
 /// A tile the dialog shows without opening Out of rotation, whichever maps
 /// are in the pool this act.
 Finder _tileInThePool() => find.byKey(
-      ValueKey('create-strategy-map-${Maps.mapNames[Maps.availableMaps.first]}'),
+      ValueKey(
+          'create-strategy-map-${Maps.mapNames[Maps.availableMaps.first]}'),
     );
 
 final _english = lookupAppLocalizations(const Locale('en'));
@@ -51,9 +55,6 @@ void main() {
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('icarus-web-beta-');
     Hive.init(tempDir.path);
-    final strategies =
-        await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    final folders = await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
     await Hive.openBox<int>(HiveBoxNames.pinnedItemsBox);
     await Hive.openBox<dynamic>(HiveBoxNames.strategyOutboxBox);
     await Hive.openBox<dynamic>(HiveBoxNames.cloudMediaOutboxBox);
@@ -61,47 +62,41 @@ void main() {
     await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
     await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
     await MapThemeProfilesProvider.bootstrap();
+    await useStoreLibrary();
     // A strategy and folder already saved in this browser (or on this
     // computer).
     final local = _strategy('local-plan', 'Local Plan');
-    await strategies.put(local.id, local);
+    await storedStrategies.put(local.id, local);
     final folder = Folder(
       name: 'Local Folder',
       id: 'local-folder',
       dateCreated: DateTime(2026, 9, 1),
       color: FolderColor.blue,
     );
-    await folders.put(folder.id, folder);
-    await strategies.flush();
-    await folders.flush();
+    await storedFolders.put(folder.id, folder);
   });
 
   tearDown(() async {
+    await closeStoreLibraries();
     await Hive.close();
     await tempDir.delete(recursive: true);
   });
 
-  /// The local library's keys and on-disk bytes, to prove nothing wrote to
-  /// it. Keys catch a put at once; the bytes catch it once flushed. Hive's
-  /// file IO is real, so it runs outside the widget test's fake clock.
-  Future<List<Object>> localLibrary(WidgetTester tester) async {
-    final strategies = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
-    final folders = Hive.box<Folder>(HiveBoxNames.foldersBox);
-    await tester.runAsync(() async {
-      await strategies.flush();
-      await folders.flush();
-    });
-    return [
-      strategies.keys.toList(),
-      folders.keys.toList(),
-      for (final name in [HiveBoxNames.strategiesBox, HiveBoxNames.foldersBox])
-        File('${tempDir.path}/$name.hive').readAsBytesSync(),
-    ];
-  }
+  Future<List<Object>> localLibrary(WidgetTester tester) async => [
+        for (final strategy in storedStrategies.values)
+          (
+            strategy.id,
+            strategy.name,
+            strategy.folderID,
+            strategy.lastEdited,
+            strategy.pages.length,
+          ),
+        for (final folder in storedFolders.values)
+          (folder.id, folder.name, folder.parentID, folder.color),
+      ];
 
   group('web beta', () {
-    testWidgets('signed out, My Library is one sign-in action',
-        (tester) async {
+    testWidgets('signed out, My Library is one sign-in action', (tester) async {
       final before = await localLibrary(tester);
       final app = await _pumpLibrary(
         tester,
@@ -255,7 +250,8 @@ void main() {
       );
       expect(find.text("Couldn't connect to cloud sync. Please retry."),
           findsOneWidget);
-      expect(find.byKey(const ValueKey('library-sign-in-action')), findsNothing);
+      expect(
+          find.byKey(const ValueKey('library-sign-in-action')), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('library-cloud-retry')));
       await tester.pumpAndSettle();
@@ -285,8 +281,8 @@ void main() {
           .noteError(clientUpgradeRequiredQueueError);
       await tester.pumpAndSettle();
 
-      expect(find.text('Your cloud library needs a newer Icarus'),
-          findsOneWidget);
+      expect(
+          find.text('Your cloud library needs a newer Icarus'), findsOneWidget);
       // Tests run as desktop, where this harness knows of no update yet.
       expect(
         find.text(clientUpgradeRequiredMessage(
@@ -299,8 +295,7 @@ void main() {
       expect(find.byKey(const ValueKey('library-cloud-retry')), findsNothing);
     });
 
-    testWidgets('Beta tag explains what is desktop-only',
-        (tester) async {
+    testWidgets('Beta tag explains what is desktop-only', (tester) async {
       await _pumpLibrary(
         tester,
         policy: PlatformPolicy.webBeta,
@@ -341,7 +336,8 @@ void main() {
       expect(find.text('Local Folder'), findsOneWidget);
       expect(find.byKey(const ValueKey('library-sign-in-state')), findsNothing);
       expect(find.byKey(const ValueKey('web-beta-tag')), findsNothing);
-      expect(find.byKey(const ValueKey('library-new-strategy')), findsOneWidget);
+      expect(
+          find.byKey(const ValueKey('library-new-strategy')), findsOneWidget);
       expect(find.byKey(const ValueKey('library-tab-replays')), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('library-new-menu')));
@@ -431,7 +427,7 @@ void main() {
 
       expect(library.repository.calls, isEmpty);
       expect(
-        Hive.box<StrategyData>(HiveBoxNames.strategiesBox).get(strategy.id),
+        storedStrategies.get(strategy.id),
         isNotNull,
       );
     });
@@ -613,7 +609,7 @@ StrategyData _strategy(String id, String name) {
     id: id,
     name: name,
     mapData: MapValue.ascent,
-    versionNumber: 1,
+    versionNumber: Settings.versionNumber,
     folderID: null,
     pages: const [],
     createdAt: at,

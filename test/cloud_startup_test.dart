@@ -9,6 +9,7 @@ import 'package:icarus/config/cloud_startup.dart';
 import 'package:icarus/config/platform_policy.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/hive_boxes.dart';
+import 'package:icarus/const/settings.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/update_checker.dart';
 import 'package:icarus/hive/hive_registration.dart';
@@ -16,7 +17,6 @@ import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/desktop_update_provider.dart';
-import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/providers/update_status_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/welcome_tour_provider.dart';
@@ -28,6 +28,9 @@ import 'package:icarus/widgets/dialogs/auth/auth_dialog.dart';
 import 'package:icarus/widgets/folder_navigator.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:toastification/toastification.dart';
+
+import 'library_store/unit_harness.dart'
+    show closeStoreLibraries, storedStrategies, useStoreLibrary;
 
 void main() {
   setUpAll(() {
@@ -202,21 +205,19 @@ void main() {
       tempDir = await Directory.systemTemp.createTemp('icarus-cloud-off-');
       Hive.init(tempDir.path);
       // The local library opened; the cloud outboxes did not.
-      final strategies =
-          await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-      await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
       await Hive.openBox<int>(HiveBoxNames.pinnedItemsBox);
       await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
       await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
       await MapThemeProfilesProvider.bootstrap();
+      await useStoreLibrary();
       final at = DateTime(2026, 9, 1);
-      await strategies.put(
+      await storedStrategies.put(
         'local-plan',
         StrategyData(
           id: 'local-plan',
           name: 'Local Plan',
           mapData: MapValue.ascent,
-          versionNumber: 1,
+          versionNumber: Settings.versionNumber,
           folderID: null,
           pages: const [],
           createdAt: at,
@@ -226,6 +227,7 @@ void main() {
     });
 
     tearDown(() async {
+      await closeStoreLibraries();
       await Hive.close();
       await tempDir.delete(recursive: true);
     });

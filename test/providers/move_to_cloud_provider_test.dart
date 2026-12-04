@@ -1,5 +1,14 @@
 import '../library_store/hive_scratch.dart' show openStoreOn;
-import 'package:icarus_library/icarus_library.dart' show MemoryEngine, MemoryStorage;
+import '../library_store/unit_harness.dart'
+    show
+        StoredFolders,
+        StoredStrategies,
+        closeStoreLibraries,
+        storedFolders,
+        storedStrategies,
+        useStoreLibrary;
+import 'package:icarus_library/icarus_library.dart'
+    show MemoryEngine, MemoryStorage;
 import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus/library_store/store_library.dart';
 import 'package:icarus/library_store/library_migration.dart';
@@ -75,9 +84,8 @@ void main() {
   late MemoryCloudStrategyCopyStore offlineCopy;
   late ProviderContainer container;
 
-  Box<StrategyData> strategies() =>
-      Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
-  Box<Folder> folders() => Hive.box<Folder>(HiveBoxNames.foldersBox);
+  StoredStrategies strategies() => storedStrategies;
+  StoredFolders folders() => storedFolders;
   Box<dynamic> moves() => Hive.box<dynamic>(HiveBoxNames.cloudMovesBox);
   File imageFile(String strategyId, String imageId) =>
       File(p.join(dir.path, strategyId, 'images', '$imageId.png'));
@@ -92,8 +100,7 @@ void main() {
       registerIcarusAdapters(Hive);
       _adaptersRegistered = true;
     }
-    await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
+    await useStoreLibrary();
     await Hive.openBox<int>(HiveBoxNames.pinnedItemsBox);
     await Hive.openBox<dynamic>(HiveBoxNames.cloudMovesBox);
     await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
@@ -105,6 +112,7 @@ void main() {
 
   tearDown(() async {
     container.dispose();
+    await closeStoreLibraries();
     await Hive.close();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(pathProvider, null);
@@ -1088,14 +1096,12 @@ void main() {
       ),
       isA<MigrationFinishedNow>(),
     );
-    LocalLibrary.source = switch (await StoreLibrary.load(store, lost: (_) {})) {
+    LocalLibrary.source =
+        switch (await StoreLibrary.load(store, lost: (_) {})) {
       StoreLibraryLoaded(:final library) => LibraryInStore(library),
       StoreLibraryNotLoaded(:final why) => fail(why),
     };
-    addTearDown(() async {
-      LocalLibrary.source = const LibraryInHive();
-      await store.close();
-    });
+    addTearDown(store.close);
     uploads.autoUpload = false;
     open();
 

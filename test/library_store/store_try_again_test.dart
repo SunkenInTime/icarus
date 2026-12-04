@@ -135,7 +135,7 @@ void main() {
     gate.release();
     await container.read(libraryStoreProvider.notifier).close();
     container.dispose();
-    LocalLibrary.source = const LibraryInHive();
+    LocalLibrary.source = const NoLocalLibrary();
     await closeUnitHive();
   });
 

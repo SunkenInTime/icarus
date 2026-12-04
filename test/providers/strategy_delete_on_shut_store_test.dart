@@ -90,7 +90,7 @@ void main() {
 
   tearDown(() async {
     container.dispose();
-    LocalLibrary.source = const LibraryInHive();
+    LocalLibrary.source = const NoLocalLibrary();
     await store.close();
     await Hive.close();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

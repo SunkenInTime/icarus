@@ -276,7 +276,7 @@ Future<void> _oneStore(Directory store, Directory root, _Totals totals) async {
       await fresh.close();
     }
   } finally {
-    LocalLibrary.source = const LibraryInHive();
+    LocalLibrary.source = const NoLocalLibrary();
     container.dispose();
     await Hive.close();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

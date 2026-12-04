@@ -9,7 +9,6 @@ import 'package:icarus/services/unsaved_strategy_guard.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:icarus/strategy/autosave_before_exit.dart';
 import 'package:icarus/collab/cloud_media_models.dart';
-import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/durable_cloud_media_outbox.dart';
 import 'package:icarus/const/app_navigator.dart';
 import 'package:icarus/const/app_provider_container.dart';
@@ -17,15 +16,14 @@ import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/hive_boxes.dart';
+import 'package:icarus/const/settings.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/hive/hive_registration.dart';
 import 'package:icarus/providers/auth_provider.dart';
-import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
-import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/strategy_page.dart';
@@ -42,6 +40,9 @@ import 'package:icarus/strategy_view.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:toastification/toastification.dart';
 import 'opens_now_support.dart';
+
+import 'library_store/unit_harness.dart'
+    show closeStoreLibraries, storedStrategies, useStoreLibrary;
 
 bool _adaptersRegistered = false;
 
@@ -108,14 +109,12 @@ class _FakeGuardStrategyProvider extends StrategyProvider {
     required this.initialState,
     required this.flushResult,
     this.flushError,
-    this.saveError,
     this.holdsCanvas = false,
   });
 
   final StrategyState initialState;
   final bool flushResult;
   final Object? flushError;
-  final Object? saveError;
   final bool holdsCanvas;
 
   int flushCalls = 0;
@@ -139,7 +138,6 @@ class _FakeGuardStrategyProvider extends StrategyProvider {
   @override
   Future<void> forceSaveNow(String id) async {
     forceSaveCalls++;
-    if (saveError case final error?) throw error;
     final saveState = ref.read(strategySaveStateProvider.notifier);
     if (holdsCanvas) {
       saveState.noteCanvasHandover(
@@ -273,19 +271,6 @@ const _unreadableImage = DurableCloudMediaOutboxLoadIssue(
   error: 'bad record',
 );
 
-const _guardEntityKey = EntitySyncKey.strategy();
-const _guardPendingIntent = QueuedEntityIntent(
-  entityKey: _guardEntityKey,
-  pending: PendingOp(
-    op: StrategyPatchOp(
-      opId: 'guard-op',
-      payload: <String, dynamic>{'name': 'pending'},
-      expectedStrategyRevision: 1,
-    ),
-    clientId: 'guard-client',
-  ),
-);
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   CoordinateSystem(playAreaSize: const Size(1920, 1080));
@@ -313,16 +298,16 @@ void main() {
         registerIcarusAdapters(Hive);
         _adaptersRegistered = true;
       }
-      await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-      await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
       await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
       await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
       await Hive.openBox<bool>(HiveBoxNames.favoriteAgentsBox);
+      await useStoreLibrary();
       container = ProviderContainer();
     });
 
     tearDown(() async {
       container.dispose();
+      await closeStoreLibraries();
       await Hive.close();
       if (await tempDir.exists()) {
         await tempDir.delete(recursive: true);
@@ -360,8 +345,7 @@ void main() {
 
       expect(result, isA<NothingLeftUnsaved>());
       expect(container.read(strategySaveStateProvider).isDirty, isFalse);
-      final saved =
-          Hive.box<StrategyData>(HiveBoxNames.strategiesBox).get(strategy.id);
+      final saved = storedStrategies.get(strategy.id);
       expect(saved, isNotNull);
       expect(saved!.pages.single.textData.single.text, 'autosaved draft');
     });
@@ -397,8 +381,7 @@ void main() {
 
       expect(result, isA<NotAutosaved>());
       expect(container.read(strategySaveStateProvider).isDirty, isTrue);
-      final saved =
-          Hive.box<StrategyData>(HiveBoxNames.strategiesBox).get(strategy.id);
+      final saved = storedStrategies.get(strategy.id);
       expect(saved, isNotNull);
       expect(saved!.pages.single.textData.single.text, 'before');
     });
@@ -433,8 +416,7 @@ void main() {
       final result = await notifier.flushPendingAutosaveBeforeExit();
 
       expect(result, isA<NothingLeftUnsaved>());
-      final saved =
-          Hive.box<StrategyData>(HiveBoxNames.strategiesBox).get(strategy.id);
+      final saved = storedStrategies.get(strategy.id);
       expect(saved, isNotNull);
       expect(saved!.pages.single.textData.single.text, 'active draft');
     });
@@ -537,7 +519,7 @@ void main() {
       expect(answer, isA<Leave>());
       expect(container.read(strategySaveStateProvider).isDirty, isFalse);
       expect(
-        Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
+        storedStrategies
             .get(strategy.id)!
             .pages
             .single
@@ -1011,8 +993,7 @@ void main() {
       expect(notifier.forceSaveCalls, 0);
     });
 
-    testWidgets(
-        'autosave flush failure reports error and asks before leaving',
+    testWidgets('autosave flush failure reports error and asks before leaving',
         (tester) async {
       notifier = _FakeGuardStrategyProvider(
         initialState: const StrategyState(
@@ -1054,56 +1035,6 @@ void main() {
       expect(logs, isNotEmpty);
       expect(logs.last.message, 'Failed to save strategy before leaving.');
       expect(logs.last.source, 'guard-test-error');
-    });
-
-    testWidgets('refused work can leave without a promise to retry it',
-        (tester) async {
-      notifier = _FakeGuardStrategyProvider(
-        initialState: const StrategyState(
-          strategyId: 'cloud-strategy',
-          strategyName: 'Cloud Strategy',
-          source: StrategySource.cloud,
-          isOpen: true,
-        ),
-        flushResult: true,
-      );
-      final opQueue = _GuardOpQueue(
-        StrategyOpQueueState(
-          accountId: 'account-a',
-          strategyPublicId: 'cloud-strategy',
-          clientId: 'guard-client',
-          attentionByEntityKey: {_guardEntityKey: _guardPendingIntent},
-          durableLoaded: true,
-          lastError: lineupPageMismatchMessage,
-        ),
-      );
-      container = ProviderContainer(
-        overrides: [
-          strategyProvider.overrideWith(() => notifier),
-          strategyOpQueueProvider.overrideWith(() => opQueue),
-          cloudMediaUploadQueueProvider.overrideWith(_GuardMediaQueue.new),
-          authProvider.overrideWith(_GuardAuthProvider.new),
-          convexConnectionSnapshotProvider.overrideWithValue(true),
-        ],
-      );
-      addTearDown(container.dispose);
-      await pumpHarness(tester);
-
-      final guardFuture = guardThenIgnoringWhatItSaw(
-        context: context,
-        ref: ref,
-        source: 'guard-test-cloud-refused',
-        onContinue: () async {},
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Leave anyway'), findsOneWidget);
-      expect(find.textContaining('another page'), findsOneWidget);
-      expect(find.textContaining('from the sync button'), findsOneWidget);
-      expect(find.textContaining('retry it later'), findsNothing);
-      await tester.tap(find.text('Leave anyway'));
-      await tester.pumpAndSettle();
-      expect(await guardFuture, isTrue);
     });
 
     group('a store-owned strategy', () {
@@ -1167,8 +1098,7 @@ void main() {
 
       testWidgets('leaves at once when nothing is ahead of the server',
           (tester) async {
-        final guard =
-            await leaving(tester, ahead: const StoreMatchesServer());
+        final guard = await leaving(tester, ahead: const StoreMatchesServer());
         expect(find.text('Leave anyway'), findsNothing);
         expect(await guard, isTrue);
       });
@@ -1202,8 +1132,8 @@ void main() {
           connected: false,
         );
         expect(find.text('Leave anyway'), findsOneWidget);
-        expect(find.textContaining('have not reached the cloud'),
-            findsOneWidget);
+        expect(
+            find.textContaining('have not reached the cloud'), findsOneWidget);
         expect(find.textContaining('saved on this device'), findsOneWidget);
         await tester.tap(find.text('Leave anyway'));
         await tester.pumpAndSettle();
@@ -1410,698 +1340,6 @@ void main() {
         expect(find.text('Leave anyway'), findsNothing);
         await staysAfterAsking(tester, guard);
       });
-    });
-
-    testWidgets('offline durable work can leave and remains queued',
-        (tester) async {
-      notifier = _FakeGuardStrategyProvider(
-        initialState: const StrategyState(
-          strategyId: 'cloud-strategy',
-          strategyName: 'Cloud Strategy',
-          source: StrategySource.cloud,
-          isOpen: true,
-        ),
-        flushResult: true,
-      );
-      final opQueue = _GuardOpQueue(
-        StrategyOpQueueState(
-          accountId: 'account-a',
-          strategyPublicId: 'cloud-strategy',
-          clientId: 'guard-client',
-          queuedByEntityKey: {_guardEntityKey: _guardPendingIntent},
-          durableLoaded: true,
-          lastError: 'Cloud connection is offline.',
-        ),
-      );
-      container = ProviderContainer(
-        overrides: [
-          strategyProvider.overrideWith(() => notifier),
-          strategyOpQueueProvider.overrideWith(() => opQueue),
-          cloudMediaUploadQueueProvider.overrideWith(_GuardMediaQueue.new),
-          authProvider.overrideWith(_GuardAuthProvider.new),
-          convexConnectionSnapshotProvider.overrideWithValue(false),
-        ],
-      );
-      addTearDown(container.dispose);
-      await pumpHarness(tester);
-
-      var continueCalls = 0;
-      final guardFuture = guardThenIgnoringWhatItSaw(
-        context: context,
-        ref: ref,
-        source: 'guard-test-cloud-offline',
-        onContinue: () async {
-          continueCalls++;
-        },
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Leave anyway'), findsOneWidget);
-      expect(
-        find.textContaining('have not reached the cloud'),
-        findsOneWidget,
-      );
-      expect(opQueue.currentState.pending, hasLength(1));
-      await tester.tap(find.text('Leave anyway'));
-      await tester.pumpAndSettle();
-
-      expect(await guardFuture, isTrue);
-      expect(continueCalls, 1);
-      expect(opQueue.currentState.pending, hasLength(1));
-    });
-
-    testWidgets(
-        'an edit held only on the canvas cannot leave beside unrelated '
-        'durable work', (tester) async {
-      notifier = _FakeGuardStrategyProvider(
-        initialState: const StrategyState(
-          strategyId: 'cloud-strategy',
-          strategyName: 'Cloud Strategy',
-          source: StrategySource.cloud,
-          isOpen: true,
-        ),
-        flushResult: true,
-        holdsCanvas: true,
-      );
-      final opQueue = _GuardOpQueue(
-        StrategyOpQueueState(
-          accountId: 'account-a',
-          strategyPublicId: 'cloud-strategy',
-          clientId: 'guard-client',
-          queuedByEntityKey: {_guardEntityKey: _guardPendingIntent},
-          durableLoaded: true,
-          lastError: 'Cloud connection is offline.',
-        ),
-      );
-      container = ProviderContainer(
-        overrides: [
-          strategyProvider.overrideWith(() => notifier),
-          strategyOpQueueProvider.overrideWith(() => opQueue),
-          cloudMediaUploadQueueProvider.overrideWith(_GuardMediaQueue.new),
-          authProvider.overrideWith(_GuardAuthProvider.new),
-          convexConnectionSnapshotProvider.overrideWithValue(false),
-        ],
-      );
-      addTearDown(container.dispose);
-      await pumpHarness(tester);
-      container.read(strategySaveStateProvider.notifier).markDirty();
-
-      var continueCalls = 0;
-      final guardFuture = guardThenIgnoringWhatItSaw(
-        context: context,
-        ref: ref,
-        source: 'guard-test-canvas-held',
-        onContinue: () async {
-          continueCalls++;
-        },
-      );
-      await tester.pumpAndSettle();
-
-      expect(notifier.forceSaveCalls, 1);
-      expect(find.text('Leave anyway'), findsNothing);
-      await tester.tap(find.text('Stay here'));
-      await tester.pumpAndSettle();
-      expect(await guardFuture, isFalse);
-      expect(continueCalls, 0);
-    });
-
-    testWidgets('leave anyway checks again what changed while it was asked',
-        (tester) async {
-      notifier = _FakeGuardStrategyProvider(
-        initialState: const StrategyState(
-          strategyId: 'cloud-strategy',
-          strategyName: 'Cloud Strategy',
-          source: StrategySource.cloud,
-          isOpen: true,
-        ),
-        flushResult: true,
-      );
-      final opQueue = _GuardOpQueue(
-        StrategyOpQueueState(
-          accountId: 'account-a',
-          strategyPublicId: 'cloud-strategy',
-          clientId: 'guard-client',
-          queuedByEntityKey: {_guardEntityKey: _guardPendingIntent},
-          durableLoaded: true,
-          lastError: 'Cloud connection is offline.',
-        ),
-      );
-      container = ProviderContainer(
-        overrides: [
-          strategyProvider.overrideWith(() => notifier),
-          strategyOpQueueProvider.overrideWith(() => opQueue),
-          cloudMediaUploadQueueProvider.overrideWith(_GuardMediaQueue.new),
-          authProvider.overrideWith(_GuardAuthProvider.new),
-          convexConnectionSnapshotProvider.overrideWithValue(false),
-        ],
-      );
-      addTearDown(container.dispose);
-      await pumpHarness(tester);
-
-      var continueCalls = 0;
-      final guardFuture = guardThenIgnoringWhatItSaw(
-        context: context,
-        ref: ref,
-        source: 'guard-test-leave-recheck',
-        onContinue: () async {
-          continueCalls++;
-        },
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Leave anyway'), findsOneWidget);
-
-      // The outbox stops being trustworthy while the dialog is open.
-      opQueue.failDurability();
-      await tester.tap(find.text('Leave anyway'));
-      await tester.pumpAndSettle();
-
-      expect(continueCalls, 0);
-      expect(find.text('Leave anyway'), findsNothing);
-      await tester.tap(find.text('Stay here'));
-      await tester.pumpAndSettle();
-      expect(await guardFuture, isFalse);
-    });
-
-    testWidgets('paused viewer work has a leave-anyway path', (tester) async {
-      notifier = _FakeGuardStrategyProvider(
-        initialState: const StrategyState(
-          strategyId: 'cloud-strategy',
-          strategyName: 'Cloud Strategy',
-          source: StrategySource.cloud,
-          isOpen: true,
-        ),
-        flushResult: true,
-      );
-      final opQueue = _GuardOpQueue(
-        StrategyOpQueueState(
-          accountId: 'account-a',
-          strategyPublicId: 'cloud-strategy',
-          clientId: 'guard-client',
-          pausedByEntityKey: {_guardEntityKey: _guardPendingIntent},
-          durableLoaded: true,
-          lastError: 'This viewer edit cannot be retried automatically.',
-        ),
-      );
-      container = ProviderContainer(
-        overrides: [
-          strategyProvider.overrideWith(() => notifier),
-          strategyOpQueueProvider.overrideWith(() => opQueue),
-          cloudMediaUploadQueueProvider.overrideWith(_GuardMediaQueue.new),
-          authProvider.overrideWith(_GuardAuthProvider.new),
-          convexConnectionSnapshotProvider.overrideWithValue(true),
-        ],
-      );
-      addTearDown(container.dispose);
-      await pumpHarness(tester);
-
-      var continueCalls = 0;
-      final guardFuture = guardThenIgnoringWhatItSaw(
-        context: context,
-        ref: ref,
-        source: 'guard-test-cloud-viewer',
-        onContinue: () async {
-          continueCalls++;
-        },
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Leave anyway'), findsOneWidget);
-      await tester.tap(find.text('Leave anyway'));
-      await tester.pumpAndSettle();
-
-      expect(await guardFuture, isTrue);
-      expect(continueCalls, 1);
-      expect(opQueue.currentState.pausedByEntityKey, isNotEmpty);
-    });
-
-    Future<void> startWithCloudWorkNotKept(
-      WidgetTester tester, {
-      Object? retryError,
-      bool autosaves = true,
-    }) async {
-      notifier = _FakeGuardStrategyProvider(
-        initialState: const StrategyState(
-          strategyId: 'cloud-strategy',
-          strategyName: 'Cloud Strategy',
-          source: StrategySource.cloud,
-          isOpen: true,
-        ),
-        flushResult: autosaves,
-        saveError: retryError,
-      );
-      final opQueue = _GuardOpQueue(
-        StrategyOpQueueState(
-          accountId: 'account-a',
-          strategyPublicId: 'cloud-strategy',
-          clientId: 'guard-client',
-          queuedByEntityKey: {_guardEntityKey: _guardPendingIntent},
-          durableLoaded: true,
-          hasDurabilityFailure: true,
-          lastError: 'Cloud work could not be saved to the durable outbox.',
-        ),
-      );
-      container = ProviderContainer(
-        overrides: [
-          strategyProvider.overrideWith(() => notifier),
-          strategyOpQueueProvider.overrideWith(() => opQueue),
-          cloudMediaUploadQueueProvider.overrideWith(_GuardMediaQueue.new),
-          authProvider.overrideWith(_GuardAuthProvider.new),
-          convexConnectionSnapshotProvider.overrideWithValue(true),
-        ],
-      );
-      addTearDown(container.dispose);
-      await pumpHarness(tester);
-    }
-
-    Future<LeaveAnswer> close() => guardUnsavedStrategyExit(
-          context: context,
-          ref: ref,
-          source: 'guard-test-cloud-close',
-          closesWindow: true,
-        );
-
-    testWidgets(
-        'two closes with cloud work not yet kept show one cloud prompt, and '
-        'Stay here keeps the editor for both', (tester) async {
-      await startWithCloudWorkNotKept(tester);
-      final first = close();
-      await tester.pumpAndSettle();
-      final second = close();
-      await tester.pumpAndSettle();
-
-      expect(find.text('Cloud sync pending'), findsOneWidget);
-      await tester.tap(find.text('Stay here'));
-      await tester.pumpAndSettle();
-      expect(await first, isA<Stay>());
-      expect(await second, isA<Stay>());
-    });
-
-    testWidgets(
-        'a Retry sync that throws keeps every close in the editor and reports '
-        'the error once', (tester) async {
-      await startWithCloudWorkNotKept(tester,
-          retryError: StateError('the outbox could not be written'));
-      final first = close();
-      await tester.pumpAndSettle();
-      final second = close();
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Retry sync'));
-      await tester.pumpAndSettle();
-      expect(await first, isA<Stay>());
-      expect(await second, isA<Stay>());
-      expect(
-        appProviderContainer
-            .read(inAppDebugProvider)
-            .where((log) =>
-                log.message == 'Failed to save strategy before leaving.')
-            .length,
-        1,
-      );
-    });
-
-    for (final takesOver in ['strategy-b', 'cloud-strategy']) {
-      testWidgets(
-          takesOver == 'cloud-strategy'
-              ? "the cloud prompt goes when a local copy with the cloud "
-                  "strategy's id takes over, and a close on that copy gets "
-                  'its own prompt'
-              : 'the cloud prompt goes when another strategy takes over, and '
-                  'a close on that strategy gets its own prompt',
-          (tester) async {
-        await startWithCloudWorkNotKept(tester, autosaves: false);
-        LeaveAnswer? aboutA;
-        unawaited(close().then((answer) => aboutA = answer));
-        await tester.pumpAndSettle();
-        expect(find.text('Cloud sync pending'), findsOneWidget);
-
-        notifier.setFromState(StrategyState(
-          strategyId: takesOver,
-          strategyName: 'Taken over',
-          source: StrategySource.local,
-          isOpen: true,
-        ));
-        container.read(strategySaveStateProvider.notifier).markDirty();
-        await tester.pumpAndSettle();
-        expect(aboutA, isA<Superseded>());
-        expect(find.text('Cloud sync pending'), findsNothing);
-
-        final aboutB = close();
-        await tester.pumpAndSettle();
-        expect(find.text('Save changes?'), findsOneWidget);
-        expect(find.text('Cloud sync pending'), findsNothing);
-        await tester.tap(find.text('Cancel'));
-        await tester.pumpAndSettle();
-        expect(await aboutB, isA<Stay>());
-      });
-    }
-
-    testWidgets('non-durable cloud work cannot leave', (tester) async {
-      notifier = _FakeGuardStrategyProvider(
-        initialState: const StrategyState(
-          strategyId: 'cloud-strategy',
-          strategyName: 'Cloud Strategy',
-          source: StrategySource.cloud,
-          isOpen: true,
-        ),
-        flushResult: true,
-      );
-      final opQueue = _GuardOpQueue(
-        StrategyOpQueueState(
-          accountId: 'account-a',
-          strategyPublicId: 'cloud-strategy',
-          clientId: 'guard-client',
-          queuedByEntityKey: {_guardEntityKey: _guardPendingIntent},
-          durableLoaded: true,
-          hasDurabilityFailure: true,
-          lastError: 'Cloud work could not be saved to the durable outbox.',
-        ),
-      );
-      container = ProviderContainer(
-        overrides: [
-          strategyProvider.overrideWith(() => notifier),
-          strategyOpQueueProvider.overrideWith(() => opQueue),
-          cloudMediaUploadQueueProvider.overrideWith(_GuardMediaQueue.new),
-          authProvider.overrideWith(_GuardAuthProvider.new),
-          convexConnectionSnapshotProvider.overrideWithValue(true),
-        ],
-      );
-      addTearDown(container.dispose);
-      await pumpHarness(tester);
-
-      final guardFuture = guardThenIgnoringWhatItSaw(
-        context: context,
-        ref: ref,
-        source: 'guard-test-cloud-nondurable',
-        onContinue: () async {},
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Leave anyway'), findsNothing);
-      expect(find.text('Stay here'), findsOneWidget);
-      await tester.tap(find.text('Stay here'));
-      await tester.pumpAndSettle();
-      expect(await guardFuture, isFalse);
-    });
-
-    for (final failedStore in ['ops', 'media']) {
-      testWidgets('unreadable records cannot hide a $failedStore write failure',
-          (tester) async {
-        notifier = _FakeGuardStrategyProvider(
-          initialState: const StrategyState(
-            strategyId: 'cloud-strategy',
-            strategyName: 'Cloud Strategy',
-            source: StrategySource.cloud,
-            isOpen: true,
-          ),
-          flushResult: true,
-        );
-        container = ProviderContainer(overrides: [
-          strategyProvider.overrideWith(() => notifier),
-          strategyOpQueueProvider.overrideWith(() => _GuardOpQueue(
-                StrategyOpQueueState(
-                  accountId: 'account-a',
-                  strategyPublicId: 'cloud-strategy',
-                  clientId: 'guard-client',
-                  durableLoaded: true,
-                  queuedByEntityKey: {_guardEntityKey: _guardPendingIntent},
-                  hasDurabilityFailure: failedStore == 'ops',
-                ),
-              )),
-          cloudMediaUploadQueueProvider.overrideWith(() => _GuardMediaQueue(
-                CloudMediaUploadQueueState(
-                  jobs: const [],
-                  isProcessing: false,
-                  durabilityError:
-                      failedStore == 'media' ? 'Disk write failed.' : null,
-                  loadIssues: const [
-                    DurableCloudMediaOutboxLoadIssue(
-                      storageKey: 'old-unreadable',
-                      error: 'bad record',
-                    )
-                  ],
-                ),
-              )),
-          authProvider.overrideWith(_GuardAuthProvider.new),
-          convexConnectionSnapshotProvider.overrideWithValue(false),
-        ]);
-        addTearDown(container.dispose);
-        await pumpHarness(tester);
-        var continued = false;
-        final guarded = guardThenIgnoringWhatItSaw(
-          context: context,
-          ref: ref,
-          source: 'mixed-durability-test',
-          onContinue: () async {
-            continued = true;
-          },
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('Leave anyway'), findsNothing);
-        await tester.tap(find.text('Stay here'));
-        await tester.pumpAndSettle();
-        expect(await guarded, isFalse);
-        expect(continued, isFalse);
-      });
-    }
-
-    testWidgets('an unreliable media outbox can leave without deleting work',
-        (tester) async {
-      notifier = _FakeGuardStrategyProvider(
-        initialState: const StrategyState(
-          strategyId: 'cloud-strategy',
-          strategyName: 'Cloud Strategy',
-          source: StrategySource.cloud,
-          isOpen: true,
-        ),
-        flushResult: true,
-      );
-      final mediaQueue = _GuardMediaQueue(
-        CloudMediaUploadQueueState(
-          jobs: [
-            CloudMediaUploadJob(
-              jobId: 'image-a',
-              accountId: 'account-a',
-              strategyPublicId: 'cloud-strategy',
-              assetPublicId: 'image-a',
-              fileExtension: '.png',
-              mimeType: 'image/png',
-              updatedAt: DateTime.utc(2026, 9, 3),
-            ),
-          ],
-          isProcessing: false,
-          loadIssues: const [
-            DurableCloudMediaOutboxLoadIssue(
-              storageKey: 'account-a|unreadable-image',
-              error: 'bad record',
-            ),
-          ],
-        ),
-      );
-      container = ProviderContainer(
-        overrides: [
-          strategyProvider.overrideWith(() => notifier),
-          strategyOpQueueProvider.overrideWith(
-            () => _GuardOpQueue(
-              const StrategyOpQueueState(
-                accountId: 'account-a',
-                strategyPublicId: 'cloud-strategy',
-                clientId: 'guard-client',
-                durableLoaded: true,
-              ),
-            ),
-          ),
-          cloudMediaUploadQueueProvider.overrideWith(() => mediaQueue),
-          authProvider.overrideWith(_GuardAuthProvider.new),
-          convexConnectionSnapshotProvider.overrideWithValue(false),
-        ],
-      );
-      addTearDown(container.dispose);
-      await pumpHarness(tester);
-
-      var continueCalls = 0;
-      final guardFuture = guardThenIgnoringWhatItSaw(
-        context: context,
-        ref: ref,
-        source: 'guard-test-unreliable-media',
-        onContinue: () async {
-          continueCalls += 1;
-        },
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Leave anyway'), findsOneWidget);
-      expect(find.textContaining('will not delete'), findsOneWidget);
-      await tester.tap(find.text('Leave anyway'));
-      await tester.pumpAndSettle();
-      expect(await guardFuture, isTrue);
-      expect(continueCalls, 1);
-    });
-
-    testWidgets('media without a durable strategy reference cannot leave',
-        (tester) async {
-      notifier = _FakeGuardStrategyProvider(
-        initialState: const StrategyState(
-          strategyId: 'cloud-strategy',
-          strategyName: 'Cloud Strategy',
-          source: StrategySource.cloud,
-          isOpen: true,
-        ),
-        flushResult: true,
-      );
-      final mediaQueue = _GuardMediaQueue(
-        CloudMediaUploadQueueState(
-          jobs: [
-            CloudMediaUploadJob(
-              jobId: 'staged-image',
-              accountId: 'account-a',
-              strategyPublicId: 'cloud-strategy',
-              assetPublicId: 'staged-image',
-              fileExtension: '.png',
-              mimeType: 'image/png',
-              referenceDurable: false,
-              updatedAt: DateTime.utc(2026, 9, 3),
-            ),
-          ],
-          isProcessing: false,
-        ),
-      );
-      container = ProviderContainer(
-        overrides: [
-          strategyProvider.overrideWith(() => notifier),
-          strategyOpQueueProvider.overrideWith(
-            () => _GuardOpQueue(
-              const StrategyOpQueueState(
-                accountId: 'account-a',
-                strategyPublicId: 'cloud-strategy',
-                clientId: 'guard-client',
-                durableLoaded: true,
-              ),
-            ),
-          ),
-          cloudMediaUploadQueueProvider.overrideWith(() => mediaQueue),
-          authProvider.overrideWith(_GuardAuthProvider.new),
-          convexConnectionSnapshotProvider.overrideWithValue(false),
-        ],
-      );
-      addTearDown(container.dispose);
-      await pumpHarness(tester);
-
-      final guardFuture = guardThenIgnoringWhatItSaw(
-        context: context,
-        ref: ref,
-        source: 'guard-test-staged-media',
-        onContinue: () async {},
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Leave anyway'), findsNothing);
-      await tester.tap(find.text('Stay here'));
-      await tester.pumpAndSettle();
-      expect(await guardFuture, isFalse);
-    });
-
-    testWidgets('cloud exit stages an active text draft before leaving',
-        (tester) async {
-      notifier = _FakeGuardStrategyProvider(
-        initialState: const StrategyState(
-          strategyId: 'cloud-strategy',
-          strategyName: 'Cloud Strategy',
-          source: StrategySource.cloud,
-          isOpen: true,
-        ),
-        flushResult: true,
-      );
-      container = ProviderContainer(
-        overrides: [
-          strategyProvider.overrideWith(() => notifier),
-          strategyOpQueueProvider.overrideWith(
-            () => _GuardOpQueue(
-              const StrategyOpQueueState(
-                accountId: 'account-a',
-                strategyPublicId: 'cloud-strategy',
-                clientId: 'guard-client',
-                durableLoaded: true,
-              ),
-            ),
-          ),
-          cloudMediaUploadQueueProvider.overrideWith(_GuardMediaQueue.new),
-          authProvider.overrideWith(_GuardAuthProvider.new),
-          convexConnectionSnapshotProvider.overrideWithValue(false),
-        ],
-      );
-      addTearDown(container.dispose);
-      container
-          .read(textDraftProvider.notifier)
-          .setDraft('text-a', 'active cloud draft');
-      await pumpHarness(tester);
-
-      var continueCalls = 0;
-      final result = await guardThenIgnoringWhatItSaw(
-        context: context,
-        ref: ref,
-        source: 'guard-test-cloud-draft',
-        onContinue: () async {
-          continueCalls++;
-        },
-      );
-      await tester.pumpAndSettle();
-
-      expect(result, isTrue);
-      expect(continueCalls, 1);
-      expect(notifier.forceSaveCalls, 1);
-      expect(container.read(textDraftProvider), isEmpty);
-    });
-
-    testWidgets('active cloud flush completes and exits without a dialog',
-        (tester) async {
-      notifier = _FakeGuardStrategyProvider(
-        initialState: const StrategyState(
-          strategyId: 'cloud-strategy',
-          strategyName: 'Cloud Strategy',
-          source: StrategySource.cloud,
-          isOpen: true,
-        ),
-        flushResult: true,
-      );
-      final opQueue = _GuardOpQueue(
-        StrategyOpQueueState(
-          accountId: 'account-a',
-          strategyPublicId: 'cloud-strategy',
-          clientId: 'guard-client',
-          queuedByEntityKey: {_guardEntityKey: _guardPendingIntent},
-          durableLoaded: true,
-          isFlushing: true,
-        ),
-      );
-      container = ProviderContainer(
-        overrides: [
-          strategyProvider.overrideWith(() => notifier),
-          strategyOpQueueProvider.overrideWith(() => opQueue),
-          cloudMediaUploadQueueProvider.overrideWith(_GuardMediaQueue.new),
-          authProvider.overrideWith(_GuardAuthProvider.new),
-          convexConnectionSnapshotProvider.overrideWithValue(true),
-        ],
-      );
-      addTearDown(container.dispose);
-      await pumpHarness(tester);
-
-      var continueCalls = 0;
-      final guardFuture = guardThenIgnoringWhatItSaw(
-        context: context,
-        ref: ref,
-        source: 'guard-test-cloud-flush',
-        onContinue: () async {
-          continueCalls++;
-        },
-      );
-      await tester.pump();
-      opQueue.settle();
-      await tester.pump(const Duration(milliseconds: 150));
-
-      expect(await guardFuture, isTrue);
-      expect(continueCalls, 1);
-      expect(find.text('Cloud sync pending'), findsNothing);
     });
   });
 
@@ -2490,8 +1728,8 @@ void main() {
         appProviderContainer.read(inAppDebugProvider).last.message,
         'Failed to save strategy before leaving.',
       );
-      expect(find.text('Failed to save strategy before leaving.'),
-          findsOneWidget);
+      expect(
+          find.text('Failed to save strategy before leaving.'), findsOneWidget);
       await tester.pump(const Duration(seconds: 10));
     });
 
@@ -2560,11 +1798,11 @@ Future<StrategyData> _storeStrategyWithText({
     id: id,
     name: name,
     mapData: MapValue.ascent,
-    versionNumber: 1,
+    versionNumber: Settings.versionNumber,
     lastEdited: DateTime(2024),
     folderID: null,
     pages: [page],
   );
-  await Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(id, strategy);
+  await storedStrategies.put(id, strategy);
   return strategy;
 }

@@ -5,7 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
 import 'package:icarus/collab/cloud_library_copy.dart';
 import 'package:icarus/collab/cloud_strategy_copy_box.dart';
+import 'package:icarus/collab/cloud_results.dart';
 import 'package:icarus/collab/collab_models.dart';
+import 'package:icarus/library_store/library_store_open.dart' show appCanRead;
+import 'package:icarus/library_store/live_results.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
@@ -54,10 +57,15 @@ void main() {
     store = MemoryCloudStrategyCopyStore();
     container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(
-        ConvexStrategyRepository(IcarusConvexApi(transport)),
+        _PlainReads(IcarusConvexApi(transport)),
       ),
       editorSubscriptionsProvider.overrideWith(
-        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+        (ref) => StampedSubscriptions(
+          ref.watch(convexStrategyRepositoryProvider),
+          accountSubject: () => null,
+          live: const NoLiveResults(),
+          canRead: appCanRead,
+        ),
       ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
@@ -394,6 +402,49 @@ Future<void> _settle() async {
 }
 
 /// Answers a three-page strategy; page a holds one agent.
+final class _PlainReads extends ConvexStrategyRepository {
+  _PlainReads(super.api);
+
+  static const _stamp = ResultStamp(client: 1, connection: 1, snapshot: 1);
+
+  @override
+  Future<RemoteStrategyShell> fetchShellOfPageList(
+    String strategyPublicId, {
+    String? shareToken,
+    String? accountSubject,
+  }) =>
+      fetchShell(strategyPublicId, shareToken: shareToken);
+
+  @override
+  Stream<Stamped<ShellAndPageList>> watchPageListStamped(
+    String strategyPublicId, {
+    String? shareToken,
+    String? accountSubject,
+  }) =>
+      watchShell(strategyPublicId, shareToken: shareToken).map(
+        (shell) => StampedValue(
+          (
+            shell: shell,
+            list: RemotePageList(header: shell.header, pages: const []),
+          ),
+          _stamp,
+        ),
+      );
+
+  @override
+  Stream<Stamped<RemotePageSnapshot>> watchPageSnapshotStamped({
+    required String strategyPublicId,
+    required String pagePublicId,
+    String? shareToken,
+    String? accountSubject,
+  }) =>
+      watchPageSnapshot(
+        strategyPublicId: strategyPublicId,
+        pagePublicId: pagePublicId,
+        shareToken: shareToken,
+      ).map((page) => StampedValue(page, _stamp));
+}
+
 final class _Transport
     with SubscribeTogetherFromEach
     implements ConvexTransport {
@@ -463,15 +514,15 @@ class _RecordingRefresher extends StrategyCopyRefresher {
 
 class _ReadyAuthProvider extends AuthProvider {
   @override
-  AppAuthState build() => AppAuthState(
+  AppAuthState build() => const AppAuthState(
         isLoading: false,
         isAuthenticated: true,
         isConvexUserReady: true,
         convexAuthStatus: ConvexAuthStatus.ready,
         user: User(
           id: 'account-a',
-          appMetadata: const <String, dynamic>{},
-          userMetadata: const <String, dynamic>{},
+          appMetadata: <String, dynamic>{},
+          userMetadata: <String, dynamic>{},
           aud: 'authenticated',
           createdAt: '2026-01-01T00:00:00.000Z',
         ),

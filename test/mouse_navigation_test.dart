@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:icarus/domain/folder.dart';
+import 'package:icarus/const/settings.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/strategy/autosave_before_exit.dart';
 import 'package:icarus/collab/community_models.dart';
@@ -35,6 +37,7 @@ import 'package:toastification/toastification.dart';
 import 'opens_now_support.dart';
 
 import 'library_rows/generated_strategies.dart';
+import 'library_store/unit_harness.dart';
 
 void main() {
   testWidgets('mouse back does not navigate under an open Shad popover',
@@ -159,7 +162,8 @@ void main() {
     setUp(() async {
       tempDir = await Directory.systemTemp.createTemp('icarus-mouse-nav-');
       Hive.init(tempDir.path);
-      final box = await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
+      await useStoreLibrary();
+      const box = storedStrategies;
       // Leaving a strategy resets the agent filter and checks the outboxes.
       await Hive.openBox<bool>(HiveBoxNames.favoriteAgentsBox);
       await Hive.openBox<dynamic>(HiveBoxNames.strategyOutboxBox);
@@ -171,7 +175,7 @@ void main() {
           id: 'shared-id',
           name: 'Local copy',
           mapData: MapValue.ascent,
-          versionNumber: 1,
+          versionNumber: Settings.versionNumber,
           folderID: null,
           pages: const [],
           lastEdited: DateTime.utc(2026, 1, 1),
@@ -180,6 +184,7 @@ void main() {
     });
 
     tearDown(() async {
+      await closeStoreLibraries();
       await Hive.close();
       await tempDir.delete(recursive: true);
     });
@@ -412,6 +417,7 @@ void main() {
     });
 
     tearDown(() async {
+      await closeStoreLibraries();
       await Hive.close();
       await tempDir.delete(recursive: true);
     });
@@ -662,9 +668,16 @@ void main() {
         'strategy to the one before it', (tester) async {
       await tester.runAsync(() async {
         if (!Hive.isAdapterRegistered(20)) registerIcarusAdapters(Hive);
-        final stored = await Hive.openBox<StrategyData>(
-          HiveBoxNames.strategiesBox,
+        await useStoreLibrary();
+        await storedFolders.put(
+          'folder-1',
+          Folder(
+            name: 'folder-1',
+            id: 'folder-1',
+            dateCreated: DateTime.utc(2025),
+          ),
         );
+        const stored = storedStrategies;
         await stored.put(
           'strategy-a',
           generatedStrategy(Optionals.set)

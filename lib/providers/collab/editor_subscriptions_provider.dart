@@ -51,48 +51,6 @@ sealed class EditorSubscriptions {
   });
 }
 
-final class TodaysSubscriptions extends EditorSubscriptions {
-  const TodaysSubscriptions(super.repository);
-
-  @override
-  Future<RemoteStrategyShell> readShell(
-    String strategyPublicId, {
-    String? shareToken,
-  }) =>
-      repository.fetchShell(strategyPublicId, shareToken: shareToken);
-
-  @override
-  Future<RemotePageSnapshot> readPage({
-    required String strategyPublicId,
-    required String pagePublicId,
-    String? shareToken,
-  }) =>
-      repository.fetchPageSnapshot(
-        strategyPublicId: strategyPublicId,
-        pagePublicId: pagePublicId,
-        shareToken: shareToken,
-      );
-
-  @override
-  Stream<RemoteStrategyShell> shell(
-    String strategyPublicId, {
-    String? shareToken,
-  }) =>
-      repository.watchShell(strategyPublicId, shareToken: shareToken);
-
-  @override
-  Stream<RemotePageSnapshot> page({
-    required String strategyPublicId,
-    required String pagePublicId,
-    String? shareToken,
-  }) =>
-      repository.watchPageSnapshot(
-        strategyPublicId: strategyPublicId,
-        pagePublicId: pagePublicId,
-        shareToken: shareToken,
-      );
-}
-
 final class StampedSubscriptions extends EditorSubscriptions {
   const StampedSubscriptions(
     super.repository, {

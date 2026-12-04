@@ -32,6 +32,12 @@ import 'package:icarus/strategy/strategy_import_export.dart';
 import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:path/path.dart' as path;
 import 'opens_now_support.dart';
+import 'library_store/unit_harness.dart'
+    show
+        StoredStrategies,
+        closeStoreLibraries,
+        storedStrategies,
+        useStoreLibrary;
 
 class _IcaFixture {
   const _IcaFixture({
@@ -121,11 +127,10 @@ class _IcaHarness {
           .setMockMethodCallHandler(_pathProvider, (_) async => directory.path);
       Hive.init(directory.path);
       _ensureAdaptersRegistered();
-      await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-      await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
       await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
       await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
       await Hive.openBox<bool>(HiveBoxNames.favoriteAgentsBox);
+      await useStoreLibrary();
       await MapThemeProfilesProvider.bootstrap();
       return harness;
     } catch (_) {
@@ -134,11 +139,11 @@ class _IcaHarness {
     }
   }
 
-  Box<StrategyData> get strategies =>
-      Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
+  StoredStrategies get strategies => storedStrategies;
 
   Future<void> close() async {
     container.dispose();
+    await closeStoreLibraries();
     await Hive.close();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_pathProvider, null);

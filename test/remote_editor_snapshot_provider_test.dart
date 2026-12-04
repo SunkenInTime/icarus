@@ -7,7 +7,10 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
 import 'package:icarus/collab/cloud_media_models.dart';
+import 'package:icarus/collab/cloud_results.dart';
 import 'package:icarus/collab/collab_models.dart';
+import 'package:icarus/library_store/library_store_open.dart' show appCanRead;
+import 'package:icarus/library_store/live_results.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/durable_cloud_media_outbox.dart';
 import 'package:icarus/collab/generated/generated.dart';
@@ -33,6 +36,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'opens_now_support.dart';
 
+EditorSubscriptions _subscriptions(Ref ref) => StampedSubscriptions(
+      ref.watch(convexStrategyRepositoryProvider),
+      accountSubject: () => null,
+      live: const NoLiveResults(),
+      canRead: appCanRead,
+    );
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -54,7 +64,7 @@ void main() {
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
-        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+        _subscriptions,
       ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
@@ -85,7 +95,7 @@ void main() {
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
-        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+        _subscriptions,
       ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
@@ -138,7 +148,7 @@ void main() {
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
-        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+        _subscriptions,
       ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
@@ -168,7 +178,7 @@ void main() {
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
-        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+        _subscriptions,
       ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
@@ -200,7 +210,7 @@ void main() {
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
-        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+        _subscriptions,
       ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
@@ -238,7 +248,7 @@ void main() {
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
-        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+        _subscriptions,
       ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(() => queue),
@@ -285,7 +295,7 @@ void main() {
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
-        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+        _subscriptions,
       ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(() => queue),
@@ -327,7 +337,7 @@ void main() {
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
-        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+        _subscriptions,
       ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
@@ -368,7 +378,7 @@ void main() {
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
-        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+        _subscriptions,
       ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
@@ -407,7 +417,7 @@ void main() {
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
-        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+        _subscriptions,
       ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
@@ -442,7 +452,7 @@ void main() {
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
-        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+        _subscriptions,
       ),
       authProvider.overrideWith(_ReadyAuthProvider.new),
       strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
@@ -486,7 +496,7 @@ void main() {
     final container = ProviderContainer(overrides: [
       convexStrategyRepositoryProvider.overrideWithValue(repository),
       editorSubscriptionsProvider.overrideWith(
-        (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+        _subscriptions,
       ),
       authProvider.overrideWith(() => auth),
       strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
@@ -568,7 +578,7 @@ void main() {
       final container = ProviderContainer(overrides: [
         convexStrategyRepositoryProvider.overrideWithValue(repository),
         editorSubscriptionsProvider.overrideWith(
-          (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+          _subscriptions,
         ),
         authProvider.overrideWith(_ReadyAuthProvider.new),
         strategyOpQueueProvider.overrideWith(queue ?? _IdleOpQueue.new),
@@ -1271,7 +1281,7 @@ void main() {
       final container = ProviderContainer(overrides: [
         convexStrategyRepositoryProvider.overrideWithValue(repository),
         editorSubscriptionsProvider.overrideWith(
-          (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+          _subscriptions,
         ),
         authProvider.overrideWith(auth ?? _ReadyAuthProvider.new),
         strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
@@ -1346,7 +1356,7 @@ void main() {
       final container = ProviderContainer(overrides: [
         convexStrategyRepositoryProvider.overrideWithValue(repository),
         editorSubscriptionsProvider.overrideWith(
-          (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+          _subscriptions,
         ),
         authProvider.overrideWith(() => auth),
         strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
@@ -1373,7 +1383,7 @@ void main() {
       final container = ProviderContainer(overrides: [
         convexStrategyRepositoryProvider.overrideWithValue(repository),
         editorSubscriptionsProvider.overrideWith(
-          (ref) => TodaysSubscriptions(ref.watch(convexStrategyRepositoryProvider)),
+          _subscriptions,
         ),
         authProvider.overrideWith(_ReadyAuthProvider.new),
         strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
@@ -1512,6 +1522,58 @@ RemoteImageAsset _activeAsset(String id) => RemoteImageAsset(
 
 class _Repository extends ConvexStrategyRepository {
   _Repository() : super(IcarusConvexApi(_UnusedTransport()));
+
+  static const _stamp = ResultStamp(client: 1, connection: 1, snapshot: 1);
+
+  @override
+  Future<RemoteStrategyShell> fetchShellOfPageList(
+    String strategyPublicId, {
+    String? shareToken,
+    String? accountSubject,
+  }) =>
+      fetchShell(strategyPublicId, shareToken: shareToken);
+
+  @override
+  Future<RemotePageSnapshot> fetchPageSnapshotAs({
+    required String strategyPublicId,
+    required String pagePublicId,
+    required String? shareToken,
+    required String? accountSubject,
+  }) =>
+      fetchPageSnapshot(
+        strategyPublicId: strategyPublicId,
+        pagePublicId: pagePublicId,
+        shareToken: shareToken,
+      );
+
+  @override
+  Stream<Stamped<ShellAndPageList>> watchPageListStamped(
+    String strategyPublicId, {
+    String? shareToken,
+    String? accountSubject,
+  }) =>
+      watchShell(strategyPublicId, shareToken: shareToken).map(
+        (shell) => StampedValue(
+          (
+            shell: shell,
+            list: RemotePageList(header: shell.header, pages: const [])
+          ),
+          _stamp,
+        ),
+      );
+
+  @override
+  Stream<Stamped<RemotePageSnapshot>> watchPageSnapshotStamped({
+    required String strategyPublicId,
+    required String pagePublicId,
+    String? shareToken,
+    String? accountSubject,
+  }) =>
+      watchPageSnapshot(
+        strategyPublicId: strategyPublicId,
+        pagePublicId: pagePublicId,
+        shareToken: shareToken,
+      ).map((page) => StampedValue(page, _stamp));
 
   final shells = StreamController<RemoteStrategyShell>.broadcast();
   final pageStreams = <String, StreamController<RemotePageSnapshot>>{};
@@ -1696,15 +1758,15 @@ class _ReadyAuthProvider extends AuthProvider {
   void clearIncident() => state = build();
 
   @override
-  AppAuthState build() => AppAuthState(
+  AppAuthState build() => const AppAuthState(
         isLoading: false,
         isAuthenticated: true,
         isConvexUserReady: true,
         convexAuthStatus: ConvexAuthStatus.ready,
         user: User(
           id: 'account-a',
-          appMetadata: const <String, dynamic>{},
-          userMetadata: const <String, dynamic>{},
+          appMetadata: <String, dynamic>{},
+          userMetadata: <String, dynamic>{},
           aud: 'authenticated',
           createdAt: '2026-01-01T00:00:00.000Z',
         ),
@@ -1948,4 +2010,3 @@ Future<void> _until(
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
 }
-

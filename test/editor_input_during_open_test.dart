@@ -26,8 +26,6 @@ import 'package:icarus/widgets/editor_input_gate.dart';
 import 'package:icarus/widgets/global_shortcuts.dart';
 import 'package:icarus/widgets/image_drop_target.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
-import 'package:hive_ce/hive.dart';
-import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/widgets/strategy_view_skeleton.dart';
 import 'library_rows/generated_strategies.dart';
 import 'library_store/unit_harness.dart';
@@ -474,7 +472,7 @@ void main() {
       'the strategy now being opened at once', (tester) async {
     await tester.runAsync(() async {
       await openUnitHive();
-      final box = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
+      const box = storedStrategies;
       for (final (id, map) in [
         ('look-a', MapValue.bind),
         ('look-b', MapValue.lotus),

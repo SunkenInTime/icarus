@@ -1,9 +1,7 @@
 import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hive_ce/hive.dart';
 import 'package:icarus/const/app_provider_container.dart';
-import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/providers/ability_provider.dart';
@@ -63,8 +61,7 @@ void main() {
         ],
       ),
     );
-    await Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
-        .put(strategy.id, strategy);
+    await storedStrategies.put(strategy.id, strategy);
     expect(
       await container.read(strategyProvider.notifier).loadFromHive(id),
       isTrue,

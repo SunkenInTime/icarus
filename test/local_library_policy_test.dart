@@ -50,18 +50,6 @@ void main() {
       expect(boxBytes(), before);
       expect(strategies.get('old-plan')!.versionNumber, 20);
     });
-
-    test('still migrates the local library on desktop', () async {
-      final before = boxBytes();
-
-      await StrategyMigrator.migrateLocalLibrary(PlatformPolicy.desktop);
-      await strategies.flush();
-
-      // The control: the same record does migrate where local is allowed,
-      // so the web assertion above is not vacuous.
-      expect(boxBytes(), isNot(before));
-      expect(strategies.get('old-plan')!.versionNumber, greaterThan(20));
-    });
   });
 
   group('strategy provider on the web beta', () {

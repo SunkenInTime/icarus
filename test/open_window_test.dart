@@ -4,9 +4,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hive_ce/hive.dart';
+import 'package:icarus/domain/folder.dart';
 import 'package:icarus/const/app_provider_container.dart';
-import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
@@ -61,6 +60,10 @@ void main() {
     gate = _DiskGate(await openUnitHive());
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_pathProvider, gate.answer);
+    await storedFolders.put(
+      'folder-1',
+      Folder(name: 'folder-1', id: 'folder-1', dateCreated: DateTime.utc(2025)),
+    );
   });
   tearDown(closeUnitHive);
 
@@ -79,7 +82,7 @@ void main() {
       ],
     );
     unawaited(
-      Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(id, strategy),
+      storedStrategies.put(id, strategy),
     );
     return strategy;
   }

@@ -24,7 +24,6 @@ import 'package:icarus/providers/drawing_provider.dart';
 import 'package:icarus/providers/pen_provider.dart';
 import 'package:icarus/providers/replay_library_provider.dart';
 import 'package:icarus/providers/strategy_page.dart';
-import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/svg_height_runtime_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
@@ -44,6 +43,8 @@ import 'package:icarus/widgets/replay/replay_drawing_layer.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import 'replay_test_support.dart';
+import 'library_store/unit_harness.dart'
+    show closeStoreLibraries, storedStrategies, useStoreLibrary;
 
 const _mapPath = '/Game/Maps/Juliett/Juliett';
 
@@ -106,7 +107,7 @@ class _IdleQueue extends ReplayCaptureQueue {
 
 void main() {
   late Directory temp;
-  late Box<StrategyData> box;
+  const box = storedStrategies;
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -119,10 +120,8 @@ void main() {
     await _loadFonts();
   });
 
-  setUp(() async {
-    box = await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    await box.clear();
-  });
+  setUp(useStoreLibrary);
+  tearDown(closeStoreLibraries);
 
   tearDownAll(() async {
     await Hive.close();

@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:archive/archive.dart';
@@ -10,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
+import 'package:icarus/const/settings.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/bounding_box.dart';
 import 'package:icarus/const/drawing_element.dart';
@@ -40,6 +40,7 @@ import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as path;
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:toastification/toastification.dart';
+import 'library_store/unit_harness.dart';
 
 const _strategyId = 'local-strategy';
 
@@ -174,13 +175,13 @@ Future<CaptionExportLayout> _captionLayout(
   StrategyPage page,
 ) async {
   await tester.runAsync(
-    () => Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
+    () => storedStrategies.put(
       _strategyId,
       StrategyData(
         id: _strategyId,
         name: 'Retakes',
         mapData: MapValue.ascent,
-        versionNumber: 1,
+        versionNumber: Settings.versionNumber,
         lastEdited: DateTime(2026),
         folderID: null,
         pages: [page],
@@ -257,13 +258,14 @@ void main() {
     hiveDir = await Directory.systemTemp.createTemp('icarus_page_shots');
     Hive.init(hiveDir.path);
     registerIcarusAdapters(Hive);
-    await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
+    await useStoreLibrary();
     await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
     await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
     await MapThemeProfilesProvider.bootstrap();
   });
 
   tearDownAll(() async {
+    await closeStoreLibraries();
     await Hive.close();
     await hiveDir.delete(recursive: true);
   });
@@ -272,13 +274,13 @@ void main() {
       (tester) async {
     CoordinateSystem(playAreaSize: const Size(1600, 900));
     await tester.runAsync(
-      () => Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
+      () => storedStrategies.put(
         _strategyId,
         StrategyData(
           id: _strategyId,
           name: 'Retakes',
           mapData: MapValue.ascent,
-          versionNumber: 1,
+          versionNumber: Settings.versionNumber,
           lastEdited: DateTime(2026),
           folderID: null,
           // Stored out of order: numbers come from the page order.
@@ -376,13 +378,13 @@ void main() {
           settings: StrategySettings(),
         );
     await tester.runAsync(
-      () => Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
+      () => storedStrategies.put(
         _strategyId,
         StrategyData(
           id: _strategyId,
           name: 'Retakes',
           mapData: MapValue.ascent,
-          versionNumber: 1,
+          versionNumber: Settings.versionNumber,
           lastEdited: DateTime(2026),
           folderID: null,
           pages: [
@@ -500,11 +502,13 @@ void main() {
       playAreaSize: CoordinateSystem.screenShotSize,
     );
     final half = capture.scale(box) / 2;
-    final drawn = capture.coordinateToScreen(center - Offset(box / 2, box / 2)) +
-        Offset(half, half);
+    final drawn =
+        capture.coordinateToScreen(center - Offset(box / 2, box / 2)) +
+            Offset(half, half);
     final radius = capture.scale(diameter) / 2;
     expect((entry.dot - drawn).distance, closeTo(radius, 1));
-    expect(entry.card.right, lessThan(CoordinateSystem.screenShotSize.width / 2));
+    expect(
+        entry.card.right, lessThan(CoordinateSystem.screenShotSize.width / 2));
   });
 
   for (final isAttack in [true, false]) {
@@ -580,13 +584,13 @@ void main() {
       (tester) async {
     CoordinateSystem(playAreaSize: const Size(1600, 900));
     await tester.runAsync(
-      () => Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
+      () => storedStrategies.put(
         _strategyId,
         StrategyData(
           id: _strategyId,
           name: 'Retakes',
           mapData: MapValue.ascent,
-          versionNumber: 1,
+          versionNumber: Settings.versionNumber,
           lastEdited: DateTime(2026),
           folderID: null,
           pages: [
@@ -671,13 +675,13 @@ void main() {
       final broken = File(path.join(storage.path, 'images', 'broken.png'));
       await broken.parent.create(recursive: true);
       await broken.writeAsBytes([1, 2, 3]);
-      await Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
+      await storedStrategies.put(
         _strategyId,
         StrategyData(
           id: _strategyId,
           name: 'Retakes',
           mapData: MapValue.ascent,
-          versionNumber: 1,
+          versionNumber: Settings.versionNumber,
           lastEdited: DateTime(2026),
           folderID: null,
           pages: [
@@ -754,13 +758,13 @@ void main() {
   testWidgets('a cancelled capture stops before the next page', (tester) async {
     CoordinateSystem(playAreaSize: const Size(1600, 900));
     await tester.runAsync(
-      () => Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
+      () => storedStrategies.put(
         _strategyId,
         StrategyData(
           id: _strategyId,
           name: 'Retakes',
           mapData: MapValue.ascent,
-          versionNumber: 1,
+          versionNumber: Settings.versionNumber,
           lastEdited: DateTime(2026),
           folderID: null,
           pages: [_page('a', 'Default', 0), _page('b', 'Fake', 1)],
@@ -813,13 +817,13 @@ void main() {
   testWidgets('the camera shows every page, with the open one ticked',
       (tester) async {
     await tester.runAsync(
-      () => Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
+      () => storedStrategies.put(
         _strategyId,
         StrategyData(
           id: _strategyId,
           name: 'Retakes',
           mapData: MapValue.ascent,
-          versionNumber: 1,
+          versionNumber: Settings.versionNumber,
           lastEdited: DateTime(2026),
           folderID: null,
           pages: [
@@ -890,13 +894,13 @@ void main() {
     _FakeCaptionCheck check,
   ) async {
     await tester.runAsync(
-      () => Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
+      () => storedStrategies.put(
         _strategyId,
         StrategyData(
           id: _strategyId,
           name: 'Retakes',
           mapData: MapValue.ascent,
-          versionNumber: 1,
+          versionNumber: Settings.versionNumber,
           lastEdited: DateTime(2026),
           folderID: null,
           pages: [_page('a', 'Default', 0)],
@@ -989,13 +993,13 @@ void main() {
       (tester) async {
     CoordinateSystem(playAreaSize: const Size(1600, 900));
     await tester.runAsync(
-      () => Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
+      () => storedStrategies.put(
         _strategyId,
         StrategyData(
           id: _strategyId,
           name: 'Retakes',
           mapData: MapValue.ascent,
-          versionNumber: 1,
+          versionNumber: Settings.versionNumber,
           lastEdited: DateTime(2026),
           folderID: null,
           pages: [_page('a', 'Default', 0)],
@@ -1051,13 +1055,13 @@ void main() {
     addTearDown(() => folder.deleteSync(recursive: true));
     FilePicker.platform = _FolderPicker(folder.path);
     await tester.runAsync(
-      () => Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
+      () => storedStrategies.put(
         _strategyId,
         StrategyData(
           id: _strategyId,
           name: 'Retakes',
           mapData: MapValue.ascent,
-          versionNumber: 1,
+          versionNumber: Settings.versionNumber,
           lastEdited: DateTime(2026),
           folderID: null,
           pages: [_page('a', 'Default', 0), _page('b', 'Fake', 1)],
@@ -1183,13 +1187,13 @@ void main() {
     final picker = _BrokenFolderPicker();
     FilePicker.platform = picker;
     await tester.runAsync(
-      () => Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
+      () => storedStrategies.put(
         _strategyId,
         StrategyData(
           id: _strategyId,
           name: 'Retakes',
           mapData: MapValue.ascent,
-          versionNumber: 1,
+          versionNumber: Settings.versionNumber,
           lastEdited: DateTime(2026),
           folderID: null,
           pages: [_page('a', 'Default', 0), _page('b', 'Fake', 1)],
@@ -1209,8 +1213,8 @@ void main() {
         );
     await tester.pumpWidget(UncontrolledProviderScope(
       container: container,
-      child: ToastificationWrapper(
-        child: ShadApp(home: const Scaffold(body: EditorToolbar())),
+      child: const ToastificationWrapper(
+        child: ShadApp(home: Scaffold(body: EditorToolbar())),
       ),
     ));
 
@@ -1237,13 +1241,13 @@ void main() {
     final picker = _NamingPicker();
     FilePicker.platform = picker;
     await tester.runAsync(
-      () => Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
+      () => storedStrategies.put(
         _strategyId,
         StrategyData(
           id: _strategyId,
           name: 'Retakes',
           mapData: MapValue.ascent,
-          versionNumber: 1,
+          versionNumber: Settings.versionNumber,
           lastEdited: DateTime(2026),
           folderID: null,
           pages: [_page('a', 'Default', 0), _page('b', 'Fake', 1)],
@@ -1261,8 +1265,8 @@ void main() {
     );
     await tester.pumpWidget(UncontrolledProviderScope(
       container: container,
-      child: ToastificationWrapper(
-        child: ShadApp(home: const Scaffold(body: EditorToolbar())),
+      child: const ToastificationWrapper(
+        child: ShadApp(home: Scaffold(body: EditorToolbar())),
       ),
     ));
     await tester.tap(find.byIcon(LucideIcons.camera200));

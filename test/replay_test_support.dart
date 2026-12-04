@@ -1,8 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:hive_ce/hive.dart';
-import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/providers/strategy_page.dart';
@@ -10,6 +8,7 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/replay/replay_document.dart';
 import 'package:uuid/uuid.dart';
+import 'package:icarus/strategy/local_library.dart';
 
 /// Builds an `.icrp` buffer the way `native/replay` lays it out.
 Uint8List icrp(Map<String, Object?> json,
@@ -94,7 +93,6 @@ Map<String, Object?> sampleJson({Map<String, Object?>? movement}) => {
       'quality': {'transformVerified': true, 'decodeErrors': 0},
     };
 
-
 /// What the library's New Strategy makes: one blank page.
 Future<StrategyData> createBlankStrategy(MapValue map, String name) async {
   final strategy = StrategyData(
@@ -121,7 +119,6 @@ Future<StrategyData> createBlankStrategy(MapValue map, String name) async {
       ),
     ],
   );
-  await Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
-      .put(strategy.id, strategy);
+  (await const LocalLibrary().addStrategy(strategy)).orThrow();
   return strategy;
 }

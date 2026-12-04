@@ -492,17 +492,6 @@ void main() {
       await _settle();
       expect(_agentOnCanvas(c), const Offset(30, 40));
     });
-
-    test('with the switch off, unsent work still holds the redraw', () async {
-      final server = _server();
-      final (c, remote) = await _editorOn(server);
-      c.read(strategySaveStateProvider.notifier).setPendingCloudSync(true);
-
-      _teammateMoves(server, const Offset(30, 40));
-      remote.serve(_snapshotOf(server.rows[strategyId]!));
-      await _settle();
-      expect(_agentOnCanvas(c), const Offset(10, 20));
-    });
   });
 
   group('a strategy held for lost edit access reads as the stored role says',

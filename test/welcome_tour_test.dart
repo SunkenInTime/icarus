@@ -18,10 +18,10 @@ import 'package:icarus/providers/release_notes_provider.dart';
 import 'package:icarus/providers/update_status_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/welcome_tour_provider.dart';
-import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus/widgets/dialogs/release_notes_dialog.dart';
 import 'package:icarus/widgets/dialogs/welcome_tour/welcome_tour_dialog.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+import 'library_store/unit_harness.dart';
 
 /// Writes AppPreferences the way builds before the welcome tour did, so
 /// field 20 is absent on disk.
@@ -107,11 +107,11 @@ void main() {
     tempDir = await Directory.systemTemp.createTemp('icarus-welcome-tour-');
     Hive.init(tempDir.path);
     await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
-    await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
+    await useStoreLibrary();
   });
 
   tearDown(() async {
+    await closeStoreLibraries();
     await Hive.close();
     if (await tempDir.exists()) {
       await tempDir.delete(recursive: true);
@@ -119,6 +119,7 @@ void main() {
   });
 
   test('preferences saved before the tour existed have not seen it', () async {
+    await closeStoreLibraries();
     await Hive.close();
     Hive.registerAdapter(_PreTourPreferencesAdapter(), override: true);
     var box =
@@ -130,6 +131,7 @@ void main() {
         backgroundDotOpacity: 0.4,
       ),
     );
+    await closeStoreLibraries();
     await Hive.close();
 
     Hive.registerAdapter(AppPreferencesAdapter(), override: true);
@@ -145,6 +147,7 @@ void main() {
     var container = ProviderContainer();
     await container.read(appPreferencesProvider.notifier).markWelcomeTourSeen();
     container.dispose();
+    await closeStoreLibraries();
     await Hive.close();
     await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
     container = ProviderContainer();
@@ -322,7 +325,7 @@ void main() {
       'with existing work it opens on the library step; signed in, '
       'the account step only offers Next', (tester) async {
     await tester.runAsync(() async {
-      await Hive.box<Folder>(HiveBoxNames.foldersBox).put(
+      await storedFolders.put(
         'f1',
         Folder(name: 'Scrims', id: 'f1', dateCreated: DateTime(2026)),
       );

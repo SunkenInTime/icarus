@@ -6,7 +6,6 @@ import 'package:hive_ce/hive.dart';
 import 'package:hive_ce/src/binary/binary_writer_impl.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/app_provider_container.dart';
-import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/weapons.dart';
 import 'package:icarus/providers/ability_provider.dart';
@@ -85,7 +84,8 @@ void main() {
 
   test(
       'a load puts on the canvas, and a save after one unrelated edit writes '
-      'back, the very bytes Hive stored for every other agent, ability and '
+      'back, the very bytes the library stored for every other agent, ability '
+      'and '
       'utility', () async {
     const id = 'stored-items';
     final second = generatedPage(
@@ -95,14 +95,9 @@ void main() {
       isAttack: false,
       itemPrefix: '$id-p1',
     );
-    await Hive.box<StrategyData>(HiveBoxNames.strategiesBox).put(
-      id,
-      generatedStrategy(Optionals.set)
-          .copyWith(id: id, pages: [_first(id), second]),
-    );
-    await Hive.box<StrategyData>(HiveBoxNames.strategiesBox).close();
-    var box = await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    final stored = box.get(id)!;
+    const box = storedStrategies;
+    final stored = generatedStrategy(Optionals.set)
+        .copyWith(id: id, pages: [_first(id), second]);
     final record = _bytes(stored);
     final storedItems = {
       for (final page in stored.pages)
@@ -140,8 +135,6 @@ void main() {
         .updatePosition(spike.position + const Offset(21.5, 13.25), moved);
     await container.read(strategyProvider.notifier).forceSaveNow(id);
     await h.settle();
-    await box.close();
-    box = await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
     final saved = box.get(id)!;
 
     for (final item in _items(saved.pages[0])) {

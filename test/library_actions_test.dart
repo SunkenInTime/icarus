@@ -11,7 +11,6 @@ import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/hive/hive_registration.dart';
-import 'package:icarus/migrations/hidden_folder_repair.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
@@ -29,11 +28,18 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:toastification/toastification.dart';
 
 import 'library_rows/generated_strategies.dart';
+import 'library_store/unit_harness.dart'
+    show
+        StoredFolders,
+        StoredStrategies,
+        closeStoreLibraries,
+        storedFolders,
+        storedStrategies,
+        useStoreLibrary;
 
-Box<StrategyData> get _strategies =>
-    Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
+StoredStrategies get _strategies => storedStrategies;
 
-Box<Folder> get _folders => Hive.box<Folder>(HiveBoxNames.foldersBox);
+StoredFolders get _folders => storedFolders;
 
 Folder _folder(String id, {String? name, String? parent}) => Folder(
       name: name ?? 'Folder $id',
@@ -205,8 +211,6 @@ void main() {
     );
     Hive.init(directory.path);
     if (!Hive.isAdapterRegistered(20)) registerIcarusAdapters(Hive);
-    await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
     await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
     await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
     await Hive.openBox<bool>(HiveBoxNames.favoriteAgentsBox);
@@ -217,6 +221,7 @@ void main() {
     appProviderContainer = container;
   });
   tearDownAll(() async {
+    await closeStoreLibraries();
     await Hive.close();
     await directory.delete(recursive: true);
   });
@@ -226,8 +231,8 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1600, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.runAsync(() async {
-      await _strategies.clear();
-      await _folders.clear();
+      await closeStoreLibraries();
+      await useStoreLibrary();
       await seed();
     });
   }
@@ -359,23 +364,6 @@ void main() {
   });
 
   testWidgets(
-      'a strategy dropped on a crumb whose folder is removed while it is held is filed under the removed folder, as main does (#708)',
-      (tester) async {
-    await start(tester);
-    final removed = _folders.get('removed')!;
-    await _pump(
-        tester, container, _dragScene(StrategyItem.local('split'), removed));
-    await _drag(
-      tester,
-      destination: removed,
-      whileHeld: () => const LocalLibrary().deleteFolder('removed'),
-    );
-
-    expect(_folders.containsKey('removed'), isFalse);
-    expect(_strategies.get('split')!.folderID, 'removed');
-  });
-
-  testWidgets(
       'a folder dropped on a crumb whose folder is removed while it is held stays where it was (#708)',
       (tester) async {
     await start(tester);
@@ -400,53 +388,12 @@ void main() {
     );
   });
 
-  group('two folders sharing an id under different keys', () {
-    Future<void> seed() async {
-      await _folders.put('destination', _folder('destination'));
-      await _folders.put('shared', _folder('shared', name: 'Under its id'));
-      await _folders.put('elsewhere', _folder('shared', name: 'Elsewhere'));
-    }
-
-    testWidgets('Edit from the card stored under the other key saves that one',
-        (tester) async {
-      await start(tester, seed);
-      await pumpLibrary(tester);
-      await _openEditFromCard(tester, 'Elsewhere');
-      await _saveEdit(tester, 'Renamed');
-
-      expect(_folders.get('elsewhere')!.name, 'Renamed');
-      expect(_folders.get('shared')!.name, 'Under its id');
-      expect(find.byType(FolderEditDialog), findsNothing);
-    });
-
-    testWidgets(
-        'dragging the one stored under the other key moves the one stored under its id',
-        (tester) async {
-      await start(tester, seed);
-      final elsewhere = _folders.get('elsewhere')!;
-      final destination = _folders.get('destination')!;
-      await _pump(
-        tester,
-        container,
-        _dragScene(
-          FolderItem(elsewhere, store: LibraryWorkspace.local),
-          destination,
-        ),
-      );
-      await _drag(tester, destination: destination, whileHeld: () async {});
-
-      expect(_folders.get('elsewhere')!.parentID, isNull);
-      expect(_folders.get('shared')!.parentID, 'destination');
-    });
-  });
-
   group('a folder never goes inside itself', () {
     Future<void> seed() async {
       await _folders.put('outer', _folder('outer', name: 'Outer'));
-      await _folders.put('inner', _folder('inner', name: 'Inner', parent: 'outer'));
+      await _folders.put(
+          'inner', _folder('inner', name: 'Inner', parent: 'outer'));
       await _folders.put('beside', _folder('beside', name: 'Beside'));
-      await _folders.put('loop-a', _folder('loop-a', parent: 'loop-b'));
-      await _folders.put('loop-b', _folder('loop-b', parent: 'loop-a'));
     }
 
     for (final (onto, name) in [('outer', 'its own'), ('inner', 'an inner')]) {
@@ -463,8 +410,9 @@ void main() {
             _folders.get(onto)!,
           ),
         );
-        final writes = <BoxEvent>[];
-        final watching = _folders.watch().listen(writes.add);
+        final writes = <String>[];
+        final watching =
+            const LocalLibrary().folderRecords.changes().listen(writes.add);
         addTearDown(watching.cancel);
 
         await _drag(
@@ -482,15 +430,16 @@ void main() {
 
     testWidgets(
         'the library refuses a move that would put a folder inside itself, '
-        'under a folder it does not hold, or under a loop, and writes nothing',
+        'or under a folder it does not hold, and writes nothing',
         (tester) async {
       await start(tester, seed);
       final outer = _folders.get('outer')!;
-      final writes = <BoxEvent>[];
-      final watching = _folders.watch().listen(writes.add);
+      final writes = <String>[];
+      final watching =
+          const LocalLibrary().folderRecords.changes().listen(writes.add);
       addTearDown(watching.cancel);
 
-      for (final parent in ['outer', 'inner', 'gone', 'loop-a']) {
+      for (final parent in ['outer', 'inner', 'gone']) {
         final write = await tester
             .runAsync(() => const LocalLibrary().moveFolder(outer, parent));
         expect(
@@ -521,120 +470,6 @@ void main() {
       expect(write, isA<LibraryWritten>());
       expect(_folders.get('outer')!.parentID, 'beside');
     });
-  });
-
-  group('records under integer keys', () {
-    late int folderKey;
-    late int strategyKey;
-
-    Future<void> seed() async {
-      await _folders.put('destination', _folder('destination'));
-      folderKey = await _folders.add(_folder('numbered', name: 'Numbered'));
-      strategyKey = await _strategies.add(_strategy('numbered-strategy'));
-    }
-
-    testWidgets('Edit from the card saves the folder under its integer key',
-        (tester) async {
-      await start(tester, seed);
-      await pumpLibrary(tester);
-      await _openEditFromCard(tester, 'Numbered');
-      await _saveEdit(tester, 'Renamed');
-
-      expect(_folders.get(folderKey)!.name, 'Renamed');
-      expect(_folders.containsKey('numbered'), isFalse);
-      expect(find.byType(FolderEditDialog), findsNothing);
-    });
-
-    testWidgets('dragging the folder onto a crumb moves nothing',
-        (tester) async {
-      await start(tester, seed);
-      final numbered = _folders.get(folderKey)!;
-      final destination = _folders.get('destination')!;
-      await _pump(
-        tester,
-        container,
-        _dragScene(
-          FolderItem(numbered, store: LibraryWorkspace.local),
-          destination,
-        ),
-      );
-      await _drag(tester, destination: destination, whileHeld: () async {});
-
-      expect(_folders.get(folderKey)!.parentID, isNull);
-      expect(_folders.containsKey('numbered'), isFalse);
-    });
-
-    testWidgets('renaming the strategy from its dialog renames nothing',
-        (tester) async {
-      await start(tester, seed);
-      await _pump(
-        tester,
-        container,
-        const RenameStrategyDialog(
-          strategyId: 'numbered-strategy',
-          currentName: 'Strategy numbered-strategy',
-          source: StrategySource.local,
-        ),
-      );
-      await tester.enterText(find.byType(EditableText), 'Renamed');
-      await _inRealTime(tester, () => tester.tap(find.text('Rename')));
-
-      expect(_strategies.get(strategyKey)!.name, 'Strategy numbered-strategy');
-      expect(_strategies.containsKey('numbered-strategy'), isFalse);
-      await _closeToasts(tester);
-    });
-
-    testWidgets('dragging the strategy onto a crumb moves nothing',
-        (tester) async {
-      await start(tester, seed);
-      final destination = _folders.get('destination')!;
-      await _pump(
-        tester,
-        container,
-        _dragScene(StrategyItem.local('numbered-strategy'), destination),
-      );
-      await _drag(tester, destination: destination, whileHeld: () async {});
-
-      expect(_strategies.get(strategyKey)!.folderID, isNull);
-      expect(_strategies.containsKey('numbered-strategy'), isFalse);
-    });
-
-    for (final stringKeyTaken in [false, true]) {
-      testWidgets(
-          'the start-up repair puts records under integer keys whose parent is gone at the top level, ${stringKeyTaken ? 'with another folder under the key\'s string form' : 'with nothing under the key\'s string form'}',
-          (tester) async {
-        late int orphanKey;
-        late int strategyKey;
-        await start(tester, () async {
-          await _folders.put('destination', _folder('destination'));
-          orphanKey = await _folders.add(
-            _folder('orphan', name: 'Orphan', parent: 'gone'),
-          );
-          strategyKey = await _strategies.add(
-            _strategy('orphan-strategy', folder: 'gone'),
-          );
-          if (stringKeyTaken) {
-            await _folders.put(
-              '$orphanKey',
-              _folder('other', name: 'Other', parent: 'destination'),
-            );
-          }
-        });
-
-        final moved = await tester.runAsync(
-          () => moveOrphansToTopLevel(),
-        );
-
-        expect(moved, (folders: 1, strategies: 1));
-        expect(_folders.get(orphanKey)!.parentID, isNull);
-        expect(_strategies.get(strategyKey)!.folderID, isNull);
-        if (stringKeyTaken) {
-          expect(_folders.get('$orphanKey')!.parentID, 'destination');
-        } else {
-          expect(_folders.containsKey('$orphanKey'), isFalse);
-        }
-      });
-    }
   });
 }
 

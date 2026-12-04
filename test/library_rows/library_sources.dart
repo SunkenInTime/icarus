@@ -13,6 +13,9 @@ import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:path/path.dart' as path;
 
+import '../library_store/unit_harness.dart'
+    show closeStoreLibraries, storedStrategies, useStoreLibrary;
+
 const _pathProvider = MethodChannel('plugins.flutter.io/path_provider');
 
 final class LoadedLibrary {
@@ -67,12 +70,11 @@ Future<List<StrategyData>> importIcaFiles(List<File> files) async {
   final directory = await _openScratchHive('library-ica');
   final container = ProviderContainer();
   try {
-    final strategies =
-        await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
     await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
     await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
     await Hive.openBox<bool>(HiveBoxNames.favoriteAgentsBox);
+    await useStoreLibrary();
+    const strategies = storedStrategies;
     await MapThemeProfilesProvider.bootstrap();
     final imported = <StrategyData>[];
     for (final file in files) {
@@ -85,6 +87,7 @@ Future<List<StrategyData>> importIcaFiles(List<File> files) async {
     return imported;
   } finally {
     container.dispose();
+    await closeStoreLibraries();
     await _closeScratchHive(directory);
   }
 }

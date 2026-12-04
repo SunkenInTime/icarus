@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:hive_ce_flutter/adapters.dart';
 import 'package:icarus/const/hive_boxes.dart';
+import 'package:icarus/const/settings.dart';
 import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,6 +30,9 @@ import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/strategy/local_library.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
+import '../library_store/unit_harness.dart'
+    show closeStoreLibraries, storedStrategies, useStoreLibrary;
+
 void main() {
   late Directory tempDir;
 
@@ -38,14 +42,12 @@ void main() {
     CoordinateSystem(playAreaSize: const Size(1280, 720));
     tempDir = await Directory.systemTemp.createTemp('icarus-library-');
     Hive.init(tempDir.path);
-    // My Library lists the local store next to the cloud one, so the widget
-    // reads these boxes even in cloud mode.
-    await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
     await Hive.openBox<int>(HiveBoxNames.pinnedItemsBox);
+    await useStoreLibrary();
   });
 
   tearDown(() async {
+    await closeStoreLibraries();
     await Hive.close();
     await tempDir.delete(recursive: true);
   });
@@ -75,8 +77,7 @@ void main() {
   testWidgets('local work shows while the cloud library loads', (tester) async {
     final local = _strategy('local-plan', 'Local Plan');
     await tester.runAsync(() async {
-      await Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
-          .put(local.id, local);
+      await storedStrategies.put(local.id, local);
     });
     final cloudStrategies = StreamController<List<CloudStrategyEntry>>();
     addTearDown(cloudStrategies.close);
@@ -113,8 +114,7 @@ void main() {
       (tester) async {
     final local = _strategy('local-plan', 'Local Plan');
     await tester.runAsync(() async {
-      await Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
-          .put(local.id, local);
+      await storedStrategies.put(local.id, local);
     });
     final cloudFolders = StreamController<List<CloudFolderEntry>>();
     final cloudStrategies = StreamController<List<CloudStrategyEntry>>();
@@ -160,8 +160,7 @@ void main() {
       (tester) async {
     final local = _strategy('local-plan', 'Local Plan');
     await tester.runAsync(() async {
-      await Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
-          .put(local.id, local);
+      await storedStrategies.put(local.id, local);
     });
     await tester.pumpWidget(
       _cloudApp(
@@ -185,8 +184,7 @@ void main() {
       (tester) async {
     final local = _strategy('local-plan', 'Local Plan');
     await tester.runAsync(() async {
-      await Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
-          .put(local.id, local);
+      await storedStrategies.put(local.id, local);
     });
     final auth = _TestAuthProvider(_cloudUnreachable);
     await tester.pumpWidget(
@@ -206,8 +204,7 @@ void main() {
       (tester) async {
     final local = _strategy('local-plan', 'Local Plan');
     await tester.runAsync(() async {
-      await Hive.box<StrategyData>(HiveBoxNames.strategiesBox)
-          .put(local.id, local);
+      await storedStrategies.put(local.id, local);
     });
     await tester.pumpWidget(
       _cloudApp(
@@ -292,7 +289,7 @@ void main() {
       libraryOnStoreProvider.overrideWith((ref) => notServed),
     ];
     setUp(() => LocalLibrary.source = const LibraryNotOpened());
-    tearDown(() => LocalLibrary.source = const LibraryInHive());
+    tearDown(() => LocalLibrary.source = const NoLocalLibrary());
 
     testWidgets(
         'the cloud library still shows at the root, under a banner about the '
@@ -472,7 +469,7 @@ StrategyData _strategy(String id, String name) {
     id: id,
     name: name,
     mapData: MapValue.ascent,
-    versionNumber: 1,
+    versionNumber: Settings.versionNumber,
     folderID: null,
     pages: const [],
     createdAt: at,

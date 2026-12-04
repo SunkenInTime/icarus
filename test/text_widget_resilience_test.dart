@@ -13,7 +13,6 @@ import 'package:icarus/hive/hive_registration.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/providers/action_provider.dart';
 import 'package:icarus/providers/auto_save_notifier.dart';
-import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/screenshot_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
@@ -30,6 +29,7 @@ import 'package:icarus/widgets/draggable_widgets/text/placed_text_builder.dart';
 import 'package:icarus/widgets/draggable_widgets/text/formatted_text_view.dart';
 import 'package:icarus/widgets/draggable_widgets/text/text_widget.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+import 'library_store/unit_harness.dart';
 
 class _UnwrittenSaveStrategyProvider extends StrategyProvider {
   @override
@@ -63,23 +63,22 @@ void main() {
     return container;
   }
 
-  Future<Box<StrategyData>> openStrategyTestBoxes(String prefix) async {
+  Future<StoredStrategies> openStrategyTestBoxes(String prefix) async {
     final tempDir = await Directory.systemTemp.createTemp(prefix);
     Hive.init(tempDir.path);
     if (!Hive.isAdapterRegistered(abilityInfoAdapterTypeId)) {
       registerIcarusAdapters(Hive);
     }
-    final strategyBox =
-        await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
+    await useStoreLibrary();
     await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
     await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
     await Hive.openBox<bool>(HiveBoxNames.favoriteAgentsBox);
     addTearDown(() async {
+      await closeStoreLibraries();
       await Hive.close();
       await tempDir.delete(recursive: true);
     });
-    return strategyBox;
+    return storedStrategies;
   }
 
   Widget buildTextHarness(ProviderContainer container, {String marker = 'a'}) {
@@ -341,7 +340,7 @@ void main() {
       id: 'strategy-1',
       name: 'Strategy 1',
       mapData: MapValue.ascent,
-      versionNumber: 1,
+      versionNumber: Settings.versionNumber,
       lastEdited: DateTime(2024),
       folderID: null,
       pages: [page],
@@ -419,7 +418,7 @@ void main() {
       PlacedText(id: 'text-1', position: const Offset(10, 20))..text = '',
     ]);
     container.read(strategyProvider.notifier).setFromState(
-          StrategyState(
+          const StrategyState(
             strategyId: 'strategy-1',
             strategyName: 'Strategy 1',
             source: StrategySource.local,
@@ -476,7 +475,7 @@ void main() {
       id: 'strategy-1',
       name: 'Strategy 1',
       mapData: MapValue.ascent,
-      versionNumber: 1,
+      versionNumber: Settings.versionNumber,
       lastEdited: DateTime(2024),
       folderID: null,
       pages: [page],

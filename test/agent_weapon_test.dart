@@ -1,11 +1,7 @@
 import 'dart:convert';
-import 'dart:io';
 
-import 'package:archive/archive_io.dart';
-import 'package:cross_file/cross_file.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:hive_ce/src/binary/binary_reader_impl.dart';
@@ -13,7 +9,6 @@ import 'package:hive_ce/src/binary/binary_writer_impl.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/coordinate_system.dart';
-import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
@@ -25,23 +20,13 @@ import 'package:icarus/hive/hive_registration.dart';
 import 'package:icarus/migrations/agent_weapon_migration.dart';
 import 'package:icarus/providers/action_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
-import 'package:icarus/providers/auth_provider.dart';
-import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
-import 'package:icarus/providers/user_preferences_provider.dart';
-import 'package:icarus/strategy/strategy_import_export.dart';
-
-/// Signed out: a library backup is the local library alone.
-class _SignedOut extends AuthProvider {
-  @override
-  AppAuthState build() => AppAuthState.fromSession(null);
-}
 
 class _TestStrategyProvider extends StrategyProvider {
   @override
-  StrategyState build() => StrategyState(
+  StrategyState build() => const StrategyState(
         isSaved: true,
         stratName: null,
         id: 'weapon-test',
@@ -122,13 +107,6 @@ StrategyData _strategy({int version = 100}) => StrategyData(
         ),
       ],
     );
-
-void _expectWeapons(StrategyData strategy) {
-  expect(strategy.pages.single.agentData.map((agent) => agent.weapon),
-      everyElement(WeaponType.vandal));
-  expect(strategy.pages.single.lineUpOrigins.single.agent.weapon,
-      WeaponType.bandit);
-}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -385,62 +363,4 @@ void main() {
     final newer = _strategy(version: Settings.versionNumber + 1);
     expect(StrategyProvider.migrateToCurrentVersion(newer), same(newer));
   });
-
-  test('Hive reopen, real .ica export/import and library backup retain weapons',
-      () async {
-    final directory = await Directory.systemTemp.createTemp('icarus-firearms-');
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(_pathProvider, (_) async => directory.path);
-    addTearDown(() => messenger.setMockMethodCallHandler(_pathProvider, null));
-    Hive.init(directory.path);
-    final container = ProviderContainer(
-      overrides: [authProvider.overrideWith(_SignedOut.new)],
-    );
-    addTearDown(() async {
-      container.dispose();
-      await Hive.close();
-      await directory.delete(recursive: true);
-    });
-    var box = await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
-    await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
-    await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
-    await Hive.openBox<bool>(HiveBoxNames.favoriteAgentsBox);
-    await MapThemeProfilesProvider.bootstrap();
-    await box.put('firearm-strategy', _strategy());
-    await box.close();
-    box = await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    _expectWeapons(box.get('firearm-strategy')!);
-
-    final notifier = StrategyImportExportService(container);
-    final exported = await notifier.zipStrategy(
-      id: 'firearm-strategy',
-      saveDir: directory,
-    );
-    final result = await notifier.loadFromFileDrop([XFile(exported)]);
-    expect(result.issues, isEmpty);
-    expect(result.strategiesImported, 1);
-    for (final strategy in box.values) {
-      _expectWeapons(strategy);
-    }
-
-    final backup = await notifier.buildLibraryExportDirectoryForTest();
-    addTearDown(() => backup.delete(recursive: true));
-    final backupFile = '${directory.path}/library.zip';
-    final encoder = ZipFileEncoder()..create(backupFile);
-    await encoder.addDirectory(backup, includeDirName: false);
-    await encoder.close();
-    final imported = await notifier.loadFromFileDrop([XFile(backupFile)]);
-    expect(imported.issues, isEmpty);
-    expect(imported.strategiesImported, 2);
-    expect(box.length, 4);
-    for (final strategy in box.values) {
-      _expectWeapons(strategy);
-      expect(strategy.versionNumber,
-          strategy.id == 'firearm-strategy' ? 100 : Settings.versionNumber);
-    }
-  });
 }
-
-const _pathProvider = MethodChannel('plugins.flutter.io/path_provider');

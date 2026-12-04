@@ -9,12 +9,20 @@ import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/hive/hive_registration.dart';
-import 'package:icarus/migrations/hidden_folder_repair.dart';
 import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/providers/pinned_items_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:path/path.dart' as path;
+
+import '../library_store/unit_harness.dart'
+    show
+        StoredFolders,
+        StoredStrategies,
+        closeStoreLibraries,
+        storedFolders,
+        storedStrategies,
+        useStoreLibrary;
 
 const _pathProvider = MethodChannel('plugins.flutter.io/path_provider');
 
@@ -24,9 +32,8 @@ void main() {
   late Directory dir;
   late ProviderContainer container;
 
-  Box<Folder> folders() => Hive.box<Folder>(HiveBoxNames.foldersBox);
-  Box<StrategyData> strategies() =>
-      Hive.box<StrategyData>(HiveBoxNames.strategiesBox);
+  StoredFolders folders() => storedFolders;
+  StoredStrategies strategies() => storedStrategies;
 
   Future<void> folder(String id, {String? parent}) => folders().put(
         id,
@@ -68,9 +75,8 @@ void main() {
         .setMockMethodCallHandler(_pathProvider, (_) async => dir.path);
     Hive.init(dir.path);
     if (!Hive.isAdapterRegistered(20)) registerIcarusAdapters(Hive);
-    await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);
-    await Hive.openBox<Folder>(HiveBoxNames.foldersBox);
     await Hive.openBox<int>(HiveBoxNames.pinnedItemsBox);
+    await useStoreLibrary();
     container = ProviderContainer(overrides: [
       libraryWorkspaceProvider.overrideWith(_LocalWorkspace.new),
     ]);
@@ -78,6 +84,7 @@ void main() {
 
   tearDown(() async {
     container.dispose();
+    await closeStoreLibraries();
     await Hive.close();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_pathProvider, null);
@@ -151,68 +158,6 @@ void main() {
     expect(hasImages('a-split'), isFalse);
     expect(hasImages('bind-exec'), isTrue);
     expect(hasImages('later-exec'), isTrue);
-  });
-
-  test('what lost its folder moves to the top level; nothing is deleted',
-      () async {
-    // What deleting "maps" used to leave: the folder and the strategies
-    // directly in it went, its subfolders stayed.
-    await folder('ascent', parent: 'maps');
-    await folder('retakes', parent: 'ascent');
-    await strategy('a-split', folder: 'ascent');
-    await strategy('b-retake', folder: 'retakes');
-    // An older import's folder, under a cloud parent that never arrived.
-    await folder('imported', parent: 'cloud-folder');
-    await strategy('imported-exec', folder: 'imported');
-    // What the library already shows stays as it is.
-    await folder('bind');
-    await folder('sites', parent: 'bind');
-    await strategy('bind-exec', folder: 'sites');
-    // Shown at the top already, but left out of backups; also what a
-    // folder delete that stopped between its two writes can leave.
-    await strategy('top-level', folder: 'maps');
-    // No delete makes a parent loop; it is left alone.
-    await folder('left', parent: 'right');
-    await folder('right', parent: 'left');
-
-    final moved = await moveOrphansToTopLevel();
-
-    expect(moved, (folders: 2, strategies: 1));
-    expect(
-      {for (final f in folders().values) f.id: f.parentID},
-      {
-        'ascent': null,
-        'retakes': 'ascent',
-        'imported': null,
-        'bind': null,
-        'sites': 'bind',
-        'left': 'right',
-        'right': 'left',
-      },
-    );
-    expect(
-      strategies().keys,
-      unorderedEquals(
-        ['a-split', 'b-retake', 'imported-exec', 'bind-exec', 'top-level'],
-      ),
-    );
-    expect(
-      {for (final s in strategies().values) s.id: s.folderID},
-      {
-        'a-split': 'ascent',
-        'b-retake': 'retakes',
-        'imported-exec': 'imported',
-        'bind-exec': 'sites',
-        'top-level': null,
-      },
-    );
-    for (final id in strategies().keys) {
-      expect(hasImages(id as String), isTrue, reason: id);
-    }
-    expect(
-      await moveOrphansToTopLevel(),
-      (folders: 0, strategies: 0),
-    );
   });
 }
 
