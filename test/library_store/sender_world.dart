@@ -422,6 +422,21 @@ final class FakeServer {
   OpAnswer teammate(String strategyId, StrategyOp op) =>
       _applyOne(strategyId, 'teammate', op);
 
+  OpAnswer sentByAnOlderBuild(
+    String strategyId,
+    String client,
+    StrategyOp op,
+  ) {
+    final answer = _applyOne(strategyId, client, op);
+    if (answer case AppliedAnswer(:final revision)) {
+      receipts[(strategyId, client, op.opId)] = storeAnswerOf(
+        app.NoopOpAck(
+            opId: op.opId, currentRevision: revision, wasApplied: true),
+      )!;
+    }
+    return answer;
+  }
+
   Future<StoreBatchOutcome> send({
     required String strategyPublicId,
     required String clientId,

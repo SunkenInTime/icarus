@@ -261,6 +261,44 @@ final class _RemoveCrashes extends MemoryDurableStrategyOutboxStore {
       Future.error(StateError('the app closed'));
 }
 
+final class _ListOutbox implements OldOutbox {
+  _ListOutbox(this.records);
+
+  List<DurableOutboxRecord> records;
+  final left = <String>[];
+
+  @override
+  List<DurableOutboxRecord> workFor(
+    String strategyPublicId, {
+    required String accountId,
+  }) =>
+      [
+        for (final record in records)
+          if (record.strategyPublicId == strategyPublicId &&
+              record.accountId == accountId)
+            record,
+      ];
+
+  @override
+  Set<String> strategiesWithWork({required String accountId}) => {
+        for (final record in records)
+          if (record.accountId == accountId) record.strategyPublicId,
+      };
+
+  @override
+  Future<OldRecordsRemoved> remove(List<DurableOutboxRecord> gone) async {
+    records = [
+      for (final record in records)
+        if (!gone.contains(record)) record,
+    ];
+    return const OldRecordsGone();
+  }
+
+  @override
+  void leaveUnmoved(List<DurableOutboxRecord> unmoved, String why) =>
+      left.addAll([for (final record in unmoved) record.pending.op.opId]);
+}
+
 ProviderContainer _oldQueueOver(
   DurableStrategyOutboxStore outbox, {
   ConvexStrategyRepository? repository,
@@ -490,6 +528,41 @@ void main() {
           for (final record in inRecordOrder(records)) record.pending.op.opId,
         ],
         ['first-change', 'second-change', 'item-first', 'item-later'],
+      );
+    });
+
+    test(
+        'page changes keep their list order even when the clock went back '
+        'between them', () {
+      final at = DateTime.utc(2026, 11, 20);
+      DurableOutboxRecord move(String opId, int place, DateTime made) =>
+          DurableOutboxRecord(
+            accountId: 'account-a',
+            strategyPublicId: strategyId,
+            entityKey: EntitySyncKey.pageChange(opId),
+            pending: app.PendingOp(
+              op: app.PageReorderOp(
+                opId: opId,
+                pagePublicId: 'page-1',
+                sortIndex: place,
+                expectedStrategyRevision: 1,
+              ),
+              clientId: 'old-client',
+            ),
+            status: DurableOutboxStatus.queued,
+            createdAt: made,
+            updatedAt: made,
+            pageChangeSequence: place,
+          );
+      expect(
+        [
+          for (final record in inRecordOrder([
+            move('second', 2, at),
+            move('first', 1, at.add(const Duration(minutes: 1))),
+          ]))
+            record.pending.op.opId,
+        ],
+        ['first', 'second'],
       );
     });
   });
@@ -830,16 +903,12 @@ void main() {
       inWorld((world) {
         final oldMove = _oldMove(_served(), 'old-move', x: 300);
         expect(
-          world.server.applyAll(ServerCall(
+          world.server.sentByAnOlderBuild(
             strategyId,
             'old-client',
-            servedAccount,
-            [(translateOldOp(oldMove) as OldOpTranslated).op],
-            const ServerTimeNotAsked(),
-            const {},
-            null,
-          )),
-          isA<StoreBatchAnswered>(),
+            (translateOldOp(oldMove) as OldOpTranslated).op,
+          ),
+          isA<AppliedAnswer>(),
         );
         world.teammateMoves(1);
         final sentAt = start.add(world.async.elapsed);
@@ -874,6 +943,68 @@ void main() {
         expect(world.server.anyAppliedTwice, isFalse);
       }, addStrategy: false);
     });
+
+    for (final (taken, says) in [
+      (false, 'the server never took, goes out under its client and lands'),
+      (
+        true,
+        'the server took from that build before its answer was lost, is '
+            'recognised from the server\'s replay and lands once',
+      ),
+    ]) {
+      test(
+          'an old edit an older build sent, which $says, and nothing is left '
+          'to sync', () {
+        inWorld((world) {
+          final oldMove = _oldMove(_served(), 'old-move', x: 300);
+          if (taken) {
+            world.server.sentByAnOlderBuild(
+              strategyId,
+              'old-client',
+              (translateOldOp(oldMove) as OldOpTranslated).op,
+            );
+          }
+          final sentAt = start.add(world.async.elapsed);
+          moverOver(world, [
+            DurableOutboxRecord(
+              accountId: 'account-a',
+              strategyPublicId: strategyId,
+              entityKey: EntitySyncKey.forStrategyOp(oldMove)!,
+              pending: app.PendingOp(
+                op: oldMove,
+                clientId: 'old-client',
+                attempts: 1,
+                lastAttemptAt: sentAt,
+              ),
+              status: DurableOutboxStatus.inFlight,
+              createdAt: sentAt,
+              updatedAt: sentAt,
+            ),
+          ]);
+
+          world.addServedStrategy();
+          world.settle(const Duration(seconds: 30));
+          expect(world.views(), isEmpty);
+          expect(world.queueLength(), 0);
+          expect(
+            (world.server.rows[strategyId]!.element(_served().publicId)!
+                    as LiveElement)
+                .payload
+                .data
+                .toJson()['position'],
+            {'dx': 300.0, 'dy': 300.0},
+          );
+          expect(world.server.anyAppliedTwice, isFalse);
+          expect(
+            [
+              for (final call in world.server.calls)
+                if (call.strategyId == strategyId) call.clientId,
+            ],
+            ['old-client'],
+          );
+        }, addStrategy: false);
+      });
+    }
 
     test(
         'an old page copy whose source page the store has not read waits for '
@@ -930,6 +1061,364 @@ void main() {
         expect(container.read(strategyOpQueueProvider).loadIssues, isEmpty);
       }, addStrategy: false);
     });
+
+    test(
+        'an old page copy an older build may have sent is never expanded '
+        'over a list that does not show its page: it stays on the banner, '
+        'and the page the server made keeps one copy of its contents', () {
+      inWorld((world) {
+        world.addServedStrategy();
+        final strategyRevision =
+            world.server.rows[strategyId]!.strategy.revision;
+        final copy = app.PageAddOp(
+          opId: 'old-copy',
+          pagePublicId: 'p3',
+          payload: const {'name': 'Copy', 'isAttack': true},
+          sortIndex: 2,
+          expectedStrategyRevision: strategyRevision,
+          copyContentFromPagePublicId: pageId,
+        );
+        expect(
+          world.server.applyAll(ServerCall(
+            strategyId,
+            'old-client',
+            servedAccount,
+            [
+              PageAddOp(
+                opId: 'old-copy',
+                pagePublicId: 'p3',
+                name: 'Copy',
+                isAttack: true,
+                sortIndex: 2,
+                expectedStrategyRevision: strategyRevision,
+              ),
+            ],
+            const ServerTimeNotAsked(),
+            const {},
+            null,
+          )),
+          isA<StoreBatchAnswered>(),
+        );
+        world.server.teammate(
+          strategyId,
+          ElementAddOp(
+            opId: 'copied-by-the-server',
+            elementPublicId: 'copied-a1',
+            pagePublicId: 'p3',
+            payload: _served().payload,
+            sortIndex: 0,
+          ),
+        );
+        final sentAt = start.add(world.async.elapsed);
+        final container = moverOver(world, [
+          DurableOutboxRecord(
+            accountId: 'account-a',
+            strategyPublicId: strategyId,
+            entityKey: const EntitySyncKey.pageChange('old-copy'),
+            pending: app.PendingOp(
+              op: copy,
+              clientId: 'old-client',
+              attempts: 1,
+              lastAttemptAt: sentAt,
+            ),
+            status: DurableOutboxStatus.inFlight,
+            createdAt: sentAt,
+            updatedAt: sentAt,
+            pageChangeSequence: 1,
+          ),
+        ]);
+
+        world.commitMove(1);
+        world.settle(const Duration(seconds: 30));
+        expect(
+          world.server.rows[strategyId]!
+              .elementsOn('p3')
+              .whereType<LiveElement>()
+              .map((element) => element.publicId),
+          ['copied-a1'],
+        );
+        expect(
+          container.read(strategyOpQueueProvider).loadIssues.single.storageKey,
+          contains('old-copy'),
+        );
+      });
+    });
+
+    test(
+        'an old page delete is held for the player when the page holds a row '
+        'this build cannot read', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final strategyRevision =
+            world.server.rows[strategyId]!.strategy.revision;
+        world.server.rows[strategyId] =
+            world.server.rows[strategyId]!.withRows([
+          UnreadableElement(
+            publicId: 'from-a-newer-build',
+            pagePublicId: 'p2',
+            stored: const {
+              'publicId': 'from-a-newer-build',
+              'pagePublicId': 'p2',
+              'payload': {
+                'kind': 'agent',
+                'payloadVersion': 999,
+                'data': {'id': 'from-a-newer-build'},
+              },
+              'sortIndex': 0,
+              'revision': 1,
+              'deleted': false,
+              'createdAt': firstLife + 7,
+            },
+            problem: 'an element from a newer build',
+            reason: const Damaged(),
+          ),
+        ]);
+        moverOver(world, [
+          DurableOutboxRecord(
+            accountId: 'account-a',
+            strategyPublicId: strategyId,
+            entityKey: const EntitySyncKey.pageChange('old-page-delete'),
+            pending: app.PendingOp(
+              op: app.PageDeleteOp(
+                opId: 'old-page-delete',
+                pagePublicId: 'p2',
+                expectedStrategyRevision: strategyRevision,
+              ),
+              clientId: 'old-client',
+            ),
+            status: DurableOutboxStatus.queued,
+            createdAt: DateTime.utc(2026, 11, 20),
+            updatedAt: DateTime.utc(2026, 11, 20),
+            pageChangeSequence: 1,
+            seenPage: const app.SeenPage(
+              name: 'Page 2',
+              isAttack: false,
+              content: {'content': 1},
+            ),
+          ),
+        ]);
+
+        world.addServedStrategy();
+        world.settle(const Duration(seconds: 30));
+        expect(world.server.rows[strategyId]!.page('p2'), isA<LivePage>());
+        expect(world.views().single.state, isA<NeedsUser>());
+      }, addStrategy: false);
+    });
+
+    test(
+        'a page copy a crash cut short in the old outbox is not moved: it and '
+        'its items stay on the banner, and no part of it reaches the server',
+        () {
+      inWorld((world) {
+        final strategyRevision =
+            world.server.rows[strategyId]!.strategy.revision;
+        final at = DateTime.utc(2026, 11, 20);
+        final copied = app.ElementAddOp(
+          opId: 'copied-a',
+          elementPublicId: 'copied-a',
+          pagePublicId: 'p3',
+          payload: _payloadOf(_served().payload),
+          sortIndex: 0,
+        );
+        final add = DurableOutboxRecord(
+          accountId: 'account-a',
+          strategyPublicId: strategyId,
+          entityKey: const EntitySyncKey.pageChange('copy-add'),
+          pending: app.PendingOp(
+            op: app.PageAddOp(
+              opId: 'copy-add',
+              pagePublicId: 'p3',
+              payload: const {'name': 'Copy', 'isAttack': true},
+              sortIndex: 2,
+              expectedStrategyRevision: strategyRevision,
+            ),
+            clientId: 'old-client',
+          ),
+          status: DurableOutboxStatus.queued,
+          createdAt: at,
+          updatedAt: at,
+          pageChangeSequence: 1,
+          pageCopyKeys: [
+            '${const EntitySyncKey.element('p3', 'copied-a')}',
+            '${const EntitySyncKey.element('p3', 'copied-b')}',
+          ],
+        );
+        final item = _record(copied, at: at);
+        final container = moverOver(world, [add, item]);
+
+        world.addServedStrategy();
+        world.settle(const Duration(seconds: 30));
+        expect(world.server.rows[strategyId]!.page('p3'), isNull);
+        expect(
+          {
+            for (final issue
+                in container.read(strategyOpQueueProvider).loadIssues)
+              issue.storageKey,
+          },
+          {add.storageKey, item.storageKey},
+        );
+      }, addStrategy: false);
+    });
+
+    test(
+        'a page copy the store refuses for good stays on the banner, and the '
+        'rest of the strategy\'s old work moves and lands', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        world.server.rows[strategyId] =
+            world.server.rows[strategyId]!.withRows([
+          UnreadableLineupGroup(
+            publicId: 'from-a-newer-build',
+            strategyPublicId: strategyId,
+            pagePublicId: 'p2',
+            stored: const {
+              'publicId': 'from-a-newer-build',
+              'strategyPublicId': strategyId,
+              'pagePublicId': 'p2',
+              'payload': {
+                'kind': 'lineups',
+                'payloadVersion': 2,
+                'data': {'id': 'from-a-newer-build'},
+              },
+              'sortIndex': 0,
+              'revision': 1,
+              'deleted': false,
+              'createdAt': firstLife + 9,
+            },
+            problem: 'a lineup group from a newer build',
+          ),
+        ]);
+        final strategyRevision =
+            world.server.rows[strategyId]!.strategy.revision;
+        final at = DateTime.utc(2026, 11, 20);
+        final copy = DurableOutboxRecord(
+          accountId: 'account-a',
+          strategyPublicId: strategyId,
+          entityKey: const EntitySyncKey.pageChange('old-copy'),
+          pending: app.PendingOp(
+            op: app.PageAddOp(
+              opId: 'old-copy',
+              pagePublicId: 'p3',
+              payload: const {'name': 'Copy', 'isAttack': false},
+              sortIndex: 2,
+              expectedStrategyRevision: strategyRevision,
+              copyContentFromPagePublicId: 'p2',
+            ),
+            clientId: 'old-client',
+          ),
+          status: DurableOutboxStatus.queued,
+          createdAt: at,
+          updatedAt: at,
+          pageChangeSequence: 1,
+        );
+        final container = moverOver(world, [
+          copy,
+          _record(
+            _oldMove(_served(), 'old-move', x: 300),
+            at: at.add(const Duration(minutes: 1)),
+          ),
+        ]);
+
+        world.addServedStrategy();
+        world.settle(const Duration(seconds: 30));
+        expect(
+          (world.server.rows[strategyId]!.element(_served().publicId)!
+                  as LiveElement)
+              .payload
+              .data
+              .toJson()['position'],
+          {'dx': 300.0, 'dy': 300.0},
+        );
+        expect(
+          container.read(strategyOpQueueProvider).loadIssues.single.storageKey,
+          copy.storageKey,
+        );
+      }, addStrategy: false);
+    });
+
+    test(
+        'an old item added, then changed before its add was answered, lands '
+        'with the change, not as a second add the server refuses', () {
+      inWorld((world) {
+        final payload = _payloadOf(_served().payload);
+        app.CloudPayload at(double x) => {
+              ...payload,
+              'data': {
+                ...(payload['data'] as Map),
+                'id': 'added-then-moved',
+                'position': {'dx': x, 'dy': x},
+              },
+            };
+        final added = app.ElementAddOp(
+          opId: 'old-add',
+          elementPublicId: 'added-then-moved',
+          pagePublicId: pageId,
+          payload: at(40),
+          sortIndex: 9,
+        );
+        moverOver(world, [
+          _record(added).copyWith(
+            successorPending: app.PendingOp(
+              op: app.ElementAddOp(
+                opId: 'old-add-again',
+                elementPublicId: 'added-then-moved',
+                pagePublicId: pageId,
+                payload: at(80),
+                sortIndex: 9,
+              ),
+              clientId: 'old-client',
+            ),
+          ),
+        ]);
+
+        world.addServedStrategy();
+        world.settle(const Duration(seconds: 30));
+        expect(world.views(), isEmpty);
+        expect(
+          (world.server.rows[strategyId]!.element('added-then-moved')!
+                  as LiveElement)
+              .payload
+              .data
+              .toJson()['position'],
+          {'dx': 80.0, 'dy': 80.0},
+        );
+      }, addStrategy: false);
+    });
+
+    test(
+        'a record left on the banner and then rewritten with a new op is '
+        'moved again in the same run', () {
+      inWorld((world) {
+        DurableOutboxRecord add(String opId, String kind) => _record(
+              app.ElementAddOp(
+                opId: opId,
+                elementPublicId: 'added-here',
+                pagePublicId: pageId,
+                payload: {..._payloadOf(_served().payload), 'kind': kind},
+                sortIndex: 9,
+              ),
+            );
+        final outbox = _ListOutbox([add('old-format-add', 'hologram')]);
+        final mover = OldWorkMover(outbox);
+        world.moveOldWork =
+            (strategy, account) => mover.move(world.store, account, strategy);
+        world.addServedStrategy();
+        world.settle(const Duration(seconds: 30));
+        expect(outbox.left, ['old-format-add']);
+
+        outbox.records = [add('rewritten-add', _served().payload.kind.name)];
+        OldWorkMove? again;
+        mover
+            .move(world.store, servedAccount, strategyId)
+            .then((value) => again = value);
+        world.settle();
+        expect(again, isA<OldWorkMoved>());
+        world.sender.wake();
+        world.settle(const Duration(seconds: 30));
+        expect(world.server.rows[strategyId]!.element('added-here'), isNotNull);
+        expect(outbox.records, isEmpty);
+      }, addStrategy: false);
+    });
   });
 
   group('the old queue never sends', () {
@@ -965,6 +1454,57 @@ void main() {
       expect(write, OutboxWrite.failed);
       expect(repository.sent, isEmpty);
       expect(outbox.values.keys, [_record(_oldMoveOf('old-move')).storageKey]);
+    });
+
+    test(
+        'a record rewritten while its move was being saved stays in the old '
+        'outbox for the next move', () async {
+      final moved = _record(_oldMoveOf('moved-op'));
+      final rewritten = _record(_oldMoveOf('rewritten-op'));
+      final outbox = MemoryDurableStrategyOutboxStore();
+      await outbox.put(rewritten);
+      final container = _oldQueueOver(outbox);
+      addTearDown(container.dispose);
+
+      await container.read(strategyOpQueueProvider.notifier).remove([moved]);
+      expect(outbox.values.keys, [rewritten.storageKey]);
+      expect(
+        container
+            .read(strategyOpQueueProvider.notifier)
+            .workFor(strategyId, accountId: 'account-a')
+            .single
+            .pending
+            .op
+            .opId,
+        'rewritten-op',
+      );
+    });
+
+    test('discarding a record the move left on the banner clears its warning',
+        () async {
+      final retired = _record(
+        const app.LineupDeleteOp(
+          opId: 'retired-delete',
+          lineupPublicId: 'lineupOrigin:o1',
+          pagePublicId: pageId,
+          expectedLineupRevision: 1,
+        ),
+        status: DurableOutboxStatus.attention,
+        lastError: 'retired',
+      );
+      final outbox = MemoryDurableStrategyOutboxStore();
+      await outbox.put(retired);
+      final container = _oldQueueOver(outbox);
+      addTearDown(container.dispose);
+      final queue = container.read(strategyOpQueueProvider.notifier)
+        ..setActiveStrategy(strategyId, accountId: 'account-a');
+      queue.leaveUnmoved([retired], 'not translated');
+      expect(container.read(strategyOpQueueProvider).loadIssues, hasLength(1));
+
+      await queue.discardRejected({retired.entityKey});
+      expect(outbox.values, isEmpty);
+      expect(container.read(strategyOpQueueProvider).loadIssues, isEmpty);
+      expect(container.read(strategyOpQueueProvider).outboxIsReliable, isTrue);
     });
   });
 }

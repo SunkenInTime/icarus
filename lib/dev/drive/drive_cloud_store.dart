@@ -364,7 +364,12 @@ Future<String> waitOldWorkMoved(ProviderContainer c, int seconds) async {
     }
     await Future<void>.delayed(const Duration(milliseconds: 250));
   }
-  final left = c.read(strategyOpQueueProvider).loadIssues;
+  final ofOpen = '${Uri.encodeComponent(accountId ?? '')}|'
+      '${Uri.encodeComponent(open)}|';
+  final left = [
+    for (final issue in c.read(strategyOpQueueProvider).loadIssues)
+      if (issue.storageKey.startsWith(ofOpen)) issue,
+  ];
   if (left.isNotEmpty) {
     throw StateError('old outbox work stays there: '
         '${[for (final issue in left) issue.error]}');
@@ -1897,6 +1902,8 @@ String _answerWords(OpAnswer answer) => switch (answer) {
       NoopWithoutRevision() => 'changed nothing, with no revision',
       RejectedAnswer(:final reason) => 'rejected (${reason.name})',
       FailedAnswer(:final message) => 'failed ($message)',
+      AnswerWithoutLife(replay: NoopReplay.appliedWhenFirstReceived) =>
+        'applied when first received, answered with no life',
       AnswerWithoutLife() => 'answered with no life',
     };
 

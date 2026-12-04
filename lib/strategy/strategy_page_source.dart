@@ -849,7 +849,10 @@ class StorePageSource extends CloudStrategyPageSource {
         return const HeldOnCanvas(HeldReason.strategyMissing);
       }
       if (ref.read(storePageNotReadProvider)?.oldWorkToMove ?? false) {
-        return const HeldOnCanvas(HeldReason.noServerRead);
+        return _settled(
+          const HeldOnCanvas(HeldReason.noServerRead),
+          anythingUnsaved: _anythingUnsaved(ref),
+        );
       }
       final owned = ref.read(storeOwnedProvider);
       ownership._handoverReports.clear();

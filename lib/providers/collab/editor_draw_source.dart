@@ -9,7 +9,7 @@ final class StorePageNotRead {
     this.oldWorkToMove = false,
   });
 
-  final String pagePublicId;
+  final String? pagePublicId;
   final bool needsConnection;
   final bool oldWorkToMove;
 

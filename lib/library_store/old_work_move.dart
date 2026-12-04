@@ -1,5 +1,7 @@
 import 'package:icarus/collab/cloud_lineup_rows.dart'
     show isRetiredCloudLineupOp;
+import 'package:icarus/collab/cloud_sync_error_message.dart'
+    show isIncompletePageCopyReason;
 import 'package:icarus/collab/collab_models.dart' as old;
 import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart'
@@ -61,13 +63,55 @@ final class OldRecordNotTranslated extends OldRecordTranslation {
   final String why;
 }
 
+old.StrategyOp _behind(old.StrategyOp predecessor, old.StrategyOp successor) =>
+    switch ((predecessor, successor)) {
+      (
+        old.ElementAddOp(:final expectedElementRevision),
+        old.ElementAddOp(
+          :final opId,
+          :final elementPublicId,
+          :final pagePublicId,
+          :final payload,
+          :final sortIndex,
+        ),
+      ) =>
+        old.ElementPatchOp(
+          opId: opId,
+          elementPublicId: elementPublicId,
+          pagePublicId: pagePublicId,
+          payload: payload,
+          sortIndex: sortIndex,
+          expectedElementRevision: (expectedElementRevision ?? 0) + 1,
+        ),
+      (
+        old.LineupAddOp(:final expectedLineupRevision),
+        old.LineupAddOp(
+          :final opId,
+          :final lineupPublicId,
+          :final pagePublicId,
+          :final payload,
+          :final sortIndex,
+        ),
+      ) =>
+        old.LineupPatchOp(
+          opId: opId,
+          lineupPublicId: lineupPublicId,
+          pagePublicId: pagePublicId,
+          payload: payload,
+          sortIndex: sortIndex,
+          expectedLineupRevision: (expectedLineupRevision ?? 0) + 1,
+        ),
+      _ => successor,
+    };
+
 OldRecordTranslation translateOldRecord(DurableOutboxRecord record) {
   final ops = <StrategyOp>[];
-  for (final pending in [
-    record.pending,
-    if (record.successorPending case final successor?) successor,
+  for (final op in [
+    record.pending.op,
+    if (record.successorPending case final successor?)
+      _behind(record.pending.op, successor.op),
   ]) {
-    switch (translateOldOp(pending.op)) {
+    switch (translateOldOp(op)) {
       case OldOpTranslated(:final op):
         ops.add(op);
       case OldOpNotTranslated(:final why):
@@ -78,16 +122,25 @@ OldRecordTranslation translateOldRecord(DurableOutboxRecord record) {
 }
 
 List<DurableOutboxRecord> inRecordOrder(Iterable<DurableOutboxRecord> records) {
-  int placeOf(DurableOutboxRecord record) =>
-      record.entityKey.kind == EntitySyncKeyKind.pageChange ? 0 : 1;
-  return [...records]..sort((left, right) {
-      final made = left.createdAt.compareTo(right.createdAt);
-      if (made != 0) return made;
-      final place = placeOf(left).compareTo(placeOf(right));
-      if (place != 0) return place;
-      return (left.pageChangeSequence ?? 0)
-          .compareTo(right.pageChangeSequence ?? 0);
-    });
+  bool listed(DurableOutboxRecord record) =>
+      record.entityKey.kind == EntitySyncKeyKind.pageChange;
+  final changes = [...records.where(listed)]..sort((left, right) =>
+      (left.pageChangeSequence ?? 0).compareTo(right.pageChangeSequence ?? 0));
+  final others = [...records.where((record) => !listed(record))]
+    ..sort((left, right) => left.createdAt.compareTo(right.createdAt));
+  final ordered = <DurableOutboxRecord>[];
+  var change = 0;
+  var other = 0;
+  while (change < changes.length || other < others.length) {
+    if (other == others.length ||
+        change < changes.length &&
+            !changes[change].createdAt.isAfter(others[other].createdAt)) {
+      ordered.add(changes[change++]);
+    } else {
+      ordered.add(others[other++]);
+    }
+  }
+  return ordered;
 }
 
 sealed class OldRecordsRemoved {
@@ -172,17 +225,46 @@ Map<String, int> _contentRevisions(PageContent page) => {
           'lineup:$publicId': revision,
     };
 
+bool _readsWhole(PageContent page) =>
+    page.unknownKinds.isEmpty &&
+    page.foreignNames.isEmpty &&
+    page.unplaced.isEmpty &&
+    switch (page.settings) {
+      SettingsStored(row: ReadablePageSettings()) || NoSettingsStored() => true,
+      SettingsStored() => false,
+    } &&
+    page.elements.every((row) => row is! UnreadableElement) &&
+    page.lineupGroups.every((row) => row is! UnreadableLineupGroup);
+
 bool _asSeen(
   ({String name, bool isAttack, Map<String, int> content}) seen,
   PageContent now,
 ) =>
     switch (now.page) {
-      LivePage(:final name, :final isAttack) => name == seen.name &&
-          isAttack == seen.isAttack &&
-          const MapEquality<String, int>()
-              .equals(_contentRevisions(now), seen.content),
+      LivePage(:final name, :final isAttack) when _readsWhole(now) =>
+        name == seen.name &&
+            isAttack == seen.isAttack &&
+            const MapEquality<String, int>()
+                .equals(_contentRevisions(now), seen.content),
       _ => false,
     };
+
+bool _refusedFor(CommitRefusal reason, List<StrategyOp> ops) =>
+    switch (reason) {
+      OpRefusal(:final opId?) => ops.any((op) => op.opId == opId),
+      CopyStopped(:final pagePublicId) ||
+      CopyLeavesRowsBehind(:final pagePublicId) =>
+        ops.any((op) => switch (op) {
+              PageAddOp(:final copyContentFromPagePublicId) =>
+                copyContentFromPagePublicId == pagePublicId,
+              _ => false,
+            }),
+      _ => false,
+    };
+
+String _leftAs(DurableOutboxRecord record) =>
+    '${record.storageKey}|${record.pending.op.opId}|'
+    '${record.successorPending?.op.opId}';
 
 final class OldWorkMover {
   OldWorkMover(this._outbox);
@@ -209,10 +291,10 @@ final class OldWorkMover {
 
   bool holdsWorkFor(String strategyPublicId, Account account) => _outbox
       .workFor(strategyPublicId, accountId: account.subject)
-      .any((record) => !_leftThisRun.contains(record.storageKey));
+      .any((record) => !_leftThisRun.contains(_leftAs(record)));
 
   void _leave(List<DurableOutboxRecord> records, String why) {
-    _leftThisRun.addAll([for (final record in records) record.storageKey]);
+    _leftThisRun.addAll([for (final record in records) _leftAs(record)]);
     _outbox.leaveUnmoved(records, why);
   }
 
@@ -224,12 +306,18 @@ final class OldWorkMover {
     final records = [
       for (final record
           in _outbox.workFor(strategyPublicId, accountId: account.subject))
-        if (!_leftThisRun.contains(record.storageKey)) record,
+        if (!_leftThisRun.contains(_leftAs(record))) record,
     ];
     if (records.isEmpty) return const NoOldWork();
     final moving = <DurableOutboxRecord>[];
     final untranslated = <String>[];
     for (final record in inRecordOrder(records)) {
+      if (record.lastError case final why?
+          when isIncompletePageCopyReason(why)) {
+        _leave([record], why);
+        untranslated.add(why);
+        continue;
+      }
       switch (translateOldRecord(record)) {
         case OldRecordTranslated():
           moving.add(record);
@@ -260,6 +348,29 @@ final class OldWorkMover {
       case InUnreadableStrategy():
         return const OldWorkWaits('the store cannot read it');
     }
+    final landed = <DurableOutboxRecord>[];
+    for (final record in [...moving]) {
+      if ((record.pending.op, sentByAnOlderBuild(record))
+          case (old.PageAddOp(copyContentFromPagePublicId: _?), true)) {
+        moving.remove(record);
+        switch (await store.readPage(
+          strategyPublicId,
+          record.pending.op.pagePublicId!,
+        )) {
+          case Found():
+            landed.add(record);
+          case NotFound() || InUnreadableStrategy():
+            _leave(
+              [record],
+              'a page copy an older build may have sent, which the server '
+              'may have made already',
+            );
+          case NotRead(:final failure):
+            return OldWorkWaits('the store could not read page '
+                '${record.pending.op.pagePublicId}: $failure');
+        }
+      }
+    }
     final pagesAsSeen = <String, SeenPage>{};
     final needed = <String>{};
     for (final record in moving) {
@@ -281,17 +392,24 @@ final class OldWorkMover {
           needed.add(page);
         case Found(value: final content) when seenThen != null:
           final revisions = seenThen.content;
-          if (revisions == null ||
-              !_asSeen(
-                (
-                  name: seenThen.name,
-                  isAttack: seenThen.isAttack,
-                  content: revisions,
-                ),
-                content,
-              )) {
-            pagesAsSeen[page] = _heldAsChanged;
-          }
+          pagesAsSeen[page] = revisions != null &&
+                  _asSeen(
+                    (
+                      name: seenThen.name,
+                      isAttack: seenThen.isAttack,
+                      content: revisions,
+                    ),
+                    content,
+                  )
+              ? seenPageOf(
+                  content.page,
+                  contentSeenOf([
+                    if (content.settings case SettingsStored(:final row)) row,
+                    ...content.elements,
+                    ...content.lineupGroups,
+                  ]),
+                )
+              : _heldAsChanged;
         case Found() || NotFound():
           break;
         case NotRead(:final failure):
@@ -350,19 +468,20 @@ final class OldWorkMover {
       switch (answered) {
         case Saved() || NothingToSave():
           committed = unmoved.length;
-        case Refused(reason: CopyNeedsContent(:final pagePublicId)):
+        case Refused(
+            reason: CopyNeedsContent(:final pagePublicId) ||
+                SettingsNeedContent(:final pagePublicId)
+          ):
           return OldWorkNeedsPages({pagePublicId});
-        case Refused(reason: OpRefusal(opId: final opId?) && final reason)
-            when moving
-                .any((record) => opsOf[record]!.any((op) => op.opId == opId)):
-          final refused = moving.firstWhere(
-            (record) => opsOf[record]!.any((op) => op.opId == opId),
-          );
-          _leave([refused], 'the store refused it: $reason');
-          moving.remove(refused);
-          continue;
         case Refused(:final reason):
-          return OldWorkWaits('the store refused it: $reason');
+          final refused = [
+            for (final record in moving)
+              if (_refusedFor(reason, opsOf[record]!)) record,
+          ];
+          final left = refused.isEmpty ? [...moving] : refused;
+          _leave(left, 'the store refused it: $reason');
+          moving.removeWhere(left.contains);
+          continue;
         case NotSaved(:final failure):
           return OldWorkWaits('the store did not save it: $failure');
         case SaveInDoubt(:final failure):
@@ -371,8 +490,10 @@ final class OldWorkMover {
       }
       break;
     }
-    if (moving.isEmpty) return const OldWorkLeft('the store refused it');
-    return switch (await _outbox.remove(moving)) {
+    if (moving.isEmpty && landed.isEmpty) {
+      return const OldWorkLeft('the store refused it');
+    }
+    return switch (await _outbox.remove([...moving, ...landed])) {
       OldRecordsGone() => OldWorkMoved(committed),
       OldRecordsNotRemoved(:final why) =>
         OldWorkWaits('moved, but the old outbox kept it: $why'),

@@ -1301,6 +1301,13 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState>
       _serializeWrite(() async {
         try {
           for (final record in records) {
+            final current = _recordsByStorageKey[record.storageKey];
+            if (current == null ||
+                current.pending.op.opId != record.pending.op.opId ||
+                current.successorPending?.op.opId !=
+                    record.successorPending?.op.opId) {
+              continue;
+            }
             await _store.remove(record.storageKey);
             _recordsByStorageKey.remove(record.storageKey);
           }
@@ -2592,6 +2599,13 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState>
       _recordsByStorageKey.remove(storageKey);
       _uncertainDurableRecords.remove(storageKey);
       _uncertainDurableIntents.remove(storageKey);
+      if (removed != null &&
+          state.loadIssues.any((issue) => issue.storageKey == storageKey)) {
+        state = state.copyWith(loadIssues: [
+          for (final issue in state.loadIssues)
+            if (issue.storageKey != storageKey) issue,
+        ]);
+      }
     } catch (_) {
       _uncertainDurableRecords.add(storageKey);
       _publishAccountSummary();

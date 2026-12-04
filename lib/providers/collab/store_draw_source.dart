@@ -457,16 +457,17 @@ final class StoreDrawSource implements EditorDrawSource {
     if (strategyPublicId == null || _store.isClosing) return;
     if (!_oldWorkMoved) {
       final moving = _store;
-      switch (await _ref
+      final moved = await _ref
           .read(oldWorkMoverProvider)
-          .move(moving, reader, strategyPublicId)) {
+          .move(moving, reader, strategyPublicId);
+      if (_closed || !_stillOpen(moving)) return;
+      switch (moved) {
         case NoOldWork() || OldWorkMoved() || OldWorkLeft():
           _oldWorkMoved = true;
         case OldWorkWaits() || OldWorkNeedsPages():
           _moveAgain?.cancel();
           _moveAgain = Timer(const Duration(seconds: 2), _drawSoon);
       }
-      if (_closed || !_stillOpen(moving)) return;
     }
     final RemoteStrategyShell shell;
     switch (await _storeShell(strategyPublicId)) {
@@ -622,13 +623,11 @@ final class StoreDrawSource implements EditorDrawSource {
   void _noteNotRead(RemotePageSnapshot? shown) {
     if (_closed) return;
     if (!_oldWorkMoved) {
-      if (shown?.page.publicId ?? _pagePublicId case final pageId?) {
-        _host.notRead(StorePageNotRead(
-          pageId,
-          needsConnection: false,
-          oldWorkToMove: true,
-        ));
-      }
+      _host.notRead(StorePageNotRead(
+        shown?.page.publicId ?? _pagePublicId,
+        needsConnection: false,
+        oldWorkToMove: true,
+      ));
       return;
     }
     _host.notRead(

@@ -2033,11 +2033,8 @@ void main() {
           .flushCurrentPage()
           .then((value) => before = value);
       world.settle();
-      expect(
-        before,
-        isA<HeldOnCanvas>()
-            .having((held) => held.reason, 'reason', HeldReason.noServerRead),
-      );
+      expect(editor.agentAt('a1'), isNot(const Offset(300, 400)));
+      expect(before, isA<NothingToHandOver>());
       expect(
         [for (final entry in world.cloud().queue.entries) entry.id],
         ['old-move'],
@@ -2082,6 +2079,61 @@ void main() {
         ],
         queued,
       );
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'while old work waits to move, a canvas with nothing unsaved hands over '
+      'nothing to keep, so the player can still leave the page', () {
+    inWorld((world) {
+      final served = serverRows()
+          .elements
+          .whereType<LiveElement>()
+          .firstWhere((element) => element.publicId == 'a1');
+      final payload = Map<String, dynamic>.from(
+        jsonDecode(jsonEncode(served.payload.toJson())) as Map,
+      );
+      final oldMove = ElementPatchOp(
+        opId: 'old-move',
+        elementPublicId: served.publicId,
+        pagePublicId: served.pagePublicId,
+        payload: {
+          ...payload,
+          'data': {
+            ...(payload['data'] as Map),
+            'position': {'dx': 120.0, 'dy': 80.0},
+          },
+        },
+        expectedElementRevision: served.revision,
+      );
+      final editor = _Editor.over(
+        world,
+        outbox: [
+          DurableOutboxRecord(
+            accountId: servedAccount.subject,
+            strategyPublicId: strategyId,
+            entityKey: EntitySyncKey.forStrategyOp(oldMove)!,
+            pending: PendingOp(op: oldMove, clientId: 'old-client'),
+            status: DurableOutboxStatus.queued,
+            createdAt: DateTime.utc(2026, 11, 20),
+            updatedAt: DateTime.utc(2026, 11, 20),
+          ),
+        ],
+        outboxStore: _RemovalFails(),
+      );
+      expect(editor.open(), isTrue);
+      expect(
+        editor.container.read(storePageNotReadProvider)?.oldWorkToMove,
+        isTrue,
+      );
+      PageHandover? handover;
+      editor.container
+          .read(strategyPageSessionProvider.notifier)
+          .flushCurrentPage()
+          .then((value) => handover = value);
+      world.settle();
+      expect(handover, isA<NothingToHandOver>());
       editor.dispose();
     }, addStrategy: false);
   });
