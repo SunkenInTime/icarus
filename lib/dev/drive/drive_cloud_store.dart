@@ -11,8 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/collab/canonical_json.dart';
 import 'package:icarus/collab/cloud_lineup_rows.dart';
 import 'package:icarus/collab/cloud_results.dart';
-import 'package:icarus/collab/collab_models.dart'
-    show AppliedOpAck, ElementDeleteOp, RemotePageSnapshot;
+import 'package:icarus/collab/collab_models.dart' show RemotePageSnapshot;
 import 'package:icarus/collab/convex_client.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/const/agents.dart';
@@ -60,10 +59,6 @@ import 'package:icarus/providers/strategy_image_source.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
-import 'package:icarus/strategy/canvas_shows.dart';
-import 'package:icarus/strategy/cloud_page_rows.dart'
-    show collectLocalElementEnvelopes;
-import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/store_sync_face.dart';
 import 'package:icarus/strategy/strategy_import_export.dart'
     show cloudStrategyExporterProvider;
@@ -479,52 +474,6 @@ Future<String> expectChipTellsServer(
     throw StateError('the chip says synced and $words');
   }
   return words;
-}
-
-Future<String> expectServerStacksAsCanvas(
-  ProviderContainer c, {
-  String? onTop,
-}) async {
-  final open = c.read(strategyProvider).strategyId;
-  final pageId = c.read(strategyPageSessionProvider).activePageId;
-  if (open == null || pageId == null) throw StateError('no page is open');
-  final canvas = switch (readCanvas(c.read(_containerRef), open, pageId)) {
-    final CanvasOf shown => shown,
-    CanvasNotShown() => throw StateError('the canvas does not show $pageId'),
-  };
-  final read = await c.read(editorSubscriptionsProvider).readPage(
-        strategyPublicId: open,
-        pagePublicId: pageId,
-      );
-  final shown = [
-    for (final envelope in collectLocalElementEnvelopes(canvas))
-      (id: envelope.publicId, kind: envelope.kind.name),
-  ];
-  if (onTop != null) {
-    final kind = shown.where((item) => item.id == onTop).firstOrNull?.kind;
-    final top = shown.lastWhere((item) => item.kind == kind,
-        orElse: () => (id: '', kind: ''));
-    if (top.id != onTop) {
-      throw StateError('$onTop is not on top of its kind on the canvas: '
-          '${[for (final item in shown) item.id]}');
-    }
-  }
-  final difference = stackingDifference(
-    canvas: shown,
-    server: [
-      for (final element in read.elements)
-        if (!element.deleted)
-          (
-            id: element.publicId,
-            kind: element.elementType,
-            sortIndex: element.sortIndex,
-          ),
-    ],
-  );
-  if (difference != null) {
-    throw StateError('the server stacks page $pageId differently: $difference');
-  }
-  return 'STACKING the server stacks page $pageId as the canvas does';
 }
 
 String? stackingDifference({
@@ -1282,31 +1231,6 @@ Future<String> storeSetField(
       'set to $value as a field merge over revision ${element.revision}';
 }
 
-Future<String> waitStoreRefusedLate(
-    ProviderContainer c, Duration within) async {
-  final store = _storeOf(c);
-  final until = DateTime.now().add(within);
-  while (true) {
-    for (final (strategyId, cloud) in await _cloudQueues(store)) {
-      for (final attempt in cloud.queue.attempts.values) {
-        if (attempt.outcome
-            case AttemptRefusedWhole(refusal: BatchRefusal.uncheckedTooLate)) {
-          return 'CLOUDSTORE attempt ${attempt.number} of $strategyId was '
-              'refused as arriving too late for its basis: '
-              '${attempt.opIds.join(', ')}';
-        }
-      }
-    }
-    if (DateTime.now().isAfter(until)) {
-      throw StateError(
-        'no attempt was refused as late within ${within.inSeconds} s; sender '
-        '${_senderWords(c)}',
-      );
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 100));
-  }
-}
-
 Future<String> storeDeletePage(ProviderContainer c, int index) async {
   final store = _storeOf(c);
   final strategyId = storedCloudStrategy(c);
@@ -1742,29 +1666,6 @@ Future<String> waitStoreHeld(
   }
 }
 
-Future<String> waitStoreReading(ProviderContainer c, Duration within) async {
-  final sender = _sender(c);
-  final before = sender.reads;
-  final until = DateTime.now().add(within);
-  while (true) {
-    if (sender.reads > before) {
-      if (sender.reading(storedCloudStrategy(c)) case final why?) {
-        return 'CLOUDSTORE the sender had a read in flight when this step '
-            'looked: $why; it may be answered or lost before the network '
-            'returns; sender ${_senderWords(c)}';
-      }
-    }
-    if (DateTime.now().isAfter(until)) {
-      throw StateError(
-        'the sender had no read in flight that it began within '
-        '${within.inSeconds} s; ${sender.reads - before} began and ended; '
-        'sender ${_senderWords(c)}',
-      );
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-  }
-}
-
 Future<String> waitStoreSending(ProviderContainer c, Duration within) async {
   final sender = _sender(c);
   final until = DateTime.now().add(within);
@@ -2164,55 +2065,6 @@ Future<String> batchRefusal(
   );
 }
 
-Future<String> uncheckedDelete(
-  ProviderContainer c,
-  String elementId, {
-  required int basisAgeMs,
-  required bool expectRefused,
-}) async {
-  final page = c.read(remoteEditorSnapshotProvider).valueOrNull?.activePage;
-  if (page == null) throw StateError('no cloud page is open');
-  final row = page.elements.where((row) => row.publicId == elementId).single;
-  final repository = c.read(convexStrategyRepositoryProvider);
-  final strategyId = row.strategyPublicId;
-  final basis = (await repository.sendWithLiveBasis(
-    strategyPublicId: strategyId,
-    clientId: 'live-basis',
-    ops: const [],
-  ))
-      .serverTime;
-  final delete = ElementDeleteOp(
-    opId: 'unchecked-delete-$elementId',
-    elementPublicId: elementId,
-    pagePublicId: row.pagePublicId,
-    expectedElementRevision: row.revision,
-    lastWriterWins: true,
-  );
-  final liveBasis = basis - basisAgeMs;
-  final described = 'an unchecked delete of $elementId at revision '
-      '${row.revision} with a live basis $basisAgeMs ms before the server '
-      'time $basis';
-  try {
-    final sent = await repository
-        .sendWithLiveBasis(
-          strategyPublicId: strategyId,
-          clientId: 'live-basis',
-          ops: [delete],
-          liveBasis: liveBasis,
-        )
-        .timeout(const Duration(seconds: 20));
-    final ack = sent.acks.single;
-    if (expectRefused || ack is! AppliedOpAck) {
-      throw StateError('$described was answered $ack');
-    }
-    return 'CLOUDSTORE $described was applied at revision '
-        '${ack.revision}; server time ${sent.serverTime}';
-  } catch (error) {
-    if (!expectRefused || !isUncheckedOutsideWindowError(error)) rethrow;
-    return 'CLOUDSTORE $described was refused: $error';
-  }
-}
-
 final class CloudStoreLine {
   const CloudStoreLine(
     this.text, {
@@ -2249,33 +2101,6 @@ final class CloudStoreLog {
   final lagging = <LaggingRow>[];
   final _comparedBeforeDeleting = <String>{};
   final _heldForLostAccess = <String>{};
-
-  final _leftHeld = <String>{};
-
-  Future<CloudStoreLine> leavesHeld(ProviderContainer c, String itemId) async {
-    final strategyId = storedCloudStrategy(c);
-    final cloud = switch (await _storeOf(c).readStrategy(strategyId)) {
-      Found(value: StrategyContent(sync: final CloudStrategy cloud)) => cloud,
-      final other => throw StateError('$strategyId could not be read: $other'),
-    };
-    final held = [
-      for (final entry in cloud.queue.entries)
-        if (entry case PendingOp(:final op)
-            when op.toJson().values.contains(itemId) &&
-                cloud.views[entry.id]?.state is NeedsUser)
-          entry.id,
-    ];
-    if (held.isEmpty) {
-      throw StateError('nothing in the queue of $strategyId for $itemId '
-          'waits on the player');
-    }
-    _leftHeld.addAll(held);
-    return CloudStoreLine(
-      'CLOUDSTORE ${held.join(', ')} for $itemId wait on the player; the run '
-      'may end with them held',
-      problem: false,
-    );
-  }
 
   final _leftUnsent = <String>{};
   final _keptUnsentItems = <String>{};
@@ -2622,13 +2447,6 @@ final class CloudStoreLog {
             standingOf(cloud.queue) == Standing.editAccessLost)
           strategyId,
     };
-    final stillHeld = {
-      for (final (_, cloud) in queues)
-        for (final entry in cloud.queue.entries)
-          if (_leftHeld.contains(entry.id) &&
-              cloud.views[entry.id]?.state is NeedsUser)
-            entry.id,
-    };
     return [
       for (final line in await _workLeft(store))
         if (line.problem &&
@@ -2636,12 +2454,6 @@ final class CloudStoreLog {
                 'CLOUDSTORE work left in the queue of $strategyId:')))
           CloudStoreLine(
             '${line.text}, held for lost edit access as the script expects',
-            problem: false,
-          )
-        else if (line.problem &&
-            stillHeld.any((opId) => line.text.contains(': $opId ')))
-          CloudStoreLine(
-            '${line.text}, held for the player as the script expects',
             problem: false,
           )
         else if (line.problem &&
@@ -3338,25 +3150,6 @@ Future<String> waitStoreItemAhead(
   }
 }
 
-String expectStoreHeldForPlayer(ProviderContainer c) {
-  final facts = c.read(strategySaveStateProvider).storeOwned;
-  final held = [
-    for (final report in _storeCommitReports(c))
-      if (report.contains('for the player')) report,
-  ];
-  final chip = c.read(cloudSyncStatusProvider);
-  if (facts == null ||
-      held.isEmpty ||
-      facts.canvasAheadOfStore ||
-      facts.storeAheadOfServer is! StoreNeedsUser ||
-      chip != CloudSyncStatus.attention) {
-    throw StateError('the store does not hold the change for the player: '
-        'held $held, canvas ahead ${facts?.canvasAheadOfStore}, store '
-        '${facts?.storeAheadOfServer.runtimeType}, sync button $chip');
-  }
-  return 'CLOUDSTORE ${held.last} The sync button needs the player.';
-}
-
 Future<String> exportCloudIca(ProviderContainer c) async {
   final open = c.read(strategyProvider).strategyId;
   if (open == null) throw StateError('no strategy is open');
@@ -3483,28 +3276,6 @@ Future<String> expectUploadsQueued(
   final words = uploadsQueued(c, 'after ${within.inSeconds} s at most');
   if (queued() != count) throw StateError('$words; expected $count');
   return words;
-}
-
-Future<String> expectPictureUploadsQueued(ProviderContainer c) async {
-  final open = c.read(strategyProvider).strategyId;
-  final pictures = {for (final picture in _picturesShown(c)) picture.id};
-  if (pictures.isEmpty) throw StateError('no picture is on the page');
-  final jobs = c.read(cloudMediaUploadQueueProvider).jobsForStrategy(open);
-  final queued = {
-    for (final job in jobs)
-      if (job.referenceDurable && !job.isFailed) job.assetPublicId,
-  };
-  final notQueued = pictures.difference(queued);
-  if (notQueued.isNotEmpty) {
-    throw StateError('not queued with a saved reference: $notQueued; jobs '
-        '${[
-      for (final job in jobs)
-        '${job.assetPublicId} '
-            'saved=${job.referenceDurable} failed=${job.isFailed}'
-    ]}');
-  }
-  return 'CLOUDSTORE every picture on the page waits to upload with its '
-      'reference saved: $pictures';
 }
 
 Future<String> expectPicturesServed(
