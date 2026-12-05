@@ -19,9 +19,9 @@ import 'package:icarus/replay/replay_document.dart';
 import 'package:icarus/replay/replay_doors.dart';
 import 'package:icarus/replay/replay_map_projection.dart';
 import 'package:icarus/replay/replay_weapons.dart';
+import 'package:icarus/view_cone/svg_height_map_transform.dart';
 import 'package:icarus/view_cone/svg_height_visibility.dart';
 import 'package:icarus/view_cone/vision_occluders.dart';
-import 'package:icarus/widgets/draggable_widgets/utilities/svg_height_view_cone.dart';
 import 'package:uuid/uuid.dart';
 
 /// One moment of a replay as Icarus draws it: the same placed widgets a page

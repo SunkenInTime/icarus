@@ -14,14 +14,13 @@ import 'package:flutter/foundation.dart'
         kProfileMode,
         kReleaseMode,
         visibleForTesting;
+import 'package:flutter/widgets.dart' show BuildContext;
 import 'package:icarus/const/app_navigator.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/services/debug_breadcrumbs.dart';
-import 'package:icarus/widgets/dialogs/in_app_debug_dialog.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
 
 class AppErrorReporter {
   static const Duration _interactiveNotificationCooldown = Duration(
@@ -55,6 +54,7 @@ class AppErrorReporter {
   /// signed in or not, the open strategy, the screen. Set by main, which
   /// can read the providers; never the user's name, email or content.
   static List<String> Function()? describeSession;
+  static Future<void> Function(BuildContext context)? debugDialogOpener;
 
   static Future<void> initializePersistedLog(String logFilePath) async {
     final logFile = File(logFilePath);
@@ -238,6 +238,8 @@ class AppErrorReporter {
 
   static Future<void> openDebugLog() async {
     if (_isDebugDialogOpen) return;
+    final opener = debugDialogOpener;
+    if (opener == null) return;
 
     final navCtx = appNavigatorKey.currentContext ??
         appNavigatorKey.currentState?.overlay?.context;
@@ -245,10 +247,7 @@ class AppErrorReporter {
 
     _isDebugDialogOpen = true;
     try {
-      await showShadDialog<void>(
-        context: navCtx,
-        builder: (context) => const InAppDebugDialog(),
-      );
+      await opener(navCtx);
     } finally {
       _isDebugDialogOpen = false;
     }

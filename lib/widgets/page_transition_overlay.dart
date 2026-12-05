@@ -1,3 +1,5 @@
+import 'package:icarus/widgets/draggable_widgets/utilities/utility_widget_factory.dart';
+import 'package:icarus/widgets/draggable_widgets/ability/ability_widget_factory.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';

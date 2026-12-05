@@ -95,10 +95,10 @@ import 'package:icarus/widgets/settings_tab.dart';
 import 'package:icarus/services/product_metrics.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:icarus/widgets/dialogs/auth/set_password_dialog.dart';
+import 'package:icarus/widgets/dialogs/in_app_debug_dialog.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:toastification/toastification.dart';
 
-CustomMouseCursor? staticDrawingCursor;
 WebViewEnvironment? webViewEnvironment;
 bool isWebViewInitialized = false;
 bool isWebViewWarmupComplete = false;
@@ -253,6 +253,10 @@ Future<void> main(List<String> args) async {
         }
       }
 
+      AppErrorReporter.debugDialogOpener = (context) => showShadDialog<void>(
+            context: context,
+            builder: (_) => const InAppDebugDialog(),
+          );
       staticDrawingCursor = await iconCursor(
         CustomIcons.drawcursor,
         size: 12,
