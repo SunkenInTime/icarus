@@ -233,8 +233,6 @@ final Map<String, _StepHandler> _expectSteps = {
   'expectTag': (c, step, value, nth) async {
     final id = _itemId(value as String);
     final wanted = step['color'] as String?;
-    // One entry while the item is on the page; an item that's gone has no
-    // tag, which isn't a gray one.
     List<int?> tags() => [
           for (final text in c.read(textProvider))
             if (text.id == id) text.tagColorValue,

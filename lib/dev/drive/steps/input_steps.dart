@@ -244,8 +244,6 @@ final Map<String, _StepHandler> _inputSteps = {
     await _tap(at, secondary: step['button'] == 'secondary');
   },
   'dropFiles': (c, step, value, nth) async {
-    // The messages the native drop target sends, so the drop arrives where
-    // Windows delivers one.
     final at = _point(step, 'at');
     void send(String method, Object? arguments) => ui.channelBuffers.push(
           'desktop_drop',

@@ -157,8 +157,6 @@ Offset _centerOf(bool Function(Widget) test, {int nth = 0}) {
   return found[nth];
 }
 
-/// Where a longer text draws [words]: the middle of their first line, in
-/// the [nth] text that holds them.
 Offset _wordsPoint(String words, {int nth = 0, bool clickable = false}) {
   final found = <Offset>[];
   var covered = <Offset>[];
@@ -208,7 +206,6 @@ bool _editing() {
   return editing;
 }
 
-/// The middle of item [id] as drawn: its innermost outline.
 Offset _itemCenter(String id) {
   RenderEditorItemOutline? best;
   var bestDepth = -1;
@@ -237,7 +234,6 @@ Offset _itemCenter(String id) {
 
 Offset _doorPoint(String id) {
   final door = mapDoors.firstWhere((door) => door.id == id);
-  // The bar's layer fills the canvas, so its middle is the canvas's.
   final canvasMiddle = _centerOf((w) => _hasKey(w, 'map-door-$id'));
   final canvas = CoordinateSystem.instance.effectiveSize;
   final onCanvas = mapDoorMiddleOnCanvas(
@@ -264,8 +260,6 @@ Future<void> _wheel(Offset at, double dy) async {
 
 Offset? _mouseAt;
 
-/// Puts the mouse at [at]. MouseTracker asserts in debug builds when the
-/// same device is added twice, so the mouse leaves first.
 void _addMouse(int pointer, Offset at) {
   final binding = GestureBinding.instance;
   final previous = _mouseAt;
@@ -284,14 +278,9 @@ void _addMouse(int pointer, Offset at) {
   );
 }
 
-/// A trackpad swipe: pan-zoom events, one a frame, moving [dy] in all over
-/// [over], then the fingers lift, so the list flings the way it does under a
-/// real swipe. Waits for the fling to settle.
 Future<void> _panScroll(Offset at, double dy, Duration over) async {
   final pointer = _pointer++;
   final binding = GestureBinding.instance;
-  // The velocity tracker reads the events' time stamps; without them the
-  // swipe has no speed and the list doesn't fling when the fingers lift.
   final clock = Stopwatch()..start();
   Duration now() => _pointerClock.elapsed;
   binding.handlePointerEvent(
@@ -344,8 +333,6 @@ Future<void> _hover(Offset at) async {
   await _frames();
 }
 
-/// Clicks at [at], [times] in a row as a double-click does, or taps there
-/// with a finger when [touch].
 Future<void> _tap(
   Offset at, {
   bool secondary = false,
@@ -521,12 +508,6 @@ const _keys = {
 
 var _keyTime = 0;
 
-/// Presses [names] in order and lets go in reverse, as hands do.
-/// Keeps other windows from changing what the script is testing. When one
-/// takes the foreground, Flutter parks keyboard focus at the root of the focus
-/// tree: a text field blurs and a driver key reaches no widget. On a desktop
-/// shared with other driver runs that happens all the time, so a driver run
-/// ignores OS focus. It needs none: its input is sent inside the process.
 void _ignoreOsFocus() {
   final binding = WidgetsBinding.instance;
   binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -534,7 +515,6 @@ void _ignoreOsFocus() {
   SystemChannels.lifecycle.setMessageHandler((_) async => null);
 }
 
-/// Fails a key step that would reach no widget, instead of logging ok.
 Future<void> _expectKeyFocus() async {
   try {
     await _waitFor(
@@ -571,10 +551,7 @@ KeyEvent _keyUp(String name) => KeyUpEvent(
 void _sendKeys(List<KeyEvent> events) {
   for (final event in events) {
     HardwareKeyboard.instance.handleKeyEvent(event);
-    // The app's shortcuts still listen here; the engine sends both.
-    // ignore: deprecated_member_use
     ServicesBinding.instance.keyEventManager.keyMessageHandler?.call(
-      // ignore: deprecated_member_use
       KeyMessage([event], null),
     );
   }
@@ -600,9 +577,6 @@ const _icons = {
   'archiveRestore': LucideIcons.archiveRestore,
 };
 
-// Stands in for the OS save dialog: answers with dir/fileName, or dir/typedName
-// as a user who renamed the file would, and writes the bytes when given, as
-// FilePicker does on desktop.
 
 Element? _elementOrNull(bool Function(Widget) test) {
   Element? found;
@@ -618,12 +592,10 @@ Element? _elementOrNull(bool Function(Widget) test) {
 Element _elementOf(bool Function(Widget) test) =>
     _elementOrNull(test) ?? (throw StateError('nothing on screen matches'));
 
-/// The driver's name for item [id]: pictures are given theirs by the app.
 String _itemId(String id) => id == 'lastImage'
     ? appProviderContainer.read(placedImageProvider).images.last.id
     : id;
 
-/// Where the point [world] of the canvas, as drawn, is in the window.
 Offset _canvasPointOnScreen(Offset world) => _canvasLayer()
     .localToGlobal(CoordinateSystem.instance.coordinateToScreen(world));
 

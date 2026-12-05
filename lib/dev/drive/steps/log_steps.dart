@@ -60,7 +60,6 @@ final Map<String, _StepHandler> _logSteps = {
     }}');
   },
   'burst': (c, step, value, nth) async {
-    // Its failure is held until the shots are in, then fails this step.
     final during = step['during'] == null
         ? null
         : _run((step['during'] as Map).cast<String, dynamic>())
@@ -222,8 +221,6 @@ final _marks = <String, Stopwatch>{};
 final _pictureWatches = <Future<void>>[];
 
 
-/// Waits for a pasted picture to be drawn: the only image this large on
-/// screen, whether in a dialog or on the canvas.
 Future<void> _watchPicture(String mark, String? gone) async {
   bool drawn() =>
       _elementOrNull((w) => w is RawImage && (w.image?.width ?? 0) >= 500) !=
@@ -252,8 +249,6 @@ var _framesSeen = 0;
 var _gapsOver50 = 0;
 var _worstFrameGap = Duration.zero;
 
-/// Asks for frames without a pause and times each from its start to the end
-/// of its raster, so a stall on either thread shows.
 Future<void> _watchFrames() async {
   _framesSeen = 0;
   _gapsOver50 = 0;
@@ -280,8 +275,6 @@ Future<void> _watchFrames() async {
   SchedulerBinding.instance.removeTimingsCallback(note);
 }
 
-/// Every picture on the page and in its lineups, with the file it saved and
-/// the box it draws in.
 Future<void> _logImages(String tag) async {
   final c = appProviderContainer;
   final strategy = c.read(strategyProvider);

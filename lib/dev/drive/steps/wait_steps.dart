@@ -28,8 +28,6 @@ final Map<String, _StepHandler> _waitSteps = {
     }, (step['seconds'] ?? 120) as num);
   },
   'waitSettled': (c, step, value, nth) async {
-    // Work that never reaches the server is a failure, whatever else
-    // went right.
     try {
       await _waitFor(_settled, value as num);
     } on TimeoutException {
@@ -58,7 +56,6 @@ final Map<String, _StepHandler> _waitSteps = {
     await _host.signal(value as String);
   },
   'waitSignal': (c, step, value, nth) async {
-    // Only this run's: a signal file left from another run doesn't count.
     await _waitUntil(
       () => _host.signalled(value as String),
       (step['seconds'] ?? 300) as num,

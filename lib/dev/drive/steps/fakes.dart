@@ -64,8 +64,6 @@ class _FakeOpener extends FilePicker {
   }
 }
 
-/// The links opened, kept here so a run never opens a browser on the desktop
-/// it shares.
 final _openedLinks = <String>[];
 
 class _RecordingUrlLauncher extends UrlLauncherPlatform {
@@ -97,7 +95,6 @@ class _RecordingUrlLauncher extends UrlLauncherPlatform {
   }
 }
 
-/// Every item on the open page that takes a caption.
 List<PlacedWidget> _placedItems() {
   final c = appProviderContainer;
   return [
@@ -241,8 +238,6 @@ int? _agentsOnPageInHive(ProviderContainer c) {
       .length;
 }
 
-/// Puts a just-added item, which starts at (500, 500), so that its middle is
-/// drawn at [target] on screen.
 Future<void> _place(
   String id,
   Offset target,
@@ -256,7 +251,6 @@ Future<void> _place(
   final onScreen = (coordinates.screenToCoordinate(target) -
           coordinates.screenToCoordinate(at)) /
       zoom;
-  // Defense draws the attack-side world turned half a circle.
   final delta =
       appProviderContainer.read(mapProvider).isAttack ? onScreen : -onScreen;
   moveTo(const Offset(500, 500) + delta);
