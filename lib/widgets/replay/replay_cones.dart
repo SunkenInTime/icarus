@@ -51,7 +51,7 @@ class ReplayConesPainter extends CustomPainter {
     final transform = SvgHeightMapTransform.forMap(map);
     // Height-model space to the canvas: an even scale and an offset.
     final scale = coordinates.worldHeightToScreen(transform.scale);
-    final toScreen = (Offset source) => coordinates.coordinateToScreen(
+    Offset toScreen(Offset source) => coordinates.coordinateToScreen(
         transform.sideWorldFromSource(source, isAttack: isAttack));
     final sourceToScreen = transform.sourceToScreen(isAttack: isAttack);
     for (final (:aim, :cut, :sight) in cones) {
