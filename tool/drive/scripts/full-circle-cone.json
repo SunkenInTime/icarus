@@ -44,7 +44,7 @@
   {"waitStill": 30},
   {"keyCombo": ["controlLeft", "keyC"]},
   {"keyCombo": ["controlLeft", "keyV"]},
-  {"waitStill": 30},
+  {"wait": 1},
   {"logPage": "pasted"},
   {"shot": "{out}/5-pasted.png"},
   {"exit": 1}

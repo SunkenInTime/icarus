@@ -30,7 +30,7 @@
   {"logCoords": "after-undo"},
   {"keyCombo": ["controlLeft", "keyC"]},
   {"keyCombo": ["controlLeft", "keyV"]},
-  {"waitStill": 30},
+  {"wait": 1},
   {"logPage": "pasted"},
   {"expectSelected": 4},
   {"keyCombo": ["controlLeft", "keyZ"]},
