@@ -11,7 +11,7 @@
   "lib/providers/collab/cloud_media_upload_queue_provider.dart": 2216,
   "lib/providers/drawing_provider.dart": 1338,
   "lib/providers/strategy_page_session_provider.dart": 1833,
-  "lib/providers/strategy_provider.dart": 2803,
+  "lib/providers/strategy_provider.dart": 2386,
   "lib/strategy/strategy_import_export.dart": 3260,
   "lib/view_cone/svg_height_visibility.dart": 2600,
   "lib/widgets/better_color_picker.dart": 2009,

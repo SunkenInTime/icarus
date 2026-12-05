@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:developer';
 import 'dart:io';
 import 'dart:math' show max;
-import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:icarus/strategy/cloud_page_rows.dart' show restackedIds;
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/services/app_error_reporter.dart';
@@ -31,11 +31,8 @@ import 'package:icarus/providers/action_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/auto_save_notifier.dart';
 import 'package:icarus/providers/drawing_provider.dart';
-import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
-import 'package:icarus/services/cloud_needs_connection.dart';
 import 'package:icarus/providers/map_provider.dart';
-import 'package:icarus/providers/pinned_items_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
@@ -51,20 +48,16 @@ import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/collab/cloud_lineup_rows.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
-import 'package:icarus/providers/collab/remote_library_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/drawn_cloud_pages_provider.dart';
 import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
-import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
-import 'package:icarus/services/analytics_service.dart';
 import 'package:icarus/services/cloud_library_action.dart';
-import 'package:icarus/services/cloud_work_sent.dart';
 import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
@@ -105,8 +98,19 @@ import 'package:icarus/strategy/store_page_commit.dart'
 import 'package:icarus/strategy/store_page_structure.dart';
 import 'package:icarus_library/icarus_library.dart' as store
     show LiveElement, LiveLineupGroup, PageContent;
+import 'package:icarus/providers/strategy_library_actions.dart';
 import 'package:icarus/services/image_file_name.dart';
 
+export 'package:icarus/providers/strategy_library_actions.dart'
+    show
+        StrategyLibraryActions,
+        StrategyNotRenamed,
+        StrategyNotRenamedAndTold,
+        StrategyRenameAnswer,
+        StrategyRenameRefused,
+        StrategyRenamed,
+        autoStrategyName,
+        strategyLibraryActionsProvider;
 export 'package:icarus/strategy/strategy_models.dart'
     show StrategyData, StrategyState;
 
@@ -453,13 +457,6 @@ class StrategyProvider extends Notifier<StrategyState> {
     );
   }
 
-  /// A change to the cloud library asked for while the library shows this
-  /// computer's copy: refused at once, with the reason on screen.
-  bool _refuseCloudChangeOffline() => refuseCloudChangeWhileOffline(
-        ref.read(l10nProvider),
-        ref.read(cloudLibraryShowsCopyProvider),
-      );
-
   bool _selectedWorkspaceIsCloud() {
     return ref.read(libraryWorkspaceProvider) == LibraryWorkspace.cloud;
   }
@@ -472,23 +469,6 @@ class StrategyProvider extends Notifier<StrategyState> {
     return _selectedWorkspaceIsCloud()
         ? StrategySource.cloud
         : StrategySource.local;
-  }
-
-  Future<bool> _reportCloudUnauthenticated({
-    required String source,
-    required Object error,
-    required StackTrace stackTrace,
-  }) async {
-    if (!isConvexUnauthenticatedError(error)) {
-      return false;
-    }
-
-    await ref.read(authProvider.notifier).reportConvexUnauthenticated(
-          source: source,
-          error: error,
-          stackTrace: stackTrace,
-        );
-    return true;
   }
 
   /// Opens the cloud strategy [strategyID] in the editor, on [pageId] when
@@ -2008,15 +1988,8 @@ class StrategyProvider extends Notifier<StrategyState> {
     });
   }
 
-  StrategySettings newStrategySettings() {
-    final appPreferences = ref.read(appPreferencesProvider);
-    return StrategySettings(
-      agentSize: appPreferences.defaultAgentSizeForNewStrategies,
-      abilitySize: appPreferences.defaultAbilitySizeForNewStrategies,
-      useNeutralTeamColors:
-          appPreferences.defaultNeutralTeamColorsForNewStrategies,
-    );
-  }
+  StrategySettings newStrategySettings() =>
+      ref.read(strategyLibraryActionsProvider).newStrategySettings();
 
   /// Creates an empty strategy on [map] and returns it. Without [name] it
   /// is auto-named after the map ("Haven", then "Haven 2", ...). In the cloud
@@ -2028,98 +2001,12 @@ class StrategyProvider extends Notifier<StrategyState> {
     required MapValue map,
     String? name,
     bool local = false,
-  }) async {
-    final isCloud = !local && _selectedWorkspaceIsCloud();
-    if (isCloud && _refuseCloudChangeOffline()) {
-      throw StateError(cloudNeedsConnectionMessage);
-    }
-    if (!isCloud) _requireLocalLibrary('create');
-    final existingNames = isCloud
-        ? (ref.read(cloudStrategiesProvider).valueOrNull ?? const [])
-            .map((entry) => entry.strategy.name)
-        : ref
-            .read(localLibraryViewProvider)
-            .strategies
-            .value
-            .map((strategy) => strategy.name);
-    final strategyName = name ?? autoStrategyName(map, existingNames);
-    final newID = const Uuid().v4();
-    final pageID = const Uuid().v4();
-    final defaultThemeProfileId =
-        ref.read(mapThemeProfilesProvider).defaultProfileIdForNewStrategies;
-    final defaultSettings = newStrategySettings();
-    final newStrategy = StrategyData(
-      mapData: map,
-      versionNumber: Settings.versionNumber,
-      id: newID,
-      name: strategyName,
-      pages: [
-        StrategyPage(
-          id: pageID,
-          name: "Page 1",
-          isAutoNamed: true,
-          drawingData: [],
-          agentData: [],
-          abilityData: [],
-          textData: [],
-          imageData: [],
-          utilityData: [],
-          sortIndex: 0,
-          isAttack: true,
-          settings: defaultSettings,
-        )
-      ],
-      lastEdited: DateTime.now(),
-
-      // ignore: deprecated_member_use_from_same_package
-      strategySettings: defaultSettings,
-      folderID: local
-          ? ref
-              .read(folderProvider.notifier)
-              .currentFolderIdForWorkspace(LibraryWorkspace.local)
-          : ref.read(folderProvider),
-      themeProfileId: defaultThemeProfileId,
-    );
-
-    if (isCloud) {
-      try {
-        await ref
-            .read(convexStrategyRepositoryProvider)
-            .createStrategyWithInitialPage(
-              publicId: newID,
-              name: strategyName,
-              mapData: Maps.mapNames[map] ?? Maps.mapNames[MapValue.ascent]!,
-              initialPagePublicId: pageID,
-              initialPageName: "Page 1",
-              initialPageIsAutoNamed: true,
-              initialPageIsAttack: true,
-              initialPageSettings: defaultSettings.toJson(),
-              folderPublicId: ref.read(folderProvider),
-              themeProfileId: defaultThemeProfileId,
-            );
-      } catch (error, stackTrace) {
-        final handled = await _reportCloudUnauthenticated(
-          source: 'strategy:create_new',
-          error: error,
-          stackTrace: stackTrace,
-        );
-        if (handled) {
-          throw StateError('Cloud authentication required to create strategy.');
-        }
-        rethrow;
-      }
-      ref.invalidate(cloudStrategiesProvider);
-      ref.invalidate(cloudFolderTreeProvider);
-      unawaited(AnalyticsService.instance.capture('strategy_created'));
-      return newStrategy;
-    }
-
-    (await const LocalLibrary().addStrategy(newStrategy)).orThrow();
-
-    unawaited(AnalyticsService.instance.capture('strategy_created'));
-
-    return newStrategy;
-  }
+  }) =>
+      ref.read(strategyLibraryActionsProvider).createNewStrategy(
+            map: map,
+            name: name,
+            local: local,
+          );
 
   void pickMap(MapValue map) {
     if (!_currentStrategyCanEditPages()) return;
@@ -2171,279 +2058,51 @@ class StrategyProvider extends Notifier<StrategyState> {
       return const StrategyRenamed();
     }
     final resolvedSource = source ?? _resolveLibraryMutationSource();
-    if (resolvedSource == StrategySource.cloud) {
-      if (_refuseCloudChangeOffline()) {
-        return const StrategyNotRenamedAndTold();
-      }
-      try {
-        final shell = state.strategyId == strategyID &&
-                state.source == StrategySource.cloud
-            ? ref.read(remoteEditorSnapshotProvider).valueOrNull?.shell
-            : await ref
-                .read(convexStrategyRepositoryProvider)
-                .fetchShell(strategyID);
-        if (shell == null) return const StrategyNotRenamed();
-        await ref.read(convexStrategyRepositoryProvider).updateStrategyName(
-              strategyPublicId: strategyID,
-              name: newName,
-              expectedRevision: shell.header.revision,
-            );
-      } catch (error, stackTrace) {
-        final handled = await _reportCloudUnauthenticated(
-          source: 'strategy:rename',
-          error: error,
-          stackTrace: stackTrace,
+    return ref.read(strategyLibraryActionsProvider).renameLibraryStrategy(
+          strategyID,
+          newName,
+          source: resolvedSource,
+          isOpenCloudStrategy: state.strategyId == strategyID &&
+              state.source == StrategySource.cloud,
+          onRenamed: (name) {
+            if (state.strategyId == strategyID) {
+              state = state.copyWith(strategyName: name);
+            }
+          },
         );
-        if (!handled) rethrow;
-        return const StrategyNotRenamedAndTold();
-      }
-      if (state.strategyId == strategyID &&
-          state.source == StrategySource.cloud) {
-        // The editor title reads the open strategy's name from this state;
-        // the refreshed snapshot does not feed it back.
-        state = state.copyWith(strategyName: newName);
-        await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
-      } else {
-        ref.invalidate(cloudStrategiesProvider);
-      }
-      return const StrategyRenamed();
-    }
-
-    const library = LocalLibrary();
-    final strategy = library.storedStrategy(strategyID);
-
-    if (strategy == null) {
-      log("Strategy with ID $strategyID not found.");
-      return const StrategyNotRenamed();
-    }
-    (await const LocalLibrary().renameStrategy(strategy, newName)).orThrow();
-    if (state.strategyId == strategyID) {
-      state = state.copyWith(strategyName: newName);
-    }
-    return const StrategyRenamed();
   }
 
   Future<void> duplicateStrategy(
     String strategyID, {
     StrategySource? source,
-  }) async {
-    final resolvedSource = source ?? _resolveLibraryMutationSource();
-    if (resolvedSource == StrategySource.cloud) {
-      // The server copies everything, images included, in one transaction:
-      // a copy's images need asset rows of their own, which only the server
-      // can create for bytes that are already uploaded.
-      if (_refuseCloudChangeOffline()) return;
-      const sourceName = 'strategy:duplicate';
-      final reporter = ref.read(cloudLibraryActionReporterProvider);
-      final repository = ref.read(convexStrategyRepositoryProvider);
-      final result = await reporter.run(
-        action: () async {
-          // The server copies what it has, so an edit or image this device
-          // has not sent would be missing from the copy for good. The
-          // server refuses the same case for uploads started on other
-          // devices. Read through the container: sendCloudWork reads this
-          // provider, which may not read itself.
-          final RemoteStrategyShell shell;
-          try {
-            final sameAccount = await sendCloudWork(
-              ref.container.read,
-              strategyId: strategyID,
-            );
-            shell = await repository.fetchShell(strategyID);
-            // The copy lands in whichever library is signed in when it is
-            // asked for, so that must still be the account waited on.
-            sameAccount();
-          } on CloudWorkNotSent catch (error) {
-            reporter.showMessage(
-              cloudStrategyCopyRefusal(
-                ref.read(l10nProvider),
-                error,
-                CloudStrategyCopy.duplicate,
-              ),
-            );
-            return false;
-          }
-          try {
-            await repository.duplicateStrategy(
-              sourceStrategyPublicId: strategyID,
-              publicId: const Uuid().v4(),
-              name: "${shell.header.name} (Copy)",
-              folderPublicId: ref.read(folderProvider),
-            );
-          } on Object catch (error) {
-            // Not a failure to retry: the copy was refused whole, so nothing
-            // was made. Say why.
-            if (!isStrategyTooLargeToDuplicateError(error)) rethrow;
-            reporter.showMessage(
-              ref.read(l10nProvider).strategyMsgTooLargeToDuplicate,
-            );
-            return false;
-          }
-          return true;
-        },
-        source: sourceName,
-        failureMessage: ref.read(l10nProvider).strategyMsgDuplicateFailed,
-        showFailureMessage: true,
-        reportAuthenticationFailure: (error, stackTrace) =>
-            ref.read(authProvider.notifier).reportConvexUnauthenticated(
-                  source: sourceName,
-                  error: error,
-                  stackTrace: stackTrace,
-                ),
-      );
-      if (result.didSucceed) {
-        ref.invalidate(cloudStrategiesProvider);
-      }
-      return;
-    }
-
-    const library = LocalLibrary();
-    final originalStrategy = library.storedStrategy(strategyID);
-    if (originalStrategy == null) {
-      log("Original strategy with ID $strategyID not found.");
-      return;
-    }
-    final newPages = originalStrategy.pages
-        .map((page) => page.copyWith(id: const Uuid().v4()))
-        .toList();
-
-    final newID = const Uuid().v4();
-
-    // The copy is saved only once it has its own copy of the original's
-    // image files.
-    final int missingPictures;
-    try {
-      missingPictures = await PlacedImageProvider.copyImageFiles(
-        fromStrategyID: strategyID,
-        toStrategyID: newID,
-        pictures: [
-          for (final page in originalStrategy.pages) ...[
-            for (final image in page.imageData)
-              (id: image.pictureId, fileExtension: image.fileExtension),
-            for (final link in page.lineUpLinks)
-              for (final image in link.images)
-                (id: image.id, fileExtension: image.fileExtension),
-          ],
-        ],
-      );
-    } on FileSystemException catch (error, stackTrace) {
-      AppErrorReporter.reportWarning(
-        'Failed to copy the images of a strategy being duplicated.',
-        source: 'strategy.duplicate',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      try {
-        final images = await PlacedImageProvider.getImageFolder(newID);
-        await images.parent.delete(recursive: true);
-      } on FileSystemException {
-        // Only disk space; no strategy points at this folder.
-      }
-      ref.read(cloudLibraryActionReporterProvider).showMessage(
-            ref.read(l10nProvider).strategyMsgDuplicateImagesFailed,
+  }) =>
+      ref.read(strategyLibraryActionsProvider).duplicateStrategy(
+            strategyID,
+            source: source ?? _resolveLibraryMutationSource(),
           );
-      return;
-    }
-
-    final duplicatedStrategy = StrategyData(
-      id: newID,
-      name: "${originalStrategy.name} (Copy)",
-      mapData: originalStrategy.mapData,
-      versionNumber: originalStrategy.versionNumber,
-      lastEdited: DateTime.now(),
-      folderID: originalStrategy.folderID,
-      pages: newPages,
-      themeProfileId: originalStrategy.themeProfileId,
-      themeOverridePalette: originalStrategy.themeOverridePalette,
-    );
-
-    (await const LocalLibrary().addStrategy(duplicatedStrategy)).orThrow();
-    if (missingPictures > 0) {
-      ref.read(cloudLibraryActionReporterProvider).showMessage(
-            ref
-                .read(l10nProvider)
-                .strategyMsgDuplicatedMissingPictures(missingPictures),
-          );
-    }
-  }
 
   Future<CloudLibraryActionResult> deleteStrategy(
     String strategyID, {
     StrategySource? source,
-  }) async {
-    final resolvedSource = source ?? _resolveLibraryMutationSource();
-    if (resolvedSource == StrategySource.cloud) {
-      if (_refuseCloudChangeOffline()) {
-        return CloudLibraryActionResult.cancelled;
-      }
-      const sourceName = 'strategy:delete';
-      final result = await ref.read(cloudLibraryActionReporterProvider).run(
-            action: () async {
-              final shell = await ref
-                  .read(convexStrategyRepositoryProvider)
-                  .fetchShell(strategyID);
-              await ref.read(convexStrategyRepositoryProvider).deleteStrategy(
-                    strategyPublicId: strategyID,
-                    expectedRevision: shell.header.revision,
-                  );
-              return true;
-            },
-            source: sourceName,
-            failureMessage: ref.read(l10nProvider).strategyMsgDeleteCloudFailed,
-            reportAuthenticationFailure: (error, stackTrace) =>
-                ref.read(authProvider.notifier).reportConvexUnauthenticated(
-                      source: sourceName,
-                      error: error,
-                      stackTrace: stackTrace,
-                    ),
+  }) =>
+      ref.read(strategyLibraryActionsProvider).deleteStrategy(
+            strategyID,
+            source: source ?? _resolveLibraryMutationSource(),
+            onDeletedCloud: forgetDeletedCloudStrategy,
+            onDeletedLocal: forgetDeletedLocalStrategy,
           );
-      if (!result.didSucceed) return result;
-
-      await forgetDeletedCloudStrategy(strategyID);
-      return result;
-    }
-
-    // Its move to the cloud deletes it once its cloud copy is complete. The
-    // check and the removal run with nothing in between, so a move that
-    // starts while this delete waits is never undercut.
-    if (ref.read(movingToCloudProvider).contains(strategyID)) {
-      return CloudLibraryActionResult.failed(
-        ref.read(l10nProvider).strategyMsgDeleteWhileMoving,
-      );
-    }
-    (await const LocalLibrary().deleteStrategy(strategyID)).orThrow();
-    await forgetDeletedLocalStrategy(strategyID);
-    return CloudLibraryActionResult.succeeded;
-  }
 
   /// Removes what a deleted local strategy kept beside its record: its pin
   /// and its image files.
-  Future<void> forgetDeletedLocalStrategy(String strategyID) async {
-    await ref.read(pinnedItemsProvider.notifier).removePin(strategyID);
-
-    final directory = await strategyFoldersRoot();
-
-    final customDirectory =
-        Directory(strategyFolderPath(directory.path, strategyID));
-
-    if (!await customDirectory.exists()) return;
-
-    await customDirectory.delete(recursive: true);
-  }
+  Future<void> forgetDeletedLocalStrategy(String strategyID) => ref
+      .read(strategyLibraryActionsProvider)
+      .forgetDeletedLocalStrategy(strategyID);
 
   /// Lets go of what this device keeps for a cloud strategy the server has
   /// deleted.
-  Future<void> forgetDeletedCloudStrategy(String strategyID) async {
-    // Unsent edits to a strategy the user just deleted can never land.
-    await ref
-        .read(strategyOpQueueProvider.notifier)
-        .discardDeletedStrategy(strategyID);
-    await ref
-        .read(cloudMediaUploadQueueProvider.notifier)
-        .clearJobsForStrategy(strategyID);
-    await ref.read(pinnedItemsProvider.notifier).removePin(strategyID);
-    ref.invalidate(cloudStrategiesProvider);
-  }
+  Future<void> forgetDeletedCloudStrategy(String strategyID) => ref
+      .read(strategyLibraryActionsProvider)
+      .forgetDeletedCloudStrategy(strategyID);
 
   Future<void> saveToHive(String id) async {
     if (_currentStrategyIsCloud()) {
@@ -2662,66 +2321,12 @@ class StrategyProvider extends Notifier<StrategyState> {
     required String strategyID,
     required String? parentID,
     StrategySource? source,
-  }) async {
-    final resolvedSource = source ?? _resolveLibraryMutationSource();
-    if (resolvedSource == StrategySource.cloud) {
-      if (_refuseCloudChangeOffline()) {
-        return CloudLibraryActionResult.cancelled;
-      }
-      const sourceName = 'strategy:move';
-      final result = await ref.read(cloudLibraryActionReporterProvider).run(
-            action: () async {
-              final shell = await ref
-                  .read(convexStrategyRepositoryProvider)
-                  .fetchShell(strategyID);
-              await ref.read(convexStrategyRepositoryProvider).moveStrategy(
-                    strategyPublicId: strategyID,
-                    folderPublicId: parentID,
-                    expectedRevision: shell.header.revision,
-                  );
-              return true;
-            },
-            source: sourceName,
-            failureMessage: ref.read(l10nProvider).strategyMsgMoveCloudFailed,
-            showFailureMessage: true,
-            reportAuthenticationFailure: (error, stackTrace) =>
-                ref.read(authProvider.notifier).reportConvexUnauthenticated(
-                      source: sourceName,
-                      error: error,
-                      stackTrace: stackTrace,
-                    ),
+  }) =>
+      ref.read(strategyLibraryActionsProvider).moveToFolder(
+            strategyID: strategyID,
+            parentID: parentID,
+            source: source ?? _resolveLibraryMutationSource(),
           );
-      if (!result.didSucceed) return result;
-
-      ref.invalidate(cloudStrategiesProvider);
-      return result;
-    }
-    const library = LocalLibrary();
-    final strategy = library.storedStrategy(strategyID);
-
-    if (strategy != null) {
-      (await const LocalLibrary().moveStrategy(strategy, parentID)).orThrow();
-      return CloudLibraryActionResult.succeeded;
-    } else {
-      log("Strategy with ID $strategyID not found.");
-      return CloudLibraryActionResult.failed(
-        ref.read(l10nProvider).strategyMsgMoveFailed,
-      );
-    }
-  }
-}
-
-/// The name a new strategy gets when the user doesn't type one: the map's
-/// name, with the first free number appended if that name is already taken.
-@visibleForTesting
-String autoStrategyName(MapValue map, Iterable<String> existingNames) {
-  final base = Maps.displayName(map);
-  final taken = existingNames.map((name) => name.trim().toLowerCase()).toSet();
-  if (!taken.contains(base.toLowerCase())) return base;
-  for (var n = 2;; n++) {
-    final candidate = '$base $n';
-    if (!taken.contains(candidate.toLowerCase())) return candidate;
-  }
 }
 
 /// The pages either side of [pageId] in [strategy] as saved, or null where
@@ -2776,28 +2381,6 @@ final class PageNotDeleted extends PageDeleteAnswer {
 
 final class PageDeleteRefused extends PageDeleteAnswer {
   const PageDeleteRefused(this.why);
-
-  final EditRefused why;
-}
-
-sealed class StrategyRenameAnswer {
-  const StrategyRenameAnswer();
-}
-
-final class StrategyRenamed extends StrategyRenameAnswer {
-  const StrategyRenamed();
-}
-
-final class StrategyNotRenamed extends StrategyRenameAnswer {
-  const StrategyNotRenamed();
-}
-
-final class StrategyNotRenamedAndTold extends StrategyRenameAnswer {
-  const StrategyNotRenamedAndTold();
-}
-
-final class StrategyRenameRefused extends StrategyRenameAnswer {
-  const StrategyRenameRefused(this.why);
 
   final EditRefused why;
 }
