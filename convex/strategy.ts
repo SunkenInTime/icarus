@@ -17,6 +17,7 @@ import {
 import {
   deleterNamesOf,
   elementsOnPages,
+  getPageContent,
   hasTrashedPages,
   getStrategyByPublicId,
   lineupsOnPages,
@@ -39,7 +40,6 @@ import {
   serializeStrategyHeader,
   serializeTrashedPageEntry,
 } from "./lib/snapshotSerialization";
-import { internalError } from "./lib/errors";
 import { readContentVersion } from "./lib/contentVersions";
 import {
   fullStrategySnapshotValidator,
@@ -47,20 +47,6 @@ import {
   strategyHeaderValidator,
   strategyShellValidator,
 } from "./lib/publicValidators";
-
-async function getPageContent(
-  ctx: QueryCtx,
-  pageId: Id<"pages">,
-): Promise<Doc<"pageContents">> {
-  const rows = await ctx.db
-    .query("pageContents")
-    .withIndex("by_pageId", (q) => q.eq("pageId", pageId))
-    .take(2);
-  if (rows.length !== 1) {
-    throw internalError("Each page must have exactly one page content row.");
-  }
-  return rows[0]!;
-}
 
 export const getShell = query({
   args: {

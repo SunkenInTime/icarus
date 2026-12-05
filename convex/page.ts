@@ -3,8 +3,12 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { assertCallerIsAccount, assertStrategyReadable } from "./lib/auth";
 import { elementFieldLevelArg } from "./lib/elementFields";
-import { getPageByPublicId, getStrategyByPublicId } from "./lib/entities";
-import { errorWithCode, internalError } from "./lib/errors";
+import {
+  getPageByPublicId,
+  getPageContent,
+  getStrategyByPublicId,
+} from "./lib/entities";
+import { errorWithCode } from "./lib/errors";
 import {
   collectReferencedAssetIds,
   getViewerAssetForStrategy,
@@ -59,17 +63,6 @@ async function readablePage(
   return { strategy, page };
 }
 
-async function pageContentOf(ctx: QueryCtx, page: Doc<"pages">) {
-  const pageContents = await ctx.db
-    .query("pageContents")
-    .withIndex("by_pageId", (q) => q.eq("pageId", page._id))
-    .take(2);
-  if (pageContents.length !== 1) {
-    throw internalError("Each page must have exactly one page content row.");
-  }
-  return pageContents[0]!;
-}
-
 /// The images [elements] and [lineups] show, as a viewer of [strategy] gets
 /// them.
 async function viewerAssets(
@@ -104,7 +97,7 @@ export const getSnapshot = query({
   handler: async (ctx, args) => {
     const { strategy, page } = await readablePage(ctx, args);
     const [content, elements, lineups] = await Promise.all([
-      pageContentOf(ctx, page),
+      getPageContent(ctx, page._id),
       ctx.db
         .query("elements")
         .withIndex("by_pageId", (q) => q.eq("pageId", page._id))
@@ -158,7 +151,7 @@ export const getFrame = query({
   handler: async (ctx, args) => {
     const { strategy, page } = await readablePage(ctx, args);
     const [content, lineups] = await Promise.all([
-      pageContentOf(ctx, page),
+      getPageContent(ctx, page._id),
       ctx.db
         .query("lineups")
         .withIndex("by_pageId", (q) => q.eq("pageId", page._id))

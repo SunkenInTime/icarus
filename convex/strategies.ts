@@ -25,7 +25,10 @@ import {
   getStrategyByPublicId,
   livePagesQuery,
   isListed,
+  libraryScopeValidator,
   listedStrategiesInFolder,
+  matchesScope,
+  type LibraryScope,
 } from "./lib/entities";
 import {
   assertSupportedCloudProtocol,
@@ -51,8 +54,6 @@ import {
   strategySummaryValidator,
 } from "./lib/publicValidators";
 
-type StrategyScope = "owned" | "shared" | "all";
-
 type StrategyCreateInput = {
   publicId: string;
   name: string;
@@ -70,24 +71,6 @@ type InitialPageInput = {
   isAttack: boolean;
   settings?: Doc<"pageContents">["settings"];
 };
-
-const strategyScopeValidator = v.optional(
-  v.union(v.literal("owned"), v.literal("shared"), v.literal("all")),
-);
-
-function matchesScope(
-  ownerId: Id<"users">,
-  userId: Id<"users">,
-  scope: StrategyScope,
-): boolean {
-  if (scope === "all") {
-    return true;
-  }
-  if (scope === "owned") {
-    return ownerId === userId;
-  }
-  return ownerId !== userId;
-}
 
 async function summarizeStrategies(
   ctx: QueryCtx,
@@ -237,7 +220,7 @@ async function listStrategiesInFolder(
   ctx: QueryCtx,
   folderId: Id<"folders"> | undefined,
   userId: Id<"users">,
-  scope: StrategyScope,
+  scope: LibraryScope,
 ) {
   let candidates: Doc<"strategies">[];
   if (folderId !== undefined) {
@@ -412,7 +395,7 @@ async function createStrategyWithInitialPageRecord(
 export const listForFolder = query({
   args: {
     folderPublicId: v.optional(v.string()),
-    scope: strategyScopeValidator,
+    scope: libraryScopeValidator,
     includeAgentTypes: v.optional(v.boolean()),
   },
   returns: v.array(strategySummaryValidator),
