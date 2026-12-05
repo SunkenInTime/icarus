@@ -90,6 +90,12 @@ StrategyOp _behind(StrategyOp predecessor, StrategyOp successor) =>
     };
 
 OldRecordTranslation translateOldRecord(DurableOutboxRecord record) {
+  if (record.isRetiredLineup) {
+    return OldRecordNotTranslated(
+      '${record.pending.op.opId} is a lineup in the cloud format from '
+      'before one row per lineup',
+    );
+  }
   final ops = <StrategyOp>[];
   for (final op in [
     record.pending.op,

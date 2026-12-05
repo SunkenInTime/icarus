@@ -511,18 +511,17 @@ class CloudMediaUploadQueueNotifier
         'The strategy reference outbox contains unreadable saved work.',
       );
     }
-    final pendingOps = <StrategyOp>[
-      for (final record in durableOps.records)
-        if (record.accountId == accountId &&
-            record.strategyPublicId == strategyPublicId) ...[
-          record.pending.op,
-          if (record.successorPending case final successor?) successor.op,
-        ],
-    ];
+    final records = durableOps.records
+        .where(
+          (record) =>
+              record.accountId == accountId &&
+              record.strategyPublicId == strategyPublicId,
+        )
+        .toList(growable: false);
     final unqueued = staged
         .where(
-          (job) => !pendingOps.any(
-            (op) => _opReferencesAsset(op, job.assetPublicId),
+          (job) => !records.any(
+            (record) => _recordReferencesAsset(record, job.assetPublicId),
           ),
         )
         .toList(growable: false);
@@ -1365,12 +1364,7 @@ class CloudMediaUploadQueueNotifier
       (record) =>
           record.accountId == job.accountId &&
           record.strategyPublicId == job.strategyPublicId &&
-          (_opReferencesAsset(record.pending.op, job.assetPublicId) ||
-              (record.successorPending != null &&
-                  _opReferencesAsset(
-                    record.successorPending!.op,
-                    job.assetPublicId,
-                  ))),
+          _recordReferencesAsset(record, job.assetPublicId),
     );
   }
 
@@ -1482,29 +1476,13 @@ class CloudMediaUploadQueueNotifier
     if (staged.isEmpty) return;
 
     final durableOps = ref.read(durableStrategyOutboxStoreProvider).load();
-    final pendingOps =
-        <({String accountId, String strategyPublicId, StrategyOp op})>[
-      for (final record in durableOps.records) ...[
-        (
-          accountId: record.accountId,
-          strategyPublicId: record.strategyPublicId,
-          op: record.pending.op,
-        ),
-        if (record.successorPending case final successor?)
-          (
-            accountId: record.accountId,
-            strategyPublicId: record.strategyPublicId,
-            op: successor.op,
-          ),
-      ],
-    ];
     final readyFromDurableOps = staged
         .where(
-          (job) => pendingOps.any(
-            (pending) =>
-                pending.accountId == accountId &&
-                pending.strategyPublicId == job.strategyPublicId &&
-                _opReferencesAsset(pending.op, job.assetPublicId),
+          (job) => durableOps.records.any(
+            (record) =>
+                record.accountId == accountId &&
+                record.strategyPublicId == job.strategyPublicId &&
+                _recordReferencesAsset(record, job.assetPublicId),
           ),
         )
         .toList(growable: false);
@@ -1641,6 +1619,21 @@ class CloudMediaUploadQueueNotifier
         _canvasAheadOn(job.strategyPublicId);
   }
 
+  bool _recordReferencesAsset(
+    DurableOutboxRecord record,
+    String assetPublicId,
+  ) =>
+      (record.retiredRawOp != null
+          ? _jsonContainsAssetId(record.retiredRawOp!['payload'], assetPublicId)
+          : _opReferencesAsset(record.pending.op, assetPublicId)) ||
+      (record.retiredRawSuccessorOp != null
+          ? _jsonContainsAssetId(
+              record.retiredRawSuccessorOp!['payload'],
+              assetPublicId,
+            )
+          : (record.successorPending != null &&
+              _opReferencesAsset(record.successorPending!.op, assetPublicId)));
+
   bool _opReferencesAsset(StrategyOp op, String assetPublicId) => switch (op) {
         ElementAddOp(:final elementPublicId, :final payload) =>
           _pictureOf(elementPublicId, payload.toJson()) == assetPublicId,
@@ -1769,10 +1762,7 @@ class CloudMediaUploadQueueNotifier
     final durableReference = durable.records.any((record) =>
         record.accountId == job.accountId &&
         record.strategyPublicId == job.strategyPublicId &&
-        (_opReferencesAsset(record.pending.op, job.assetPublicId) ||
-            (record.successorPending != null &&
-                _opReferencesAsset(
-                    record.successorPending!.op, job.assetPublicId))));
+        _recordReferencesAsset(record, job.assetPublicId));
     return durableReference;
   }
 

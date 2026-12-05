@@ -382,15 +382,17 @@ void main() {
       isFalse,
     );
     for (final kind in ['lineupLink', 'lineup']) {
+      final raw = {
+        'opId': 'op',
+        'type': 'lineup.add',
+        'lineupPublicId': 'k1',
+        'pagePublicId': 'p',
+        'payload': {...payload, 'kind': kind},
+        'sortIndex': 0,
+      };
+      expect(isRetiredCloudLineupOpJson(raw), isTrue, reason: kind);
       expect(
-        () => decodeStrategyOp({
-          'opId': 'op',
-          'type': 'lineup.add',
-          'lineupPublicId': 'k1',
-          'pagePublicId': 'p',
-          'payload': {...payload, 'kind': kind},
-          'sortIndex': 0,
-        }),
+        () => decodeStrategyOp(raw),
         throwsFormatException,
         reason: kind,
       );

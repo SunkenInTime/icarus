@@ -316,6 +316,25 @@ bool isRetiredCloudLineupOp(StrategyOp op) => switch (op) {
       _ => false,
     };
 
+bool isRetiredCloudLineupOpJson(Map<String, dynamic> json) {
+  final type = json['type'];
+  if (type != 'lineup.add' &&
+      type != 'lineup.patch' &&
+      type != 'lineup.delete' &&
+      type != 'lineup.reorder') {
+    return false;
+  }
+  final id = json['lineupPublicId'];
+  if (id is String && _retiredLineupKey.hasMatch(id)) return true;
+  if (type == 'lineup.add' || type == 'lineup.patch') {
+    final payload = json['payload'];
+    if (payload is Map && payload['kind'] != cloudLineupsPayloadKind) {
+      return true;
+    }
+  }
+  return false;
+}
+
 final _retiredLineupKey = RegExp(r'^lineup(Origin|Landing|Link):');
 
 ({

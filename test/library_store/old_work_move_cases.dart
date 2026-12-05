@@ -1678,6 +1678,108 @@ void main() {
       expect(container.read(strategyOpQueueProvider).loadIssues, isEmpty);
       expect(container.read(strategyOpQueueProvider).outboxIsReliable, isTrue);
     });
+
+    test(
+        'retired pre-group lineup adds and patches load into attention, keep '
+        'their raw op, do not translate, and can be discarded', () async {
+      final at = DateTime.utc(2026, 11, 20).toIso8601String();
+      final addOp = <String, dynamic>{
+        'opId': 'retired-add',
+        'type': 'lineup.add',
+        'lineupPublicId': 'k1',
+        'pagePublicId': pageId,
+        'payload': {
+          'kind': 'lineupOrigin',
+          'payloadVersion': 1,
+          'data': {'id': 'k1'},
+        },
+        'sortIndex': 0,
+      };
+      final patchOp = <String, dynamic>{
+        'opId': 'retired-patch',
+        'type': 'lineup.patch',
+        'lineupPublicId': 'k2',
+        'pagePublicId': pageId,
+        'payload': {
+          'kind': 'lineupLink',
+          'payloadVersion': 1,
+          'data': {'id': 'k2'},
+        },
+        'expectedLineupRevision': 2,
+      };
+      final addKey = DurableOutboxRecord.createStorageKey(
+        accountId: 'account-a',
+        strategyPublicId: strategyId,
+        entityKey: const EntitySyncKey.lineup(pageId, 'k1'),
+      );
+      final patchKey = DurableOutboxRecord.createStorageKey(
+        accountId: 'account-a',
+        strategyPublicId: strategyId,
+        entityKey: const EntitySyncKey.lineup(pageId, 'k2'),
+      );
+      final outbox = MemoryDurableStrategyOutboxStore({
+        addKey: {
+          'outboxVersion': durableOutboxRecordVersion,
+          'accountId': 'account-a',
+          'strategyPublicId': strategyId,
+          'entityKey': '${const EntitySyncKey.lineup(pageId, 'k1')}',
+          'clientId': 'old-client',
+          'opId': 'retired-add',
+          'op': addOp,
+          'attempts': 1,
+          'status': DurableOutboxStatus.queued.name,
+          'createdAt': at,
+          'updatedAt': at,
+        },
+        patchKey: {
+          'outboxVersion': durableOutboxRecordVersion,
+          'accountId': 'account-a',
+          'strategyPublicId': strategyId,
+          'entityKey': '${const EntitySyncKey.lineup(pageId, 'k2')}',
+          'clientId': 'old-client',
+          'opId': 'retired-patch',
+          'op': patchOp,
+          'attempts': 1,
+          'status': DurableOutboxStatus.queued.name,
+          'createdAt': at,
+          'updatedAt': at,
+        },
+      });
+      final loaded = outbox.load();
+      expect(loaded.issues, isEmpty);
+      expect(loaded.records, hasLength(2));
+      for (final record in loaded.records) {
+        expect(record.isRetiredLineup, isTrue);
+        expect(translateOldRecord(record), isA<OldRecordNotTranslated>());
+      }
+      expect(
+        loaded.records
+            .firstWhere((r) => r.storageKey == addKey)
+            .toJson()['op'],
+        addOp,
+      );
+      expect(
+        loaded.records
+            .firstWhere((r) => r.storageKey == patchKey)
+            .toJson()['op'],
+        patchOp,
+      );
+
+      final container = _oldQueueOver(outbox);
+      addTearDown(container.dispose);
+      final queue = container.read(strategyOpQueueProvider.notifier)
+        ..setCurrentAccount('account-a');
+      final state = container.read(strategyOpQueueProvider);
+      expect(state.loadIssues, isEmpty);
+      expect(state.outboxIsReliable, isTrue);
+      final summary = state.accountOutbox.strategies[strategyId]!;
+      expect(summary.attentionCount, 2);
+      expect(summary.queuedCount, 0);
+
+      await queue.discardDeletedStrategy(strategyId);
+      expect(outbox.values, isEmpty);
+      expect(container.read(strategyOpQueueProvider).outboxIsReliable, isTrue);
+    });
   });
 }
 
