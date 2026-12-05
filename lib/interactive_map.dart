@@ -1,5 +1,3 @@
-// ignore_for_file: prefer_const_constructors
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/widgets/asset_svg.dart';
@@ -254,7 +252,7 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                     center: Alignment.center,
                     radius: 1.5,
                     colors: [
-                      Color(0xff18181b),
+                      const Color(0xff18181b),
                       ShadTheme.of(context).colorScheme.background,
                     ],
                   ),
@@ -477,7 +475,7 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                         child: ExcludeFocus(
                                           excluding: !canEditPages,
                                           child: transitionPresentation.hideView
-                                              ? SizedBox.shrink()
+                                              ? const SizedBox.shrink()
                                               : Opacity(
                                                   opacity: ref
                                                           .watch(
@@ -488,7 +486,7 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                                   child: ConeCoverageScope(
                                                       coverage: _cones,
                                                       child:
-                                                          PlacedWidgetBuilder()),
+                                                          const PlacedWidgetBuilder()),
                                                 ),
                                         ),
                                       ),
@@ -507,10 +505,10 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                       ),
                                       Positioned.fill(
                                         child: transitionPresentation.hideView
-                                            ? IgnorePointer(
+                                            ? const IgnorePointer(
                                                 child: LineUpOverlay(),
                                               )
-                                            : SizedBox.shrink(),
+                                            : const SizedBox.shrink(),
                                       ),
                                       Positioned.fill(
                                         child: transitionPresentation.active
@@ -518,9 +516,9 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                                 child: ConeCoverageScope(
                                                     coverage: _cones,
                                                     child:
-                                                        PageTransitionOverlay()),
+                                                        const PageTransitionOverlay()),
                                               )
-                                            : SizedBox.shrink(),
+                                            : const SizedBox.shrink(),
                                       ),
                                       Positioned.fill(
                                         child: transitionPresentation
@@ -530,8 +528,9 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                                         .preparing
                                             ? ConeCoverageScope(
                                                 coverage: _cones,
-                                                child: TemporaryWidgetBuilder())
-                                            : SizedBox.shrink(),
+                                                child:
+                                                    const TemporaryWidgetBuilder())
+                                            : const SizedBox.shrink(),
                                       ),
                                       Positioned.fill(
                                         // Nested Consumer so the per-frame fade-in
@@ -559,7 +558,7 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                                     flipX: !isAttack,
                                                     flipY: !isAttack,
                                                     child:
-                                                        InteractivePainter()),
+                                                        const InteractivePainter()),
                                               ),
                                             );
                                           },

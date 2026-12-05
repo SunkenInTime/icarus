@@ -319,6 +319,77 @@ export function checkTestEntrypointCounts(root = DEFAULT_ROOT) {
   return violations;
 }
 
+const DART_SUPPRESSION_ALLOWLIST = new Map([
+  ["lib/hive/hive_adapters.dart", new Set(["unused_import", "unnecessary_import", "deprecated_member_use_from_same_package"])],
+  ["lib/library_rows/strategy_as_rows.dart", new Set(["deprecated_member_use_from_same_package"])],
+  ["lib/library_store/library_migration.dart", new Set(["deprecated_member_use_from_same_package"])],
+  ["lib/strategy/strategy_import_export.dart", new Set(["deprecated_member_use", "deprecated_member_use_from_same_package"])],
+  ["lib/strategy/strategy_migrator.dart", new Set(["deprecated_member_use", "deprecated_member_use_from_same_package"])],
+  ["lib/strategy/strategy_models.dart", new Set(["deprecated_member_use", "deprecated_member_use_from_same_package"])],
+  ["lib/providers/strategy_provider.dart", new Set(["deprecated_member_use_from_same_package"])],
+  ["lib/services/text_input_trace.dart", new Set(["deprecated_member_use"])],
+  ["lib/dev/drive/drive.dart", new Set(["depend_on_referenced_packages", "invalid_use_of_protected_member"])],
+]);
+
+export function checkLintSuppressions(root = DEFAULT_ROOT) {
+  const violations = [];
+  const dartFiles = [
+    ...walkFiles(root, "lib", (p) =>
+      p.endsWith(".dart") &&
+      !p.endsWith(".g.dart") &&
+      !p.startsWith("lib/l10n/") &&
+      !p.startsWith("lib/collab/generated/"),
+    ),
+    ...walkFiles(root, "packages/icarus_library/lib", (p) =>
+      p.endsWith(".dart") && !p.endsWith(".g.dart"),
+    ),
+  ];
+
+  for (const rel of dartFiles) {
+    const allowed = DART_SUPPRESSION_ALLOWLIST.get(rel);
+    const lines = readFileSync(join(root, rel), "utf8").split(/\r?\n/);
+    for (let i = 0; i < lines.length; i += 1) {
+      const m = lines[i].match(/\/\/\s*(ignore(?:_for_file)?):\s*([^\r\n]+)/);
+      if (!m) continue;
+      const kind = m[1];
+      const codes = m[2]
+        .split(",")
+        .map((c) => c.trim())
+        .filter((c) => c.length > 0 && !c.startsWith("type="));
+      for (const code of codes) {
+        if (!allowed?.has(code)) {
+          violations.push(
+            `${rel}:${i + 1}: disallowed lint suppression '// ${kind}: ${code}'; fix the underlying lint instead of suppressing it`,
+          );
+        }
+      }
+    }
+  }
+
+  const tsFiles = [
+    ...walkFiles(root, "convex", (p) =>
+      /\.(?:ts|tsx|js|mjs|cjs)$/.test(p) &&
+      !p.startsWith("convex/_generated/") &&
+      !p.endsWith(".typecheck.ts"),
+    ),
+    ...walkFiles(root, "presence/src", (p) => /\.(?:ts|tsx|js|mjs|cjs)$/.test(p)),
+  ];
+
+  for (const rel of tsFiles) {
+    const lines = readFileSync(join(root, rel), "utf8").split(/\r?\n/);
+    for (let i = 0; i < lines.length; i += 1) {
+      const m = lines[i].match(/(?:\/\/|\/\*)\s*(@ts-ignore|@ts-nocheck|@ts-expect-error|eslint-disable(?:-[a-z-]+)?)\b/);
+      if (m) {
+        violations.push(
+          `${rel}:${i + 1}: disallowed suppression '${m[1]}'; fix the type or lint error instead of suppressing it`,
+        );
+      }
+    }
+  }
+
+  return violations;
+}
+
 export function runAllChecks(root = DEFAULT_ROOT) {
   return [
     ...checkHiveReadsBoundary(root),
@@ -327,6 +398,7 @@ export function runAllChecks(root = DEFAULT_ROOT) {
     ...checkConvexArchitecture(root),
     ...checkImportLayers(root),
     ...checkCrossTestMainImports(root),
+    ...checkLintSuppressions(root),
     ...checkFileSizes(root),
     ...checkTestEntrypointCounts(root),
   ];

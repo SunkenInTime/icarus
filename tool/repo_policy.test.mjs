@@ -8,6 +8,7 @@ import {
   checkCrossTestMainImports,
   checkHiveReadsBoundary,
   checkImportLayers,
+  checkLintSuppressions,
   runAllChecks,
 } from "./repo_policy.mjs";
 
@@ -65,6 +66,34 @@ test("checkCrossTestMainImports flags untagged test-to-test main() replay", () =
     assert.equal(found.length, 2);
     assert.match(found[0], /test\/a2_test\.dart/);
     assert.match(found[1], /test\/a_test\.dart/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("checkLintSuppressions rejects unallowlisted Dart and TS suppressions", () => {
+  const dir = makeTempRepo({
+    "lib/widgets/foo.dart":
+      "// ignore_for_file: prefer_const_constructors\n" +
+      "// ignore: avoid_print\n" +
+      "void f() {}\n",
+    "lib/collab/generated/ok.dart":
+      "// ignore_for_file: prefer_const_constructors\n",
+    "convex/bad.ts":
+      "// @ts-ignore\n" +
+      "/* eslint-disable */\n" +
+      "export const x = 1;\n",
+    "convex/lib/ok.typecheck.ts":
+      "// @ts-expect-error negative type test\n" +
+      "export const y = 1;\n",
+  });
+  try {
+    const found = checkLintSuppressions(dir);
+    assert.equal(found.length, 4);
+    assert.match(found[0], /lib\/widgets\/foo\.dart:1.*prefer_const_constructors/);
+    assert.match(found[1], /lib\/widgets\/foo\.dart:2.*avoid_print/);
+    assert.match(found[2], /convex\/bad\.ts:1.*@ts-ignore/);
+    assert.match(found[3], /convex\/bad\.ts:2.*eslint-disable/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

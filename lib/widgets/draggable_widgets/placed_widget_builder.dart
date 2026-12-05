@@ -1,5 +1,3 @@
-// ignore_for_file: prefer_const_constructors, prefer_const_literals_to_create_immutables
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/ability_vision.dart';
@@ -1276,9 +1274,9 @@ class LineUpOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
+    return const Stack(
       clipBehavior: Clip.none,
-      children: const [
+      children: [
         Positioned.fill(child: LineUpLinePainter()),
         _LineUpAgents(),
         _LineUpAbilities(),
