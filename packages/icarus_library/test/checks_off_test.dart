@@ -1,3 +1,6 @@
+@Tags(['stress'])
+library;
+
 import 'package:icarus_library/icarus_library.dart';
 import 'package:test/test.dart';
 

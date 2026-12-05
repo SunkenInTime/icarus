@@ -227,6 +227,15 @@ void main() {
   final seeds = int.tryParse(environment['SHOWN_MODEL_SEEDS'] ?? '') ?? 300;
   final steps = int.tryParse(environment['SHOWN_MODEL_STEPS'] ?? '') ?? 120;
 
+  test('smoke: digest-reusing page take matches from-scratch take', () {
+    final checked = shownTakesChecked;
+    shownTakesChecked = false;
+    addTearDown(() => shownTakesChecked = checked);
+    for (var seed = 1; seed <= 10; seed++) {
+      runSeed(seed, 80);
+    }
+  });
+
   test('a page taken with this run\'s digests is the page taken from '
       'scratch, whatever the server did between results', () {
     final checked = shownTakesChecked;
@@ -269,5 +278,5 @@ void main() {
         stdout.writeln('$key: $value');
       }
     }
-  });
+  }, tags: 'stress');
 }

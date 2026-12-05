@@ -3278,6 +3278,15 @@ void main() {
     });
   }
 
+  test('smoke: random interleavings keep every edit and end where the user '
+      'meant', () {
+    for (final seed in const [1, 2, 3, 4]) {
+      if (known.containsKey(seed)) continue;
+      runSeed(seed, 80, folding: true);
+      runSeed(seed, 80, folding: false);
+    }
+  });
+
   test('random interleavings keep every edit and end where the user meant', () {
     reached.clear();
     final picked = one == null
@@ -3301,7 +3310,7 @@ void main() {
         if ((reached[what] ?? 0) < least)
           '$what: ${reached[what] ?? 0} of $least',
     ], isEmpty);
-  });
+  }, tags: 'stress');
 }
 
 Set<String> pagesLeftBy(List<RowDecision> decisions) {

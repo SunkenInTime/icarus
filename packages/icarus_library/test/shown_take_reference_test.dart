@@ -20,6 +20,22 @@ void main() {
     shownTakesChecked = checked;
   });
 
+  test('smoke: checked and unchecked shown take agree on representative seeds', () {
+    shownTakesChecked = false;
+    for (var seed = 1; seed <= 5; seed++) {
+      model.runSeed(seed, 80);
+      expect(checks.problems, isEmpty, reason: 'seed $seed');
+    }
+    final scenario = arrival.Scenario(1)..build();
+    for (final order in arrival.orders(scenario.facts)) {
+      final delivery = arrival.Delivery(scenario.start);
+      for (final fact in order) {
+        delivery.deliver(fact);
+      }
+    }
+    expect(checks.problems, isEmpty);
+  });
+
   test('over the shown take model, every page take gives the shown results '
       'today\'s take gives, and every decision it made but those for rows '
       'whose page, revision and life did not change', () {
@@ -38,7 +54,7 @@ void main() {
     expect(seeds, greaterThan(0));
     expect(checks.pageTakes, greaterThan(seeds * 80));
     expect(checks.unchangedDropped, greaterThan(seeds * 260));
-  });
+  }, tags: 'stress');
 
   test('over the arrival-order model, every page take gives the shown '
       'results today\'s take gives, and every decision it made but those for '
@@ -61,5 +77,5 @@ void main() {
     );
     expect(checks.pageTakes, greaterThan(130000));
     expect(checks.unchangedDropped, greaterThan(150000));
-  });
+  }, tags: 'stress');
 }

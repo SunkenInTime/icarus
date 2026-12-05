@@ -250,8 +250,8 @@ jobs:
           lane integrity '^(lib/hive/|lib/migrations/|lib/strategy/|lib/domain/|lib/library_rows/|packages/icarus_library/lib/|lib/collab/(cloud_lineup_rows|cloud_payload_upgrade|collab_models)\.dart$|test/library_rows/|tool/check_library_rows\.mjs$|lib/main\.dart$|lib/startup/hive_store_launch\.dart$|lib/services/(archive_manifest|strategy_folders|image_file_name)\.dart$|lib/collab/(cloud_library_copy|pending_media_bytes_store)\.dart$|lib/providers/collab/move_to_cloud_provider\.dart$|pubspec\.(yaml|lock)$|lib/providers/(strategy_provider|strategy_page|strategy_page_session_provider|strategy_settings_provider|folder_provider|user_preferences_provider|agent_provider|ability_provider|drawing_provider|image_provider|text_provider|utility_provider)\.dart$|lib/const/(placed_classes|drawing_element|bounding_box|line_provider|json_converters|hive_boxes)\.dart$|lib/collab/durable_[a-z_]*outbox\.dart$|test/fixtures/(strategy_integrity|local_library_bytes|library_writes)/|test/(local_library_bytes|local_library_order|local_library_only_writer|strategy_integrity|canvas_compatibility_fixture|strategy_folder_import|strategy_import_version_guard|strategy_folders|image_file_name)_test\.dart$|test/hive_[a-z_]*_test\.dart$|test/[a-z_]*_migration_test\.dart$|test/durable_[a-z_]*_version_test\.dart$|test/desktop_[a-z0-9_]*_test_support\.dart$|test/providers/move_to_cloud_provider_test\.dart$|tool/generate_canvas_compatibility_fixture\.dart$)|\.g\.dart$' guarded
           lane library '^(packages/icarus_library/|tool/library_parity/|convex/(ops|schema|users|test\.setup)\.ts$|convex/lib/|package(-lock)?\.json$|\.fvmrc$|lib/strategy/strategy_cloud_migration\.dart$|lib/collab/(collab_models|cloud_lineup_rows|cloud_media_models|cloud_payload_upgrade)\.dart$|lib/const/(placed_classes|map_doors|drawing_element|line_provider|json_converters)\.dart$|lib/providers/(drawing_provider|strategy_page)\.dart$|test/fixtures/strategy_integrity/|test/library_parity_samples_test\.dart$)' guarded
 
-  # Runs on every PR and push, whatever the ci: line names: no PR adds a
-  # comment to a file beyond tool/comment_baseline.json.
+  # Runs on every PR and push, whatever the ci: line names: checks comment
+  # baseline, import layer boundaries, architecture rules, and test/file limits.
   comments:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -265,10 +265,12 @@ jobs:
         with:
           node-version: 22
 
-      - name: Check Comments Against The Baseline
+      - name: Check Comments And Repo Policy
         run: |
           node --test tool/comments.test.mjs
           node tool/comments.mjs check
+          node --test tool/repo_policy.test.mjs
+          node tool/repo_policy.mjs check
 
   analyze:
     needs: changes
@@ -292,6 +294,8 @@ jobs:
         run: node tool/check_convex_web_replay.mjs
 
       - uses: ./.github/actions/setup-flutter
+        with:
+          sqlite3: 'false'
 
       - name: Analyze
         run: fvm flutter analyze --no-fatal-infos
@@ -299,11 +303,11 @@ jobs:
       - name: Check Bundled Wall Heights
         run: fvm dart run tool/check_bundled_wall_heights.dart
 
-  library:
+  library-fast:
     needs: changes
     if: needs.changes.outputs.library == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 15
     steps:
       - name: Checkout Tested Commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -311,11 +315,9 @@ jobs:
           ref: ${{ env.TESTED_SHA }}
 
       - uses: ./.github/actions/setup-flutter
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
-          cache: npm
+          app-deps: 'false'
+          sqlite3: 'false'
 
       - name: Get The Library Package's Dependencies
         working-directory: packages/icarus_library
@@ -325,17 +327,95 @@ jobs:
         with:
           package-dir: packages/icarus_library
 
-      - name: Analyze And Test The Library Package
+      - name: Analyze And Run Fast Library Tests
         working-directory: packages/icarus_library
         run: |
           fvm dart analyze --fatal-infos
-          fvm dart test --exclude-tags timing
-          fvm dart test --tags timing --concurrency 1
-          fvm dart test -p chrome test/indexed_db
+          fvm dart test --exclude-tags timing,stress
 
-      - name: Read Damaged Rows Compiled To JavaScript
+  library-durability:
+    needs: changes
+    if: needs.changes.outputs.library == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Tested Commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.TESTED_SHA }}
+
+      - uses: ./.github/actions/setup-flutter
+        with:
+          app-deps: 'false'
+          sqlite3: 'false'
+
+      - name: Get The Library Package's Dependencies
         working-directory: packages/icarus_library
-        run: fvm dart test -p node test/store_corruption_test.dart
+        run: fvm dart pub get
+
+      - uses: ./.github/actions/sqlite3-library
+        with:
+          package-dir: packages/icarus_library
+
+      - name: Run Library Stress And Timing Suites
+        working-directory: packages/icarus_library
+        run: |
+          fvm dart test --tags stress
+          fvm dart test --tags timing --concurrency 1
+
+  library-web:
+    needs: changes
+    if: needs.changes.outputs.library == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Tested Commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.TESTED_SHA }}
+
+      - uses: ./.github/actions/setup-flutter
+        with:
+          app-deps: 'false'
+          sqlite3: 'false'
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Get The Library Package's Dependencies
+        working-directory: packages/icarus_library
+        run: fvm dart pub get
+
+      - name: Test IndexedDB Engine And JS Corruption Recovery
+        working-directory: packages/icarus_library
+        run: |
+          fvm dart test -p chrome test/indexed_db
+          fvm dart test -p node test/store_corruption_test.dart
+
+  library-parity:
+    needs: changes
+    if: needs.changes.outputs.library == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout Tested Commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.TESTED_SHA }}
+
+      - uses: ./.github/actions/setup-flutter
+        with:
+          sqlite3: 'false'
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Get The Library Package's Dependencies
+        working-directory: packages/icarus_library
+        run: fvm dart pub get
 
       - name: Install Convex dependencies
         run: npm ci
@@ -363,7 +443,8 @@ jobs:
   # running them, so the suite's time falls with the number of files a runner
   # is given and not with its cores. `flutter test --total-shards` splits by
   # test and still compiles every file in every shard, so each shard is handed
-  # its own files instead.
+  # its own files instead. When the integrity lane also runs, those files are
+  # excluded here so they are not executed twice.
   test:
     name: test (shard ${{ matrix.shard }})
     needs: changes
@@ -387,10 +468,36 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
+          INTEGRITY_RAN: ${{ needs.changes.outputs.integrity }}
         run: |
-          mapfile -t files < <(find test -name '*_test.dart' | LC_ALL=C sort | awk -v n="$SHARDS" -v i="$SHARD" 'NR % n == i')
+          shopt -s nullglob
+          skip=()
+          if [[ "$INTEGRITY_RAN" == "true" ]]; then
+            skip=(
+              test/strategy_integrity_test.dart
+              test/canvas_compatibility_fixture_test.dart
+              test/strategy_folder_import_test.dart
+              test/strategy_import_version_guard_test.dart
+              test/strategy_folders_test.dart
+              test/image_file_name_test.dart
+              test/providers/move_to_cloud_provider_test.dart
+              test/hive_*_test.dart
+              test/*_migration_test.dart
+              test/durable_*_version_test.dart
+              test/library_rows/*_test.dart
+              test/local_library_*_test.dart
+            )
+          fi
+          mapfile -t files < <(
+            comm -23 \
+              <(find test -name '*_test.dart' | LC_ALL=C sort) \
+              <(printf '%s\n' "${skip[@]}" | LC_ALL=C sort -u) \
+            | awk -v n="$SHARDS" -v i="$SHARD" 'NR % n == i'
+          )
           echo "Shard $SHARD of $SHARDS: ${#files[@]} test files"
-          fvm flutter test "${files[@]}"
+          if (( ${#files[@]} > 0 )); then
+            fvm flutter test "${files[@]}"
+          fi
 
   # Same flags as "Build Web Client" in deploy-web.yml, which ships the beta
   # against the production Convex deployment instead of development.
@@ -406,6 +513,8 @@ jobs:
           ref: ${{ env.TESTED_SHA }}
 
       - uses: ./.github/actions/setup-flutter
+        with:
+          sqlite3: 'false'
 
       - name: Build Web Client
         run: fvm flutter build web --no-wasm-dry-run --dart-define=ICARUS_CLOUD_ENVIRONMENT=development
@@ -602,6 +711,8 @@ jobs:
           fetch-depth: 0
 
       - uses: ./.github/actions/setup-flutter
+        with:
+          sqlite3: 'false'
 
       - name: Validate Convex Client Contract Gate
         working-directory: tool/convex_client_gauntlet
@@ -630,7 +741,6 @@ jobs:
       - name: Reject Generated Client Drift
         run: |
           fvm dart run tool/icarus_convex_codegen/bin/generate.dart
-          fvm dart run tool/icarus_convex_codegen/bin/generate.dart
           git diff --exit-code -- lib/collab/generated
 
   native-bridge:
@@ -644,10 +754,16 @@ jobs:
         with:
           ref: ${{ env.TESTED_SHA }}
 
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            third_party/convex_flutter/rust
+            third_party/convex_rs
+
       - name: Test Native Convex Bridge
         run: |
-          cargo test --manifest-path third_party/convex_flutter/rust/Cargo.toml
-          cargo test --manifest-path third_party/convex_rs/Cargo.toml
+          cargo test --locked --manifest-path third_party/convex_flutter/rust/Cargo.toml
+          cargo test --locked --manifest-path third_party/convex_rs/Cargo.toml
 
   # The native client's timed results and the stamped transport, natively
   # and in Chrome, against a throwaway local Convex deployment. It signs in
@@ -685,6 +801,8 @@ jobs:
           key: convex-local-backend-${{ runner.os }}-${{ hashFiles('tool/convex_cost/lib/backend.mjs') }}
 
       - uses: ./.github/actions/setup-flutter
+        with:
+          sqlite3: 'false'
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -761,6 +879,8 @@ jobs:
         run: ctest --test-dir build/native-height --output-on-failure --no-tests=error
 
       - uses: ./.github/actions/setup-flutter
+        with:
+          sqlite3: 'false'
 
       - name: Compare Dart And Native Cones
         shell: bash
@@ -974,17 +1094,14 @@ jobs:
             throw "the release build did not reopen its library store"
           }
 
-  # The suite on the platform we ship, for the same changes as windows-build.
+  # Windows-specific tests on the platform we ship (filesystem, SQLite, Hive,
+  # upgrade/rollback, and native bridge). Platform-neutral tests run on Linux.
   windows-test:
-    name: windows-test (shard ${{ matrix.shard }})
+    name: windows-test
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
     runs-on: windows-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3]
+    timeout-minutes: 30
     defaults:
       run:
         shell: pwsh
@@ -996,20 +1113,24 @@ jobs:
 
       - uses: ./.github/actions/setup-flutter
 
-      - name: Run Tests
-        env:
-          SHARD: ${{ matrix.shard }}
-          SHARDS: ${{ strategy.job-total }}
+      - name: Run Windows-Specific Tests
         run: |
-          $all = @(git ls-files 'test/*_test.dart' | Sort-Object)
-          $files = @(for ($n = 0; $n -lt $all.Count; $n++) { if ($n % [int]$env:SHARDS -eq [int]$env:SHARD) { $all[$n] } })
-          Write-Host "Shard $env:SHARD of $($env:SHARDS): $($files.Count) of $($all.Count) test files"
+          $files = @(
+            Get-ChildItem -Path test -Filter 'windows_*_test.dart'
+            Get-ChildItem -Path test -Filter 'hive_*_test.dart'
+            Get-ChildItem -Path test -Filter 'local_library_*_test.dart'
+            Get-ChildItem -Path test -Filter 'durable_*_version_test.dart'
+            Get-Item 'test/strategy_integrity_test.dart'
+            Get-Item 'test/library_store/library_store_open_test.dart'
+            Get-Item 'test/library_store/store_exit_test.dart'
+          ) | ForEach-Object { $_.FullName }
+          Write-Host "Running $($files.Count) Windows platform/storage test files"
           fvm flutter test @files
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Test Native Convex Bridge
-        if: needs.changes.outputs.bridge == 'true' && matrix.shard == 0
+        if: needs.changes.outputs.bridge == 'true'
         run: |
-          cargo test --manifest-path third_party/convex_flutter/rust/Cargo.toml
+          cargo test --locked --manifest-path third_party/convex_flutter/rust/Cargo.toml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --manifest-path third_party/convex_rs/Cargo.toml
+          cargo test --locked --manifest-path third_party/convex_rs/Cargo.toml

@@ -256,6 +256,7 @@ void main() {
           expect(await _refusal(file), 'leased', reason: 'round $round');
         }
       },
+      tags: 'stress',
     );
   }
 
@@ -279,7 +280,7 @@ void main() {
       await reading.cancel();
       expect(await _refusal(file), 'leased', reason: 'round $round: $lines');
     }
-  }, timeout: const Timeout(Duration(minutes: 5)));
+  }, timeout: const Timeout(Duration(minutes: 5)), tags: 'stress');
 
   test(
     'a file that is not a library is refused, never opened empty; an empty '
@@ -594,5 +595,5 @@ void main() {
       await engine.close();
     }
     expect(kills, 24);
-  }, timeout: const Timeout(Duration(minutes: 10)));
+  }, timeout: const Timeout(Duration(minutes: 10)), tags: 'stress');
 }
