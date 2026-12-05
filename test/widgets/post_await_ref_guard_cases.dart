@@ -149,14 +149,24 @@ class _LoopAndFinallyState extends ConsumerState<Demo> {
       ref.read(someProvider);
     }
   }
+
+  Future<void> badSwitchBreak(int value) async {
+    switch (value) {
+      case 0:
+        await doWork();
+        break;
+    }
+    ref.read(someProvider);
+  }
 }
 ''';
     final found = findPostAwaitRefViolations(sample, path: 'loops.dart');
-    expect(found, hasLength(4));
+    expect(found, hasLength(5));
     expect(found[0], contains('loops.dart:3'));
     expect(found[1], contains('loops.dart:15'));
     expect(found[2], contains('loops.dart:15'));
     expect(found[3], contains('loops.dart:27'));
+    expect(found[4], contains('loops.dart:37'));
   });
 }
 
@@ -323,22 +333,23 @@ bool _guaranteesUnmounted(
   return false;
 }
 
-bool _alwaysExits(Statement stmt) {
-  if (stmt is ReturnStatement ||
-      stmt is BreakStatement ||
-      stmt is ContinueStatement) {
+bool _alwaysExits(Statement stmt, {bool breakExits = true}) {
+  if (stmt is ReturnStatement) {
+    return true;
+  }
+  if (breakExits && (stmt is BreakStatement || stmt is ContinueStatement)) {
     return true;
   }
   if (stmt is ExpressionStatement && stmt.expression is ThrowExpression) {
     return true;
   }
   if (stmt is Block) {
-    return stmt.statements.any(_alwaysExits);
+    return stmt.statements.any((s) => _alwaysExits(s, breakExits: breakExits));
   }
   if (stmt is IfStatement) {
     return stmt.elseStatement != null &&
-        _alwaysExits(stmt.thenStatement) &&
-        _alwaysExits(stmt.elseStatement!);
+        _alwaysExits(stmt.thenStatement, breakExits: breakExits) &&
+        _alwaysExits(stmt.elseStatement!, breakExits: breakExits);
   }
   return false;
 }
@@ -507,7 +518,7 @@ final class _FunctionAnalyzer {
         for (final s in member.statements) {
           branch = _walkStatement(s, branch);
         }
-        if (!member.statements.any(_alwaysExits)) {
+        if (!member.statements.any((s) => _alwaysExits(s, breakExits: false))) {
           out = out || branch;
         }
       }
