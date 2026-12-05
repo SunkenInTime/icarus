@@ -27,18 +27,13 @@ class _SettledQueue extends StrategyOpQueueNotifier {
   @override
   StrategyOpQueueState build() => const StrategyOpQueueState(
         accountId: 'account-a',
-        strategyPublicId: strategyId,
-        clientId: 'facts-client',
         durableLoaded: true,
       );
 
-  @override
-  void setActiveStrategy(
-    String? strategyPublicId, {
-    required String? accountId,
-  }) {}
-
-  void settleAgain() => state = state.copyWith(isFlushing: false);
+  void settleAgain() => state = StrategyOpQueueState(
+        accountId: state.accountId,
+        durableLoaded: true,
+      );
 }
 
 class _NoMedia extends CloudMediaUploadQueueNotifier {
@@ -74,9 +69,6 @@ class _ServedSnapshots extends RemoteEditorSnapshotNotifier {
 
   @override
   Future<void> refresh() async => state = AsyncData(served);
-
-  @override
-  bool answeredOnCurrentConnection(app.RemotePageSnapshot? page) => true;
 }
 
 app.RemoteEditorSnapshot _snapshotOf(StrategyRowSet rows) {

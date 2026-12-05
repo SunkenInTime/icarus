@@ -440,22 +440,8 @@ class _IdleOpQueue extends StrategyOpQueueNotifier {
   @override
   StrategyOpQueueState build() => const StrategyOpQueueState(
         accountId: 'account-a',
-        strategyPublicId: 'strategy',
-        clientId: 'client',
         durableLoaded: true,
       );
-
-  @override
-  void setActiveStrategy(
-    String? strategyPublicId, {
-    required String? accountId,
-  }) {}
-
-  @override
-  List<StrategyOp> pageChangesToDraw(RemoteEditorSnapshot snapshot) => const [];
-
-  @override
-  bool isDeletedHere(String pageId) => false;
 }
 
 class _IdleMediaQueue extends CloudMediaUploadQueueNotifier {

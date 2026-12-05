@@ -498,7 +498,7 @@ class CloudMediaUploadQueueNotifier
 
     await ref
         .read(strategyProvider.notifier)
-        .notifyCloudMutation(flushImmediately: false);
+        .notifyCloudMutation();
     final opQueueState = ref.read(strategyOpQueueProvider);
     if (!opQueueState.outboxIsReliable) {
       throw StateError(
@@ -1777,12 +1777,7 @@ class CloudMediaUploadQueueNotifier
             (record.successorPending != null &&
                 _opReferencesAsset(
                     record.successorPending!.op, job.assetPublicId))));
-    if (durableReference) return true;
-    final pendingReference = queue.accountId == job.accountId &&
-        queue.strategyPublicId == job.strategyPublicId &&
-        queue.pending.any(
-            (pending) => _opReferencesAsset(pending.op, job.assetPublicId));
-    return pendingReference ? null : false;
+    return durableReference;
   }
 
   bool _unreferenced(CloudMediaUploadJob job) =>

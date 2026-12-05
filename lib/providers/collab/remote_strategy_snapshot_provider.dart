@@ -6,7 +6,7 @@ import 'package:icarus/collab/cloud_payload_upgrade.dart';
 import 'package:icarus/collab/cloud_strategy_copy_box.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/page_changes.dart';
-import 'package:icarus/collab/page_made_here.dart';
+import 'package:icarus/collab/store_reads.dart' show StoreReadRole;
 import 'package:icarus/config/drive_build.dart';
 import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
@@ -147,9 +147,6 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
   String? get activeStrategyPublicId => _source?.strategyPublicId ?? _opening;
   String? get activePagePublicId => _source?.pagePublicId;
 
-  bool answeredOnCurrentConnection(RemotePageSnapshot? page) =>
-      _source?.answeredOnCurrentConnection(page) ?? false;
-
   StrategyRead? storeReadOf(RemoteEditorSnapshot snapshot) => switch (_source) {
         final StoreDrawSource store => store.readOf(snapshot),
         _ => null,
@@ -170,21 +167,9 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
     _source?.close();
     _source = null;
     _lastReconciled = null;
-    final waited = Stopwatch()..start();
-    if (!await ref.read(strategyOpQueueProvider.notifier).moveWhenIdle(
-              strategyPublicId,
-              accountId: ref.read(authProvider).user?.id,
-            ) ||
-        _disposed ||
-        open != _opens) {
-      return;
-    }
+    await ref.read(strategyOpQueueProvider.notifier).writesIdle;
+    if (_disposed || open != _opens) return;
     _opening = null;
-    AppErrorReporter.reportInfo(
-      'Opening $strategyPublicId waited ${waited.elapsedMicroseconds} µs for '
-      'the old queue to be idle.',
-      source: 'remote_editor:open_wait',
-    );
     final server = ServerDrawSource(
       this,
       strategyPublicId: strategyPublicId,
@@ -268,7 +253,11 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
               NotOwnedReason.storeNotReady => true,
               NotOwnedReason.notOnThisDevice => !server.serverCannotAnswer &&
                   state.valueOrNull?.shell.fromCopy == false,
-              NotOwnedReason.linkView || NotOwnedReason.cannotEdit => false,
+              NotOwnedReason.cannotEdit => !server.serverCannotAnswer &&
+                  state.valueOrNull?.shell.fromCopy == false &&
+                  (StoreReadRole.of(state.valueOrNull?.header.role)?.edits ??
+                      false),
+              NotOwnedReason.linkView => false,
             }) {
       _handingOver = true;
       unawaited(_handOverOnceClear(server, strategyPublicId).whenComplete(() {
@@ -354,10 +343,6 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
     _source?.close();
     _source = null;
     _lastReconciled = null;
-    unawaited(ref.read(strategyOpQueueProvider.notifier).moveWhenIdle(
-          null,
-          accountId: ref.read(authProvider).user?.id,
-        ));
     state = const AsyncData(null);
   }
 
@@ -532,39 +517,6 @@ final class ServerDrawSource implements EditorDrawSource {
   int _readEpoch = 0;
   Future<void>? _firstRead;
 
-  /// The connection each page answer was received on (see
-  /// StrategyOpQueueNotifier.liveStamp), keyed by the answer itself:
-  /// [_receivedDisconnected] for one received while disconnected.
-  final Expando<int> _receivedOn = Expando('receivedOn');
-
-  /// Never a connection's stamp, which counts disconnects from zero.
-  static const _receivedDisconnected = -1;
-
-  /// Whether [page] is a live server answer received on the connection that
-  /// is up now: none since its connection dropped, and none from this
-  /// computer's copy. Work made on a page drawn from anything else keeps its
-  /// conflict check when sent (see StrategyOp.forSend).
-  @override
-  bool answeredOnCurrentConnection(RemotePageSnapshot? page) {
-    if (page == null || page.fromCopy) return false;
-    final receivedOn = _receivedOn[page];
-    return receivedOn != null && receivedOn == _connectionStamp;
-  }
-
-  int? get _connectionStamp =>
-      ref.read(strategyOpQueueProvider.notifier).liveStamp;
-
-  /// Records that [page] was received now, or keeps when it was first
-  /// received: a read of a page watched in slices hands back the very answer
-  /// the watch delivered (see ConvexStrategyRepository.fetchPageSnapshot),
-  /// and it came on that delivery's connection, not this read's.
-  RemotePageSnapshot _received(RemotePageSnapshot page) {
-    if (!page.fromCopy) {
-      _receivedOn[page] ??= _connectionStamp ?? _receivedDisconnected;
-    }
-    return page;
-  }
-
   @override
   void upgradeCleared() => unawaited(refresh());
 
@@ -626,11 +578,6 @@ final class ServerDrawSource implements EditorDrawSource {
     if (strategyPublicId == null) {
       throw StateError('No cloud strategy is open.');
     }
-    final shell = _shellOf(strategyPublicId);
-    final madeHere = shell == null
-        ? null
-        : _pageMadeHere(strategyPublicId, shell, pagePublicId);
-    if (madeHere != null) return madeHere;
     // Without a copy, as before there was one: no wait for the read to time
     // out while the connection is down.
     if (!_keepsCopy && !ref.read(convexConnectionSnapshotProvider)) {
@@ -725,94 +672,13 @@ final class ServerDrawSource implements EditorDrawSource {
     await refresh();
   }
 
-  /// The pages of [shell] that can open, in the order the pages bar lists
-  /// them: this device's page changes drawn over the shell's, without a
-  /// page deleted here whose delete has not landed (it is gone from the
-  /// list, and must not open for editing) or one not on the server yet.
-  List<String> _pagesToOpen(RemoteStrategyShell shell) {
-    final queue = ref.read(strategyOpQueueProvider.notifier);
-    final listed = drawPages(
-      shell.pages,
-      queue.pageChangesToDraw(
-          RemoteEditorSnapshot(shell: shell, activePage: null)),
-    );
-    return [
-      for (final page in listed)
-        if (page.opens) page.publicId,
-    ];
-  }
+  List<String> _pagesToOpen(RemoteStrategyShell shell) => [
+        for (final page in drawPages(shell.pages, const []))
+          if (page.opens) page.publicId,
+      ];
 
-  /// Whether [pageId] of [shell] can open (see [_pagesToOpen]): a page of
-  /// the shell, or one this computer made that the shell does not list yet
-  /// (see [_madeHere]), unless it was deleted here.
   bool _opens(RemoteStrategyShell shell, String pageId) =>
-      (shell.pages.any((page) => page.publicId == pageId) ||
-          _madeHere(shell, pageId) != null) &&
-      !ref.read(strategyOpQueueProvider.notifier).isDeletedHere(pageId);
-
-  /// [pageId] when this device added it with nothing for the server to
-  /// copy (see page_made_here.dart) and [shell] does not list it: its add is
-  /// still waiting, or landed after [shell] was read. With the add, the
-  /// page as the pages bar draws it, and its place there. A page the server
-  /// is to copy holds nothing here, so it opens once the server has it.
-  ({PageAddOp add, DrawnPage drawn, int index})? _madeHere(
-    RemoteStrategyShell shell,
-    String pageId,
-  ) {
-    if (shell.pages.any((page) => page.publicId == pageId)) return null;
-    final queue = ref.read(strategyOpQueueProvider.notifier);
-    final changes = queue.pageChangesToDraw(
-      RemoteEditorSnapshot(shell: shell, activePage: null),
-    );
-    final add = changes
-        .whereType<PageAddOp>()
-        .where((add) => add.pagePublicId == pageId)
-        .lastOrNull;
-    if (add == null) return null;
-    final drawn = drawPages(shell.pages, changes);
-    final index = drawn.indexWhere((page) => page.publicId == pageId);
-    if (index < 0 || !drawn[index].madeHere) return null;
-    return (add: add, drawn: drawn[index], index: index);
-  }
-
-  /// [pageId] as this computer shows it while the server does not have it
-  /// (see pageMadeHere), or null when [shell] lists it or it was not made
-  /// here. Its pictures are the ones the strategy's other pages show: a
-  /// copy shows its original's.
-  RemotePageSnapshot? _pageMadeHere(
-    String strategyPublicId,
-    RemoteStrategyShell shell,
-    String pageId,
-  ) {
-    final made = _madeHere(shell, pageId);
-    if (made == null) return null;
-    final assets = <String, RemoteImageAsset>{};
-    final scope = _copyScope;
-    if (scope != null) {
-      for (final page in shell.pages) {
-        final kept = _copy.readPage(scope, strategyPublicId, page.publicId);
-        if (kept != null) assets.addAll(kept.assetsById);
-      }
-    }
-    final shown = state.valueOrNull;
-    if (shown != null && shown.header.publicId == strategyPublicId) {
-      assets.addAll(shown.assetsById);
-    }
-    return pageMadeHere(
-      strategyPublicId: strategyPublicId,
-      add: made.add,
-      drawn: made.drawn,
-      sortIndex: made.index,
-      assetsById: assets,
-    );
-  }
-
-  RemoteStrategyShell? _shellOf(String strategyPublicId) {
-    final current = state.valueOrNull;
-    return current != null && current.header.publicId == strategyPublicId
-        ? current.shell
-        : null;
-  }
+      shell.pages.any((page) => page.publicId == pageId);
 
   /// The page a strategy opens on when the one asked for can't: the first
   /// the pages bar lists.
@@ -857,12 +723,11 @@ final class ServerDrawSource implements EditorDrawSource {
       final pageAskedAt = DateTime.now();
       final read = pageId == null
           ? null
-          : _pageMadeHere(strategyPublicId, shell, pageId) ??
-              _received(await subscriptions.readPage(
-                strategyPublicId: strategyPublicId,
-                pagePublicId: pageId,
-                shareToken: _shareToken,
-              ));
+          : await subscriptions.readPage(
+              strategyPublicId: strategyPublicId,
+              pagePublicId: pageId,
+              shareToken: _shareToken,
+            );
       if (read != null) _keepPage(read, askedAt: pageAskedAt, scope: scope);
       final page = read == null ? null : _upgraded(read, shell.header.mapData);
       if (epoch != _readEpoch || _holdsNewerShell(shell)) return;
@@ -1009,7 +874,7 @@ final class ServerDrawSource implements EditorDrawSource {
         ref.read(authProvider).hasActiveAuthIncident) {
       return false;
     }
-    _replacePage(_received(page));
+    _replacePage(page);
     return true;
   }
 
@@ -1063,11 +928,6 @@ final class ServerDrawSource implements EditorDrawSource {
     String strategyPublicId,
     String pagePublicId,
   ) async {
-    final shell = _shellOf(strategyPublicId);
-    final madeHere = shell == null
-        ? null
-        : _pageMadeHere(strategyPublicId, shell, pagePublicId);
-    if (madeHere != null) return madeHere;
     if (_keepsCopy && _serverCannotAnswer) {
       return _keptPage(strategyPublicId, pagePublicId) ??
           (throw StateError('Offline: page $pagePublicId was not read.'));
@@ -1081,7 +941,7 @@ final class ServerDrawSource implements EditorDrawSource {
             shareToken: _shareToken,
           );
       _keepPage(page, askedAt: askedAt, scope: scope);
-      return _received(page);
+      return page;
     } catch (error) {
       if (_keepsCopy && isConvexReadUnanswered(error)) {
         final kept = _keptPage(strategyPublicId, pagePublicId);
@@ -1111,13 +971,11 @@ final class ServerDrawSource implements EditorDrawSource {
     final wanted = _activePagePublicId;
     RemotePageSnapshot? page;
     if (wanted != null && _opens(shell, wanted)) {
-      page = _pageMadeHere(strategyPublicId, shell, wanted) ??
-          _keptPage(strategyPublicId, wanted);
+      page = _keptPage(strategyPublicId, wanted);
     }
     for (final candidate in _pagesToOpen(shell)) {
       if (page != null) break;
-      page = _pageMadeHere(strategyPublicId, shell, candidate) ??
-          _keptPage(strategyPublicId, candidate);
+      page = _keptPage(strategyPublicId, candidate);
     }
     if (page == null) return false;
     _showPage(page.page.publicId);
@@ -1192,13 +1050,8 @@ final class ServerDrawSource implements EditorDrawSource {
     _host.reconcilePageMedia(_activeStrategyPublicId, page);
   }
 
-  /// [page] as this build draws it, received when [page] was.
-  RemotePageSnapshot _upgraded(RemotePageSnapshot page, String mapData) {
-    final upgraded = upgradeRemotePageSnapshot(page, mapData);
-    final receivedOn = _receivedOn[page];
-    if (receivedOn != null) _receivedOn[upgraded] = receivedOn;
-    return upgraded;
-  }
+  RemotePageSnapshot _upgraded(RemotePageSnapshot page, String mapData) =>
+      upgradeRemotePageSnapshot(page, mapData);
 
   void _handleReadError({
     required String source,

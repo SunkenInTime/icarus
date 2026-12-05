@@ -14,14 +14,37 @@ failed save treated as saved, an unreadable row inferred as a delete.
 
 We decided to keep every strategy, local or cloud, in one store on the device,
 in the server's row shape: strategy, page, page settings, element, lineup
-group, folder. The editor reads and writes only that store. An edit is an op,
-and it is saved the moment the store accepts it. For a cloud strategy the
-store also holds the base, which is the rows as the server last confirmed
-them, and the pending ops the server has not accepted yet. What the user sees
-is the base with the pending ops applied. Sending ops and reading the
-server's changes is a separate job that works on the store and never on the
-editor. A local strategy is the same store with nothing to send, and moving
-it to the cloud turns sending on.
+group, folder. The editor reads and writes only that store. In a cloud
+strategy an edit is an op, and it is saved the moment the store accepts it.
+For a cloud strategy the store also holds the base, which is the rows as the
+server last confirmed them, and the pending ops the server has not accepted
+yet. What the user sees is the base with the pending ops applied. Sending ops
+and reading the server's changes is a separate job that works on the store
+and never on the editor. A local strategy is the same store with nothing to
+send, and moving it to the cloud turns sending on.
+
+## As built
+
+The store is on for every library. Three things are not yet as the decision
+above describes, and the rest of this record should be read with them in
+mind:
+
+- **A local strategy is saved whole.** A save turns the whole strategy into
+  rows and commits them as one commit (`StoreLibrary.putStrategy`). A local
+  edit is not an op, and a save does not write only the rows that changed.
+- **The local library is read whole at startup.** Every local strategy's rows
+  are read and decoded into memory before the library is shown
+  (`StoreLibrary.load`). Only a cloud strategy is read a page at a time.
+- **The Hive boxes are read-only.** The migration copies them into the store
+  once and leaves them in place. This build never writes them and does not
+  read them again once the copy has finished. An older build installed over
+  this one opens the library as it was when it was copied, and edits made
+  there are not taken back into the store.
+
+A cloud strategy the store does not hold for the signed-in account as work it
+can send (a viewer's, one read through a share link, one opened before the
+store is ready or while this computer keeps no copy of it) opens view-only.
+There is no second path that writes it.
 
 The store lives in `packages/icarus_library`, a pure Dart package with no
 Flutter, no Riverpod and no widgets. A package boundary holds where an import
@@ -34,14 +57,16 @@ decodes a payload into a typed item at the edge of the editor.
 
 - The wire protocol and the server. The ops are the fourteen the server
   already takes, with the same op IDs, revisions and field merge.
-- Work a shipped build queued. Its outbox records stay where they are and are
-  still sent after an update, until the migration moves that strategy's work
-  into the store's queue.
+- Work a shipped build queued. Its outbox records stay where they are until
+  they are moved into the store's queue, which is the only thing that sends:
+  when the sender starts for the account that queued them, and again when
+  their strategy opens. Nothing is ever sent from the old outbox itself. A
+  record that cannot be moved stays there, is counted on the library's
+  banner, and leaves only when the user discards it. This bridge stays for
+  good, so a build of any age can be updated without losing queued work.
 - .ica files and library backups.
 - The Hive boxes shipped builds wrote. A migration copies them into the store
-  and leaves them in place. While older desktop builds can still be installed
-  over a newer one, the app keeps writing them, so a rollback opens the
-  library as it was last saved.
+  and leaves them in place, untouched from then on (see As built).
 
 ## Rules the store keeps
 
@@ -86,12 +111,17 @@ decodes a payload into a typed item at the edge of the editor.
   from a newer build, except when the user removes the strategy that holds
   it: that is the user's own action, and it takes every row of the
   strategy.
-- The library list reads summaries, never page content. Opening a page reads
-  that page's rows. Saving an edit writes the rows it changed.
+- For a cloud strategy the library list reads summaries, never page content,
+  opening a page reads that page's rows, and saving an edit writes the rows
+  it changed. A local strategy is read whole at startup and written whole on
+  each save (see As built).
 - Sync status is derived from the store: a cloud strategy is synced when it
   has no pending op. A local strategy has nothing to send and no sync status.
 
 ## Coming back from an older build
+
+This section is the design, and it is not built: the Hive boxes are read
+once, by the migration, and never written (see As built).
 
 A user can install an older build over a newer one, edit there, and update
 again. The older build writes only the Hive boxes. The store remembers, for
@@ -106,8 +136,8 @@ each local strategy, the Hive record it last wrote or read. At startup:
 
 Cloud work an older build queued is in outbox records. The store's queue
 keeps its own rows in a different format (one row per entry, attempt,
-landed op and stored result), so the migration moves a strategy's outbox
-into it; until then that work is sent as before.
+landed op and stored result), so a strategy's outbox is moved into it; until
+then that work waits in the old outbox, unsent.
 
 ## Considered options
 
@@ -232,9 +262,8 @@ What decided it:
 ## Consequences
 
 The store changes how a local library is saved, which every earlier rule
-treated as fixed. It ships behind a switch that is off by default. Turning it
-on is its own change, reviewed on its own, after the store has opened real
-libraries from past releases and produced the same pages the old code does.
+treated as fixed. It shipped behind a switch that was off by default, and
+turning it on was its own change, reviewed on its own. It is on now.
 
 A library records two format numbers: the engine's layout (SQLite's
 `user_version`, IndexedDB's database version), written when the engine

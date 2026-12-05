@@ -60,3 +60,5 @@ These steer us in the right direction. They are not hard-set, but default to fol
 - Merge your own PRs once checks pass, the review is clean, and the change has been seen and used in a running build. Anything touching the library format, migrations or the sync protocol is a one-way door: staged rollout, and I look first.
 - Test accounts live outside the repo, on my Windows PC in `~/.agents/secrets/icarus/test-accounts.md`; `make-test-user.mjs` beside it makes more. Never copy a password into the repo, a PR or a report. Use two accounts when more than one person is involved.
 - Do not add generated agent guidance or bundled skills back to the repository.
+- A PR that turns a code path off deletes that path in the same PR, or links the issue that deletes it.
+- A sealed union case exists only if a caller branches on it. Remove the case when its last branch goes.

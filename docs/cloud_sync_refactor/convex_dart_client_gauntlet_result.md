@@ -18,9 +18,9 @@ could not test whether a typed generated caller catches result drift.
 
 A diagnostic control with an explicit object return passed baseline analysis
 and then failed analysis with exit 3 after `publicId` was renamed to
-`folderPublicId`. The runtime comparison still has not run. The corrected,
-authoritative next-step plan is
-[convex_dart_client_fair_rerun_handoff.html](convex_dart_client_fair_rerun_handoff.html).
+`folderPublicId`. The runtime comparison had not run when this was written.
+The rerun that followed is in
+[convex_dart_client_fair_rerun_result.md](convex_dart_client_fair_rerun_result.md).
 
 ## Result
 

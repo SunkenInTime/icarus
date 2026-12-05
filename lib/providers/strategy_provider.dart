@@ -7,7 +7,6 @@ import 'package:icarus/strategy/cloud_page_rows.dart' show restackedIds;
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/providers/collab/move_to_cloud_provider.dart';
-import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/config/platform_policy.dart';
 import 'package:icarus/const/page_copy_id.dart';
 import 'package:icarus/const/sort_index_order.dart';
@@ -33,7 +32,6 @@ import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/auto_save_notifier.dart';
 import 'package:icarus/providers/drawing_provider.dart';
 import 'package:icarus/providers/folder_provider.dart';
-import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/services/cloud_needs_connection.dart';
 import 'package:icarus/providers/map_provider.dart';
@@ -49,7 +47,6 @@ import 'package:icarus/services/strategy_folders.dart';
 import 'package:uuid/uuid.dart';
 import 'package:icarus/collab/cloud_media_models.dart';
 import 'package:icarus/collab/collab_models.dart';
-import 'package:icarus/collab/page_made_here.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/collab/cloud_lineup_rows.dart';
@@ -62,10 +59,6 @@ import 'package:icarus/providers/collab/drawn_cloud_pages_provider.dart';
 import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
-import 'package:icarus/collab/cloud_strategy_copy_box.dart';
-import 'package:icarus/collab/page_changes.dart';
-import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
-import 'package:icarus/providers/collab/cloud_writes.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
@@ -126,9 +119,6 @@ enum PageCopyResult {
   /// The page already has the item, or a copy of it.
   alreadyThere,
 
-  /// The cloud page could not be read, so nothing was copied.
-  unreachable,
-
   /// This device could not store the copy to send, so nothing was copied.
   notSaved,
 
@@ -148,7 +138,6 @@ typedef NewPageGaps = ({
   bool notSaved,
 });
 
-typedef PageChangeSent = ({bool taken, OpAck? ack});
 
 class StrategyProvider extends Notifier<StrategyState> {
   /// Runs one attempt to open a strategy. Every wait in [steps] goes through
@@ -258,18 +247,6 @@ class StrategyProvider extends Notifier<StrategyState> {
   bool _cloudStrategyMutationSyncScheduled = false;
   int _persistenceTrackingSuspensionCount = 0;
 
-  /// The map and theme, whichever the user changed on the canvas of
-  /// [_partsChangedIn], until the server or the outbox holds what the canvas
-  /// shows. Only these are sent: a part the canvas shows differently from
-  /// the server without the user changing it was changed by a teammate (see
-  /// [syncStrategyMetadata]).
-  final Set<StrategyPart> _partsChanged = {};
-  String? _partsChangedIn;
-
-  /// Counts the user's map and theme changes, so a change made while an
-  /// earlier one is being stored in the outbox is not taken as stored too.
-  int _partChanges = 0;
-
   void _registerPersistenceTrackingListeners() {
     _listenForPageBackedState(agentProvider, idsOf: _idsOf);
     _listenForPageBackedState(abilityProvider, idsOf: _idsOf);
@@ -329,10 +306,6 @@ class StrategyProvider extends Notifier<StrategyState> {
         return;
       }
       if (_storeOwnsPages) ref.read(storeOwnedProvider.notifier).picked(part);
-      if (_partsChangedIn != state.strategyId) _partsChanged.clear();
-      _partsChangedIn = state.strategyId;
-      _partsChanged.add(part);
-      _partChanges += 1;
       _markStrategyBackedStateUnsaved();
     });
   }
@@ -467,7 +440,7 @@ class StrategyProvider extends Notifier<StrategyState> {
       ref.container.read(currentStrategyCapabilitiesProvider).canEditPages;
 
   EditGate _editGate(bool Function(StrategyCapabilities) allows) =>
-      editGateOf(ref.container, strategyId: state.strategyId, allows: allows);
+      editGateOf(ref.container, allows: allows);
 
   /// Fails loudly instead of reading or writing the on-device library where
   /// the platform policy keeps it hidden. Its records stay untouched until
@@ -609,120 +582,7 @@ class StrategyProvider extends Notifier<StrategyState> {
         );
   }
 
-  /// Queues [ops]. [seenPage] goes with a page delete among them (see
-  /// StrategyOpQueueNotifier.enqueuePageChange).
-  Future<bool> enqueueOps(
-    List<StrategyOp> ops, {
-    required String strategyId,
-    bool flushImmediately = false,
-    SeenPage? seenPage,
-  }) async {
-    if (ops.isEmpty) return true;
-    if (!_currentStrategyIsCloud() || !_currentStrategyCanEditPages()) {
-      return false;
-    }
-
-    final taken = ref.read(strategyOpQueueProvider.notifier).enqueueAll(
-          ops,
-          strategyPublicId: strategyId,
-          flushImmediately: flushImmediately,
-          seenPage: seenPage,
-        );
-    if (ref.read(strategyPageSessionProvider).isApplyingPage) {
-      return taken;
-    }
-    if (!await taken) return false;
-
-    ref.read(strategySaveStateProvider.notifier)
-      ..markDirty()
-      ..setPendingCloudSync(true)
-      ..setCloudSyncError(null);
-    return true;
-  }
-
-  /// Queues [op], sends it, and returns the server's answer if it comes
-  /// within [wait] of the call, sending included. None when it doesn't
-  /// (offline, or behind other work): the op stays queued and lands later.
-  Future<PageChangeSent> _sendAndAwaitAnswer(
-    StrategyOp op,
-    Duration wait, {
-    required String strategyId,
-  }) async {
-    final answered = Completer<PageChangeSent>();
-    void answer(PageChangeSent sent) {
-      if (!answered.isCompleted) answered.complete(sent);
-    }
-
-    final subscription = ref.listen(strategyOpQueueProvider, (_, next) {
-      final ack = next.lastAcks.where((ack) => ack.opId == op.opId).firstOrNull;
-      if (ack != null) answer((taken: true, ack: ack));
-    });
-    final deadline = Timer(wait, () => answer((taken: true, ack: null)));
-    unawaited(
-      _enqueueCloudPageDescriptorOp(op, strategyId: strategyId).then(
-        (sent) {
-          if (!sent.taken || sent.ack != null) answer(sent);
-        },
-        onError: (Object error) => log('Could not send ${op.opId}: $error'),
-      ),
-    );
-    try {
-      return await answered.future;
-    } finally {
-      deadline.cancel();
-      subscription.close();
-    }
-  }
-
-  /// The strategy revision the pages bar shows: the read's, or the one this
-  /// device's own page change landed at since (see
-  /// StrategyOpQueueNotifier.drawnStrategyRevision).
-  int _drawnStrategyRevision(RemoteEditorSnapshot snapshot) => ref
-      .read(strategyOpQueueProvider.notifier)
-      .drawnStrategyRevision(snapshot);
-
-  /// Page [pageId] as the user sees it now, for its delete to be checked
-  /// against before it goes (see SeenPage): its name and side as drawn,
-  /// and its content as last read, from the canvas's read for the page on
-  /// screen, or else this computer's copy. Null for a page whose add has
-  /// not landed: no teammate has seen it either.
-  SeenPage? _seenPage(String pageId, RemoteEditorSnapshot snapshot) {
-    final drawn = ref.read(drawnCloudPagesProvider)?.byId(pageId);
-    if (drawn == null || drawn.revision == null) return null;
-    final active = snapshot.activePage;
-    if (active != null && active.page.publicId == pageId) {
-      return SeenPage.of(drawn, active);
-    }
-    final scope = ref.read(cloudCopyScopeProvider);
-    final copied = scope == null
-        ? null
-        : ref.read(cloudStrategyCopyStoreProvider).readPage(
-              scope,
-              snapshot.header.publicId,
-              pageId,
-            );
-    return SeenPage.of(drawn, copied);
-  }
-
-  Future<PageChangeSent> _enqueueCloudPageDescriptorOp(
-    StrategyOp op, {
-    required String strategyId,
-    SeenPage? seenPage,
-  }) async {
-    if (!await enqueueOps([op], strategyId: strategyId, seenPage: seenPage)) {
-      return (taken: false, ack: null);
-    }
-    return (
-      taken: true,
-      ack: ref
-          .read(strategyOpQueueProvider)
-          .lastAcks
-          .where((ack) => ack.opId == op.opId)
-          .firstOrNull,
-    );
-  }
-
-  Future<void> notifyCloudMutation({bool flushImmediately = false}) async {
+  Future<void> notifyCloudMutation() async {
     _cloudMutationSyncScheduled = false;
     if (!_currentStrategyIsCloud() || !_currentStrategyCanEditPages()) {
       return;
@@ -734,12 +594,10 @@ class StrategyProvider extends Notifier<StrategyState> {
       ..setCloudSyncError(null);
     await ref
         .read(strategyPageSessionProvider.notifier)
-        .handOverForSyncStatus(flushImmediately: flushImmediately);
+        .handOverForSyncStatus();
   }
 
-  Future<void> notifyCloudStrategyMutation({
-    bool flushImmediately = false,
-  }) async {
+  Future<void> notifyCloudStrategyMutation() async {
     _cloudStrategyMutationSyncScheduled = false;
     if (!_currentStrategyIsCloud() || !_currentStrategyCanEditPages()) {
       return;
@@ -750,9 +608,9 @@ class StrategyProvider extends Notifier<StrategyState> {
       ..setPendingCloudSync(true)
       ..setCloudSyncError(null);
 
-    await ref.container
-        .read(cloudWritesProvider)
-        .metadataChanged(flushImmediately: flushImmediately);
+    await ref
+        .read(strategyPageSessionProvider.notifier)
+        .handOverForSyncStatus();
   }
 
   void _scheduleCloudMutationSync() {
@@ -764,7 +622,7 @@ class StrategyProvider extends Notifier<StrategyState> {
       if (!_cloudMutationSyncScheduled) {
         return;
       }
-      await notifyCloudMutation(flushImmediately: false);
+      await notifyCloudMutation();
     });
   }
 
@@ -785,7 +643,7 @@ class StrategyProvider extends Notifier<StrategyState> {
       if (!_cloudStrategyMutationSyncScheduled) {
         return;
       }
-      await notifyCloudStrategyMutation(flushImmediately: false);
+      await notifyCloudStrategyMutation();
     });
   }
 
@@ -811,123 +669,6 @@ class StrategyProvider extends Notifier<StrategyState> {
 
     ref.read(strategySaveStateProvider.notifier).markDirty();
     refreshAutosaveScheduling();
-  }
-
-  /// Queues the user's change to the map or theme for the server. Every
-  /// save asks, so this is where a difference between the canvas and the
-  /// server is told apart:
-  ///
-  /// - The outbox already holds what the canvas shows: that change waits as
-  ///   it is.
-  /// - The server holds what the canvas shows: nothing is sent, and a change
-  ///   still waiting is dropped, unless one may still land and undo that
-  ///   (see strategyPatchMayLand); then the canvas's map and theme are
-  ///   written behind it.
-  /// - Otherwise only what the user changed is queued, against the revision
-  ///   this device knows the server holds. A part they left alone that
-  ///   differs from the server's was changed by a teammate: it is not sent,
-  ///   and the canvas takes the server's when the page is next brought up
-  ///   to date.
-  Future<void> syncStrategyMetadata({
-    bool flushImmediately = false,
-    CanvasOf? canvas,
-  }) async {
-    final strategyId = state.strategyId;
-    final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
-    if (strategyId == null ||
-        snapshot == null ||
-        snapshot.header.publicId != strategyId) {
-      return;
-    }
-    final shown = canvas ??
-        switch (readCanvas(
-          ref,
-          strategyId,
-          ref.read(canvasShowsProvider.notifier).pageShownOf(strategyId),
-        )) {
-          final CanvasOf read => read,
-          CanvasNotShown() => null,
-        };
-    if (shown == null || shown.strategyId != strategyId) return;
-    final mapData = Maps.mapNames[shown.map];
-    if (mapData == null) return;
-    final themeOverridePalette = shown.themeOverridePalette?.toJson();
-    bool shows(RemoteStrategyHeader header) => header.shows(
-          mapData: mapData,
-          themeProfileId: shown.themeProfileId,
-          themeOverridePalette: themeOverridePalette,
-        );
-    final changed =
-        _partsChangedIn == strategyId ? {..._partsChanged} : <StrategyPart>{};
-
-    final header = knownStrategyHeader(ref, snapshot.header);
-    final queue = ref.read(strategyOpQueueProvider);
-    final queueNotifier = ref.read(strategyOpQueueProvider.notifier);
-    final waiting = waitingStrategyPatch(queue, strategyId);
-    if (waiting != null && shows(header.withPatch(waiting.payload))) {
-      _partsChanged.clear();
-      return;
-    }
-
-    if (shows(header)) {
-      _partsChanged.clear();
-      if (!strategyPatchMayLand(queue, strategyId)) {
-        await queueNotifier.syncDesiredGenericOp(
-          strategyPublicId: strategyId,
-          entityKey: const EntitySyncKey.strategy(),
-          desiredOp: null,
-          flushImmediately: flushImmediately,
-        );
-        return;
-      }
-      // Whatever lands is undone whole.
-      changed.addAll(StrategyPart.values);
-    }
-    if (changed.isEmpty) return;
-
-    // The outbox keeps one change to the strategy, so this one carries what
-    // the change still waiting does, with the user's newer values over it.
-    final payload = <String, dynamic>{...?waiting?.payload};
-    if (changed.contains(StrategyPart.map)) payload['mapData'] = mapData;
-    if (changed.contains(StrategyPart.theme)) {
-      payload
-        ..remove('themeProfileId')
-        ..remove('clearThemeProfileId')
-        ..remove('themeOverridePalette')
-        ..remove('clearThemeOverridePalette');
-      if (shown.themeProfileId != null) {
-        payload['themeProfileId'] = shown.themeProfileId;
-      } else {
-        payload['clearThemeProfileId'] = true;
-      }
-      if (themeOverridePalette != null) {
-        payload['themeOverridePalette'] = themeOverridePalette;
-      } else {
-        payload['clearThemeOverridePalette'] = true;
-      }
-    }
-
-    final changes = _partChanges;
-    final failuresBefore = queueNotifier.persistenceFailureCount;
-    final write = await queueNotifier.syncDesiredGenericOp(
-      strategyPublicId: strategyId,
-      entityKey: const EntitySyncKey.strategy(),
-      desiredOp: StrategyPatchOp(
-        opId: const Uuid().v4(),
-        expectedStrategyRevision: header.revision,
-        payload: payload,
-      ),
-      flushImmediately: flushImmediately,
-    );
-    // The outbox holds the change now. Left remembered, it would let a later
-    // save write it over a teammate's change that landed after this one did.
-    if (changes == _partChanges &&
-        state.strategyId == strategyId &&
-        write != OutboxWrite.failed &&
-        write != OutboxWrite.otherStrategy &&
-        queueNotifier.persistenceFailureCount == failuresBefore) {
-      _partsChanged.clear();
-    }
   }
 
   void setUnsaved() {
@@ -1010,13 +751,12 @@ class StrategyProvider extends Notifier<StrategyState> {
         if (_currentStrategyIsCloud()) {
           // Marks the strategy unsaved before its first await, so the count
           // read next includes the save's own mark and no later edit's.
-          final strategySync =
-              notifyCloudStrategyMutation(flushImmediately: true);
+          final strategySync = notifyCloudStrategyMutation();
           marksSaved = saveState.dirtyMarks;
           await strategySync;
           final handover = await ref
               .read(strategyPageSessionProvider.notifier)
-              .flushCurrentPage(flushImmediately: true);
+              .flushCurrentPage();
           handedOver = switch (handover) {
             HeldOnCanvas() || NothingShown() => false,
             SavedToLibrary() ||
@@ -1152,45 +892,6 @@ class StrategyProvider extends Notifier<StrategyState> {
     if (_storeOwnsPages) return _reorderPageThroughStore(oldIndex, newIndex);
     if (!_currentStrategyCanEditPages()) return;
     if (oldIndex == newIndex) return;
-
-    if (_currentStrategyIsCloud()) {
-      final strategyId = state.strategyId;
-      final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
-      final drawn = ref.read(drawnCloudPagesProvider)?.pages;
-      if (strategyId == null ||
-          snapshot == null ||
-          drawn == null ||
-          drawn.isEmpty) {
-        return;
-      }
-      final ordered = [...drawn];
-      if (oldIndex < 0 ||
-          oldIndex >= ordered.length ||
-          newIndex < 0 ||
-          newIndex > ordered.length) {
-        return;
-      }
-
-      final moved = ordered.removeAt(oldIndex);
-      final targetIndex = newIndex.clamp(0, ordered.length);
-      ordered.insert(targetIndex, moved);
-
-      final sent = await _enqueueCloudPageDescriptorOp(
-        PageReorderOp(
-          opId: const Uuid().v4(),
-          pagePublicId: moved.publicId,
-          sortIndex: targetIndex,
-          expectedStrategyRevision: _drawnStrategyRevision(snapshot),
-        ),
-        strategyId: strategyId,
-      );
-      if (!sent.taken) {
-        ref.read(storeEditNoticeProvider)(const PageChangeNotSavedFace());
-      } else if (sent.ack != null) {
-        await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
-      }
-      return;
-    }
 
     const library = LocalLibrary();
     final strategyId = state.strategyId;
@@ -1398,34 +1099,7 @@ class StrategyProvider extends Notifier<StrategyState> {
           ? _storeCopyDirections()
           : const [];
     }
-    final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
-    if (snapshot == null ||
-        !_currentStrategyCanEditPages() ||
-        !_idsOnScreen().contains(widgetId)) {
-      return const [];
-    }
-    return [
-      for (final direction in PageTransitionDirection.values)
-        if (_adjacentCloudPageId(snapshot, direction) case final pageId?)
-          if (_copyFitsOutbox(pageId, widgetId)) direction,
-    ];
-  }
-
-  /// Whether a copy of [widgetId] onto [pageId] can be stored to send. Hive
-  /// refuses keys over 255 characters, and an op is stored under one naming
-  /// its account, strategy, page and item. Only an item imported with an
-  /// unusually long id fails this, and it is then not offered.
-  bool _copyFitsOutbox(String pageId, String widgetId) {
-    final accountId = ref.read(strategyOpQueueProvider).accountId;
-    final strategyId = state.strategyId;
-    return accountId != null &&
-        strategyId != null &&
-        DurableOutboxRecord.createStorageKey(
-              accountId: accountId,
-              strategyPublicId: strategyId,
-              entityKey: EntitySyncKey.element(pageId, newPageCopyId(widgetId)),
-            ).length <=
-            255;
+    return const [];
   }
 
   /// The page next to the one on screen, as the pages bar lists them. None
@@ -1529,26 +1203,6 @@ class StrategyProvider extends Notifier<StrategyState> {
       holdsIt: holds,
       lastSortIndex: last,
     );
-  }
-
-  String? _adjacentCloudPageId(
-    RemoteEditorSnapshot snapshot,
-    PageTransitionDirection direction,
-  ) {
-    final pages = ref.read(drawnCloudPagesProvider)?.pages ?? const [];
-    final currentIndex = pages.indexWhere(
-      (page) =>
-          page.publicId == ref.read(strategyPageSessionProvider).activePageId,
-    );
-    if (currentIndex < 0) return null;
-    final targetIndex = switch (direction) {
-      PageTransitionDirection.backward => currentIndex - 1,
-      PageTransitionDirection.forward => currentIndex + 1,
-    };
-    if (targetIndex < 0 || targetIndex >= pages.length) return null;
-    final target = pages[targetIndex];
-    // A copy reads its target from the server, so the page must be there.
-    return target.revision != null ? target.publicId : null;
   }
 
   /// [widgetId] on the page on screen as cloud element data, or null when it
@@ -1657,98 +1311,7 @@ class StrategyProvider extends Notifier<StrategyState> {
         ),
       );
     }
-    final strategyId = state.strategyId;
-    final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
-    final element = _cloudElementOnScreen(widgetId);
-    final targetPageId =
-        snapshot == null ? null : _adjacentCloudPageId(snapshot, direction);
-    if (strategyId == null ||
-        element == null ||
-        targetPageId == null ||
-        !_currentStrategyCanEditPages()) {
-      return Future.value(PageCopyResult.unavailable);
-    }
-    final result = _cloudCopies.then(
-      (_) => _copyToCloudPage(
-        strategyId: strategyId,
-        targetPageId: targetPageId,
-        widgetId: widgetId,
-        element: element,
-      ),
-    );
-    _cloudCopies = result.then((_) {}, onError: (_) {});
-    return result;
-  }
-
-  Future<void> _cloudCopies = Future<void>.value();
-
-  Future<PageCopyResult> _copyToCloudPage({
-    required String strategyId,
-    required String targetPageId,
-    required String widgetId,
-    required ({String kind, Map<String, dynamic> data}) element,
-  }) async {
-    if (state.strategyId != strategyId) return PageCopyResult.unavailable;
-    final RemotePageSnapshot targetPage;
-    try {
-      targetPage =
-          await ref.read(convexStrategyRepositoryProvider).fetchPageSnapshot(
-                strategyPublicId: strategyId,
-                pagePublicId: targetPageId,
-              );
-    } catch (error, stackTrace) {
-      AppErrorReporter.reportWarning(
-        'Could not read the page to copy onto it.',
-        source: 'strategy.copyToPage',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return PageCopyResult.unreachable;
-    }
-    // Access can drop while the page is read; a reader can still read it.
-    if (state.strategyId != strategyId || !_currentStrategyCanEditPages()) {
-      return PageCopyResult.unavailable;
-    }
-
-    final onTarget = _cloudElementsOn(targetPage);
-    final root = pageCopyRoot(widgetId);
-    if (onTarget.keys.any((id) => pageCopyRoot(id) == root)) {
-      return PageCopyResult.alreadyThere;
-    }
-
-    final accountId = ref.read(strategyOpQueueProvider).accountId;
-    final copyId = newPageCopyId(widgetId);
-    // Hive refuses keys over 255 characters, and an op is stored under one
-    // naming its account, strategy, page and item. Only an imported item
-    // with an unusually long id could get here.
-    if (accountId == null ||
-        DurableOutboxRecord.createStorageKey(
-              accountId: accountId,
-              strategyPublicId: strategyId,
-              entityKey: EntitySyncKey.element(targetPageId, copyId),
-            ).length >
-            255) {
-      return PageCopyResult.unavailable;
-    }
-    // The canvas never draws the copy: its page shows it from the server.
-    final queued =
-        await ref.read(strategyOpQueueProvider.notifier).enqueueOffCanvas(
-              _elementCopyOp(
-                widgetId: widgetId,
-                copyId: copyId,
-                pageId: targetPageId,
-                element: element,
-                sortIndex: 1 + onTarget.values.fold<int>(-1, max),
-              ),
-              strategyPublicId: strategyId,
-              flushImmediately: true,
-            );
-    if (!queued) return PageCopyResult.notSaved;
-    ref.read(strategySaveStateProvider.notifier)
-      ..markDirty()
-      ..setPendingCloudSync(true)
-      ..setCloudSyncError(null);
-    return PageCopyResult.copied;
+    return Future.value(PageCopyResult.unavailable);
   }
 
   static ElementAddOp _elementCopyOp({
@@ -1777,47 +1340,6 @@ class StrategyProvider extends Notifier<StrategyState> {
         sortIndex: sortIndex,
       );
 
-  /// The items on [page] as the server has them with the work still queued
-  /// for it laid over, refused work waiting for the user's choice included,
-  /// by id, with their sortIndexes.
-  Map<String, int> _cloudElementsOn(RemotePageSnapshot page) {
-    final pageId = page.page.publicId;
-    final elements = <String, int>{
-      for (final element in page.elements)
-        if (!element.deleted) element.publicId: element.sortIndex,
-    };
-    final queue = ref.read(strategyOpQueueProvider);
-    // Later entries win: a sent op over a paused one, its successor over it.
-    final queued = <EntitySyncKey, StrategyOp>{
-      for (final (key, pending) in [
-        for (final MapEntry(:key, :value) in queue.attentionByEntityKey.entries)
-          (key, value.pending),
-        for (final MapEntry(:key, :value) in queue.pausedByEntityKey.entries)
-          (key, value.pending),
-        for (final MapEntry(:key, :value) in queue.queuedByEntityKey.entries)
-          (key, value.pending),
-        for (final MapEntry(:key, :value) in queue.inFlightByEntityKey.entries)
-          (key, value.pending),
-        for (final MapEntry(:key, :value) in queue.successorByEntityKey.entries)
-          (key, value.pending),
-      ])
-        if (key.kind == EntitySyncKeyKind.element && key.pageId == pageId)
-          key: pending.op,
-    };
-    queued.forEach((key, op) {
-      final id = key.entityId!;
-      switch (op) {
-        case ElementDeleteOp():
-          elements.remove(id);
-        case ElementAddOp(:final sortIndex):
-          elements[id] = sortIndex;
-        default:
-          elements[id] = op.sortIndex ?? elements[id] ?? 0;
-      }
-    });
-    return elements;
-  }
-
   /// The pages next to the one on screen that the lineups [linkIds] can be
   /// copied to, as for a placed item: a local neighbour that already has
   /// one of them, or a copy of it, is left out. Only the page on screen of
@@ -1829,15 +1351,7 @@ class StrategyProvider extends Notifier<StrategyState> {
     if (_storeOwnsPages) {
       return _currentStrategyCanEditPages() ? _storeCopyDirections() : const [];
     }
-    if (_currentStrategyIsCloud()) {
-      final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
-      if (snapshot == null || !_currentStrategyCanEditPages()) return const [];
-      return [
-        for (final direction in PageTransitionDirection.values)
-          if (_adjacentCloudPageId(snapshot, direction) case final pageId?)
-            if (_lineUpCopyFitsOutbox(pageId, linkIds)) direction,
-      ];
-    }
+    if (_currentStrategyIsCloud()) return const [];
     final neighbours = _localNeighbours();
     if (neighbours == null) return const [];
     final roots = {for (final id in linkIds) pageCopyRoot(id)};
@@ -1848,27 +1362,6 @@ class StrategyProvider extends Notifier<StrategyState> {
       if (neighbours.forward case final page? when !has(page))
         PageTransitionDirection.forward,
     ];
-  }
-
-  /// Whether a cloud copy of the lineups [linkIds] onto [pageId] can be
-  /// stored to send. Hive refuses keys over 255 characters, and an op is
-  /// stored under one naming its account, strategy, page and group, whose id
-  /// is one of the copies' lineup ids. Only a lineup imported with an
-  /// unusually long id fails this, and it is then not offered.
-  bool _lineUpCopyFitsOutbox(String pageId, Set<String> linkIds) {
-    final accountId = ref.read(strategyOpQueueProvider).accountId;
-    final strategyId = state.strategyId;
-    return accountId != null &&
-        strategyId != null &&
-        linkIds.every(
-          (id) =>
-              DurableOutboxRecord.createStorageKey(
-                accountId: accountId,
-                strategyPublicId: strategyId,
-                entityKey: EntitySyncKey.lineup(pageId, newPageCopyId(id)),
-              ).length <=
-              255,
-        );
   }
 
   List<StrategyPage> _orderedLocalPages() {
@@ -1937,23 +1430,7 @@ class StrategyProvider extends Notifier<StrategyState> {
         ),
       );
     }
-    if (_currentStrategyIsCloud()) {
-      final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
-      final pageId =
-          snapshot == null ? null : _adjacentCloudPageId(snapshot, direction);
-      if (pageId == null || !_currentStrategyCanEditPages()) {
-        return PageCopyResult.unavailable;
-      }
-      final result = _cloudCopies.then(
-        (_) => _copyLineUpsToCloudPage(
-          strategyId: strategyId,
-          pageId: pageId,
-          lineUps: copy,
-        ),
-      );
-      _cloudCopies = result.then((_) {}, onError: (_) {});
-      return result;
-    }
+    if (_currentStrategyIsCloud()) return PageCopyResult.unavailable;
     return _copyLineUpsToLocalPage(
       strategyId: strategyId,
       direction: direction,
@@ -2036,133 +1513,6 @@ class StrategyProvider extends Notifier<StrategyState> {
     return PageCopyResult.copied;
   }
 
-  /// Queues [lineUps] onto cloud page [pageId] as one new lineup group after
-  /// the page's own. The page is read from the server first, with the work
-  /// still queued for it laid over: if it has one of the lineups, or a copy
-  /// of it, nothing is queued, and if it cannot be read, neither.
-  Future<PageCopyResult> _copyLineUpsToCloudPage({
-    required String strategyId,
-    required String pageId,
-    required LineUpGraph lineUps,
-  }) async {
-    // The lineups at one spot share it, so they make one group, and the
-    // copy is one write that lands whole or not at all. Its ids are new, so
-    // the group's id (its smallest lineup id) is one no row has.
-    final rows = cloudLineupRows(lineUps).rows;
-    final accountId = ref.read(strategyOpQueueProvider).accountId;
-    if (rows.length != 1 ||
-        accountId == null ||
-        state.strategyId != strategyId) {
-      return PageCopyResult.unavailable;
-    }
-    final group = rows.single;
-    // Hive refuses keys over 255 characters, and an op is stored under one
-    // naming its account, strategy, page and group. Only a lineup imported
-    // with an unusually long id could get here.
-    if (DurableOutboxRecord.createStorageKey(
-          accountId: accountId,
-          strategyPublicId: strategyId,
-          entityKey: EntitySyncKey.lineup(pageId, group.publicId),
-        ).length >
-        255) {
-      return PageCopyResult.unavailable;
-    }
-
-    final RemotePageSnapshot targetPage;
-    try {
-      targetPage =
-          await ref.read(convexStrategyRepositoryProvider).fetchPageSnapshot(
-                strategyPublicId: strategyId,
-                pagePublicId: pageId,
-              );
-    } catch (error, stackTrace) {
-      AppErrorReporter.reportWarning(
-        'Could not read the page to copy lineups onto it.',
-        source: 'strategy.copyLineUps',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return PageCopyResult.unreachable;
-    }
-    // Access can drop while the page is read; a reader can still read it.
-    if (state.strategyId != strategyId || !_currentStrategyCanEditPages()) {
-      return PageCopyResult.unavailable;
-    }
-
-    final onTarget = _cloudLineupGroupsOn(targetPage);
-    final linksThere = [
-      for (final payload in onTarget.values.map((group) => group.payload))
-        if (payload != null) ..._linkIdsIn(cloudPayloadData(payload)),
-    ];
-    if (_hasAnyOf(linksThere, lineUps)) return PageCopyResult.alreadyThere;
-
-    // The canvas never draws the group: its page shows it from the server.
-    final queued =
-        await ref.read(strategyOpQueueProvider.notifier).enqueueOffCanvas(
-              LineupAddOp(
-                opId: const Uuid().v4(),
-                lineupPublicId: group.publicId,
-                pagePublicId: pageId,
-                payload: group.payload,
-                sortIndex: 1 +
-                    onTarget.values
-                        .map((group) => group.sortIndex)
-                        .fold<int>(-1, max),
-              ),
-              strategyPublicId: strategyId,
-              flushImmediately: true,
-            );
-    if (!queued) return PageCopyResult.notSaved;
-    ref.read(strategySaveStateProvider.notifier)
-      ..markDirty()
-      ..setPendingCloudSync(true)
-      ..setCloudSyncError(null);
-    return PageCopyResult.copied;
-  }
-
-  /// The lineup groups on [page] as the server has them, with the work still
-  /// queued for it laid over, refused work waiting for the user's choice
-  /// included: by id, their sortIndexes and what they hold.
-  Map<String, ({int sortIndex, CloudPayload? payload})> _cloudLineupGroupsOn(
-    RemotePageSnapshot page,
-  ) {
-    final pageId = page.page.publicId;
-    final groups = <String, ({int sortIndex, CloudPayload? payload})>{
-      for (final lineup in page.lineups)
-        if (!lineup.deleted)
-          lineup.publicId: (
-            sortIndex: lineup.sortIndex,
-            payload: lineup.payload,
-          ),
-    };
-    final queue = ref.read(strategyOpQueueProvider);
-    // Later entries win: a sent op over a paused one, its successor over it.
-    for (final pendingByKey in [
-      queue.attentionByEntityKey.map((k, v) => MapEntry(k, v.pending)),
-      queue.pausedByEntityKey.map((k, v) => MapEntry(k, v.pending)),
-      queue.queuedByEntityKey.map((k, v) => MapEntry(k, v.pending)),
-      queue.inFlightByEntityKey.map((k, v) => MapEntry(k, v.pending)),
-      queue.successorByEntityKey.map((k, v) => MapEntry(k, v.pending)),
-    ]) {
-      pendingByKey.forEach((key, pending) {
-        if (key.kind != EntitySyncKeyKind.lineup || key.pageId != pageId) {
-          return;
-        }
-        final id = key.entityId!;
-        switch (pending.op) {
-          case LineupDeleteOp():
-            groups.remove(id);
-          case final op:
-            groups[id] = (
-              sortIndex: op.sortIndex ?? groups[id]?.sortIndex ?? 0,
-              payload: op.payload as CloudPayload? ?? groups[id]?.payload,
-            );
-        }
-      });
-    }
-    return groups;
-  }
-
   static StrategyPage? _copyPlacedWidgetBetweenPages({
     required String widgetId,
     required StrategyPage source,
@@ -2216,11 +1566,6 @@ class StrategyProvider extends Notifier<StrategyState> {
     return null;
   }
 
-  /// How long "+" waits for the server to add a cloud page before saying
-  /// it will appear once it gets there.
-  @visibleForTesting
-  static Duration cloudPageAddWait = const Duration(seconds: 5);
-
   /// Adds a copy of the page on screen after it, and turns to it. In the
   /// cloud the server makes the copy (convex/lib/contentCopy.ts); what the
   /// copy may lack, or that it hasn't landed yet, is returned for the
@@ -2233,151 +1578,6 @@ class StrategyProvider extends Notifier<StrategyState> {
     const none = (unsavedEdits: false, waitingForCloud: false, notSaved: false);
     if (_storeOwnsPages) return _addPageThroughStore(name);
     if (!_currentStrategyCanEditPages()) return none;
-    if (_currentStrategyIsCloud()) {
-      final strategyId = state.strategyId;
-      final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
-      final pages = ref.read(drawnCloudPagesProvider)?.pages;
-      if (strategyId == null || snapshot == null || pages == null) return none;
-      final pageID = const Uuid().v4();
-      final activePageId = ref.read(strategyPageSessionProvider).activePageId;
-      final activeIndex = pages.indexWhere(
-        (page) => page.publicId == activePageId,
-      );
-      final sourceIndex = activeIndex >= 0 ? activeIndex : pages.length - 1;
-      final nextIndex = sourceIndex + 1;
-      final isAutoNamed = name == null;
-      final sourcePageId = pages.isEmpty ? null : pages[sourceIndex].publicId;
-      // Edits made just before "+" go ahead of the add, so the server's
-      // copy has them.
-      await ref
-          .read(strategyPageSessionProvider.notifier)
-          .handOverForSyncStatus();
-      if (state.strategyId != strategyId) return none;
-      // Edits to the page the server refused: the copy, made from the
-      // server's page, doesn't have them.
-      bool sourceEditsRefused() =>
-          activeIndex >= 0 &&
-          ref
-              .read(strategyOpQueueProvider)
-              .attentionByEntityKey
-              .keys
-              .any((key) => key.pageId == sourcePageId);
-      final refusedBefore = sourceEditsRefused();
-      // The page on screen as drawn, for this computer to copy if the
-      // server can't: its refused edits included, as the canvas shows them.
-      final copyHere =
-          activeIndex >= 0 ? _copyOfPageOnScreen(sourcePageId!, pageID) : null;
-      Future<NewPageGaps> turnToCopyHere() async {
-        if (state.strategyId == strategyId) {
-          await ref
-              .read(strategyPageSessionProvider.notifier)
-              .setActivePageAnimated(
-                pageID,
-                direction: PageTransitionDirection.forward,
-              );
-        }
-        return none;
-      }
-
-      final queue = ref.read(strategyOpQueueProvider.notifier);
-      if (copyHere != null &&
-          (_cloudCannotAnswer() || pages[sourceIndex].revision == null)) {
-        // Offline, or the page on screen isn't on the server for it to copy.
-        final canvas = _canvasOnScreen();
-        if (canvas == null) {
-          return (unsavedEdits: true, waitingForCloud: false, notSaved: true);
-        }
-        final queued = await queue.enqueuePageCopy(
-          PageAddOp(
-            opId: const Uuid().v4(),
-            pagePublicId: pageID,
-            payload: {
-              'name': name ?? 'Page ${nextIndex + 1}',
-              'isAutoNamed': isAutoNamed,
-              'isAttack': canvas.isAttack,
-              'settings': canvas.settings.toJson(),
-            },
-            sortIndex: nextIndex,
-            expectedStrategyRevision: _drawnStrategyRevision(snapshot),
-          ),
-          copyHere,
-          strategyPublicId: strategyId,
-        );
-        if (!queued) {
-          return (unsavedEdits: false, waitingForCloud: false, notSaved: true);
-        }
-        _markCloudWorkPending();
-        return turnToCopyHere();
-      }
-      final shown = _canvasOnScreen();
-      if (shown == null) {
-        return (unsavedEdits: true, waitingForCloud: false, notSaved: true);
-      }
-      final sent = await _sendAndAwaitAnswer(
-        PageAddOp(
-          opId: const Uuid().v4(),
-          pagePublicId: pageID,
-          payload: {
-            'name': name ?? 'Page ${nextIndex + 1}',
-            'isAutoNamed': isAutoNamed,
-            'isAttack': pages.isNotEmpty ? pages[sourceIndex].isAttack : true,
-            'settings': shown.settings.toJson(),
-          },
-          sortIndex: nextIndex,
-          expectedStrategyRevision: _drawnStrategyRevision(snapshot),
-          copyContentFromPagePublicId: sourcePageId,
-        ),
-        cloudPageAddWait,
-        strategyId: strategyId,
-      );
-      if (!sent.taken) {
-        return (unsavedEdits: false, waitingForCloud: false, notSaved: true);
-      }
-      final answer = sent.ack;
-      if (answer == null) {
-        // No answer yet. An add that never left becomes this computer's
-        // copy, to open now; one sent lands later, with the server's copy.
-        if (copyHere != null &&
-            await queue.copyWaitingPageAddHere(
-              pageID,
-              copyHere,
-              strategyPublicId: strategyId,
-            )) {
-          _markCloudWorkPending();
-          return turnToCopyHere();
-        }
-        return (
-          unsavedEdits: refusedBefore,
-          waitingForCloud: true,
-          notSaved: false,
-        );
-      }
-      // A refusal waits in the sync panel like any other.
-      if (!answer.isAck || state.strategyId != strategyId) {
-        return (
-          unsavedEdits: refusedBefore,
-          waitingForCloud: false,
-          notSaved: false,
-        );
-      }
-      // Edits sent ahead of the add have their answers too by now, and the
-      // server may have refused some of them.
-      final landed = (
-        unsavedEdits: sourceEditsRefused(),
-        waitingForCloud: false,
-        notSaved: false,
-      );
-      await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
-      if (state.strategyId != strategyId) return landed;
-      await ref
-          .read(strategyPageSessionProvider.notifier)
-          .setActivePageAnimated(
-            pageID,
-            direction: PageTransitionDirection.forward,
-          );
-      return landed;
-    }
-
     const library = LocalLibrary();
 
     await _saveLocalPageOrThrow();
@@ -2647,20 +1847,6 @@ class StrategyProvider extends Notifier<StrategyState> {
     return false;
   }
 
-  /// The ops that put a copy of the cloud page on screen, [pageId], onto
-  /// [newPageId] (see pageCopyContentOps), or null when the canvas does not
-  /// show it.
-  List<StrategyOp>? _copyOfPageOnScreen(String pageId, String newPageId) {
-    final drawn =
-        ref.read(activePageLiveSyncProvider.notifier).drawnRows(pageId);
-    if (drawn == null) return null;
-    return pageCopyContentOps(
-      pageId: newPageId,
-      elements: drawn.elements,
-      lineups: drawn.lineups,
-    );
-  }
-
   bool _cloudCannotAnswer() {
     try {
       return ref.read(cloudOfflineProvider) ||
@@ -2668,13 +1854,6 @@ class StrategyProvider extends Notifier<StrategyState> {
     } catch (_) {
       return false;
     }
-  }
-
-  void _markCloudWorkPending() {
-    ref.read(strategySaveStateProvider.notifier)
-      ..markDirty()
-      ..setPendingCloudSync(true)
-      ..setCloudSyncError(null);
   }
 
   Future<EditGate> renamePage(String pageId, String newName) async {
@@ -2692,28 +1871,6 @@ class StrategyProvider extends Notifier<StrategyState> {
     }
     final gate = _editGate((can) => can.canEditPages);
     if (gate is EditRefused) return gate;
-
-    if (_currentStrategyIsCloud()) {
-      final strategyId = state.strategyId;
-      final page = ref.read(drawnCloudPagesProvider)?.byId(pageId);
-      if (strategyId == null || page == null) return const EditAllowed();
-      final sent = await _enqueueCloudPageDescriptorOp(
-        PagePatchOp(
-          opId: const Uuid().v4(),
-          pagePublicId: pageId,
-          payload: {'name': trimmed, 'isAutoNamed': false},
-          // A page whose add has not landed yet is made at revision 1.
-          expectedPageRevision: page.revision ?? 1,
-        ),
-        strategyId: strategyId,
-      );
-      if (!sent.taken) {
-        ref.read(storeEditNoticeProvider)(const PageChangeNotSavedFace());
-      } else if (sent.ack != null) {
-        await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
-      }
-      return const EditAllowed();
-    }
 
     final strategyId = state.strategyId;
     if (strategyId == null) return const EditAllowed();
@@ -2743,69 +1900,6 @@ class StrategyProvider extends Notifier<StrategyState> {
     if (_editGate((can) => can.canEditPages) case final EditRefused why) {
       return PageDeleteRefused(why);
     }
-    if (_currentStrategyIsCloud()) {
-      final strategyId = state.strategyId;
-      final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
-      final pages = ref.read(drawnCloudPagesProvider)?.pages;
-      if (strategyId == null ||
-          snapshot == null ||
-          pages == null ||
-          pages.length <= 1) {
-        return const PageNotDeleted();
-      }
-      final activePageId = ref.read(strategyPageSessionProvider).activePageId ??
-          pages.first.publicId;
-      // The page on screen goes to the first other page that can open
-      // (DrawnPage.opens).
-      final nextActivePageId = activePageId == pageId
-          ? pages
-                  .where((page) => page.publicId != pageId && page.opens)
-                  .firstOrNull
-                  ?.publicId ??
-              activePageId
-          : activePageId;
-
-      if (activePageId == pageId) {
-        await ref
-            .read(strategyPageSessionProvider.notifier)
-            .handOverForSyncStatus(flushImmediately: true);
-      }
-
-      final sent = await _enqueueCloudPageDescriptorOp(
-        PageDeleteOp(
-          opId: const Uuid().v4(),
-          pagePublicId: pageId,
-          expectedStrategyRevision: _drawnStrategyRevision(snapshot),
-        ),
-        strategyId: strategyId,
-        seenPage: _seenPage(pageId, snapshot),
-      );
-      if (!sent.taken) {
-        ref.read(storeEditNoticeProvider)(const PageChangeNotSavedFace());
-        return const PageNotDeleted();
-      }
-      final ack = sent.ack;
-      if (ack?.isAck ?? false) {
-        await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
-      }
-      // A delete still waiting (offline, or behind other work) is gone
-      // from the list already: the canvas leaves the page now, as it does
-      // once a delete lands, so nothing more is made on a page the user
-      // deleted.
-      final waits = ack == null &&
-          ref.read(strategyOpQueueProvider.notifier).isDeletedHere(pageId);
-      if (((ack?.isAck ?? false) || waits) &&
-          nextActivePageId != activePageId) {
-        await ref
-            .read(strategyPageSessionProvider.notifier)
-            .setActivePageAnimated(
-              nextActivePageId,
-              direction: PageTransitionDirection.forward,
-            );
-      }
-      return ack is AppliedOpAck ? const PageDeleted() : const PageNotDeleted();
-    }
-
     final strategyId = state.strategyId;
     if (strategyId == null) return const PageNotDeleted();
     const library = LocalLibrary();
@@ -3065,11 +2159,7 @@ class StrategyProvider extends Notifier<StrategyState> {
   }) async {
     if (_storeOwnsPages &&
         ref.read(storeOwnedProvider)?.strategyId == strategyID) {
-      final gate = editGateOf(
-        ref.container,
-        strategyId: strategyID,
-        allows: (can) => can.canRenameStrategy,
-      );
+      final gate = _editGate((can) => can.canRenameStrategy);
       if (gate case final EditRefused why) return StrategyRenameRefused(why);
       final renamed = _toldOfStrategyRename(
         await ref.read(storePageStructureProvider).renameStrategy(newName),
@@ -3500,49 +2590,6 @@ class StrategyProvider extends Notifier<StrategyState> {
       return;
     }
 
-    if (_currentStrategyIsCloud()) {
-      // The active page's side reaches the server through live page sync.
-      final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
-      final strategyId = state.strategyId;
-      if (snapshot == null || strategyId == null) return;
-      final ops = [
-        for (final page in snapshot.pages)
-          if (page.publicId != activeId && _intendedSide(page) != isAttack)
-            PagePatchOp(
-              opId: const Uuid().v4(),
-              pagePublicId: page.publicId,
-              payload: {'isAttack': isAttack},
-              expectedPageRevision: page.revision,
-            ),
-      ];
-      if (ops.isEmpty) return;
-      final request = Object();
-      for (final op in ops) {
-        _requestedSides[op.pagePublicId] =
-            (request: request, isAttack: isAttack);
-      }
-      try {
-        await ref.read(strategyOpQueueProvider.notifier).enqueueAll(
-              ops,
-              strategyPublicId: strategyId,
-              flushImmediately: true,
-            );
-      } catch (error, stackTrace) {
-        final handled = await _reportCloudUnauthenticated(
-          source: 'strategy:switch_side_all_pages',
-          error: error,
-          stackTrace: stackTrace,
-        );
-        if (!handled) rethrow;
-        return;
-      } finally {
-        _requestedSides
-            .removeWhere((_, entry) => identical(entry.request, request));
-      }
-      await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
-      return;
-    }
-
     const library = LocalLibrary();
     final strat = library.storedStrategy(strategyId);
     if (strat == null || strat.pages.isEmpty) return;
@@ -3558,36 +2605,6 @@ class StrategyProvider extends Notifier<StrategyState> {
       lastEdited: DateTime.now(),
     );
     (await const LocalLibrary().changePages(updated)).orThrow();
-  }
-
-  /// Side changes asked for by a switchSide call whose enqueue has not
-  /// finished. The op queue shows an op only after its durable write, so a
-  /// second toggle starting in between would otherwise read the older side.
-  /// Each entry is cleared by the call that set it, unless a later call has
-  /// replaced it.
-  final Map<String, ({Object request, bool isAttack})> _requestedSides = {};
-
-  /// The side a cloud page is headed to: a side change still being queued,
-  /// the newest one waiting in the op queue, or the server's side. Comparing
-  /// against the server alone would skip a page whose queued change points
-  /// the other way, and that change would then win.
-  bool _intendedSide(RemotePage page) {
-    final requested = _requestedSides[page.publicId];
-    if (requested != null) return requested.isAttack;
-    final key = EntitySyncKey.pageDescriptor(page.publicId);
-    final queue = ref.read(strategyOpQueueProvider);
-    final pendingOps = [
-      queue.successorByEntityKey[key]?.pending.op,
-      queue.queuedByEntityKey[key]?.pending.op,
-      queue.pausedByEntityKey[key]?.pending.op,
-      queue.inFlightByEntityKey[key]?.pending.op,
-    ];
-    for (final op in pendingOps) {
-      if (op is PagePatchOp && op.payload['isAttack'] is bool) {
-        return op.payload['isAttack'] as bool;
-      }
-    }
-    return page.isAttack;
   }
 
   Future<void> applyNeutralTeamColorsToAllPages(bool value) async {
@@ -3613,50 +2630,6 @@ class StrategyProvider extends Notifier<StrategyState> {
   ) async {
     if (!_currentStrategyCanEditPages()) return;
     final startedOn = state.strategyId;
-    if (_currentStrategyIsCloud()) {
-      final strategyId = state.strategyId;
-      if (strategyId == null) {
-        return;
-      }
-      final snapshot = await ref
-          .read(convexStrategyRepositoryProvider)
-          .fetchFullSnapshot(strategyId);
-      if (snapshot.pages.isEmpty) return;
-
-      final ops = [
-        for (final fullPage in snapshot.pages)
-          PageContentPatchOp(
-            opId: const Uuid().v4(),
-            pagePublicId: fullPage.page.publicId,
-            settings: transform(_settingsFromPayloadOrDefault(
-              fullPage.content.settings,
-            )).toJson(),
-            expectedPageContentRevision: fullPage.content.revision,
-          ),
-      ];
-
-      try {
-        if (!await ref.read(strategyOpQueueProvider.notifier).enqueueAll(
-              ops,
-              strategyPublicId: strategyId,
-              flushImmediately: true,
-            )) {
-          ref.read(storeEditNoticeProvider)(const PageChangeNotSavedFace());
-          return;
-        }
-      } catch (error, stackTrace) {
-        final handled = await _reportCloudUnauthenticated(
-          source: 'strategy:apply_settings_to_all_pages',
-          error: error,
-          stackTrace: stackTrace,
-        );
-        if (!handled) rethrow;
-        return;
-      }
-      await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
-      return;
-    }
-
     await _saveLocalPageOrThrow();
 
     const library = LocalLibrary();
@@ -3683,19 +2656,6 @@ class StrategyProvider extends Notifier<StrategyState> {
     );
     (await const LocalLibrary().changePages(updated)).orThrow();
     setUnsaved();
-  }
-
-  StrategySettings _settingsFromPayloadOrDefault(Object? payload) {
-    if (payload == null) {
-      return StrategySettings();
-    }
-    try {
-      final decoded = cloudObjectPayloadOrNull(payload);
-      if (decoded != null) {
-        return StrategySettings.fromJson(decoded);
-      }
-    } catch (_) {}
-    return StrategySettings();
   }
 
   Future<CloudLibraryActionResult> moveToFolder({

@@ -131,6 +131,7 @@ void main() {
             .loadFromHive(strategy.id),
         isTrue,
       );
+      await Future<void>.delayed(Duration.zero);
     });
   }
 

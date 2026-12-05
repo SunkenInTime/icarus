@@ -24,7 +24,6 @@ import 'package:icarus/providers/collab/media_bytes_source.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
-import 'package:icarus/collab/page_changes.dart';
 import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/share_link_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
@@ -33,7 +32,6 @@ import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/open_seen.dart' show Changed;
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'opens_now_support.dart';
 
 EditorSubscriptions _subscriptions(Ref ref) => StampedSubscriptions(
@@ -238,97 +236,6 @@ void main() {
           .publicId,
       'a',
     );
-  });
-
-  test(
-      'a page answer counts as live only on the connection it came on, and '
-      'never from the copy', () async {
-    final repository = _Repository();
-    final queue = _StampedOpQueue();
-    final container = ProviderContainer(overrides: [
-      convexStrategyRepositoryProvider.overrideWithValue(repository),
-      editorSubscriptionsProvider.overrideWith(
-        _subscriptions,
-      ),
-      authProvider.overrideWith(_ReadyAuthProvider.new),
-      strategyOpQueueProvider.overrideWith(() => queue),
-      convexConnectionSnapshotProvider.overrideWithValue(true),
-      cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
-      cloudMediaAccountIdProvider.overrideWithValue(null),
-    ]);
-    addTearDown(container.dispose);
-    final remote = container.read(remoteEditorSnapshotProvider.notifier);
-    RemotePageSnapshot? active() =>
-        container.read(remoteEditorSnapshotProvider).valueOrNull?.activePage;
-    await container.read(remoteEditorSnapshotProvider.future);
-    await remote.openStrategy('strategy', activePagePublicId: 'a');
-    expect(remote.answeredOnCurrentConnection(active()), isTrue);
-
-    // The connection drops and comes back: the page held was read before.
-    queue.stamp = null;
-    expect(remote.answeredOnCurrentConnection(active()), isFalse);
-    queue.stamp = 1;
-    expect(remote.answeredOnCurrentConnection(active()), isFalse);
-
-    repository.pageStreams['a']!.add(_page('a', revision: 2));
-    await _settle();
-    expect(remote.answeredOnCurrentConnection(active()), isTrue);
-
-    // Page b, read before another drop, is shown after it came back.
-    final b = await remote.fetchPage('b');
-    queue.stamp = 2;
-    await remote.setActivePage('b', fetched: b);
-    expect(active()?.page.publicId, 'b');
-    expect(remote.answeredOnCurrentConnection(active()), isFalse);
-
-    repository.pagesFromCopy = true;
-    await remote.refresh();
-    expect(active()?.fromCopy, isTrue);
-    expect(remote.answeredOnCurrentConnection(active()), isFalse);
-  });
-
-  test(
-      'a read answered with the page its watch delivered still counts from '
-      'the connection that page came on', () async {
-    final repository = _Repository();
-    final queue = _StampedOpQueue();
-    final container = ProviderContainer(overrides: [
-      convexStrategyRepositoryProvider.overrideWithValue(repository),
-      editorSubscriptionsProvider.overrideWith(
-        _subscriptions,
-      ),
-      authProvider.overrideWith(_ReadyAuthProvider.new),
-      strategyOpQueueProvider.overrideWith(() => queue),
-      convexConnectionSnapshotProvider.overrideWithValue(true),
-      cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
-      cloudMediaAccountIdProvider.overrideWithValue(null),
-    ]);
-    addTearDown(container.dispose);
-    final remote = container.read(remoteEditorSnapshotProvider.notifier);
-    RemotePageSnapshot? active() =>
-        container.read(remoteEditorSnapshotProvider).valueOrNull?.activePage;
-    await container.read(remoteEditorSnapshotProvider.future);
-    await remote.openStrategy('strategy', activePagePublicId: 'a');
-
-    // The watch delivers page a, and reads of a answer with that very
-    // answer, as they do for a page watched in slices.
-    final delivered = _page('a', revision: 2);
-    repository.pageStreams['a']!.add(delivered);
-    await _settle();
-    repository.pageSnapshots['a'] = delivered;
-    expect(remote.answeredOnCurrentConnection(active()), isTrue);
-
-    // The connection drops and comes back before the watch answers again:
-    // a read then hands back the answer from before the drop.
-    queue.stamp = null;
-    queue.stamp = 1;
-    await remote.refresh();
-    expect(active()?.page.revision, 2);
-    expect(remote.answeredOnCurrentConnection(active()), isFalse);
-
-    repository.pageStreams['a']!.add(_page('a', revision: 3));
-    await _settle();
-    expect(remote.answeredOnCurrentConnection(active()), isTrue);
   });
 
   test('a restored page is read fresh with the shell and watched again',
@@ -720,11 +627,8 @@ void main() {
       await switching;
 
       expect(
-        [
-          for (final op in container.read(strategyOpQueueProvider).pending)
-            op.op,
-        ],
-        isEmpty,
+        container.read(strategyOpQueueProvider).accountOutbox.workCount,
+        0,
       );
       expect(container.read(strategyProvider).strategyId, 'other');
       expect(
@@ -744,7 +648,7 @@ void main() {
         'page switched to is shown never replaces it', () async {
       final repository = _Repository()..pageIds = ['a', 'b'];
       final (container, _) =
-          await desktop(repository, queue: _RecordingOpQueue.new);
+          await desktop(repository, queue: _IdleOpQueue.new);
       await container.read(remoteEditorSnapshotProvider.future);
       expect(
         await container
@@ -780,7 +684,7 @@ void main() {
         'watching the page left, and watches nothing in its place', () async {
       final repository = _Repository()..pageIds = ['a', 'b'];
       final (container, _) =
-          await desktop(repository, queue: _RecordingOpQueue.new);
+          await desktop(repository, queue: _IdleOpQueue.new);
       await container.read(remoteEditorSnapshotProvider.future);
       expect(
         await container
@@ -813,7 +717,7 @@ void main() {
       final repository = _Repository()..pageIds = ['a', 'b'];
       repository.failingWatches['b'] = 2;
       final (container, _) =
-          await desktop(repository, queue: _RecordingOpQueue.new);
+          await desktop(repository, queue: _IdleOpQueue.new);
       await container.read(remoteEditorSnapshotProvider.future);
       final strategies = container.read(strategyProvider.notifier);
       expect(await strategies.openCloudStrategy('strategy'), isTrue);
@@ -846,7 +750,7 @@ void main() {
         'on the next switch', () async {
       final repository = _Repository()..pageIds = ['a', 'b', 'c'];
       final (container, _) =
-          await desktop(repository, queue: _RecordingOpQueue.new);
+          await desktop(repository, queue: _IdleOpQueue.new);
       await container.read(remoteEditorSnapshotProvider.future);
       final strategies = container.read(strategyProvider.notifier);
       expect(await strategies.openCloudStrategy('strategy'), isTrue);
@@ -876,7 +780,7 @@ void main() {
         'watched on the next switch', () async {
       final repository = _Repository()..pageIds = ['a', 'b', 'c'];
       final (container, _) =
-          await desktop(repository, queue: _RecordingOpQueue.new);
+          await desktop(repository, queue: _IdleOpQueue.new);
       await container.read(remoteEditorSnapshotProvider.future);
       expect(
         await container
@@ -920,7 +824,7 @@ void main() {
         ..pageIds = ['a', 'b']
         ..failingWatches['b'] = 1;
       final (container, _) =
-          await desktop(repository, queue: _RecordingOpQueue.new);
+          await desktop(repository, queue: _IdleOpQueue.new);
       await container.read(remoteEditorSnapshotProvider.future);
       final strategies = container.read(strategyProvider.notifier);
       expect(await strategies.openCloudStrategy('strategy'), isTrue);
@@ -949,7 +853,7 @@ void main() {
         () async {
       final repository = _Repository()..pageIds = ['a', 'b'];
       final (container, _) =
-          await desktop(repository, queue: _RecordingOpQueue.new);
+          await desktop(repository, queue: _IdleOpQueue.new);
       await container.read(remoteEditorSnapshotProvider.future);
       final strategies = container.read(strategyProvider.notifier);
       expect(await strategies.openCloudStrategy('strategy'), isTrue);
@@ -971,7 +875,7 @@ void main() {
         ..pageIds = ['a', 'b']
         ..replaysOnWatch = true;
       final (container, _) =
-          await desktop(repository, queue: _RecordingOpQueue.new);
+          await desktop(repository, queue: _IdleOpQueue.new);
       await container.read(remoteEditorSnapshotProvider.future);
       final strategies = container.read(strategyProvider.notifier);
       expect(await strategies.openCloudStrategy('strategy'), isTrue);
@@ -1010,7 +914,7 @@ void main() {
         'canvas and is watched again', () async {
       final repository = _Repository()..pageIds = ['a', 'b'];
       final (container, _) =
-          await desktop(repository, queue: _RecordingOpQueue.new);
+          await desktop(repository, queue: _IdleOpQueue.new);
       await container.read(remoteEditorSnapshotProvider.future);
       final strategies = container.read(strategyProvider.notifier);
       expect(await strategies.openCloudStrategy('strategy'), isTrue);
@@ -1041,7 +945,7 @@ void main() {
         assets: [_activeAsset('image-a')],
       );
       final (container, _) =
-          await desktop(repository, queue: _RecordingOpQueue.new);
+          await desktop(repository, queue: _IdleOpQueue.new);
       await container.read(remoteEditorSnapshotProvider.future);
       final strategies = container.read(strategyProvider.notifier);
       expect(await strategies.openCloudStrategy('strategy'), isTrue);
@@ -1146,7 +1050,7 @@ void main() {
         String pageId,
       ) async {
         final (container, _) =
-            await desktop(repository, queue: _RecordingOpQueue.new);
+            await desktop(repository, queue: _IdleOpQueue.new);
         await container.read(remoteEditorSnapshotProvider.future);
         expect(
           await container
@@ -1812,123 +1716,8 @@ class _IdleOpQueue extends StrategyOpQueueNotifier {
   @override
   StrategyOpQueueState build() => const StrategyOpQueueState(
         accountId: 'account-a',
-        strategyPublicId: 'strategy',
-        clientId: 'client',
         durableLoaded: true,
       );
-
-  @override
-  void setActiveStrategy(
-    String? strategyPublicId, {
-    required String? accountId,
-  }) {}
-}
-
-class _RecordingOpQueue extends _IdleOpQueue {
-  final desired = <Map<EntitySyncKey, StrategyOp>>[];
-  final queued = <StrategyOp>[];
-
-  @override
-  bool isDeletedHere(String pageId) =>
-      queued.any((op) => op is PageDeleteOp && op.pagePublicId == pageId);
-
-  @override
-  Future<void> enqueue(StrategyOp op, {bool flushImmediately = false}) async =>
-      queued.add(op);
-
-  @override
-  Future<bool> enqueueAll(
-    Iterable<StrategyOp> ops, {
-    required String strategyPublicId,
-    bool flushImmediately = false,
-    SeenPage? seenPage,
-  }) async {
-    queued.addAll(ops);
-    return true;
-  }
-
-  @override
-  Future<bool> enqueuePageChange(
-    StrategyOp op, {
-    bool flushImmediately = false,
-    SeenPage? seenPage,
-  }) async {
-    queued.add(op);
-    return true;
-  }
-
-  @override
-  Future<bool> enqueuePageCopy(
-    PageAddOp add,
-    List<StrategyOp> content, {
-    required String strategyPublicId,
-  }) async {
-    queued
-      ..add(add)
-      ..addAll(content);
-    return true;
-  }
-
-  @override
-  Future<bool> enqueueOffCanvas(
-    StrategyOp op, {
-    required String strategyPublicId,
-    bool flushImmediately = false,
-  }) async {
-    queued.add(op);
-    return true;
-  }
-
-  Completer<void>? metadataReached;
-  Completer<void>? _metadataReleased;
-
-  void holdMetadata() {
-    metadataReached = Completer<void>();
-    _metadataReleased = Completer<void>();
-  }
-
-  void releaseMetadata() => _metadataReleased?.complete();
-
-  void acknowledge(AckedEntityIntent acked) => state = state.copyWith(
-        lastAcks: [acked.ack],
-        lastAckBatch: [acked],
-      );
-
-  @override
-  Future<OutboxWrite> syncDesiredOpsForPage({
-    required String strategyPublicId,
-    required String pageId,
-    required Map<EntitySyncKey, StrategyOp> desiredOpsByEntityKey,
-    bool clearMissing = true,
-    bool flushImmediately = false,
-    int? madeLive,
-  }) async {
-    desired.add(Map.of(desiredOpsByEntityKey));
-    return OutboxWrite.written;
-  }
-
-  @override
-  Future<OutboxWrite> syncDesiredGenericOp({
-    required String strategyPublicId,
-    required EntitySyncKey entityKey,
-    required StrategyOp? desiredOp,
-    bool flushImmediately = false,
-  }) async {
-    if (metadataReached case final reached? when !reached.isCompleted) {
-      reached.complete();
-      await _metadataReleased!.future;
-    }
-    return OutboxWrite.written;
-  }
-}
-
-/// The queue, its connection stamp set by the test (see
-/// StrategyOpQueueNotifier.liveStamp).
-class _StampedOpQueue extends _IdleOpQueue {
-  int? stamp = 0;
-
-  @override
-  int? get liveStamp => stamp;
 }
 
 class _IdleMediaQueue extends CloudMediaUploadQueueNotifier {

@@ -8,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
-import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/bounding_box.dart';
@@ -33,6 +32,8 @@ import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show storeOwnedOpenProvider;
 import 'package:icarus/widgets/global_shortcuts.dart';
 import 'package:icarus/widgets/strategy_access_watcher.dart';
 import 'package:icarus/widgets/strategy_edit_boundary.dart';
@@ -109,24 +110,21 @@ class _UnsentWorkQueue extends StrategyOpQueueNotifier {
   @override
   StrategyOpQueueState build() => StrategyOpQueueState(
         accountId: 'account-a',
-        strategyPublicId: 'cloud-strategy',
-        clientId: 'test-client',
         durableLoaded: true,
-        pausedByEntityKey: unsent
-            ? {
-                const EntitySyncKey.strategy(): const QueuedEntityIntent(
-                  entityKey: EntitySyncKey.strategy(),
-                  pending: PendingOp(
-                    op: StrategyPatchOp(
-                      opId: 'op-1',
-                      payload: <String, dynamic>{'name': 'kept'},
-                      expectedStrategyRevision: 1,
-                    ),
-                    clientId: 'test-client',
-                  ),
-                ),
-              }
-            : const {},
+        accountOutbox: AccountStrategyOutboxSummary(
+          accountId: 'account-a',
+          strategies: {
+            if (unsent)
+              'cloud-strategy': const StrategyOutboxSummary(
+                strategyPublicId: 'cloud-strategy',
+                queuedCount: 0,
+                inFlightCount: 0,
+                pausedCount: 1,
+                attentionCount: 0,
+                successorCount: 0,
+              ),
+          },
+        ),
       );
 
   @override
@@ -531,6 +529,7 @@ Future<(ProviderContainer, List<int>)> _pumpWatcher(
     remoteEditorSnapshotProvider.overrideWith(
       () => _RoleSnapshotNotifier(role),
     ),
+    storeOwnedOpenProvider.overrideWithValue(true),
     strategyOpQueueProvider
         .overrideWith(() => queue ?? _UnsentWorkQueue(unsent: false)),
     cloudMediaUploadQueueProvider
@@ -783,6 +782,52 @@ void main() {
     });
   });
 
+  test(
+      'an editor edits nothing in a cloud strategy the store does not own, '
+      'and is not told it is view only', () async {
+    CoordinateSystem(playAreaSize: const Size(1920, 1080));
+    final container = ProviderContainer(
+      overrides: [
+        remoteEditorSnapshotProvider.overrideWith(
+          () => _RoleSnapshotNotifier('editor'),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(remoteEditorSnapshotProvider.future);
+    container.read(strategyProvider.notifier).setFromState(
+          const StrategyState(
+            strategyId: 'cloud-strategy',
+            strategyName: 'Cloud Strategy',
+            source: StrategySource.cloud,
+            storageDirectory: null,
+            isOpen: true,
+          ),
+        );
+
+    expect(
+      container.read(openStrategyAccessProvider),
+      isA<NotOpenForEditsYet>(),
+    );
+    expect(
+      container.read(currentStrategyCapabilitiesProvider).canEditPages,
+      isFalse,
+    );
+    expect(
+      editGateOf(container, allows: (can) => can.canEditPages),
+      isA<EditRefusedWithoutReason>(),
+    );
+    expect(container.read(isViewOnlyStrategyProvider), isFalse);
+    container.read(agentProvider.notifier).addAgent(
+          PlacedAgent(
+            id: 'new-agent',
+            type: AgentType.sage,
+            position: const Offset(450, 450),
+          ),
+        );
+    expect(container.read(agentProvider), isEmpty);
+  });
+
   test('access confirmed gone leaves nothing editable', () async {
     CoordinateSystem(playAreaSize: const Size(1920, 1080));
     final container = ProviderContainer(
@@ -790,6 +835,7 @@ void main() {
         remoteEditorSnapshotProvider.overrideWith(
           () => _RoleSnapshotNotifier('editor'),
         ),
+        storeOwnedOpenProvider.overrideWithValue(true),
       ],
     );
     addTearDown(container.dispose);

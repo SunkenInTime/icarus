@@ -10,7 +10,7 @@ import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/library_rows/page_items.dart';
-import 'package:icarus/library_rows/round_trip.dart';
+import 'round_trip.dart';
 import 'package:icarus/library_rows/strategy_as_rows.dart';
 import 'package:icarus/library_rows/strategy_comparison.dart';
 import 'package:icarus/providers/drawing_provider.dart';

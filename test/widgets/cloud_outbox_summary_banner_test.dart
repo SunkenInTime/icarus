@@ -25,7 +25,6 @@ void main() {
     final container = _container(
       queue: const StrategyOpQueueState(
         accountId: 'account-a',
-        strategyPublicId: null,
         durableLoaded: true,
         accountOutbox: AccountStrategyOutboxSummary(
           accountId: 'account-a',
@@ -285,22 +284,23 @@ void main() {
   });
 
   group('when the server needs a newer Icarus', () {
+    const twoQueued = AccountStrategyOutboxSummary(
+      accountId: 'account-a',
+      strategies: {
+        'closed': StrategyOutboxSummary(
+          strategyPublicId: 'closed',
+          queuedCount: 2,
+          inFlightCount: 0,
+          pausedCount: 0,
+          attentionCount: 0,
+          successorCount: 0,
+        ),
+      },
+    );
     const queued = StrategyOpQueueState(
       accountId: 'account-a',
       durableLoaded: true,
-      accountOutbox: AccountStrategyOutboxSummary(
-        accountId: 'account-a',
-        strategies: {
-          'closed': StrategyOutboxSummary(
-            strategyPublicId: 'closed',
-            queuedCount: 2,
-            inFlightCount: 0,
-            pausedCount: 0,
-            attentionCount: 0,
-            successorCount: 0,
-          ),
-        },
-      ),
+      accountOutbox: twoQueued,
     );
 
     testWidgets('held work never claims to be syncing', (tester) async {
@@ -323,7 +323,12 @@ void main() {
 
     testWidgets('unreadable work outranks the refusal', (tester) async {
       final container = _container(
-        queue: queued.copyWith(hasDurabilityFailure: true),
+        queue: const StrategyOpQueueState(
+          accountId: 'account-a',
+          durableLoaded: true,
+          hasDurabilityFailure: true,
+          accountOutbox: twoQueued,
+        ),
       );
       addTearDown(container.dispose);
       container

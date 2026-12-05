@@ -10,57 +10,95 @@ import 'package:icarus/strategy/strategy_page_source.dart'
 
 export 'package:icarus/collab/strategy_capabilities.dart';
 
-final currentStrategyCapabilitiesProvider =
-    Provider<StrategyCapabilities>((ref) {
+sealed class OpenStrategyAccess {
+  const OpenStrategyAccess();
+}
+
+final class EditsOnThisDevice extends OpenStrategyAccess {
+  const EditsOnThisDevice();
+}
+
+final class EditsThroughTheStore extends OpenStrategyAccess {
+  const EditsThroughTheStore(
+    this.role, {
+    required this.pageLoading,
+    required this.oldWorkToMove,
+  });
+
+  final String? role;
+  final bool pageLoading;
+  final bool oldWorkToMove;
+
+  StrategyCapabilities get capabilities =>
+      StrategyCapabilities.fromCloudRole(role).storeOwned(
+        pageLoading: pageLoading,
+        oldWorkToMove: oldWorkToMove,
+      );
+}
+
+final class ViewOnly extends OpenStrategyAccess {
+  const ViewOnly();
+}
+
+final class NotOpenForEditsYet extends OpenStrategyAccess {
+  const NotOpenForEditsYet();
+}
+
+final class AccessGone extends OpenStrategyAccess {
+  const AccessGone();
+}
+
+final openStrategyAccessProvider = Provider<OpenStrategyAccess>((ref) {
   final strategy = ref.watch(
     strategyProvider.select((value) => (value.source, value.strategyId)),
   );
-  if (strategy.$1 != StrategySource.cloud) {
-    return StrategyCapabilities.fullAccess();
-  }
-  // The role last read is stale once access is confirmed gone.
-  if (ref.watch(strategyAccessLostProvider) ||
-      ref.watch(viewOnlyBecauseProvider) != null) {
-    return StrategyCapabilities.fromCloudRole(null);
-  }
+  if (strategy.$1 != StrategySource.cloud) return const EditsOnThisDevice();
+  if (ref.watch(strategyAccessLostProvider)) return const AccessGone();
   final header = ref.watch(remoteEditorSnapshotProvider).valueOrNull?.header;
   final role = header?.publicId == strategy.$2 ? header?.role : null;
-  final capabilities = StrategyCapabilities.fromCloudRole(role);
-  if (!ref.watch(storeOwnedOpenProvider)) return capabilities;
-  final notRead = ref.watch(storePageNotReadProvider);
-  return capabilities.storeOwned(
-    pageLoading: notRead != null,
-    oldWorkToMove: notRead?.oldWorkToMove ?? false,
-  );
+  if (ref.watch(storeOwnedOpenProvider)) {
+    final notRead = ref.watch(storePageNotReadProvider);
+    return EditsThroughTheStore(
+      role,
+      pageLoading: notRead != null,
+      oldWorkToMove: notRead?.oldWorkToMove ?? false,
+    );
+  }
+  if (role == null) return const NotOpenForEditsYet();
+  return ref.watch(viewOnlyBecauseProvider) != null ||
+          !StrategyCapabilities.fromCloudRole(role).canEditPages
+      ? const ViewOnly()
+      : const NotOpenForEditsYet();
 });
+
+final currentStrategyCapabilitiesProvider = Provider<StrategyCapabilities>(
+  (ref) => switch (ref.watch(openStrategyAccessProvider)) {
+    EditsOnThisDevice() => StrategyCapabilities.fullAccess(),
+    EditsThroughTheStore(:final capabilities) => capabilities,
+    ViewOnly() ||
+    NotOpenForEditsYet() ||
+    AccessGone() =>
+      StrategyCapabilities.fromCloudRole(null),
+  },
+);
 
 EditGate editGateOf(
   ProviderContainer container, {
-  required String? strategyId,
   required bool Function(StrategyCapabilities capabilities) allows,
-}) {
-  final open = container.read(strategyProvider);
-  if (open.source != StrategySource.cloud) return const EditAllowed();
-  if (container.read(strategyAccessLostProvider)) {
-    return const EditRefusedAccessLost();
-  }
-  final header =
-      container.read(remoteEditorSnapshotProvider).valueOrNull?.header;
-  final role =
-      header != null && header.publicId == strategyId ? header.role : null;
-  if (role == null) return const EditRefusedWithoutReason();
-  if (!allows(StrategyCapabilities.fromCloudRole(role)) ||
-      strategyId == open.strategyId &&
-          container.read(viewOnlyBecauseProvider) != null &&
-          !allows(StrategyCapabilities.fromCloudRole(null))) {
-    return const EditRefusedViewOnly();
-  }
-  if (strategyId == open.strategyId &&
-      !allows(container.read(currentStrategyCapabilitiesProvider))) {
-    return const EditRefusedWithoutReason();
-  }
-  return const EditAllowed();
-}
+}) =>
+    switch (container.read(openStrategyAccessProvider)) {
+      EditsOnThisDevice() => const EditAllowed(),
+      AccessGone() => const EditRefusedAccessLost(),
+      ViewOnly() => const EditRefusedViewOnly(),
+      NotOpenForEditsYet() => const EditRefusedWithoutReason(),
+      EditsThroughTheStore(role: null) => const EditRefusedWithoutReason(),
+      EditsThroughTheStore(:final role, :final capabilities) =>
+        !allows(StrategyCapabilities.fromCloudRole(role))
+            ? const EditRefusedViewOnly()
+            : allows(capabilities)
+                ? const EditAllowed()
+                : const EditRefusedWithoutReason(),
+    };
 
 /// Whether the signed-in reader lost their access to the open cloud strategy
 /// while they had it open (see [StrategyAccessLost]).

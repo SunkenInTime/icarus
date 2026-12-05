@@ -1,30 +1,22 @@
 import 'dart:async';
-import 'dart:developer';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:icarus/collab/cloud_sync_error_message.dart';
-import 'package:icarus/collab/collab_models.dart';
-import 'package:icarus/collab/page_changes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/cloud_sync_error_text.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/library_store/library_store_open.dart';
-import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
-import 'package:icarus/providers/collab/lineup_conflicts_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
-import 'package:icarus/providers/collab/strategy_conflict_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
-import 'package:icarus/strategy/lineup_group_changes.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/const/transition_data.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
@@ -45,12 +37,10 @@ import 'package:icarus/widgets/dialogs/confirm_alert_dialog.dart';
 import 'package:icarus/widgets/dialogs/deleted_page_dialog.dart';
 import 'package:icarus/widgets/editor_toolbar.dart';
 import 'package:icarus/widgets/strategy_save_icon_button.dart';
-import 'package:icarus/services/product_metrics.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:icarus/widgets/loading_spinner.dart';
 
 const _glyphSwitchDuration = Duration(milliseconds: 150);
-const _conflictToastGap = Duration(seconds: 5);
 
 enum _SyncStatus { synced, editing, syncing, offline, attention }
 
@@ -75,8 +65,6 @@ class CloudSyncButton extends ConsumerStatefulWidget {
 
 class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
   final ShadPopoverController _popoverController = ShadPopoverController();
-  DateTime? _lastConflictToast;
-  Timer? _pendingConflictToast;
   bool _isResolving = false;
   String? _resolutionError;
   bool _showingDeletedPage = false;
@@ -104,56 +92,8 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
 
   @override
   void dispose() {
-    _pendingConflictToast?.cancel();
     _popoverController.dispose();
     super.dispose();
-  }
-
-  void _onConflicts(int previousCount, int count) {
-    if (count <= previousCount) {
-      return;
-    }
-    final now = DateTime.now();
-    final sinceLastToast = _lastConflictToast == null
-        ? _conflictToastGap
-        : now.difference(_lastConflictToast!);
-    if (sinceLastToast >= _conflictToastGap) {
-      _showConflictToast();
-    } else {
-      // Throttled: hold the conflicts and notify once the window expires so
-      // no rebase goes completely unannounced.
-      _pendingConflictToast ??= Timer(_conflictToastGap - sinceLastToast, () {
-        _pendingConflictToast = null;
-        if (!mounted) {
-          return;
-        }
-        if (ref.read(strategyConflictProvider).isNotEmpty) {
-          _showConflictToast();
-        }
-      });
-    }
-  }
-
-  void _showConflictToast() {
-    _lastConflictToast = DateTime.now();
-    final conflicts = ref.read(strategyConflictProvider);
-    ProductMetrics.instance.conflictShown(
-      count: conflicts.length,
-      reason: syncReason(conflicts.firstOrNull?.message),
-    );
-    final specificReason = ref
-        .read(strategyConflictProvider)
-        .map((conflict) => conflict.message)
-        .whereType<String>()
-        .where(isSpecificAttentionReason)
-        .firstOrNull;
-    Settings.showToast(
-      message: specificReason != null
-          ? friendlyCloudSyncError(context.l10n, specificReason)
-          : context.l10n.syncButtonConflictToast,
-      backgroundColor: Settings.tacticalVioletTheme.destructive,
-    );
-    ref.read(strategyConflictProvider.notifier).clearAll();
   }
 
   List<ConflictRow> _drawnRows = const [];
@@ -166,31 +106,6 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       return;
     }
     await saveStrategyNow(context, ref);
-  }
-
-  Future<void> _retry() async {
-    if (_isResolving) return;
-    ProductMetrics.instance.conflictResolved(
-      ref.read(strategyOpQueueProvider).attentionByEntityKey.isNotEmpty
-          ? 'keep_mine'
-          : 'retry',
-    );
-    setState(() {
-      _isResolving = true;
-      _resolutionError = null;
-    });
-    _popoverController.hide();
-    try {
-      await ref
-          .read(cloudMediaUploadQueueProvider.notifier)
-          .retryNow(ignoreBackoff: true);
-      final opQueue = ref.read(strategyOpQueueProvider.notifier);
-      await opQueue.retryPaused(flushImmediately: false);
-      await opQueue.retryRejected(flushImmediately: false);
-      opQueue.clearStaleError();
-    } finally {
-      if (mounted) setState(() => _isResolving = false);
-    }
   }
 
   Future<void> _keep(List<ConflictRow> rows) async {
@@ -403,129 +318,9 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     }
   }
 
-  Future<void> _useCloudVersions() async {
-    if (_isResolving) return;
-    final l10n = context.l10n;
-    setState(() {
-      _isResolving = true;
-      _resolutionError = null;
-    });
-    String? resolutionError;
-    try {
-      final resolved = await ref
-          .read(strategyPageSessionProvider.notifier)
-          .useCloudVersionsForRejected();
-      if (resolved) {
-        ProductMetrics.instance.conflictResolved('use_cloud');
-        _popoverController.hide();
-      } else {
-        resolutionError = l10n.syncButtonUseCloudFailed;
-      }
-    } catch (error, stackTrace) {
-      log(
-        'Failed to use the cloud version: $error',
-        name: 'cloud_conflict_resolution',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      resolutionError = l10n.syncButtonUseCloudFailed;
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isResolving = false;
-          _resolutionError = resolutionError;
-        });
-      }
-    }
-  }
-
-  /// Keep the page: the held deletes the user saw are discarded, and what
-  /// waited behind them is sent.
-  Future<void> _keepHeldPages(
-    Map<EntitySyncKey, ({String page, bool checked, String opId})> held,
-  ) =>
-      _resolveHeldDeletes(
-          'keep_page',
-          () => ref
-                  .read(strategyOpQueueProvider.notifier)
-                  .discardRejected(held.keys.toSet(), onlyIf: {
-                for (final entry in held.entries)
-                  entry.key: (entry.value.opId, null),
-              }));
-
-  /// Delete anyway: the held deletes the user saw are sent, unread.
-  Future<void> _deleteHeldPagesAnyway(
-    Map<EntitySyncKey, ({String page, bool checked, String opId})> held,
-  ) =>
-      _resolveHeldDeletes(
-          'delete_anyway',
-          () =>
-              ref.read(strategyOpQueueProvider.notifier).deleteHeldPagesAnyway({
-                for (final entry in held.entries) entry.key: entry.value.opId,
-              }));
-
-  Future<void> _resolveHeldDeletes(
-    String choice,
-    Future<void> Function() resolve,
-  ) async {
-    if (_isResolving) return;
-    ProductMetrics.instance.conflictResolved(choice);
-    setState(() {
-      _isResolving = true;
-      _resolutionError = null;
-    });
-    _popoverController.hide();
-    try {
-      await resolve();
-    } finally {
-      if (mounted) setState(() => _isResolving = false);
-    }
-  }
-
-  Future<void> _keepBoth() async {
-    if (_isResolving) return;
-    final l10n = context.l10n;
-    setState(() {
-      _isResolving = true;
-      _resolutionError = null;
-    });
-    String? resolutionError;
-    try {
-      switch (await ref
-          .read(strategyPageSessionProvider.notifier)
-          .keepBothForRejected()) {
-        case KeepBothOutcome.kept:
-          ProductMetrics.instance.conflictResolved('keep_both');
-          _popoverController.hide();
-        case KeepBothOutcome.unchanged:
-          resolutionError = l10n.syncButtonKeepBothUnchanged;
-        case KeepBothOutcome.copiesOnly:
-          resolutionError = l10n.syncButtonKeepBothCopiesOnly;
-      }
-    } catch (error, stackTrace) {
-      log(
-        'Failed to keep both versions: $error',
-        name: 'cloud_conflict_resolution',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      resolutionError = l10n.syncButtonKeepBothFailed;
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isResolving = false;
-          _resolutionError = resolutionError;
-        });
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final source = ref.watch(strategyProvider.select((state) => state.source));
-    ref.listen(strategyConflictProvider, (previous, next) {
-      _onConflicts(previous?.length ?? 0, next.length);
-    });
     ref.listen(strategyPageSessionProvider.select((state) => state.deletedPage),
         (previous, next) {
       if (next != null && previous == null) _showDeletedPage(next);
@@ -558,6 +353,9 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
               (job) => job.strategyPublicId != activeStrategyId && job.isFailed,
             );
     final hasActiveStrategyAttention = opQueueState.needsAttention ||
+        (opQueueState.accountOutbox.strategies[activeStrategyId]
+                ?.needsAttention ??
+            false) ||
         saveState.cloudSyncError != null ||
         saveState.mediaSyncErrorCount > 0 ||
         mediaQueueState.jobs.any(
@@ -644,9 +442,6 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     final foreground = status == _SyncStatus.attention
         ? Settings.tacticalVioletTheme.destructive
         : null;
-    final heldDeletes =
-        ref.read(strategyOpQueueProvider.notifier).heldPageDeletes();
-
     return ShadPopover(
       controller: _popoverController,
       padding: const EdgeInsets.all(14),
@@ -663,20 +458,11 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         storeRetrying: storeRetrying,
         onTryStoreAgain: ref.read(tryStoreAgainProvider),
         saveState: saveState,
-        rejectedCount:
-            opQueueState.attentionByEntityKey.length - heldDeletes.length,
-        heldPages: [
-          for (final held in heldDeletes.values)
-            (page: held.page, checked: held.checked),
-        ],
-        hasPausedWork: opQueueState.pausedByEntityKey.isNotEmpty,
-        lineupConflicts: ref.watch(lineupConflictsProvider),
         hasOtherStrategyWork: hasOtherStrategyWork,
         hasOtherStrategyAttention: hasOtherStrategyAttention,
         hasActiveStrategyAttention: hasActiveStrategyAttention,
         isResolving: _isResolving,
         resolutionError: _resolutionError,
-        onRetry: _retry,
         onRetryPictures: _retryPictures,
         onDiscardMine: () => _storeChoice(discardMine),
         onDiscardPageBack: _discardPageBack,
@@ -697,10 +483,6 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
                 direction: PageTransitionDirection.forward,
               ));
         },
-        onUseCloudVersions: _useCloudVersions,
-        onKeepBoth: _keepBoth,
-        onKeepHeldPages: () => _keepHeldPages(heldDeletes),
-        onDeleteHeldPagesAnyway: () => _deleteHeldPagesAnyway(heldDeletes),
       ),
       child: EditorToolbarButton(
         key: ValueKey('cloud-sync-button-${status.name}'),
@@ -870,16 +652,11 @@ class _SyncStatusPopover extends StatelessWidget {
     required this.storeRetrying,
     required this.onTryStoreAgain,
     required this.saveState,
-    required this.rejectedCount,
-    required this.heldPages,
-    required this.hasPausedWork,
-    required this.lineupConflicts,
     required this.hasOtherStrategyWork,
     required this.hasOtherStrategyAttention,
     required this.hasActiveStrategyAttention,
     required this.isResolving,
     required this.resolutionError,
-    required this.onRetry,
     required this.onRetryPictures,
     required this.onDiscardMine,
     required this.onDiscardPageBack,
@@ -889,10 +666,6 @@ class _SyncStatusPopover extends StatelessWidget {
     required this.offer,
     required this.onKeep,
     required this.onGoToPage,
-    required this.onUseCloudVersions,
-    required this.onKeepBoth,
-    required this.onKeepHeldPages,
-    required this.onDeleteHeldPagesAnyway,
   });
 
   final _SyncStatus status;
@@ -907,30 +680,11 @@ class _SyncStatusPopover extends StatelessWidget {
   final Future<void> Function() onTryStoreAgain;
   final StrategySaveState saveState;
 
-  /// Refused work waiting for the user, page deletes held for review
-  /// ([heldPages]) aside.
-  final int rejectedCount;
-
-  /// The pages whose delete is held because the page changed since the
-  /// user deleted it, or could not be checked (see
-  /// StrategyOpQueueNotifier.heldPageDeletes). They get their own
-  /// explanation and choices, beside any other attention.
-  final List<({String page, bool checked})> heldPages;
-
-  /// Work paused after failed sends: Retry sync sends it again, whatever
-  /// else waits.
-  final bool hasPausedWork;
-
-  /// What each side did to the lineup groups in conflict, when the refused
-  /// work is all lineup groups on this page (see lineupConflictsProvider).
-  /// Then the popover lists the changes and offers Keep both.
-  final List<LineupGroupConflict>? lineupConflicts;
   final bool hasOtherStrategyWork;
   final bool hasOtherStrategyAttention;
   final bool hasActiveStrategyAttention;
   final bool isResolving;
   final String? resolutionError;
-  final Future<void> Function() onRetry;
   final Future<void> Function() onRetryPictures;
   final Future<void> Function() onDiscardMine;
   final Future<void> Function(int pageBack) onDiscardPageBack;
@@ -940,49 +694,6 @@ class _SyncStatusPopover extends StatelessWidget {
   final KeepOffer offer;
   final Future<void> Function(List<ConflictRow> rows) onKeep;
   final void Function(String pageId) onGoToPage;
-  final Future<void> Function() onUseCloudVersions;
-  final Future<void> Function() onKeepBoth;
-  final Future<void> Function() onKeepHeldPages;
-  final Future<void> Function() onDeleteHeldPagesAnyway;
-
-  bool get hasRejectedWork => rejectedCount > 0;
-
-  /// The lineup changes to list, when there is no more specific reason to
-  /// show instead (a deleted page, an oversized change). Lineups whose
-  /// change no longer fits the cloud's are listed: what a teammate changed
-  /// is what Keep mine replaces.
-  List<LineupGroupConflict>? get _shownLineupConflicts {
-    final error = saveState.cloudSyncError;
-    if (error != null && isSpecificAttentionReason(error) && !_noLongerFits) {
-      return null;
-    }
-    return lineupConflicts;
-  }
-
-  /// The work waits because it no longer fits the page as the cloud has it
-  /// (see undrawableWorkMessage): Keep mine saves it whole.
-  bool get _noLongerFits =>
-      saveState.cloudSyncError
-          ?.toLowerCase()
-          .contains(undrawableWorkMessage.toLowerCase()) ??
-      false;
-
-  /// Whether anything but held page deletes needs attention here.
-  bool get _hasOtherAttention {
-    final error = saveState.cloudSyncError;
-    return hasRejectedWork ||
-        hasPausedWork ||
-        saveState.mediaSyncErrorCount > 0 ||
-        (error != null && heldPageDelete(error) == null);
-  }
-
-  bool get _holdsIncompleteCopy =>
-      isIncompletePageCopyReason(saveState.cloudSyncError);
-
-  String _heldExplanation(AppLocalizations l10n) => [
-        for (final held in heldPages) heldPageDeleteMessage(l10n, held),
-      ].join(l10n.commonSentenceSpace);
-
   @override
   Widget build(BuildContext context) {
     if (upgradeRequired) {
@@ -1134,86 +845,22 @@ class _SyncStatusPopover extends StatelessWidget {
     }
     final acts = status == _SyncStatus.attention &&
         (!hasOtherStrategyAttention || hasActiveStrategyAttention);
-    final holds = acts && heldPages.isNotEmpty;
-    final others = acts && (heldPages.isEmpty || _hasOtherAttention);
-    final heldActions = Wrap(
-      alignment: WrapAlignment.end,
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        ShadButton.destructive(
-          size: ShadButtonSize.sm,
-          expands: false,
-          onPressed: isResolving ? null : onDeleteHeldPagesAnyway,
-          child: Text(l10n.syncButtonDeleteAnyway),
-        ),
-        ShadButton(
-          size: ShadButtonSize.sm,
-          expands: false,
-          onPressed: isResolving ? null : onKeepHeldPages,
-          child: Text(l10n.syncButtonKeepHeldPages(heldPages.length)),
-        ),
-      ],
-    );
     return _layout(
       context,
-      explanation: [
-        if (holds) _heldExplanation(l10n),
-        if (!holds || others) _explanation(l10n),
-      ].join('\n\n'),
-      actions: holds && !others
-          ? heldActions
-          : holds
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    heldActions,
-                    const SizedBox(height: 8),
-                    _otherActions(l10n),
-                  ],
-                )
-              : others
-                  ? _otherActions(l10n)
-                  : null,
+      explanation: _explanation(l10n),
+      actions: acts
+          ? Align(
+              alignment: Alignment.centerRight,
+              child: ShadButton(
+                size: ShadButtonSize.sm,
+                expands: false,
+                onPressed: isResolving ? null : onRetryPictures,
+                child: Text(l10n.syncButtonRetrySync),
+              ),
+            )
+          : null,
     );
   }
-
-  Widget _otherActions(AppLocalizations l10n) => Wrap(
-        alignment: WrapAlignment.end,
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          if (hasRejectedWork)
-            ShadButton.secondary(
-              size: ShadButtonSize.sm,
-              expands: false,
-              onPressed: isResolving ? null : onUseCloudVersions,
-              child: Text(l10n.syncButtonUseCloud),
-            ),
-          if (_shownLineupConflicts != null)
-            ShadButton.secondary(
-              size: ShadButtonSize.sm,
-              expands: false,
-              onPressed: isResolving ? null : onKeepBoth,
-              child: Text(l10n.syncButtonKeepBoth),
-            ),
-          // A copy that didn't finish saving can't be kept: there is
-          // nothing whole to send. Copying the page again, or Use cloud,
-          // are the ways out (see incompletePageCopyMessage). Paused work
-          // beside it can still be retried.
-          if (!_holdsIncompleteCopy || hasPausedWork)
-            ShadButton(
-              size: ShadButtonSize.sm,
-              expands: false,
-              onPressed: isResolving ? null : onRetry,
-              child: Text(
-                hasRejectedWork && !_holdsIncompleteCopy
-                    ? l10n.syncButtonKeepMine
-                    : l10n.syncButtonRetrySync,
-              ),
-            ),
-        ],
-      );
 
   Widget _layout(
     BuildContext context, {
@@ -1248,8 +895,6 @@ class _SyncStatusPopover extends StatelessWidget {
                 height: 1.35,
               ),
             ),
-            if (_shownLineupConflicts case final conflicts?)
-              _LineupConflictList(conflicts: conflicts),
             if (resolutionError != null) ...[
               const SizedBox(height: 8),
               Text(
@@ -1328,143 +973,18 @@ class _SyncStatusPopover extends StatelessWidget {
 
   String _attentionExplanation(AppLocalizations l10n) {
     final mediaErrors = saveState.mediaSyncErrorCount;
-    final parts = <String>[];
-    final saved = saveState.cloudSyncError;
-    // A held delete's reason is explained apart (see _heldExplanation).
-    final error = saved != null && heldPageDelete(saved) != null ? null : saved;
-    final hasSpecificReason = error != null && isSpecificAttentionReason(error);
-    final listsWholeGroups = _shownLineupConflicts != null && _noLongerFits;
-    if (listsWholeGroups) {
-      parts.add(l10n.syncButtonLineupsNoLongerFit);
-      parts.add(l10n.syncButtonLineupsNoLongerFitChoices);
-    } else if (_shownLineupConflicts != null) {
-      parts.add(l10n.syncButtonLineupConflict);
-      parts.add(l10n.syncButtonLineupConflictChoices);
-    } else if (hasRejectedWork && !hasSpecificReason) {
-      parts.add(l10n.syncButtonRejected);
-      parts.add(l10n.syncButtonRejectedChoice(rejectedCount));
-    }
-    final retryUnavailable =
-        error?.toLowerCase().contains('cannot be retried automatically') ??
-            false;
-    if (error != null &&
-        !listsWholeGroups &&
-        (!hasRejectedWork || retryUnavailable || hasSpecificReason)) {
-      parts.add(friendlyCloudSyncError(l10n, error));
-    }
-    if (error?.contains(otherWorkNeedsAttentionNote) ?? false) {
-      parts.add(l10n.syncButtonOtherChangesNotSaved);
-    }
-    if (hasRejectedWork && hasSpecificReason && rejectedCount > 1) {
-      parts.add(l10n.syncButtonChoiceAppliesToAll(rejectedCount));
-    }
-    if (mediaErrors > 0) {
-      parts.add(l10n.syncButtonImagesFailed(mediaErrors));
-    }
-    if (parts.isEmpty) {
-      parts.add(l10n.syncButtonChangesNotSent);
-    }
-    if (!hasRejectedWork) parts.add(l10n.syncButtonRetryHint);
-    return parts.join(l10n.commonSentenceSpace);
+    final error = saveState.cloudSyncError;
+    return [
+      if (error != null) friendlyCloudSyncError(l10n, error),
+      if (mediaErrors > 0) l10n.syncButtonImagesFailed(mediaErrors),
+      if (error == null && mediaErrors == 0) l10n.syncButtonChangesNotSent,
+      l10n.syncButtonRetryHint,
+    ].join(l10n.commonSentenceSpace);
   }
 
   static String _formatTime(DateTime time) {
     final hour = time.hour.toString().padLeft(2, '0');
     final minute = time.minute.toString().padLeft(2, '0');
     return '$hour:$minute';
-  }
-}
-
-/// The lineups each side changed in the conflicting lineup groups: what
-/// Keep mine would replace (the cloud's changes) and what Use cloud would
-/// (the user's), so neither choice drops work the user cannot see.
-class _LineupConflictList extends StatelessWidget {
-  const _LineupConflictList({required this.conflicts});
-
-  final List<LineupGroupConflict> conflicts;
-
-  /// More lines than this read as a wall; the rest are counted instead.
-  static const _maxLines = 4;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final yours = [for (final conflict in conflicts) ...conflict.yours];
-    // Without the version both sides started from, only the difference
-    // between them can be shown, not who made it.
-    if (conflicts.any((conflict) => conflict.cloud == null)) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SizedBox(height: 10),
-          _section(context, l10n.syncButtonLineupDiffTitle, yours),
-        ],
-      );
-    }
-    final cloud = [for (final conflict in conflicts) ...?conflict.cloud];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 10),
-        _section(context, l10n.syncButtonYourChangesTitle, yours),
-        const SizedBox(height: 8),
-        _section(context, l10n.syncButtonCloudChangesTitle, cloud),
-      ],
-    );
-  }
-
-  Widget _section(
-    BuildContext context,
-    String title,
-    List<LineupChange> changes,
-  ) {
-    final theme = ShadTheme.of(context);
-    final l10n = context.l10n;
-    final lineStyle = theme.textTheme.small.copyWith(
-      color: theme.colorScheme.foreground,
-      fontSize: 12,
-      height: 1.35,
-    );
-    final mutedStyle = lineStyle.copyWith(
-      color: theme.colorScheme.mutedForeground,
-    );
-    final shown = changes.take(_maxLines).toList();
-    final hidden = changes.length - shown.length;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: theme.textTheme.small.copyWith(
-            color: theme.colorScheme.mutedForeground,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(height: 4),
-        if (changes.isEmpty)
-          Text(l10n.syncButtonNoLineupChanges, style: mutedStyle),
-        for (final change in shown)
-          Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(text: change.label(l10n)),
-                TextSpan(
-                  text: ' · ${change.description(l10n)}',
-                  style: mutedStyle,
-                ),
-              ],
-            ),
-            style: lineStyle,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-        if (hidden > 0)
-          Text(
-            l10n.syncButtonMoreLineups(hidden),
-            style: mutedStyle,
-          ),
-      ],
-    );
   }
 }

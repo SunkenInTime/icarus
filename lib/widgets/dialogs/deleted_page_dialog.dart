@@ -71,13 +71,11 @@ class _DeletedPageDialogState extends ConsumerState<DeletedPageDialog> {
         .read(strategyPageSessionProvider.notifier)
         .restoreDeletedPage();
     if (!mounted) return;
-    if (outcome is! PageBack && outcome is! RestoreQueued && _noticeCleared) {
+    if (outcome is! RestoreQueued && _noticeCleared) {
       Navigator.of(context).pop();
       return;
     }
     switch (outcome) {
-      case PageBack():
-        Navigator.of(context).pop();
       case RestoreQueued():
         Navigator.of(context).pop();
         Settings.showToast(

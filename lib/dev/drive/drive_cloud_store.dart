@@ -405,17 +405,11 @@ String expectOldOutboxEmpty(ProviderContainer c) {
 String expectOldQueueEmpty(ProviderContainer c) {
   final open = c.read(strategyProvider).strategyId;
   if (open == null) throw StateError('no strategy is open');
-  final queue = c.read(strategyOpQueueProvider);
   final holds = c
       .read(strategyOpQueueProvider.notifier)
       .holdsWorkFor(open, accountId: c.read(authProvider).user?.id);
-  final refused = [
-    for (final entry in c.read(inAppDebugProvider))
-      if (entry.source == 'strategy_op_queue:store_owned') entry.message,
-  ];
-  if (holds || queue.pending.isNotEmpty || refused.isNotEmpty) {
-    throw StateError('the old queue was written for $open: holds work $holds, '
-        '${queue.pending.length} pending, refused writes $refused');
+  if (holds) {
+    throw StateError('the old outbox holds work for $open');
   }
   return 'CLOUDSTORE nothing in the old queue for $open';
 }

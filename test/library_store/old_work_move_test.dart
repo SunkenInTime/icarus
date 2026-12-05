@@ -1582,8 +1582,8 @@ void main() {
 
   group('the old queue never sends', () {
     test(
-        'signed in and online with work in its outbox, at startup and with '
-        'its strategy open, it sends nothing and takes no new write', () async {
+        'signed in and online with work in its outbox, it sends nothing and '
+        'keeps the work', () async {
       final outbox = MemoryDurableStrategyOutboxStore();
       await outbox.put(_record(_oldMoveOf('old-move')));
       final repository = _RecordingRepository();
@@ -1593,24 +1593,9 @@ void main() {
         online: true,
       );
       addTearDown(container.dispose);
-      final queue = container.read(strategyOpQueueProvider.notifier);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      queue.setActiveStrategy(strategyId, accountId: 'account-a');
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      final write = await queue.syncDesiredOpsForPage(
-        strategyPublicId: strategyId,
-        pageId: pageId,
-        desiredOpsByEntityKey: {
-          EntitySyncKey.forStrategyOp(_oldMoveOf('new-edit'))!:
-              _oldMoveOf('new-edit'),
-        },
-        clearMissing: false,
-      );
-      await queue.retryPaused();
-      await queue.retryRejected();
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      container.read(strategyOpQueueProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
 
-      expect(write, OutboxWrite.failed);
       expect(repository.sent, isEmpty);
       expect(outbox.values.keys, [_record(_oldMoveOf('old-move')).storageKey]);
     });
@@ -1649,7 +1634,7 @@ void main() {
       final container = _oldQueueOver(outbox);
       addTearDown(container.dispose);
       final queue = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy(strategyId, accountId: 'account-a');
+        ..setCurrentAccount('account-a');
       queue.leaveUnmoved([left], 'refused');
       expect(container.read(strategyOpQueueProvider).loadIssues, hasLength(1));
 
@@ -1676,11 +1661,11 @@ void main() {
       final container = _oldQueueOver(outbox);
       addTearDown(container.dispose);
       final queue = container.read(strategyOpQueueProvider.notifier)
-        ..setActiveStrategy(strategyId, accountId: 'account-a');
+        ..setCurrentAccount('account-a');
       queue.leaveUnmoved([retired], 'not translated');
       expect(container.read(strategyOpQueueProvider).loadIssues, hasLength(1));
 
-      await queue.discardRejected({retired.entityKey});
+      await queue.discardDeletedStrategy(strategyId);
       expect(outbox.values, isEmpty);
       expect(container.read(strategyOpQueueProvider).loadIssues, isEmpty);
       expect(container.read(strategyOpQueueProvider).outboxIsReliable, isTrue);

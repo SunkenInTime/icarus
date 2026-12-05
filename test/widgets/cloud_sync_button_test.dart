@@ -103,8 +103,6 @@ class _SettledOpQueue extends StrategyOpQueueNotifier {
   @override
   StrategyOpQueueState build() => const StrategyOpQueueState(
         accountId: 'account-a',
-        strategyPublicId: 'cloud-strategy',
-        clientId: 'client-a',
         durableLoaded: true,
       );
 }
@@ -113,8 +111,6 @@ class _UnreliableOpQueue extends StrategyOpQueueNotifier {
   @override
   StrategyOpQueueState build() => const StrategyOpQueueState(
         accountId: 'account-a',
-        strategyPublicId: 'cloud-strategy',
-        clientId: 'client-a',
         durableLoaded: true,
         hasDurabilityFailure: true,
         lastError: 'Cloud work could not be verified in the durable outbox. '
@@ -178,7 +174,7 @@ class _OfferedPages extends StorePageStructure {
 class _DeletedPageSession extends StrategyPageSessionNotifier {
   _DeletedPageSession({
     required this.leaves,
-    this.restore = const PageBack(),
+    this.restore = const RestoreQueued(),
     this.pageBackMeanwhile = false,
   });
 
@@ -212,7 +208,7 @@ class _DeletedPageSession extends StrategyPageSessionNotifier {
   @override
   Future<RestoreResult> restoreDeletedPage() async {
     restoreCount += 1;
-    if (restore is PageBack || pageBackMeanwhile) {
+    if (restore is RestoreQueued || pageBackMeanwhile) {
       setStateForTest(state.copyWith(clearDeletedPage: true));
     }
     return restore;
@@ -887,8 +883,6 @@ void main() {
         updateWaiting: true,
         queue: const StrategyOpQueueState(
           accountId: 'account-a',
-          strategyPublicId: 'cloud-strategy',
-          clientId: 'client-a',
           durableLoaded: true,
           hasDurabilityFailure: true,
           lastError: 'Cloud work could not be verified in the durable '
@@ -976,8 +970,6 @@ void main() {
         strategy: strategy,
         queue: const StrategyOpQueueState(
           accountId: 'account-a',
-          strategyPublicId: 'cloud-strategy',
-          clientId: 'client-a',
           durableLoaded: true,
           hasDurabilityFailure: true,
         ),
@@ -1032,7 +1024,7 @@ void main() {
       WidgetTester tester, {
       required bool leaves,
       bool deletedBeforeMount = false,
-      RestoreResult restore = const PageBack(),
+      RestoreResult restore = const RestoreQueued(),
       List<String>? offered,
       bool pageBackMeanwhile = false,
     }) async {
@@ -1092,19 +1084,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(session.leaveCount, 1);
       expect(session.restoreCount, 0);
-      expect(find.text('This page was deleted'), findsNothing);
-    });
-
-    testWidgets('restoring the page keeps the work and closes the notice',
-        (tester) async {
-      final session = await pumpButton(tester, leaves: true);
-      expect(find.text('Restore page'), findsOneWidget);
-
-      await tester.tap(find.text('Restore page'));
-      await tester.pumpAndSettle();
-
-      expect(session.restoreCount, 1);
-      expect(session.leaveCount, 0);
       expect(find.text('This page was deleted'), findsNothing);
     });
 

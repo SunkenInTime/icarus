@@ -12,6 +12,8 @@ import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show storeOwnedOpenProvider;
 import 'package:icarus/widgets/pages_bar.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:toastification/toastification.dart';
@@ -117,6 +119,7 @@ class _Editor {
     await tester.pumpWidget(ProviderScope(
       overrides: [
         remoteEditorSnapshotProvider.overrideWith(() => remote),
+        storeOwnedOpenProvider.overrideWithValue(true),
         durableStrategyOutboxStoreProvider
             .overrideWithValue(MemoryDurableStrategyOutboxStore()),
         strategyOutboxSessionProvider.overrideWithValue(

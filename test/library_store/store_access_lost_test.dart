@@ -8,10 +8,7 @@ import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/store_batch.dart';
 import 'package:icarus/collab/store_reads.dart';
 import 'package:icarus/collab/generated/generated.dart';
-import 'package:icarus/collab/collab_models.dart' as old;
 import 'package:icarus/const/maps.dart';
-import 'package:icarus/providers/collab/active_page_live_sync_models.dart'
-    as old;
 import 'package:icarus/const/placed_classes.dart' show PlacedImage;
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/library_store/store_pictures.dart';
@@ -78,8 +75,6 @@ class _NothingInTheOldQueue extends StrategyOpQueueNotifier {
   @override
   StrategyOpQueueState build() => const StrategyOpQueueState(
         accountId: 'account-a',
-        strategyPublicId: strategyId,
-        clientId: 'test-client',
         durableLoaded: true,
       );
 }
@@ -93,22 +88,20 @@ class _OneChangeInTheOldQueue extends StrategyOpQueueNotifier {
   @override
   StrategyOpQueueState build() => StrategyOpQueueState(
         accountId: 'account-a',
-        strategyPublicId: strategyId,
-        clientId: 'test-client',
         durableLoaded: true,
-        pausedByEntityKey: {
-          const old.EntitySyncKey.strategy(): const old.QueuedEntityIntent(
-            entityKey: old.EntitySyncKey.strategy(),
-            pending: old.PendingOp(
-              op: old.StrategyPatchOp(
-                opId: 'old-1',
-                payload: <String, dynamic>{'name': 'kept'},
-                expectedStrategyRevision: 1,
-              ),
-              clientId: 'test-client',
+        accountOutbox: const AccountStrategyOutboxSummary(
+          accountId: 'account-a',
+          strategies: {
+            strategyId: StrategyOutboxSummary(
+              strategyPublicId: strategyId,
+              queuedCount: 0,
+              inFlightCount: 0,
+              pausedCount: 1,
+              attentionCount: 0,
+              successorCount: 0,
             ),
-          ),
-        },
+          },
+        ),
       );
 
   @override

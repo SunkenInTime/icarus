@@ -125,8 +125,6 @@ class _OpQueue extends StrategyOpQueueNotifier {
   @override
   StrategyOpQueueState build() => const StrategyOpQueueState(
         accountId: 'account-a',
-        strategyPublicId: 'strategy-a',
-        clientId: 'client-a',
         durableLoaded: true,
       );
 }

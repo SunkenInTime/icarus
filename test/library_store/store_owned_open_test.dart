@@ -550,11 +550,6 @@ final class _RewrittenAsItMoves extends _HoldingOldQueue {
   }
 }
 
-List<String> _tripwireReports() => [
-      for (final entry in appProviderContainer.read(inAppDebugProvider))
-        if (entry.source == 'strategy_op_queue:store_owned') entry.message,
-    ];
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() => appProviderContainer = ProviderContainer());
@@ -684,10 +679,8 @@ void main() {
     });
   });
 
-  test(
-      'a write to the old queue for the store-owned strategy is refused and '
-      'reported, and nothing is kept or sent; the page on screen is handed to '
-      'nothing', () {
+  test('the page on screen of a store-owned strategy is handed to nothing',
+      () {
     inWorld((world) {
       final editor = _Editor.over(world);
       editor.open();
@@ -698,135 +691,6 @@ void main() {
           .then((value) => handover = value);
       world.settle();
       expect(handover, isA<NothingToHandOver>());
-      expect(_tripwireReports(), isEmpty);
-
-      OutboxWrite? write;
-      editor.container
-          .read(strategyOpQueueProvider.notifier)
-          .syncDesiredOpsForPage(
-              strategyPublicId: strategyId,
-              pageId: pageId,
-              desiredOpsByEntityKey: {
-            const EntitySyncKey.element(pageId, 'a1'):
-                _oldOutboxRecord().pending.op,
-          }).then((value) => write = value);
-      world.settle();
-      expect(write, OutboxWrite.failed);
-      expect(_tripwireReports(), hasLength(1));
-      expect(editor.oldQueueHoldsWork, isFalse);
-      expect(editor.oldQueue.sent, isEmpty);
-      editor.dispose();
-    }, addStrategy: false);
-  });
-
-  test(
-      'a strategy change queued for the store-owned strategy through '
-      'enqueueAll is refused and reported, and nothing is kept or sent', () {
-    inWorld((world) {
-      final editor = _Editor.over(world);
-      editor.open();
-      editor.container
-          .read(strategyOpQueueProvider.notifier)
-          .enqueueAll(strategyPublicId: strategyId, [
-        const StrategyPatchOp(
-          opId: 'rename-through-old-queue',
-          payload: {'name': 'Renamed'},
-          expectedStrategyRevision: 1,
-        ),
-      ]);
-      world.settle();
-      expect(_tripwireReports(), hasLength(1));
-      expect(
-        [
-          for (final entry in appProviderContainer.read(inAppDebugProvider))
-            if (entry.source?.startsWith('strategy_op_queue') ?? false)
-              entry.message,
-        ],
-        hasLength(1),
-      );
-      expect(editor.oldQueueHoldsWork, isFalse);
-      expect(editor.oldQueue.sent, isEmpty);
-      editor.dispose();
-    }, addStrategy: false);
-  });
-
-  group(
-      'a write the old queue took without asking about the store is refused '
-      'and reported for the store-owned strategy, and nothing is kept or sent:',
-      () {
-    final writes = <String, Future<Object?> Function(StrategyOpQueueNotifier)>{
-      'a map change': (queue) => queue.syncDesiredGenericOp(
-            strategyPublicId: strategyId,
-            entityKey: const EntitySyncKey.strategy(),
-            desiredOp: const StrategyPatchOp(
-              opId: 'map-through-old-queue',
-              payload: {'mapData': 'bind'},
-              expectedStrategyRevision: 1,
-            ),
-          ),
-      'a change queued directly': (queue) => queue
-          .enqueue(_oldOutboxRecord().pending.op)
-          .then((_) => OutboxWrite.failed),
-      'a page change queued directly': (queue) => queue
-          .enqueuePageChange(const PagePatchOp(
-            opId: 'rename-through-old-queue',
-            pagePublicId: pageId,
-            payload: {'name': 'Renamed'},
-            expectedPageRevision: 1,
-          ))
-          .then((_) => OutboxWrite.failed),
-      'a page copy': (queue) => queue
-          .enqueuePageCopy(
-            const PageAddOp(
-              opId: 'copy-through-old-queue',
-              pagePublicId: 'p-copy',
-              payload: {'name': 'Copy'},
-              sortIndex: 1,
-              expectedStrategyRevision: 1,
-            ),
-            const [],
-            strategyPublicId: strategyId,
-          )
-          .then((kept) => kept ? OutboxWrite.written : OutboxWrite.failed),
-      'a waiting page add made a copy here': (queue) => queue
-          .copyWaitingPageAddHere(pageId, const [],
-              strategyPublicId: strategyId)
-          .then((kept) => kept ? OutboxWrite.written : OutboxWrite.failed),
-    };
-    for (final MapEntry(key: write, value: make) in writes.entries) {
-      test(write, () {
-        inWorld((world) {
-          final editor = _Editor.over(world);
-          editor.open();
-          Object? answer;
-          make(editor.container.read(strategyOpQueueProvider.notifier))
-              .then((value) => answer = value);
-          world.settle();
-          expect(answer, OutboxWrite.failed);
-          expect(_tripwireReports(), hasLength(1));
-          expect(editor.oldQueueHoldsWork, isFalse);
-          expect(editor.oldQueue.sent, isEmpty);
-          editor.dispose();
-        }, addStrategy: false);
-      });
-    }
-  });
-
-  test(
-      'a change queued for the store-owned strategy off the canvas is refused, '
-      'reported, and answered as not kept', () {
-    inWorld((world) {
-      final editor = _Editor.over(world);
-      editor.open();
-      bool? kept;
-      editor.container
-          .read(strategyOpQueueProvider.notifier)
-          .enqueueOffCanvas(
-              strategyPublicId: strategyId, _oldOutboxRecord().pending.op)
-          .then((value) => kept = value);
-      world.settle();
-      expect(kept, isFalse);
-      expect(_tripwireReports(), hasLength(1));
       expect(editor.oldQueueHoldsWork, isFalse);
       expect(editor.oldQueue.sent, isEmpty);
       editor.dispose();
@@ -1074,14 +938,14 @@ void main() {
         world.settle(const Duration(seconds: 5));
         final session =
             editor.container.read(strategyPageSessionProvider.notifier);
-        unawaited(session.flushCurrentPage(flushImmediately: true));
+        unawaited(session.flushCurrentPage());
         world.settle(const Duration(seconds: 5));
         editor.switchTo('p2');
         world.show('p2');
         world.settle(const Duration(seconds: 5));
         editor.switchTo(pageId);
         world.settle(const Duration(seconds: 5));
-        unawaited(session.handOverForSyncStatus(flushImmediately: true));
+        unawaited(session.handOverForSyncStatus());
         world.settle(const Duration(seconds: 30));
         sent.addAll([
           for (final call in world.server.calls.skip(from))
@@ -1789,7 +1653,7 @@ void main() {
         editor.container.read(textDraftProvider.notifier).commitDraft('a');
         final session =
             editor.container.read(strategyPageSessionProvider.notifier);
-        unawaited(session.handOverForSyncStatus(flushImmediately: true));
+        unawaited(session.handOverForSyncStatus());
         world.settle(const Duration(seconds: 30));
 
         expect(shownText(), stored);
@@ -1822,8 +1686,8 @@ void main() {
 
         final session =
             editor.container.read(strategyPageSessionProvider.notifier);
-        unawaited(session.flushCurrentPage(flushImmediately: true));
-        unawaited(session.handOverForSyncStatus(flushImmediately: true));
+        unawaited(session.flushCurrentPage());
+        unawaited(session.handOverForSyncStatus());
         world.settle(const Duration(seconds: 30));
 
         expect(world.server.calls.length, sent);
@@ -1866,8 +1730,8 @@ void main() {
 
         final session =
             editor.container.read(strategyPageSessionProvider.notifier);
-        unawaited(session.flushCurrentPage(flushImmediately: true));
-        unawaited(session.handOverForSyncStatus(flushImmediately: true));
+        unawaited(session.flushCurrentPage());
+        unawaited(session.handOverForSyncStatus());
         world.settle(const Duration(seconds: 30));
 
         expect(pending(world), isEmpty);
@@ -2063,7 +1927,6 @@ void main() {
       expect(
         editGateOf(
           editor.container,
-          strategyId: strategyId,
           allows: (can) => can.canEditPages,
         ),
         isA<EditRefusedWithoutReason>(),
@@ -2547,7 +2410,6 @@ void main() {
       expect(
         editGateOf(
           editor.container,
-          strategyId: strategyId,
           allows: (can) => can.canEditPages,
         ),
         isA<EditRefusedViewOnly>(),
@@ -2717,6 +2579,30 @@ void main() {
       expect(editor.container.read(openCountProvider), opens);
       expect(editor.agents, isNotEmpty);
     }
+
+    test('once a viewer is made an editor', () {
+      inWorld((world) {
+        world.server.roles[strategyId] = StoreReadRole.viewer;
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        expect(editor.owned, isNull);
+        expect(
+          editor.container
+              .read(currentStrategyCapabilitiesProvider)
+              .canEditPages,
+          isFalse,
+        );
+        final opens = editor.container.read(openCountProvider);
+
+        world.server.roles[strategyId] = StoreReadRole.editor;
+        unawaited(
+          editor.container.read(remoteEditorSnapshotProvider.notifier).refresh(),
+        );
+        world.settle(const Duration(seconds: 15));
+        expectHandedOver(editor, world, opens);
+        editor.dispose();
+      }, addStrategy: false);
+    });
 
     test('once the store\'s sender starts', () {
       inWorld((world) {
