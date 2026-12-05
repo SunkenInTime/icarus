@@ -9,7 +9,6 @@ import 'package:icarus/providers/collab/held_page_watch.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
-import 'package:icarus/providers/transition_provider.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/widgets/editor_toolbar.dart';
 
@@ -146,89 +145,12 @@ Future<String> folderHolding(ProviderContainer c, String strategyId) async {
   return holding.single;
 }
 
-final _screenPages = <String, String>{};
-
-String rememberScreenPage(ProviderContainer c, String tag) {
-  final transition = c.read(transitionProvider);
-  final strategyId = c.read(strategyProvider).strategyId;
-  final canvas = strategyId == null
-      ? null
-      : c.read(canvasShowsProvider.notifier).pageShownOf(strategyId);
-  final pictured =
-      transition.phase == PageTransitionPhase.preparing && transition.hideView;
-  final onScreen = switch (transition.phase) {
-    PageTransitionPhase.preparing when pictured => transition.sourcePageId,
-    PageTransitionPhase.animating => transition.targetPageId,
-    _ => canvas,
-  };
-  if (onScreen == null) throw StateError('no page is on screen');
-  _screenPages[tag] = onScreen;
-  return 'SCREENPAGE $tag: page $onScreen is on screen; transition '
-      '${transition.phase.name} from ${transition.sourcePageId} to '
-      '${transition.targetPageId}, '
-      '${pictured ? 'the captured picture of ${transition.sourcePageId} drawn '
-          'over the canvas, showing [${[
-          for (final widget in transition.allWidgets) widget.id,
-        ].join(', ')}]' : 'no captured picture drawn'}; the canvas holds '
-      'page $canvas with agents [${[
-    for (final agent in c.read(agentProvider)) agent.id,
-  ].join(', ')}]; session page '
-      '${c.read(strategyPageSessionProvider).activePageId}';
-}
-
-Future<String> expectStrokeOn(ProviderContainer c, String tag) async {
-  final onScreen =
-      _screenPages[tag] ?? (throw StateError('no page was remembered as $tag'));
-  final strategyId =
-      c.read(remoteEditorSnapshotProvider.notifier).activeStrategyPublicId;
-  if (strategyId == null) throw StateError('no cloud strategy is open');
-  final subscriptions = c.read(editorSubscriptionsProvider);
-  final shell = await subscriptions.readShell(strategyId);
-  final listed = [...shell.pages]
-    ..sort((a, b) => a.sortIndex.compareTo(b.sortIndex));
-  final strokes = <(String, String)>[];
-  for (final page in listed) {
-    final read = await subscriptions.readPage(
-      strategyPublicId: strategyId,
-      pagePublicId: page.publicId,
-    );
-    for (final row in read.elements) {
-      if (row.elementType == 'drawing' && !row.deleted) {
-        strokes.add((row.publicId, page.publicId));
-      }
-    }
-  }
-  String numbered(String pageId) =>
-      'page ${listed.indexWhere((page) => page.publicId == pageId) + 1} '
-      '($pageId)';
-  final words = 'STROKE on the server: ${strokes.isEmpty ? 'none' : [
-          for (final (id, page) in strokes) '$id on ${numbered(page)}',
-        ].join(', ')}; on screen as it started: ${numbered(onScreen)}';
-  if (strokes.length != 1 || strokes.single.$2 != onScreen) {
-    throw StateError('$words; expected one stroke, on the page on screen');
-  }
-  return words;
-}
-
 String endPageWatch() {
   final open =
       HeldPageWatch.open ?? (throw StateError('no page watch is open to end'));
   open.end();
   return 'PAGEWATCH ended the watch of page ${open.page} as the transport '
       'closes one';
-}
-
-String failPageWatch(bool fail) {
-  final open =
-      HeldPageWatch.open ?? (throw StateError('no page watch is open to fail'));
-  if (!fail) {
-    open.fail(null);
-    return 'PAGEWATCH the watch of page ${open.page} answers as the server '
-        'does again';
-  }
-  open.fail(StateError('an error the driver added to the page watch'));
-  return 'PAGEWATCH the watch of page ${open.page} answered with an error, '
-      'answers with it until it is let go, and is still open';
 }
 
 String pageWatchDown(bool down) {
@@ -239,23 +161,9 @@ String pageWatchDown(bool down) {
       : 'PAGEWATCH up: page watches start again';
 }
 
-final _pageWatchCounts = <String, int>{};
-
 String countPageWatches(String tag) {
-  _pageWatchCounts[tag] = HeldPageWatch.started;
   return 'PAGEWATCHES $tag: ${HeldPageWatch.started} page watches started '
       'so far';
-}
-
-String expectNoNewPageWatch(String tag) {
-  final before = _pageWatchCounts[tag] ??
-      (throw StateError('no page watch count was kept as $tag'));
-  final words = 'PAGEWATCHES ${HeldPageWatch.started} page watches started '
-      'so far, $before at $tag';
-  if (HeldPageWatch.started != before) {
-    throw StateError('$words; expected none started since');
-  }
-  return words;
 }
 
 String? shownSyncTooltip() {

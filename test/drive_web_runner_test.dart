@@ -25,9 +25,16 @@ bool _holds(List<int> bytes, String text) {
 
 void main() {
   test('the steps the web refuses are steps the driver has', () {
-    final driver = File('lib/dev/drive/drive.dart').readAsStringSync();
+    final driver = [
+      File('lib/dev/drive/drive.dart').readAsStringSync(),
+      for (final file in Directory('lib/dev/drive/steps')
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.dart')))
+        file.readAsStringSync(),
+    ].join('\n');
     for (final step in desktopOnlySteps) {
-      expect(driver, contains("case '$step':"));
+      expect(driver, contains("'$step': ("));
     }
     expect(
       webRefusalsFor('resize.json', [

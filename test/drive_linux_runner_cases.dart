@@ -10,6 +10,11 @@ Set<String> _names(String text, RegExp pattern) =>
 void main() {
   final driver = [
     File('lib/dev/drive/drive.dart').readAsStringSync(),
+    for (final file in Directory('lib/dev/drive/steps')
+        .listSync()
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.dart')))
+      file.readAsStringSync(),
     File('lib/dev/drive/drive_session.dart').readAsStringSync(),
     File('lib/dev/drive/drive_host_io.dart').readAsStringSync(),
   ].join('\n');
@@ -31,7 +36,7 @@ void main() {
 
   test('the steps Linux refuses are steps the driver has', () {
     for (final step in linuxRefusedSteps.keys) {
-      expect(driver, contains("case '$step':"));
+      expect(driver, contains("'$step': ("));
     }
   });
 
