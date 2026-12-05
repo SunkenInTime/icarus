@@ -110,7 +110,6 @@ Future<bool> _requestCloudSafeSignOut(
       stagedMedia.isNotEmpty ||
       saveState.isSaving ||
       (saveState.isDirty &&
-          opQueue.pending.isEmpty &&
           mediaQueue.jobsForStrategy(currentStrategyId).isEmpty);
   if (!opQueue.outboxIsReliable ||
       !mediaQueue.outboxIsReliable ||

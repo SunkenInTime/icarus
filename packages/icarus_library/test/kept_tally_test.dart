@@ -21,6 +21,13 @@ void main() {
   });
   tearDown(() => shownTakesChecked = checked);
 
+  test('smoke: kept summary matches recounting touched pages', () async {
+    await store_model.runSeed(1, 80);
+    await take_model.runSeed(1, 60);
+    expect(keptChecks.summaries, greaterThan(50));
+    expect(keptChecks.rows, greaterThan(50));
+  });
+
   test('over the store model, every summary kept by changed rows equals '
       'counting every touched page again, and every row drawn on its own '
       'equals the row drawn with its pages', () async {
@@ -35,7 +42,7 @@ void main() {
     expect(seeds, greaterThan(0));
     expect(keptChecks.summaries, greaterThan(seeds * 100));
     expect(keptChecks.rows, greaterThan(seeds * 300));
-  });
+  }, tags: 'stress');
 
   test('over the take model, every summary kept by changed rows equals '
       'counting every touched page again', () async {
@@ -50,5 +57,5 @@ void main() {
     expect(seeds, greaterThan(0));
     expect(keptChecks.summaries, greaterThan(seeds * 100));
     expect(keptChecks.rows, greaterThan(seeds * 50));
-  });
+  }, tags: 'stress');
 }

@@ -436,10 +436,7 @@ class ConvexStrategyRepository {
   /// [pagePublicId], read once. A page watched in slices answers with the
   /// page its watch last handed on, as the web client answers a read of any
   /// query it watches from the live answer: the read costs nothing, where
-  /// reading it through every slice would cost a call each. It is that very
-  /// answer, so a reader that noted the connection it came on (see
-  /// RemoteEditorSnapshotNotifier.answeredOnCurrentConnection) still knows
-  /// when it came from before a reconnect.
+  /// reading it through every slice would cost a call each.
   Future<RemotePageSnapshot> fetchPageSnapshot({
     required String strategyPublicId,
     required String pagePublicId,

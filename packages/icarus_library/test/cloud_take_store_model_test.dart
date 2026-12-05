@@ -250,6 +250,15 @@ void main() {
   final seeds = int.tryParse(environment['TAKE_MODEL_SEEDS'] ?? '') ?? 100;
   final steps = int.tryParse(environment['TAKE_MODEL_STEPS'] ?? '') ?? 80;
 
+  test('smoke: digest-reusing store matches from-scratch store', () async {
+    final checked = shownTakesChecked;
+    shownTakesChecked = false;
+    addTearDown(() => shownTakesChecked = checked);
+    for (var seed = 1; seed <= 5; seed++) {
+      await runSeed(seed, 60);
+    }
+  });
+
   test('a store that reuses this run\'s digests and stored rows writes what '
       'a store taking every result from scratch writes', () async {
     final checked = shownTakesChecked;
@@ -300,5 +309,5 @@ void main() {
       expect(applied[what] ?? 0, greaterThan(20), reason: what);
     }
     expect(generated['stale not-found read'] ?? 0, greaterThan(100));
-  });
+  }, tags: 'stress');
 }

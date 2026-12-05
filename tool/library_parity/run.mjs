@@ -1,13 +1,16 @@
 #!/usr/bin/env node
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
+const execFileAsync = promisify(execFile);
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
 export const sizes = {
+  fast: { first: 0, seeds: 4, steps: 100 },
   ci: { first: 0, seeds: 24, steps: 150 },
   large: { first: 0, seeds: 150, steps: 200 },
 };
@@ -41,7 +44,11 @@ export function parseArgs(argv) {
   };
   const replay = value("--replay");
   if (replay !== undefined) return { replay: resolve(replay) };
-  const size = argv.includes("--large") ? sizes.large : sizes.ci;
+  const size = argv.includes("--large")
+    ? sizes.large
+    : argv.includes("--fast")
+      ? sizes.fast
+      : sizes.ci;
   const seed = value("--seed");
   const steps = value("--steps");
   const run = { ...size };
@@ -52,7 +59,8 @@ export function parseArgs(argv) {
   }
   const seeds = value("--seeds");
   if (seeds !== undefined) run.seeds = wholeNumber(seeds, "--seeds");
-  run.full = seed === undefined && steps === undefined && seeds === undefined;
+  run.full =
+    !argv.includes("--fast") && seed === undefined && steps === undefined && seeds === undefined;
   run.coverage = run.full || argv.includes("--coverage");
   return run;
 }
@@ -137,12 +145,14 @@ function dartCommand() {
   return (process.env.DART ?? "dart").split(" ");
 }
 
-function dart(args, tool = "tool/parity_scenarios.dart") {
+async function dart(args, tool = "tool/parity_scenarios.dart") {
   const [command, ...prefix] = dartCommand();
-  execFileSync(command, [...prefix, "run", tool, ...args], {
+  const { stdout, stderr } = await execFileAsync(command, [...prefix, "run", tool, ...args], {
     cwd: join(root, "packages/icarus_library"),
-    stdio: "inherit",
+    maxBuffer: 64 * 1024 * 1024,
   });
+  if (stdout) process.stdout.write(stdout);
+  if (stderr) process.stderr.write(stderr);
 }
 
 function failureFile(scenario, difference) {
@@ -167,7 +177,7 @@ function failureFile(scenario, difference) {
   return relative(root, file);
 }
 
-function main() {
+async function main() {
   const run = parseArgs(process.argv.slice(2));
   const work = mkdtempSync(join(tmpdir(), "library-parity-"));
   const scenariosPath = join(work, "scenarios.json");
@@ -178,8 +188,12 @@ function main() {
   try {
     let seeds;
     let steps;
+    const withStories = run.replay === undefined;
     if (run.replay !== undefined) {
-      dart(["replay", run.replay, scenariosPath]);
+      await Promise.all([
+        dart(["replay", run.replay, scenariosPath]),
+        dart([rulesPath], "tool/field_rules.dart"),
+      ]);
       const recorded = JSON.parse(readFileSync(run.replay, "utf8"));
       seeds = [recorded.seed];
       steps = recorded.ops.length;
@@ -187,24 +201,23 @@ function main() {
         `Replaying seed ${recorded.seed}: ${steps} ops, recorded with Dart ${recorded.dartVersion}`,
       );
     } else {
-      dart([
-        "generate",
-        join(root, "tool/library_parity/samples.json"),
-        String(run.first),
-        String(run.seeds),
-        String(run.steps),
-        scenariosPath,
+      await Promise.all([
+        dart([
+          "generate",
+          join(root, "tool/library_parity/samples.json"),
+          String(run.first),
+          String(run.seeds),
+          String(run.steps),
+          scenariosPath,
+        ]),
+        dart([rulesPath], "tool/field_rules.dart"),
+        dart(["stories", join(root, "tool/library_parity/samples.json"), storiesPath]),
       ]);
       seeds = requestedSeeds(run);
       steps = run.steps;
     }
     const scenarios = JSON.parse(readFileSync(scenariosPath, "utf8"));
     const problems = corpusProblems(seeds, steps, scenarios);
-    dart([rulesPath], "tool/field_rules.dart");
-    const withStories = run.replay === undefined;
-    if (withStories) {
-      dart(["stories", join(root, "tool/library_parity/samples.json"), storiesPath]);
-    }
     const vitest = spawnSync(
       "npx",
       ["vitest", "run", "--config", "tool/library_parity/vitest.config.ts"],

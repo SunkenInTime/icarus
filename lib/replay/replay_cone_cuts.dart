@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/replay/replay_cone_worker.dart';
+import 'package:icarus/view_cone/svg_height_map_transform.dart';
 import 'package:icarus/view_cone/svg_height_visibility.dart';
-import 'package:icarus/widgets/draggable_widgets/utilities/svg_height_view_cone.dart';
 
 @immutable
 class ReplayConeAim {

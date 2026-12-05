@@ -35,6 +35,7 @@ void main() {
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMessageHandler('flutter/assets', null);
+    rootBundle.clear();
     PaintingBinding.instance.imageCache.clear();
   });
 

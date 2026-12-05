@@ -2,7 +2,7 @@ import 'package:collection/collection.dart';
 import 'package:icarus/collab/cloud_lineup_rows.dart';
 import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/maps.dart';
-import 'package:icarus/library_store/hive_library.dart';
+import 'hive_library.dart';
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus_library/icarus_library.dart';

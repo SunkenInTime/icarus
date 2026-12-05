@@ -1,11 +1,8 @@
-import 'package:flutter/material.dart';
+import 'dart:ui';
+
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/coordinate_system.dart';
-import 'package:icarus/widgets/draggable_widgets/utilities/custom_circle_utility_widget.dart';
-import 'package:icarus/widgets/draggable_widgets/utilities/custom_rectangle_utility_widget.dart';
-import 'package:icarus/widgets/draggable_widgets/utilities/image_utility_widget.dart';
-import 'package:icarus/widgets/draggable_widgets/utilities/role_icon_utility_widget.dart';
-import 'package:icarus/widgets/draggable_widgets/utilities/view_cone_widget.dart';
+import 'package:icarus/const/settings.dart';
 
 enum UtilityType {
   spike,
@@ -336,20 +333,6 @@ sealed class Utilities {
       double? widthMeters,
       double? rectLengthMeters});
 
-  Widget createWidget(
-      {String? id,
-      bool isAlly = true,
-      double? rotation,
-      double? length,
-      double? mapScale,
-      double? agentSize,
-      double? abilitySize,
-      double? diameterMeters,
-      double? widthMeters,
-      double? rectLengthMeters,
-      bool showCenterMarker = true,
-      int? colorValue,
-      int? opacityPercent});
   Offset getSize(
       {double? diameterMeters,
       double? widthMeters,
@@ -364,24 +347,6 @@ class ImageUtility extends Utilities {
   final double size;
 
   ImageUtility({required this.imagePath, required this.size});
-
-  @override
-  Widget createWidget(
-      {String? id,
-      bool isAlly = true,
-      double? rotation,
-      double? length,
-      double? mapScale,
-      double? agentSize,
-      double? abilitySize,
-      double? diameterMeters,
-      double? widthMeters,
-      double? rectLengthMeters,
-      bool showCenterMarker = true,
-      int? colorValue,
-      int? opacityPercent}) {
-    return ImageUtilityWidget(imagePath: imagePath, size: size, id: id);
-  }
 
   @override
   Offset getAnchorPoint(
@@ -417,35 +382,18 @@ class ViewConeUtility extends Utilities {
   static const double minLength = 40;
   static const double iconTopOffset = 7.5;
   static const double fullCircleDegrees = 360;
+  static const Offset anchorPointVirtual = Offset(
+    maxLength,
+    maxLength + iconTopOffset,
+  );
+  static const double totalWidthVirtual = maxLength * 2;
+  static double get totalHeightVirtual =>
+      anchorPointVirtual.dy + (Settings.utilityIconSize / 2);
 
   ViewConeUtility({
     required this.angle,
     this.defaultLength = 50,
   });
-
-  @override
-  Widget createWidget(
-      {String? id,
-      bool isAlly = true,
-      double? rotation,
-      double? length,
-      double? mapScale,
-      double? agentSize,
-      double? abilitySize,
-      double? diameterMeters,
-      double? widthMeters,
-      double? rectLengthMeters,
-      bool showCenterMarker = true,
-      int? colorValue,
-      int? opacityPercent}) {
-    return ViewConeWidget(
-      id: id,
-      angle: angle,
-      rotation: rotation,
-      length: length ?? defaultLength,
-      showCenterMarker: showCenterMarker,
-    );
-  }
 
   @override
   Offset getAnchorPoint(
@@ -458,7 +406,7 @@ class ViewConeUtility extends Utilities {
       double? diameterMeters,
       double? widthMeters,
       double? rectLengthMeters}) {
-    return ViewConeWidget.anchorPointVirtual;
+    return anchorPointVirtual;
   }
 
   /// Center point of the eye icon used as canonical placement anchor.
@@ -484,8 +432,8 @@ class ViewConeUtility extends Utilities {
       double? abilitySize,
       double? mapScale}) {
     return Offset(
-      ViewConeWidget.totalWidthVirtual,
-      ViewConeWidget.totalHeightVirtual,
+      totalWidthVirtual,
+      totalHeightVirtual,
     );
   }
 }
@@ -508,35 +456,6 @@ class CustomCircleUtility extends Utilities {
     return diameterInVirtual(
       diameterMeters: maxDiameterMeters,
       mapScale: mapScale,
-    );
-  }
-
-  @override
-  Widget createWidget(
-      {String? id,
-      bool isAlly = true,
-      double? rotation,
-      double? length,
-      double? mapScale,
-      double? agentSize,
-      double? abilitySize,
-      double? diameterMeters,
-      double? widthMeters,
-      double? rectLengthMeters,
-      bool showCenterMarker = true,
-      int? colorValue,
-      int? opacityPercent}) {
-    assert(mapScale != null, 'mapScale must be provided');
-    assert(diameterMeters != null, 'diameterMeters must be provided');
-    assert(colorValue != null, 'colorValue must be provided');
-    assert(opacityPercent != null, 'opacityPercent must be provided');
-    return CustomCircleUtilityWidget(
-      id: id,
-      mapScale: mapScale,
-      diameterMeters: diameterMeters,
-      colorValue: colorValue,
-      opacityPercent: opacityPercent,
-      showCenterMarker: showCenterMarker,
     );
   }
 
@@ -574,43 +493,6 @@ class CustomRectangleUtility extends Utilities {
   // Bind is the widest map at 107 m, and the limit matches the largest circle.
   // A rectangle is saved by its own top-left, so changing this moves nothing.
   static const double maxSideMeters = 110.0;
-
-  @override
-  Widget createWidget(
-      {String? id,
-      bool isAlly = true,
-      double? rotation,
-      double? length,
-      double? mapScale,
-      double? agentSize,
-      double? abilitySize,
-      double? diameterMeters,
-      double? widthMeters,
-      double? rectLengthMeters,
-      bool showCenterMarker = true,
-      int? colorValue,
-      int? opacityPercent}) {
-    assert(mapScale != null, 'mapScale must be provided');
-    assert(widthMeters != null, 'widthMeters must be provided');
-    assert(rectLengthMeters != null, 'rectLengthMeters must be provided');
-    assert(colorValue != null, 'colorValue must be provided');
-    assert(opacityPercent != null, 'opacityPercent must be provided');
-    // Rotation is deliberately NOT applied here. Like every other utility,
-    // callers rotate this widget externally about getAnchorPoint — which for
-    // the rectangle is its center. Rotating here as well would double-rotate
-    // in the transition overlay paths. The interactive
-    // PlacedCustomRectangleWidget is the one exception: it applies its own
-    // center rotation so its edit handles rotate with the shape.
-    return CustomRectangleUtilityWidget(
-      id: id,
-      mapScale: mapScale,
-      widthMeters: widthMeters,
-      rectLengthMeters: rectLengthMeters,
-      colorValue: colorValue,
-      opacityPercent: opacityPercent,
-      showCenterMarker: showCenterMarker,
-    );
-  }
 
   @override
   Offset getAnchorPoint(
@@ -653,31 +535,6 @@ class RoleIconUtility extends Utilities {
   final String imagePath;
 
   RoleIconUtility({required this.imagePath});
-
-  @override
-  Widget createWidget({
-    String? id,
-    bool isAlly = true,
-    double? rotation,
-    double? length,
-    double? mapScale,
-    double? agentSize,
-    double? abilitySize,
-    double? diameterMeters,
-    double? widthMeters,
-    double? rectLengthMeters,
-    bool showCenterMarker = true,
-    int? colorValue,
-    int? opacityPercent,
-  }) {
-    assert(agentSize != null, 'agentSize must be provided');
-    return RoleIconUtilityWidget(
-      imagePath: imagePath,
-      isAlly: isAlly,
-      size: agentSize!,
-      id: id,
-    );
-  }
 
   @override
   Offset getAnchorPoint({

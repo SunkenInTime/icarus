@@ -109,7 +109,7 @@ void main() {
       await first.close();
       await second.close();
     }
-  }, timeout: const Timeout(Duration(minutes: 3)));
+  }, timeout: const Timeout(Duration(minutes: 3)), tags: 'stress');
 
   test('two closes at once both finish with the same answer', () async {
     final engine = SqliteEngine(path);

@@ -1119,6 +1119,26 @@ void main() {
   final family = int.tryParse(
     Platform.environment['ARRIVAL_ORDER_FAMILY'] ?? '',
   );
+  test('smoke: arrival orders agree with server model across families', () {
+    for (var s = 1; s <= families; s++) {
+      final scenario = Scenario(s)..build();
+      for (final order in orders(scenario.facts)) {
+        final want = Reference(
+          scenario.states.first,
+          scenario.start.session.generation,
+        );
+        final delivery = Delivery(scenario.start);
+        for (final (at, fact) in order.indexed) {
+          want.apply(fact);
+          delivery.deliver(fact);
+          if (disagreement(delivery.queue, want) case final problem?) {
+            fail('seed $s, after event ${at + 1}: $problem');
+          }
+        }
+      }
+    }
+  });
+
   test('after every read and own answer delivered, in every order, the queue '
       'holds what a model of the server says: per-subject order and sessions; '
       'whether the page list and each page are current, by the marks our '
@@ -1169,7 +1189,7 @@ void main() {
     for (final MapEntry(key: what, value: least) in floors.entries) {
       expect(cases[what] ?? 0, greaterThanOrEqualTo(least), reason: what);
     }
-  });
+  }, tags: 'stress');
 }
 
 const floors = {

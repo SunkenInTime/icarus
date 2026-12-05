@@ -52,6 +52,13 @@ Future<List<MethodCall>> pumpLibraryWithEditors(
       return null;
     },
   );
+  addTearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel('window_manager'),
+      null,
+    );
+  });
   await tester.pumpWidget(UncontrolledProviderScope(
     container: container,
     child: ToastificationWrapper(

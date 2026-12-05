@@ -55,11 +55,6 @@ List<ShadContextMenuItem> _copyMenuItems(
               : l10n.canvasItemPreviousPageAlreadyHasIt,
           backgroundColor: Settings.tacticalVioletTheme.primary,
         );
-      case PageCopyResult.unreachable:
-        Settings.showToast(
-          message: l10n.canvasItemCopyUnreachable,
-          backgroundColor: Settings.tacticalVioletTheme.destructive,
-        );
       case PageCopyResult.notSaved:
         Settings.showToast(
           message: l10n.canvasItemCopyNotSaved,

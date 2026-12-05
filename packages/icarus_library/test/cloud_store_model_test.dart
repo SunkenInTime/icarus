@@ -1838,6 +1838,13 @@ void main() {
     return;
   }
 
+  test('smoke: the model run through the store keeps every edit across '
+      'reopens and failed commits', () async {
+    for (final seed in const [1, 2]) {
+      await runSeed(seed, 80);
+    }
+  });
+
   test('the model run through the store keeps every edit, with disk equal '
       'to memory after every commit, across reopens and failed '
       'commits', () async {
@@ -1892,7 +1899,7 @@ void main() {
     }
     expect(counted['doubtful edit lost'] ?? 0, greaterThan(0));
     expect(counted['doubtful edit landed'] ?? 0, greaterThan(0));
-  }, timeout: const Timeout(Duration(minutes: 20)));
+  }, timeout: const Timeout(Duration(minutes: 20)), tags: 'stress');
 }
 
 const knownFailuresFile = 'test/cloud_store_model_known_failures.json';

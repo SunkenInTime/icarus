@@ -1407,24 +1407,6 @@ final class FailedOpAck extends OpAck {
   final String message;
 }
 
-enum ConflictResolutionType { rebase, drop, retry }
-
-class ConflictResolution {
-  const ConflictResolution({
-    required this.type,
-    required this.opId,
-    this.message,
-    this.serverPayload,
-    this.serverRevision,
-  });
-
-  final ConflictResolutionType type;
-  final String opId;
-  final String? message;
-  final Map<String, dynamic>? serverPayload;
-  final int? serverRevision;
-}
-
 class RemoteStrategyHeader {
   const RemoteStrategyHeader({
     required this.publicId,

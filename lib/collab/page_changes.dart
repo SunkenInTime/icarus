@@ -17,13 +17,6 @@ bool isPageChangeOp(StrategyOp op) => switch (op) {
       _ => false,
     };
 
-/// Whether [op] renumbers the strategy's pages: an add, delete or reorder.
-/// The server checks these against the strategy's revision, and rewrites
-/// the place (and an automatic name) of every page that moves, which moves
-/// that page's revision on too.
-bool renumbersPages(StrategyOp op) =>
-    op is PageAddOp || op is PageDeleteOp || op is PageReorderOp;
-
 /// A page as this device draws it: the server's, with this device's page
 /// changes that the server has not shown yet on top.
 class DrawnPage {
@@ -173,14 +166,6 @@ class SeenPage {
     required this.isAttack,
     required this.content,
   });
-
-  /// [page]'s name and side as drawn, with [read]'s content if this device
-  /// has read it.
-  factory SeenPage.of(DrawnPage page, RemotePageSnapshot? read) => SeenPage(
-        name: page.name,
-        isAttack: page.isAttack,
-        content: read == null ? null : _contentOf(read),
-      );
 
   final String name;
   final bool isAttack;

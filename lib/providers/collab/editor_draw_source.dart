@@ -81,8 +81,6 @@ abstract interface class EditorDrawSource {
 
   Future<void> watch();
 
-  bool answeredOnCurrentConnection(RemotePageSnapshot? page);
-
   Future<RemotePageSnapshot> fetchPage(String pagePublicId);
 
   Future<RemotePageSnapshot?> setActivePage(

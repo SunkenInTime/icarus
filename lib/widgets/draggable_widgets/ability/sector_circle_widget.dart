@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/const/abilities.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/ability_range_fill.dart';
@@ -10,7 +11,8 @@ import 'package:icarus/widgets/draggable_widgets/ability/ability_range_opacity.d
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 class SectorCircleWidget extends ConsumerWidget {
-  static const double handleTopInsetVirtual = 7.5;
+  static const double handleTopInsetVirtual =
+      SectorCircleAbility.handleTopInsetVirtual;
 
   const SectorCircleWidget({
     super.key,

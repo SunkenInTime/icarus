@@ -1,0 +1,1390 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/strategy_view.dart';
+import 'package:icarus/strategy/autosave_before_exit.dart';
+import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/collab/cloud_sync_error_message.dart';
+import 'package:icarus/collab/cloud_media_models.dart';
+import 'package:icarus/collab/convex_strategy_repository.dart';
+import 'package:icarus/const/update_checker.dart';
+import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
+import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
+import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
+import 'package:icarus/providers/collab/convex_connection_provider.dart';
+import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
+import 'package:icarus/providers/desktop_update_provider.dart';
+import 'package:icarus/providers/strategy_page_session_provider.dart';
+import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/providers/strategy_save_state_provider.dart';
+import 'package:icarus/providers/text_draft_provider.dart';
+import 'package:icarus/providers/update_status_provider.dart';
+import 'package:icarus/strategy/store_save_facts.dart';
+import 'package:icarus/strategy/strategy_page_models.dart';
+import 'package:icarus/strategy/store_page_structure.dart'
+    show OfferedPage, StorePageStructure, storePageStructureProvider;
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show
+        NotOwnedReason,
+        NotStoreOwned,
+        storeNotOwnedProvider,
+        storeOwnedOpenProvider;
+import 'package:icarus/library_store/library_store_open.dart';
+import 'package:icarus_library/icarus_library.dart'
+    show DeletedByYou, DeviceFailure, NoAnswer, Released, Version;
+import 'package:icarus/strategy/store_sync_face.dart'
+    show HeldForYou, SendingStopped;
+import 'package:icarus/strategy/store_choices.dart'
+    show ConflictRow, HeldKind, Kept;
+import 'package:icarus/widgets/client_upgrade_button.dart';
+import 'package:icarus/widgets/cloud_sync_button.dart';
+import 'package:icarus/widgets/editor_toolbar.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:toastification/toastification.dart';
+
+class _CloudStrategyProvider extends StrategyProvider {
+  @override
+  StrategyState build() => const StrategyState(
+        strategyId: 'cloud-strategy',
+        strategyName: 'Cloud Strategy',
+        source: StrategySource.cloud,
+        storageDirectory: null,
+        isOpen: true,
+      );
+}
+
+/// Counts saves instead of writing; the outbox's state is the test's.
+class _SavingStrategyProvider extends _CloudStrategyProvider {
+  int saves = 0;
+
+  @override
+  Future<void> forceSaveNow(String id) async {
+    saves += 1;
+  }
+}
+
+class _HeldLocalSave extends StrategyProvider {
+  final held = Completer<void>();
+
+  @override
+  StrategyState build() => const StrategyState(
+        strategyId: 'asked-about',
+        strategyName: 'Asked about',
+        source: StrategySource.local,
+        storageDirectory: null,
+        isOpen: true,
+      );
+
+  @override
+  Future<AutosaveBeforeExit> flushPendingAutosaveBeforeExit() async =>
+      const NotAutosaved(NotAutosavedBecause.autosaveIsOff);
+
+  @override
+  Future<void> forceSaveNow(String id) => held.future;
+}
+
+class _ProtocolRepository extends Fake implements ConvexStrategyRepository {
+  _ProtocolRepository({required this.accepts});
+
+  final bool accepts;
+  int asked = 0;
+
+  @override
+  Future<bool> serverAcceptsCloudProtocol() async {
+    asked += 1;
+    return accepts;
+  }
+}
+
+class _SettledOpQueue extends StrategyOpQueueNotifier {
+  @override
+  StrategyOpQueueState build() => const StrategyOpQueueState(
+        accountId: 'account-a',
+        durableLoaded: true,
+      );
+}
+
+class _UnreliableOpQueue extends StrategyOpQueueNotifier {
+  @override
+  StrategyOpQueueState build() => const StrategyOpQueueState(
+        accountId: 'account-a',
+        durableLoaded: true,
+        hasDurabilityFailure: true,
+        lastError: 'Cloud work could not be verified in the durable outbox. '
+            'Nothing was sent.',
+      );
+}
+
+class _EmptyMediaQueue extends CloudMediaUploadQueueNotifier {
+  @override
+  CloudMediaUploadQueueState build() => const CloudMediaUploadQueueState(
+        jobs: [],
+        isProcessing: false,
+      );
+}
+
+class _FixedMediaQueue extends CloudMediaUploadQueueNotifier {
+  _FixedMediaQueue(this.initialState);
+
+  final CloudMediaUploadQueueState initialState;
+
+  @override
+  CloudMediaUploadQueueState build() => initialState;
+}
+
+class _FixedOpQueue extends StrategyOpQueueNotifier {
+  _FixedOpQueue(this.initialState);
+
+  final StrategyOpQueueState initialState;
+
+  @override
+  StrategyOpQueueState build() => initialState;
+}
+
+class _FixedSaveState extends StrategySaveStateNotifier {
+  _FixedSaveState(this.initialState);
+
+  final StrategySaveState initialState;
+
+  @override
+  StrategySaveState build() => initialState;
+}
+
+class _OfferedPages extends StorePageStructure {
+  _OfferedPages(super.ref, this.offered);
+
+  final List<String> offered;
+
+  @override
+  Future<List<OfferedPage>?> offeredForRestore() async => [
+        for (final id in offered)
+          OfferedPage(
+            id,
+            'A exec',
+            deletedAt: null,
+            restorableUntil: null,
+            deletedBy: const DeletedByYou(),
+          ),
+      ];
+}
+
+class _DeletedPageSession extends StrategyPageSessionNotifier {
+  _DeletedPageSession({
+    required this.leaves,
+    this.restore = const RestoreQueued(),
+    this.pageBackMeanwhile = false,
+  });
+
+  final bool leaves;
+  final RestoreResult restore;
+  final bool pageBackMeanwhile;
+  int leaveCount = 0;
+  int restoreCount = 0;
+
+  @override
+  StrategyPageSessionState build() => const StrategyPageSessionState(
+        activePageId: 'page-1',
+        availablePageIds: ['page-2'],
+        transitionState: PageTransitionState.idle,
+        isApplyingPage: false,
+      );
+
+  void teammateDeletes() => setStateForTest(
+        state.copyWith(deletedPage: (pageId: 'page-1', name: 'A exec')),
+      );
+
+  @override
+  Future<bool> leaveDeletedPage() async {
+    leaveCount += 1;
+    if (leaves || pageBackMeanwhile) {
+      setStateForTest(state.copyWith(clearDeletedPage: true));
+    }
+    return leaves;
+  }
+
+  @override
+  Future<RestoreResult> restoreDeletedPage() async {
+    restoreCount += 1;
+    if (restore is RestoreQueued || pageBackMeanwhile) {
+      setStateForTest(state.copyWith(clearDeletedPage: true));
+    }
+    return restore;
+  }
+}
+
+class _FixedLiveSync extends ActivePageLiveSyncNotifier {
+  _FixedLiveSync(this.fixed);
+
+  final ActivePageLiveSyncState fixed;
+
+  @override
+  ActivePageLiveSyncState build() => fixed;
+}
+
+ProviderContainer _createContainer({
+  bool connected = true,
+  StrategyOpQueueState? opQueueState,
+  CloudMediaUploadQueueState? mediaQueueState,
+  StrategySaveState? saveState,
+  ActivePageLiveSyncState? liveSyncState,
+  ConvexAuthStatus? sessionStatus,
+  ({DateTime? copiedAt})? shownCopy,
+  LibraryStoreState? libraryStore,
+}) {
+  return ProviderContainer(
+    overrides: [
+      if (libraryStore != null)
+        libraryStoreProvider.overrideWith(() => _FixedLibrary(libraryStore)),
+      if (shownCopy != null)
+        editorShownCopyProvider.overrideWithValue(shownCopy),
+      if (sessionStatus != null)
+        authProvider.overrideWith(() => _FixedSessionAuth(sessionStatus)),
+      strategyProvider.overrideWith(_CloudStrategyProvider.new),
+      if (liveSyncState != null)
+        activePageLiveSyncProvider.overrideWith(
+          () => _FixedLiveSync(liveSyncState),
+        ),
+      strategyOpQueueProvider.overrideWith(
+        opQueueState == null
+            ? _SettledOpQueue.new
+            : () => _FixedOpQueue(opQueueState),
+      ),
+      cloudMediaUploadQueueProvider.overrideWith(
+        mediaQueueState == null
+            ? _EmptyMediaQueue.new
+            : () => _FixedMediaQueue(mediaQueueState),
+      ),
+      convexConnectionProvider.overrideWith((ref) => Stream.value(connected)),
+      if (saveState != null)
+        strategySaveStateProvider.overrideWith(
+          () => _FixedSaveState(saveState),
+        ),
+    ],
+  );
+}
+
+final class _FixedLibrary extends LibraryStoreNotifier {
+  _FixedLibrary(this.fixed);
+
+  final LibraryStoreState fixed;
+
+  @override
+  LibraryStoreState build() => fixed;
+}
+
+Finder _syncButton(String status) =>
+    find.byKey(ValueKey('cloud-sync-button-$status'));
+
+String _syncTooltip(WidgetTester tester) {
+  final button = tester.widget<EditorToolbarButton>(
+    find.byType(EditorToolbarButton),
+  );
+  return button.tooltip;
+}
+
+void main() {
+  setUp(() => StrategyView.onScreen.value = 1);
+  tearDown(() => StrategyView.onScreen.value = 0);
+  group('a store-owned strategy reads its chip from store ahead of server', () {
+    StrategySaveState storeOwned(
+      StoreAheadOfServer ahead, {
+      bool canvasAhead = false,
+    }) =>
+        StrategySaveState(
+          isDirty: canvasAhead,
+          isSaving: false,
+          hasPendingCloudSync: false,
+          cloudSyncError: null,
+          hasPendingMediaSync: false,
+          mediaSyncErrorCount: 0,
+          lastPersistedAt: null,
+          storeOwned: StoreOwnedSave(
+            canvasAheadOfStore: canvasAhead,
+            storeAheadOfServer: ahead,
+          ),
+        );
+
+    Future<(CloudSyncStatus, int)> chipFor(
+      StrategySaveState saveState, {
+      bool connected = true,
+      ({DateTime? copiedAt})? shownCopy,
+      CloudMediaUploadQueueState? mediaQueueState,
+    }) async {
+      final container = _createContainer(
+        connected: connected,
+        saveState: saveState,
+        sessionStatus: ConvexAuthStatus.ready,
+        shownCopy: shownCopy,
+        mediaQueueState: mediaQueueState,
+      );
+      addTearDown(container.dispose);
+      await container.read(convexConnectionProvider.future);
+      return (
+        container.read(cloudSyncStatusProvider),
+        container.read(openStrategyUnsentChangesProvider),
+      );
+    }
+
+    test('nothing ahead is synced', () async {
+      expect(
+        await chipFor(storeOwned(const StoreMatchesServer())),
+        (CloudSyncStatus.synced, 0),
+      );
+    });
+
+    test('work the old queue never held is still sending', () async {
+      expect(
+        await chipFor(storeOwned(const StoreSending(2))),
+        (CloudSyncStatus.syncing, 2),
+      );
+    });
+
+    test('offline, it counts what the store holds unsent', () async {
+      expect(
+        await chipFor(storeOwned(const StoreSending(2)), connected: false),
+        (CloudSyncStatus.offline, 2),
+      );
+    });
+
+    test('work refused by the server needs attention', () async {
+      expect(
+        (await chipFor(
+                storeOwned(StoreNeedsUser(1, const {HeldFor.refused: 1}))))
+            .$1,
+        CloudSyncStatus.attention,
+      );
+    });
+
+    test('a store it cannot vouch for is never synced', () async {
+      expect(
+        (await chipFor(storeOwned(const StoreUnverified()))).$1,
+        CloudSyncStatus.syncing,
+      );
+    });
+
+    test('a canvas ahead of the store is not synced yet', () async {
+      expect(
+        (await chipFor(
+          storeOwned(const StoreMatchesServer(), canvasAhead: true),
+        ))
+            .$1,
+        CloudSyncStatus.syncing,
+      );
+    });
+
+    test("a page drawn from this computer's copy is not synced", () async {
+      expect(
+        (await chipFor(
+          storeOwned(const StoreMatchesServer()),
+          shownCopy: (copiedAt: null),
+        ))
+            .$1,
+        CloudSyncStatus.offline,
+      );
+    });
+
+    test('a media outbox not read back yet is not synced', () async {
+      expect(
+        (await chipFor(
+          storeOwned(const StoreMatchesServer()),
+          mediaQueueState: const CloudMediaUploadQueueState(
+            jobs: [],
+            isProcessing: false,
+            durableLoaded: false,
+          ),
+        ))
+            .$1,
+        CloudSyncStatus.syncing,
+      );
+    });
+
+    test('a media write it could not confirm needs attention', () async {
+      expect(
+        (await chipFor(
+          storeOwned(const StoreMatchesServer()),
+          mediaQueueState: const CloudMediaUploadQueueState(
+            jobs: [],
+            isProcessing: false,
+            durabilityError: 'Media work could not be saved on this device.',
+          ),
+        ))
+            .$1,
+        CloudSyncStatus.attention,
+      );
+    });
+  });
+  test('restored active-strategy media renders as syncing', () {
+    final container = _createContainer(
+      mediaQueueState: CloudMediaUploadQueueState(
+        jobs: [
+          CloudMediaUploadJob(
+            jobId: 'restored-image',
+            accountId: 'account-a',
+            strategyPublicId: 'cloud-strategy',
+            assetPublicId: 'restored-image',
+            fileExtension: 'png',
+            mimeType: 'image/png',
+            referenceDurable: false,
+            updatedAt: DateTime.utc(2026),
+          ),
+        ],
+        isProcessing: false,
+      ),
+    );
+    addTearDown(container.dispose);
+
+    expect(container.read(cloudSyncStatusProvider), CloudSyncStatus.syncing);
+    expect(
+      container.read(cloudSyncStatusProvider),
+      isNot(CloudSyncStatus.synced),
+    );
+  });
+
+  test('restored active-strategy media errors remain visible offline',
+      () async {
+    final container = _createContainer(
+      connected: false,
+      mediaQueueState: CloudMediaUploadQueueState(
+        jobs: [
+          CloudMediaUploadJob(
+            jobId: 'missing-image',
+            accountId: 'account-a',
+            strategyPublicId: 'cloud-strategy',
+            assetPublicId: 'missing-image',
+            fileExtension: 'png',
+            mimeType: 'image/png',
+            updatedAt: DateTime.utc(2026),
+            phase: const MediaUploadFailed(
+                why: 'Local media file is missing.', attempts: 1),
+          ),
+        ],
+        isProcessing: false,
+      ),
+    );
+    addTearDown(container.dispose);
+    await container.read(convexConnectionProvider.future);
+
+    expect(container.read(cloudSyncStatusProvider), CloudSyncStatus.attention);
+  });
+
+  test(
+      'nothing is synced until the session is ready, even with the socket '
+      'back', () async {
+    Future<CloudSyncStatus> statusFor(ConvexAuthStatus session) async {
+      final container = _createContainer(sessionStatus: session);
+      addTearDown(container.dispose);
+      await container.read(convexConnectionProvider.future);
+      return container.read(cloudSyncStatusProvider);
+    }
+
+    // Socket connected, queues settled: only the session differs.
+    expect(await statusFor(ConvexAuthStatus.ready), CloudSyncStatus.synced);
+    expect(
+      await statusFor(ConvexAuthStatus.offline),
+      CloudSyncStatus.offline,
+    );
+    expect(
+      await statusFor(ConvexAuthStatus.configuring),
+      CloudSyncStatus.syncing,
+    );
+    expect(
+      await statusFor(ConvexAuthStatus.incident),
+      CloudSyncStatus.attention,
+    );
+  });
+
+  testWidgets(
+      'an editor kept view only by an open the store does not own reads why '
+      'in one line; a viewer and a link view keep their own words',
+      (tester) async {
+    for (final (reason, label) in [
+      (
+        NotOwnedReason.storeNotReady,
+        'View only · Waiting for your library to open',
+      ),
+      (
+        NotOwnedReason.notOnThisDevice,
+        'View only · Go online to edit this strategy',
+      ),
+      (NotOwnedReason.cannotEdit, 'Synced'),
+      (NotOwnedReason.linkView, 'Synced'),
+    ]) {
+      final container = _createContainer(
+        sessionStatus: ConvexAuthStatus.ready,
+        libraryStore:
+            const LibraryStoreOpening(StoreDatabase('icarus-library')),
+      );
+      await container.read(convexConnectionProvider.future);
+      container.read(storeNotOwnedProvider.notifier).state =
+          NotStoreOwned('cloud-strategy', reason);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const ShadApp(
+            home: Scaffold(
+                body: CloudSyncButton(style: kEditorToolbarButtonStyle)),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(_syncTooltip(tester), label, reason: '$reason');
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
+    }
+  });
+
+  testWidgets(
+      'an editor kept view only because the library on this device stopped '
+      'or could not open is never told it is waiting for it', (tester) async {
+    for (final (store, label) in [
+      (
+        LibraryStoreStopped(
+          const StoreDatabase('icarus-library'),
+          const NoAnswer('a write', Duration(seconds: 1)),
+          () async => const Released(),
+        ),
+        'View only · Saving stopped',
+      ),
+      (
+        const LibraryStoreRefused(
+          StoreDatabase('icarus-library'),
+          DeviceFailure('the disk is full'),
+        ),
+        'View only',
+      ),
+      (
+        const LibraryStoreTooSmall(StoreDatabase('icarus-library'), 64),
+        'View only',
+      ),
+    ]) {
+      final container = _createContainer(
+        sessionStatus: ConvexAuthStatus.ready,
+        libraryStore: store,
+      );
+      await container.read(convexConnectionProvider.future);
+      container.read(storeNotOwnedProvider.notifier).state =
+          const NotStoreOwned('cloud-strategy', NotOwnedReason.storeNotReady);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const ShadApp(
+            home: Scaffold(
+                body: CloudSyncButton(style: kEditorToolbarButtonStyle)),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(_syncTooltip(tester), label, reason: '$store');
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
+    }
+  });
+
+  testWidgets(
+      "a page drawn from this computer's copy is never Synced, and says "
+      'how old the copy is', (tester) async {
+    final copiedAt = _recentCopyTime();
+    // Connected and ready, queues settled: only the copy differs.
+    final container = _createContainer(
+      sessionStatus: ConvexAuthStatus.ready,
+      shownCopy: (copiedAt: copiedAt),
+    );
+    addTearDown(container.dispose);
+    await container.read(convexConnectionProvider.future);
+    expect(container.read(cloudSyncStatusProvider), CloudSyncStatus.offline);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const ShadApp(
+          home:
+              Scaffold(body: CloudSyncButton(style: kEditorToolbarButtonStyle)),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(_syncButton('offline'), findsOneWidget);
+    final time = MaterialLocalizations.of(
+      tester.element(find.byType(CloudSyncButton)),
+    ).formatTimeOfDay(TimeOfDay.fromDateTime(copiedAt));
+    expect(
+      _syncTooltip(tester),
+      "Offline. Showing this computer's copy from $time; changes stay on "
+      'this device',
+    );
+  });
+
+  testWidgets('an active text draft can never appear synced', (tester) async {
+    final container = _createContainer();
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const ShadApp(
+          home:
+              Scaffold(body: CloudSyncButton(style: kEditorToolbarButtonStyle)),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(_syncButton('synced'), findsOneWidget);
+
+    container
+        .read(textDraftProvider.notifier)
+        .setDraft('text-1', 'visible local edit');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(_syncButton('editing'), findsOneWidget);
+    expect(_syncButton('synced'), findsNothing);
+
+    expect(_syncTooltip(tester), 'Edit not synced yet');
+  });
+
+  testWidgets('offline remains visible while a text draft is active',
+      (tester) async {
+    final container = _createContainer(connected: false);
+    addTearDown(container.dispose);
+    container
+        .read(textDraftProvider.notifier)
+        .setDraft('text-1', 'offline edit');
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const ShadApp(
+          home:
+              Scaffold(body: CloudSyncButton(style: kEditorToolbarButtonStyle)),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(_syncButton('offline'), findsOneWidget);
+    expect(_syncButton('editing'), findsNothing);
+    expect(_syncButton('synced'), findsNothing);
+  });
+
+  test('media errors remain visible while offline', () async {
+    final container = _createContainer(
+      connected: false,
+      saveState: const StrategySaveState(
+        isDirty: false,
+        isSaving: false,
+        hasPendingCloudSync: true,
+        cloudSyncError: null,
+        hasPendingMediaSync: true,
+        mediaSyncErrorCount: 1,
+        lastPersistedAt: null,
+      ),
+    );
+    addTearDown(container.dispose);
+    await container.read(convexConnectionProvider.future);
+
+    expect(container.read(cloudSyncStatusProvider), CloudSyncStatus.attention);
+  });
+
+  testWidgets('durability uncertainty never appears synced or reliable',
+      (tester) async {
+    final container = ProviderContainer(
+      overrides: [
+        strategyProvider.overrideWith(_CloudStrategyProvider.new),
+        strategyOpQueueProvider.overrideWith(_UnreliableOpQueue.new),
+        cloudMediaUploadQueueProvider.overrideWith(_EmptyMediaQueue.new),
+        convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const ShadApp(
+          home:
+              Scaffold(body: CloudSyncButton(style: kEditorToolbarButtonStyle)),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final queue = container.read(strategyOpQueueProvider);
+    expect(queue.outboxIsReliable, isFalse);
+    expect(_syncButton('attention'), findsOneWidget);
+    expect(_syncButton('synced'), findsNothing);
+
+    await tester.tap(_syncButton('attention'));
+    await tester.pumpAndSettle();
+    expect(find.text('Retry sync'), findsOneWidget);
+    expect(find.textContaining('safely stored'), findsNothing);
+  });
+
+  group('when the server needs a newer Icarus', () {
+    ProviderContainer upgradeContainer({
+      bool updateWaiting = false,
+      StrategyOpQueueState? queue,
+      StrategyProvider? strategy,
+      _ProtocolRepository? repository,
+      void Function()? onUpdateCheck,
+    }) {
+      final container = ProviderContainer(
+        overrides: [
+          strategyProvider.overrideWith(
+            strategy == null ? _CloudStrategyProvider.new : () => strategy,
+          ),
+          strategyOpQueueProvider.overrideWith(
+            queue == null ? _SettledOpQueue.new : () => _FixedOpQueue(queue),
+          ),
+          cloudMediaUploadQueueProvider.overrideWith(_EmptyMediaQueue.new),
+          authProvider.overrideWith(_ReadyAuthProvider.new),
+          convexConnectionSnapshotProvider.overrideWithValue(true),
+          convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
+          appUpdateStatusProvider.overrideWith((ref) async {
+            onUpdateCheck?.call();
+            return UpdateCheckResult(
+              isSupported: true,
+              isUpdateAvailable: updateWaiting,
+              source: 'test',
+            );
+          }),
+          desktopUpdateControllerProvider.overrideWithValue(null),
+          if (repository != null)
+            convexStrategyRepositoryProvider.overrideWithValue(repository),
+        ],
+      );
+      container.read(clientUpgradeRequiredProvider.notifier).noteError(
+            clientUpgradeRequiredQueueError,
+          );
+      return container;
+    }
+
+    Future<void> pump(
+      WidgetTester tester,
+      ProviderContainer container,
+      Widget child,
+    ) async {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: ToastificationWrapper(
+            child: ShadApp(home: Scaffold(body: child)),
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    Future<void> openPopover(
+      WidgetTester tester,
+      ProviderContainer container,
+    ) async {
+      await pump(
+        tester,
+        container,
+        const CloudSyncButton(style: kEditorToolbarButtonStyle),
+      );
+      await tester.tap(_syncButton('attention'));
+      await tester.pumpAndSettle();
+    }
+
+    test('nothing appears synced, even with nothing queued', () async {
+      final container = upgradeContainer();
+      addTearDown(container.dispose);
+      await container.read(convexConnectionProvider.future);
+
+      expect(
+        container.read(cloudSyncStatusProvider),
+        CloudSyncStatus.attention,
+      );
+    });
+
+    testWidgets('says so and offers the update in place of a retry',
+        (tester) async {
+      final container = upgradeContainer(updateWaiting: true);
+      addTearDown(container.dispose);
+
+      await openPopover(tester, container);
+
+      expect(
+        find.text('Icarus was updated. Install the update to keep syncing.'),
+        findsOneWidget,
+      );
+      expect(find.text('Update'), findsOneWidget);
+      expect(find.text('Retry sync'), findsNothing);
+      expect(find.text('Keep mine'), findsNothing);
+    });
+
+    test('looks for the update again once refused', () async {
+      var checks = 0;
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final previous = UpdateChecker.windowsStoreCheckOverride;
+      UpdateChecker.windowsStoreCheckOverride = () async {
+        checks += 1;
+        return <String, dynamic>{
+          'isSupported': true,
+          'isUpdateAvailable': false,
+        };
+      };
+      addTearDown(() => UpdateChecker.windowsStoreCheckOverride = previous);
+
+      await container.read(appUpdateStatusProvider.future);
+      expect(checks, 1);
+      container
+          .read(clientUpgradeRequiredProvider.notifier)
+          .noteError(clientUpgradeRequiredQueueError);
+      await container.read(appUpdateStatusProvider.future);
+
+      expect(checks, 2);
+    });
+
+    testWidgets(
+        'says honestly when no update is there yet, and can check again',
+        (tester) async {
+      var checks = 0;
+      final repository = _ProtocolRepository(accepts: true);
+      final container = upgradeContainer(
+        repository: repository,
+        onUpdateCheck: () => checks += 1,
+      );
+      addTearDown(container.dispose);
+
+      await openPopover(tester, container);
+
+      expect(
+        find.textContaining("the update isn't available for this app yet"),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Your saved work stays on this device'),
+          findsOneWidget);
+      expect(find.textContaining('Install the update'), findsNothing);
+      expect(find.text('Retry sync'), findsNothing);
+      final checksBefore = checks;
+
+      await tester.tap(find.text('Check again'));
+      await tester.pumpAndSettle();
+
+      // The update is looked for again, and the server asked whether it
+      // accepts this build again (a rolled-back deploy), which it does.
+      expect(checks, greaterThan(checksBefore));
+      expect(repository.asked, 1);
+      expect(container.read(clientUpgradeRequiredProvider), isFalse);
+    });
+
+    testWidgets('unsaved work outranks the refusal and is never reloaded away',
+        (tester) async {
+      final container = upgradeContainer(
+        updateWaiting: true,
+        queue: const StrategyOpQueueState(
+          accountId: 'account-a',
+          durableLoaded: true,
+          hasDurabilityFailure: true,
+          lastError: 'Cloud work could not be verified in the durable '
+              'outbox. Nothing was sent.',
+        ),
+      );
+      addTearDown(container.dispose);
+
+      await openPopover(tester, container);
+
+      expect(find.text('Retry sync'), findsOneWidget);
+      expect(find.textContaining('Icarus was updated'), findsNothing);
+      expect(find.byKey(const ValueKey('client-upgrade-button')), findsNothing);
+    });
+
+    testWidgets('the web reloads when no work is waiting to be kept',
+        (tester) async {
+      final strategy = _SavingStrategyProvider();
+      final container = upgradeContainer(strategy: strategy);
+      addTearDown(container.dispose);
+      var reloads = 0;
+
+      await pump(
+        tester,
+        container,
+        ClientUpgradeNotice(
+          isWeb: true,
+          onReload: () => reloads += 1,
+          builder: (context, message, action) =>
+              Column(children: [Text(message), action!]),
+        ),
+      );
+      expect(find.text('Icarus was updated. Reload to keep syncing.'),
+          findsOneWidget);
+      await tester.tap(find.text('Reload'));
+      await tester.pumpAndSettle();
+
+      expect(reloads, 1);
+    });
+
+    testWidgets(
+        'a reload whose Save ends after another strategy opened asks again '
+        'instead of reloading over it', (tester) async {
+      final strategy = _HeldLocalSave();
+      final container = upgradeContainer(strategy: strategy);
+      addTearDown(container.dispose);
+      container.read(strategySaveStateProvider.notifier).markDirty();
+      var reloads = 0;
+
+      await pump(
+        tester,
+        container,
+        ClientUpgradeNotice(
+          isWeb: true,
+          onReload: () => reloads += 1,
+          builder: (context, message, action) =>
+              Column(children: [Text(message), action!]),
+        ),
+      );
+      await tester.tap(find.text('Reload'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      strategy.setFromState(const StrategyState(
+        strategyId: 'opened-since',
+        strategyName: 'Opened since',
+        source: StrategySource.local,
+        storageDirectory: null,
+        isOpen: true,
+      ));
+      strategy.held.complete();
+      await tester.pumpAndSettle();
+
+      expect(reloads, 0);
+      expect(find.text('Save changes?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(reloads, 0);
+    });
+
+    testWidgets('reload asks first while the outbox is uncertain',
+        (tester) async {
+      final strategy = _SavingStrategyProvider();
+      final container = upgradeContainer(
+        strategy: strategy,
+        queue: const StrategyOpQueueState(
+          accountId: 'account-a',
+          durableLoaded: true,
+          hasDurabilityFailure: true,
+        ),
+      );
+      addTearDown(container.dispose);
+      var reloads = 0;
+
+      await pump(
+        tester,
+        container,
+        ClientUpgradeNotice(
+          isWeb: true,
+          onReload: () => reloads += 1,
+          builder: (context, message, action) =>
+              Column(children: [Text(message), action!]),
+        ),
+      );
+      await tester.tap(find.text('Reload'));
+      await tester.pumpAndSettle();
+
+      // The same guard as leaving the strategy: it can't confirm the work
+      // is kept on this device, so it offers to stay, never to leave.
+      expect(reloads, 0);
+      expect(find.text('Cloud sync pending'), findsOneWidget);
+      expect(find.text('Leave anyway'), findsNothing);
+      await tester.tap(find.text('Stay here'));
+      await tester.pumpAndSettle();
+    });
+  });
+
+  test('an image still uploading keeps the unsaved mark', () {
+    final container = _createContainer(
+      saveState: const StrategySaveState(
+        isDirty: true,
+        isSaving: false,
+        hasPendingCloudSync: false,
+        cloudSyncError: null,
+        hasPendingMediaSync: true,
+        mediaSyncErrorCount: 0,
+        lastPersistedAt: null,
+      ),
+    );
+    addTearDown(container.dispose);
+
+    container.read(strategySaveStateProvider.notifier).clearStaleCloudMark();
+
+    expect(container.read(strategySaveStateProvider).isDirty, isTrue);
+  });
+
+  group('unsaved work on a page a teammate deleted', () {
+    Future<_DeletedPageSession> pumpButton(
+      WidgetTester tester, {
+      required bool leaves,
+      bool deletedBeforeMount = false,
+      RestoreResult restore = const RestoreQueued(),
+      List<String>? offered,
+      bool pageBackMeanwhile = false,
+    }) async {
+      final session = _DeletedPageSession(
+        leaves: leaves,
+        restore: restore,
+        pageBackMeanwhile: pageBackMeanwhile,
+      );
+      final container = ProviderContainer(overrides: [
+        strategyProvider.overrideWith(_CloudStrategyProvider.new),
+        strategyOpQueueProvider.overrideWith(_SettledOpQueue.new),
+        strategyPageSessionProvider.overrideWith(() => session),
+        cloudMediaUploadQueueProvider.overrideWith(_EmptyMediaQueue.new),
+        convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
+        if (offered != null) ...[
+          storeOwnedOpenProvider.overrideWithValue(true),
+          storePageStructureProvider
+              .overrideWith((ref) => _OfferedPages(ref, offered)),
+        ],
+      ]);
+      addTearDown(container.dispose);
+      if (deletedBeforeMount) {
+        container.read(strategyPageSessionProvider);
+        session.teammateDeletes();
+      }
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const ToastificationWrapper(
+            child: ShadApp(
+              home: Scaffold(
+                  body: CloudSyncButton(style: kEditorToolbarButtonStyle)),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      if (!deletedBeforeMount) session.teammateDeletes();
+      await tester.pumpAndSettle();
+      return session;
+    }
+
+    testWidgets('says so until the user has read it', (tester) async {
+      final session = await pumpButton(tester, leaves: true);
+
+      expect(find.text('This page was deleted'), findsOneWidget);
+      expect(
+        find.textContaining('“A exec” was deleted while you were editing it'),
+        findsOneWidget,
+      );
+      // Only reading it closes it.
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(find.text('This page was deleted'), findsOneWidget);
+
+      await tester.tap(find.text('Discard changes'));
+      await tester.pumpAndSettle();
+      expect(session.leaveCount, 1);
+      expect(session.restoreCount, 0);
+      expect(find.text('This page was deleted'), findsNothing);
+    });
+
+    testWidgets(
+        'a page that can no longer be restored says so and leaves discard',
+        (tester) async {
+      final session = await pumpButton(
+        tester,
+        leaves: true,
+        restore: const RestoreGone(),
+      );
+
+      await tester.tap(find.text('Restore page'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining(
+            '“A exec” can no longer be restored, so your latest changes'),
+        findsOneWidget,
+      );
+      expect(find.text('Restore page'), findsNothing);
+      await tester.tap(find.text('Discard changes'));
+      await tester.pumpAndSettle();
+      expect(session.leaveCount, 1);
+      expect(find.text('This page was deleted'), findsNothing);
+    });
+
+    testWidgets(
+        'in the store\'s editor, a restore saved in the store closes the '
+        'notice and says the changes wait in the sync button', (tester) async {
+      final session = await pumpButton(
+        tester,
+        leaves: true,
+        restore: const RestoreQueued(),
+        offered: ['page-1'],
+      );
+
+      await tester.tap(find.text('Restore page'));
+      await tester.pumpAndSettle();
+
+      expect(session.restoreCount, 1);
+      expect(find.text('This page was deleted'), findsNothing);
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Text &&
+              widget.data ==
+                  'The page is being restored. Your changes on it are waiting '
+                      'in the sync button.',
+          skipOffstage: false,
+        ),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'in the store\'s editor, a page the store no longer offers for '
+        'restore offers only the discard', (tester) async {
+      final session = await pumpButton(tester, leaves: true, offered: []);
+
+      expect(find.text('Restore page'), findsNothing);
+      await tester.tap(find.text('Discard changes'));
+      await tester.pumpAndSettle();
+      expect(session.restoreCount, 0);
+      expect(session.leaveCount, 1);
+    });
+
+    testWidgets(
+        'a page back on the list while Discard changes is under way closes '
+        'the notice without an error', (tester) async {
+      final session = await pumpButton(
+        tester,
+        leaves: false,
+        pageBackMeanwhile: true,
+      );
+
+      await tester.tap(find.text('Discard changes'));
+      await tester.pumpAndSettle();
+
+      expect(session.leaveCount, 1);
+      expect(find.text('This page was deleted'), findsNothing);
+      expect(find.textContaining('Could not'), findsNothing);
+    });
+
+    testWidgets(
+        'a page back on the list while Restore page is under way closes the '
+        'notice without an error, though the restore says it failed',
+        (tester) async {
+      final session = await pumpButton(
+        tester,
+        leaves: false,
+        restore: const RestoreFailed(),
+        pageBackMeanwhile: true,
+      );
+
+      await tester.tap(find.text('Restore page'));
+      await tester.pumpAndSettle();
+
+      expect(session.restoreCount, 1);
+      expect(find.text('This page was deleted'), findsNothing);
+      expect(find.textContaining('Could not'), findsNothing);
+    });
+
+    testWidgets('a restore that fails says so and keeps both choices',
+        (tester) async {
+      final session = await pumpButton(
+        tester,
+        leaves: true,
+        restore: const RestoreFailed(),
+      );
+
+      await tester.tap(find.text('Restore page'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('Could not confirm the page was restored'),
+        findsOneWidget,
+      );
+      expect(find.text('This page was deleted'), findsOneWidget);
+      expect(find.text('Restore page'), findsOneWidget);
+      await tester.tap(find.text('Discard changes'));
+      await tester.pumpAndSettle();
+      expect(session.leaveCount, 1);
+      expect(find.text('This page was deleted'), findsNothing);
+    });
+
+    testWidgets('shows when the button mounts after the page was deleted',
+        (tester) async {
+      await pumpButton(tester, leaves: true, deletedBeforeMount: true);
+
+      expect(find.text('This page was deleted'), findsOneWidget);
+    });
+
+    testWidgets('stays while changes are still being sent', (tester) async {
+      final session = await pumpButton(tester, leaves: false);
+
+      await tester.tap(find.text('Discard changes'));
+      await tester.pumpAndSettle();
+
+      expect(session.leaveCount, 1);
+      expect(
+        find.textContaining('Could not leave this page yet'),
+        findsOneWidget,
+      );
+      expect(find.text('This page was deleted'), findsOneWidget);
+    });
+  });
+
+  testWidgets(
+      'when sending has stopped, the chip needs attention and its popover '
+      'says the changes are saved on this computer and that reopening Icarus '
+      'sends them', (tester) async {
+    final container = ProviderContainer(overrides: [
+      strategyProvider.overrideWith(_CloudStrategyProvider.new),
+      strategyOpQueueProvider.overrideWith(_SettledOpQueue.new),
+      cloudMediaUploadQueueProvider.overrideWith(_EmptyMediaQueue.new),
+      convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
+      storeSyncFaceProvider.overrideWithValue(const SendingStopped()),
+      storeConflictRowsProvider.overrideWith((ref) => const []),
+      convexConnectionSnapshotProvider.overrideWithValue(true),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const ShadApp(
+          home: Scaffold(
+            body: CloudSyncButton(style: kEditorToolbarButtonStyle),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(_syncButton('attention'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sync stopped'), findsOneWidget);
+    expect(
+      find.text("Your changes are still saved on this computer, but they "
+          "aren't reaching the cloud. Close and reopen Icarus to send them."),
+      findsOneWidget,
+    );
+  });
+
+  group('a held change the store owns', () {
+    ConflictRow held({bool onScreen = true, int shown = 1}) => (
+          opId: 'held-move',
+          pageId: 'page-1',
+          onScreen: onScreen,
+          kind: HeldKind.conflict,
+          coveredByMine: false,
+          shown: Version(shown),
+        );
+
+    Future<(StateController<List<ConflictRow>>, List<List<ConflictRow>>)>
+        pumpHeld(WidgetTester tester) async {
+      final rows = StateProvider<List<ConflictRow>>((ref) => [held()]);
+      final kept = <List<ConflictRow>>[];
+      final container = ProviderContainer(overrides: [
+        strategyProvider.overrideWith(_CloudStrategyProvider.new),
+        strategyOpQueueProvider.overrideWith(_SettledOpQueue.new),
+        strategyPageSessionProvider
+            .overrideWith(() => _DeletedPageSession(leaves: true)),
+        cloudMediaUploadQueueProvider.overrideWith(_EmptyMediaQueue.new),
+        convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
+        storeSyncFaceProvider.overrideWithValue(
+          HeldForYou(const {HeldFor.conflict: 1}),
+        ),
+        storeConflictRowsProvider.overrideWith((ref) => ref.watch(rows)),
+        storeHeldGoneProvider.overrideWith((ref) => Stream.value(<String>{})),
+        convexConnectionSnapshotProvider.overrideWithValue(true),
+        storeKeepProvider.overrideWithValue((pressed) async {
+          kept.add(pressed);
+          return const Kept();
+        }),
+      ]);
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const ShadApp(
+            home: Scaffold(
+              body: CloudSyncButton(style: kEditorToolbarButtonStyle),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(_syncButton('attention'));
+      await tester.pumpAndSettle();
+      return (container.read(rows.notifier), kept);
+    }
+
+    testWidgets(
+        'a held change on screen offers Put mine back, and the press hands '
+        'that change to the keep', (tester) async {
+      final (_, kept) = await pumpHeld(tester);
+      expect(find.text('Put mine back'), findsOneWidget);
+      await tester.tap(find.text('Put mine back'));
+      await tester.pumpAndSettle();
+      expect(kept.single.single.opId, 'held-move');
+    });
+
+    testWidgets(
+        'a page switch while the popover is open closes it, and nothing is '
+        'kept', (tester) async {
+      final (rows, kept) = await pumpHeld(tester);
+      expect(find.text('Discard mine'), findsOneWidget);
+      rows.state = [held(onScreen: false)];
+      await tester.pumpAndSettle();
+      expect(find.text('Discard mine'), findsNothing);
+      expect(find.text('Put mine back'), findsNothing);
+      expect(kept, isEmpty);
+    });
+
+    testWidgets(
+        'a press after the rows changed under the open popover keeps nothing',
+        (tester) async {
+      final (rows, kept) = await pumpHeld(tester);
+      final button = find.text('Put mine back');
+      expect(button, findsOneWidget);
+      rows.state = [held(shown: 2)];
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(kept, isEmpty);
+    });
+  });
+}
+
+class _FixedSessionAuth extends AuthProvider {
+  _FixedSessionAuth(this.status);
+
+  final ConvexAuthStatus status;
+
+  @override
+  AppAuthState build() => AppAuthState(
+        isLoading: false,
+        isAuthenticated: true,
+        isConvexUserReady: status == ConvexAuthStatus.ready,
+        convexAuthStatus: status,
+        user: null,
+      );
+}
+
+class _ReadyAuthProvider extends AuthProvider {
+  @override
+  AppAuthState build() => const AppAuthState(
+        isLoading: false,
+        isAuthenticated: true,
+        isConvexUserReady: true,
+        convexAuthStatus: ConvexAuthStatus.ready,
+        user: null,
+      );
+}
+
+/// A few minutes ago, but never yesterday: the tooltip names a copy from
+/// another day by its date, and a run just after midnight would cross it.
+DateTime _recentCopyTime() {
+  final now = DateTime.now();
+  final fiveMinutesAgo = now.subtract(const Duration(minutes: 5));
+  final midnight = DateTime(now.year, now.month, now.day);
+  return fiveMinutesAgo.isBefore(midnight) ? midnight : fiveMinutesAgo;
+}

@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/providers/caption_lookup.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
-import 'package:icarus/widgets/draggable_widgets/caption_menu.dart';
 
 /// The caption card on screen: the item it belongs to, and where its note is
 /// being written, if it is.

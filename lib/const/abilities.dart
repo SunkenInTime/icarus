@@ -1,20 +1,11 @@
 import 'dart:math' as math;
+import 'dart:ui';
 
-import 'package:flutter/widgets.dart';
 import 'package:icarus/const/ability_vision.dart';
 import 'package:icarus/const/agents.dart';
+import 'package:icarus/const/deadlock_barrier_mesh_geometry.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/settings.dart';
-import 'package:icarus/widgets/draggable_widgets/ability/ability_widget.dart';
-import 'package:icarus/widgets/draggable_widgets/ability/center_square_widget.dart';
-import 'package:icarus/widgets/draggable_widgets/ability/custom_circle_widget.dart';
-import 'package:icarus/widgets/draggable_widgets/ability/custom_square_widget.dart';
-import 'package:icarus/widgets/draggable_widgets/ability/deadlock_barrier_mesh_widget.dart';
-import 'package:icarus/widgets/draggable_widgets/ability/resizable_square_widget.dart';
-import 'package:icarus/widgets/draggable_widgets/ability/rotatable_image_widget.dart';
-import 'package:icarus/widgets/draggable_widgets/ability/sector_circle_widget.dart';
-import 'package:icarus/widgets/draggable_widgets/ability/simple_image_ability_widget.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
 
 // Ability range inputs are gameplay measurements. CircleAbility and
 // SectorCircleAbility treat size/innerRangeSize as radii and convert them with
@@ -79,51 +70,12 @@ double _squareRenderedHeight({
 sealed class Ability {
   Offset getAnchorPoint({double? mapScale, double? abilitySize});
   Offset getSize({double? mapScale, double? abilitySize});
-  Widget createWidget({
-    String? id,
-    required bool isAlly,
-    required double mapScale,
-    double? rotation,
-    double? length,
-    List<double>? armLengthsMeters,
-    AbilityVisualState? visualState,
-    String? landingId,
-    bool watchMouse = true,
-    List<ShadContextMenuItem>? contextMenuItems,
-    double? forcedAbilitySize,
-  });
 }
 
 class BaseAbility extends Ability {
   final String iconPath;
 
   BaseAbility({required this.iconPath});
-
-  @override
-  Widget createWidget({
-    String? id,
-    required bool isAlly,
-    required double mapScale,
-    double? rotation,
-    double? length,
-    List<double>? armLengthsMeters,
-    AbilityVisualState? visualState,
-    String? landingId,
-    bool watchMouse = true,
-    List<ShadContextMenuItem>? contextMenuItems,
-    double? forcedAbilitySize,
-  }) {
-    return AbilityWidget(
-      isAlly: isAlly,
-      iconPath: iconPath,
-      rotation: rotation,
-      id: id,
-      landingId: landingId,
-      watchMouse: watchMouse,
-      contextMenuItems: contextMenuItems,
-      forcedAbilitySize: forcedAbilitySize,
-    );
-  }
 
   @override
   Offset getAnchorPoint({double? mapScale, double? abilitySize}) {
@@ -167,33 +119,6 @@ class ImageAbility extends Ability {
   });
 
   bool get supportsInactiveState => inactiveTraceColor != null;
-
-  @override
-  Widget createWidget({
-    String? id,
-    required bool isAlly,
-    required double mapScale,
-    double? rotation,
-    double? length,
-    List<double>? armLengthsMeters,
-    AbilityVisualState? visualState,
-    String? landingId,
-    bool watchMouse = true,
-    List<ShadContextMenuItem>? contextMenuItems,
-    double? forcedAbilitySize,
-  }) {
-    return SimpleImageAbilityWidget(
-      landingId: landingId,
-      imagePath: imagePath,
-      size: size * mapScale,
-      rotation: rotation,
-      id: id,
-      visualState: visualState,
-      inactiveTraceColor: inactiveTraceColor,
-      watchMouse: watchMouse,
-      contextMenuItems: contextMenuItems,
-    );
-  }
 
   @override
   Offset getAnchorPoint({double? mapScale, double? abilitySize}) {
@@ -263,44 +188,10 @@ class CircleAbility extends Ability {
     assert(mapScale != null, 'mapScale must be provided');
     return Offset(storedSize * mapScale!, storedSize * mapScale);
   }
-
-  @override
-  Widget createWidget({
-    String? id,
-    required bool isAlly,
-    required double mapScale,
-    double? rotation,
-    double? length,
-    List<double>? armLengthsMeters,
-    AbilityVisualState? visualState,
-    String? landingId,
-    bool watchMouse = true,
-    List<ShadContextMenuItem>? contextMenuItems,
-    double? forcedAbilitySize,
-  }) {
-    return CustomCircleWidget(
-      iconPath: iconPath,
-      size: size * mapScale,
-      boxSize: storedSize * mapScale,
-      rangeOutlineColor: rangeOutlineColor,
-      hasCenterDot: hasCenterDot ?? true,
-      opacity: opacity,
-      rangeFillColor: rangeFillColor,
-      innerRangeColor: innerRangeColor,
-      innerRangeSize:
-          innerRangeSize != null ? innerRangeSize! * mapScale : null,
-      id: id,
-      isAlly: isAlly,
-      landingId: landingId,
-      visualState: visualState,
-      watchMouse: watchMouse,
-      contextMenuItems: contextMenuItems,
-      forcedAbilitySize: forcedAbilitySize,
-    );
-  }
 }
 
 class SectorCircleAbility extends Ability {
+  static const double handleTopInsetVirtual = 7.5;
   SectorCircleAbility({
     required this.iconPath,
     required size,
@@ -341,7 +232,7 @@ class SectorCircleAbility extends Ability {
     assert(mapScale != null, 'mapScale must be provided');
     return Offset(
       (size * mapScale!) / 2,
-      (size * mapScale) / 2 + SectorCircleWidget.handleTopInsetVirtual,
+      (size * mapScale) / 2 + handleTopInsetVirtual,
     );
   }
 
@@ -351,43 +242,7 @@ class SectorCircleAbility extends Ability {
     assert(mapScale != null, 'mapScale must be provided');
     return Offset(
       size * mapScale!,
-      size * mapScale + SectorCircleWidget.handleTopInsetVirtual,
-    );
-  }
-
-  @override
-  Widget createWidget({
-    String? id,
-    required bool isAlly,
-    required double mapScale,
-    double? rotation,
-    double? length,
-    List<double>? armLengthsMeters,
-    AbilityVisualState? visualState,
-    String? landingId,
-    bool watchMouse = true,
-    List<ShadContextMenuItem>? contextMenuItems,
-    double? forcedAbilitySize,
-  }) {
-    return SectorCircleWidget(
-      iconPath: iconPath,
-      size: size * mapScale,
-      rangeOutlineColor: rangeOutlineColor,
-      sweepAngleDegrees: sweepAngleDegrees,
-      hasCenterDot: hasCenterDot,
-      opacity: opacity,
-      rangeFillColor: rangeFillColor,
-      innerRangeColor: innerRangeColor,
-      innerRangeSize:
-          innerRangeSize != null ? innerRangeSize! * mapScale : null,
-      id: id,
-      isAlly: isAlly,
-      landingId: landingId,
-      rotation: rotation,
-      visualState: visualState,
-      watchMouse: watchMouse,
-      contextMenuItems: contextMenuItems,
-      forcedAbilitySize: forcedAbilitySize,
+      size * mapScale + handleTopInsetVirtual,
     );
   }
 }
@@ -465,42 +320,6 @@ class SquareAbility extends Ability {
       ),
     );
   }
-
-  @override
-  Widget createWidget({
-    String? id,
-    required bool isAlly,
-    required double mapScale,
-    double? rotation,
-    double? length,
-    List<double>? armLengthsMeters,
-    AbilityVisualState? visualState,
-    String? landingId,
-    bool watchMouse = true,
-    List<ShadContextMenuItem>? contextMenuItems,
-    double? forcedAbilitySize,
-  }) {
-    return CustomSquareWidget(
-      landingId: landingId,
-      color: color,
-      width: width * mapScale,
-      height: height * mapScale,
-      iconPath: iconPath,
-      distanceBetweenAOE: distanceBetweenAOE * mapScale,
-      rotation: rotation,
-      id: id,
-      isAlly: isAlly,
-      hasTopborder: hasTopborder,
-      hasSideBorders: hasSideBorders,
-      isWall: isWall,
-      isTransparent: isTransparent,
-      supportsInactiveState: supportsInactiveState,
-      visualState: visualState,
-      watchMouse: watchMouse,
-      contextMenuItems: contextMenuItems,
-      forcedAbilitySize: forcedAbilitySize,
-    );
-  }
 }
 
 class CenterSquareAbility extends Ability {
@@ -531,36 +350,6 @@ class CenterSquareAbility extends Ability {
     assert(mapScale != null, 'mapScale must be provided');
     return Offset(abilitySize!, height * mapScale! / 2);
   }
-
-  @override
-  Widget createWidget({
-    String? id,
-    required bool isAlly,
-    required double mapScale,
-    double? rotation,
-    double? length,
-    List<double>? armLengthsMeters,
-    AbilityVisualState? visualState,
-    String? landingId,
-    bool watchMouse = true,
-    List<ShadContextMenuItem>? contextMenuItems,
-    double? forcedAbilitySize,
-  }) {
-    return CenterSquareWidget(
-      color: color,
-      width: width * mapScale,
-      height: height * mapScale,
-      iconPath: iconPath,
-      rotation: rotation,
-      id: id,
-      isAlly: isAlly,
-      landingId: landingId,
-      visualState: visualState,
-      watchMouse: watchMouse,
-      contextMenuItems: contextMenuItems,
-      forcedAbilitySize: forcedAbilitySize,
-    );
-  }
 }
 
 class RotatableImageAbility extends Ability {
@@ -584,29 +373,6 @@ class RotatableImageAbility extends Ability {
     assert(abilitySize != null, 'abilitySize must be provided');
     assert(mapScale != null, 'mapScale must be provided');
     return Offset(width * mapScale!, (height * mapScale / 2) + 30);
-  }
-
-  @override
-  Widget createWidget({
-    String? id,
-    required bool isAlly,
-    required double mapScale,
-    double? rotation,
-    double? length,
-    List<double>? armLengthsMeters,
-    AbilityVisualState? visualState,
-    String? landingId,
-    bool watchMouse = true,
-    List<ShadContextMenuItem>? contextMenuItems,
-    double? forcedAbilitySize,
-  }) {
-    return RotatableImageWidget(
-      landingId: landingId,
-      imagePath: imagePath,
-      height: height * mapScale,
-      width: width * mapScale,
-      id: id,
-    );
   }
 }
 
@@ -635,43 +401,6 @@ class ResizableSquareAbility extends SquareAbility {
     }
 
     return rawLength.clamp(minLength, height);
-  }
-
-  @override
-  Widget createWidget({
-    String? id,
-    required bool isAlly,
-    required double mapScale,
-    double? rotation,
-    double? length,
-    List<double>? armLengthsMeters,
-    AbilityVisualState? visualState,
-    String? landingId,
-    bool watchMouse = true,
-    List<ShadContextMenuItem>? contextMenuItems,
-    double? forcedAbilitySize,
-  }) {
-    return ResizableSquareWidget(
-      isWall: isWall,
-      color: color,
-      width: width * mapScale,
-      length: resolveLength(length ?? 0) * mapScale,
-      maxLength: height * mapScale,
-      minLength: minLength * mapScale,
-      iconPath: iconPath,
-      distanceBetweenAOE: distanceBetweenAOE * mapScale,
-      id: id,
-      isAlly: isAlly,
-      hasTopborder: hasTopborder,
-      hasSideBorders: hasSideBorders,
-      isTransparent: isTransparent,
-      landingId: landingId,
-      rotation: rotation,
-      visualState: visualState,
-      watchMouse: watchMouse,
-      contextMenuItems: contextMenuItems,
-      forcedAbilitySize: forcedAbilitySize,
-    );
   }
 
   Offset getLengthAnchor(double mapScale, double abilitySize) {
@@ -766,34 +495,5 @@ class DeadlockBarrierMeshAbility extends Ability {
       abilitySize: abilitySize!,
     );
     return Offset(extent, extent);
-  }
-
-  @override
-  Widget createWidget({
-    String? id,
-    required bool isAlly,
-    required double mapScale,
-    double? rotation,
-    double? length,
-    List<double>? armLengthsMeters,
-    AbilityVisualState? visualState,
-    String? landingId,
-    bool watchMouse = true,
-    List<ShadContextMenuItem>? contextMenuItems,
-    double? forcedAbilitySize,
-  }) {
-    return DeadlockBarrierMeshWidget(
-      landingId: landingId,
-      iconPath: iconPath,
-      id: id,
-      isAlly: isAlly,
-      color: color,
-      mapScale: mapScale,
-      armLengthsMeters: normalizeArmLengths(armLengthsMeters),
-      visualState: visualState,
-      watchMouse: watchMouse,
-      contextMenuItems: contextMenuItems,
-      forcedAbilitySize: forcedAbilitySize,
-    );
   }
 }

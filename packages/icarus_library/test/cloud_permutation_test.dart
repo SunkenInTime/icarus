@@ -597,6 +597,27 @@ void main() {
   final one = int.tryParse(
     Platform.environment['CLOUD_PERMUTATION_SEED'] ?? '',
   );
+  test('smoke: causal orders of facts converge across sample seeds', () {
+    for (var seed = 1; seed <= 5; seed++) {
+      final scenario = Scenario(seed)..prefix(30);
+      scenario.gatherFacts(5);
+      final start = scenario.client.queue;
+      final facts = scenario.facts;
+      Delivered? first;
+      for (final order in orderings(facts)) {
+        final end = deliver(start, order, scenario.model);
+        expect(disagreement(end), isNull, reason: 'seed $seed');
+        if (facts.any((fact) => fact is ClaimFact)) continue;
+        if (first == null) {
+          first = end;
+          continue;
+        }
+        expect(sameApartFromResults(end.queue, first.queue), isTrue);
+        expect(describe(end.queue, end.at), describe(first.queue, first.at));
+      }
+    }
+  });
+
   test('every causal order of the same facts ends in the same queue, and a '
       'claim between deliveries never disagrees with the server', () {
     var orders = 0;
@@ -659,5 +680,5 @@ void main() {
     if (one != null) return;
     expect(orders, greaterThan(seeds * 20));
     expect(claimed, greaterThan(seeds));
-  });
+  }, tags: 'stress');
 }

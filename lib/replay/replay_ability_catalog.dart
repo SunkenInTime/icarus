@@ -9,8 +9,8 @@ import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/transition_data.dart';
 import 'package:icarus/replay/replay_agents.dart';
 import 'package:icarus/replay/replay_document.dart';
+import 'package:icarus/const/deadlock_barrier_mesh_geometry.dart';
 import 'package:icarus/replay/replay_map_projection.dart';
-import 'package:icarus/widgets/draggable_widgets/ability/deadlock_barrier_mesh_widget.dart';
 
 /// Which Icarus ability a replay utility actor is, and how to place it.
 ///

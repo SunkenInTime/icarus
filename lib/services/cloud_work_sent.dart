@@ -184,10 +184,6 @@ Future<SameAccountCheck> sendCloudWork(
     ];
     // Kept for a strategy the server no longer has; the user discards it.
     final orphaned = ops.accountOutbox.deletedStrategies.keys.any(covers);
-    // The open strategy's queue, which can run ahead of the saved records.
-    // One that names no strategy counts too: what it holds is unknown.
-    final queueStrategy = ops.strategyPublicId;
-    final queueCovered = queueStrategy == null || covers(queueStrategy);
     // The upload queue holds the signed-in account's images only.
     final uploads = [
       for (final job in media.jobs)
@@ -205,18 +201,14 @@ Future<SameAccountCheck> sendCloudWork(
         inStore is StoreMatchesServer &&
         unsent.isEmpty &&
         !orphaned &&
-        uploads.isEmpty &&
-        !(queueCovered && (ops.pending.isNotEmpty || ops.isFlushing))) {
+        uploads.isEmpty) {
       // The flush above was awaited: the account may have changed since.
       sameAccount();
       return sameAccount;
     }
     final needsReview = unsent.any((strategy) => strategy.needsAttention) ||
         orphaned ||
-        inStore is StoreNeedsUser ||
-        (queueCovered &&
-            (ops.pausedByEntityKey.isNotEmpty ||
-                ops.attentionByEntityKey.isNotEmpty));
+        inStore is StoreNeedsUser;
     if (needsReview) {
       throw const CloudWorkNotSent(CloudWorkNotSentReason.needsReview);
     }

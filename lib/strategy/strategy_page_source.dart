@@ -55,7 +55,7 @@ import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_cache_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
-import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
@@ -101,8 +101,6 @@ enum HeldReason {
   pageMissing,
   libraryWriteFailed,
   noServerRead,
-  outboxWriteFailed,
-  noAccount,
   storeRefused,
   saveInDoubt,
 }
@@ -110,11 +108,9 @@ enum HeldReason {
 StoreCommitFace faceOfHeldCanvas(HeldReason reason) => switch (reason) {
       HeldReason.saveInDoubt => const SaveInDoubtFace(),
       HeldReason.strategyMissing => const StrategyGoneFace(),
-      HeldReason.noAccount => const OtherAccountFace(),
       HeldReason.pageMissing ||
       HeldReason.libraryWriteFailed ||
       HeldReason.noServerRead ||
-      HeldReason.outboxWriteFailed ||
       HeldReason.storeRefused =>
         const NotSavedHereFace(),
     };
@@ -518,8 +514,6 @@ class CloudStrategyPageSource implements StrategyPageSource {
   @override
   RemoteEditorSnapshot? get loadedRemoteSnapshot => _loadedRemoteSnapshot;
 
-  bool get _drawsOldQueueWork => true;
-
   RemoteEditorSnapshot get _snapshot {
     final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
     if (snapshot == null) {
@@ -538,16 +532,7 @@ class CloudStrategyPageSource implements StrategyPageSource {
   @override
   Future<StrategyEditorPageData> loadPage(String pageId) => _loadPage(pageId);
 
-  Future<StrategyEditorPageData> loadAuthoritativePage(
-    String pageId, {
-    required Set<EntitySyncKey> discardedEntities,
-  }) =>
-      _loadPage(pageId, excludedOverlays: discardedEntities);
-
-  Future<StrategyEditorPageData> _loadPage(
-    String pageId, {
-    Set<EntitySyncKey> excludedOverlays = const {},
-  }) async {
+  Future<StrategyEditorPageData> _loadPage(String pageId) async {
     if (ref
             .read(remoteEditorSnapshotProvider)
             .valueOrNull
@@ -559,7 +544,7 @@ class CloudStrategyPageSource implements StrategyPageSource {
           .read(remoteEditorSnapshotProvider.notifier)
           .setActivePage(pageId);
     }
-    return shownPageData(pageId, excludedOverlays: excludedOverlays);
+    return shownPageData(pageId);
   }
 
   List<String> pageIdsNow() {
@@ -568,10 +553,7 @@ class CloudStrategyPageSource implements StrategyPageSource {
     return pages.map((page) => page.publicId).toList(growable: false);
   }
 
-  StrategyEditorPageData shownPageData(
-    String pageId, {
-    Set<EntitySyncKey> excludedOverlays = const {},
-  }) {
+  StrategyEditorPageData shownPageData(String pageId) {
     final snapshot = _snapshot;
     _loadedRemoteSnapshot = snapshot;
     final pages = [...snapshot.pages]
@@ -581,33 +563,12 @@ class CloudStrategyPageSource implements StrategyPageSource {
       orElse: () => pages.first,
     );
 
-    if (_drawsOldQueueWork) {
-      ref.read(activePageLiveSyncProvider.notifier).dropSatisfiedOverlays(
-            page.publicId,
-          );
-    }
-    final projected = !_drawsOldQueueWork
-        ? null
-        : ref.read(activePageLiveSyncProvider.notifier).projectPageState(
-              strategyPublicId: strategyId,
-              pageId: page.publicId,
-              excludedOverlays: excludedOverlays,
-            );
-    if (projected != null &&
-        (page.publicId == activePageId() ||
-            projected.drawsQueuedWork ||
-            ref
-                .read(activePageLiveSyncProvider.notifier)
-                .hasOverlayForPage(page.publicId))) {
-      return _hydrateProjectedPage(snapshot, page, projected);
-    }
-
     final pageSnapshot = snapshot.activePage;
     if (pageSnapshot == null || pageSnapshot.page.publicId != page.publicId) {
       throw StateError(
           'Remote page snapshot unavailable for ${page.publicId}.');
     }
-    final mapData = drawnStrategyHeader(ref, snapshot.header).mapData;
+    final mapData = snapshot.header.mapData;
     final elements = pageSnapshot.elements;
     final lineups = pageSnapshot.lineups;
 
@@ -647,117 +608,25 @@ class CloudStrategyPageSource implements StrategyPageSource {
     );
   }
 
-  /// The canvas can only be diffed against the server's version of the
-  /// page it was drawn from. Without that version (a read failed or is
-  /// reloading, the page is still loading, or a teammate deleted it) nothing
-  /// is queued ([HeldReason.noServerRead]) and the save state keeps the
-  /// edits on screen unsaved until a handover works.
   @override
   Future<PageHandover> flushCurrentPage() async {
     final saveState = ref.read(strategySaveStateProvider.notifier);
     final marksBefore = saveState.dirtyMarks;
-    final dirtyBefore = ref.read(strategySaveStateProvider).isDirty;
-    final handover = _settled(
-      await _handOverCanvas(),
-      anythingUnsaved: dirtyBefore || _anythingUnsaved(ref),
-    );
+    final handover = switch (ref.container.read(openStrategyAccessProvider)) {
+      ViewOnly() => const NothingToHandOver(),
+      EditsOnThisDevice() ||
+      EditsThroughTheStore() ||
+      NotOpenForEditsYet() ||
+      AccessGone() =>
+        _settled(
+          const HeldOnCanvas(HeldReason.noServerRead),
+          anythingUnsaved: _anythingUnsaved(ref),
+        ),
+    };
     if (ref.read(strategyProvider).strategyId == strategyId) {
       saveState.noteCanvasHandover(handover, marksBefore: marksBefore);
     }
     return handover;
-  }
-
-  Future<PageHandover> _handOverCanvas() async {
-    // Whether this work is made live is judged as the canvas hands it over,
-    // before it waits on anything (see StrategyOpQueueNotifier.liveStamp).
-    final pageId = activePageId();
-    final madeLive = pageId == null
-        ? null
-        : ref
-            .read(activePageLiveSyncProvider.notifier)
-            .liveStampForEdits(pageId);
-    final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
-    if (snapshot == null || snapshot.header.publicId != strategyId) {
-      return const HeldOnCanvas(HeldReason.noServerRead);
-    }
-    final viewOnly = ref.read(viewOnlyBecauseProvider);
-    if (!StrategyCapabilities.fromCloudRole(snapshot.header.role)
-            .canEditPages ||
-        viewOnly != null) {
-      return const NothingToHandOver();
-    }
-    if (pageId == null) {
-      return const HeldOnCanvas(HeldReason.pageMissing);
-    }
-    final canvas = switch (readCanvas(ref, strategyId, pageId)) {
-      final CanvasOf shown => shown,
-      CanvasNotShown() => null,
-    };
-    if (canvas == null) return const NothingShown();
-
-    await ref.read(strategyProvider.notifier).syncStrategyMetadata(
-          canvas: canvas,
-        );
-
-    final page = switch (readCanvas(ref, strategyId, pageId)) {
-      final CanvasOf shown => shown,
-      CanvasNotShown() => null,
-    };
-    if (page == null) return const NothingShown();
-    final desiredOpsByEntityKey =
-        ref.read(activePageLiveSyncProvider.notifier).syncLocalPage(
-              strategyPublicId: strategyId,
-              pageId: pageId,
-              canvas: page,
-            );
-    if (desiredOpsByEntityKey == null) {
-      return const HeldOnCanvas(HeldReason.noServerRead);
-    }
-    return switch (
-        await ref.read(strategyOpQueueProvider.notifier).syncDesiredOpsForPage(
-              strategyPublicId: strategyId,
-              pageId: pageId,
-              desiredOpsByEntityKey: desiredOpsByEntityKey,
-              flushImmediately: false,
-              madeLive: madeLive,
-            )) {
-      OutboxWrite.written => const QueuedForServer(),
-      OutboxWrite.failed ||
-      OutboxWrite.otherStrategy =>
-        const HeldOnCanvas(HeldReason.outboxWriteFailed),
-      OutboxWrite.noAccount => const HeldOnCanvas(HeldReason.noAccount),
-    };
-  }
-
-  StrategyEditorPageData _hydrateProjectedPage(
-    RemoteEditorSnapshot snapshot,
-    RemotePage page,
-    ActivePageProjectedState projected,
-  ) {
-    final canvas = _readElements(snapshot, projected.elements);
-
-    final cloudLineups = lineUpGraphFromCloudRows([
-      for (final lineup in projected.lineups)
-        CloudLineupRow(publicId: lineup.publicId, payload: lineup.payload),
-    ]);
-    ref
-        .read(activePageLiveSyncProvider.notifier)
-        .noteLineupGroups(page.publicId, cloudLineups.groupOf);
-
-    final mapValue = Maps.mapNames.entries.firstWhere(
-      (entry) =>
-          entry.value == drawnStrategyHeader(ref, snapshot.header).mapData,
-      orElse: () => const MapEntry(MapValue.ascent, 'ascent'),
-    );
-
-    return canvas.pageData(
-      pageId: projected.pageId,
-      pageName: page.name,
-      isAttack: projected.isAttack,
-      map: mapValue.key,
-      settings: _readPageSettings(projected.settingsPayload),
-      lineUpGraph: cloudLineups.graph,
-    );
   }
 
   _CanvasElements _readElements(
@@ -836,9 +705,6 @@ class StorePageSource extends CloudStrategyPageSource {
     required super.strategyId,
     required super.activePageId,
   });
-
-  @override
-  bool get _drawsOldQueueWork => false;
 
   @override
   Future<PageHandover> flushCurrentPage() {

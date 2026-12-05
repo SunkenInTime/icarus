@@ -2,8 +2,8 @@ import 'dart:ui';
 
 import 'package:icarus/const/map_doors.dart';
 import 'package:icarus/const/maps.dart';
+import 'package:icarus/view_cone/svg_height_map_transform.dart';
 import 'package:icarus/view_cone/svg_height_visibility.dart';
-import 'package:icarus/widgets/draggable_widgets/utilities/svg_height_view_cone.dart';
 
 /// How far a door's wall runs past its bar into the walls either side, in SVG
 /// units, so no ray slips between them.

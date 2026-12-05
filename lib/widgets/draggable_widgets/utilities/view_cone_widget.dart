@@ -25,13 +25,9 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:icarus/widgets/editor_operation_scope.dart';
 
 class ViewConeWidget extends ConsumerWidget {
-  static const Offset anchorPointVirtual = Offset(
-    ViewConeUtility.maxLength,
-    ViewConeUtility.maxLength + ViewConeUtility.iconTopOffset,
-  );
-  static const double totalWidthVirtual = ViewConeUtility.maxLength * 2;
-  static double get totalHeightVirtual =>
-      anchorPointVirtual.dy + (Settings.utilityIconSize / 2);
+  static const Offset anchorPointVirtual = ViewConeUtility.anchorPointVirtual;
+  static const double totalWidthVirtual = ViewConeUtility.totalWidthVirtual;
+  static double get totalHeightVirtual => ViewConeUtility.totalHeightVirtual;
 
   final String? id;
   final double angle;

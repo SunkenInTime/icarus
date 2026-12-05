@@ -1,0 +1,53 @@
+import 'suite_isolation.dart';
+
+import '../auth_callback_uri_cases.dart' as c_0;
+import '../cloud_build_config_cases.dart' as c_1;
+import '../cloud_lineup_rows_cases.dart' as c_2;
+import '../cloud_lineup_rows_pinned_cases.dart' as c_3;
+import '../cloud_media_upload_queue_provider_cases.dart' as c_4;
+import '../cloud_payload_upgrade_cases.dart' as c_5;
+import '../cloud_sign_out_coordinator_cases.dart' as c_6;
+import '../cloud_startup_cases.dart' as c_7;
+import '../cloud_ui_parity_helpers_cases.dart' as c_8;
+import '../collab_sync_models_cases.dart' as c_9;
+import '../community_cases.dart' as c_10;
+import '../convex_connection_provider_cases.dart' as c_11;
+import '../convex_generated_client_cases.dart' as c_12;
+import '../image_provider_cloud_durability_cases.dart' as c_13;
+import '../pending_share_code_store_cases.dart' as c_14;
+import '../picture_drop_cases.dart' as c_15;
+import '../remote_editor_snapshot_provider_cases.dart' as c_16;
+import '../remote_editor_strategy_copy_cases.dart' as c_17;
+import '../remote_page_merge_cases.dart' as c_18;
+import '../share_link_format_cases.dart' as c_19;
+import '../share_redemption_mapping_cases.dart' as c_20;
+import '../upload_image_dialog_cases.dart' as c_21;
+import '../web_editor_reload_cases.dart' as c_22;
+import '../web_media_bytes_upload_cases.dart' as c_23;
+
+void main() {
+  suiteGroup('auth_callback_uri', c_0.main);
+  suiteGroup('cloud_build_config', c_1.main);
+  suiteGroup('cloud_lineup_rows', c_2.main);
+  suiteGroup('cloud_lineup_rows_pinned', c_3.main);
+  suiteGroup('cloud_media_upload_queue_provider', c_4.main);
+  suiteGroup('cloud_payload_upgrade', c_5.main);
+  suiteGroup('cloud_sign_out_coordinator', c_6.main);
+  suiteGroup('cloud_startup', c_7.main);
+  suiteGroup('cloud_ui_parity_helpers', c_8.main);
+  suiteGroup('collab_sync_models', c_9.main);
+  suiteGroup('community', c_10.main);
+  suiteGroup('convex_connection_provider', c_11.main);
+  suiteGroup('convex_generated_client', c_12.main);
+  suiteGroup('image_provider_cloud_durability', c_13.main);
+  suiteGroup('pending_share_code_store', c_14.main);
+  suiteGroup('picture_drop', c_15.main);
+  suiteGroup('remote_editor_snapshot_provider', c_16.main);
+  suiteGroup('remote_editor_strategy_copy', c_17.main);
+  suiteGroup('remote_page_merge', c_18.main);
+  suiteGroup('share_link_format', c_19.main);
+  suiteGroup('share_redemption_mapping', c_20.main);
+  suiteGroup('upload_image_dialog', c_21.main);
+  suiteGroup('web_editor_reload', c_22.main);
+  suiteGroup('web_media_bytes_upload', c_23.main);
+}

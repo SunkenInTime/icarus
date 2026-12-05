@@ -1,8 +1,18 @@
 name: Set up Flutter
 description: >-
   Install the Flutter SDK pinned in .fvmrc through FVM, reusing cached pub
-  packages and SDKs, then fetch the app's dependencies and the SQLite library
-  its build hook downloads. Expects FVM_HOME in the job environment.
+  packages and SDKs, optionally fetching the app's dependencies and SQLite
+  library. Expects FVM_HOME in the job environment.
+
+inputs:
+  app-deps:
+    description: Run fvm flutter pub get at the repository root.
+    required: false
+    default: 'true'
+  sqlite3:
+    description: Warm the sqlite3 build hook at the repository root.
+    required: false
+    default: 'true'
 
 runs:
   using: composite
@@ -45,7 +55,9 @@ runs:
       run: fvm install
 
     - name: Get Dependencies
+      if: inputs.app-deps == 'true'
       shell: pwsh
       run: fvm flutter pub get
 
     - uses: ./.github/actions/sqlite3-library
+      if: inputs.app-deps == 'true' && inputs.sqlite3 == 'true'

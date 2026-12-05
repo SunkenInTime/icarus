@@ -1,6 +1,7 @@
 import 'package:hive_ce/hive.dart';
 import 'package:hive_ce_flutter/adapters.dart'
     show ColorAdapter, TimeOfDayAdapter;
+import 'package:icarus/const/agents.dart' show AbilityInfoAdapter;
 import 'package:icarus/hive/hive_adapters.dart';
 import 'package:icarus/hive/hive_registrar.g.dart';
 
@@ -16,7 +17,9 @@ void registerIcarusAdapters(HiveInterface hive) {
       const TimeOfDayAdapter(typeId: _timeOfDayAdapterTypeId),
     );
   }
-  hive.registerAdapters();
+  if (!hive.isAdapterRegistered(AbilityInfoAdapter().typeId)) {
+    hive.registerAdapters();
+  }
   if (!hive.isAdapterRegistered(placedAgentAdapterTypeId)) {
     hive.registerAdapter(PlacedAgentAdapter());
   }

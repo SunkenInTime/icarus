@@ -152,13 +152,13 @@ final class Burst {
   }
 }
 
-Map<String, int> measure({required int? switchEvery}) {
+Map<String, int> measure({required int? switchEvery, int seeds = 300}) {
   final totals = <String, int>{};
   for (final online in [true, false]) {
     for (final folding in [true, false]) {
       var ops = 0;
       var edits = 0;
-      for (var seed = 1; seed <= 300; seed++) {
+      for (var seed = 1; seed <= seeds; seed++) {
         final burst = Burst(
           folding: folding,
           online: online,
@@ -185,6 +185,23 @@ Map<String, int> measure({required int? switchEvery}) {
 }
 
 void main() {
+  test('smoke: nudge and changing-gesture bursts fold cleanly', () {
+    final nudges = measure(switchEvery: null, seeds: 15);
+    for (final mode in ['online', 'offline']) {
+      expect(
+        nudges['$mode folding']! * 3,
+        lessThan(nudges['$mode no folding']!),
+      );
+    }
+    final mixed = measure(switchEvery: 8, seeds: 10);
+    for (final mode in ['online', 'offline']) {
+      expect(
+        mixed['$mode folding']!,
+        lessThanOrEqualTo(mixed['$mode no folding']!),
+      );
+    }
+  });
+
   test('a nudge burst on one item folds into few ops', () {
     final totals = measure(switchEvery: null);
     for (final mode in ['online', 'offline']) {
@@ -193,7 +210,7 @@ void main() {
         lessThan(totals['$mode no folding']!),
       );
     }
-  });
+  }, tags: 'stress');
 
   test('a burst that changes gesture still drains and folds no worse', () {
     final totals = {
@@ -212,5 +229,5 @@ void main() {
         lessThanOrEqualTo(totals['$mode no folding']!),
       );
     }
-  });
+  }, tags: 'stress');
 }

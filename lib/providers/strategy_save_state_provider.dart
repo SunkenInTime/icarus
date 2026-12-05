@@ -76,10 +76,9 @@ class StrategySaveStateNotifier extends Notifier<StrategySaveState> {
       }
       if (state.storeOwned != null) return;
 
-      final hasPendingSync =
-          next.isFlushing || next.pending.isNotEmpty || _canvasHeld;
+      final hasPendingSync = _canvasHeld;
       state = state.copyWith(
-        isSaving: next.isFlushing,
+        isSaving: false,
         hasPendingCloudSync: hasPendingSync,
         cloudSyncError: next.lastError,
         clearCloudSyncError: next.lastError == null,
@@ -250,8 +249,6 @@ class StrategySaveStateNotifier extends Notifier<StrategySaveState> {
     final queue = ref.read(strategyOpQueueProvider);
     if (!state.isDirty ||
         state.hasPendingMediaSync ||
-        queue.isFlushing ||
-        queue.pending.isNotEmpty ||
         queue.lastError != null) {
       return;
     }

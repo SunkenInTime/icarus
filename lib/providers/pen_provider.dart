@@ -9,7 +9,6 @@ import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/custom_icons.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/const/traversal_speed.dart';
-import 'package:icarus/main.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 
 enum PenMode { line, freeDraw, square, ellipse }

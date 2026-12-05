@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/const/app_cursors.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/settings.dart';
-import 'package:icarus/main.dart';
 import 'package:icarus/providers/pen_provider.dart';
 import 'package:icarus/replay/replay_drawing.dart';
 import 'package:icarus/replay/replay_playback.dart';

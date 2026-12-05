@@ -58,8 +58,6 @@ class LineupGroupMemories {
     String pageId, {
     required RemoteEditorSnapshot? snapshot,
     required Iterable<EntitySyncKey> hydratedBaseKeys,
-    required Iterable<EntitySyncKey> Function() overlayKeys,
-    required Iterable<EntitySyncKey> drawnWorkKeys,
     required int? Function(EntitySyncKey key) knownSortIndex,
   }) {
     final serverOrder = {
@@ -69,11 +67,7 @@ class LineupGroupMemories {
         row.publicId: index,
     };
     final known = [
-      for (final key in {
-        ...hydratedBaseKeys,
-        ...overlayKeys(),
-        ...drawnWorkKeys,
-      })
+      for (final key in hydratedBaseKeys)
         if (key.pageId == pageId && key.kind == EntitySyncKeyKind.lineup)
           if (knownSortIndex(key) case final sortIndex?)
             (id: key.entityId!, sortIndex: sortIndex),
@@ -143,13 +137,10 @@ Map<String, dynamic> decodeObject(Object payload) {
   return const <String, dynamic>{};
 }
 
-/// [receivedOn] is the connection [snapshot]'s page answer was received
-/// on (see liveStampForEdits).
 Map<EntitySyncKey, NormalizedEntity> normalizedRemoteEntities(
   RemoteEditorSnapshot snapshot,
-  String pageId, {
-  int? receivedOn,
-}) {
+  String pageId,
+) {
   final page = remotePageById(snapshot: snapshot, pageId: pageId);
   if (page == null) {
     return const <EntitySyncKey, NormalizedEntity>{};
@@ -165,26 +156,24 @@ Map<EntitySyncKey, NormalizedEntity> normalizedRemoteEntities(
       page.publicId,
       isAttack: page.isAttack,
       revision: page.revision,
-      receivedOn: receivedOn,
     ),
     EntitySyncKey.pageContent(page.publicId): pageSettingsEntity(
       page.publicId,
       settings: pageSnapshot.content.settings,
       revision: pageSnapshot.content.revision,
-      receivedOn: receivedOn,
     ),
   };
 
   for (final element in (snapshot.elementsByPage[page.publicId] ??
       const <RemoteElement>[])) {
     final key = EntitySyncKey.element(page.publicId, element.publicId);
-    entities[key] = elementEntity(key, element, receivedOn: receivedOn);
+    entities[key] = elementEntity(key, element);
   }
 
   for (final lineup
       in (snapshot.lineupsByPage[page.publicId] ?? const <RemoteLineup>[])) {
     final key = EntitySyncKey.lineup(page.publicId, lineup.publicId);
-    entities[key] = lineupEntity(key, lineup, receivedOn: receivedOn);
+    entities[key] = lineupEntity(key, lineup);
   }
 
   return entities;
@@ -194,7 +183,6 @@ NormalizedEntity pageSideEntity(
   String pageId, {
   required bool isAttack,
   required int revision,
-  int? receivedOn,
 }) =>
     NormalizedEntity(
       key: EntitySyncKey.pageDescriptor(pageId),
@@ -203,14 +191,12 @@ NormalizedEntity pageSideEntity(
       sortIndex: null,
       revision: revision,
       deleted: false,
-      receivedOn: receivedOn,
     );
 
 NormalizedEntity pageSettingsEntity(
   String pageId, {
   required Map<String, dynamic>? settings,
   required int revision,
-  int? receivedOn,
 }) =>
     NormalizedEntity(
       key: EntitySyncKey.pageContent(pageId),
@@ -219,14 +205,9 @@ NormalizedEntity pageSettingsEntity(
       sortIndex: null,
       revision: revision,
       deleted: false,
-      receivedOn: receivedOn,
     );
 
-NormalizedEntity elementEntity(
-  EntitySyncKey key,
-  RemoteElement element, {
-  int? receivedOn,
-}) =>
+NormalizedEntity elementEntity(EntitySyncKey key, RemoteElement element) =>
     NormalizedEntity(
       key: key,
       overlayEntityType: ActivePageOverlayEntityType.element,
@@ -234,14 +215,9 @@ NormalizedEntity elementEntity(
       sortIndex: element.sortIndex,
       revision: element.revision,
       deleted: element.deleted,
-      receivedOn: receivedOn,
     );
 
-NormalizedEntity lineupEntity(
-  EntitySyncKey key,
-  RemoteLineup lineup, {
-  int? receivedOn,
-}) =>
+NormalizedEntity lineupEntity(EntitySyncKey key, RemoteLineup lineup) =>
     NormalizedEntity(
       key: key,
       overlayEntityType: ActivePageOverlayEntityType.lineup,
@@ -249,15 +225,12 @@ NormalizedEntity lineupEntity(
       sortIndex: lineup.sortIndex,
       revision: lineup.revision,
       deleted: lineup.deleted,
-      receivedOn: receivedOn,
     );
 
 Map<EntitySyncKey, NormalizedEntity> normalizedLocalEntities(
   String pageId,
   CanvasOf canvas, {
   required Iterable<EntitySyncKey> hydratedBaseKeys,
-  required Iterable<EntitySyncKey> Function() overlayKeys,
-  required Iterable<EntitySyncKey> drawnWorkKeys,
   required int? Function(EntitySyncKey key) knownSortIndex,
   required Set<EntitySyncKey> restackedKeys,
   required Map<EntitySyncKey, StoredPlace> Function() storedPlaces,
@@ -309,10 +282,6 @@ Map<EntitySyncKey, NormalizedEntity> normalizedLocalEntities(
       final place = next ??= 1 +
           [
             for (final key in hydratedBaseKeys)
-              if (onPage(key)) knownSortIndex(key) ?? 0,
-            for (final key in overlayKeys())
-              if (onPage(key)) knownSortIndex(key) ?? 0,
-            for (final key in drawnWorkKeys)
               if (onPage(key)) knownSortIndex(key) ?? 0,
             if (kind == EntitySyncKeyKind.element)
               for (final MapEntry(:key, value: place) in stored.entries)
@@ -386,11 +355,7 @@ Map<EntitySyncKey, NormalizedEntity> normalizedLocalEntities(
     canvas.lineUpGraph,
     groupOf: lineupGroupOf,
     takenGroupIds: {
-      for (final key in [
-        ...hydratedBaseKeys,
-        ...overlayKeys(),
-        ...drawnWorkKeys,
-      ])
+      for (final key in hydratedBaseKeys)
         if (key.pageId == pageId && key.kind == EntitySyncKeyKind.lineup)
           key.entityId!,
     },
@@ -702,16 +667,6 @@ int _claimableRevision(
   return base == null ? revision : min(revision, base.claimableRevision);
 }
 
-bool opsEquivalent(StrategyOp left, StrategyOp right) {
-  return left.kind == right.kind &&
-      left.entityType == right.entityType &&
-      left.entityPublicId == right.entityPublicId &&
-      left.pagePublicId == right.pagePublicId &&
-      cloudJsonEquivalent(left.payload, right.payload) &&
-      left.sortIndex == right.sortIndex &&
-      left.expectedRevision == right.expectedRevision;
-}
-
 bool sameStoredRow(
   NormalizedEntity? local,
   NormalizedEntity? remote,
@@ -845,7 +800,6 @@ class NormalizedEntity {
     required this.revision,
     required this.deleted,
     int? claimableRevision,
-    this.receivedOn,
     this.mergeable = true,
   }) : _claimableRevision = claimableRevision;
 
@@ -857,11 +811,6 @@ class NormalizedEntity {
   final bool deleted;
   final int? _claimableRevision;
 
-  /// As a base: the connection the server answer it came from was received
-  /// on (see StrategyOpQueueNotifier.liveStamp); null when it came from
-  /// anything but a live answer.
-  final int? receivedOn;
-
   /// As a base: whether an edit of it may be merged by field. False under
   /// a whole write from the outbox, so the edits after it are whole too.
   final bool mergeable;
@@ -871,7 +820,6 @@ class NormalizedEntity {
     int? sortIndex,
     int? revision,
     bool? deleted,
-    int? receivedOn,
     bool? mergeable,
   }) =>
       NormalizedEntity(
@@ -882,7 +830,6 @@ class NormalizedEntity {
         revision: revision ?? this.revision,
         deleted: deleted ?? this.deleted,
         claimableRevision: revision == null ? _claimableRevision : null,
-        receivedOn: receivedOn ?? this.receivedOn,
         mergeable: mergeable ?? this.mergeable,
       );
 
@@ -900,7 +847,6 @@ class NormalizedEntity {
         revision: revision,
         deleted: deleted,
         claimableRevision: claimable,
-        receivedOn: receivedOn,
         mergeable: mergeable,
       );
 }
