@@ -1,5 +1,5 @@
 import { v, type Infer } from "convex/values";
-import { valuesEqual } from "./canonicalValues";
+import { isRecord, valuesEqual } from "./canonicalValues";
 import { cloudJsonValueValidator } from "./payloadValidators";
 
 /// How a patch from a client that merges by field says what it changed (see
@@ -58,10 +58,6 @@ type Envelope = {
   payloadVersion: number;
   data: Record<string, unknown>;
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /// Whether [key] is present on [record]: an own property that is not
 /// undefined.

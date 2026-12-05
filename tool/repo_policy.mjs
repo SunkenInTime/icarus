@@ -319,12 +319,51 @@ export function checkTestEntrypointCounts(root = DEFAULT_ROOT) {
   return violations;
 }
 
+export function checkDuplicateConvexHelpers(root = DEFAULT_ROOT) {
+  const files = walkFiles(
+    root,
+    "convex",
+    (p) =>
+      p.endsWith(".ts") &&
+      !p.startsWith("convex/_generated/") &&
+      !p.endsWith(".test.ts") &&
+      !p.endsWith(".helpers.ts") &&
+      !p.endsWith(".typecheck.ts") &&
+      !p.endsWith(".setup.ts"),
+  );
+  const defs = new Map();
+  const fnRe = /^(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*(?:<|\()/gm;
+  const arrowRe =
+    /^(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\([^)]*\)\s*(?::[^=]+)?=>/gm;
+  for (const rel of files) {
+    const source = readFileSync(join(root, rel), "utf8");
+    for (const re of [fnRe, arrowRe]) {
+      for (const match of source.matchAll(re)) {
+        const name = match[1];
+        const list = defs.get(name) ?? [];
+        if (!list.includes(rel)) list.push(rel);
+        defs.set(name, list);
+      }
+    }
+  }
+  const violations = [];
+  for (const [name, locations] of [...defs.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    if (locations.length > 1) {
+      violations.push(
+        `convex helper "${name}" is defined in ${locations.join(", ")}; export one shared copy from convex/lib/ instead`,
+      );
+    }
+  }
+  return violations;
+}
+
 export function runAllChecks(root = DEFAULT_ROOT) {
   return [
     ...checkHiveReadsBoundary(root),
     ...checkServerMapNames(root),
     ...checkMacosReleaseEntitlements(root),
     ...checkConvexArchitecture(root),
+    ...checkDuplicateConvexHelpers(root),
     ...checkImportLayers(root),
     ...checkCrossTestMainImports(root),
     ...checkFileSizes(root),
