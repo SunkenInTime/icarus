@@ -73,16 +73,26 @@ test("checkCrossTestMainImports flags untagged test-to-test main() replay", () =
 
 test("checkDuplicateConvexHelpers flags helpers defined in multiple convex modules", () => {
   const dir = makeTempRepo({
-    "convex/lib/a.ts": "function isRecord(v: unknown) { return false; }\n",
-    "convex/b.ts": "function isRecord(v: unknown) { return false; }\n",
+    "convex/lib/a.ts":
+      "function isRecord(v: unknown) { return false; }\n" +
+      "export const identity = <T>(value: T) => value;\n" +
+      "const format: (x: number) => string = (x) => String(x);\n" +
+      "const LIMIT = 10;\n",
+    "convex/b.ts":
+      "function isRecord(v: unknown) { return false; }\n" +
+      "const identity = <T>(value: T): T => value;\n" +
+      "const format: (x: number) => string = (x) => `${x}`;\n" +
+      "const LIMIT = 20;\n",
     "convex/c.test.ts": "function isRecord(v: unknown) { return false; }\n",
   });
   try {
     const found = checkDuplicateConvexHelpers(dir);
-    assert.equal(found.length, 1);
-    assert.match(found[0], /isRecord/);
-    assert.match(found[0], /convex\/b\.ts/);
-    assert.match(found[0], /convex\/lib\/a\.ts/);
+    assert.equal(found.length, 3);
+    assert.match(found[0], /format/);
+    assert.match(found[1], /identity/);
+    assert.match(found[2], /isRecord/);
+    assert.match(found[2], /convex\/b\.ts/);
+    assert.match(found[2], /convex\/lib\/a\.ts/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

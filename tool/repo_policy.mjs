@@ -334,7 +334,7 @@ export function checkDuplicateConvexHelpers(root = DEFAULT_ROOT) {
   const defs = new Map();
   const fnRe = /^(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*(?:<|\()/gm;
   const arrowRe =
-    /^(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\([^)]*\)\s*(?::[^=]+)?=>/gm;
+    /^(?:export\s+)?const\s+([A-Za-z_$][\w$]*)(?:\s*:\s*(?:[^=;\n]|=>)+)?\s*=\s*(?:async\s+)?(?:<[^>\n]+>\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)(?:\s*:\s*(?:[^=;\n]|=>)+)?\s*=>/gm;
   for (const rel of files) {
     const source = readFileSync(join(root, rel), "utf8");
     for (const re of [fnRe, arrowRe]) {
