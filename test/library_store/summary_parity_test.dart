@@ -10,7 +10,7 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/domain/folder.dart';
 import 'package:icarus/library_rows/folder_as_row.dart';
 import 'package:icarus/library_rows/strategy_as_rows.dart';
-import 'package:icarus/library_store/hive_library.dart';
+import 'hive_library.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';

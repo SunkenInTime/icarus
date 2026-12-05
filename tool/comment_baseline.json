@@ -136,7 +136,6 @@
   "lib/dev/drive/drive.dart": 189,
   "lib/dev/drive/drive_checks.dart": 15,
   "lib/dev/drive/drive_session.dart": 5,
-  "lib/dev/loader_gallery.dart": 2,
   "lib/hive/hive_adapters.dart": 27,
   "lib/interactive_map.dart": 19,
   "lib/l10n/cloud_sync_error_text.dart": 13,

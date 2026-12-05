@@ -10,7 +10,7 @@ import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/domain/folder.dart';
 import 'package:icarus/library_rows/folder_as_row.dart';
 import 'package:icarus/library_rows/page_items.dart';
-import 'package:icarus/library_rows/round_trip.dart';
+import 'round_trip.dart';
 import 'package:icarus/library_rows/strategy_as_rows.dart';
 import 'package:icarus/library_rows/strategy_comparison.dart';
 import 'package:icarus/strategy/strategy_models.dart';
