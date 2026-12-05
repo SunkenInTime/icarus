@@ -116,6 +116,48 @@ Future<void> goodTopLevel(BuildContext context, WidgetRef ref) async {
     expect(found[2], contains('setState'));
     expect(found[3], contains('ref.read'));
   });
+
+  test('catches loop conditions, for updaters, and exiting catch into finally',
+      () {
+    const sample = '''
+class _LoopAndFinallyState extends ConsumerState<Demo> {
+  Future<void> badWhileCondition() async {
+    while (ref.read(someProvider).ready) {
+      await doWork();
+    }
+  }
+
+  Future<void> goodWhileCondition() async {
+    while (mounted && ref.read(someProvider).ready) {
+      await doWork();
+    }
+  }
+
+  Future<void> badForConditionAndUpdater() async {
+    for (var i = 0; ref.read(someProvider).more(i); ref.read(someProvider).step(i)) {
+      await doWork();
+    }
+  }
+
+  Future<void> badCatchReturnFinally() async {
+    try {
+      syncWork();
+    } catch (_) {
+      await doWork();
+      return;
+    } finally {
+      ref.read(someProvider);
+    }
+  }
+}
+''';
+    final found = findPostAwaitRefViolations(sample, path: 'loops.dart');
+    expect(found, hasLength(4));
+    expect(found[0], contains('loops.dart:3'));
+    expect(found[1], contains('loops.dart:15'));
+    expect(found[2], contains('loops.dart:15'));
+    expect(found[3], contains('loops.dart:27'));
+  });
 }
 
 final class _UiFileVisitor extends RecursiveAstVisitor<void> {
@@ -319,6 +361,7 @@ final class _FunctionAnalyzer {
   final Set<String> refNames;
   final bool checkSetState;
   final Set<String> _mountedPredicates;
+  final Set<int> _reportedOffsets = {};
 
   void visitRootBody(FunctionBody body) {
     if (body.isAsynchronous && !body.isGenerator) {
@@ -436,8 +479,12 @@ final class _FunctionAnalyzer {
       final anyAwaitInTry = mayBeUnmounted || _containsAwait(stmt.body);
       var catchAfter = false;
       var anyCatchFallsThrough = false;
+      var anyAwaitInCatch = false;
       for (final clause in stmt.catchClauses) {
         final after = _walkBlock(clause.body, anyAwaitInTry);
+        if (after || _containsAwait(clause.body)) {
+          anyAwaitInCatch = true;
+        }
         if (!_alwaysExits(clause.body)) {
           anyCatchFallsThrough = true;
           catchAfter = catchAfter || after;
@@ -447,7 +494,7 @@ final class _FunctionAnalyzer {
           ? (anyCatchFallsThrough ? catchAfter : anyAwaitInTry)
           : (tryAfter || catchAfter);
       if (stmt.finallyBlock != null) {
-        final finallyEntry = anyAwaitInTry || merged;
+        final finallyEntry = anyAwaitInTry || anyAwaitInCatch || merged;
         merged = _walkBlock(stmt.finallyBlock!, finallyEntry);
       }
       return merged;
@@ -467,31 +514,73 @@ final class _FunctionAnalyzer {
       return out;
     }
     if (stmt is ForStatement) {
-      var state = mayBeUnmounted;
+      var initState = mayBeUnmounted;
       final parts = stmt.forLoopParts;
+      var condAfter = initState;
       if (parts is ForEachParts) {
-        state = _walkExpr(parts.iterable, state);
+        initState = _walkExpr(parts.iterable, initState);
+        condAfter = initState;
       } else if (parts is ForParts) {
         if (parts is ForPartsWithDeclarations) {
           for (final v in parts.variables.variables) {
-            if (v.initializer != null) state = _walkExpr(v.initializer!, state);
+            if (v.initializer != null) {
+              initState = _walkExpr(v.initializer!, initState);
+            }
           }
-        } else if (parts is ForPartsWithExpression && parts.initialization != null) {
-          state = _walkExpr(parts.initialization!, state);
+        } else if (parts is ForPartsWithExpression &&
+            parts.initialization != null) {
+          initState = _walkExpr(parts.initialization!, initState);
         }
-        if (parts.condition != null) state = _walkExpr(parts.condition!, state);
+        condAfter = parts.condition != null
+            ? _walkExpr(parts.condition!, initState)
+            : initState;
       }
-      final bodyAfter = _walkStatement(stmt.body, state);
-      if (bodyAfter && !state) {
-        _walkStatement(stmt.body, true);
+      final bodyEntry = parts is ForParts &&
+              parts.condition != null &&
+              _guaranteesMounted(parts.condition!, _mountedPredicates, refNames)
+          ? false
+          : condAfter;
+      final bodyAfter = _walkStatement(stmt.body, bodyEntry);
+      var loopAfter = bodyAfter;
+      if (parts is ForParts) {
+        for (final updater in parts.updaters) {
+          loopAfter = _walkExpr(updater, loopAfter);
+        }
       }
-      return state || bodyAfter;
+      if (loopAfter && !initState) {
+        var secondBodyEntry = true;
+        if (parts is ForParts && parts.condition != null) {
+          final secondCond = _walkExpr(parts.condition!, true);
+          secondBodyEntry =
+              _guaranteesMounted(parts.condition!, _mountedPredicates, refNames)
+                  ? false
+                  : secondCond;
+        }
+        final secondBodyAfter = _walkStatement(stmt.body, secondBodyEntry);
+        if (parts is ForParts) {
+          var secondUpdater = secondBodyAfter;
+          for (final updater in parts.updaters) {
+            secondUpdater = _walkExpr(updater, secondUpdater);
+          }
+          loopAfter = loopAfter || secondUpdater;
+        }
+      }
+      return condAfter || loopAfter;
     }
     if (stmt is WhileStatement) {
       final condAfter = _walkExpr(stmt.condition, mayBeUnmounted);
-      final bodyAfter = _walkStatement(stmt.body, condAfter);
-      if (bodyAfter && !condAfter) {
-        _walkStatement(stmt.body, true);
+      final bodyEntry =
+          _guaranteesMounted(stmt.condition, _mountedPredicates, refNames)
+              ? false
+              : condAfter;
+      final bodyAfter = _walkStatement(stmt.body, bodyEntry);
+      if (bodyAfter && !mayBeUnmounted) {
+        final secondCond = _walkExpr(stmt.condition, true);
+        final secondBodyEntry =
+            _guaranteesMounted(stmt.condition, _mountedPredicates, refNames)
+                ? false
+                : secondCond;
+        _walkStatement(stmt.body, secondBodyEntry);
       }
       return condAfter || bodyAfter;
     }
@@ -499,7 +588,12 @@ final class _FunctionAnalyzer {
       final bodyAfter = _walkStatement(stmt.body, mayBeUnmounted);
       final condAfter = _walkExpr(stmt.condition, bodyAfter);
       if (condAfter && !mayBeUnmounted) {
-        _walkStatement(stmt.body, true);
+        final secondBodyEntry =
+            _guaranteesMounted(stmt.condition, _mountedPredicates, refNames)
+                ? false
+                : true;
+        final secondBodyAfter = _walkStatement(stmt.body, secondBodyEntry);
+        _walkExpr(stmt.condition, secondBodyAfter);
       }
       return condAfter;
     }
@@ -708,6 +802,7 @@ final class _FunctionAnalyzer {
     final name = expr.methodName.name;
     final target = expr.target;
     if (checkSetState && target == null && name == 'setState') {
+      if (!_reportedOffsets.add(expr.offset)) return;
       final line = lineInfo.getLocation(expr.offset).lineNumber;
       violations.add('$path:$line calls setState() after await without checking mounted');
       return;
@@ -716,6 +811,7 @@ final class _FunctionAnalyzer {
         target is SimpleIdentifier &&
         refNames.contains(target.name) &&
         _refMethods.contains(name)) {
+      if (!_reportedOffsets.add(expr.offset)) return;
       final line = lineInfo.getLocation(expr.offset).lineNumber;
       violations.add(
         '$path:$line calls ${target.name}.$name() after await without checking mounted',
