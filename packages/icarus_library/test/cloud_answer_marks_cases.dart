@@ -5,8 +5,8 @@ import 'package:icarus_library/src/cloud/codec.dart'
     show ListPiece, ShownRead, shownFromGroups, shownToGroups;
 import 'package:test/test.dart';
 
-import 'cloud_lives_test.dart' show asTheServerHoldsIt, newerLife;
-import 'cloud_ordering_rules_test.dart'
+import 'cloud_lives_cases.dart' show asTheServerHoldsIt, newerLife;
+import 'cloud_ordering_rules_cases.dart'
     show
         answerTime,
         arrivalAt,
@@ -18,7 +18,7 @@ import 'cloud_ordering_rules_test.dart'
         pageAWithout,
         pointAt,
         stateIn;
-import 'cloud_set_aside_test.dart' show laterLife, replaced;
+import 'cloud_set_aside_cases.dart' show laterLife, replaced;
 import 'cloud_support.dart';
 import 'support.dart';
 

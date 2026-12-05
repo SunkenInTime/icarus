@@ -1,8 +1,8 @@
 import 'package:icarus_library/icarus_library.dart';
 import 'package:test/test.dart';
 
-import 'cloud_set_aside_test.dart' show replaced, setAsideIds;
-import 'cloud_store_edit_made_test.dart'
+import 'cloud_set_aside_cases.dart' show replaced, setAsideIds;
+import 'cloud_store_edit_made_cases.dart'
     show drawnRows, moveFromDrawn, movedByTeammate, movedTo;
 import 'cloud_store_support.dart';
 import 'cloud_support.dart';

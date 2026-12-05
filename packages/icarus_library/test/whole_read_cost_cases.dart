@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:icarus_library/icarus_library.dart';
 import 'package:test/test.dart';
 
-import 'store_budget_test.dart' show strategyWith;
+import 'store_budget_cases.dart' show strategyWith;
 import 'store_support.dart';
 import 'support.dart';
 

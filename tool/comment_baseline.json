@@ -44,7 +44,7 @@
   "convex/lineups.ts": 1,
   "convex/maintenance.ts": 67,
   "convex/mapNames.test.ts": 2,
-  "convex/mediaLimits.test.ts": 52,
+  "convex/mediaLimits.test.ts": 42,
   "convex/ops.ts": 136,
   "convex/page.ts": 21,
   "convex/pageCopyId.test.ts": 1,

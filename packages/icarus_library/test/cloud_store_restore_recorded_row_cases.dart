@@ -1,7 +1,7 @@
 import 'package:icarus_library/icarus_library.dart';
 import 'package:test/test.dart';
 
-import 'cloud_restored_row_older_build_test.dart'
+import 'cloud_restored_row_older_build_cases.dart'
     show
         opened,
         reopened,
@@ -11,8 +11,8 @@ import 'cloud_restored_row_older_build_test.dart'
         rewritten,
         storedRow;
 import 'cloud_server.dart' show Server, withoutPage;
-import 'cloud_set_aside_test.dart' show replaced, setAsideIds;
-import 'cloud_store_restore_test.dart'
+import 'cloud_set_aside_cases.dart' show replaced, setAsideIds;
+import 'cloud_store_restore_cases.dart'
     show
         answer,
         applied,

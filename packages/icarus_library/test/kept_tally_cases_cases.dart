@@ -7,7 +7,7 @@ import 'package:icarus_library/src/store/summary.dart'
     show PageTally, PageTallyIndex;
 import 'package:test/test.dart';
 
-import 'cloud_queue_test.dart' show putBackOf;
+import 'cloud_queue_cases.dart' show putBackOf;
 import 'cloud_store_support.dart';
 import 'cloud_support.dart';
 import 'store_support.dart';

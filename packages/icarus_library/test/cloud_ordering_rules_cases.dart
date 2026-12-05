@@ -1,8 +1,8 @@
 import 'package:icarus_library/icarus_library.dart';
 import 'package:test/test.dart';
 
-import 'cloud_lives_test.dart' show asTheServerHoldsIt, newerLife;
-import 'cloud_set_aside_test.dart' show replaced;
+import 'cloud_lives_cases.dart' show asTheServerHoldsIt, newerLife;
+import 'cloud_set_aside_cases.dart' show replaced;
 import 'cloud_store_support.dart';
 import 'cloud_support.dart';
 import 'store_support.dart';

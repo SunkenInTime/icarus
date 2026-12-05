@@ -4,7 +4,7 @@ library;
 import 'package:icarus_library/icarus_library.dart';
 import 'package:test/test.dart';
 
-import 'library_edit_cost_test.dart' show libraryOf;
+import 'library_edit_cost_cases.dart' show libraryOf;
 import 'store_support.dart';
 import 'support.dart';
 
