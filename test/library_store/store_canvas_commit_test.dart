@@ -555,9 +555,7 @@ PlacedAgent _agent(String id, Offset at) =>
 
 List<String> _storeReports() => [
       for (final entry in appProviderContainer.read(inAppDebugProvider))
-        if (entry.source == 'strategy_page_source:store' ||
-            entry.source == 'strategy_op_queue:store_owned')
-          entry.message,
+        if (entry.source == 'strategy_page_source:store') entry.message,
     ];
 
 extension on _Editor {
@@ -4094,7 +4092,7 @@ void main() {
             .updatePosition(const Offset(600, 700), 'a1');
         unawaited(editor.container
             .read(strategyPageSessionProvider.notifier)
-            .handOverForSyncStatus(flushImmediately: true));
+            .handOverForSyncStatus());
       });
 
       expect(editor.agentAt('a1'), const Offset(600, 700));
@@ -4284,7 +4282,7 @@ void main() {
         commitsBefore = reopened.lease.commits;
         unawaited(editor.container
             .read(strategyPageSessionProvider.notifier)
-            .handOverForSyncStatus(flushImmediately: true));
+            .handOverForSyncStatus());
         reopened.settle(const Duration(seconds: 5));
         expect(reopened.lease.commits, commitsBefore);
         expect(editor.saveState.storeOwned?.canvasAheadOfStore, isTrue);
@@ -5157,10 +5155,6 @@ void main() {
         expect(editor.told, isEmpty);
         expect(editor.faces, isEmpty);
         expect(editor.oldQueueHoldsWork, isFalse);
-        expect(
-          editor.container.read(strategyOpQueueProvider).pending,
-          isEmpty,
-        );
         editor.dispose();
       }, addStrategy: false);
     });

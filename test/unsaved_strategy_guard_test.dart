@@ -141,7 +141,7 @@ class _FakeGuardStrategyProvider extends StrategyProvider {
     final saveState = ref.read(strategySaveStateProvider.notifier);
     if (holdsCanvas) {
       saveState.noteCanvasHandover(
-        const HeldOnCanvas(HeldReason.outboxWriteFailed),
+        const HeldOnCanvas(HeldReason.noServerRead),
         marksBefore: saveState.dirtyMarks,
       );
       return;
@@ -237,14 +237,19 @@ class _GuardOpQueue extends StrategyOpQueueNotifier {
   StrategyOpQueueState get currentState => state;
 
   void failDurability() {
-    state = state.copyWith(hasDurabilityFailure: true);
+    state = StrategyOpQueueState(
+      accountId: state.accountId,
+      loadIssues: state.loadIssues,
+      durableLoaded: state.durableLoaded,
+      hasDurabilityFailure: true,
+      lastError: state.lastError,
+      accountOutbox: state.accountOutbox,
+    );
   }
 
   void settle() {
     state = StrategyOpQueueState(
       accountId: initialState.accountId,
-      strategyPublicId: initialState.strategyPublicId,
-      clientId: initialState.clientId,
       durableLoaded: true,
     );
   }
@@ -1065,8 +1070,6 @@ void main() {
             strategyOpQueueProvider.overrideWith(
               () => _GuardOpQueue(const StrategyOpQueueState(
                 accountId: 'account-a',
-                strategyPublicId: 'cloud-strategy',
-                clientId: 'guard-client',
                 durableLoaded: true,
               )),
             ),

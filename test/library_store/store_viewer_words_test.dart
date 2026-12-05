@@ -391,8 +391,6 @@ class _NothingInTheOldQueue extends StrategyOpQueueNotifier {
   @override
   StrategyOpQueueState build() => StrategyOpQueueState(
         accountId: servedAccount.subject,
-        strategyPublicId: strategyId,
-        clientId: 'test-client',
         durableLoaded: true,
       );
 }

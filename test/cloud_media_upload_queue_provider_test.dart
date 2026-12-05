@@ -92,14 +92,15 @@ class _SettledOpQueue extends StrategyOpQueueNotifier {
   @override
   StrategyOpQueueState build() => const StrategyOpQueueState(
         accountId: 'account-a',
-        strategyPublicId: 'strategy-a',
-        clientId: 'client-a',
         durableLoaded: true,
       );
 }
 
 class _DrainingOpQueue extends _SettledOpQueue {
-  void drained() => state = state.copyWith();
+  void drained() => state = StrategyOpQueueState(
+        accountId: state.accountId,
+        durableLoaded: true,
+      );
 }
 
 class _MutableMediaQueue extends CloudMediaUploadQueueNotifier {
@@ -263,8 +264,6 @@ ProviderContainer _container(
       (strategyOpen
           ? const StrategyOpQueueState(
               accountId: 'account-a',
-              strategyPublicId: 'strategy-a',
-              clientId: 'client-a',
               durableLoaded: true,
             )
           : const StrategyOpQueueState(durableLoaded: true));

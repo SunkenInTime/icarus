@@ -148,9 +148,6 @@ final class StoreDrawSource implements EditorDrawSource {
   @override
   String? get pagePublicId => _pagePublicId;
 
-  @override
-  bool answeredOnCurrentConnection(RemotePageSnapshot? page) => false;
-
   StrategyRead? readOf(RemoteEditorSnapshot snapshot) =>
       _readOf[snapshot.shell];
 

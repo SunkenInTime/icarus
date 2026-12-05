@@ -34,7 +34,7 @@ class _QueueThatChanges extends StrategyOpQueueNotifier {
   @override
   StrategyOpQueueState build() => const StrategyOpQueueState();
 
-  void change() => state = state.copyWith(lastError: 'changed');
+  void change() => state = const StrategyOpQueueState(lastError: 'changed');
 }
 
 class _TestActionProvider extends ActionProvider {

@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' show max;
 
 import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:meta/meta.dart';
@@ -12,11 +11,9 @@ import 'package:icarus/strategy/store_choices.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/strategy/open_attempt.dart';
-import 'package:icarus/collab/cloud_lineup_rows.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/map_doors.dart';
-import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
@@ -29,7 +26,6 @@ import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/const/transition_data.dart';
 import 'package:icarus/providers/image_provider.dart';
-import 'package:icarus/providers/interaction_state_provider.dart';
 import 'package:icarus/providers/drawing_provider.dart';
 import 'package:icarus/providers/editor_operation_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
@@ -39,8 +35,6 @@ import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/drawn_cloud_pages_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
-import 'package:icarus/providers/collab/strategy_conflict_provider.dart';
-import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
@@ -53,7 +47,6 @@ import 'package:icarus/providers/utility_provider.dart';
 import 'package:icarus/providers/navigation_geometry_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/strategy_page_apply.dart';
-import 'package:icarus/strategy/lineup_group_changes.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:icarus/strategy/strategy_part_marks.dart';
@@ -76,20 +69,6 @@ enum PageSwitchDirection { next, previous }
 /// never got. [name] is its name when it was last loaded.
 typedef DeletedPage = ({String pageId, String name});
 
-enum KeepBothOutcome {
-  /// The cloud's versions stand, and the user's are beside them as copies.
-  kept,
-
-  /// The cloud's versions could not be loaded. Nothing changed.
-  unchanged,
-
-  /// The user's versions were added as copies, but something failed before
-  /// the conflicts were resolved (the cloud's versions stopped loading, a
-  /// copy could not be saved, or the waiting work changed), so they still
-  /// wait.
-  copiesOnly,
-}
-
 enum DeletedPageRestore {
   /// The page is back on the server, and the work on it is saving as usual.
   /// The deleted page on screen is back on screen too.
@@ -108,10 +87,6 @@ enum DeletedPageRestore {
 
 sealed class RestoreResult {
   const RestoreResult();
-}
-
-final class PageBack extends RestoreResult {
-  const PageBack();
 }
 
 final class RestoreQueued extends RestoreResult {
@@ -217,7 +192,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   _RemotePageHydrationKey? _lastHydratedRemotePageKey;
   RemoteEditorSnapshot? _lastAppliedRemoteSnapshot;
   bool _pendingRemoteReapply = false;
-  bool _isResolvingConflicts = false;
   bool _remoteReapplyInFlight = false;
 
   /// A remote change is waiting for the user to finish what it touches.
@@ -226,20 +200,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   bool _remoteChangeWaitsForEditor = false;
   bool _disposed = false;
   int _pageSessionGeneration = 0;
-
-  /// Pages whose delete from this device the server applied, with the
-  /// strategy revision the delete made. See [_deletedHere].
-  final Map<String, int> _pagesDeletedHere = {};
-
-  /// The latest strategy revision at which each page was seen live.
-  final Map<String, int> _pagesSeenLiveAt = {};
-
-  /// Waiting work Keep both already put a copy of on the canvas, by
-  /// [_waitingWork] entry: pressing it again finishes the job instead of
-  /// copying the same version twice.
-  /// The copy's lineup ids, by entry, so every press can check the copy
-  /// is saved before anything is discarded.
-  final Map<(EntitySyncKey, (String, String?)), List<String>> _keptAsCopy = {};
 
   String? _pageOffTheList;
 
@@ -260,14 +220,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
           return;
         }
         if (snapshot.header.publicId == strategyState.strategyId) {
-          for (final page in snapshot.pages) {
-            _pagesSeenLiveAt.update(
-              page.publicId,
-              (seen) => max(seen, snapshot.header.revision),
-              ifAbsent: () => snapshot.header.revision,
-            );
-          }
-          _resendEditsForPagesBack(snapshot);
           _showPageBackOnTheList(snapshot);
           // Edits the canvas could not hand over while it had no read of
           // its page to diff them against go now.
@@ -344,17 +296,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       }
     });
 
-    ref.listen<StrategyOpQueueState>(strategyOpQueueProvider, (previous, next) {
-      final previousAckBatch =
-          previous?.lastAckBatch ?? const <AckedEntityIntent>[];
-      if (next.lastAckBatch.isNotEmpty &&
-          !identical(previousAckBatch, next.lastAckBatch)) {
-        _notePagesDeletedHere(next);
-        unawaited(_reconcileAcks(next.lastAcks, next.lastAckBatch));
-      }
-      _settleLineupOrder();
-    });
-
     return const StrategyPageSessionState(
       activePageId: null,
       availablePageIds: [],
@@ -375,53 +316,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       }
       unawaited(handOverForSyncStatus());
     });
-  }
-
-  void _settleLineupOrder() {
-    final pageId = state.activePageId;
-    if (_disposed ||
-        pageId == null ||
-        state.isApplyingPage ||
-        ref.read(strategyProvider).source != StrategySource.cloud) {
-      return;
-    }
-    final lineUps = ref.read(lineUpProvider);
-    final ordered = ref
-        .read(activePageLiveSyncProvider.notifier)
-        .lineupsAsServerWillHold(pageId, lineUps.graph);
-    if (ordered == null || _sameLineupOrder(ordered, lineUps.graph)) return;
-    ref.read(strategyProvider.notifier).withoutMarkingUnsaved(
-          () => ref.read(lineUpProvider.notifier).takeOrder(ordered),
-        );
-  }
-
-  static bool _sameLineupOrder(LineUpGraph a, LineUpGraph b) =>
-      listEquals([for (final origin in a.origins) origin.id],
-          [for (final origin in b.origins) origin.id]) &&
-      listEquals([for (final landing in a.landings) landing.id],
-          [for (final landing in b.landings) landing.id]) &&
-      listEquals([for (final link in a.links) link.id],
-          [for (final link in b.links) link.id]);
-
-  /// Edits the server refused because their page was deleted go out again
-  /// once the page is live: restored here, by a teammate, or while this
-  /// strategy was closed. A refusal refreshes the snapshot, which then no
-  /// longer lists the page, so this cannot loop.
-  void _resendEditsForPagesBack(RemoteEditorSnapshot snapshot) {
-    // A "Use cloud" in progress decides this work's fate. ("Keep mine" goes
-    // through the same serialized retry, which only takes what is still in
-    // attention, so the two cannot send it twice.)
-    if (_isResolvingConflicts) return;
-    final live = {for (final page in snapshot.pages) page.publicId};
-    final waiting = ref
-        .read(strategyOpQueueProvider)
-        .attentionByEntityKey
-        .keys
-        .any((key) => live.contains(key.pageId));
-    if (!waiting) return;
-    unawaited(
-      ref.read(strategyOpQueueProvider.notifier).retryRestoredPages(live),
-    );
   }
 
   void _showPageBackOnTheList(RemoteEditorSnapshot snapshot) {
@@ -499,14 +393,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       await opening.wait(
         _rehydrateActivePageFromSource(selected, attempt: opening),
       );
-    }
-    // Snapshots that arrived while the strategy was opening went unheard:
-    // catch up on pages that came back while it was closed.
-    if (source == StrategySource.cloud) {
-      final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
-      if (snapshot != null && snapshot.header.publicId == strategyId) {
-        _resendEditsForPagesBack(snapshot);
-      }
     }
   }
 
@@ -731,7 +617,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   /// [StrategyPageSource.flushCurrentPage]). With no strategy open there is
   /// nothing to hand over.
   @useResult
-  Future<PageHandover> flushCurrentPage({bool flushImmediately = false}) async {
+  Future<PageHandover> flushCurrentPage() async {
     final strategyState = ref.read(strategyProvider);
     if (!strategyState.isOpen || strategyState.strategyId == null) {
       return const NothingToHandOver();
@@ -747,8 +633,8 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     return source.flushCurrentPage();
   }
 
-  Future<void> handOverForSyncStatus({bool flushImmediately = false}) async {
-    switch (await flushCurrentPage(flushImmediately: flushImmediately)) {
+  Future<void> handOverForSyncStatus() async {
+    switch (await flushCurrentPage()) {
       case HeldOnCanvas(:final reason):
         AppErrorReporter.reportInfo(
           'The canvas of page ${state.activePageId} is held: ${reason.name}.',
@@ -930,453 +816,9 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         ],
       ];
 
-  /// Keeps both versions of every conflicting lineup group: the cloud's
-  /// stays the group, and the user's goes beside it as a copy under fresh
-  /// ids (see forkLineUpGraph), so neither side's work is lost. A version
-  /// that deletes the group, or only reorders it, holds nothing to copy.
-  ///
-  /// Only for conflicts that are all lineup groups on the page on screen
-  /// (see lineupConflictsProvider); anything else is a [StateError].
-  ///
-  /// Nothing is discarded unless everything still matches what was copied:
-  /// the cloud's version loads, the page on screen is the same one, the
-  /// waiting work is the same (an edit made meanwhile would not be in the
-  /// copy), and the copy itself saved. When the cloud's version cannot be
-  /// loaded, or the work changed before the copy was made, nothing changes.
-  /// When something fails after, the copy stays and the conflicts still
-  /// wait; pressing Keep both again resolves them without a second copy.
-  Future<KeepBothOutcome> keepBothForRejected() async {
-    final strategyState = ref.read(strategyProvider);
-    final strategyId = strategyState.strategyId;
-    final queue = ref.read(strategyOpQueueProvider);
-    final attention = queue.attentionByEntityKey;
-    final activePageId = state.activePageId;
-    if (strategyState.source != StrategySource.cloud ||
-        strategyId == null ||
-        attention.isEmpty ||
-        attention.keys.any((key) =>
-            key.kind != EntitySyncKeyKind.lineup ||
-            key.pageId != activePageId)) {
-      throw StateError('Keep both is only for lineup groups on this page');
-    }
-    // A copy is only kept if it can be saved; while this device cannot
-    // save outbox records, nothing is copied and nothing discarded.
-    if (queue.hasDurabilityFailure) return KeepBothOutcome.unchanged;
-    final generation = _pageSessionGeneration;
-    final waiting = _waitingWork(attention.keys);
-    final copies = <LineUpGraph>[];
-    final copied = <(EntitySyncKey, (String, String?)), List<String>>{};
-    for (final MapEntry(:key, value: refused) in attention.entries) {
-      final newest = (queue.successorByEntityKey[key] ?? refused).pending.op;
-      final payload = switch (newest) {
-        LineupAddOp(:final payload) => payload,
-        LineupPatchOp(:final payload?) => payload,
-        _ => null,
-      };
-      final entry = (key, waiting[key]!);
-      if (payload == null) continue;
-      // A copy made by an earlier press stands while any of its lineups is
-      // on the canvas; once the user deleted it all, this press makes it
-      // again.
-      if (_keptAsCopy[entry] case final copyIds?
-          when copyIds.any(
-            (id) => ref.read(lineUpProvider).linkById(id) != null,
-          )) {
-        continue;
-      }
-      final copy = forkLineUpGraph(lineUpGraphFromCloudRows([
-        CloudLineupRow(publicId: key.entityId!, payload: payload),
-      ]).graph);
-      if (copy.links.isEmpty) continue;
-      copies.add(copy);
-      copied[entry] = [for (final link in copy.links) link.id];
-    }
-    bool unchangedSince() =>
-        !_disposed &&
-        generation == _pageSessionGeneration &&
-        _sameWaitingWork(waiting);
-
-    await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
-    final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
-    if (snapshot == null || snapshot.header.publicId != strategyId) {
-      return KeepBothOutcome.unchanged;
-    }
-    // Edits made while the cloud's version loaded are saved first; one to
-    // a conflicting group is newer than the copy, so nothing goes ahead.
-    final pageSource = _resolvePageSource(strategyId, StrategySource.cloud);
-    final handover = await pageSource.flushCurrentPage();
-    if (handover is HeldOnCanvas ||
-        handover is NothingShown ||
-        !unchangedSince()) {
-      return KeepBothOutcome.unchanged;
-    }
-
-    final lineUps = ref.read(lineUpProvider.notifier);
-    for (final copy in copies) {
-      lineUps.addRecovered(copy);
-    }
-    _keptAsCopy.addAll(copied);
-    final lineUpState = ref.read(lineUpProvider);
-    final copyLineupIds = [
-      for (final MapEntry(:key, :value) in waiting.entries)
-        if (_keptAsCopy[(key, value)] case final ids?)
-          // One surviving lineup names the copy's group.
-          ids.firstWhere(
-            (id) => lineUpState.linkById(id) != null,
-            orElse: () => ids.first,
-          ),
-    ];
-    final copyHandover = await pageSource.flushCurrentPage();
-    // A copy that could not be saved leaves the outbox failing (and waits in
-    // attention itself): nothing may be discarded on its behalf.
-    final afterCopy = ref.read(strategyOpQueueProvider);
-    final liveSync = ref.read(activePageLiveSyncProvider.notifier);
-    final queuedKeys = {
-      for (final pending in afterCopy.pending)
-        EntitySyncKey.forStrategyOp(pending.op),
-    };
-    // Each copy's group must be queued (or already on the server): a save
-    // skipped without failing, say after edit access was lost, leaves the
-    // copy on the canvas alone.
-    final copiesQueued = copyLineupIds.every((lineupId) {
-      final group = liveSync.lineupGroupOf(activePageId!, lineupId);
-      if (group == null) return false;
-      final key = EntitySyncKey.lineup(activePageId, group);
-      return queuedKeys.contains(key) || liveSync.hydratedBase(key) != null;
-    });
-    final saved = copiesQueued &&
-        copyHandover is! HeldOnCanvas &&
-        copyHandover is! NothingShown &&
-        !afterCopy.hasDurabilityFailure &&
-        afterCopy.attentionByEntityKey.keys.every(waiting.containsKey);
-    if (!saved || !unchangedSince()) return KeepBothOutcome.copiesOnly;
-    return await _useCloudVersionsFor(waiting)
-        ? KeepBothOutcome.kept
-        : KeepBothOutcome.copiesOnly;
-  }
-
-  /// The refused op, and the newer one queued behind it if any, of each of
-  /// [keys]: what is waiting for the user's choice.
-  Map<EntitySyncKey, (String, String?)> _waitingWork(
-    Iterable<EntitySyncKey> keys,
-  ) {
-    final queue = ref.read(strategyOpQueueProvider);
-    return {
-      for (final key in keys)
-        if (queue.attentionByEntityKey[key] case final refused?)
-          key: (
-            refused.pending.op.opId,
-            queue.successorByEntityKey[key]?.pending.op.opId,
-          ),
-    };
-  }
-
-  /// The canvas's content, one state object per kind of item on it. Every
-  /// edit replaces its kind's object, so comparing them by identity tells
-  /// whether anything changed in between.
-  List<Object?> _canvasStates() => [
-        ref.read(agentProvider),
-        ref.read(abilityProvider),
-        ref.read(drawingProvider),
-        ref.read(textProvider),
-        ref.read(placedImageProvider),
-        ref.read(utilityProvider),
-        ref.read(lineUpProvider),
-      ];
-
-  bool _sameCanvas(List<Object?> saved) {
-    final now = _canvasStates();
-    for (var i = 0; i < saved.length; i++) {
-      if (!identical(saved[i], now[i])) return false;
-    }
-    return true;
-  }
-
-  bool _sameWaitingWork(Map<EntitySyncKey, (String, String?)> waiting) {
-    final now = _waitingWork(waiting.keys);
-    return now.length == waiting.length &&
-        waiting.entries.every((entry) => now[entry.key] == entry.value);
-  }
-
   bool _anythingUnsavedOnCanvas() =>
       ref.read(strategySaveStateProvider).isDirty ||
       ref.read(textDraftProvider).isNotEmpty;
-
-  bool _outboxRefused(PageHandover handover) => switch (handover) {
-        HeldOnCanvas(
-          reason: HeldReason.outboxWriteFailed || HeldReason.noAccount
-        ) =>
-          true,
-        NothingShown() => true,
-        HeldOnCanvas() ||
-        SavedToLibrary() ||
-        QueuedForServer() ||
-        NothingToHandOver() =>
-          false,
-      };
-
-  /// Adopts the cloud version for every current conflict in this strategy.
-  ///
-  /// The authoritative page is loaded before any local intent is discarded.
-  /// A failed load therefore leaves the durable conflict available to retry.
-  Future<bool> useCloudVersionsForRejected() => _useCloudVersionsFor(null);
-
-  /// [useCloudVersionsForRejected], for exactly the conflicts in [waiting]
-  /// (by default, every conflict once the page's edits are saved). If they
-  /// no longer wait as they were, or the canvas changed after its last
-  /// save, nothing is discarded or redrawn: the newer work stays.
-  Future<bool> _useCloudVersionsFor(
-    Map<EntitySyncKey, (String, String?)>? waiting,
-  ) async {
-    final strategyState = ref.read(strategyProvider);
-    final strategyId = strategyState.strategyId;
-    if (strategyState.source != StrategySource.cloud || strategyId == null) {
-      return false;
-    }
-
-    final generation = _pageSessionGeneration;
-    late Map<EntitySyncKey, (String, String?)> resolving;
-    bool waitingChanged() =>
-        _disposed ||
-        generation != _pageSessionGeneration ||
-        !_sameWaitingWork(resolving);
-
-    _isResolvingConflicts = true;
-    try {
-      // A page delete held for review is the user's own choice to make
-      // (Delete anyway or Keep the page), not a conflict Use cloud settles.
-      final held =
-          ref.read(strategyOpQueueProvider.notifier).heldPageDeletes().keys;
-      final conflictKeys = {
-        ...ref.read(strategyOpQueueProvider).attentionByEntityKey.keys,
-      }..removeAll(held);
-      final currentPageSource =
-          _resolvePageSource(strategyId, StrategySource.cloud);
-      final firstHandover = await currentPageSource.flushCurrentPage();
-      if (_outboxRefused(firstHandover)) return false;
-      final strategyNotifier = ref.read(strategyProvider.notifier);
-      strategyNotifier.consumeScheduledCloudPageSync();
-      strategyNotifier.consumeScheduledCloudStrategySync();
-      resolving = waiting ?? _waitingWork(conflictKeys);
-      if (waitingChanged()) return false;
-      final rejected = Map<EntitySyncKey, QueuedEntityIntent>.from(
-        ref.read(strategyOpQueueProvider).attentionByEntityKey,
-      )..removeWhere((key, _) => !resolving.containsKey(key));
-      // Conflicts the save turned back into queued work (a record whose
-      // removal failed before, say) were not resolved: that is no success.
-      // Ones it settled (gone on both sides) are.
-      if (rejected.isEmpty) {
-        final pending = {
-          for (final work in ref.read(strategyOpQueueProvider).pending)
-            EntitySyncKey.forStrategyOp(work.op),
-        };
-        return !conflictKeys.any(pending.contains);
-      }
-
-      await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
-      final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
-      if (snapshot == null || snapshot.header.publicId != strategyId) {
-        return false;
-      }
-
-      // Edits made while the cloud's version loaded are saved, and one to
-      // the waiting work stops the resolution: the page drawn next would
-      // replace that edit on screen. The canvas is noted before that save,
-      // so an edit made while it is being written counts as a change too.
-      final savedCanvas = _canvasStates();
-      final handover = await currentPageSource.flushCurrentPage();
-      // A save that failed just now may have dropped a newer edit the queue
-      // never recorded; nothing is discarded or redrawn over it. (A failure
-      // left from before, say a discard that did not finish, does not stop
-      // the discard that can clear it.)
-      if (waitingChanged() || _outboxRefused(handover)) return false;
-      final targetPageId = _resolveHydrationTargetPage(snapshot);
-      final localMetadata = _unsentLocalMetadata();
-      if (targetPageId != null) {
-        final pageSource = CloudStrategyPageSource(
-          ref,
-          strategyId: strategyId,
-          activePageId: () => state.activePageId,
-        );
-        final pageData = await pageSource.loadAuthoritativePage(
-          targetPageId,
-          discardedEntities: rejected.keys.toSet(),
-        );
-        // An edit since the last save is still only on the canvas, and
-        // stops the redraw; checked again where the redraw happens, after
-        // the page list it awaits.
-        bool unchangedCanvas() => !waitingChanged() && _sameCanvas(savedCanvas);
-        if (!unchangedCanvas()) return false;
-        var redrawn = false;
-        await _showCloudVersions(
-          pageData,
-          of: rejected.keys.toSet(),
-          strategyId: strategyId,
-          canApply: () => redrawn = unchangedCanvas(),
-          loadedRemoteSnapshot: pageSource.loadedRemoteSnapshot!,
-          // Choosing the cloud's map and theme draws the server's, not the
-          // refused change waiting over them (see drawnStrategyHeader).
-          preservedMetadata:
-              rejected.containsKey(const EntitySyncKey.strategy())
-                  ? _cloudHeaderMetadata(snapshot.header)
-                  : localMetadata,
-        );
-        if (!redrawn) return false;
-      }
-      // What the first redraw left: a redraw after a partial discard below
-      // draws only over this, never over an edit made while discarding.
-      final redrawnCanvas = _canvasStates();
-
-      final discarded = await ref
-          .read(strategyOpQueueProvider.notifier)
-          .discardRejected(rejected.keys.toSet(), onlyIf: resolving);
-      // A failed durable delete keeps its overlay and conflict. Restore those
-      // entities if only part of the requested adoption could be saved.
-      if (discarded.length != rejected.length && targetPageId != null) {
-        final pageSource = CloudStrategyPageSource(
-          ref,
-          strategyId: strategyId,
-          activePageId: () => state.activePageId,
-        );
-        // Redrawn only if nothing was edited since the first redraw. The
-        // work that stays comes back over the cloud's version drawn first.
-        final pageData = await pageSource.loadAuthoritativePage(
-          targetPageId,
-          discardedEntities: discarded,
-        );
-        await _showCloudVersions(
-          pageData,
-          of: rejected.keys.toSet(),
-          strategyId: strategyId,
-          canApply: () =>
-              !_disposed &&
-              generation == _pageSessionGeneration &&
-              _sameCanvas(redrawnCanvas),
-          loadedRemoteSnapshot: pageSource.loadedRemoteSnapshot!,
-          preservedMetadata: discarded.contains(const EntitySyncKey.strategy())
-              ? null
-              : localMetadata,
-        );
-      }
-      if (discarded.isEmpty) return false;
-
-      ref.read(activePageLiveSyncProvider.notifier).adoptRemoteForEntities(
-            discarded,
-            hydratedPageId: targetPageId,
-          );
-      for (final entry in rejected.entries) {
-        if (discarded.contains(entry.key)) {
-          ref
-              .read(strategyConflictProvider.notifier)
-              .clear(entry.value.pending.op.opId);
-        }
-      }
-      for (final key in discarded) {
-        if (key.kind == EntitySyncKeyKind.element && key.entityId != null) {
-          ref.read(textDraftProvider.notifier).clearDraft(key.entityId!);
-        }
-      }
-      ref
-          .read(strategyOpQueueProvider.notifier)
-          .completeRemoteAdoption(discarded);
-      return discarded.length == rejected.length;
-    } finally {
-      _isResolvingConflicts = false;
-      // A teammate's change that waited for this, or for a hold the user
-      // let go of meanwhile, applies now.
-      if (!_disposed) _resumePendingRemoteReapplyIfPossible();
-    }
-  }
-
-  /// Draws [pageData], which has the version of the entities in [of] that
-  /// the user's choice left: the cloud's, or their own where it could not be
-  /// discarded. The page on screen takes it item by item, as it takes a
-  /// teammate's change, so what the user is in the middle of stays as it is:
-  /// a placement edit of other lineups keeps its drags. The entities in [of]
-  /// take [pageData]'s version even when held, and a placement edit of a
-  /// lineup among them ends. Any other page loads whole.
-  Future<void> _showCloudVersions(
-    StrategyEditorPageData pageData, {
-    required Set<EntitySyncKey> of,
-    required String strategyId,
-    required bool Function() canApply,
-    required RemoteEditorSnapshot loadedRemoteSnapshot,
-    ({MapValue? map, StrategyThemeState? theme})? preservedMetadata,
-  }) async {
-    final pageId = pageData.pageId;
-    final liveSync = ref.read(activePageLiveSyncProvider.notifier);
-    final onScreen =
-        _lastHydratedRemotePageKey?.strategyPublicId == strategyId &&
-            _lastHydratedRemotePageKey?.pageId == pageId &&
-            ref.read(activePageLiveSyncProvider).hydratedPageId == pageId;
-    if (!onScreen) {
-      await _applyLoadedPageData(
-        pageData,
-        strategyId: strategyId,
-        source: StrategySource.cloud,
-        canApply: canApply,
-        preserveTextDrafts: true,
-        loadedRemoteSnapshot: loadedRemoteSnapshot,
-        preservedMetadata: preservedMetadata,
-      );
-      return;
-    }
-    // The cloud's version of a page (one this device added, say) can change
-    // the list of pages.
-    final availablePageIds =
-        await _resolvePageSource(strategyId, StrategySource.cloud)
-            .listPageIds();
-    if (!canApply()) return;
-    bool chosen(String id) =>
-        of.contains(EntitySyncKey.element(pageId, id)) ||
-        switch (liveSync.lineupGroupOf(pageId, id)) {
-          final group? => of.contains(EntitySyncKey.lineup(pageId, group)),
-          null => false,
-        };
-    if (ref.read(lineUpProvider).edit?.linkIds.any(chosen) ?? false) {
-      ref
-          .read(interactionStateProvider.notifier)
-          .update(InteractionState.navigation);
-    }
-    state = state.copyWith(availablePageIds: availablePageIds);
-    _mergeRemotePage(
-      pageData,
-      strategyId: strategyId,
-      snapshot: loadedRemoteSnapshot,
-      // What the user is in the middle of stays, except what is in [of]. A
-      // press off the canvas (on the conflict panel, say) holds nothing on
-      // it.
-      holding: {
-        for (final id in ref.read(editorHeldCanvasItemsProvider))
-          if (!chosen(id)) id,
-      },
-      preservedMetadata: preservedMetadata,
-    );
-  }
-
-  /// The strategy's map and theme on screen, each while a change to it is
-  /// still on its way: loading a page must keep it rather than take the
-  /// older server copy (and so drop the change). A change names only what
-  /// the user changed, so each is kept on its own: with only a theme change
-  /// waiting, the map is the server's, which may be a teammate's newer one.
-  ({MapValue? map, StrategyThemeState? theme})? _unsentLocalMetadata() {
-    final waiting = {
-      for (final pending in ref.read(strategyOpQueueProvider).pending)
-        if (pending.op case StrategyPatchOp(:final payload)) ...payload.keys,
-    };
-    final mapWaits = waiting.contains('mapData');
-    final themeWaits = waiting.any(const {
-      'themeProfileId',
-      'clearThemeProfileId',
-      'themeOverridePalette',
-      'clearThemeOverridePalette',
-    }.contains);
-    if (!mapWaits && !themeWaits) return null;
-    return (
-      map: mapWaits ? ref.read(mapProvider).currentMap : null,
-      theme: themeWaits ? ref.read(strategyThemeProvider) : null,
-    );
-  }
 
   bool get isApplyingPage => state.isApplyingPage;
 
@@ -1404,7 +846,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     _lastHydratedRemotePageKey = null;
     _lastAppliedRemoteSnapshot = null;
     _pendingRemoteReapply = false;
-    _isResolvingConflicts = false;
     ref.read(activePageLiveSyncProvider.notifier).reset();
     ref.read(unshownCloudContentProvider.notifier).state =
         UnshownCloudContent.none;
@@ -1440,11 +881,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         case HeldOnCanvas(reason: HeldReason.pageMissing)
             when source == StrategySource.local:
           break;
-        case HeldOnCanvas()
-            when source == StrategySource.cloud &&
-                leftPageId != null &&
-                _deletedOnThisDevice(leftPageId):
-          break;
         case HeldOnCanvas(:final reason):
           AppErrorReporter.reportInfo(
             'The edits on page $leftPageId could not be saved '
@@ -1454,11 +890,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
           _showToast(ref.read(l10nProvider).strategyMsgPageEditsNotSaved);
           return true;
         case NothingShown() when !_anythingUnsavedOnCanvas():
-          break;
-        case NothingShown()
-            when source == StrategySource.cloud &&
-                leftPageId != null &&
-                _deletedOnThisDevice(leftPageId):
           break;
         case NothingShown():
           AppErrorReporter.reportInfo(
@@ -1791,9 +1222,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   String? _resolveThemeProfileId(StrategySource source, String strategyId) {
     if (source == StrategySource.cloud) {
       final header = ref.read(remoteEditorSnapshotProvider).valueOrNull?.header;
-      return header == null
-          ? null
-          : drawnStrategyHeader(ref, header).themeProfileId;
+      return header?.themeProfileId;
     }
 
     final strategy = ref.read(localLibraryViewProvider).strategyImage(
@@ -1809,9 +1238,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   ) {
     if (source == StrategySource.cloud) {
       final header = ref.read(remoteEditorSnapshotProvider).valueOrNull?.header;
-      return _cloudThemeOverridePalette(
-        header == null ? null : drawnStrategyHeader(ref, header),
-      );
+      return _cloudThemeOverridePalette(header);
     }
 
     return ref
@@ -1834,36 +1261,16 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     }
   }
 
-  /// The map and theme [header] (the server's) sets, to draw in place of
-  /// what the canvas has when the user chooses the cloud's version of them.
-  static ({MapValue map, StrategyThemeState theme}) _cloudHeaderMetadata(
-    RemoteStrategyHeader header,
-  ) =>
-      (
-        map: Maps.mapNames.entries
-            .firstWhere(
-              (entry) => entry.value == header.mapData,
-              orElse: () => const MapEntry(MapValue.ascent, 'ascent'),
-            )
-            .key,
-        theme: StrategyThemeState(
-          profileId: header.themeProfileId,
-          overridePalette: _cloudThemeOverridePalette(header),
-        ),
-      );
-
   bool _canSafelyReapplyRemotePage() {
     final saveState = ref.read(strategySaveStateProvider);
     if (saveState.storeOwned case final owned?) {
-      return !_isResolvingConflicts &&
-          state.deletedPage == null &&
+      return state.deletedPage == null &&
           !state.isApplyingPage &&
           state.transitionState == PageTransitionState.idle &&
           ref.read(editorHeldEntitiesProvider) != null &&
           !owned.canvasAheadOfStore;
     }
-    return !_isResolvingConflicts &&
-        state.deletedPage == null &&
+    return state.deletedPage == null &&
         !state.isApplyingPage &&
         state.transitionState == PageTransitionState.idle &&
         ref.read(editorHeldEntitiesProvider) != null &&
@@ -1885,19 +1292,12 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   /// page a teammate deleted, the user is told now, unless they are
   /// mid-gesture: the gesture ending asks again.
   void _checkActivePageOnServer() {
-    if (_isResolvingConflicts ||
-        state.isApplyingPage ||
+    if (state.isApplyingPage ||
         state.transitionState != PageTransitionState.idle ||
         ref.read(editorBusyProvider)) {
       return;
     }
     _deletedPageHoldsWork();
-  }
-
-  bool _deletedOnThisDevice(String pageId) {
-    _notePagesDeletedHere(ref.read(strategyOpQueueProvider));
-    return _deletedHere(pageId) ||
-        ref.read(strategyOpQueueProvider.notifier).isDeletedHere(pageId);
   }
 
   /// Whether the canvas is on a page a teammate deleted, holding work the
@@ -1931,13 +1331,8 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
           return false;
       }
     } else {
-      // The user deleted it here: their delete landed, or is still on its way.
-      // Work on it the server paused or refused stays in the sync status.
-      if (_deletedOnThisDevice(pageId)) return false;
-      if (!ref.read(activePageLiveSyncProvider.notifier).hasUnsentWork(pageId)) {
-        ref.read(strategySaveStateProvider.notifier).clearStaleCloudMark();
-        return false;
-      }
+      ref.read(strategySaveStateProvider.notifier).clearStaleCloudMark();
+      return false;
     }
     final lastSeen = _lastAppliedRemoteSnapshot?.pages
         .where((page) => page.publicId == pageId)
@@ -1951,34 +1346,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     );
     _pageOffTheList = pageId;
     return true;
-  }
-
-  /// Records the pages whose delete the server just accepted from [queue].
-  /// Called from the check as well as the queue listener: a listener
-  /// registered earlier (save state) can run the check first.
-  void _notePagesDeletedHere(StrategyOpQueueState queue) {
-    for (final acked in queue.lastAckBatch) {
-      // Only a delete the server applied took the page away. A no-op says
-      // it was already gone, not by whom: a teammate may have deleted it
-      // since, and their delete must still show the notice.
-      if ((acked.op, acked.ack)
-          case (
-            PageDeleteOp(:final pagePublicId),
-            AppliedOpAck(:final revision),
-          )) {
-        _pagesDeletedHere[pagePublicId] = revision;
-      }
-    }
-  }
-
-  /// Whether [pageId]'s disappearing is this device's delete: one the server
-  /// applied that is newer than the page was last seen live. Seen live at
-  /// the delete's revision or later, the page was restored after it (the
-  /// delete's own revision never lists it), and a later delete is someone's
-  /// new one, whichever order the ack and the reads arrive in.
-  bool _deletedHere(String pageId) {
-    final deletedAt = _pagesDeletedHere[pageId];
-    return deletedAt != null && (_pagesSeenLiveAt[pageId] ?? -1) < deletedAt;
   }
 
   /// Lets the deleted page on screen go, with the unsaved work on it, and
@@ -2002,7 +1369,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
           ChoiceSaved() || NothingHeld() => true,
           ChoiceNotSaved() || ChoiceInDoubt() => false,
         },
-      _ => await _withdrawPageWork(deleted.pageId),
+      _ => true,
     };
     if (!withdrawn || state.deletedPage != deleted) return false;
     // Images only that work placed have nothing left to show them.
@@ -2031,7 +1398,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         strategyId: strategyId,
         source: StrategySource.cloud,
         loadedRemoteSnapshot: source.loadedRemoteSnapshot,
-        preservedMetadata: _unsentLocalMetadata(),
       );
     } catch (error, stackTrace) {
       AppErrorReporter.reportError(
@@ -2072,12 +1438,8 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     }
   }
 
-  EditRefusedWithReason? _restoreRefusal(String strategyId) =>
-      switch (editGateOf(
-        ref.container,
-        strategyId: strategyId,
-        allows: (can) => can.canAddPage,
-      )) {
+  EditRefusedWithReason? _restoreRefusal() =>
+      switch (editGateOf(ref.container, allows: (can) => can.canAddPage)) {
         final EditRefusedWithReason why => why,
         EditRefusedWithoutReason() || EditAllowed() => null,
       };
@@ -2086,77 +1448,16 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     final deleted = state.deletedPage;
     final strategyId = ref.read(strategyProvider).strategyId;
     if (deleted == null || strategyId == null) return const RestoreFailed();
-    switch (_restoreRefusal(strategyId)) {
+    switch (_restoreRefusal()) {
       case EditRefusedViewOnly():
         return const RestoreViewOnly();
       case EditRefusedAccessLost():
         return const RestoreAccessLost();
       case null:
     }
-    if (ref.read(storeOwnedOpenProvider)) {
-      return _restoreDeletedPageInStore(deleted);
-    }
-    return switch (await _restoreDeletedPageOnServer(deleted, strategyId)) {
-      DeletedPageRestore.restored => const PageBack(),
-      DeletedPageRestore.gone => const RestoreGone(),
-      DeletedPageRestore.failed ||
-      DeletedPageRestore.toldWhy =>
-        const RestoreFailed(),
-    };
-  }
-
-  Future<DeletedPageRestore> _restoreDeletedPageOnServer(
-    DeletedPage deleted,
-    String strategyId,
-  ) async {
-    final outcome = await _restoreOnServer(strategyId, deleted.pageId);
-    if (outcome != DeletedPageRestore.restored) return outcome;
-    // A change still on its way when the page came back may yet be refused;
-    // its answer comes before the refused changes are sent again.
-    final settled = await _queueSettles((queue) => !queue
-        .inFlightByEntityKey.keys
-        .any((key) => key.pageId == deleted.pageId));
-    // Its answer never came: a refusal still on its way would miss the
-    // retry below. Restoring again is safe once it has.
-    if (!settled) return DeletedPageRestore.failed;
-    await ref
-        .read(remoteEditorSnapshotProvider.notifier)
-        .showRestoredPage(deleted.pageId);
-    final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
-    if (state.deletedPage != deleted ||
-        snapshot == null ||
-        snapshot.activePage?.page.publicId != deleted.pageId ||
-        !snapshot.pages.any((page) => page.publicId == deleted.pageId)) {
-      return DeletedPageRestore.failed;
-    }
-    // Loading the page that was to replace it moved live sync off it.
-    ref
-        .read(activePageLiveSyncProvider.notifier)
-        .resumePage(strategyPublicId: strategyId, pageId: deleted.pageId);
-    state = state.copyWith(clearDeletedPage: true);
-    await ref
-        .read(strategyOpQueueProvider.notifier)
-        .retryRestoredPage(deleted.pageId);
-    await handOverForSyncStatus(flushImmediately: true);
-    // A send whose answer was lost replays under its own op id, and may be
-    // answered with the refusal the server recorded while the page was in
-    // the trash: once the page's sends are answered, those go again too.
-    // Sends still unanswered after the wait stay queued, saving as usual;
-    // a late refusal among them shows in the sync status, where Keep mine
-    // sends it again.
-    if (await _queueSettles((queue) => ![
-          queue.queuedByEntityKey,
-          queue.inFlightByEntityKey,
-        ].any((sends) =>
-            sends.keys.any((key) => key.pageId == deleted.pageId)))) {
-      await ref
-          .read(strategyOpQueueProvider.notifier)
-          .retryRestoredPage(deleted.pageId);
-    }
-    // A later read may have shown the page gone again.
-    return state.deletedPage == null && state.activePageId == deleted.pageId
-        ? DeletedPageRestore.restored
-        : DeletedPageRestore.failed;
+    return ref.read(storeOwnedOpenProvider)
+        ? _restoreDeletedPageInStore(deleted)
+        : const RestoreFailed();
   }
 
   /// Brings [pageId] back from the server's trash, from Recently deleted: at
@@ -2169,7 +1470,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   Future<DeletedPageRestore> restorePageFromTrash(String pageId) async {
     final strategyId = ref.read(strategyProvider).strategyId;
     if (strategyId == null) return DeletedPageRestore.failed;
-    if (_restoreRefusal(strategyId) case final refusal?) {
+    if (_restoreRefusal() case final refusal?) {
       ref.read(storeEditNoticeProvider)(switch (refusal) {
         EditRefusedViewOnly() => const PageRestoreViewOnlyFace(),
         EditRefusedAccessLost() => const PageRestoreAccessLostFace(),
@@ -2193,44 +1494,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
           return DeletedPageRestore.toldWhy;
       }
     }
-    final outcome = await _restoreOnServer(strategyId, pageId);
-    if (outcome != DeletedPageRestore.restored) return outcome;
-    final queue = ref.read(strategyOpQueueProvider.notifier);
-    bool onPage(EntitySyncKey key) => key.pageId == pageId;
-    if (await _queueSettles(
-        (state) => !state.inFlightByEntityKey.keys.any(onPage))) {
-      await queue.retryRestoredPage(pageId);
-    }
-    if (await _queueSettles((state) => ![
-          state.queuedByEntityKey,
-          state.inFlightByEntityKey,
-        ].any((sends) => sends.keys.any(onPage)))) {
-      await queue.retryRestoredPage(pageId);
-    }
-    return DeletedPageRestore.restored;
-  }
-
-  Future<DeletedPageRestore> _restoreOnServer(
-    String strategyId,
-    String pageId,
-  ) async {
-    try {
-      await ref.read(convexStrategyRepositoryProvider).restorePage(
-            strategyPublicId: strategyId,
-            pagePublicId: pageId,
-          );
-      return DeletedPageRestore.restored;
-    } catch (error, stackTrace) {
-      if (isTypedConvexNotFoundError(error)) return DeletedPageRestore.gone;
-      AppErrorReporter.reportError(
-        'Could not restore a deleted page.',
-        error: error,
-        stackTrace: stackTrace,
-        source: 'strategy_page_session:restore_page',
-        promptUser: false,
-      );
-      return DeletedPageRestore.failed;
-    }
+    return DeletedPageRestore.failed;
   }
 
   Future<void> _reapplyRemotePage(String pageId) async {
@@ -2435,9 +1699,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     final assets = snapshot.assetsById.values.toList()
       ..sort((a, b) => a.publicId.compareTo(b.publicId));
 
-    // The map and theme are drawn with the page, as the canvas draws them
-    // (see drawnStrategyHeader): a teammate's change to either redraws it.
-    final header = drawnStrategyHeader(ref, snapshot.header);
+    final header = snapshot.header;
     final fingerprint = jsonEncode({
       'strategy': {
         'mapData': header.mapData,
@@ -2509,125 +1771,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       return sortCompare;
     }
     return a.publicId.compareTo(b.publicId);
-  }
-
-  Future<void> _reconcileAcks(
-    List<OpAck> acks,
-    List<AckedEntityIntent> ackBatch,
-  ) async {
-    final strategyState = ref.read(strategyProvider);
-    if (strategyState.source != StrategySource.cloud || acks.isEmpty) {
-      return;
-    }
-
-    ref.read(activePageLiveSyncProvider.notifier).recordAckBatch(ackBatch);
-    var hasReject = false;
-    for (final ack in acks) {
-      if (ack.isAck) {
-        continue;
-      }
-      hasReject = true;
-      Map<String, dynamic>? serverPayload;
-      if (ack.latestPayload != null && ack.latestPayload!.isNotEmpty) {
-        serverPayload = cloudPayloadData(ack.latestPayload);
-      }
-
-      ref.read(strategyConflictProvider.notifier).push(
-            ConflictResolution(
-              type: ConflictResolutionType.rebase,
-              opId: ack.opId,
-              message: ack.reason,
-              serverPayload: serverPayload,
-              serverRevision: ack.latestRevision,
-            ),
-          );
-    }
-
-    await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
-    if (_remoteReapplyInFlight || !_canSafelyReapplyRemotePage()) {
-      _pendingRemoteReapply = true;
-      return;
-    }
-    final activePageId = state.activePageId;
-    final strategyId = strategyState.strategyId;
-    if (activePageId != null && strategyId != null) {
-      ref.read(strategyProvider.notifier).consumeScheduledCloudPageSync();
-      final liveSync = ref.read(activePageLiveSyncProvider.notifier);
-      final madeLive = liveSync.liveStampForEdits(activePageId);
-      final desiredOpsByEntityKey =
-          switch (readCanvas(ref, strategyId, activePageId)) {
-        final CanvasOf canvas => liveSync.syncLocalPage(
-            strategyPublicId: strategyId,
-            pageId: activePageId,
-            canvas: canvas,
-          ),
-        CanvasNotShown() => null,
-      };
-      if (desiredOpsByEntityKey != null &&
-          ref.container.read(viewOnlyBecauseProvider) == null) {
-        await ref.read(strategyOpQueueProvider.notifier).syncDesiredOpsForPage(
-              strategyPublicId: strategyId,
-              pageId: activePageId,
-              desiredOpsByEntityKey: desiredOpsByEntityKey,
-              flushImmediately: false,
-              madeLive: madeLive,
-            );
-      }
-      if (_canSafelyReapplyRemotePage()) {
-        await _reapplyRemotePage(activePageId);
-      } else {
-        _pendingRemoteReapply = true;
-      }
-    } else if (hasReject) {
-      _pendingRemoteReapply = true;
-    }
-  }
-
-  /// How long leaving a deleted page waits on work already sent for it.
-  @visibleForTesting
-  Duration pageWorkSettleTimeout = const Duration(seconds: 10);
-
-  /// Takes every op for [pageId] out of the queue, with the local intent
-  /// (overlays) they carried. An op already sent cannot be taken back, so
-  /// this waits for it to be answered, then takes out what it left. Returns
-  /// whether the queue holds nothing for the page.
-  Future<bool> _withdrawPageWork(String pageId) async {
-    final queue = ref.read(strategyOpQueueProvider.notifier);
-    if (!await queue.discardDeletedPage(pageId)) {
-      await _queueSettles((state) =>
-          !state.inFlightByEntityKey.keys.any((key) => key.pageId == pageId));
-      await queue.discardDeletedPage(pageId);
-    }
-    ref.read(activePageLiveSyncProvider.notifier).dropSatisfiedOverlays(pageId);
-    final state = ref.read(strategyOpQueueProvider);
-    return ![
-      state.queuedByEntityKey,
-      state.inFlightByEntityKey,
-      state.successorByEntityKey,
-      state.pausedByEntityKey,
-      state.attentionByEntityKey,
-    ].any((intents) => intents.keys.any((key) => key.pageId == pageId));
-  }
-
-  /// Waits, at most [pageWorkSettleTimeout], for the op queue to satisfy
-  /// [settled]. Returns whether it did.
-  Future<bool> _queueSettles(
-    bool Function(StrategyOpQueueState queue) settled,
-  ) async {
-    if (settled(ref.read(strategyOpQueueProvider))) return true;
-    final done = Completer<void>();
-    final subscription = ref.listen<StrategyOpQueueState>(
-      strategyOpQueueProvider,
-      (_, next) {
-        if (settled(next) && !done.isCompleted) done.complete();
-      },
-    );
-    try {
-      await done.future.timeout(pageWorkSettleTimeout, onTimeout: () {});
-    } finally {
-      subscription.close();
-    }
-    return done.isCompleted;
   }
 
   void redrawFromStore() {

@@ -95,10 +95,12 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
             _ => 0,
           };
     return (
-      counted: queue.queuedByEntityKey.length +
-          queue.inFlightByEntityKey.length +
-          queue.pausedByEntityKey.length +
-          queue.attentionByEntityKey.length +
+      counted: (strategyId == null
+              ? 0
+              : queue.accountOutbox.strategies[strategyId]
+                      ?.unsentRecordCount ??
+                  queue.accountOutbox.deletedStrategies[strategyId] ??
+                  0) +
           uploads +
           (held ?? 0),
       storeUnread: held == null,

@@ -119,7 +119,6 @@ void main() {
       strategyOpQueueProvider.overrideWith(
         () => _FixedOpQueue(const StrategyOpQueueState(
           accountId: 'account-a',
-          strategyPublicId: 'active-strategy',
           durableLoaded: true,
         )),
       ),
@@ -316,8 +315,6 @@ void main() {
 StrategyOpQueueState _pendingQueue() {
   return const StrategyOpQueueState(
     accountId: 'account-a',
-    strategyPublicId: 'active-strategy',
-    clientId: 'client-a',
     durableLoaded: true,
     accountOutbox: AccountStrategyOutboxSummary(
       accountId: 'account-a',

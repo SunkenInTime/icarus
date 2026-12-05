@@ -76,6 +76,19 @@ class _OpenStrategy extends StrategyProvider {
   Future<void> forceSaveNow(String id) async => saves++;
 }
 
+const _oneChangeUnsent = AccountStrategyOutboxSummary(
+  strategies: {
+    _strategyId: StrategyOutboxSummary(
+      strategyPublicId: _strategyId,
+      queuedCount: 1,
+      inFlightCount: 0,
+      pausedCount: 0,
+      attentionCount: 0,
+      successorCount: 0,
+    ),
+  },
+);
+
 class _Queue extends StrategyOpQueueNotifier {
   _Queue(this.initial);
 
@@ -105,8 +118,7 @@ class _Canvas extends StrategyPageSessionNotifier {
       );
 
   @override
-  Future<PageHandover> flushCurrentPage(
-          {bool flushImmediately = false}) async =>
+  Future<PageHandover> flushCurrentPage() async =>
       queued
           ? const QueuedForServer()
           : const HeldOnCanvas(HeldReason.noServerRead);
@@ -258,7 +270,7 @@ void main() {
         (tester) async {
       final queue = _Queue(const StrategyOpQueueState(
         durableLoaded: true,
-        isFlushing: true,
+        accountOutbox: _oneChangeUnsent,
       ));
       final repository = _Repository();
       final ref = await _pumpRef(tester, cloud(queue, repository));
@@ -299,7 +311,7 @@ void main() {
         (tester) async {
       final queue = _Queue(const StrategyOpQueueState(
         durableLoaded: true,
-        isFlushing: true,
+        accountOutbox: _oneChangeUnsent,
       ));
       final repository = _Repository();
       final ref = await _pumpRef(tester, cloud(queue, repository));
@@ -352,7 +364,7 @@ void main() {
         cloud(
           _Queue(const StrategyOpQueueState(
             durableLoaded: true,
-            isFlushing: true,
+            accountOutbox: _oneChangeUnsent,
           )),
           repository,
         ),
@@ -374,7 +386,7 @@ void main() {
       final repository = _Repository();
       final queue = _Queue(const StrategyOpQueueState(
         durableLoaded: true,
-        isFlushing: true,
+        accountOutbox: _oneChangeUnsent,
       ));
       final ref = await _pumpRef(tester, cloud(queue, repository));
 
@@ -455,7 +467,7 @@ void main() {
         (tester) async {
       final queue = _Queue(const StrategyOpQueueState(
         durableLoaded: true,
-        isFlushing: true,
+        accountOutbox: _oneChangeUnsent,
       ));
       final repository = _Repository();
       final auth = _Auth();
@@ -510,7 +522,7 @@ void main() {
         cloud(
           _Queue(const StrategyOpQueueState(
             durableLoaded: true,
-            isFlushing: true,
+            accountOutbox: _oneChangeUnsent,
           )),
           repository,
         ),

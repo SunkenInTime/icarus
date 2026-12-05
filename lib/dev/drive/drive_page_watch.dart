@@ -2,13 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
 import 'package:icarus/providers/collab/held_page_watch.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
-import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/transition_provider.dart';
@@ -79,19 +77,12 @@ Future<String> expectServerPages(
       onServer.add(page.publicId);
     }
   }
-  final queued = <String>{
-    for (final pending in c.read(strategyOpQueueProvider).pending)
-      if (pending.op.entityPublicId == itemId &&
-          pending.op.kind != StrategyOpKind.delete)
-        if (pending.op.pagePublicId case final String page) page,
-  };
-  final holding = {...onServer, ...queued};
   String described(Set<String> ids) => ids.isEmpty
       ? 'no page'
       : [for (final id in ids) 'page ${number[id] ?? '?'} ($id)'].join(', ');
   final words = 'SERVERPAGES $itemId: on the server on ${described(onServer)}; '
-      'queued for ${described(queued)}; ${listed.length} pages listed';
-  if (holding.length != pages) {
+      '${listed.length} pages listed';
+  if (onServer.length != pages) {
     throw StateError('$words; expected on exactly $pages');
   }
   return words;
@@ -207,18 +198,12 @@ Future<String> expectStrokeOn(ProviderContainer c, String tag) async {
       }
     }
   }
-  final queued = [
-    for (final pending in c.read(strategyOpQueueProvider).pending)
-      if (pending.op.entityType == StrategyOpEntityType.element)
-        pending.op.entityPublicId,
-  ];
   String numbered(String pageId) =>
       'page ${listed.indexWhere((page) => page.publicId == pageId) + 1} '
       '($pageId)';
   final words = 'STROKE on the server: ${strokes.isEmpty ? 'none' : [
           for (final (id, page) in strokes) '$id on ${numbered(page)}',
-        ].join(', ')}; on screen as it started: ${numbered(onScreen)}; '
-      '${queued.length} element ops still queued';
+        ].join(', ')}; on screen as it started: ${numbered(onScreen)}';
   if (strokes.length != 1 || strokes.single.$2 != onScreen) {
     throw StateError('$words; expected one stroke, on the page on screen');
   }

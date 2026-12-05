@@ -51,8 +51,6 @@ Map<EntitySyncKey, NormalizedEntity> _local(
       _page,
       canvas,
       hydratedBaseKeys: base.keys,
-      overlayKeys: () => const [],
-      drawnWorkKeys: const [],
       knownSortIndex: (key) => base[key]?.sortIndex,
       restackedKeys: const {},
       storedPlaces: () => const {},
@@ -231,8 +229,6 @@ void main() {
       _page,
       canvas,
       hydratedBaseKeys: [text],
-      overlayKeys: () => const [],
-      drawnWorkKeys: const [],
       knownSortIndex: (key) => key == text ? 50 : null,
       restackedKeys: {text},
       storedPlaces: () => {

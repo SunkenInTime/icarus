@@ -666,7 +666,6 @@ Future<void> _mapThenOpen(Map<String, dynamic> step) async {
   ];
   final restAt = _point(step, 'restAt');
   final shots = step['shots'] as String?;
-  String ms(int micros) => (micros / 1000).toStringAsFixed(1);
   Future<String> serverMap(String id) async =>
       (await repository.fetchShell(id)).header.mapData;
   Future<void> openAndSettle(String id) async {
@@ -685,8 +684,6 @@ Future<void> _mapThenOpen(Map<String, dynamic> step) async {
   }
 
   final outcomes = <String, int>{};
-  final patchWaits = <int>[];
-  final openStarts = <int>[];
   for (var run = 1; run <= runs; run++) {
     await openAndSettle(opened);
     await openAndSettle(left);
@@ -716,24 +713,6 @@ Future<void> _mapThenOpen(Map<String, dynamic> step) async {
     final tile = await shown(targetName.toUpperCase(), 'no-tile');
     if (shots != null && run <= 2)
       await _shot('$shots/maprace-$run-picker.png');
-    final clock = Stopwatch();
-    int? patchAt;
-    String? patchUnder;
-    int? openAt;
-    final subscription = c.listen(strategyOpQueueProvider, (_, next) {
-      if (openAt == null && next.strategyPublicId == opened) {
-        openAt = clock.elapsedMicroseconds;
-      }
-      if (patchAt != null) return;
-      for (final pending in next.pending) {
-        if (pending.op case StrategyPatchOp(:final payload)
-            when payload['mapData'] == targetName) {
-          patchAt = clock.elapsedMicroseconds;
-          patchUnder = next.strategyPublicId;
-        }
-      }
-    });
-    clock.start();
     _pressMouse(tile);
     SchedulerBinding.instance.scheduleFrame();
     await SchedulerBinding.instance.endOfFrame;
@@ -759,7 +738,6 @@ Future<void> _mapThenOpen(Map<String, dynamic> step) async {
       openedAfter = await serverMap(opened);
       if (leftAfter == targetName || openedAfter == targetName) break;
     }
-    subscription.close();
     if (shots != null && run <= 2) await _shot('$shots/maprace-$run-after.png');
     final outcome = openedAfter == targetName
         ? 'the opened strategy took the change'
@@ -767,24 +745,14 @@ Future<void> _mapThenOpen(Map<String, dynamic> step) async {
             ? 'the changed strategy kept it'
             : 'neither has it';
     outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
-    if (patchAt case final at?) patchWaits.add(at);
-    if (openAt case final at?) openStarts.add(at);
     _log('MAPRACE run $run (${byBackButton ? 'back button' : 'direct open'}): '
         '$left $leftBefore -> $targetName (canvas ${Maps.mapNames[mapAfterTap]} a frame after the tap); '
-        'patch queued ${patchAt == null ? 'never seen' : '${ms(patchAt!)} ms after the tap, under ${patchUnder == opened ? opened : patchUnder == left ? left : patchUnder}'}; '
-        'open began ${openAt == null ? 'never' : '${ms(openAt!)} ms'} after the tap; '
         '$outcome ($left $leftAfter, $opened $openedAfter)');
   }
-  patchWaits.sort();
-  openStarts.sort();
-  String spread(List<int> values) => values.isEmpty
-      ? '-'
-      : 'median ${ms(values[values.length ~/ 2])} ms, worst ${ms(values.last)} ms';
   _log('MAPRACE summary (${byBackButton ? 'back button' : 'direct open'}): '
       '$runs runs; ${[
     for (final MapEntry(:key, :value) in outcomes.entries) '$key $value',
-  ].join(', ')}; tap to patch queued ${spread(patchWaits)}; '
-      'tap to open began ${spread(openStarts)}');
+  ].join(', ')}');
   if (step['expectTaken'] case final int expected
       when (outcomes['the opened strategy took the change'] ?? 0) != expected) {
     _failedSteps++;
@@ -2142,8 +2110,7 @@ List<PlacedWidget> _placedItems() {
 
 bool _settled() {
   final c = appProviderContainer;
-  return c.read(strategyOpQueueProvider).pending.isEmpty &&
-      c.read(cloudMediaUploadQueueProvider).jobs.isEmpty &&
+  return c.read(cloudMediaUploadQueueProvider).jobs.isEmpty &&
       c.read(cloudSyncStatusProvider) == CloudSyncStatus.synced;
 }
 
@@ -2243,8 +2210,9 @@ String _probe() {
         snapshot?.activePage?.elements.where((e) => !e.deleted).length,
     'remoteLineups':
         snapshot?.activePage?.lineups.where((e) => !e.deleted).length,
-    'queuedOps': queue.pending.length,
-    'attention': queue.attentionByEntityKey.length,
+    'queuedOps': queue.accountOutbox.workCount,
+    'attention': queue.accountOutbox.strategies.values
+        .fold<int>(0, (sum, strategy) => sum + strategy.attentionCount),
     'queueError': '${queue.lastError}',
     'mediaJobs': [
       for (final job in c.read(cloudMediaUploadQueueProvider).jobs)

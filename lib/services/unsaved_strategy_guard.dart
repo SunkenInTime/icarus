@@ -157,14 +157,11 @@ Future<bool> _waitForCloudSync(
   while (DateTime.now().isBefore(deadline)) {
     final strategyId = ref.read(strategyProvider).strategyId;
     final saveState = ref.read(strategySaveStateProvider);
-    final queueState = ref.read(strategyOpQueueProvider);
     final mediaQueueState = ref.read(cloudMediaUploadQueueProvider);
     final mediaJobs = mediaQueueState.jobsForStrategy(strategyId);
     if (!saveState.hasPendingCloudSync &&
         !saveState.hasPendingMediaSync &&
         mediaJobs.isEmpty &&
-        queueState.pending.isEmpty &&
-        !queueState.isFlushing &&
         !mediaQueueState.isProcessing &&
         saveState.cloudSyncError == null &&
         saveState.mediaSyncErrorCount == 0) {
@@ -253,12 +250,10 @@ Future<LeaveAnswer> _guardCloudStrategyExit({
 
     final hasPendingSync = saveState.hasPendingCloudSync ||
         saveState.hasPendingMediaSync ||
-        hasPendingMediaJobs ||
-        queueState.pending.isNotEmpty;
+        hasPendingMediaJobs;
     final cloudError =
         saveState.cloudSyncError ?? queueState.lastError ?? outboxError;
-    final hasDurablePendingWork =
-        queueState.pending.isNotEmpty || hasPendingMediaJobs;
+    final hasDurablePendingWork = hasPendingMediaJobs;
     final hasUncommittedMediaReferences = mediaJobs.any(
       (job) => !job.referenceDurable,
     );
@@ -291,8 +286,6 @@ Future<LeaveAnswer> _guardCloudStrategyExit({
       'pendingCloud=${saveState.hasPendingCloudSync} '
       'pendingMedia=${saveState.hasPendingMediaSync} '
       'mediaErrors=${saveState.mediaSyncErrorCount} '
-      'opPending=${queueState.pending.length} '
-      'opFlushing=${queueState.isFlushing} '
       'mediaJobs=${mediaQueueState.jobs.length} '
       'mediaProcessing=${mediaQueueState.isProcessing} '
       'auth=${authState.isAuthenticated} '
@@ -318,8 +311,7 @@ Future<LeaveAnswer> _guardCloudStrategyExit({
       return Leave(asked);
     }
 
-    if ((queueState.isFlushing || mediaQueueState.isProcessing) &&
-        cloudError == null) {
+    if (mediaQueueState.isProcessing && cloudError == null) {
       AppErrorReporter.reportInfo(
         'Cloud exit guard waiting for active op flush: '
         'strategy=${strategyState.strategyId}',
@@ -351,8 +343,7 @@ Future<LeaveAnswer> _guardCloudStrategyExit({
         mediaErrorCount: saveState.mediaSyncErrorCount,
         canLeaveWithDurableWork: canLeaveWithDurableWork,
         hasUnreadableSavedWork: hasUnreadableSavedWork,
-        hasRefusedWork: queueState.attentionByEntityKey.isNotEmpty,
-        hasPausedWork: queueState.pausedByEntityKey.isNotEmpty,
+        hasRefusedWork: false,
       ),
       allowLeaveAnyway: canLeaveWithDurableWork,
       showRetryAuth: authState.hasActiveAuthIncident,
@@ -486,7 +477,6 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
               canLeaveWithDurableWork: canLeaveWithDurableWork,
               hasUnreadableSavedWork: hasUnreadableSavedWork,
               hasRefusedWork: ahead is StoreNeedsUser,
-              hasPausedWork: false,
             ),
       allowLeaveAnyway: canLeaveWithDurableWork,
       offersRetrySync: !held,
@@ -517,7 +507,6 @@ String _cloudSyncBlockedMessage({
   required bool canLeaveWithDurableWork,
   required bool hasUnreadableSavedWork,
   required bool hasRefusedWork,
-  required bool hasPausedWork,
 }) {
   final base = !isConnected
       ? l10n.unsavedGuardOffline
@@ -533,10 +522,6 @@ String _cloudSyncBlockedMessage({
     // Refused work waits for the user's choice; nothing retries it.
     if (hasRefusedWork) {
       return l10n.unsavedGuardLeaveChooseLater(base);
-    }
-    // Paused work is sent again only when the user retries it.
-    if (hasPausedWork) {
-      return l10n.unsavedGuardLeaveRetryFromButton(base);
     }
     return l10n.unsavedGuardLeaveRetriesLater(base);
   }
