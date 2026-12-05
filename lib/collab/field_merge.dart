@@ -1,86 +1,13 @@
 import 'package:icarus/collab/canonical_json.dart';
 import 'package:icarus_library/icarus_library.dart'
-    show ElementKind, elementIdentityKeys, fieldGroups;
+    show ElementKind, FieldMerge, elementIdentityKeys, fieldGroups, placeField;
 
-/// What a patch merged by field changed (see docs/collaborative-editing.md):
-/// the server writes only [fields] of the op's payload onto the row as it is
-/// now, so a teammate's change to another field stays.
-///
-/// [base] holds each field's value as the client last saw it, keyed by
-/// field; a field absent then has no entry. It is sent only with work that
-/// did not stay connected from when it was made until it was sent, so the
-/// server can refuse an edit that collides with a teammate's change made
-/// meanwhile (see [withoutBase]).
-final class FieldMerge {
-  const FieldMerge({required this.fields, this.base});
-
-  final List<String> fields;
-  final Map<String, Object?>? base;
-
-  /// This merge as sent by a client that stayed connected: last writer wins.
-  FieldMerge withoutBase() => FieldMerge(fields: fields);
-
-  /// This merge with [field]'s base set to [value] ([present] false: the
-  /// field was absent), for every field in [values].
-  FieldMerge withBaseValues(
-    Map<String, ({bool present, Object? value})> values,
-  ) {
-    final base = this.base;
-    if (base == null) return this;
-    final next = <String, Object?>{};
-    for (final field in fields) {
-      final entry = values[field];
-      if (entry != null) {
-        if (entry.present) next[field] = entry.value;
-      } else if (base.containsKey(field)) {
-        next[field] = base[field];
-      }
-    }
-    return FieldMerge(fields: fields, base: next);
-  }
-
-  Map<String, dynamic> toJson() => {
-        'fields': fields,
-        if (base case final base?)
-          'base': [
-            for (final field in fields)
-              {
-                'field': field,
-                if (base.containsKey(field)) 'value': base[field],
-              },
-          ],
-      };
-
-  static FieldMerge? fromJson(Object? json) {
-    if (json is! Map) return null;
-    final fields = [
-      for (final field in json['fields'] as List? ?? const []) field as String,
-    ];
-    final base = json['base'];
-    return FieldMerge(
-      fields: fields,
-      base: base is List
-          ? {
-              for (final entry in base.cast<Map>())
-                if (entry.containsKey('value'))
-                  entry['field'] as String: entry['value'],
-            }
-          : null,
-    );
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      other is FieldMerge && cloudJsonEquivalent(toJson(), other.toJson());
-
-  @override
-  int get hashCode => canonicalCloudJsonEncode(toJson()).hashCode;
-}
+export 'package:icarus_library/icarus_library.dart' show FieldMerge;
 
 /// The merge field naming a row's place (its sortIndex) rather than its
 /// payload. A merged patch always carries its place; the server moves the
 /// row there only when its merge names this field.
-const placeMergeField = '@sortIndex';
+const placeMergeField = placeField;
 
 Map<String, Object?>? _dataOf(Object? payload) {
   if (payload is! Map) return null;
@@ -290,7 +217,7 @@ Map<String, dynamic>? payloadAtMergeBase(
   required bool lineup,
 }) {
   if (payload is! Map) return null;
-  final base = merge.base;
+  final base = merge.base?.toJson();
   if (base == null) return Map<String, dynamic>.from(payload);
   return _withFields(
     payload,

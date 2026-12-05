@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:icarus/collab/collab_models.dart' as app;
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
@@ -95,17 +94,7 @@ final class StoreStrategyParts {
         }
       }
       if (sent.isEmpty) return null;
-      final op = storeOpOf(app.StrategyPatchOp(
-        opId: const Uuid().v4(),
-        expectedStrategyRevision: row.revision,
-        payload: _payloadOf(sent),
-      ));
-      if (op == null) {
-        report('The map or theme of $strategyId did not read back as an op '
-            'the store takes; nothing was saved.');
-        tell(const NotSavedHereFace());
-        return HeldReason.storeRefused;
-      }
+      final op = _patchOf(sent, revision: row.revision);
       final AnsweredBatch result;
       try {
         result = await owned.store.commitEachAs(
@@ -179,22 +168,33 @@ final class StoreStrategyParts {
         null => null,
       };
 
-  static app.CloudPayload _payloadOf(Map<StrategyPart, PartSent> sent) => {
-        for (final step in sent.values)
-          ...switch (step.value) {
-            MapPart(:final mapData) => {'mapData': mapData},
-            ThemePart(:final profileId, :final palette) => {
-                if (profileId != null)
-                  'themeProfileId': profileId
-                else
-                  'clearThemeProfileId': true,
-                if (palette != null)
-                  'themeOverridePalette': palette
-                else
-                  'clearThemeOverridePalette': true,
-              },
-          },
-      };
+  static StrategyPatchOp _patchOf(
+    Map<StrategyPart, PartSent> sent, {
+    required int revision,
+  }) {
+    final map = sent[StrategyPart.map]?.value;
+    final theme = sent[StrategyPart.theme]?.value;
+    return StrategyPatchOp(
+      opId: const Uuid().v4(),
+      expectedStrategyRevision: revision,
+      mapData: map is MapPart ? map.mapData : null,
+      themeProfile: switch (theme) {
+        ThemePart(profileId: final profileId?) => SetValue(profileId),
+        ThemePart() => const ClearValue(),
+        _ => const KeepValue(),
+      },
+      themeOverridePalette: switch (theme) {
+        ThemePart(palette: final palette?) => SetValue(
+            switch (ThemePalette.decode(palette)) {
+              Read(:final value) => value,
+              CouldNotRead(:final problem) => throw FormatException(problem),
+            },
+          ),
+        ThemePart() => const ClearValue(),
+        _ => const KeepValue(),
+      },
+    );
+  }
 
   void _mark(PartMarks Function(PartMarks marks) change) =>
       _ownership.markParts(change);

@@ -555,7 +555,7 @@ final Map<String, _StepHandler> _storeSteps = {
             opId: const Uuid().v4(),
             elementPublicId: id,
             pagePublicId: pageId,
-            payload: payload,
+            payload: decodeElementPayload(payload),
             sortIndex: 1000,
           )
         else
@@ -564,7 +564,7 @@ final Map<String, _StepHandler> _storeSteps = {
             elementPublicId: id,
             pagePublicId: pageId,
             expectedElementRevision: existing.revision,
-            payload: payload,
+            payload: decodeElementPayload(payload),
           ),
       ],
     );

@@ -93,7 +93,6 @@ import 'package:icarus/strategy/store_page_commit.dart'
         UndoneWhy,
         faceOfHeld,
         pageChangeFaceOf,
-        storeOpOf,
         undoneWhyOf;
 import 'package:icarus/strategy/store_page_structure.dart';
 import 'package:icarus_library/icarus_library.dart' as store
@@ -1132,7 +1131,7 @@ class StrategyProvider extends Notifier<StrategyState> {
           check: check,
           holdsIt: holdsIt,
           lastSortIndex: lastSortIndex,
-          op: (sortIndex) => storeOpOf(op(pageId, sortIndex)),
+          op: (sortIndex) => op(pageId, sortIndex),
         );
     switch (change) {
       case PageChangeWritten():
@@ -1305,17 +1304,19 @@ class StrategyProvider extends Notifier<StrategyState> {
         opId: const Uuid().v4(),
         elementPublicId: copyId,
         pagePublicId: pageId,
-        payload: cloudElementPayload(
-          kind: element.kind,
-          data: {
-            ...element.data,
-            'id': copyId,
-            // A copied image shows its original's picture: nothing
-            // is copied or uploaded, and nothing waits on an upload
-            // still under way (see PlacedImage.assetId).
-            if (element.kind == 'image')
-              'assetId': element.data['assetId'] ?? widgetId,
-          },
+        payload: decodeElementPayload(
+          cloudElementPayload(
+            kind: element.kind,
+            data: {
+              ...element.data,
+              'id': copyId,
+              // A copied image shows its original's picture: nothing
+              // is copied or uploaded, and nothing waits on an upload
+              // still under way (see PlacedImage.assetId).
+              if (element.kind == 'image')
+                'assetId': element.data['assetId'] ?? widgetId,
+            },
+          ),
         ),
         sortIndex: sortIndex,
       );
@@ -1401,11 +1402,11 @@ class StrategyProvider extends Notifier<StrategyState> {
             last: live.map((group) => group.sortIndex).fold(-1, max),
           );
         },
-        op: (pageId, sortIndex) => LineupAddOp(
+        op: (pageId, sortIndex) => LineupGroupAddOp(
           opId: const Uuid().v4(),
           lineupPublicId: group.publicId,
           pagePublicId: pageId,
-          payload: group.payload,
+          payload: decodeLineupGroupPayload(group.payload),
           sortIndex: sortIndex,
         ),
       );

@@ -427,14 +427,18 @@ Future<MemoryDurableStrategyOutboxStore> _placedImageOp() async {
     accountId: 'account-a',
     strategyPublicId: 'strategy-a',
     entityKey: const EntitySyncKey.element('page-a', _imageId),
-    pending: const PendingOp(
+    pending: PendingOp(
       clientId: 'client-a',
       op: ElementAddOp(
         opId: 'place-image',
         elementPublicId: _imageId,
         pagePublicId: 'page-a',
         sortIndex: 0,
-        payload: {'id': _imageId},
+        payload: ElementPayload(
+          kind: ElementKind.image,
+          payloadVersion: 1,
+          data: const {'id': _imageId},
+        ),
       ),
     ),
     status: DurableOutboxStatus.queued,

@@ -3,6 +3,7 @@ import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/collab/field_merge.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
+import 'package:icarus_library/icarus_library.dart' show CouldNotRead, Read;
 
 Map<String, dynamic> _element(String kind, Map<String, dynamic> data,
         {int payloadVersion = 1}) =>
@@ -191,9 +192,9 @@ void main() {
   });
 
   group('FieldMerge', () {
-    const merge = FieldMerge(
-      fields: ['isAlly', 'lineUpID'],
-      base: {'isAlly': true},
+    final merge = FieldMerge(
+      fields: const ['isAlly', 'lineUpID'],
+      base: const {'isAlly': true},
     );
 
     test('round-trips through JSON, absent base values included', () {
@@ -202,66 +203,36 @@ void main() {
         {'field': 'isAlly', 'value': true},
         {'field': 'lineUpID'},
       ]);
-      expect(FieldMerge.fromJson(json), merge);
-    });
-
-    test('without its base sends none', () {
-      expect(merge.withoutBase().toJson().containsKey('base'), isFalse);
-    });
-
-    test('takes new base values for the fields given', () {
-      final moved = merge.withBaseValues({
-        'isAlly': (present: true, value: false),
-        'lineUpID': (present: true, value: 'spot'),
-      });
-      expect(moved.base, {'isAlly': false, 'lineUpID': 'spot'});
+      expect(
+        switch (FieldMerge.decode(json)) {
+          Read(:final value) => value,
+          CouldNotRead(:final problem) => fail(problem),
+        },
+        merge,
+      );
     });
   });
 
-  group('forSend', () {
+  group('durable merge round-trip', () {
     final patch = ElementPatchOp(
       opId: 'op',
       elementPublicId: 'agent-1',
       pagePublicId: 'page',
-      payload: _agent({'isAlly': false}),
+      payload: decodeElementPayload(_agent({'isAlly': false})),
       sortIndex: 3,
       expectedElementRevision: 2,
-      merge: const FieldMerge(fields: ['isAlly'], base: {'isAlly': true}),
-    );
-    const delete = ElementDeleteOp(
-      opId: 'op',
-      elementPublicId: 'agent-1',
-      pagePublicId: 'page',
-      expectedElementRevision: 2,
+      merge: FieldMerge(fields: const ['isAlly'], base: const {'isAlly': true}),
     );
 
-    test('live work wins as the last write', () {
-      expect(patch.forSend(live: true).merge?.base, isNull);
-      expect(
-        (delete.forSend(live: true) as ElementDeleteOp).lastWriterWins,
-        isTrue,
-      );
-    });
-
-    test('other work carries its base and a checked delete', () {
-      expect(patch.forSend(live: false).merge?.base, {'isAlly': true});
-      expect(
-        (delete.forSend(live: false) as ElementDeleteOp).lastWriterWins,
-        isFalse,
-      );
-    });
-
-    test('a merge survives the durable round trip and a new op id', () {
-      final restored = StrategyOp.fromJson(patch.toConvexJson());
+    test('a merge survives the durable round trip', () {
+      final restored = decodeStrategyOp(patch.toJson()) as ElementPatchOp;
       expect(restored.merge, patch.merge);
-      expect(restored.withOpId('other').merge, patch.merge);
-      expect((restored as ElementPatchOp).sortIndex, 3);
+      expect(restored.sortIndex, 3);
     });
 
     test('an op written before field merging reads with no merge', () {
-      final legacy = Map<String, dynamic>.from(patch.toConvexJson())
-        ..remove('merge');
-      expect(StrategyOp.fromJson(legacy).merge, isNull);
+      final legacy = Map<String, dynamic>.from(patch.toJson())..remove('merge');
+      expect((decodeStrategyOp(legacy) as ElementPatchOp).merge, isNull);
     });
   });
 
@@ -318,16 +289,19 @@ void main() {
         opId: 'op',
         elementPublicId: 'agent-1',
         pagePublicId: 'page',
-        payload: _agent(),
+        payload: decodeElementPayload(_agent()),
         sortIndex: 0,
         expectedElementRevision: 1,
-        merge: const FieldMerge(fields: ['isAlly'], base: {'isAlly': true}),
+        merge: FieldMerge(
+          fields: const ['isAlly'],
+          base: const {'isAlly': true},
+        ),
       );
       final whole = ElementPatchOp(
         opId: 'op',
         elementPublicId: 'agent-1',
         pagePublicId: 'page',
-        payload: _agent(),
+        payload: decodeElementPayload(_agent()),
         sortIndex: 0,
         expectedElementRevision: 1,
       );
@@ -336,7 +310,7 @@ void main() {
       expect(
           record(whole).toJson()['outboxVersion'], durableOutboxRecordVersion);
       final restored = DurableOutboxRecord.fromJson(record(merged).toJson());
-      expect(restored.pending.op.merge, merged.merge);
+      expect((restored.pending.op as ElementPatchOp).merge, merged.merge);
       expect(restored.latestServerPayload, {'kind': 'agent'});
     });
   });

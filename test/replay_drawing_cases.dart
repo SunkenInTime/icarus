@@ -667,7 +667,7 @@ void main() {
       final payloads = [
         for (final op in record.items)
           if (op is ElementAddOp &&
-              cloudPayloadData(op.payload)['elementType'] == 'drawing')
+              cloudPayloadData(op.payload.toJson())['elementType'] == 'drawing')
             op,
       ];
       expect(payloads, hasLength(2));
@@ -675,7 +675,7 @@ void main() {
       final read = [
         for (final op in payloads)
           DrawingProvider.fromJson(
-            jsonEncode([cloudPayloadData(op.payload)]),
+            jsonEncode([cloudPayloadData(op.payload.toJson())]),
           ).single,
       ];
       final free = read.whereType<FreeDrawing>().single;

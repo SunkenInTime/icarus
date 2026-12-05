@@ -60,7 +60,7 @@ final owner = Account('account-a');
 
 app.StrategyOp shippedRename(String opId) => app.StrategyPatchOp(
       opId: opId,
-      payload: const {'name': 'Renamed'},
+      name: 'Renamed',
       expectedStrategyRevision: 2,
     );
 

@@ -2,7 +2,6 @@ import 'package:icarus/collab/cloud_lineup_rows.dart'
     show isRetiredCloudLineupOp;
 import 'package:icarus/collab/cloud_sync_error_message.dart'
     show isIncompletePageCopyReason;
-import 'package:icarus/collab/collab_models.dart' as old;
 import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart'
     show EntitySyncKeyKind;
@@ -25,26 +24,12 @@ final class OldOpNotTranslated extends OldOpTranslation {
   final String why;
 }
 
-OldOpTranslation translateOldOp(old.StrategyOp op) {
+OldOpTranslation translateOldOp(StrategyOp op) {
   if (isRetiredCloudLineupOp(op)) {
     return OldOpNotTranslated('${op.type.wireName} ${op.opId} is a lineup in '
         'the cloud format from before one row per lineup');
   }
-  final Map<String, dynamic> wire;
-  try {
-    wire = op.toConvexJson();
-  } catch (error) {
-    return OldOpNotTranslated('${op.type.wireName} ${op.opId} did not encode: '
-        '$error');
-  }
-  return switch (StrategyOp.decode(wire)) {
-    Read(:final value) when value.opId == op.opId => OldOpTranslated(value),
-    Read(:final value) => OldOpNotTranslated(
-        '${op.type.wireName} ${op.opId} read back as ${value.opId}'),
-    CouldNotRead(:final problem) => OldOpNotTranslated(
-        '${op.type.wireName} ${op.opId} is not an op the store takes: '
-        '$problem'),
-  };
+  return OldOpTranslated(op);
 }
 
 sealed class OldRecordTranslation {
@@ -63,11 +48,11 @@ final class OldRecordNotTranslated extends OldRecordTranslation {
   final String why;
 }
 
-old.StrategyOp _behind(old.StrategyOp predecessor, old.StrategyOp successor) =>
+StrategyOp _behind(StrategyOp predecessor, StrategyOp successor) =>
     switch ((predecessor, successor)) {
       (
-        old.ElementAddOp(:final expectedElementRevision),
-        old.ElementAddOp(
+        ElementAddOp(:final expectedElementRevision),
+        ElementAddOp(
           :final opId,
           :final elementPublicId,
           :final pagePublicId,
@@ -75,7 +60,7 @@ old.StrategyOp _behind(old.StrategyOp predecessor, old.StrategyOp successor) =>
           :final sortIndex,
         ),
       ) =>
-        old.ElementPatchOp(
+        ElementPatchOp(
           opId: opId,
           elementPublicId: elementPublicId,
           pagePublicId: pagePublicId,
@@ -84,8 +69,8 @@ old.StrategyOp _behind(old.StrategyOp predecessor, old.StrategyOp successor) =>
           expectedElementRevision: (expectedElementRevision ?? 0) + 1,
         ),
       (
-        old.LineupAddOp(:final expectedLineupRevision),
-        old.LineupAddOp(
+        LineupGroupAddOp(:final expectedLineupRevision),
+        LineupGroupAddOp(
           :final opId,
           :final lineupPublicId,
           :final pagePublicId,
@@ -93,7 +78,7 @@ old.StrategyOp _behind(old.StrategyOp predecessor, old.StrategyOp successor) =>
           :final sortIndex,
         ),
       ) =>
-        old.LineupPatchOp(
+        LineupGroupPatchOp(
           opId: opId,
           lineupPublicId: lineupPublicId,
           pagePublicId: pagePublicId,
@@ -105,6 +90,12 @@ old.StrategyOp _behind(old.StrategyOp predecessor, old.StrategyOp successor) =>
     };
 
 OldRecordTranslation translateOldRecord(DurableOutboxRecord record) {
+  if (record.isRetiredLineup) {
+    return OldRecordNotTranslated(
+      '${record.pending.op.opId} is a lineup in the cloud format from '
+      'before one row per lineup',
+    );
+  }
   final ops = <StrategyOp>[];
   for (final op in [
     record.pending.op,
@@ -142,7 +133,7 @@ List<DurableOutboxRecord> inRecordOrder(Iterable<DurableOutboxRecord> records) {
   }
   final addOf = {
     for (final record in ordered)
-      if (record.pending.op case old.PageAddOp(:final pagePublicId))
+      if (record.pending.op case PageAddOp(:final pagePublicId))
         pagePublicId: record,
   };
   final placed = <DurableOutboxRecord>[];
@@ -369,10 +360,13 @@ final class OldWorkMover {
     final copyLanded = <DurableOutboxRecord>{};
     for (final record in [...moving]) {
       if ((record.pending.op, sentByAnOlderBuild(record))
-          case (old.PageAddOp(copyContentFromPagePublicId: _?), true)) {
+          case (
+            PageAddOp(:final pagePublicId, copyContentFromPagePublicId: _?),
+            true
+          )) {
         switch (await store.readPage(
           strategyPublicId,
-          record.pending.op.pagePublicId!,
+          pagePublicId,
         )) {
           case Found() when record.successorPending != null:
             copyLanded.add(record);
@@ -388,7 +382,7 @@ final class OldWorkMover {
             );
           case NotRead(:final failure):
             return OldWorkWaits('the store could not read page '
-                '${record.pending.op.pagePublicId}: $failure');
+                '$pagePublicId: $failure');
         }
       }
     }
@@ -398,11 +392,11 @@ final class OldWorkMover {
       if (copyLanded.contains(record)) continue;
       final op = record.pending.op;
       final (page, seenThen) = switch (op) {
-        old.PageAddOp(:final copyContentFromPagePublicId?) => (
+        PageAddOp(:final copyContentFromPagePublicId?) => (
             copyContentFromPagePublicId,
             null,
           ),
-        old.PageDeleteOp(:final pagePublicId) when record.seenPage != null => (
+        PageDeleteOp(:final pagePublicId) when record.seenPage != null => (
             pagePublicId,
             record.seenPage,
           ),

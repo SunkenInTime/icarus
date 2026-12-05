@@ -42,16 +42,11 @@ MovedToCloud movedToCloud(StrategyData strategy, StrategyRowSet mine) {
     appendMovedPageOps(ops, page, cloudPageId: page.id, ids: ids);
   }
   for (final op in ops) {
-    final decoded = StrategyOp.decode(op.toConvexJson());
-    final read = switch (decoded) {
-      Read(:final value) => value,
-      CouldNotRead(:final problem) => throw TestFailure(problem),
-    };
-    switch (applyOp(rows, read)) {
+    switch (applyOp(rows, op)) {
       case OpApplied(rows: final written):
         rows = rows.withRows(written);
       case final other:
-        throw TestFailure('${op.toConvexJson()['type']}: $other');
+        throw TestFailure('${op.type.wireName}: $other');
     }
   }
   return MovedToCloud(rows, ids);

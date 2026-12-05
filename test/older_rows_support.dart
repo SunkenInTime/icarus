@@ -316,19 +316,19 @@ Map<String, Object?> oldQueueOpShape(StrategyOp op) => jsonDecode(jsonEncode(
           :final expectedElementRevision
         ) =>
           {
-            'payload': payload,
+            'payload': payload?.toJson(),
             'mergeFields': merge?.fields,
-            'mergeBase': merge?.base,
+            'mergeBase': merge?.base?.toJson(),
             'sortIndex': sortIndex,
             'expectedRevision': expectedElementRevision,
           },
-        PageContentPatchOp(
+        PageSettingsPatchOp(
           :final settings,
-          :final expectedPageContentRevision
+          :final expectedPageSettingsRevision
         ) =>
           {
-            'payload': {'settings': settings},
-            'expectedRevision': expectedPageContentRevision,
+            'payload': {'settings': settings.toJson()},
+            'expectedRevision': expectedPageSettingsRevision,
           },
         _ => {'op': op.runtimeType.toString()},
       },

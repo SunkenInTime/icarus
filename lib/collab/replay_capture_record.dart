@@ -162,7 +162,7 @@ class ReplayCaptureRecord {
         for (final op in items)
           landedItemOpIds.contains(op.opId)
               ? op
-              : StrategyOp.fromJson({...op.toConvexJson(), 'opId': uuid.v4()}),
+              : decodeStrategyOp({...op.toJson(), 'opId': uuid.v4()}),
       ],
       uncertain: false,
       clearFailure: true,
@@ -187,7 +187,7 @@ class ReplayCaptureRecord {
         'isAttack': isAttack,
         'settings': settings,
         'pageOpId': pageOpId,
-        'items': [for (final op in items) op.toConvexJson()],
+        'items': [for (final op in items) op.toJson()],
         'pageLanded': pageLanded,
         'landedItemOpIds': landedItemOpIds.toList(),
         'uncertain': uncertain,
@@ -222,7 +222,7 @@ class ReplayCaptureRecord {
       pageOpId: json['pageOpId'] as String,
       items: [
         for (final op in json['items'] as List)
-          StrategyOp.fromJson(Map<String, dynamic>.from(op as Map)),
+          decodeStrategyOp(Map<String, dynamic>.from(op as Map)),
       ],
       pageLanded: json['pageLanded'] as bool,
       landedItemOpIds: {
