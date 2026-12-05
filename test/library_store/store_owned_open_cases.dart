@@ -87,7 +87,7 @@ import 'package:icarus_library/icarus_library.dart' as store
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 import '../opens_now_support.dart';
-import 'cloud_sender_live_test.dart' show LivePageServer, stampOf, theList;
+import 'cloud_sender_live_cases.dart' show LivePageServer, stampOf, theList;
 import '../older_rows_support.dart';
 import 'live_pages.dart' show elementFrom, jsonOf;
 import 'sender_world.dart';

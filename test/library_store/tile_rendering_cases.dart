@@ -18,7 +18,7 @@ import 'package:icarus_library/icarus_library.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../library_rows/generated_strategies.dart';
-import 'store_corpus_test.dart' show corpusLibrary, corpusVariable, storesIn;
+import 'store_corpus_cases.dart' show corpusLibrary, corpusVariable, storesIn;
 import 'tile_parity.dart';
 
 Future<List<String>> _drawnTile(

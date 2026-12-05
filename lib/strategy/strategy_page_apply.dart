@@ -60,7 +60,10 @@ Future<void> applyStrategyEditorPageData(
   }
   ref.read(canvasShowsProvider.notifier).shown(strategyId, data.pageId);
 
+  var disposed = false;
+  ref.onDispose(() => disposed = true);
   WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (disposed) return;
     ref
         .read(drawingProvider.notifier)
         .rebuildAllPaths(CoordinateSystem.instance);

@@ -1209,68 +1209,32 @@ Outcome? runSeed(
 }
 
 void main() {
-  test('the loop keeps its promises through $seeds random runs', () {
+  test('the loop keeps its promises through a fast random sample', () {
     final found = <String>[];
-    var ran = 0;
-    for (var seed = from; seed < seeds; seed++) {
-      ran++;
+    for (var seed = 0; seed < 16; seed++) {
       runSeed(seed, found: found);
       if (found.isNotEmpty) break;
     }
-    expect(
-      ran,
-      greaterThan(0),
-      reason:
-          'SENDER_MODEL_FROM=$from is at or past SENDER_MODEL_SEEDS=$seeds, '
-          'so no seed ran',
-    );
     expect(found, isEmpty);
-    printOnFailure('$stampsMade');
-    if (from == 0 && seeds >= 480) {
-      for (final MapEntry(key: shape, value: least) in const {
-        'a stamp at the snapshot already held': 1300,
-        'a new snapshot at the same time': 1190,
-        'a second client in one run': 420,
-        'time went back on a new connection': 100,
-        'an answer at the last snapshot the client applied': 130,
-        'an answer before any state was applied': 10,
-        'a stamp at the snapshot held from before a reconnect': 70,
-        'a read before any state was applied': 225,
-        'an answer stamped on the connection before a reconnect': 31,
-      }.entries) {
-        expect(stampsMade[shape] ?? 0, greaterThan(least), reason: shape);
-      }
-    }
   });
 
   test(
-      'the loop keeps its promises through $faultSeeds random runs where the '
+      'the loop keeps its promises through a fast fault sample where the '
       'connection lookup throws or never answers and the server deletes a '
       'strategy', () {
     final found = <String>[];
-    for (var seed = 0; seed < faultSeeds; seed++) {
+    for (var seed = 0; seed < 8; seed++) {
       runSeed(seed, found: found, serverFaults: true);
       if (found.isNotEmpty) break;
     }
     expect(found, isEmpty);
-    printOnFailure('$faultsHit');
-    if (faultSeeds >= 160) {
-      for (final MapEntry(key: fault, value: least) in const {
-        'a lookup that threw': 15,
-        'a lookup that never answered': 15,
-        'a strategy deleted on the server': 80,
-        'a deleted strategy shown as deleted': 40,
-      }.entries) {
-        expect(faultsHit[fault] ?? 0, greaterThan(least), reason: fault);
-      }
-    }
   });
 
   test(
-      'the same schedule with ConnectionLost always dropped and never dropped '
+      'a fast sample with ConnectionLost always dropped and never dropped '
       'ends the same way', () {
     final found = <String>[];
-    for (var seed = 0; seed < 40; seed++) {
+    for (var seed = 0; seed < 6; seed++) {
       final kept = runSeed(seed, dropLost: false, found: found);
       final dropped = runSeed(seed, dropLost: true, found: found);
       if (kept != null && dropped != null) {
@@ -1288,4 +1252,96 @@ void main() {
     }
     expect(found, isEmpty);
   });
+
+  test(
+    'the loop keeps its promises through $seeds random runs',
+    tags: 'stress',
+    () {
+      stampsMade.clear();
+      final found = <String>[];
+      var ran = 0;
+      for (var seed = from; seed < seeds; seed++) {
+        ran++;
+        runSeed(seed, found: found);
+        if (found.isNotEmpty) break;
+      }
+      expect(
+        ran,
+        greaterThan(0),
+        reason:
+            'SENDER_MODEL_FROM=$from is at or past SENDER_MODEL_SEEDS=$seeds, '
+            'so no seed ran',
+      );
+      expect(found, isEmpty);
+      printOnFailure('$stampsMade');
+      if (from == 0 && seeds >= 480) {
+        for (final MapEntry(key: shape, value: least) in const {
+          'a stamp at the snapshot already held': 1300,
+          'a new snapshot at the same time': 1190,
+          'a second client in one run': 420,
+          'time went back on a new connection': 100,
+          'an answer at the last snapshot the client applied': 130,
+          'an answer before any state was applied': 10,
+          'a stamp at the snapshot held from before a reconnect': 70,
+          'a read before any state was applied': 225,
+          'an answer stamped on the connection before a reconnect': 31,
+        }.entries) {
+          expect(stampsMade[shape] ?? 0, greaterThan(least), reason: shape);
+        }
+      }
+    },
+  );
+
+  test(
+    'the loop keeps its promises through $faultSeeds random runs where the '
+    'connection lookup throws or never answers and the server deletes a '
+    'strategy',
+    tags: 'stress',
+    () {
+      faultsHit.clear();
+      final found = <String>[];
+      for (var seed = 0; seed < faultSeeds; seed++) {
+        runSeed(seed, found: found, serverFaults: true);
+        if (found.isNotEmpty) break;
+      }
+      expect(found, isEmpty);
+      printOnFailure('$faultsHit');
+      if (faultSeeds >= 160) {
+        for (final MapEntry(key: fault, value: least) in const {
+          'a lookup that threw': 15,
+          'a lookup that never answered': 15,
+          'a strategy deleted on the server': 80,
+          'a deleted strategy shown as deleted': 40,
+        }.entries) {
+          expect(faultsHit[fault] ?? 0, greaterThan(least), reason: fault);
+        }
+      }
+    },
+  );
+
+  test(
+    'the same schedule with ConnectionLost always dropped and never dropped '
+    'ends the same way',
+    tags: 'stress',
+    () {
+      final found = <String>[];
+      for (var seed = 0; seed < 40; seed++) {
+        final kept = runSeed(seed, dropLost: false, found: found);
+        final dropped = runSeed(seed, dropLost: true, found: found);
+        if (kept != null && dropped != null) {
+          if (kept.applied.length != dropped.applied.length ||
+              !kept.applied.containsAll(dropped.applied) ||
+              kept.queued.length != dropped.queued.length ||
+              !kept.queued.containsAll(dropped.queued) ||
+              kept.landed.length != dropped.landed.length ||
+              !kept.landed.containsAll(dropped.landed)) {
+            found.add('seed $seed ends differently: kept $kept, dropped '
+                '$dropped');
+          }
+        }
+        if (found.isNotEmpty) break;
+      }
+      expect(found, isEmpty);
+    },
+  );
 }

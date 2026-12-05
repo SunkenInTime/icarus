@@ -513,6 +513,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       Error.throwWithStackTrace(error, stackTrace);
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_disposed) return;
       final currentTransition = ref.read(transitionProvider);
       if (currentTransition.phase != PageTransitionPhase.preparing ||
           currentTransition.sourcePageId != sourcePageId ||

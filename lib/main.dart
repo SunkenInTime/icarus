@@ -9,7 +9,6 @@ import 'package:icarus/config/cloud_startup.dart';
 import 'package:icarus/config/drive_build.dart';
 import 'package:icarus/dev/drive/drive.dart';
 import 'package:icarus/config/platform_policy.dart';
-import 'package:custom_mouse_cursor/custom_mouse_cursor.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb, kReleaseMode;
 import 'package:flutter/material.dart';

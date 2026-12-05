@@ -22,7 +22,7 @@ import 'package:icarus/services/app_error_reporter.dart';
 
 import 'library_rows/generated_strategies.dart';
 import 'library_store/unit_harness.dart';
-import 'navigation_geometry_provider_test.dart' show navigationFixture;
+import 'navigation_geometry_provider_cases.dart' show navigationFixture;
 import 'opens_now_support.dart';
 
 final class _SignedOut extends AuthProvider {

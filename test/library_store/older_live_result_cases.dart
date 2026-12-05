@@ -5,7 +5,7 @@ import 'package:icarus/library_store/sender_store.dart';
 import 'package:icarus/collab/store_batch.dart';
 import 'package:icarus_library/icarus_library.dart';
 
-import 'cloud_sender_live_test.dart'
+import 'cloud_sender_live_cases.dart'
     show
         liveList,
         listReads,

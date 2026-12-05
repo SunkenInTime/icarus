@@ -138,7 +138,7 @@ import 'package:toastification/toastification.dart';
 
 import '../collab/strategy_copy_fixtures.dart' show imageRow;
 import '../opens_now_support.dart';
-import 'cloud_sender_live_test.dart' show LivePageServer, stampOf, theList;
+import 'cloud_sender_live_cases.dart' show LivePageServer, stampOf, theList;
 import 'live_pages.dart' show elementFrom, openPage, remotePageOf;
 import 'sender_world.dart';
 import 'server_fixtures.dart' show pageId, servedAccount, strategyId;

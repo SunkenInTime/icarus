@@ -1,6 +1,6 @@
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
-import 'navigation_geometry_test.dart' as fixture;
+import 'navigation_geometry_cases.dart' as fixture;
 
 void main() {
   test('sheet labels follow the selected floor and its same-height approach',

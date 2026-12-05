@@ -6,7 +6,7 @@ import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/view_cone/svg_height_visibility.dart';
 
-import 'svg_height_visibility_test.dart' show data, rectangle, wall;
+import 'svg_height_visibility_cases.dart' show data, rectangle, wall;
 
 Map<String, dynamic> _floor(List<double> ring) => {
       'id': 'floor',

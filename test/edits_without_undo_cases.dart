@@ -39,8 +39,14 @@ void main() {
     );
     appProviderContainer = container;
   });
+  tearDownAll(() {
+    container.dispose();
+  });
   setUp(() async => openUnitHive());
-  tearDown(closeUnitHive);
+  tearDown(() async {
+    container.read(strategyProvider.notifier).cancelPendingSave();
+    await closeUnitHive();
+  });
 
   var opened = 0;
   Future<String> open() async {

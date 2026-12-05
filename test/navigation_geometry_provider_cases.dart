@@ -16,7 +16,7 @@ import 'package:icarus/page_transition/navigation_geometry_map.dart';
 import 'package:icarus/providers/navigation_geometry_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 
-import 'navigation_geometry_test.dart' show mesh, rect;
+import 'navigation_geometry_cases.dart' show mesh, rect;
 
 Map<String, dynamic> navigationFixture() => {
       'schemaVersion': 1,
