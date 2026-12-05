@@ -223,7 +223,7 @@ class StrategyLibraryActions {
     String strategyID,
     String newName, {
     required StrategySource source,
-    bool isOpenCloudStrategy = false,
+    bool Function()? isOpenCloudStrategy,
     void Function(String newName)? onRenamed,
   }) async {
     if (source == StrategySource.cloud) {
@@ -231,7 +231,7 @@ class StrategyLibraryActions {
         return const StrategyNotRenamedAndTold();
       }
       try {
-        final shell = isOpenCloudStrategy
+        final shell = (isOpenCloudStrategy?.call() ?? false)
             ? _ref.read(remoteEditorSnapshotProvider).valueOrNull?.shell
             : await _ref
                 .read(convexStrategyRepositoryProvider)
@@ -251,7 +251,7 @@ class StrategyLibraryActions {
         if (!handled) rethrow;
         return const StrategyNotRenamedAndTold();
       }
-      if (isOpenCloudStrategy) {
+      if (isOpenCloudStrategy?.call() ?? false) {
         onRenamed?.call(newName);
         await _ref.read(remoteEditorSnapshotProvider.notifier).refresh();
       } else {

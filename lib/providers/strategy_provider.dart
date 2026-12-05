@@ -2062,7 +2062,8 @@ class StrategyProvider extends Notifier<StrategyState> {
           strategyID,
           newName,
           source: resolvedSource,
-          isOpenCloudStrategy: state.strategyId == strategyID &&
+          isOpenCloudStrategy: () =>
+              state.strategyId == strategyID &&
               state.source == StrategySource.cloud,
           onRenamed: (name) {
             if (state.strategyId == strategyID) {
