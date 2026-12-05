@@ -20,6 +20,17 @@ import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/remote_page_merge.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 
+final _disposedRefs = Expando<List<bool>>('strategyPageApplyDisposed');
+
+List<bool> _disposalFlagFor(Ref ref) {
+  final existing = _disposedRefs[ref];
+  if (existing != null) return existing;
+  final flag = [false];
+  _disposedRefs[ref] = flag;
+  ref.onDispose(() => flag[0] = true);
+  return flag;
+}
+
 Future<void> applyStrategyEditorPageData(
   Ref ref,
   StrategyEditorPageData data, {
@@ -60,10 +71,9 @@ Future<void> applyStrategyEditorPageData(
   }
   ref.read(canvasShowsProvider.notifier).shown(strategyId, data.pageId);
 
-  var disposed = false;
-  ref.onDispose(() => disposed = true);
+  final disposed = _disposalFlagFor(ref);
   WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (disposed) return;
+    if (disposed[0]) return;
     ref
         .read(drawingProvider.notifier)
         .rebuildAllPaths(CoordinateSystem.instance);

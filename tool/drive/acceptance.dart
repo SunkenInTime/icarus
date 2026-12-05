@@ -313,37 +313,44 @@ Future<int> _accept(Map<String, String> options) async {
 
   out.createSync(recursive: true);
   final fixtures = <String, Directory>{};
+  final fixtureEnv = <String, String>{};
   for (final fixture in {
     for (final name in chosen)
       if (starts[name]!.fixture case final fixture?) fixture,
   }) {
     final folder = Directory('${out.path}/fixtures/$fixture')
       ..createSync(recursive: true);
-    stdout.writeln('writing fixture $fixture');
+    fixtures[fixture] = folder;
+    fixtureEnv[fixture] = folder.path;
+  }
+  if (fixtureEnv.isNotEmpty) {
+    final names = fixtureEnv.keys.toList()..sort();
+    stdout.writeln('writing fixtures ${names.join(', ')}');
     final written = await Process.run(
       'flutter',
       ['test', 'test/library_store/drive_fixtures_test.dart'],
       workingDirectory: repo.path,
-      environment: {fixture: folder.path},
+      environment: fixtureEnv,
       runInShell: Platform.isWindows,
     );
     if (written.exitCode != 0) {
       stderr
-        ..writeln('the fixture $fixture was not written:')
+        ..writeln('the fixtures ${names.join(', ')} were not written:')
         ..writeln(written.stdout)
         ..writeln(written.stderr);
       return 2;
     }
-    fixtures[fixture] = folder;
   }
 
   final results = File('${out.path}/results.txt');
   final outcomes = <String, _Outcome>{};
+  final elapsedMs = <String, int>{};
   var next = 0;
   Future<void> worker() async {
     while (next < chains.length) {
       final chain = chains[next++];
       for (final name in chain) {
+        final started = Stopwatch()..start();
         final start = starts[name]!;
         final hiveStore = switch (start) {
           _Start(:final after?) => '${out.path}/$after/store-main',
@@ -424,9 +431,12 @@ Future<int> _accept(Map<String, String> options) async {
               if (line.contains('the Hive library file')) line.trim(),
           ].join('; '),
         );
+        started.stop();
+        elapsedMs[name] = started.elapsedMilliseconds;
         outcomes[name] = outcome;
-        final line = '$name ${outcome.clean ? 'CLEAN' : 'NOT CLEAN'}: '
-            '${outcome.line}';
+        final seconds = (started.elapsedMilliseconds / 1000).toStringAsFixed(1);
+        final line = '$name ${outcome.clean ? 'CLEAN' : 'NOT CLEAN'} '
+            '(${seconds}s): ${outcome.line}';
         results.writeAsStringSync('$line\n', mode: FileMode.append);
         stdout.writeln(line);
       }
@@ -455,6 +465,10 @@ Future<int> _accept(Map<String, String> options) async {
     'scripts': run,
     'clean': clean,
     'failing': failing,
+    'elapsedMs': {
+      for (final name in run)
+        if (elapsedMs[name] case final ms?) name: ms,
+    },
   }));
   stdout.writeln(report);
   return failing.isEmpty ? 0 : 1;

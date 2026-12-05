@@ -419,7 +419,6 @@ void _logReports(ProviderContainer c) {
 }
 
 Future<void> _play(DriveHost host) async {
-  await Future<void>.delayed(const Duration(seconds: 6));
   final List<Object?> steps;
   try {
     steps = jsonDecode(await host.readScript()) as List;
@@ -433,7 +432,7 @@ Future<void> _play(DriveHost host) async {
     host.quit(0);
     return;
   }
-  _log('RUN $_runId ${host.script}');
+  _log('RUN $_runId ${host.script} mode=${kReleaseMode ? 'release' : 'debug'}');
   _logReports(appProviderContainer);
   if (DriveHost.desktop) windowManager.addListener(_CloseAsked());
   _countLibraryBoxEvents();
@@ -1597,7 +1596,7 @@ Future<void> _tap(
       PointerUpEvent(pointer: pointer, kind: kind, position: at),
     );
   }
-  await Future<void>.delayed(const Duration(milliseconds: 500));
+  await Future<void>.delayed(const Duration(milliseconds: 300));
   await _frames();
 }
 
@@ -2614,7 +2613,7 @@ Future<void> _run(Map<String, dynamic> step) async {
     case 'resize':
       final wh = (value as List).cast<num>();
       await windowManager.setSize(Size(wh[0].toDouble(), wh[1].toDouble()));
-      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
       await _frames();
     case 'addAgent':
       final id = value as String;

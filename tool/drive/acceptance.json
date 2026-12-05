@@ -7,10 +7,15 @@
     "paste-while-busy": "the clipboard step puts a picture on the Windows clipboard",
     "captions-write-in-place": "it waits for a helper to type into the app",
     "spawn-barriers-all-maps": "growing the window to 2400x1350 crashes the Linux engine",
+    "door-old-build-1-new": "stage 1 of the old-build compatibility chain whose later stages run only on Windows against a released build",
     "door-old-build-2-old": "it opens the library in a released build, which is built for Windows",
     "door-old-build-3-new": "it follows door-old-build-2-old",
+    "wall-old-build-1-new": "stage 1 of the old-build compatibility chain whose later stages run only on Windows against a released build",
     "wall-old-build-2-old": "it opens the library in a released build, which is built for Windows",
     "wall-old-build-3-new": "it follows wall-old-build-2-old",
+    "first-frame": "every driver run already logs FIRSTFRAME before step 1; run explicitly when benchmarking startup",
+    "open-time-dense-local": "a timing pass (12 opens of a 3,000-item page) judged on the Windows PC; page-switch-restore-local still checks 3,000-item open/switch correctness on Linux",
+    "page-switch-window-local": "a timing pass (40 page switches on 300 and 3,000 items) judged on the Windows PC; page-switch-restore-local still checks 3,000-item open/switch correctness on Linux",
     "page-take-budget": "a timing budget set on the PC; this box runs the cloud store's take slower"
   },
   "starts": {
@@ -90,10 +95,13 @@
   "notOnWindows": {
     "speed-local": "a timing pass run by hand on the PC (README, Repeating the speed check), not part of the acceptance set: its numbers mean nothing on a shared runner, and its 3,000-item page switches would add minutes to every run",
     "speed-switch-local": "a timing pass run by hand on the PC (README, Repeating the speed check), not part of the acceptance set: its numbers mean nothing on a shared runner, and its 3,000-item page switches would add minutes to every run",
+    "door-old-build-1-new": "stage 1 of the old-build compatibility chain; run explicitly with stages 2 and 3 against a released build",
     "door-old-build-2-old": "it opens the library in the released build before this one, which this run does not have",
     "door-old-build-3-new": "it follows door-old-build-2-old",
+    "wall-old-build-1-new": "stage 1 of the old-build compatibility chain; run explicitly with stages 2 and 3 against a released build",
     "wall-old-build-2-old": "it opens the library in the released build before this one, which this run does not have",
     "wall-old-build-3-new": "it follows wall-old-build-2-old",
+    "first-frame": "every driver run already logs FIRSTFRAME before step 1; run explicitly when benchmarking startup",
     "captions-write-in-place": "it waits for a helper to type into the app"
   },
   "closesTheApp": [
