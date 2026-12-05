@@ -36,7 +36,6 @@ import '../square_icon_counter_rotation_cases.dart' as c_32;
 import '../steel_garden_size_cases.dart' as c_33;
 import '../tactical_chart_navigation_cases.dart' as c_34;
 import '../tool_preference_persistence_cases.dart' as c_35;
-import '../update_checker_cases.dart' as c_36;
 import '../welcome_tour_cases.dart' as c_37;
 import '../world_based_media_sizing_cases.dart' as c_38;
 import '../youtube_handler_cases.dart' as c_39;
@@ -78,7 +77,6 @@ void main() {
   suiteGroup('steel_garden_size', c_33.main);
   suiteGroup('tactical_chart_navigation', c_34.main);
   suiteGroup('tool_preference_persistence', c_35.main);
-  suiteGroup('update_checker', c_36.main);
   suiteGroup('welcome_tour', c_37.main);
   suiteGroup('world_based_media_sizing', c_38.main);
   suiteGroup('youtube_handler', c_39.main);

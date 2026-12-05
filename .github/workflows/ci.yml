@@ -1141,6 +1141,8 @@ jobs:
             Get-Item 'test/strategy_integrity_test.dart'
             Get-Item 'test/library_store/library_store_open_test.dart'
             Get-Item 'test/library_store/store_exit_test.dart'
+            Get-Item 'test/update_checker_test.dart'
+            Get-Item 'test/services/persisted_debug_log_test.dart'
           ) | ForEach-Object { $_.FullName }
           Write-Host "Running $($files.Count) Windows platform/storage test files"
           fvm flutter test @files

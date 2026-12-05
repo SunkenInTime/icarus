@@ -246,7 +246,7 @@ export function checkCrossTestMainImports(root = DEFAULT_ROOT) {
     ...walkFiles(root, "test", (p) => p.endsWith("_test.dart")),
     ...walkFiles(root, "packages/icarus_library/test", (p) => p.endsWith("_test.dart")),
   ];
-  const impTestRe = /^\s*import\s+['"][^'"]*_test\.dart['"]/gm;
+  const impTestRe = /^\s*import\s+['"][^'"]*_test\.dart['"]/m;
   for (const rel of testFiles) {
     const source = readFileSync(join(root, rel), "utf8");
     if (source.includes("@Tags(['stress'])") || source.includes('@Tags(["stress"])')) continue;

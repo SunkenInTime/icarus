@@ -57,12 +57,14 @@ test("checkImportLayers rejects non-UI imports of lib/widgets or lib/main.dart",
 test("checkCrossTestMainImports flags untagged test-to-test main() replay", () => {
   const dir = makeTempRepo({
     "test/a_test.dart": "import 'b_test.dart' as b;\nvoid main() { b.main(); }\n",
+    "test/a2_test.dart": "import 'b_test.dart' as b;\nvoid main() { b.main(); }\n",
     "test/tagged_test.dart": "@Tags(['stress'])\nlibrary;\nimport 'b_test.dart' as b;\nvoid main() { b.main(); }\n",
   });
   try {
     const found = checkCrossTestMainImports(dir);
-    assert.equal(found.length, 1);
-    assert.match(found[0], /test\/a_test\.dart/);
+    assert.equal(found.length, 2);
+    assert.match(found[0], /test\/a2_test\.dart/);
+    assert.match(found[1], /test\/a_test\.dart/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

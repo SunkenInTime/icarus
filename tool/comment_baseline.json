@@ -705,7 +705,7 @@
   "test/rotated_rectangle_drag_anchor_cases.dart": 6,
   "test/search_field_rebuild_cases.dart": 1,
   "test/services/cloud_usage_meter_cases.dart": 2,
-  "test/services/persisted_debug_log_cases.dart": 1,
+  "test/services/persisted_debug_log_test.dart": 1,
   "test/services/report_without_emails_cases.dart": 1,
   "test/settings_platform_toggles_cases.dart": 2,
   "test/share/share_link_copy_cases.dart": 2,
