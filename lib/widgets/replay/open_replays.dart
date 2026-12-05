@@ -71,7 +71,7 @@ Future<void> _openReplays(WidgetRef ref, List<String> paths) async {
   // show.
   final result = await addReplays(ref, paths);
   final shown = [...?result?.added, ...?result?.alreadyListed];
-  if (shown.isEmpty) return;
+  if (shown.isEmpty || !ref.context.mounted) return;
   final listing = paths.length == 1 && shown.length == 1
       ? ref
           .read(replayLibraryProvider)
@@ -93,7 +93,7 @@ Future<void> _openReplays(WidgetRef ref, List<String> paths) async {
       ref: ref,
       source: 'openReplays',
     );
-    if (answer is! Leave) return;
+    if (answer is! Leave || !ref.context.mounted) return;
     switch (
         ref.read(strategyProvider.notifier).closeStrategy(asked: answer.seen)) {
       case GaveWay():
@@ -107,7 +107,7 @@ Future<void> _openReplays(WidgetRef ref, List<String> paths) async {
             .updateFilterState(FilterState.all);
         ref.read(deleteMenuProvider.notifier).requestClose();
     }
-    if (!navigator.mounted) return;
+    if (!navigator.mounted || !ref.context.mounted) return;
   }
 
   navigator.popUntil((route) => route.isFirst);

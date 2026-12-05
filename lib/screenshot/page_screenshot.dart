@@ -437,6 +437,7 @@ Future<void> _renderPages<T>(
   final mapState = ref.read(mapProvider);
   final strategyState = ref.read(strategyProvider);
   final dotOpacity = ref.read(appPreferencesProvider).backgroundDotOpacity;
+  final l10n = ref.read(l10nProvider);
   final container = createCaptureContainer(
     images: images,
     pixelRatio: pixelRatio,
@@ -468,7 +469,7 @@ Future<void> _renderPages<T>(
             final view = ScreenshotView.forPage(
               strategy,
               entry.page,
-              l10n: ref.read(l10nProvider),
+              l10n: l10n,
               strategyState: strategyState,
               mapState: mapState,
               backgroundDotOpacity: dotOpacity,

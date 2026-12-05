@@ -105,7 +105,7 @@ class ColorLibrary extends ConsumerWidget {
       initialColor: Colors.white,
       title: context.l10n.sidebarAddColorTitle,
     );
-    if (picked == null) return;
+    if (picked == null || !context.mounted) return;
     await ref.read(colorLibraryControllerProvider.notifier).addColor(picked);
     onSelected(picked.toARGB32());
   }
@@ -120,7 +120,7 @@ class ColorLibrary extends ConsumerWidget {
       initialColor: entry.color,
       title: context.l10n.sidebarEditColorTitle,
     );
-    if (picked == null) return;
+    if (picked == null || !context.mounted) return;
     await ref
         .read(colorLibraryControllerProvider.notifier)
         .updateColor(entry.customIndex!, picked);

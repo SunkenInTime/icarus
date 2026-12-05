@@ -654,22 +654,23 @@ class _MyAppState extends ConsumerState<MyApp> {
   Timer? _discordSyncDebounce;
 
   Future<void> _loadFromFilePathWithWarning(String filePath) async {
+    final l10n = ref.read(l10nProvider);
     try {
       showImportResult(
-        ref.read(l10nProvider),
+        l10n,
         await StrategyImportExportService(ref).loadFromFilePath(filePath),
         source: 'MyApp._loadFromFilePathWithWarning',
       );
     } on NewerVersionImportException catch (error, stackTrace) {
       AppErrorReporter.reportError(
-        NewerVersionImportException.userMessage(ref.read(l10nProvider)),
+        NewerVersionImportException.userMessage(l10n),
         error: error,
         stackTrace: stackTrace,
         source: 'MyApp._loadFromFilePathWithWarning',
       );
     } catch (error, stackTrace) {
       AppErrorReporter.reportError(
-        ref.read(l10nProvider).appImportFailed,
+        l10n.appImportFailed,
         error: error,
         stackTrace: stackTrace,
         source: 'MyApp._loadFromFilePathWithWarning',
@@ -742,6 +743,7 @@ class _MyAppState extends ConsumerState<MyApp> {
         }
         return;
       }
+      if (!mounted) return;
       final postPublicId =
           communityPostIdFromUri(uri, currentOrigin: currentShareOrigin());
       if (postPublicId != null) {

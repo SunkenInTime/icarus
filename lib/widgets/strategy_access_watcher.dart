@@ -142,6 +142,10 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
       case _Recheck.refused:
         break;
     }
+    if (!mounted) return _AfterDiscard.leave;
+    final storeOwned = ref.read(storeOwnedProvider.notifier);
+    final opQueue = ref.read(strategyOpQueueProvider.notifier);
+    final mediaUploads = ref.read(cloudMediaUploadQueueProvider.notifier);
     final LibraryStore? store;
     switch (ref.read(libraryStoreProvider)) {
       case LibraryStoreReady(store: final ready):
@@ -158,7 +162,7 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
         return _AfterDiscard.stay;
     }
     final given = switch (store) {
-      final ready? => await ref.read(storeOwnedProvider.notifier).inTurn(
+      final ready? => await storeOwned.inTurn(
             () => giveUpHeldWork(
               ready,
               Account(accountId),
@@ -178,9 +182,10 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
         tell(l10n.strategyAccessDiscardInDoubt);
         return _AfterDiscard.leave;
     }
-    final removed = await ref
-        .read(strategyOpQueueProvider.notifier)
-        .discardUnsendableWork(strategyId, accountId: accountId);
+    final removed = await opQueue.discardUnsendableWork(
+      strategyId,
+      accountId: accountId,
+    );
     if (!removed) {
       tell(switch (given) {
         ChoiceSaved() => l10n.strategyAccessDiscardInDoubt,
@@ -188,9 +193,10 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
       });
       return _AfterDiscard.leave;
     }
-    switch (await ref
-        .read(cloudMediaUploadQueueProvider.notifier)
-        .discardUnreferencedJobs(strategyId, accountId: accountId)) {
+    switch (await mediaUploads.discardUnreferencedJobs(
+      strategyId,
+      accountId: accountId,
+    )) {
       case UploadsDiscarded.allRemoved:
         return _AfterDiscard.leave;
       case UploadsDiscarded.removalFailed:
@@ -199,6 +205,7 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
       case UploadsDiscarded.someKept:
         break;
     }
+    if (!mounted) return _AfterDiscard.leave;
     final kept = {
       for (final job in ref.read(cloudMediaUploadQueueProvider).jobs)
         if (job.accountId == accountId && job.strategyPublicId == strategyId)

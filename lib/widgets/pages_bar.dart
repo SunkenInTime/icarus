@@ -265,7 +265,7 @@ class _PagesBarState extends ConsumerState<PagesBar> {
       ),
     );
     controller.dispose();
-    if (newName == null ||
+    if (!mounted || newName == null ||
         newName.isEmpty ||
         (newName == shownName && !page.isAutoNamed)) {
       return;

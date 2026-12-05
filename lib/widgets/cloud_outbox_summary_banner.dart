@@ -368,12 +368,11 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
   }
 
   Future<void> _discardDeleted(WidgetRef ref, String strategyId) async {
+    final mediaUploads = ref.read(cloudMediaUploadQueueProvider.notifier);
     await ref
         .read(strategyOpQueueProvider.notifier)
         .discardDeletedStrategy(strategyId);
-    await ref
-        .read(cloudMediaUploadQueueProvider.notifier)
-        .clearJobsForStrategy(strategyId);
+    await mediaUploads.clearJobsForStrategy(strategyId);
   }
 
   void _openStrategy(BuildContext context, WidgetRef ref, String strategyId) {

@@ -225,7 +225,7 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
         PostLinkArrived() => strategies.askedByTheUserNow(),
       },
     );
-    if (left == null) return false;
+    if (left == null || !mounted) return false;
     ref.read(libraryNavigationProvider).showCommunity();
     // A reviewer sees a hidden post only once the server knows who they
     // are, so a link the app opened with waits for sign-in to settle.
@@ -520,7 +520,7 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
         if (claim != null && claim.isPost) {
           final left =
               await _leaveOpenStrategy(navigator, 'navigateToStrategy', asked);
-          if (left == null) return false;
+          if (left == null || !mounted) return false;
           over = left;
         } else if (editor != null &&
             claim != null &&

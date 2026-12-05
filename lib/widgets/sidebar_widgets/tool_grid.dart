@@ -147,6 +147,7 @@ class ToolGrid extends ConsumerWidget {
                 shortcutLabel: shortcutLabel(IcarusShortcutAction.erase),
                 onPressed: () async {
                   await ref.read(penProvider.notifier).buildCursors();
+                  if (!context.mounted) return;
                   switch (currentInteractionState) {
                     case InteractionState.erasing:
                       ref
@@ -201,7 +202,7 @@ class ToolGrid extends ConsumerWidget {
                       context: context,
                       builder: (context) => const UploadImageDialog(),
                     );
-                    if (imageResult == null) return;
+                    if (imageResult == null || !context.mounted) return;
                     final added = await ref
                         .read(placedImageProvider.notifier)
                         .addImageOnScreen(

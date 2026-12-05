@@ -390,13 +390,13 @@ class _MapThemeEditorDialogState extends ConsumerState<MapThemeEditorDialog> {
       );
       return;
     }
+    if (!mounted) return;
     final hasActiveStrategy = ref.read(strategyProvider).stratName != null;
     if (hasActiveStrategy) {
       ref
           .read(strategyProvider.notifier)
           .setThemeProfileForCurrentStrategy(created.id);
     }
-    if (!mounted) return;
     Navigator.of(context).pop();
     Settings.showToast(
       message: hasActiveStrategy
