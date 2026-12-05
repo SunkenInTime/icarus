@@ -5,7 +5,6 @@
   "lib/const/agents.dart": 1206,
   "lib/const/line_provider.dart": 1994,
   "lib/const/placed_classes.dart": 1460,
-  "lib/dev/drive/drive_cloud_store.dart": 3319,
   "lib/library_store/cloud_sender.dart": 3021,
   "lib/providers/auth_provider.dart": 2094,
   "lib/providers/collab/cloud_media_upload_queue_provider.dart": 2216,
