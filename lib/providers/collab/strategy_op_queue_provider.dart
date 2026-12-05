@@ -204,7 +204,8 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState>
   /// memory changes: the next write of the record saves it, and until then
   /// every start resumes it again.
   static DurableOutboxRecord _resumedAfterUpgrade(DurableOutboxRecord record) {
-    if (!isClientUpgradeRequiredReason(record.lastError) ||
+    if (record.isRetiredLineup ||
+        !isClientUpgradeRequiredReason(record.lastError) ||
         (record.status != DurableOutboxStatus.paused &&
             record.status != DurableOutboxStatus.queued)) {
       return record;

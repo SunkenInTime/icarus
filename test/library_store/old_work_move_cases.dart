@@ -1727,7 +1727,8 @@ void main() {
           'opId': 'retired-add',
           'op': addOp,
           'attempts': 1,
-          'status': DurableOutboxStatus.queued.name,
+          'status': DurableOutboxStatus.paused.name,
+          'lastError': 'CLIENT_UPGRADE_REQUIRED: update Icarus',
           'createdAt': at,
           'updatedAt': at,
         },
@@ -1775,6 +1776,17 @@ void main() {
       final summary = state.accountOutbox.strategies[strategyId]!;
       expect(summary.attentionCount, 2);
       expect(summary.queuedCount, 0);
+      final live = queue.workFor(strategyId, accountId: 'account-a');
+      expect(live, hasLength(2));
+      for (final record in live) {
+        expect(record.isRetiredLineup, isTrue);
+        expect(record.status, DurableOutboxStatus.attention);
+        expect(translateOldRecord(record), isA<OldRecordNotTranslated>());
+      }
+      expect(
+        live.firstWhere((r) => r.storageKey == addKey).toJson()['op'],
+        addOp,
+      );
 
       await queue.discardDeletedStrategy(strategyId);
       expect(outbox.values, isEmpty);

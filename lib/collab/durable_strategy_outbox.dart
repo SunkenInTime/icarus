@@ -188,10 +188,15 @@ class DurableOutboxRecord {
       waitsForPageAdd: waitsForPageAdd ?? this.waitsForPageAdd,
       pageCopyKeys: pageCopyKeys ?? this.pageCopyKeys,
       seenPage: clearSeenPage ? null : (seenPage ?? this.seenPage),
-      retiredRawOp: pending != null ? null : retiredRawOp,
-      retiredRawSuccessorOp: (clearSuccessorPending || successorPending != null)
+      retiredRawOp: (pending == null || pending.op == this.pending.op)
+          ? retiredRawOp
+          : null,
+      retiredRawSuccessorOp: clearSuccessorPending
           ? null
-          : retiredRawSuccessorOp,
+          : (successorPending == null ||
+                  successorPending.op == this.successorPending?.op)
+              ? retiredRawSuccessorOp
+              : null,
     );
   }
 
