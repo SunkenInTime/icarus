@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1600, 900]},
   {"signIn": true},
@@ -8,9 +8,9 @@
   {"openCloudFolder": "Restore time {run}"},
   {"wait": 3},
   {"newCloud": "Timed {run}", "map": "ascent"},
-  {"wait": 4},
+  {"waitText": "Timed {run}", "seconds": 30},
   {"tapText": "Timed {run}"},
-  {"wait": 10},
+  {"waitEditor": "Timed {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"waitSettled": 60},
   {"storeExpect": true},

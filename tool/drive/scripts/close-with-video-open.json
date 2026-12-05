@@ -1,11 +1,11 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1600, 900]},
   {"newLocal": "ascent", "name": "Close with video {run}"},
   {"wait": 4},
   {"tapText": "Close with video {run}", "optional": true},
-  {"wait": 6},
+  {"waitEditor": "Close with video {run}"},
   {"tapIcon": "x", "optional": true},
   {"addLineup": "p", "youtube": "https://www.youtube.com/watch?v=9vxdjCd272k"},
   {"wait": 1},

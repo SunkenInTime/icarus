@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"signIn": true},
   {"wait": 4},
@@ -7,9 +7,9 @@
   {"openCloudFolder": "Folder {run}"},
   {"wait": 3},
   {"newCloud": "Account send {run}", "map": "bind"},
-  {"wait": 4},
+  {"waitText": "Account send {run}", "seconds": 30},
   {"tapText": "Account send {run}"},
-  {"wait": 12},
+  {"waitEditor": "Account send {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"waitSettled": 60},
   {"storeExpect": true},

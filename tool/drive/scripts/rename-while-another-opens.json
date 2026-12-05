@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1600, 900]},
   {"signIn": true},
@@ -11,7 +11,7 @@
   {"newCloud": "Rename A {run}", "map": "lotus"},
   {"wait": 4},
   {"tapText": "Rename B {run}"},
-  {"wait": 8},
+  {"waitEditor": "Rename B {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"shareLink": "editor", "file": "{out}/link-b"},
   {"tapIcon": "house300"},

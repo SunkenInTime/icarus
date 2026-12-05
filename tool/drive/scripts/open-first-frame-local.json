@@ -1,8 +1,8 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1600, 900]},
-  {"wait": 3},
+  {"waitStill": 30},
   {"openFirstFrame": "largest", "runs": 12},
   {"exit": 1}
 ]

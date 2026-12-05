@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"signIn": true},
   {"wait": 4},
@@ -7,9 +7,9 @@
   {"openCloudFolder": "Folder {run}"},
   {"wait": 3},
   {"newCloud": "Unshown rows {run}", "map": "bind"},
-  {"wait": 4},
+  {"waitText": "Unshown rows {run}", "seconds": 30},
   {"tapText": "Unshown rows {run}"},
-  {"wait": 8},
+  {"waitEditor": "Unshown rows {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"addText": "note-{run}", "at": [640, 300], "text": "Default plant"},
   {"addText": "held-{run}", "at": [640, 470], "text": "Hold me"},

@@ -1,5 +1,5 @@
 [
-  {"wait": 8},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"tapText": "Door old build"},
   {"wait": 5},

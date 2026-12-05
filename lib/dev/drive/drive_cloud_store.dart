@@ -91,6 +91,21 @@ String _viewWords(SenderView view) => [
         '$key: $value',
     ].join('; ');
 
+bool _nothingToSend(
+  ProviderContainer c,
+  CloudSender sender,
+  SenderView view,
+) =>
+    switch (c.read(libraryStoreProvider)) {
+      LibraryStoreReady(:final store) => !identical(store, sender.store.store),
+      _ => true,
+    } &&
+    (c.read(authProvider).user?.id ?? '').isEmpty &&
+    view.strategies.isEmpty;
+
+const _nothingToSendWords = ' (the store it served is no longer open, nobody '
+    'was signed in and it had served no strategy)';
+
 Account _signedIn(ProviderContainer c) =>
     switch (c.read(authProvider).user?.id) {
       final String id when id.isNotEmpty => Account(id),
@@ -2234,7 +2249,7 @@ final class CloudStoreLog {
           message == SenderStepThrows.words,
         _ => false,
       };
-  final _senderLines = <CloudStoreLine>[];
+  final _senderLines = <CloudStoreLine Function()>[];
   int _senderReportsRead = 0;
   final expected = <ExpectedStrategy>[];
   final lagging = <LaggingRow>[];
@@ -2430,23 +2445,23 @@ final class CloudStoreLog {
     unawaited(_senderViews?.cancel());
     _watched = sender;
     _senderReportsRead = 0;
-    _senderLines.add(
-      CloudStoreLine(
-        'CLOUDSTORE sender: ${_viewWords(sender.view)}',
-        problem: false,
-      ),
+    final first = CloudStoreLine(
+      'CLOUDSTORE sender: ${_viewWords(sender.view)}',
+      problem: false,
     );
-    _senderViews = sender.views.listen(
-      (next) => _senderLines.add(
-        CloudStoreLine(
-          'CLOUDSTORE sender at ${_clockTime(DateTime.now())}: '
-          '${_viewWords(next)}',
-          problem: next.run.startsWith('ended') &&
-              !_stoppedByTheScript &&
-              !_threwForTheScript(sender),
-        ),
-      ),
-    );
+    _senderLines.add(() => first);
+    _senderViews = sender.views.listen((next) {
+      final said = 'CLOUDSTORE sender at ${_clockTime(DateTime.now())}: '
+          '${_viewWords(next)}';
+      final stop = next.run.startsWith('ended') &&
+          !_stoppedByTheScript &&
+          !_threwForTheScript(sender);
+      _senderLines.add(
+        () => stop && _nothingToSend(c, sender, next)
+            ? CloudStoreLine('$said$_nothingToSendWords', problem: false)
+            : CloudStoreLine(said, problem: stop),
+      );
+    });
   }
 
   List<CloudStoreLine> drain(ProviderContainer c) {
@@ -2465,7 +2480,7 @@ final class CloudStoreLog {
       _senderReportsRead = reportsDropped + reports.length;
     }
     final lines = [
-      ..._senderLines,
+      for (final line in _senderLines) line(),
       for (final report in senderReports)
         if (_senderReportLine(report) case final line?)
           switch (report) {
@@ -2581,10 +2596,15 @@ final class CloudStoreLog {
     }
     return [
       if (sender.ended case final why?)
-        CloudStoreLine(
-          'CLOUDSTORE the sender ended: $why',
-          problem: !_threwForTheScript(sender),
-        ),
+        _nothingToSend(c, sender, sender.view)
+            ? CloudStoreLine(
+                'CLOUDSTORE the sender ended: $why$_nothingToSendWords',
+                problem: false,
+              )
+            : CloudStoreLine(
+                'CLOUDSTORE the sender ended: $why',
+                problem: !_threwForTheScript(sender),
+              ),
     ];
   }
 

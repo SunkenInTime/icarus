@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"signIn": true},
   {"wait": 4},
@@ -7,9 +7,9 @@
   {"openCloudFolder": "Folder {run}"},
   {"wait": 3},
   {"newCloud": "Undo {run}", "map": "ascent"},
-  {"wait": 4},
+  {"waitText": "Undo {run}", "seconds": 30},
   {"tapText": "Undo {run}"},
-  {"wait": 8},
+  {"waitEditor": "Undo {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
 
   {"tapAt": [1545, 131]},

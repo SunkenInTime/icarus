@@ -1,11 +1,11 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1280, 760]},
   {"newLocal": "ascent", "name": "Links {run}"},
-  {"wait": 4},
+  {"waitText": "Links {run}", "seconds": 30},
   {"tapText": "Links {run}", "optional": true},
-  {"wait": 6},
+  {"waitEditor": "Links {run}"},
   {"tapIcon": "x", "optional": true},
   {"addText": "note-{run}", "at": [640, 300], "text": "Plant default, then watch:\nhttps://www.youtube.com/shorts/H36dywKYmI4"},
   {"addText": "more-{run}", "at": [420, 560], "text": "**Retake** https://youtu.be/a_b_c?t=42\nVOD: www.twitch.tv/videos/1"},
@@ -41,7 +41,7 @@
   {"expectOpened": ["https://www.youtube.com/shorts/H36dywKYmI4"]},
 
   {"tapWords": "https://www.youtube", "button": "secondary"},
-  {"wait": 1},
+  {"waitStill": 30},
   {"waitText": "Open link", "seconds": 3},
   {"waitText": "Ctrl+click", "seconds": 3},
   {"shot": "{out}/3-menu.png"},
@@ -50,7 +50,7 @@
 
   {"tapAt": [150, 500]},
   {"tapWords": "https://youtu.be/a_b_c?t=42", "button": "secondary"},
-  {"wait": 1},
+  {"waitStill": 30},
   {"waitText": "Open youtu.be/a_b_c?t=42", "seconds": 3},
   {"waitText": "Open twitch.tv/videos/1", "seconds": 3},
   {"shot": "{out}/4-menu-two-links.png"},

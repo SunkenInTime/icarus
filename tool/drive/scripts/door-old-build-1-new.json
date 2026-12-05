@@ -1,10 +1,10 @@
 [
-  {"wait": 8},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"newLocal": "summit", "name": "Door old build"},
-  {"wait": 4},
+  {"waitText": "Door old build", "seconds": 30},
   {"tapText": "Door old build"},
-  {"wait": 5},
+  {"waitEditor": "Door old build"},
   {"addUtility": "door", "type": "customRectangle", "at": [520, 560], "size": 8, "door": "summit-mid"},
   {"addUtility": "plain", "type": "customRectangle", "at": [760, 560], "size": 8},
   {"logUtilities": "written"},

@@ -1,5 +1,5 @@
 [
-  {"wait": 5},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"waitText": "Your library couldn't be opened", "seconds": 30},
   {"expectMigration": {"state": "notRun", "served": false, "tries": 1}},

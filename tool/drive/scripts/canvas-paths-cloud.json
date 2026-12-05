@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1600, 900]},
   {"signIn": true},
@@ -8,7 +8,7 @@
   {"wait": 3},
   {"scrollTo": "Moving {run}", "at": [800, 500]},
   {"tapText": "Moving {run}"},
-  {"wait": 6},
+  {"waitEditor": "Moving {run}"},
   {"tapIcon": "x", "optional": true},
   {"addAgent": "m1-{run}", "agent": "jett", "at": [655, 352]},
   {"hoverAt": [300, 150]},

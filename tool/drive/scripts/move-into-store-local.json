@@ -1,5 +1,5 @@
 [
-  {"wait": 5},
+  {"waitAppReady": 60},
   {"waitText": "Some strategies stayed in your old library", "seconds": 30},
   {"expectMigration": {"state": "finishedNow", "inStore": 2, "foldersInStore": 1, "leftBehind": 1, "served": true}},
   {"shot": "{out}/0-left-behind.png"},

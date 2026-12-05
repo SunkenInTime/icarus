@@ -1,6 +1,6 @@
 [
  {
-  "wait": 10
+  "waitAppReady": 60
  },
  {
   "tapIcon": "x",

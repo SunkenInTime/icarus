@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"waitSignal": "restored", "seconds": 60},
   {"openStoredCloudStrategy": true},

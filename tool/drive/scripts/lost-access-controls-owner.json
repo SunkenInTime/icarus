@@ -1,6 +1,6 @@
 [
  {
-  "wait": 10
+  "waitAppReady": 60
  },
  {
   "tapIcon": "x",
@@ -32,13 +32,15 @@
   "map": "bind"
  },
  {
-  "wait": 4
+  "waitText": "Lost access {run}",
+  "seconds": 30
  },
  {
   "tapText": "Lost access {run}"
  },
  {
-  "wait": 12
+  "waitEditor": "Lost access {run}",
+  "seconds": 120
  },
  {
   "tapIcon": "x",

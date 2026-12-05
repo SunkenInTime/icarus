@@ -23,6 +23,16 @@ The rule gets these cases wrong:
 
 Steps that send no tap, such as presence checks, hovers and doors, do not use this rule ([#770](https://github.com/SunkenInTime/icarus/issues/770)).
 
+## Waiting for the app
+
+A script waits for the state it needs, not for a number of seconds. Each of these fails with what it was still waiting for:
+
+- `{"waitAppReady": s}` waits up to `s` seconds until the library is on screen, a launch splash asked for has ended, and the app is still. Scripts start with it.
+- `{"waitEditor": name, "seconds": s?}` waits (60 s by default) until the editor is on screen with the strategy `name` open (`true` takes whichever is open), its open has ended, the canvas shows its page, the store has read that page when the store owns the strategy (`storePageNotReadProvider` is clear), the page can be edited, and the app is still. Scripts use it after opening a strategy.
+- `{"waitStill": s}` waits up to `s` seconds until the app is still: no strategy opening, no page transition, no page being applied, no animation running and no frame waiting, at two looks 100 ms apart with no frame drawn between them. Scripts use it after a local action, such as a click that opens a menu, an undo or a page switch.
+
+Stillness knows nothing of work that draws no frames while it runs: a store write, an import, the clipboard, a timer. After a strategy is made, duplicated or imported, a script waits for its tile with `waitText`. A fixed `{"wait": s}` stays only where time is what the script exercises (autosave and debounce delays, a tooltip's delay or an animation the app plays, letting a network cut take effect, a pause another runner or the harness signals on), and after an action whose work draws nothing until it ends.
+
 ## Windows
 
 `build.ps1` and `run.ps1`; each one's header says how. Final checks happen here: Icarus ships to Windows, macOS and the web.

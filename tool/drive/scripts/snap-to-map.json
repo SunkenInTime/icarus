@@ -1,10 +1,10 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"newLocal": "ascent", "name": "Snap {run}"},
-  {"wait": 4},
+  {"waitText": "Snap {run}", "seconds": 30},
   {"tapText": "Snap {run}", "optional": true},
-  {"wait": 6},
+  {"waitEditor": "Snap {run}"},
   {"tapIcon": "x", "optional": true},
 
   {"addAgent": "jett-{run}", "at": [950, 600]},
@@ -27,7 +27,7 @@
   {"expectOnMapLine": "sova-{run}", "optional": true},
 
   {"key": "keyF"},
-  {"wait": 2},
+  {"waitStill": 30},
   {"holdKey": "altLeft"},
   {"dragAgent": "jett-{run}", "toWorld": [879, 360]},
   {"expectOnMapLine": "jett-{run}"},
@@ -36,11 +36,11 @@
   {"shot": "{out}/4-defense.png"},
 
   {"tapAt": [166, 142]},
-  {"wait": 2},
+  {"waitStill": 30},
   {"tapText": "Keybinds", "optional": true},
-  {"wait": 1},
+  {"waitStill": 30},
   {"scrollAt": [800, 600, 3000]},
-  {"wait": 1},
+  {"waitStill": 30},
   {"waitText": "Snap to map lines while dragging", "seconds": 5},
   {"shot": "{out}/5-keybinds.png"},
   {"exit": 1}

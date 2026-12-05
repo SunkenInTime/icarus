@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1600, 900]},
   {"signIn": true},
@@ -12,9 +12,9 @@
   {"openCloudFolder": "Deleted dialog folder {run}"},
   {"wait": 3},
   {"newCloud": "Deleted dialog {run}", "map": "bind"},
-  {"wait": 4},
+  {"waitText": "Deleted dialog {run}", "seconds": 30},
   {"tapText": "Deleted dialog {run}"},
-  {"wait": 8},
+  {"waitEditor": "Deleted dialog {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"addAgent": "first-{run}", "agent": "jett", "at": [655, 352]},
   {"hoverAt": [300, 150]},

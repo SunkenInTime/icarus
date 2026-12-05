@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1600, 900]},
   {"signIn": true},
@@ -8,9 +8,9 @@
   {"openCloudFolder": "Slices own {run}"},
   {"wait": 3},
   {"newCloud": "Slices own page {run}"},
-  {"wait": 4},
+  {"waitText": "Slices own page {run}", "seconds": 30},
   {"tapText": "Slices own page {run}"},
-  {"wait": 12},
+  {"waitEditor": "Slices own page {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"waitSettled": 60},
   {"storeExpect": true},

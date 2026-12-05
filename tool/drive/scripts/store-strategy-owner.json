@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1600, 900]},
   {"signIn": true},
@@ -8,9 +8,9 @@
   {"openCloudFolder": "Store strategy folder {run}"},
   {"wait": 3},
   {"newCloud": "Store strategy {run}", "map": "bind"},
-  {"wait": 4},
+  {"waitText": "Store strategy {run}", "seconds": 30},
   {"tapText": "Store strategy {run}"},
-  {"wait": 12},
+  {"waitEditor": "Store strategy {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"waitSettled": 60},
   {"storeExpect": true},

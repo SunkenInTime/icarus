@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"resize": [1600, 900]},
   {"signIn": true},
@@ -8,9 +8,9 @@
   {"openCloudFolder": "Sender stops folder {run}"},
   {"wait": 3},
   {"newCloud": "Sender stops {run}", "map": "bind"},
-  {"wait": 4},
+  {"waitText": "Sender stops {run}", "seconds": 30},
   {"tapText": "Sender stops {run}"},
-  {"wait": 12},
+  {"waitEditor": "Sender stops {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"waitSettled": 60},
   {"storeExpect": true},

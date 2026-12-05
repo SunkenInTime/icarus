@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"signIn": true},
   {"wait": 4},
@@ -7,9 +7,9 @@
   {"openCloudFolder": "Stall {run}"},
   {"wait": 3},
   {"newCloud": "Stalled {run}"},
-  {"wait": 4},
+  {"waitText": "Stalled {run}", "seconds": 30},
   {"tapText": "Stalled {run}"},
-  {"wait": 8},
+  {"waitEditor": "Stalled {run}", "seconds": 120},
   {"tapIcon": "x", "optional": true},
   {"signal": "ready"},
   {"waitFile": "{out}/signals/blocked", "seconds": 120},

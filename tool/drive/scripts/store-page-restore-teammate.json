@@ -1,5 +1,5 @@
 [
-  {"wait": 10},
+  {"waitAppReady": 60},
   {"tapIcon": "x", "optional": true},
   {"signIn": true},
   {"storeMayLag": "r1-{run}", "why": "the owner's restore and this run's kept move are read by nothing this queue asks for"},
