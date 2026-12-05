@@ -49,7 +49,7 @@ const allowed = {
   'lib/collab/convex_strategy_repository.dart': {
     'ConvexStrategyRepository._pageList',
   },
-  'lib/dev/drive/drive_cloud_store.dart': {'storeRestorePage'},
+  'lib/dev/drive/cloud_store/store_mutations.dart': {'storeRestorePage'},
   'lib/strategy/store_page_structure.dart': {'StorePageStructure.offeredIn'},
 };
 
