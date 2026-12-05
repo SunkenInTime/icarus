@@ -2249,7 +2249,7 @@ final class CloudStoreLog {
           message == SenderStepThrows.words,
         _ => false,
       };
-  final _senderLines = <CloudStoreLine>[];
+  final _senderLines = <CloudStoreLine Function()>[];
   int _senderReportsRead = 0;
   final expected = <ExpectedStrategy>[];
   final lagging = <LaggingRow>[];
@@ -2445,24 +2445,21 @@ final class CloudStoreLog {
     unawaited(_senderViews?.cancel());
     _watched = sender;
     _senderReportsRead = 0;
-    _senderLines.add(
-      CloudStoreLine(
-        'CLOUDSTORE sender: ${_viewWords(sender.view)}',
-        problem: false,
-      ),
+    final first = CloudStoreLine(
+      'CLOUDSTORE sender: ${_viewWords(sender.view)}',
+      problem: false,
     );
+    _senderLines.add(() => first);
     _senderViews = sender.views.listen((next) {
-      final ended = next.run.startsWith('ended');
-      final excused = ended && _nothingToSend(c, sender, next);
+      final said = 'CLOUDSTORE sender at ${_clockTime(DateTime.now())}: '
+          '${_viewWords(next)}';
+      final stop = next.run.startsWith('ended') &&
+          !_stoppedByTheScript &&
+          !_threwForTheScript(sender);
       _senderLines.add(
-        CloudStoreLine(
-          'CLOUDSTORE sender at ${_clockTime(DateTime.now())}: '
-          '${_viewWords(next)}${excused ? _nothingToSendWords : ''}',
-          problem: ended &&
-              !excused &&
-              !_stoppedByTheScript &&
-              !_threwForTheScript(sender),
-        ),
+        () => stop && _nothingToSend(c, sender, next)
+            ? CloudStoreLine('$said$_nothingToSendWords', problem: false)
+            : CloudStoreLine(said, problem: stop),
       );
     });
   }
@@ -2483,7 +2480,7 @@ final class CloudStoreLog {
       _senderReportsRead = reportsDropped + reports.length;
     }
     final lines = [
-      ..._senderLines,
+      for (final line in _senderLines) line(),
       for (final report in senderReports)
         if (_senderReportLine(report) case final line?)
           switch (report) {
