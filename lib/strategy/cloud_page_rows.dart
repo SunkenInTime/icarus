@@ -451,10 +451,13 @@ StrategyOp? strategyOpFromOverlay({
     case ActivePageOverlayEntityType.pageDescriptor:
       final baseRevision = overlay.baseRevision;
       if (baseRevision == null) return null;
+      final payload = Map<String, dynamic>.from(overlay.desiredPayload as Map);
       return PagePatchOp(
         opId: const Uuid().v4(),
         pagePublicId: pageId,
-        payload: Map<String, dynamic>.from(overlay.desiredPayload as Map),
+        name: payload['name'] as String?,
+        isAutoNamed: payload['isAutoNamed'] as bool?,
+        isAttack: payload['isAttack'] as bool?,
         expectedPageRevision: baseRevision,
       );
     case ActivePageOverlayEntityType.pageContent:
@@ -463,11 +466,11 @@ StrategyOp? strategyOpFromOverlay({
       final payload = Map<String, dynamic>.from(
         overlay.desiredPayload as Map,
       );
-      return PageContentPatchOp(
+      return PageSettingsPatchOp(
         opId: const Uuid().v4(),
         pagePublicId: pageId,
-        settings: Map<String, dynamic>.from(payload['settings'] as Map),
-        expectedPageContentRevision: baseRevision,
+        settings: decodePageSettings(payload['settings']),
+        expectedPageSettingsRevision: baseRevision,
       );
     case ActivePageOverlayEntityType.element:
       if (entityId == null) {
@@ -488,12 +491,13 @@ StrategyOp? strategyOpFromOverlay({
       }
       final payload =
           Map<String, dynamic>.from(overlay.desiredPayload as Map);
+      final elementPayload = decodeElementPayload(payload);
       return overlay.baseRevision == null || overlay.baseDeleted
           ? ElementAddOp(
               opId: const Uuid().v4(),
               elementPublicId: entityId,
               pagePublicId: pageId,
-              payload: payload,
+              payload: elementPayload,
               sortIndex: overlay.desiredSortIndex ?? 0,
               expectedElementRevision: overlay.baseRevision,
             )
@@ -506,7 +510,7 @@ StrategyOp? strategyOpFromOverlay({
                 opId: const Uuid().v4(),
                 elementPublicId: entityId,
                 pagePublicId: pageId,
-                payload: payload,
+                payload: elementPayload,
                 sortIndex: sortIndex,
                 expectedElementRevision: expectedRevision,
                 merge: merge,
@@ -518,7 +522,7 @@ StrategyOp? strategyOpFromOverlay({
       }
       if (overlay.deletion) {
         final baseRevision = overlay.baseRevision ?? 0;
-        return LineupDeleteOp(
+        return LineupGroupDeleteOp(
           opId: const Uuid().v4(),
           lineupPublicId: entityId,
           pagePublicId: pageId,
@@ -528,12 +532,13 @@ StrategyOp? strategyOpFromOverlay({
       }
       final payload =
           Map<String, dynamic>.from(overlay.desiredPayload as Map);
+      final lineupPayload = decodeLineupGroupPayload(payload);
       return overlay.baseRevision == null || overlay.baseDeleted
-          ? LineupAddOp(
+          ? LineupGroupAddOp(
               opId: const Uuid().v4(),
               lineupPublicId: entityId,
               pagePublicId: pageId,
-              payload: payload,
+              payload: lineupPayload,
               sortIndex: overlay.desiredSortIndex ?? 0,
               expectedLineupRevision: overlay.baseRevision,
             )
@@ -542,11 +547,11 @@ StrategyOp? strategyOpFromOverlay({
               payload,
               lineup: true,
               hydratedBaseByEntityKey: hydratedBaseByEntityKey,
-              build: (merge, sortIndex, expectedRevision) => LineupPatchOp(
+              build: (merge, sortIndex, expectedRevision) => LineupGroupPatchOp(
                 opId: const Uuid().v4(),
                 lineupPublicId: entityId,
                 pagePublicId: pageId,
-                payload: payload,
+                payload: lineupPayload,
                 sortIndex: sortIndex,
                 expectedLineupRevision: expectedRevision,
                 merge: merge,

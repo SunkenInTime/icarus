@@ -183,11 +183,12 @@ class DurableOutboxRecord {
   bool get _mergesByField => [
         pending.op,
         if (successorPending case final successor?) successor.op,
-      ].any((op) =>
-          op.merge != null ||
-          switch (op) {
+      ].any((op) => switch (op) {
+            ElementPatchOp(:final merge) ||
+            LineupGroupPatchOp(:final merge) =>
+              merge != null,
             ElementDeleteOp(:final lastWriterWins) ||
-            LineupDeleteOp(:final lastWriterWins) =>
+            LineupGroupDeleteOp(:final lastWriterWins) =>
               lastWriterWins,
             _ => false,
           });
@@ -205,7 +206,7 @@ class DurableOutboxRecord {
         'entityKey': entityKey.toString(),
         'clientId': pending.clientId,
         'opId': pending.op.opId,
-        'op': pending.op.toConvexJson(),
+        'op': pending.op.toJson(),
         'attempts': pending.attempts,
         if (pending.lastAttemptAt != null)
           'lastAttemptAt': pending.lastAttemptAt!.toUtc().toIso8601String(),
@@ -235,7 +236,7 @@ class DurableOutboxRecord {
       throw FormatException('Unsupported outbox record version: $version');
     }
     final opJson = _object(json['op'], field: 'op');
-    final op = StrategyOp.fromJson(opJson);
+    final op = decodeStrategyOp(opJson);
     if (json['opId'] != op.opId) {
       throw const FormatException('Outbox opId does not match serialized op');
     }
@@ -317,14 +318,14 @@ class DurableOutboxRecord {
       <String, dynamic>{
         'clientId': value.clientId,
         'opId': value.op.opId,
-        'op': value.op.toConvexJson(),
+        'op': value.op.toJson(),
         'attempts': value.attempts,
         if (value.lastAttemptAt != null)
           'lastAttemptAt': value.lastAttemptAt!.toUtc().toIso8601String(),
       };
 
   static PendingOp _pendingFromJson(Map<String, dynamic> json) {
-    final op = StrategyOp.fromJson(_object(json['op'], field: 'successor op'));
+    final op = decodeStrategyOp(_object(json['op'], field: 'successor op'));
     if (json['opId'] != op.opId) {
       throw const FormatException(
         'Outbox successor opId does not match serialized op',

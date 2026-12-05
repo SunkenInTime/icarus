@@ -1,5 +1,4 @@
 {
-  "lib/collab/collab_models.dart": 1878,
   "lib/collab/convex_strategy_repository.dart": 2204,
   "lib/collab/src/convex_client_web.dart": 1359,
   "lib/const/agents.dart": 1206,
@@ -7,10 +6,10 @@
   "lib/const/placed_classes.dart": 1460,
   "lib/library_store/cloud_sender.dart": 3021,
   "lib/providers/auth_provider.dart": 2094,
-  "lib/providers/collab/cloud_media_upload_queue_provider.dart": 2216,
+  "lib/providers/collab/cloud_media_upload_queue_provider.dart": 2212,
   "lib/providers/drawing_provider.dart": 1338,
   "lib/providers/strategy_page_session_provider.dart": 1833,
-  "lib/providers/strategy_provider.dart": 2387,
+  "lib/providers/strategy_provider.dart": 2388,
   "lib/strategy/strategy_import_export.dart": 3260,
   "lib/view_cone/svg_height_visibility.dart": 2600,
   "lib/widgets/better_color_picker.dart": 2009,

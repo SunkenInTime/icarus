@@ -372,31 +372,32 @@ void main() {
   test('ops in a cloud format before lineup group rows are retired', () {
     final payload = cloudLineupRows(_page()).rows.first.payload;
     expect(
-      isRetiredCloudLineupOp(LineupAddOp(
+      isRetiredCloudLineupOp(LineupGroupAddOp(
         opId: 'op',
         lineupPublicId: 'k1',
         pagePublicId: 'p',
-        payload: payload,
+        payload: decodeLineupGroupPayload(payload),
         sortIndex: 0,
       )),
       isFalse,
     );
     for (final kind in ['lineupLink', 'lineup']) {
       expect(
-        isRetiredCloudLineupOp(LineupAddOp(
-          opId: 'op',
-          lineupPublicId: 'k1',
-          pagePublicId: 'p',
-          payload: {...payload, 'kind': kind},
-          sortIndex: 0,
-        )),
-        isTrue,
+        () => decodeStrategyOp({
+          'opId': 'op',
+          'type': 'lineup.add',
+          'lineupPublicId': 'k1',
+          'pagePublicId': 'p',
+          'payload': {...payload, 'kind': kind},
+          'sortIndex': 0,
+        }),
+        throwsFormatException,
         reason: kind,
       );
     }
     for (final key in ['lineupOrigin:a', 'lineupLanding:l', 'lineupLink:k']) {
       expect(
-        isRetiredCloudLineupOp(LineupDeleteOp(
+        isRetiredCloudLineupOp(LineupGroupDeleteOp(
           opId: 'op',
           lineupPublicId: key,
           pagePublicId: 'p',

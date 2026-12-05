@@ -51,19 +51,23 @@ void main() {
 
   group('StrategyOp protocol', () {
     test('serializes record revision without a global sequence', () {
-      const op = PageContentPatchOp(
+      const op = PageSettingsPatchOp(
         opId: 'op-1',
         pagePublicId: 'page-1',
-        settings: <String, dynamic>{},
-        expectedPageContentRevision: 4,
+        settings: PageSettings(
+          agentSize: 30,
+          abilitySize: 20,
+          useNeutralTeamColors: false,
+        ),
+        expectedPageSettingsRevision: 4,
       );
 
-      final json = op.toConvexJson();
+      final json = op.toJson();
       expect(currentCloudProtocolVersion, 6);
       expect(json['type'], 'pageContent.patch');
       expect(json['expectedPageContentRevision'], 4);
       expect(json.containsKey('expectedSequence'), isFalse);
-      expect(StrategyOp.fromJson(json), isA<PageContentPatchOp>());
+      expect(decodeStrategyOp(json), isA<PageSettingsPatchOp>());
     });
 
     test('a page add keeps the page it copies, through storage and retries',
@@ -71,134 +75,128 @@ void main() {
       const op = PageAddOp(
         opId: 'op-1',
         pagePublicId: 'page-2',
-        payload: {'name': 'Page 2'},
+        name: 'Page 2',
         sortIndex: 1,
         expectedStrategyRevision: 4,
         copyContentFromPagePublicId: 'page-1',
       );
-      final json = op.toConvexJson();
+      final json = op.toJson();
       expect(json['copyContentFromPagePublicId'], 'page-1');
-      final stored = StrategyOp.fromJson(json) as PageAddOp;
+      final stored = decodeStrategyOp(json) as PageAddOp;
       expect(stored.copyContentFromPagePublicId, 'page-1');
-      expect(
-        (stored.withOpId('op-2') as PageAddOp).copyContentFromPagePublicId,
-        'page-1',
-      );
       // A page added without copying sends no copy field, as before.
       expect(
         const PageAddOp(
           opId: 'op-3',
           pagePublicId: 'page-3',
-          payload: {},
           sortIndex: 2,
           expectedStrategyRevision: 4,
-        ).toConvexJson().containsKey('copyContentFromPagePublicId'),
+        ).toJson().containsKey('copyContentFromPagePublicId'),
         isFalse,
       );
     });
 
-    test('withOpId changes identity without changing typed intent', () {
-      const original = LineupPatchOp(
-        opId: 'op-2',
-        lineupPublicId: 'lineup-1',
-        pagePublicId: 'page-1',
-        expectedLineupRevision: 3,
-      );
-      final updated = original.withOpId('op-3');
-      expect(updated.opId, 'op-3');
-      expect(updated.entityPublicId, original.entityPublicId);
-      expect(updated.expectedRevision, 3);
-      expect(updated.type, StrategyOpType.lineupPatch);
-    });
-
     test('every operation emits only its protocol-v3 fields', () {
-      const payload = <String, dynamic>{'value': 1};
-      const ops = <StrategyOp>[
-        StrategyPatchOp(
+      final elementPayload = ElementPayload(
+        kind: ElementKind.agent,
+        payloadVersion: 1,
+        data: const {'id': 'element'},
+      );
+      final lineupPayload = LineupGroupPayload(
+        payloadVersion: 1,
+        data: const {'id': 'lineup'},
+      );
+      const settings = PageSettings(
+        agentSize: 30,
+        abilitySize: 20,
+        useNeutralTeamColors: false,
+      );
+      final ops = <StrategyOp>[
+        const StrategyPatchOp(
           opId: '1',
-          payload: payload,
+          name: 'Strat',
           expectedStrategyRevision: 1,
         ),
-        PageAddOp(
+        const PageAddOp(
           opId: '2',
           pagePublicId: 'page',
-          payload: payload,
+          name: 'Page 1',
           sortIndex: 2,
           expectedStrategyRevision: 1,
         ),
-        PagePatchOp(
+        const PagePatchOp(
           opId: '3',
           pagePublicId: 'page',
-          payload: payload,
+          name: 'Page 1',
           expectedPageRevision: 3,
         ),
-        PageDeleteOp(
+        const PageDeleteOp(
           opId: '4',
           pagePublicId: 'page',
           expectedStrategyRevision: 4,
         ),
-        PageReorderOp(
+        const PageReorderOp(
           opId: '5',
           pagePublicId: 'page',
           sortIndex: 5,
           expectedStrategyRevision: 4,
         ),
-        PageContentPatchOp(
+        const PageSettingsPatchOp(
           opId: '6',
           pagePublicId: 'page',
-          settings: payload,
-          expectedPageContentRevision: 6,
+          settings: settings,
+          expectedPageSettingsRevision: 6,
         ),
         ElementAddOp(
           opId: '7',
           elementPublicId: 'element',
           pagePublicId: 'page',
-          payload: payload,
+          payload: elementPayload,
           sortIndex: 7,
         ),
         ElementPatchOp(
           opId: '8',
           elementPublicId: 'element',
           pagePublicId: 'other-page',
-          payload: payload,
+          payload: elementPayload,
           sortIndex: 8,
           expectedElementRevision: 8,
         ),
-        ElementDeleteOp(
+        const ElementDeleteOp(
           opId: '9',
           elementPublicId: 'element',
           pagePublicId: 'page',
           expectedElementRevision: 9,
         ),
-        ElementReorderOp(
+        const ElementReorderOp(
           opId: '10',
           elementPublicId: 'element',
           pagePublicId: 'page',
           sortIndex: 10,
           expectedElementRevision: 10,
         ),
-        LineupAddOp(
+        LineupGroupAddOp(
           opId: '11',
           lineupPublicId: 'lineup',
           pagePublicId: 'page',
-          payload: payload,
+          payload: lineupPayload,
           sortIndex: 11,
         ),
-        LineupPatchOp(
+        LineupGroupPatchOp(
           opId: '12',
           lineupPublicId: 'lineup',
           pagePublicId: 'other-page',
-          payload: payload,
+          payload: lineupPayload,
           sortIndex: 12,
           expectedLineupRevision: 12,
         ),
-        LineupDeleteOp(
+        const LineupGroupDeleteOp(
           opId: '13',
           lineupPublicId: 'lineup',
           pagePublicId: 'page',
           expectedLineupRevision: 13,
         ),
-        LineupReorderOp(
+        const LineupGroupReorderOp(
           opId: '14',
           lineupPublicId: 'lineup',
           pagePublicId: 'page',
@@ -206,18 +204,18 @@ void main() {
           expectedLineupRevision: 14,
         ),
       ];
-      const expected = <Map<String, dynamic>>[
+      final expected = <Map<String, dynamic>>[
         {
           'opId': '1',
           'type': 'strategy.patch',
-          'payload': payload,
+          'payload': {'name': 'Strat'},
           'expectedStrategyRevision': 1,
         },
         {
           'opId': '2',
           'type': 'page.add',
           'pagePublicId': 'page',
-          'payload': payload,
+          'payload': {'name': 'Page 1'},
           'sortIndex': 2,
           'expectedStrategyRevision': 1,
         },
@@ -225,7 +223,7 @@ void main() {
           'opId': '3',
           'type': 'page.patch',
           'pagePublicId': 'page',
-          'payload': payload,
+          'payload': {'name': 'Page 1'},
           'expectedPageRevision': 3,
         },
         {
@@ -245,7 +243,7 @@ void main() {
           'opId': '6',
           'type': 'pageContent.patch',
           'pagePublicId': 'page',
-          'settings': payload,
+          'settings': settings.toJson(),
           'expectedPageContentRevision': 6,
         },
         {
@@ -253,7 +251,7 @@ void main() {
           'type': 'element.add',
           'elementPublicId': 'element',
           'pagePublicId': 'page',
-          'payload': payload,
+          'payload': elementPayload.toJson(),
           'sortIndex': 7,
         },
         {
@@ -261,7 +259,7 @@ void main() {
           'type': 'element.patch',
           'elementPublicId': 'element',
           'pagePublicId': 'other-page',
-          'payload': payload,
+          'payload': elementPayload.toJson(),
           'sortIndex': 8,
           'expectedElementRevision': 8,
         },
@@ -285,7 +283,7 @@ void main() {
           'type': 'lineup.add',
           'lineupPublicId': 'lineup',
           'pagePublicId': 'page',
-          'payload': payload,
+          'payload': lineupPayload.toJson(),
           'sortIndex': 11,
         },
         {
@@ -293,7 +291,7 @@ void main() {
           'type': 'lineup.patch',
           'lineupPublicId': 'lineup',
           'pagePublicId': 'other-page',
-          'payload': payload,
+          'payload': lineupPayload.toJson(),
           'sortIndex': 12,
           'expectedLineupRevision': 12,
         },
@@ -315,11 +313,11 @@ void main() {
       ];
 
       for (var index = 0; index < ops.length; index += 1) {
-        final json = ops[index].toConvexJson();
+        final json = ops[index].toJson();
         expect(json, expected[index]);
         expect(json, isNot(contains('kind')));
         expect(json, isNot(contains('entityType')));
-        expect(StrategyOp.fromJson(json).toConvexJson(), json);
+        expect(decodeStrategyOp(json).toJson(), json);
       }
     });
   });

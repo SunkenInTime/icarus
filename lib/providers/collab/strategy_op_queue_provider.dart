@@ -401,7 +401,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState>
       final present = keysOf(add);
       if (copyKeys.every(present.contains)) continue;
       final message = incompletePageCopyMessage(
-        (add.pending.op as PageAddOp).payload['name'] as String? ?? 'a page',
+        (add.pending.op as PageAddOp).name ?? 'a page',
       );
       held ??= Map.of(records);
       for (final record in [

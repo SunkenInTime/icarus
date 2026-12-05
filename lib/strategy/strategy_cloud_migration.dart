@@ -69,7 +69,9 @@ void appendMovedPageOps(
         opId: const Uuid().v4(),
         elementPublicId: elementId,
         pagePublicId: cloudPageId,
-        payload: cloudElementPayload(kind: kind, data: data),
+        payload: decodeElementPayload(
+          cloudElementPayload(kind: kind, data: data),
+        ),
         sortIndex: elementOrder++,
       ),
     );
@@ -151,11 +153,11 @@ void appendMovedPageOps(
   var lineupOrder = 0;
   for (final row in rows) {
     ops.add(
-      LineupAddOp(
+      LineupGroupAddOp(
         opId: const Uuid().v4(),
         lineupPublicId: row.publicId,
         pagePublicId: cloudPageId,
-        payload: row.payload,
+        payload: decodeLineupGroupPayload(row.payload),
         sortIndex: lineupOrder++,
       ),
     );

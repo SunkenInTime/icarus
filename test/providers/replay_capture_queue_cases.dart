@@ -882,7 +882,7 @@ class _FakeCloud extends Fake implements ConvexStrategyRepository {
         final existing =
             strategy.pages.where((p) => p.id == op.pagePublicId).firstOrNull;
         if (existing != null) {
-          return existing.name == op.payload['name']
+          return existing.name == op.name
               ? NoopOpAck(opId: op.opId)
               : reject(OpRejectionReason.alreadyExists);
         }
@@ -891,9 +891,9 @@ class _FakeCloud extends Fake implements ConvexStrategyRepository {
         }
         strategy.pages.add(_Page(
           op.pagePublicId,
-          op.payload['name'] as String,
+          op.name!,
           op.sortIndex,
-          op.payload['isAttack'] as bool,
+          op.isAttack!,
         ));
         final ack = applied();
         afterPageAdd?.call(strategy);
@@ -903,7 +903,7 @@ class _FakeCloud extends Fake implements ConvexStrategyRepository {
           refuseItems--;
           return reject(OpRejectionReason.alreadyExists);
         }
-        final payload = jsonEncode(op.payload);
+        final payload = jsonEncode(op.payload.toJson());
         final existing = elements[op.elementPublicId];
         if (existing != null) {
           return existing.strategyId == strategyId &&

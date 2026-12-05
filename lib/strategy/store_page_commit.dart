@@ -22,12 +22,6 @@ final class StoreBatch {
   final Map<EntitySyncKey, NormalizedEntity?> builtOn;
 }
 
-StrategyOp? storeOpOf(app.StrategyOp op) =>
-    switch (StrategyOp.decode(op.toConvexJson())) {
-      Read(:final value) => value,
-      _ => null,
-    };
-
 RowKey? rowKeyOf(String strategyPublicId, EntitySyncKey key) =>
     switch ((key.kind, key.entityId, key.pageId)) {
       (EntitySyncKeyKind.element, final id?, _) => ElementKey(id),

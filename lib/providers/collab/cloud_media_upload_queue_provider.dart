@@ -1641,21 +1641,17 @@ class CloudMediaUploadQueueNotifier
         _canvasAheadOn(job.strategyPublicId);
   }
 
-  bool _opReferencesAsset(StrategyOp op, String assetPublicId) {
-    if (op is ElementAddOp) {
-      return _pictureOf(op.elementPublicId, op.payload) == assetPublicId;
-    }
-    if (op is ElementPatchOp) {
-      return _pictureOf(op.elementPublicId, op.payload) == assetPublicId;
-    }
-    if (op is LineupAddOp) {
-      return _jsonContainsAssetId(op.payload, assetPublicId);
-    }
-    if (op is LineupPatchOp) {
-      return _jsonContainsAssetId(op.payload, assetPublicId);
-    }
-    return false;
-  }
+  bool _opReferencesAsset(StrategyOp op, String assetPublicId) => switch (op) {
+        ElementAddOp(:final elementPublicId, :final payload) =>
+          _pictureOf(elementPublicId, payload.toJson()) == assetPublicId,
+        ElementPatchOp(:final elementPublicId, :final payload) =>
+          _pictureOf(elementPublicId, payload?.toJson()) == assetPublicId,
+        LineupGroupAddOp(:final payload) =>
+          _jsonContainsAssetId(payload.toJson(), assetPublicId),
+        LineupGroupPatchOp(:final payload) =>
+          _jsonContainsAssetId(payload?.toJson(), assetPublicId),
+        _ => false,
+      };
 
   /// The picture an element op shows when it is an image: its payload's
   /// `assetId`, else the element's own id (see PlacedImage.pictureId).

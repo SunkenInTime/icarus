@@ -64,7 +64,7 @@ import 'package:icarus/strategy/strategy_import_export.dart'
     show cloudStrategyExporterProvider;
 import 'package:icarus/strategy/strategy_page_source.dart'
     show storeOwnedProvider;
-import 'package:icarus_library/icarus_library.dart' hide ElementDeleteOp;
+import 'package:icarus_library/icarus_library.dart';
 import 'package:icarus_library/icarus_library.dart' as queue
     show ElementDeleteOp;
 import 'package:uuid/uuid.dart';

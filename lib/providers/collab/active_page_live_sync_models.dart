@@ -73,34 +73,34 @@ class EntitySyncKey {
   static String _encodeEntityKeyPart(String value) =>
       Uri.encodeComponent(value);
 
-  static EntitySyncKey? forStrategyOp(StrategyOp op) {
-    switch (op.entityType) {
-      case StrategyOpEntityType.strategy:
-        return const EntitySyncKey.strategy();
-      case StrategyOpEntityType.page:
-        final pageId = op.entityPublicId ?? op.pagePublicId;
-        if (pageId == null) {
-          return null;
-        }
-        return EntitySyncKey.pageDescriptor(pageId);
-      case StrategyOpEntityType.pageContent:
-        final pageId = op.entityPublicId ?? op.pagePublicId;
-        if (pageId == null) {
-          return null;
-        }
-        return EntitySyncKey.pageContent(pageId);
-      case StrategyOpEntityType.element:
-        if (op.pagePublicId == null || op.entityPublicId == null) {
-          return null;
-        }
-        return EntitySyncKey.element(op.pagePublicId!, op.entityPublicId!);
-      case StrategyOpEntityType.lineup:
-        if (op.pagePublicId == null || op.entityPublicId == null) {
-          return null;
-        }
-        return EntitySyncKey.lineup(op.pagePublicId!, op.entityPublicId!);
-    }
-  }
+  static EntitySyncKey? forStrategyOp(StrategyOp op) => switch (op) {
+        StrategyPatchOp() => const EntitySyncKey.strategy(),
+        PageAddOp(:final pagePublicId) ||
+        PagePatchOp(:final pagePublicId) ||
+        PageDeleteOp(:final pagePublicId) ||
+        PageReorderOp(:final pagePublicId) ||
+        PageRestoreOp(:final pagePublicId) =>
+          EntitySyncKey.pageDescriptor(pagePublicId),
+        PageSettingsPatchOp(:final pagePublicId) =>
+          EntitySyncKey.pageContent(pagePublicId),
+        ElementAddOp(:final pagePublicId, :final elementPublicId) ||
+        ElementDeleteOp(:final pagePublicId, :final elementPublicId) ||
+        ElementReorderOp(:final pagePublicId, :final elementPublicId) =>
+          EntitySyncKey.element(pagePublicId, elementPublicId),
+        ElementPatchOp(pagePublicId: final pageId?, :final elementPublicId) =>
+          EntitySyncKey.element(pageId, elementPublicId),
+        ElementPatchOp() => null,
+        LineupGroupAddOp(:final pagePublicId, :final lineupPublicId) ||
+        LineupGroupDeleteOp(:final pagePublicId, :final lineupPublicId) ||
+        LineupGroupReorderOp(:final pagePublicId, :final lineupPublicId) =>
+          EntitySyncKey.lineup(pagePublicId, lineupPublicId),
+        LineupGroupPatchOp(
+          pagePublicId: final pageId?,
+          :final lineupPublicId,
+        ) =>
+          EntitySyncKey.lineup(pageId, lineupPublicId),
+        LineupGroupPatchOp() => null,
+      };
 
   final EntitySyncKeyKind kind;
   final String? pageId;

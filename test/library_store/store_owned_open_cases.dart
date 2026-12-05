@@ -305,11 +305,11 @@ DurableOutboxRecord _oldOutboxRecord({
     opId: 'old-$strategy-${status.name}',
     elementPublicId: element,
     pagePublicId: pageId,
-    payload: {
-      'kind': 'agent',
-      'payloadVersion': 1,
-      'data': {'id': element},
-    },
+    payload: ElementPayload(
+      kind: ElementKind.agent,
+      payloadVersion: 1,
+      data: {'id': element},
+    ),
     expectedElementRevision: 1,
   );
   return DurableOutboxRecord(
@@ -1888,20 +1888,14 @@ void main() {
           .elements
           .whereType<LiveElement>()
           .firstWhere((element) => element.publicId == 'a1');
-      final payload = Map<String, dynamic>.from(
-        jsonDecode(jsonEncode(served.payload.toJson())) as Map,
-      );
       final oldMove = ElementPatchOp(
         opId: 'old-move',
         elementPublicId: served.publicId,
         pagePublicId: served.pagePublicId,
-        payload: {
-          ...payload,
-          'data': {
-            ...(payload['data'] as Map),
-            'position': {'dx': 120.0, 'dy': 80.0},
-          },
-        },
+        payload: served.payload.withData({
+          ...served.payload.data.toJson(),
+          'position': {'dx': 120.0, 'dy': 80.0},
+        }),
         expectedElementRevision: served.revision,
       );
       final record = DurableOutboxRecord(
@@ -2002,9 +1996,7 @@ void main() {
         opId: 'old-move',
         elementPublicId: served.publicId,
         pagePublicId: served.pagePublicId,
-        payload: Map<String, dynamic>.from(
-          jsonDecode(jsonEncode(served.payload.toJson())) as Map,
-        ),
+        payload: served.payload,
         expectedElementRevision: served.revision,
       );
       late final _RewrittenAsItMoves oldOutbox;
@@ -2046,20 +2038,14 @@ void main() {
           .elements
           .whereType<LiveElement>()
           .firstWhere((element) => element.publicId == 'a1');
-      final payload = Map<String, dynamic>.from(
-        jsonDecode(jsonEncode(served.payload.toJson())) as Map,
-      );
       final oldMove = ElementPatchOp(
         opId: 'old-move',
         elementPublicId: served.publicId,
         pagePublicId: served.pagePublicId,
-        payload: {
-          ...payload,
-          'data': {
-            ...(payload['data'] as Map),
-            'position': {'dx': 120.0, 'dy': 80.0},
-          },
-        },
+        payload: served.payload.withData({
+          ...served.payload.data.toJson(),
+          'position': {'dx': 120.0, 'dy': 80.0},
+        }),
         expectedElementRevision: served.revision,
       );
       final editor = _Editor.over(
@@ -2102,20 +2088,14 @@ void main() {
           .elements
           .whereType<LiveElement>()
           .firstWhere((element) => element.publicId == 'a1');
-      final payload = Map<String, dynamic>.from(
-        jsonDecode(jsonEncode(served.payload.toJson())) as Map,
-      );
       final oldMove = ElementPatchOp(
         opId: 'old-move',
         elementPublicId: served.publicId,
         pagePublicId: served.pagePublicId,
-        payload: {
-          ...payload,
-          'data': {
-            ...(payload['data'] as Map),
-            'position': {'dx': 120.0, 'dy': 80.0},
-          },
-        },
+        payload: served.payload.withData({
+          ...served.payload.data.toJson(),
+          'position': {'dx': 120.0, 'dy': 80.0},
+        }),
         expectedElementRevision: served.revision,
       );
       final editor = _Editor.over(world, outbox: [
@@ -2295,22 +2275,22 @@ void main() {
       ]);
       final oldQueue =
           container.read(strategyOpQueueProvider.notifier) as _HoldingOldQueue;
-      const added = ElementAddOp(
+      final added = ElementAddOp(
         opId: 'old-add',
         elementPublicId: 'added-by-an-older-build',
         pagePublicId: pageId,
-        payload: {
-          'kind': 'agent',
-          'payloadVersion': 1,
-          'data': {'id': 'added-by-an-older-build'},
-        },
+        payload: ElementPayload(
+          kind: ElementKind.agent,
+          payloadVersion: 1,
+          data: const {'id': 'added-by-an-older-build'},
+        ),
         sortIndex: 7,
       );
       oldQueue.held.add(DurableOutboxRecord(
         accountId: servedAccount.subject,
         strategyPublicId: strategyId,
         entityKey: EntitySyncKey.forStrategyOp(added)!,
-        pending: const PendingOp(op: added, clientId: 'old-client'),
+        pending: PendingOp(op: added, clientId: 'old-client'),
         status: DurableOutboxStatus.queued,
         createdAt: DateTime.utc(2026, 11, 20),
         updatedAt: DateTime.utc(2026, 11, 20),
@@ -2362,22 +2342,22 @@ void main() {
       ]);
       final oldQueue =
           container.read(strategyOpQueueProvider.notifier) as _HoldingOldQueue;
-      const added = ElementAddOp(
+      final added = ElementAddOp(
         opId: 'old-add',
         elementPublicId: 'added-by-an-older-build',
         pagePublicId: pageId,
-        payload: {
-          'kind': 'agent',
-          'payloadVersion': 1,
-          'data': {'id': 'added-by-an-older-build'},
-        },
+        payload: ElementPayload(
+          kind: ElementKind.agent,
+          payloadVersion: 1,
+          data: const {'id': 'added-by-an-older-build'},
+        ),
         sortIndex: 7,
       );
       oldQueue.held.add(DurableOutboxRecord(
         accountId: servedAccount.subject,
         strategyPublicId: strategyId,
         entityKey: EntitySyncKey.forStrategyOp(added)!,
-        pending: const PendingOp(op: added, clientId: 'old-client'),
+        pending: PendingOp(op: added, clientId: 'old-client'),
         status: DurableOutboxStatus.queued,
         createdAt: DateTime.utc(2026, 11, 20),
         updatedAt: DateTime.utc(2026, 11, 20),

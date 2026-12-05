@@ -26,35 +26,36 @@ import 'sender_world.dart';
 import 'server_fixtures.dart'
     show pageId, servedAccount, serverRows, strategyId;
 
-const _agent = {
-  'kind': 'agent',
-  'payloadVersion': 1,
-  'data': {'id': 'a1'},
-};
+final _agent = ElementPayload(
+  kind: ElementKind.agent,
+  payloadVersion: 1,
+  data: const {'id': 'a1'},
+);
 
-const _lineups = {
-  'kind': lineupGroupPayloadKind,
-  'payloadVersion': lineupGroupPayloadVersion,
-  'data': {'id': 'g1'},
-};
+final _lineups = LineupGroupPayload(
+  payloadVersion: lineupGroupPayloadVersion,
+  data: const {'id': 'g1'},
+);
 
 final _everyOldOpKind = <app.StrategyOp>[
   const app.StrategyPatchOp(
     opId: 'strategy-patch',
-    payload: {'name': 'Renamed'},
+    name: 'Renamed',
     expectedStrategyRevision: 4,
   ),
   const app.PageAddOp(
     opId: 'page-add',
     pagePublicId: 'page-2',
-    payload: {'name': 'Page 2', 'isAttack': true},
+    name: 'Page 2',
+    isAttack: true,
     sortIndex: 1,
     expectedStrategyRevision: 4,
   ),
   const app.PageAddOp(
     opId: 'page-copy',
     pagePublicId: 'page-3',
-    payload: {'name': 'Page 3', 'isAttack': true},
+    name: 'Page 3',
+    isAttack: true,
     sortIndex: 2,
     expectedStrategyRevision: 4,
     copyContentFromPagePublicId: 'page-1',
@@ -62,7 +63,8 @@ final _everyOldOpKind = <app.StrategyOp>[
   const app.PagePatchOp(
     opId: 'page-patch',
     pagePublicId: 'page-1',
-    payload: {'name': 'B', 'isAutoNamed': false},
+    name: 'B',
+    isAutoNamed: false,
     expectedPageRevision: 2,
   ),
   const app.PageDeleteOp(
@@ -76,24 +78,24 @@ final _everyOldOpKind = <app.StrategyOp>[
     sortIndex: 3,
     expectedStrategyRevision: 4,
   ),
-  const app.PageContentPatchOp(
+  const app.PageSettingsPatchOp(
     opId: 'page-settings',
     pagePublicId: 'page-1',
-    settings: {
-      'agentSize': 30,
-      'abilitySize': 25,
-      'useNeutralTeamColors': false,
-    },
-    expectedPageContentRevision: 1,
+    settings: PageSettings(
+      agentSize: 30,
+      abilitySize: 25,
+      useNeutralTeamColors: false,
+    ),
+    expectedPageSettingsRevision: 1,
   ),
-  const app.ElementAddOp(
+  app.ElementAddOp(
     opId: 'element-add',
     elementPublicId: 'a1',
     pagePublicId: 'page-1',
     payload: _agent,
     sortIndex: 0,
   ),
-  const app.ElementAddOp(
+  app.ElementAddOp(
     opId: 'element-restore',
     elementPublicId: 'a1',
     pagePublicId: 'page-1',
@@ -101,7 +103,7 @@ final _everyOldOpKind = <app.StrategyOp>[
     sortIndex: 0,
     expectedElementRevision: 3,
   ),
-  const app.ElementPatchOp(
+  app.ElementPatchOp(
     opId: 'element-patch',
     elementPublicId: 'a1',
     pagePublicId: 'page-1',
@@ -109,13 +111,13 @@ final _everyOldOpKind = <app.StrategyOp>[
     sortIndex: 0,
     expectedElementRevision: 1,
   ),
-  const app.ElementPatchOp(
+  app.ElementPatchOp(
     opId: 'element-merge',
     elementPublicId: 'a1',
     pagePublicId: 'page-1',
     payload: _agent,
     expectedElementRevision: 1,
-    merge: app.FieldMerge(fields: ['id'], base: {'id': 'a0'}),
+    merge: app.FieldMerge(fields: const ['id'], base: const {'id': 'a0'}),
   ),
   const app.ElementDeleteOp(
     opId: 'element-delete',
@@ -137,27 +139,27 @@ final _everyOldOpKind = <app.StrategyOp>[
     sortIndex: 4,
     expectedElementRevision: 1,
   ),
-  const app.LineupAddOp(
+  app.LineupGroupAddOp(
     opId: 'lineup-add',
     lineupPublicId: 'g1',
     pagePublicId: 'page-1',
     payload: _lineups,
     sortIndex: 0,
   ),
-  const app.LineupPatchOp(
+  app.LineupGroupPatchOp(
     opId: 'lineup-patch',
     lineupPublicId: 'g1',
     pagePublicId: 'page-1',
     payload: _lineups,
     expectedLineupRevision: 1,
   ),
-  const app.LineupDeleteOp(
+  const app.LineupGroupDeleteOp(
     opId: 'lineup-delete',
     lineupPublicId: 'g1',
     pagePublicId: 'page-1',
     expectedLineupRevision: 1,
   ),
-  const app.LineupReorderOp(
+  const app.LineupGroupReorderOp(
     opId: 'lineup-reorder',
     lineupPublicId: 'g1',
     pagePublicId: 'page-1',
@@ -166,32 +168,22 @@ final _everyOldOpKind = <app.StrategyOp>[
   ),
 ];
 
-app.CloudPayload _payloadOf(ElementPayload payload) =>
-    Map<String, dynamic>.from(
-      jsonDecode(jsonEncode(payload.toJson())) as Map,
-    );
-
 app.ElementPatchOp _oldMove(
   LiveElement element,
   String opId, {
   required double x,
   int? expected,
-}) {
-  final payload = _payloadOf(element.payload);
-  return app.ElementPatchOp(
-    opId: opId,
-    elementPublicId: element.publicId,
-    pagePublicId: element.pagePublicId,
-    payload: {
-      ...payload,
-      'data': {
-        ...(payload['data'] as Map),
+}) =>
+    app.ElementPatchOp(
+      opId: opId,
+      elementPublicId: element.publicId,
+      pagePublicId: element.pagePublicId,
+      payload: element.payload.withData({
+        ...element.payload.data.toJson(),
         'position': {'dx': x, 'dy': x},
-      },
-    },
-    expectedElementRevision: expected ?? element.revision,
-  );
-}
+      }),
+      expectedElementRevision: expected ?? element.revision,
+    );
 
 DurableOutboxRecord _record(
   app.StrategyOp op, {
@@ -346,14 +338,14 @@ void main() {
         final store = (translated as OldOpTranslated).op;
         expect(store.opId, op.opId);
         expect(store.type.wireName, op.type.wireName);
-        expect(cloudJsonEquivalent(store.toJson(), op.toConvexJson()), isTrue);
+        expect(cloudJsonEquivalent(store.toJson(), op.toJson()), isTrue);
       });
     }
 
     test('every op kind an older build queued is covered', () {
       expect(
         {for (final op in _everyOldOpKind) op.type},
-        app.StrategyOpType.values.toSet(),
+        OpType.values.toSet()..remove(OpType.pageRestore),
       );
     });
 
@@ -361,7 +353,7 @@ void main() {
         'a lineup in the cloud format from before one row per lineup, and an '
         'element the store cannot read, are not translated', () {
       expect(
-        translateOldOp(const app.LineupDeleteOp(
+        translateOldOp(const app.LineupGroupDeleteOp(
           opId: 'retired-delete',
           lineupPublicId: 'lineupOrigin:o1',
           pagePublicId: 'page-1',
@@ -370,44 +362,46 @@ void main() {
         isA<OldOpNotTranslated>(),
       );
       expect(
-        translateOldOp(const app.LineupAddOp(
-          opId: 'retired-add',
-          lineupPublicId: 'g1',
-          pagePublicId: 'page-1',
-          payload: {
+        StrategyOp.decode(const {
+          'opId': 'retired-add',
+          'type': 'lineup.add',
+          'lineupPublicId': 'g1',
+          'pagePublicId': 'page-1',
+          'payload': {
             'kind': 'lineupOrigin',
             'payloadVersion': 1,
             'data': {'id': 'g1'},
           },
-          sortIndex: 0,
-        )),
-        isA<OldOpNotTranslated>(),
+          'sortIndex': 0,
+        }),
+        isA<CouldNotRead<StrategyOp>>(),
       );
       expect(
-        translateOldOp(const app.ElementAddOp(
-          opId: 'unknown-kind',
-          elementPublicId: 'a1',
-          pagePublicId: 'page-1',
-          payload: {
+        StrategyOp.decode(const {
+          'opId': 'unknown-kind',
+          'type': 'element.add',
+          'elementPublicId': 'a1',
+          'pagePublicId': 'page-1',
+          'payload': {
             'kind': 'hologram',
             'payloadVersion': 1,
             'data': {'id': 'a1'},
           },
-          sortIndex: 0,
-        )),
-        isA<OldOpNotTranslated>(),
+          'sortIndex': 0,
+        }),
+        isA<CouldNotRead<StrategyOp>>(),
       );
     });
 
     test('a record reads as its op, then the op that waited behind it', () {
-      const first = app.ElementPatchOp(
+      final first = app.ElementPatchOp(
         opId: 'first',
         elementPublicId: 'a1',
         pagePublicId: 'page-1',
         payload: _agent,
         expectedElementRevision: 1,
       );
-      const then = app.ElementPatchOp(
+      final then = app.ElementPatchOp(
         opId: 'then',
         elementPublicId: 'a1',
         pagePublicId: 'page-1',
@@ -415,7 +409,7 @@ void main() {
         expectedElementRevision: 1,
       );
       final record = _record(first).copyWith(
-        successorPending: const app.PendingOp(op: then, clientId: 'old-client'),
+        successorPending: app.PendingOp(op: then, clientId: 'old-client'),
       );
       expect(
         switch (translateOldRecord(record)) {
@@ -574,11 +568,12 @@ void main() {
         accountId: 'account-a',
         strategyPublicId: strategyId,
         entityKey: const EntitySyncKey.pageChange('copy-add'),
-        pending: app.PendingOp(
+        pending: const app.PendingOp(
           op: app.PageAddOp(
             opId: 'copy-add',
             pagePublicId: 'p3',
-            payload: const {'name': 'Copy', 'isAttack': true},
+            name: 'Copy',
+            isAttack: true,
             sortIndex: 2,
             expectedStrategyRevision: 1,
           ),
@@ -593,7 +588,7 @@ void main() {
         [
           for (final record in inRecordOrder([
             _record(
-              const app.ElementAddOp(
+              app.ElementAddOp(
                 opId: 'copied-item',
                 elementPublicId: 'copied-a1',
                 pagePublicId: 'p3',
@@ -620,7 +615,8 @@ void main() {
         const app.PageAddOp(
           opId: 'legacy-add',
           pagePublicId: 'p3',
-          payload: {'name': 'Added', 'isAttack': true},
+          name: 'Added',
+          isAttack: true,
           sortIndex: 2,
           expectedStrategyRevision: 1,
         ),
@@ -631,7 +627,7 @@ void main() {
         [
           for (final record in inRecordOrder([
             _record(
-              const app.ElementAddOp(
+              app.ElementAddOp(
                 opId: 'item',
                 elementPublicId: 'placed-a1',
                 pagePublicId: 'p3',
@@ -702,7 +698,7 @@ void main() {
             at: at.add(const Duration(minutes: 1)),
           ),
           _record(
-            const app.ElementAddOp(
+            app.ElementAddOp(
               opId: 'old-add',
               elementPublicId: 'added-here',
               pagePublicId: pageId,
@@ -850,7 +846,7 @@ void main() {
         'a record that does not translate stays in the old outbox, unmoved, '
         'and the old outbox tells it as work it cannot read', () {
       inWorld((world) {
-        final kept = _record(const app.LineupDeleteOp(
+        final kept = _record(const app.LineupGroupDeleteOp(
           opId: 'retired-delete',
           lineupPublicId: 'lineupOrigin:o1',
           pagePublicId: pageId,
@@ -1107,7 +1103,8 @@ void main() {
               op: app.PageAddOp(
                 opId: 'old-copy',
                 pagePublicId: 'p3',
-                payload: const {'name': 'Copy', 'isAttack': false},
+                name: 'Copy',
+                isAttack: false,
                 sortIndex: 2,
                 expectedStrategyRevision: strategyRevision,
                 copyContentFromPagePublicId: 'p2',
@@ -1157,7 +1154,8 @@ void main() {
         final copy = app.PageAddOp(
           opId: 'old-copy',
           pagePublicId: 'p3',
-          payload: const {'name': 'Copy', 'isAttack': true},
+          name: 'Copy',
+          isAttack: true,
           sortIndex: 2,
           expectedStrategyRevision: strategyRevision,
           copyContentFromPagePublicId: pageId,
@@ -1262,7 +1260,8 @@ void main() {
               op: app.PageAddOp(
                 opId: 'old-copy',
                 pagePublicId: 'p3',
-                payload: const {'name': 'Copy', 'isAttack': true},
+                name: 'Copy',
+                isAttack: true,
                 sortIndex: 2,
                 expectedStrategyRevision: strategyRevision,
                 copyContentFromPagePublicId: pageId,
@@ -1275,7 +1274,7 @@ void main() {
               op: const app.PagePatchOp(
                 opId: 'old-rename',
                 pagePublicId: 'p3',
-                payload: {'name': 'Retake B'},
+                name: 'Retake B',
                 expectedPageRevision: 1,
               ),
               clientId: 'old-client',
@@ -1376,7 +1375,7 @@ void main() {
           opId: 'copied-a',
           elementPublicId: 'copied-a',
           pagePublicId: 'p3',
-          payload: _payloadOf(_served().payload),
+          payload: _served().payload,
           sortIndex: 0,
         );
         final add = DurableOutboxRecord(
@@ -1387,7 +1386,8 @@ void main() {
             op: app.PageAddOp(
               opId: 'copy-add',
               pagePublicId: 'p3',
-              payload: const {'name': 'Copy', 'isAttack': true},
+              name: 'Copy',
+              isAttack: true,
               sortIndex: 2,
               expectedStrategyRevision: strategyRevision,
             ),
@@ -1458,7 +1458,8 @@ void main() {
             op: app.PageAddOp(
               opId: 'old-copy',
               pagePublicId: 'p3',
-              payload: const {'name': 'Copy', 'isAttack': false},
+              name: 'Copy',
+              isAttack: false,
               sortIndex: 2,
               expectedStrategyRevision: strategyRevision,
               copyContentFromPagePublicId: 'p2',
@@ -1499,15 +1500,12 @@ void main() {
         'an old item added, then changed before its add was answered, lands '
         'with the change, not as a second add the server refuses', () {
       inWorld((world) {
-        final payload = _payloadOf(_served().payload);
-        app.CloudPayload at(double x) => {
-              ...payload,
-              'data': {
-                ...(payload['data'] as Map),
-                'id': 'added-then-moved',
-                'position': {'dx': x, 'dy': x},
-              },
-            };
+        final payload = _served().payload;
+        ElementPayload at(double x) => payload.withData({
+              ...payload.data.toJson(),
+              'id': 'added-then-moved',
+              'position': {'dx': x, 'dy': x},
+            });
         final added = app.ElementAddOp(
           opId: 'old-add',
           elementPublicId: 'added-then-moved',
@@ -1548,16 +1546,16 @@ void main() {
         'a record left on the banner and then rewritten with a new op is '
         'moved again in the same run', () {
       inWorld((world) {
-        DurableOutboxRecord add(String opId, String kind) => _record(
-              app.ElementAddOp(
-                opId: opId,
-                elementPublicId: 'added-here',
-                pagePublicId: pageId,
-                payload: {..._payloadOf(_served().payload), 'kind': kind},
-                sortIndex: 9,
-              ),
-            );
-        final outbox = _ListOutbox([add('old-format-add', 'hologram')]);
+        final outbox = _ListOutbox([
+          _record(
+            const app.LineupGroupDeleteOp(
+              opId: 'old-format-add',
+              lineupPublicId: 'lineupOrigin:o1',
+              pagePublicId: pageId,
+              expectedLineupRevision: 1,
+            ),
+          ),
+        ]);
         final mover = OldWorkMover(outbox);
         world.moveOldWork =
             (strategy, account) => mover.move(world.store, account, strategy);
@@ -1565,7 +1563,17 @@ void main() {
         world.settle(const Duration(seconds: 30));
         expect(outbox.left, ['old-format-add']);
 
-        outbox.records = [add('rewritten-add', _served().payload.kind.name)];
+        outbox.records = [
+          _record(
+            app.ElementAddOp(
+              opId: 'rewritten-add',
+              elementPublicId: 'added-here',
+              pagePublicId: pageId,
+              payload: _served().payload,
+              sortIndex: 9,
+            ),
+          ),
+        ];
         OldWorkMove? again;
         mover
             .move(world.store, servedAccount, strategyId)
@@ -1647,7 +1655,7 @@ void main() {
     test('discarding a record the move left on the banner clears its warning',
         () async {
       final retired = _record(
-        const app.LineupDeleteOp(
+        const app.LineupGroupDeleteOp(
           opId: 'retired-delete',
           lineupPublicId: 'lineupOrigin:o1',
           pagePublicId: pageId,

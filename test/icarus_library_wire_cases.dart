@@ -24,7 +24,7 @@ const _settings = {
 const _palette = {
   'base': '#101010',
   'detail': '#202020',
-  'highlight': '#303030'
+  'highlight': '#303030',
 };
 
 final _storeElement = store.ElementPayload(
@@ -33,7 +33,7 @@ final _storeElement = store.ElementPayload(
   data: _elementData,
 );
 
-final _appElement = {
+final _wireElement = {
   'kind': 'agent',
   'payloadVersion': 2,
   'data': _elementData,
@@ -44,10 +44,10 @@ final _storeLineup = store.LineupGroupPayload(
   data: _lineupData,
 );
 
-final _appLineup = {
+final _wireLineup = {
   'kind': 'lineups',
   'payloadVersion': 1,
-  'data': _lineupData
+  'data': _lineupData,
 };
 
 const _storeSettings = store.PageSettings(
@@ -69,26 +69,28 @@ const _mergeBase = <String, Object?>{
   '@sortIndex': 3,
 };
 
-final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
+final _cases = <String, (Map<String, Object?>, store.StrategyOp)>{
   'strategy.patch without fields': (
-    const app.StrategyPatchOp(
-      opId: 'op',
-      payload: {},
-      expectedStrategyRevision: 4,
-    ),
+    {
+      'opId': 'op',
+      'type': 'strategy.patch',
+      'payload': <String, Object?>{},
+      'expectedStrategyRevision': 4,
+    },
     const store.StrategyPatchOp(opId: 'op', expectedStrategyRevision: 4),
   ),
   'strategy.patch setting every field': (
-    const app.StrategyPatchOp(
-      opId: 'op',
-      payload: {
+    {
+      'opId': 'op',
+      'type': 'strategy.patch',
+      'payload': {
         'name': 'Retake B',
         'mapData': 'bind',
         'themeProfileId': 'ember',
         'themeOverridePalette': _palette,
       },
-      expectedStrategyRevision: 4,
-    ),
+      'expectedStrategyRevision': 4,
+    },
     const store.StrategyPatchOp(
       opId: 'op',
       expectedStrategyRevision: 4,
@@ -99,14 +101,15 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'strategy.patch clearing the theme': (
-    const app.StrategyPatchOp(
-      opId: 'op',
-      payload: {
+    {
+      'opId': 'op',
+      'type': 'strategy.patch',
+      'payload': {
         'clearThemeProfileId': true,
         'clearThemeOverridePalette': true,
       },
-      expectedStrategyRevision: 4,
-    ),
+      'expectedStrategyRevision': 4,
+    },
     const store.StrategyPatchOp(
       opId: 'op',
       expectedStrategyRevision: 4,
@@ -115,13 +118,14 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'page.add without optional fields': (
-    const app.PageAddOp(
-      opId: 'op',
-      pagePublicId: 'p',
-      payload: {},
-      sortIndex: 1,
-      expectedStrategyRevision: 4,
-    ),
+    {
+      'opId': 'op',
+      'type': 'page.add',
+      'pagePublicId': 'p',
+      'payload': <String, Object?>{},
+      'sortIndex': 1,
+      'expectedStrategyRevision': 4,
+    },
     const store.PageAddOp(
       opId: 'op',
       pagePublicId: 'p',
@@ -130,19 +134,20 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'page.add with every field': (
-    const app.PageAddOp(
-      opId: 'op',
-      pagePublicId: 'p',
-      payload: {
+    {
+      'opId': 'op',
+      'type': 'page.add',
+      'pagePublicId': 'p',
+      'payload': {
         'name': 'Page 2',
         'isAutoNamed': true,
         'settings': _settings,
         'isAttack': false,
       },
-      sortIndex: 1,
-      expectedStrategyRevision: 4,
-      copyContentFromPagePublicId: 'q',
-    ),
+      'sortIndex': 1,
+      'expectedStrategyRevision': 4,
+      'copyContentFromPagePublicId': 'q',
+    },
     const store.PageAddOp(
       opId: 'op',
       pagePublicId: 'p',
@@ -156,12 +161,13 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'page.patch without fields': (
-    const app.PagePatchOp(
-      opId: 'op',
-      pagePublicId: 'p',
-      payload: {},
-      expectedPageRevision: 2,
-    ),
+    {
+      'opId': 'op',
+      'type': 'page.patch',
+      'pagePublicId': 'p',
+      'payload': <String, Object?>{},
+      'expectedPageRevision': 2,
+    },
     const store.PagePatchOp(
       opId: 'op',
       pagePublicId: 'p',
@@ -169,12 +175,13 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'page.patch with every field': (
-    const app.PagePatchOp(
-      opId: 'op',
-      pagePublicId: 'p',
-      payload: {'name': 'Exec', 'isAutoNamed': false, 'isAttack': true},
-      expectedPageRevision: 2,
-    ),
+    {
+      'opId': 'op',
+      'type': 'page.patch',
+      'pagePublicId': 'p',
+      'payload': {'name': 'Exec', 'isAutoNamed': false, 'isAttack': true},
+      'expectedPageRevision': 2,
+    },
     const store.PagePatchOp(
       opId: 'op',
       pagePublicId: 'p',
@@ -185,11 +192,12 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'page.delete': (
-    const app.PageDeleteOp(
-      opId: 'op',
-      pagePublicId: 'p',
-      expectedStrategyRevision: 4,
-    ),
+    {
+      'opId': 'op',
+      'type': 'page.delete',
+      'pagePublicId': 'p',
+      'expectedStrategyRevision': 4,
+    },
     const store.PageDeleteOp(
       opId: 'op',
       pagePublicId: 'p',
@@ -197,12 +205,13 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'page.reorder': (
-    const app.PageReorderOp(
-      opId: 'op',
-      pagePublicId: 'p',
-      sortIndex: 0,
-      expectedStrategyRevision: 4,
-    ),
+    {
+      'opId': 'op',
+      'type': 'page.reorder',
+      'pagePublicId': 'p',
+      'sortIndex': 0,
+      'expectedStrategyRevision': 4,
+    },
     const store.PageReorderOp(
       opId: 'op',
       pagePublicId: 'p',
@@ -210,13 +219,18 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
       expectedStrategyRevision: 4,
     ),
   ),
+  'page.restore': (
+    {'opId': 'op', 'type': 'page.restore', 'pagePublicId': 'p'},
+    const store.PageRestoreOp(opId: 'op', pagePublicId: 'p'),
+  ),
   'pageContent.patch': (
-    const app.PageContentPatchOp(
-      opId: 'op',
-      pagePublicId: 'p',
-      settings: _settings,
-      expectedPageContentRevision: 3,
-    ),
+    {
+      'opId': 'op',
+      'type': 'pageContent.patch',
+      'pagePublicId': 'p',
+      'settings': _settings,
+      'expectedPageContentRevision': 3,
+    },
     const store.PageSettingsPatchOp(
       opId: 'op',
       pagePublicId: 'p',
@@ -225,13 +239,14 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'element.add of a new element': (
-    app.ElementAddOp(
-      opId: 'op',
-      elementPublicId: 'jett',
-      pagePublicId: 'p',
-      payload: _appElement,
-      sortIndex: 5,
-    ),
+    {
+      'opId': 'op',
+      'type': 'element.add',
+      'elementPublicId': 'jett',
+      'pagePublicId': 'p',
+      'payload': _wireElement,
+      'sortIndex': 5,
+    },
     store.ElementAddOp(
       opId: 'op',
       elementPublicId: 'jett',
@@ -241,14 +256,15 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'element.add bringing one back': (
-    app.ElementAddOp(
-      opId: 'op',
-      elementPublicId: 'jett',
-      pagePublicId: 'p',
-      payload: _appElement,
-      sortIndex: 5,
-      expectedElementRevision: 7,
-    ),
+    {
+      'opId': 'op',
+      'type': 'element.add',
+      'elementPublicId': 'jett',
+      'pagePublicId': 'p',
+      'payload': _wireElement,
+      'sortIndex': 5,
+      'expectedElementRevision': 7,
+    },
     store.ElementAddOp(
       opId: 'op',
       elementPublicId: 'jett',
@@ -259,11 +275,12 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'element.patch without optional fields': (
-    const app.ElementPatchOp(
-      opId: 'op',
-      elementPublicId: 'jett',
-      expectedElementRevision: 7,
-    ),
+    {
+      'opId': 'op',
+      'type': 'element.patch',
+      'elementPublicId': 'jett',
+      'expectedElementRevision': 7,
+    },
     const store.ElementPatchOp(
       opId: 'op',
       elementPublicId: 'jett',
@@ -271,15 +288,16 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'element.patch with every field and a live merge': (
-    app.ElementPatchOp(
-      opId: 'op',
-      elementPublicId: 'jett',
-      expectedElementRevision: 7,
-      pagePublicId: 'p',
-      payload: _appElement,
-      sortIndex: 2,
-      merge: const app.FieldMerge(fields: _mergeFields),
-    ),
+    {
+      'opId': 'op',
+      'type': 'element.patch',
+      'elementPublicId': 'jett',
+      'expectedElementRevision': 7,
+      'pagePublicId': 'p',
+      'payload': _wireElement,
+      'sortIndex': 2,
+      'merge': {'fields': _mergeFields},
+    },
     store.ElementPatchOp(
       opId: 'op',
       elementPublicId: 'jett',
@@ -291,13 +309,24 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'element.patch with an offline merge': (
-    app.ElementPatchOp(
-      opId: 'op',
-      elementPublicId: 'jett',
-      expectedElementRevision: 7,
-      payload: _appElement,
-      merge: const app.FieldMerge(fields: _mergeFields, base: _mergeBase),
-    ),
+    {
+      'opId': 'op',
+      'type': 'element.patch',
+      'elementPublicId': 'jett',
+      'expectedElementRevision': 7,
+      'payload': _wireElement,
+      'merge': {
+        'fields': _mergeFields,
+        'base': [
+          {
+            'field': 'position',
+            'value': {'x': 1.0, 'y': 1.0},
+          },
+          {'field': '@sortIndex', 'value': 3},
+          {'field': 'caption'},
+        ],
+      },
+    },
     store.ElementPatchOp(
       opId: 'op',
       elementPublicId: 'jett',
@@ -307,12 +336,13 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'element.delete checked': (
-    const app.ElementDeleteOp(
-      opId: 'op',
-      elementPublicId: 'jett',
-      pagePublicId: 'p',
-      expectedElementRevision: 7,
-    ),
+    {
+      'opId': 'op',
+      'type': 'element.delete',
+      'elementPublicId': 'jett',
+      'pagePublicId': 'p',
+      'expectedElementRevision': 7,
+    },
     const store.ElementDeleteOp(
       opId: 'op',
       elementPublicId: 'jett',
@@ -321,13 +351,14 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'element.delete last writer wins': (
-    const app.ElementDeleteOp(
-      opId: 'op',
-      elementPublicId: 'jett',
-      pagePublicId: 'p',
-      expectedElementRevision: 7,
-      lastWriterWins: true,
-    ),
+    {
+      'opId': 'op',
+      'type': 'element.delete',
+      'elementPublicId': 'jett',
+      'pagePublicId': 'p',
+      'expectedElementRevision': 7,
+      'lastWriterWins': true,
+    },
     const store.ElementDeleteOp(
       opId: 'op',
       elementPublicId: 'jett',
@@ -337,13 +368,14 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'element.reorder': (
-    const app.ElementReorderOp(
-      opId: 'op',
-      elementPublicId: 'jett',
-      pagePublicId: 'p',
-      sortIndex: 9,
-      expectedElementRevision: 7,
-    ),
+    {
+      'opId': 'op',
+      'type': 'element.reorder',
+      'elementPublicId': 'jett',
+      'pagePublicId': 'p',
+      'sortIndex': 9,
+      'expectedElementRevision': 7,
+    },
     const store.ElementReorderOp(
       opId: 'op',
       elementPublicId: 'jett',
@@ -353,13 +385,14 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'lineup.add of a new group': (
-    app.LineupAddOp(
-      opId: 'op',
-      lineupPublicId: 'g1',
-      pagePublicId: 'p',
-      payload: _appLineup,
-      sortIndex: 0,
-    ),
+    {
+      'opId': 'op',
+      'type': 'lineup.add',
+      'lineupPublicId': 'g1',
+      'pagePublicId': 'p',
+      'payload': _wireLineup,
+      'sortIndex': 0,
+    },
     store.LineupGroupAddOp(
       opId: 'op',
       lineupPublicId: 'g1',
@@ -369,14 +402,15 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'lineup.add bringing one back': (
-    app.LineupAddOp(
-      opId: 'op',
-      lineupPublicId: 'g1',
-      pagePublicId: 'p',
-      payload: _appLineup,
-      sortIndex: 0,
-      expectedLineupRevision: 3,
-    ),
+    {
+      'opId': 'op',
+      'type': 'lineup.add',
+      'lineupPublicId': 'g1',
+      'pagePublicId': 'p',
+      'payload': _wireLineup,
+      'sortIndex': 0,
+      'expectedLineupRevision': 3,
+    },
     store.LineupGroupAddOp(
       opId: 'op',
       lineupPublicId: 'g1',
@@ -387,11 +421,12 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'lineup.patch without optional fields': (
-    const app.LineupPatchOp(
-      opId: 'op',
-      lineupPublicId: 'g1',
-      expectedLineupRevision: 3,
-    ),
+    {
+      'opId': 'op',
+      'type': 'lineup.patch',
+      'lineupPublicId': 'g1',
+      'expectedLineupRevision': 3,
+    },
     const store.LineupGroupPatchOp(
       opId: 'op',
       lineupPublicId: 'g1',
@@ -399,18 +434,21 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'lineup.patch with every field': (
-    app.LineupPatchOp(
-      opId: 'op',
-      lineupPublicId: 'g1',
-      expectedLineupRevision: 3,
-      pagePublicId: 'p',
-      payload: _appLineup,
-      sortIndex: 1,
-      merge: const app.FieldMerge(
-        fields: ['links/k1'],
-        base: {'links/k1': null},
-      ),
-    ),
+    {
+      'opId': 'op',
+      'type': 'lineup.patch',
+      'lineupPublicId': 'g1',
+      'expectedLineupRevision': 3,
+      'pagePublicId': 'p',
+      'payload': _wireLineup,
+      'sortIndex': 1,
+      'merge': {
+        'fields': ['links/k1'],
+        'base': [
+          {'field': 'links/k1', 'value': null},
+        ],
+      },
+    },
     store.LineupGroupPatchOp(
       opId: 'op',
       lineupPublicId: 'g1',
@@ -425,12 +463,13 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'lineup.delete checked': (
-    const app.LineupDeleteOp(
-      opId: 'op',
-      lineupPublicId: 'g1',
-      pagePublicId: 'p',
-      expectedLineupRevision: 3,
-    ),
+    {
+      'opId': 'op',
+      'type': 'lineup.delete',
+      'lineupPublicId': 'g1',
+      'pagePublicId': 'p',
+      'expectedLineupRevision': 3,
+    },
     const store.LineupGroupDeleteOp(
       opId: 'op',
       lineupPublicId: 'g1',
@@ -439,13 +478,14 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'lineup.delete last writer wins': (
-    const app.LineupDeleteOp(
-      opId: 'op',
-      lineupPublicId: 'g1',
-      pagePublicId: 'p',
-      expectedLineupRevision: 3,
-      lastWriterWins: true,
-    ),
+    {
+      'opId': 'op',
+      'type': 'lineup.delete',
+      'lineupPublicId': 'g1',
+      'pagePublicId': 'p',
+      'expectedLineupRevision': 3,
+      'lastWriterWins': true,
+    },
     const store.LineupGroupDeleteOp(
       opId: 'op',
       lineupPublicId: 'g1',
@@ -455,13 +495,14 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
     ),
   ),
   'lineup.reorder': (
-    const app.LineupReorderOp(
-      opId: 'op',
-      lineupPublicId: 'g1',
-      pagePublicId: 'p',
-      sortIndex: 2,
-      expectedLineupRevision: 3,
-    ),
+    {
+      'opId': 'op',
+      'type': 'lineup.reorder',
+      'lineupPublicId': 'g1',
+      'pagePublicId': 'p',
+      'sortIndex': 2,
+      'expectedLineupRevision': 3,
+    },
     const store.LineupGroupReorderOp(
       opId: 'op',
       lineupPublicId: 'g1',
@@ -472,66 +513,37 @@ final _pairs = <String, (app.StrategyOp, store.StrategyOp)>{
   ),
 };
 
-final _storeOnly = <String, (Map<String, Object?>, store.StrategyOp)>{
-  'page.restore': (
-    {'opId': 'op', 'type': 'page.restore', 'pagePublicId': 'p'},
-    const store.PageRestoreOp(opId: 'op', pagePublicId: 'p'),
-  ),
-};
-
 void main() {
   test('the cases cover all fifteen op types', () {
     expect(
-      {
-        for (final (_, op) in _pairs.values) op.type,
-        for (final (_, op) in _storeOnly.values) op.type,
-      },
+      {for (final (_, op) in _cases.values) op.type},
       store.OpType.values.toSet(),
     );
     expect(
-      {
-        for (final (op, _) in _pairs.values) op.type.wireName,
-        for (final (wire, _) in _storeOnly.values) wire['type'],
-      },
+      {for (final (wire, _) in _cases.values) wire['type']},
       {for (final type in store.OpType.values) type.wireName},
     );
   });
 
-  for (final MapEntry(key: name, value: (wire, storeOp))
-      in _storeOnly.entries) {
-    test(
-        '$name, which only the library sends, is sent in the shape the '
-        'server takes and read back', () {
+  for (final MapEntry(key: name, value: (wire, op)) in _cases.entries) {
+    test('$name is sent in the shape the server takes and read back', () {
       expect(
-        _json.equals(storeOp.toJson(), wire),
+        _json.equals(op.toJson(), wire),
         isTrue,
-        reason: 'library ${storeOp.toJson()}\nserver  $wire',
+        reason: 'op     ${op.toJson()}\nserver $wire',
       );
       final decoded = switch (store.StrategyOp.decode(wire)) {
         store.Read(:final value) => value,
         store.CouldNotRead(:final problem) => fail(problem),
       };
-      expect(decoded, storeOp);
+      expect(decoded, op);
+      expect(_json.equals(decoded.toJson(), wire), isTrue);
     });
   }
 
-  for (final MapEntry(key: name, value: (appOp, storeOp)) in _pairs.entries) {
-    test('$name is sent the same by the app and the library', () {
-      final sent = appOp.toConvexJson();
-      expect(
-        _json.equals(storeOp.toJson(), sent),
-        isTrue,
-        reason: 'library ${storeOp.toJson()}\napp     $sent',
-      );
-      final decoded = switch (store.StrategyOp.decode(sent)) {
-        store.Read(:final value) => value,
-        store.CouldNotRead(:final problem) => fail(problem),
-      };
-      expect(_json.equals(decoded.toJson(), sent), isTrue);
-    });
-  }
-
-  test('the library reads the payload versions this build reads', () {
+  test('the app re-exports the library op and merge types directly', () {
+    expect(app.StrategyOp, store.StrategyOp);
+    expect(app.FieldMerge, store.FieldMerge);
     expect(
       store.newestElementPayloadVersion,
       newestReadableCloudPayloadVersion,

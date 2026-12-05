@@ -367,12 +367,10 @@ class ReplayCaptureQueue extends Notifier<ReplayCaptureQueueState> {
             PageAddOp(
               opId: c.pageOpId,
               pagePublicId: c.pageId,
-              payload: {
-                'name': c.pageName,
-                'isAutoNamed': false,
-                'isAttack': c.isAttack,
-                'settings': c.settings,
-              },
+              name: c.pageName,
+              isAutoNamed: false,
+              isAttack: c.isAttack,
+              settings: decodePageSettings(c.settings),
               sortIndex: shell.pages.length,
               expectedStrategyRevision: shell.header.revision,
             ),
