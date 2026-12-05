@@ -66,9 +66,8 @@ List<String> migrationLines(
       ),
     _ => (null, null),
   };
-  final inStore = list == null
-      ? null
-      : list.strategies.where((summary) => summary.sync is KeptHere).length;
+  final inStore =
+      list?.strategies.where((summary) => summary.sync is KeptHere).length;
   final onStore = c.read(libraryOnStoreProvider);
   final actual = <String, Object?>{
     'state': state,

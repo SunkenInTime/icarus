@@ -608,8 +608,7 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
     setState(() => _isLoading = true);
 
     try {
-      if (!context.mounted) return;
-      switch (StrategyView.open(
+      final push = StrategyView.open(
         Navigator.of(context),
         asked: asked,
         initialStrategyId: _strategyId,
@@ -618,7 +617,8 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
             _isCloud ? StrategySource.cloud : StrategySource.local,
         initialMapValue: _mapValue,
         initialIsAttack: _isAttack,
-      )) {
+      );
+      switch (push) {
         case Pushed(:final closed):
           await closed;
         case Refused():
