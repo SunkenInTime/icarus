@@ -83,7 +83,7 @@ jobs:
           grep ' NOT CLEAN' "$out/results.txt" 2>/dev/null | while read -r name _; do
             mkdir -p "$kept/$name"
             cp "$out/$name.launcher.txt" "$kept/" 2>/dev/null || true
-            find "$out/$name" -maxdepth 2 -type f \( -name '*.log' -o -name '*.txt' \) \
+            find "$out/$name" -maxdepth 2 -type f \( -name '*.log' -o -name '*.txt' -o -name '*.png' \) \
               -exec cp {} "$kept/$name/" \; 2>/dev/null || true
           done
 
