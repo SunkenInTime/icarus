@@ -12,7 +12,10 @@ import {
   assertWithinFolder,
   getFolderByPublicId,
   isListed,
+  libraryScopeValidator,
   listedStrategiesInFolder,
+  matchesScope,
+  type LibraryScope,
 } from "./lib/entities";
 import {
   maxListedAgentTypes,
@@ -35,27 +38,12 @@ import {
   okResultValidator,
 } from "./lib/publicValidators";
 
-type FolderScope = "owned" | "shared" | "all";
 type AnyCtx = QueryCtx | MutationCtx;
-
-function matchesScope(
-  ownerId: string,
-  userId: string,
-  scope: FolderScope,
-): boolean {
-  if (scope === "all") {
-    return true;
-  }
-  if (scope === "owned") {
-    return ownerId === userId;
-  }
-  return ownerId !== userId;
-}
 
 async function listAccessibleFoldersForScope(
   ctx: AnyCtx,
   userId: Id<"users">,
-  scope: FolderScope,
+  scope: LibraryScope,
 ): Promise<
   Array<{ folder: Doc<"folders">; role: "owner" | "editor" | "viewer" }>
 > {
@@ -145,10 +133,6 @@ async function assertFolderMoveIsAcyclic(
     current = parent;
   }
 }
-
-const folderScopeValidator = v.optional(
-  v.union(v.literal("owned"), v.literal("shared"), v.literal("all")),
-);
 
 export const create = mutation({
   args: {
@@ -283,7 +267,7 @@ export const update = mutation({
 
 export const listTree = query({
   args: {
-    scope: folderScopeValidator,
+    scope: libraryScopeValidator,
   },
   returns: v.array(folderSummaryValidator),
   handler: async (ctx, args) => {

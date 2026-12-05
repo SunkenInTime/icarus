@@ -22,7 +22,6 @@ import 'package:icarus/providers/canvas_selection_provider.dart';
 import 'package:icarus/providers/drawing_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
-import 'package:icarus/collab/strategy_capabilities.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';

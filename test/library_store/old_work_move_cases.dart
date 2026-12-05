@@ -7,7 +7,6 @@ import 'package:icarus/collab/canonical_json.dart' show cloudJsonEquivalent;
 import 'package:icarus/collab/collab_models.dart' as app;
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/durable_strategy_outbox.dart';
-import 'package:icarus/collab/field_merge.dart' as app;
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/page_changes.dart' as app show SeenPage;
 import 'package:icarus/collab/store_batch.dart';

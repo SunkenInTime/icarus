@@ -26,6 +26,20 @@ analyzer:
     - tool/field_baseline/**
   errors:
     curly_braces_in_flow_control_structures: ignore
+    annotate_overrides: warning
+    await_only_futures: warning
+    collection_methods_unrelated_type: warning
+    control_flow_in_finally: warning
+    hash_and_equals: warning
+    library_private_types_in_public_api: warning
+    no_duplicate_case_values: warning
+    prefer_collection_literals: warning
+    prefer_function_declarations_over_variables: warning
+    prefer_null_aware_operators: warning
+    unnecessary_import: warning
+    unrelated_type_equality_checks: warning
+    use_build_context_synchronously: warning
+    valid_regexps: warning
 include: package:flutter_lints/flutter.yaml
 
 linter:

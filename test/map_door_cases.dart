@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icarus/collab/strategy_capabilities.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/map_doors.dart';
 import 'package:icarus/const/maps.dart';

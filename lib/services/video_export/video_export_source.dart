@@ -156,6 +156,7 @@ Future<SavedStrategyRead> readSavedStrategy(
 
   switch (state.source) {
     case StrategySource.cloud:
+      final repo = ref.read(convexStrategyRepositoryProvider);
       final RemoteFullStrategySnapshot snapshot;
       if (saveFirst) {
         try {
@@ -165,17 +166,19 @@ Future<SavedStrategyRead> readSavedStrategy(
             checkpoint: checkCancelled,
           );
           checkCancelled();
-          snapshot = await ref
-              .read(convexStrategyRepositoryProvider)
-              .fetchFullSnapshot(strategyId, shareToken: shareToken);
+          snapshot = await repo.fetchFullSnapshot(
+            strategyId,
+            shareToken: shareToken,
+          );
           sameAccount();
         } on CloudWorkNotSent {
           throw const VideoExportNotSynced();
         }
       } else {
-        snapshot = await ref
-            .read(convexStrategyRepositoryProvider)
-            .fetchFullSnapshot(strategyId, shareToken: shareToken);
+        snapshot = await repo.fetchFullSnapshot(
+          strategyId,
+          shareToken: shareToken,
+        );
       }
       checkCancelled();
       return (
@@ -184,12 +187,12 @@ Future<SavedStrategyRead> readSavedStrategy(
         assets: snapshot.assetsById,
       );
     case StrategySource.local || null:
+      final localLibrary = ref.read(localLibraryViewProvider);
       if (saveFirst) {
         await ref.read(strategyProvider.notifier).forceSaveNow(strategyId);
         checkCancelled();
       }
-      final saved =
-          await ref.read(localLibraryViewProvider).readStrategy(strategyId);
+      final saved = await localLibrary.readStrategy(strategyId);
       if (saved == null) {
         throw StateError('Strategy $strategyId is not in the library.');
       }

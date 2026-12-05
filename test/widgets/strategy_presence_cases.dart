@@ -193,9 +193,9 @@ void main() {
     // Pinned so a change to the hash (which would recolor everyone) is
     // deliberate.
     expect(
-      [
-        for (final uid in ['a', 'b', 'c', 'd', 'e']) presenceColorFor(uid)
-      ].toSet(),
+      {
+        for (final uid in ['a', 'b', 'c', 'd', 'e']) presenceColorFor(uid),
+      },
       hasLength(Settings.presenceColors.length),
     );
   });

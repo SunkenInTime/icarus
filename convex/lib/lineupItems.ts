@@ -1,12 +1,9 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { isRecord } from "./canonicalValues";
 import { errorWithCode } from "./errors";
 
 type LineupPayload = Doc<"lineups">["payload"];
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /// The lineups and spots a lineup group row holds, each kind of id in its
 /// own namespace (a landing may share its lineup's id).

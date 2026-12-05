@@ -19,6 +19,7 @@ import '../widgets/left_behind_dialog_cases.dart' as c_15;
 import '../widgets/lost_edit_access_controls_cases.dart' as c_16;
 import '../widgets/pages_bar_recently_deleted_cases.dart' as c_17;
 import '../widgets/pages_bar_undo_delete_cases.dart' as c_18;
+import '../widgets/post_await_ref_guard_cases.dart' as c_34;
 import '../widgets/post_to_community_sync_cases.dart' as c_19;
 import '../widgets/press_scale_cases.dart' as c_20;
 import '../widgets/recently_deleted_dialog_cases.dart' as c_21;
@@ -55,6 +56,7 @@ void main() {
   suiteGroup('lost_edit_access_controls', c_16.main);
   suiteGroup('pages_bar_recently_deleted', c_17.main);
   suiteGroup('pages_bar_undo_delete', c_18.main);
+  suiteGroup('post_await_ref_guard', c_34.main);
   suiteGroup('post_to_community_sync', c_19.main);
   suiteGroup('press_scale', c_20.main);
   suiteGroup('recently_deleted_dialog', c_21.main);

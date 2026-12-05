@@ -23,6 +23,7 @@ import {
 } from "./lib/assetReferences";
 import {
   clampPageIndex,
+  getPageContent,
   getStrategyByPublicId,
   isTrashed,
   listLivePages,
@@ -44,7 +45,7 @@ import {
   cloudOperationExceedsPolicy,
   cloudProtocolArgs,
 } from "./lib/cloudProtocol";
-import { valuesEqual } from "./lib/canonicalValues";
+import { isRecord, valuesEqual } from "./lib/canonicalValues";
 import { ContentCopy, CopyBudget, type PageToCopy } from "./lib/contentCopy";
 import { assertLineupGroupAlone, syncLineupItems } from "./lib/lineupItems";
 import { LINEUPS_PAYLOAD_VERSION } from "./lib/payloadValidators";
@@ -287,12 +288,6 @@ function normalizeOp(op: WireStrategyOp): StrategyOp {
         expectedRevision: op.expectedLineupRevision,
       };
   }
-}
-
-function isRecord(payload: unknown): payload is Record<string, unknown> {
-  return (
-    typeof payload === "object" && payload !== null && !Array.isArray(payload)
-  );
 }
 
 function assertKnownPayloadKeys(
@@ -697,21 +692,11 @@ async function getLineupByPublicIdOrNull(
     .unique();
 }
 
-async function getPageContent(
-  ctx: MutationCtx,
-  pageId: Id<"pages">,
-): Promise<Doc<"pageContents">> {
-  const rows = await ctx.db
-    .query("pageContents")
-    .withIndex("by_pageId", (q) => q.eq("pageId", pageId))
-    .take(2);
-  if (rows.length !== 1) {
-    throw errorWithCode(
-      "INVALID_PAGE_CONTENT_COUNT",
-      "Each page must have exactly one page content row",
-    );
-  }
-  return rows[0]!;
+function invalidPageContentCountError() {
+  return errorWithCode(
+    "INVALID_PAGE_CONTENT_COUNT",
+    "Each page must have exactly one page content row",
+  );
 }
 
 async function getTargetSnapshot(
@@ -747,7 +732,11 @@ async function getTargetSnapshot(
     if (page === null || page.strategyId !== strategy._id || isTrashed(page)) {
       return null;
     }
-    const content = await getPageContent(ctx, page._id);
+    const content = await getPageContent(
+      ctx,
+      page._id,
+      invalidPageContentCountError,
+    );
     return {
       revision: content.revision,
       payload: { settings: content.settings ?? null },
@@ -1052,7 +1041,11 @@ async function applyPageOp(
         return { strategy, result: rejected("page_strategy_mismatch") };
       }
       if (isTrashed(existing)) throw pageDeletedError();
-      const content = await getPageContent(ctx, existing._id);
+      const content = await getPageContent(
+        ctx,
+        existing._id,
+        invalidPageContentCountError,
+      );
       const pages = await listLivePages(ctx, strategy._id);
       const desiredSortIndex = clampPageIndex(
         op.sortIndex ?? 0,
@@ -1352,7 +1345,11 @@ async function applyPageContentOp(
       "Page descriptor fields require a page operation",
     );
   }
-  const content = await getPageContent(ctx, page._id);
+  const content = await getPageContent(
+    ctx,
+    page._id,
+    invalidPageContentCountError,
+  );
   const snapshot = {
     revision: content.revision,
     payload: { settings: content.settings ?? null },

@@ -1,9 +1,51 @@
 import type { QueryCtx, MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { conflictError, invalidOpError, notFoundError } from "./errors";
+import { v } from "convex/values";
+import {
+  conflictError,
+  internalError,
+  invalidOpError,
+  notFoundError,
+} from "./errors";
 import { UNKNOWN_DISPLAY_NAME } from "./profile";
 
 type AnyCtx = QueryCtx | MutationCtx;
+
+export type LibraryScope = "owned" | "shared" | "all";
+
+export const libraryScopeValidator = v.optional(
+  v.union(v.literal("owned"), v.literal("shared"), v.literal("all")),
+);
+
+export function matchesScope(
+  ownerId: Id<"users">,
+  userId: Id<"users">,
+  scope: LibraryScope,
+): boolean {
+  if (scope === "all") {
+    return true;
+  }
+  if (scope === "owned") {
+    return ownerId === userId;
+  }
+  return ownerId !== userId;
+}
+
+export async function getPageContent(
+  ctx: AnyCtx,
+  pageId: Id<"pages">,
+  onInvalidCount: () => Error = () =>
+    internalError("Each page must have exactly one page content row."),
+): Promise<Doc<"pageContents">> {
+  const rows = await ctx.db
+    .query("pageContents")
+    .withIndex("by_pageId", (q) => q.eq("pageId", pageId))
+    .take(2);
+  if (rows.length !== 1) {
+    throw onInvalidCount();
+  }
+  return rows[0]!;
+}
 
 export async function getStrategyByPublicId(
   ctx: AnyCtx,

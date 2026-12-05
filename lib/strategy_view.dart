@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart'
@@ -321,8 +320,8 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
     final source = widget.initialStrategySource;
     if (strategyId == null) return;
     final claim = _claim;
-    if (!widget.asked
-        .isNow(ref.read(strategyProvider.notifier).askedByTheUserNow())) {
+    final strategies = ref.read(strategyProvider.notifier);
+    if (!widget.asked.isNow(strategies.askedByTheUserNow())) {
       _leaveAfterFailedLoad();
       return;
     }
@@ -332,12 +331,12 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
       switch (source) {
         case StrategySource.local:
           opened = await _unlessLeft(
-            ref.read(strategyProvider.notifier).openLocal(
-                  strategyId,
-                  pageId: widget.initialPageId,
-                  asked: widget.asked,
-                  whenShown: () => claim?._shown = true,
-                ),
+            strategies.openLocal(
+              strategyId,
+              pageId: widget.initialPageId,
+              asked: widget.asked,
+              whenShown: () => claim?._shown = true,
+            ),
           );
         case StrategySource.cloud:
           final viewingThroughLink =
@@ -350,12 +349,12 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
             return;
           }
           opened = await _unlessLeft(
-            ref.read(strategyProvider.notifier).openCloud(
-                  strategyId,
-                  pageId: widget.initialPageId,
-                  asked: widget.asked,
-                  whenShown: () => claim?._shown = true,
-                ),
+            strategies.openCloud(
+              strategyId,
+              pageId: widget.initialPageId,
+              asked: widget.asked,
+              whenShown: () => claim?._shown = true,
+            ),
           );
       }
       switch (opened) {
@@ -464,6 +463,7 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
       ref: ref,
       source: 'StrategyView.leaveToLibrary',
     );
+    if (!mounted) return;
     if (answer case Leave(:final seen)) {
       switch (ref.read(strategyProvider.notifier).closeStrategy(asked: seen)) {
         case Changed():
