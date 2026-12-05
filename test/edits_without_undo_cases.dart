@@ -1,4 +1,3 @@
-import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/const/app_provider_container.dart';
@@ -19,7 +18,6 @@ import 'package:icarus/providers/utility_provider.dart';
 import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:icarus/providers/strategy_page.dart';
-import 'package:icarus/strategy/strategy_models.dart';
 
 import 'library_rows/generated_strategies.dart';
 import 'library_store/unit_harness.dart';

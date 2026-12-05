@@ -369,9 +369,9 @@ class EditorItemHandle extends SingleChildRenderObjectWidget {
   @override
   void updateRenderObject(
     BuildContext context,
-    covariant _RenderEditorItemHandle renderObject,
+    RenderObject renderObject,
   ) =>
-      _configure(context, renderObject);
+      _configure(context, renderObject as _RenderEditorItemHandle);
 }
 
 class _RenderEditorItemHandle extends RenderProxyBox {
