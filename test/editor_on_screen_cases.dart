@@ -254,7 +254,10 @@ final class _ReadsItsHeader extends RemoteEditorSnapshotNotifier {
 Finder _leaveButton() => find.byWidgetPredicate(
     (widget) => widget.runtimeType.toString() == '_LeaveButton');
 
-void testOnScreen(String description, WidgetTesterCallback body) =>
+void mainForShard(int shard, int shards) {
+  var index = 0;
+  void testOnScreen(String description, WidgetTesterCallback body) {
+    if (index++ % shards != shard) return;
     testWidgets(description, (tester) async {
       try {
         await body(tester);
@@ -263,8 +266,8 @@ void testOnScreen(String description, WidgetTesterCallback body) =>
         await tester.pumpWidget(const SizedBox());
       }
     });
+  }
 
-void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late _HeldSaves strategies;
   late _HeldPost posts;

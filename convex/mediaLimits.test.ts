@@ -1,42 +1,36 @@
-import {
-  convexTest,
-  type TestConvexForDataModel,
-  type TestConvexForDataModelAndIdentity,
-} from "convex-test";
 import { makeFunctionReference } from "convex/server";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { getConvexSize } from "convex/values";
-import type { DataModel, Id } from "./_generated/dataModel";
-import type { MutationCtx } from "./_generated/server";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { Id } from "./_generated/dataModel";
 import * as images from "./images";
 import { processAssetReclaimBatch } from "./images";
 import { markAssetReferencesReady } from "./lib/assetReferences";
-import { CURRENT_CLOUD_PROTOCOL_VERSION } from "./lib/cloudProtocol";
 import { refreshStrategyAgentSummary } from "./lib/strategyAgentSummary";
 import * as maintenance from "./maintenance";
 import * as ops from "./ops";
-import schema from "./schema";
 import * as strategies from "./strategies";
-import { modules } from "./test.setup";
+import {
+  candidates,
+  countReads,
+  createHarness,
+  day,
+  ids,
+  pagePublicId,
+  protocol,
+  purgeOldTombstones,
+  strategyPublicId,
+  type RootHarness,
+} from "./mediaLimits.helpers";
 import {
   insertElement,
   insertLineup,
   oneLineupPayload,
 } from "./testContent.helpers";
 
-const ensureCurrentUser = makeFunctionReference<"mutation">(
-  "users:ensureCurrentUser",
-);
-const createStrategy = makeFunctionReference<"mutation">(
-  "strategies:createWithInitialPage",
-);
 const duplicateStrategy = makeFunctionReference<"mutation">(
   "strategies:duplicate",
 );
 const applyBatch = makeFunctionReference<"mutation">("ops:applyBatch");
-const purgeOldTombstones = makeFunctionReference<"mutation">(
-  "maintenance:purgeOldTombstones",
-);
 const backfillAssetReferences = makeFunctionReference<"mutation">(
   "maintenance:backfillAssetReferences",
 );
@@ -63,56 +57,8 @@ const markPurgedTombstoneImageAssets = makeFunctionReference<"mutation">(
 );
 const deleteAssetRef = makeFunctionReference<"action">("images:deleteAssetRef");
 
-type Harness = TestConvexForDataModel<DataModel>;
-type RootHarness = TestConvexForDataModelAndIdentity<DataModel>;
-
-const protocol = { clientProtocolVersion: CURRENT_CLOUD_PROTOCOL_VERSION };
-const strategyPublicId = "media-limits";
-const pagePublicId = "media-limits-page";
-const day = 24 * 60 * 60 * 1000;
 // Rows as large as the op size cap allows, the way Codex's replay built them.
 const largeText = "x".repeat(700 * 1024);
-
-/// A deployment with one strategy. By default its reference backfill has
-/// run, as every deployment's will have; [backfilled] false is the window
-/// between deploying this version and running the backfill.
-async function createHarness(
-  { backfilled }: { backfilled: boolean } = { backfilled: true },
-): Promise<{ t: RootHarness; owner: Harness }> {
-  const t = convexTest(schema, modules);
-  if (backfilled) await t.run(markAssetReferencesReady);
-  const owner = t.withIdentity({
-    issuer: "https://media-limits.test",
-    subject: "owner",
-    tokenIdentifier: "media-limits|owner",
-    name: "Owner",
-  });
-  await owner.mutation(ensureCurrentUser, protocol);
-  await owner.mutation(createStrategy, {
-    ...protocol,
-    publicId: strategyPublicId,
-    name: "Big",
-    mapData: "ascent",
-    initialPagePublicId: pagePublicId,
-    initialPageName: "Page 1",
-    initialPageIsAttack: true,
-  });
-  return { t, owner };
-}
-
-async function ids(t: RootHarness) {
-  return await t.run(async (ctx) => {
-    const strategy = await ctx.db
-      .query("strategies")
-      .withIndex("by_publicId", (q) => q.eq("publicId", strategyPublicId))
-      .unique();
-    const page = await ctx.db
-      .query("pages")
-      .withIndex("by_publicId", (q) => q.eq("publicId", pagePublicId))
-      .unique();
-    return { strategyId: strategy!._id, pageId: page!._id };
-  });
-}
 
 /// [rows] large text elements, and (optionally) an image element deleted
 /// 40 days ago whose asset is still active.
@@ -179,82 +125,6 @@ async function seedLargeStrategy(
     });
   });
   return { strategyId, pageId };
-}
-
-/// [ctx] with every document its queries and gets return counted, in
-/// stored bytes, and every query run counted as one index range read: a
-/// stand-in for Convex's per-transaction read accounting (convex-test does
-/// not enforce the limits).
-function countReads<Ctx extends MutationCtx>(ctx: Ctx) {
-  let bytes = 0;
-  let rangeReads = 0;
-  let writes = 0;
-  const count = <T>(doc: T): T => {
-    if (doc !== null && doc !== undefined) bytes += getConvexSize(doc as any);
-    return doc;
-  };
-  const wrapQuery = (query: any): any =>
-    new Proxy(query, {
-      get(target, prop) {
-        if (prop === Symbol.asyncIterator) {
-          return async function* () {
-            rangeReads += 1;
-            for await (const doc of target) yield count(doc);
-          };
-        }
-        const value = Reflect.get(target, prop, target);
-        if (typeof value !== "function") return value;
-        return (...args: unknown[]) => {
-          const result = value.apply(target, args);
-          if (prop === "first" || prop === "unique") {
-            rangeReads += 1;
-            return result.then(count);
-          }
-          if (prop === "take" || prop === "collect") {
-            rangeReads += 1;
-            return result.then((docs: unknown[]) => docs.map(count));
-          }
-          if (prop === "paginate") {
-            rangeReads += 1;
-            return result.then((page: { page: unknown[] }) => {
-              page.page.forEach(count);
-              return page;
-            });
-          }
-          return wrapQuery(result);
-        };
-      },
-    });
-  const db = new Proxy(ctx.db, {
-    get(target, prop) {
-      if (prop === "query") {
-        return (table: string) => wrapQuery((target as any).query(table));
-      }
-      if (prop === "get") {
-        return (id: any) => (target as any).get(id).then(count);
-      }
-      if (prop === "insert" || prop === "patch" || prop === "delete") {
-        return (...args: unknown[]) => {
-          writes += 1;
-          return (target as any)[prop](...args);
-        };
-      }
-      const value = Reflect.get(target, prop, target);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
-  return {
-    ctx: { ...ctx, db } as Ctx,
-    bytesRead: () => bytes,
-    rangeReads: () => rangeReads,
-    writes: () => writes,
-  };
-}
-
-async function candidates(t: RootHarness) {
-  return await t.run(
-    async (ctx) => await ctx.db.query("assetReclaimCandidates").collect(),
-  );
 }
 
 async function assetStatus(t: RootHarness, publicId: string) {
@@ -811,30 +681,6 @@ describe("the backfill and its gate", () => {
     expect(await candidates(t)).toEqual([]);
   });
 
-  test("an old cleanup job with thousands of images queues them in bounded runs", async () => {
-    const { t } = await createHarness({ backfilled: false });
-    const { strategyId } = await ids(t);
-    const assetPublicIds = Array.from(
-      { length: 4250 },
-      (_, index) => `old-${index}`,
-    );
-
-    const firstRun = await t.run(async (ctx) => {
-      const counted = countReads(ctx);
-      await (images.markPurgedTombstoneImageAssets as any)._handler(
-        counted.ctx,
-        { strategyId, assetPublicIds },
-      );
-      return counted.rangeReads();
-    });
-    expect(firstRun).toBeLessThanOrEqual(110);
-    expect(await candidates(t)).toHaveLength(100);
-
-    // The rest was scheduled in the same transaction, never lost.
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
-    expect(await candidates(t)).toHaveLength(4250);
-  });
-
   test("stored bytes are not removed before the backfill", async () => {
     const { t } = await createHarness({ backfilled: false });
     const { strategyId } = await ids(t);
@@ -940,68 +786,6 @@ describe("the backfill and its gate", () => {
         statuses: ["pending"],
       },
     ]);
-  });
-});
-
-describe("purges stay within transaction limits", () => {
-  test("lineups showing hundreds of images are purged across runs, each bounded", async () => {
-    const { t } = await createHarness();
-    const { strategyId, pageId } = await ids(t);
-    const longAgo = Date.now() - 40 * day;
-    // Codex's replay: five tombstoned lineups showing 850 images each.
-    await t.run(async (ctx) => {
-      for (let lineup = 0; lineup < 5; lineup++) {
-        await insertLineup(ctx, {
-          publicId: `many-${lineup}`,
-          strategyId,
-          pageId,
-          payloadKind: "lineups",
-          payloadVersion: 1,
-          payload: oneLineupPayload(`many-${lineup}`, {
-            images: Array.from({ length: 850 }, (_, image) => ({
-              id: `image-${lineup}-${image}`,
-            })),
-          }),
-          sortIndex: lineup,
-          revision: 2,
-          deleted: true,
-          createdAt: longAgo,
-          updatedAt: longAgo,
-        });
-      }
-    });
-    const state = async () =>
-      await t.run(async (ctx) => ({
-        lineups: (await ctx.db.query("lineups").collect()).length,
-        references: (await ctx.db.query("assetReferences").collect()).length,
-        candidates: (await ctx.db.query("assetReclaimCandidates").collect())
-          .length,
-      }));
-
-    const firstRun = await t.run(async (ctx) => {
-      const counted = countReads(ctx);
-      await (maintenance.purgeOldTombstones as any)._handler(counted.ctx, {});
-      return counted.rangeReads();
-    });
-    expect(firstRun).toBeLessThan(300);
-    expect(await state()).toEqual({
-      lineups: 5,
-      references: 4250 - 200,
-      candidates: 200,
-    });
-
-    // Each run commits its part, so the next resumes where it stopped.
-    let runs = 1;
-    while ((await state()).lineups > 0) {
-      await t.mutation(purgeOldTombstones, {});
-      runs += 1;
-      expect(runs).toBeLessThanOrEqual(22);
-    }
-    expect(await state()).toEqual({
-      lineups: 0,
-      references: 0,
-      candidates: 4250,
-    });
   });
 });
 

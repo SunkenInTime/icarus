@@ -1,7 +1,7 @@
 import 'package:icarus_library/icarus_library.dart';
 import 'package:test/test.dart';
 
-import 'cloud_ordering_rules_test.dart'
+import 'cloud_ordering_rules_cases.dart'
     show arrivalAt, connectedOn, listWithout, pointAt;
 import 'cloud_support.dart';
 

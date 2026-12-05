@@ -1,8 +1,8 @@
 import 'package:icarus_library/icarus_library.dart';
 import 'package:test/test.dart';
 
-import 'cloud_result_order_test.dart' show onNextConnection;
-import 'cloud_set_aside_test.dart' show laterLife, replaced, setAsideIds;
+import 'cloud_result_order_cases.dart' show onNextConnection;
+import 'cloud_set_aside_cases.dart' show laterLife, replaced, setAsideIds;
 import 'cloud_store_support.dart';
 import 'cloud_support.dart';
 import 'store_support.dart';

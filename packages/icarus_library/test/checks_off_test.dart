@@ -4,11 +4,11 @@ library;
 import 'package:icarus_library/icarus_library.dart';
 import 'package:test/test.dart';
 
-import 'cloud_account_test.dart' as account;
-import 'cloud_store_budget_test.dart' as budget;
-import 'cloud_store_cost_test.dart' as cost;
-import 'cloud_store_pictures_role_test.dart' as pictures;
-import 'cloud_store_test.dart' as store;
+import 'cloud_account_cases.dart' as account;
+import 'cloud_store_budget_cases.dart' as budget;
+import 'cloud_store_cost_cases.dart' as cost;
+import 'cloud_store_pictures_role_cases.dart' as pictures;
+import 'cloud_store_cases.dart' as store;
 
 void main() {
   late bool checked;

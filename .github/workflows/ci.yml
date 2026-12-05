@@ -144,7 +144,7 @@ jobs:
             || [[ $(grep -c . <<<"$listing") -ne "$total" ]]; then
             echo "Could not list every file the PR changes; running every lane."
             full=true
-          elif files=$(tr '\t' '\n' <<<"$listing" | grep .) && grep -qE '^\.github/' <<<"$files"; then
+          elif files=$(tr '\t' '\n' <<<"$listing" | grep .) && grep -qE '^\.github/(workflows/ci\.yml|actions/)' <<<"$files"; then
             full=true
           else
             # The description is fetched, not taken from the event, so a
@@ -248,7 +248,7 @@ jobs:
           # and cloud copy kept in Hive, moving a library to the cloud, the
           # packages (Hive among them), and the fixtures and tests that hold
           # old data. The test list is the integrity job's.
-          lane integrity '^(lib/hive/|lib/migrations/|lib/strategy/|lib/domain/|lib/library_rows/|packages/icarus_library/lib/|lib/collab/(cloud_lineup_rows|cloud_payload_upgrade|collab_models)\.dart$|test/library_rows/|tool/check_library_rows\.mjs$|lib/main\.dart$|lib/startup/hive_store_launch\.dart$|lib/services/(archive_manifest|strategy_folders|image_file_name)\.dart$|lib/collab/(cloud_library_copy|pending_media_bytes_store)\.dart$|lib/providers/collab/move_to_cloud_provider\.dart$|pubspec\.(yaml|lock)$|lib/providers/(strategy_provider|strategy_page|strategy_page_session_provider|strategy_settings_provider|folder_provider|user_preferences_provider|agent_provider|ability_provider|drawing_provider|image_provider|text_provider|utility_provider)\.dart$|lib/const/(placed_classes|drawing_element|bounding_box|line_provider|json_converters|hive_boxes)\.dart$|lib/collab/durable_[a-z_]*outbox\.dart$|test/fixtures/(strategy_integrity|local_library_bytes|library_writes)/|test/(local_library_bytes|local_library_order|local_library_only_writer|strategy_integrity|canvas_compatibility_fixture|strategy_folder_import|strategy_import_version_guard|strategy_folders|image_file_name)_test\.dart$|test/hive_[a-z_]*_test\.dart$|test/[a-z_]*_migration_test\.dart$|test/durable_[a-z_]*_version_test\.dart$|test/desktop_[a-z0-9_]*_test_support\.dart$|test/providers/move_to_cloud_provider_test\.dart$|tool/generate_canvas_compatibility_fixture\.dart$)|\.g\.dart$' guarded
+          lane integrity '^(lib/hive/|lib/migrations/|lib/strategy/|lib/domain/|lib/library_rows/|packages/icarus_library/lib/|lib/collab/(cloud_lineup_rows|cloud_payload_upgrade|collab_models)\.dart$|test/library_rows/|tool/check_library_rows\.mjs$|lib/main\.dart$|lib/startup/hive_store_launch\.dart$|lib/services/(archive_manifest|strategy_folders|image_file_name)\.dart$|lib/collab/(cloud_library_copy|pending_media_bytes_store)\.dart$|lib/providers/collab/move_to_cloud_provider\.dart$|pubspec\.(yaml|lock)$|lib/providers/(strategy_provider|strategy_page|strategy_page_session_provider|strategy_settings_provider|folder_provider|user_preferences_provider|agent_provider|ability_provider|drawing_provider|image_provider|text_provider|utility_provider)\.dart$|lib/const/(placed_classes|drawing_element|bounding_box|line_provider|json_converters|hive_boxes)\.dart$|lib/collab/durable_[a-z_]*outbox\.dart$|test/fixtures/(strategy_integrity|local_library_bytes|library_writes)/|test/(local_library_bytes|local_library_order|local_library_only_access|strategy_integrity|canvas_compatibility_fixture|strategy_folder_import|strategy_import_version_guard|strategy_folders|image_file_name)_test\.dart$|test/hive_[a-z_]*_test\.dart$|test/[a-z_]*_migration_test\.dart$|test/durable_[a-z_]*_version_test\.dart$|test/desktop_[a-z0-9_]*_test_support\.dart$|test/providers/move_to_cloud_provider_test\.dart$|tool/generate_canvas_compatibility_fixture\.dart$)|\.g\.dart$' guarded
           lane library '^(packages/icarus_library/|tool/library_parity/|convex/(ops|schema|users|test\.setup)\.ts$|convex/lib/|package(-lock)?\.json$|\.fvmrc$|lib/strategy/strategy_cloud_migration\.dart$|lib/collab/(collab_models|cloud_lineup_rows|cloud_media_models|cloud_payload_upgrade)\.dart$|lib/const/(placed_classes|map_doors|drawing_element|line_provider|json_converters)\.dart$|lib/providers/(drawing_provider|strategy_page)\.dart$|test/fixtures/strategy_integrity/|test/library_parity_samples_test\.dart$)' guarded
           lane test_stress '^(lib/library_store/|test/library_store/|packages/icarus_library/)' guarded
 
@@ -335,11 +335,11 @@ jobs:
           fvm dart analyze --fatal-infos
           fvm dart test --exclude-tags timing,stress
 
-  library-durability:
+  library-stress:
     needs: changes
     if: needs.changes.outputs.library == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - name: Checkout Tested Commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -359,11 +359,37 @@ jobs:
         with:
           package-dir: packages/icarus_library
 
-      - name: Run Library Stress And Timing Suites
+      - name: Run Library Stress Suites
         working-directory: packages/icarus_library
-        run: |
-          fvm dart test --tags stress
-          fvm dart test --tags timing --concurrency 1
+        run: fvm dart test --tags stress
+
+  library-timing:
+    needs: changes
+    if: needs.changes.outputs.library == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Tested Commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.TESTED_SHA }}
+
+      - uses: ./.github/actions/setup-flutter
+        with:
+          app-deps: 'false'
+          sqlite3: 'false'
+
+      - name: Get The Library Package's Dependencies
+        working-directory: packages/icarus_library
+        run: fvm dart pub get
+
+      - uses: ./.github/actions/sqlite3-library
+        with:
+          package-dir: packages/icarus_library
+
+      - name: Run Library Timing Suites
+        working-directory: packages/icarus_library
+        run: fvm dart test --tags timing --concurrency 1
 
   library-web:
     needs: changes

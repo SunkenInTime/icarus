@@ -1,8 +1,8 @@
 import 'package:icarus_library/icarus_library.dart';
 import 'package:test/test.dart';
 
-import 'cloud_life_forward_test.dart' show thirdLife;
-import 'cloud_set_aside_test.dart' show laterLife, replaced;
+import 'cloud_life_forward_cases.dart' show thirdLife;
+import 'cloud_set_aside_cases.dart' show laterLife, replaced;
 import 'cloud_support.dart';
 import 'support.dart';
 

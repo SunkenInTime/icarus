@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:icarus_library/icarus_library.dart';
 import 'package:test/test.dart';
 
-import 'cloud_store_restore_test.dart'
+import 'cloud_store_restore_cases.dart'
     show answer, applied, before, commit, dropOp, restoreOf, viewOf;
 import 'cloud_store_support.dart';
 import 'cloud_support.dart';
