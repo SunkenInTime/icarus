@@ -282,6 +282,7 @@ class _ExportVideoDialogState extends ConsumerState<ExportVideoDialog> {
       );
       images = source.images;
       if (_cancelRequested) throw VideoExportCancelled();
+      if (!mounted) return;
       final selectedPages = ([...source.strategy.pages]
             ..sortBySortIndex((item) => item.sortIndex))
           .where((p) => pageIds.contains(p.id))
@@ -295,6 +296,7 @@ class _ExportVideoDialogState extends ConsumerState<ExportVideoDialog> {
       } on Object {
       }
       if (_cancelRequested) throw VideoExportCancelled();
+      if (!mounted) return;
 
       final exporter = VideoExporter(
         strategy: source.strategy,

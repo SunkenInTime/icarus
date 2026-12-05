@@ -155,6 +155,7 @@ Future<bool> _waitForCloudSync(
 }) async {
   final deadline = DateTime.now().add(timeout);
   while (DateTime.now().isBefore(deadline)) {
+    if (!ref.context.mounted) return false;
     final strategyId = ref.read(strategyProvider).strategyId;
     final saveState = ref.read(strategySaveStateProvider);
     final mediaQueueState = ref.read(cloudMediaUploadQueueProvider);
@@ -179,6 +180,7 @@ Future<bool> _waitForCloudMedia(
 }) async {
   final deadline = DateTime.now().add(timeout);
   while (DateTime.now().isBefore(deadline)) {
+    if (!ref.context.mounted) return false;
     final strategyId = ref.read(strategyProvider).strategyId;
     final saveState = ref.read(strategySaveStateProvider);
     final mediaQueueState = ref.read(cloudMediaUploadQueueProvider);
@@ -234,6 +236,7 @@ Future<LeaveAnswer> _guardCloudStrategyExit({
   // something may have changed while the dialog was open.
   var leaveIfDurable = false;
   while (true) {
+    if (!ref.context.mounted) return const Stay();
     final strategyState = ref.read(strategyProvider);
     final saveState = ref.read(strategySaveStateProvider);
     final queueState = ref.read(strategyOpQueueProvider);
@@ -348,6 +351,7 @@ Future<LeaveAnswer> _guardCloudStrategyExit({
       allowLeaveAnyway: canLeaveWithDurableWork,
       showRetryAuth: authState.hasActiveAuthIncident,
     );
+    if (!ref.context.mounted) return const Stay();
 
     switch (decision) {
       case CloudExitDecision.stay:
@@ -396,6 +400,7 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
   final l10n = context.l10n;
   final strategyId = ref.read(strategyProvider).strategyId;
   final opening = ref.read(strategySaveStateProvider).storeOwned;
+  final storeOwned = ref.read(storeOwnedProvider.notifier);
   if ((ref.read(textDraftProvider).isNotEmpty ||
           (opening?.canvasAheadOfStore ?? false)) &&
       strategyId != null) {
@@ -412,9 +417,10 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
       return const Stay();
     }
   }
-  await ref.read(storeOwnedProvider.notifier).turnsDone();
+  await storeOwned.turnsDone();
   var leaveIfKept = false;
   while (true) {
+    if (!ref.context.mounted) return const Stay();
     final saveState = ref.read(strategySaveStateProvider);
     final owned = saveState.storeOwned;
     if (owned == null) return const Stay();
@@ -482,6 +488,7 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
       offersRetrySync: !held,
       showRetryAuth: ref.read(authProvider).hasActiveAuthIncident,
     );
+    if (!ref.context.mounted) return const Stay();
     switch (decision) {
       case CloudExitDecision.stay:
         return const Stay();
@@ -552,6 +559,7 @@ Future<void> _saveUntilItHoldsEditsMadeMeanwhile(
     marks = edits.dirtyMarks;
     await strategies.forceSaveNow(strategyId);
   } while (edits.dirtyMarks != marks &&
+      ref.context.mounted &&
       ref.read(strategySaveStateProvider).isDirty &&
       asked.isNow(strategies.askedByTheUserNow()));
 }
@@ -851,6 +859,7 @@ Future<LeaveAnswer> _askAbout({
         );
         return const Stay();
       }
+      if (!ref.context.mounted) return const Stay();
       if (asked
               .isNow(ref.read(strategyProvider.notifier).askedByTheUserNow()) &&
           ref.read(strategySaveStateProvider).isDirty) {

@@ -381,7 +381,7 @@ class _ProfileContextMenuButtonState
       context: context,
       currentName: widget.profile.name,
     );
-    if (newName == null || newName.isEmpty) return;
+    if (newName == null || newName.isEmpty || !mounted) return;
 
     final renamed = await ref
         .read(mapThemeProfilesProvider.notifier)

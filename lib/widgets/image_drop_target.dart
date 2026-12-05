@@ -61,9 +61,11 @@ class _ImageDropTargetState extends ConsumerState<ImageDropTarget> {
           if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp']
               .contains(rawExtension)) {
             final fileExtension = '.$rawExtension';
+            final imageBytes = await file.readAsBytes();
+            if (!mounted) return;
             final strategyState = ref.read(strategyProvider);
             await ref.read(placedImageProvider.notifier).addImage(
-                  imageBytes: await file.readAsBytes(),
+                  imageBytes: imageBytes,
                   strategyId: strategyState.strategyId,
                   strategySource: strategyState.source,
                   fileExtension: fileExtension,

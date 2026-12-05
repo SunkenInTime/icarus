@@ -411,12 +411,11 @@ class _GlobalSettingsSections extends ConsumerWidget {
                     description: l10n.settingsAutosaveDescription,
                     value: appPreferences.autosaveEnabled,
                     onChanged: (value) async {
+                      final strategies = ref.read(strategyProvider.notifier);
                       await ref
                           .read(appPreferencesProvider.notifier)
                           .setAutosaveEnabled(value);
-                      ref
-                          .read(strategyProvider.notifier)
-                          .refreshAutosaveScheduling();
+                      strategies.refreshAutosaveScheduling();
                     },
                   ),
                 if (discordPresenceSupported)

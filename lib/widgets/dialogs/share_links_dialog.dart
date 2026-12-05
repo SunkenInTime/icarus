@@ -283,9 +283,8 @@ class _ShareLinksDialogState extends ConsumerState<ShareLinksDialog> {
       context: context,
       builder: (_) => _DisableLinkDialog(joins: joins),
     );
-    if (removeMembers == null || !mounted) {
-      return;
-    }
+    if (removeMembers == null || !mounted) return;
+    final l10n = ref.read(l10nProvider);
     setState(() => _disablingToken = token);
     var disabled = false;
     try {
@@ -298,7 +297,7 @@ class _ShareLinksDialogState extends ConsumerState<ShareLinksDialog> {
       disabled = true;
     } catch (_) {
       Settings.showToast(
-        message: ShareLinkCopy.disableFailure(ref.read(l10nProvider)),
+        message: ShareLinkCopy.disableFailure(l10n),
         backgroundColor: Settings.tacticalVioletTheme.destructive,
       );
     }
@@ -313,6 +312,7 @@ class _ShareLinksDialogState extends ConsumerState<ShareLinksDialog> {
 
   Future<void> _setRole(ShareMember member, String role) async {
     if (role == member.role) return;
+    final l10n = ref.read(l10nProvider);
     setState(() => _busyMemberIds.add(member.memberId));
     try {
       await _repository.setShareMemberRole(
@@ -324,7 +324,7 @@ class _ShareLinksDialogState extends ConsumerState<ShareLinksDialog> {
       ProductMetrics.instance.shareMembership('role_changed');
     } catch (_) {
       Settings.showToast(
-        message: ShareLinkCopy.roleChangeFailure(ref.read(l10nProvider)),
+        message: ShareLinkCopy.roleChangeFailure(l10n),
         backgroundColor: Settings.tacticalVioletTheme.destructive,
       );
     }
@@ -347,9 +347,8 @@ class _ShareLinksDialogState extends ConsumerState<ShareLinksDialog> {
       confirmText: ShareLinkCopy.removeMemberAction(context.l10n),
       isDestructive: true,
     );
-    if (!confirmed || !mounted) {
-      return;
-    }
+    if (!confirmed || !mounted) return;
+    final l10n = ref.read(l10nProvider);
     setState(() => _busyMemberIds.add(member.memberId));
     try {
       await _repository.removeShareMember(
@@ -361,7 +360,7 @@ class _ShareLinksDialogState extends ConsumerState<ShareLinksDialog> {
       await _load(showLoading: false);
     } catch (_) {
       Settings.showToast(
-        message: ShareLinkCopy.removeMemberFailure(ref.read(l10nProvider)),
+        message: ShareLinkCopy.removeMemberFailure(l10n),
         backgroundColor: Settings.tacticalVioletTheme.destructive,
       );
     } finally {
@@ -1613,6 +1612,7 @@ Future<void> leaveSharedItem({
   required String name,
 }) async {
   final l10n = context.l10n;
+  final repository = ref.read(convexStrategyRepositoryProvider);
   final confirmed = await ConfirmAlertDialog.show(
     context: context,
     title: l10n.leaveSharedTitle(name.replaceAll('"', "'")),
@@ -1622,10 +1622,10 @@ Future<void> leaveSharedItem({
   );
   if (!confirmed) return;
   try {
-    await ref.read(convexStrategyRepositoryProvider).leaveShared(
-          targetType: targetType,
-          targetPublicId: targetPublicId,
-        );
+    await repository.leaveShared(
+      targetType: targetType,
+      targetPublicId: targetPublicId,
+    );
     ProductMetrics.instance.shareMembership('left');
   } catch (_) {
     Settings.showToast(
