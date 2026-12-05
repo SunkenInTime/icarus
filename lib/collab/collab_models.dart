@@ -977,7 +977,7 @@ final class ElementPatchOp extends StrategyOp {
 
   /// Set when the patch writes only these fields of [payload] (see
   /// FieldMerge); null for a whole, revision-checked write.
-  final FieldMerge? merge;
+  @override final FieldMerge? merge;
   @override
   StrategyOpType get type => StrategyOpType.elementPatch;
 }
@@ -1070,7 +1070,7 @@ final class LineupPatchOp extends StrategyOp {
 
   /// Set when the patch writes only these fields of [payload] (see
   /// FieldMerge); null for a whole, revision-checked write.
-  final FieldMerge? merge;
+  @override final FieldMerge? merge;
   @override
   StrategyOpType get type => StrategyOpType.lineupPatch;
 }
