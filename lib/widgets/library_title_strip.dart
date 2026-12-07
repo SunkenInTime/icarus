@@ -19,6 +19,7 @@ import 'package:icarus/widgets/community/community_review.dart';
 import 'package:icarus/widgets/dialogs/auth/auth_dialog.dart';
 import 'package:icarus/widgets/dialogs/share_links_dialog.dart';
 import 'package:icarus/widgets/replay/replay_library_content.dart';
+import 'package:icarus/widgets/settings_tab.dart';
 import 'package:icarus/widgets/strip_status_icons.dart';
 import 'package:icarus/widgets/web_beta_tag.dart';
 import 'package:icarus/widgets/window_chrome.dart';
@@ -682,16 +683,66 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
       );
     }
     if (!auth.isAuthenticated) {
-      return Semantics(
-        label: l10n.libraryLogInSemantics,
-        button: true,
-        onTap: _showAuthDialog,
-        child: ShadButton.secondary(
-          key: const ValueKey('library-account-action'),
-          height: size,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          onPressed: _showAuthDialog,
-          child: Text(l10n.commonLogIn),
+      return ShadPopover(
+        controller: _accountController,
+        padding: const EdgeInsets.all(6),
+        anchor: const ShadAnchor(
+          offset: Offset(0, 6),
+          childAlignment: Alignment.topRight,
+          overlayAlignment: Alignment.bottomRight,
+        ),
+        popover: (context) => _MenuBox(
+          minWidth: _newMenuWidth,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [_settingsMenuItem()],
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              label: l10n.libraryLogInSemantics,
+              button: true,
+              onTap: _showAuthDialog,
+              child: ShadButton.secondary(
+                key: const ValueKey('library-account-action'),
+                height: size,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: const ShadDecoration(
+                  border: ShadBorder(
+                    radius: BorderRadius.horizontal(left: Radius.circular(6)),
+                  ),
+                ),
+                onPressed: _showAuthDialog,
+                child: Text(l10n.commonLogIn),
+              ),
+            ),
+            SizedBox(
+              width: 1,
+              height: size,
+              child: ColoredBox(color: Settings.tacticalVioletTheme.border),
+            ),
+            Semantics(
+              label: l10n.libraryAccountMenuSemantics,
+              button: true,
+              onTap: _accountController.toggle,
+              child: ShadIconButton.secondary(
+                key: const ValueKey('library-account-menu'),
+                width: FormFactor.of(context).isTouch ? 32 : 24,
+                height: size,
+                padding: EdgeInsets.zero,
+                decoration: const ShadDecoration(
+                  border: ShadBorder(
+                    radius: BorderRadius.horizontal(right: Radius.circular(6)),
+                  ),
+                ),
+                onPressed: _accountController.toggle,
+                icon: const Icon(LucideIcons.chevronDown, size: 14),
+              ),
+            ),
+          ],
         ),
       );
     }
@@ -732,6 +783,7 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
               ),
             ),
             const _MenuDivider(),
+            _settingsMenuItem(),
             _MenuItem(
               menu: _accountController,
               icon: LucideIcons.logOut,
@@ -761,6 +813,14 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
       ),
     );
   }
+
+  Widget _settingsMenuItem() => _MenuItem(
+        menu: _accountController,
+        key: const ValueKey('library-account-settings'),
+        icon: LucideIcons.settings,
+        label: context.l10n.settingsTitle,
+        onPressed: () => showSettingsDialog(context),
+      );
 
   Future<void> _confirmSignOut() async {
     await ref.read(guardedSignOutRequestProvider)(context);

@@ -518,12 +518,16 @@ class _ProfileListRow extends StatelessWidget {
                       ),
                       if (tags.isNotEmpty) ...[
                         const SizedBox(width: 8),
-                        Text(
-                          tags.join(' · '),
-                          style: ShadTheme.of(context).textTheme.small.copyWith(
-                                color: theme.mutedForeground,
-                                fontSize: 12,
-                              ),
+                        Flexible(
+                          child: Text(
+                            tags.join(' · '),
+                            overflow: TextOverflow.ellipsis,
+                            style:
+                                ShadTheme.of(context).textTheme.small.copyWith(
+                                      color: theme.mutedForeground,
+                                      fontSize: 12,
+                                    ),
+                          ),
                         ),
                       ],
                     ],

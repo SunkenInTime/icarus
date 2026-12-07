@@ -4,12 +4,10 @@ import 'package:flutter/services.dart';
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/config/platform_policy.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
-import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
-import 'package:icarus/widgets/client_upgrade_button.dart';
+import 'package:icarus/const/form_factor.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/const/shortcut_info.dart';
 import 'package:icarus/l10n/l10n.dart';
-import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/action_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
@@ -20,10 +18,8 @@ import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/services/analytics_service.dart';
 import 'package:icarus/services/discord_presence_service.dart';
-import 'package:icarus/services/guarded_sign_out.dart';
-import 'package:icarus/widgets/account_avatar.dart';
-import 'package:icarus/widgets/dialogs/auth/auth_dialog.dart';
 import 'package:icarus/widgets/map_theme_settings_section.dart';
+import 'package:icarus/widgets/profile_settings_section.dart';
 import 'package:icarus/widgets/settings_scope_card.dart';
 import 'package:icarus/widgets/strategy_edit_boundary.dart';
 import 'package:icarus/widgets/text_editing_shortcut_scope.dart';
@@ -31,14 +27,15 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 
 enum _SettingsMode {
   strategy,
+  profile,
   global,
   shortcuts,
 }
 
 enum _SettingsSection {
   strategyObjects,
-  strategyMapTheme,
-  globalAccount,
+  mapTheme,
+  profile,
   globalLanguage,
   globalDefaults,
   globalSaving,
@@ -46,6 +43,11 @@ enum _SettingsSection {
   globalPrivacy,
   shortcuts,
 }
+
+Future<void> showSettingsDialog(BuildContext context) => showShadDialog<void>(
+      context: context,
+      builder: (context) => const SettingsTab(),
+    );
 
 class SettingsTab extends ConsumerStatefulWidget {
   const SettingsTab({super.key});
@@ -59,8 +61,7 @@ class SettingsTab extends ConsumerStatefulWidget {
 }
 
 class _SettingsTabState extends ConsumerState<SettingsTab> {
-  _SettingsMode _mode = _SettingsMode.strategy;
-  _SettingsSection _selectedSection = _SettingsSection.strategyObjects;
+  _SettingsSection? _pickedSection;
   final ScrollController _scrollController = ScrollController();
   final Map<_SettingsSection, GlobalKey> _sectionKeys = {
     for (final section in _SettingsSection.values) section: GlobalKey(),
@@ -72,11 +73,37 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
     super.dispose();
   }
 
+  _SettingsSection _selectedSection({required bool strategyOpen}) {
+    final picked = _pickedSection;
+    if (picked == null ||
+        (!strategyOpen && picked == _SettingsSection.strategyObjects)) {
+      return strategyOpen
+          ? _SettingsSection.strategyObjects
+          : _SettingsSection.profile;
+    }
+    return picked;
+  }
+
   @override
   Widget build(BuildContext context) {
     final strategySettings = ref.watch(strategySettingsProvider);
     final mapState = ref.watch(mapProvider);
     final appPreferences = ref.watch(appPreferencesProvider);
+    final strategyOpen = ref.watch(
+      strategyProvider.select((state) => state.strategyName != null),
+    );
+    final selectedSection = _selectedSection(strategyOpen: strategyOpen);
+    final mode = _modeForSection(selectedSection, strategyOpen: strategyOpen);
+
+    if (FormFactor.of(context) == FormFactor.phone) {
+      return _PhoneSettings(
+        strategyOpen: strategyOpen,
+        sectionKeys: _sectionKeys,
+        strategySettings: strategySettings,
+        appPreferences: appPreferences,
+        mapState: mapState,
+      );
+    }
 
     final screenSize = MediaQuery.sizeOf(context);
     final dialogWidth =
@@ -101,7 +128,8 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _SettingsNavigationRail(
-                selectedSection: _selectedSection,
+                strategyOpen: strategyOpen,
+                selectedSection: selectedSection,
                 onSectionSelected: _selectSection,
               ),
               Container(
@@ -111,13 +139,13 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
               ),
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+                  padding: const EdgeInsets.fromLTRB(24, 24, 48, 0),
                   child: ScrollConfiguration(
                     behavior: ScrollConfiguration.of(context)
                         .copyWith(scrollbars: false),
                     child: SingleChildScrollView(
                       controller: _scrollController,
-                      child: switch (_mode) {
+                      child: switch (mode) {
                         _SettingsMode.strategy => StrategyEditBoundary(
                             disabledOpacity: 0.55,
                             child: _StrategySettingsSections(
@@ -126,11 +154,19 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
                               strategySettings: strategySettings,
                             ),
                           ),
+                        _SettingsMode.profile => Padding(
+                            key: const ValueKey('profile-settings'),
+                            padding: const EdgeInsets.only(bottom: 24),
+                            child: ProfileSettingsSection(
+                              key: _sectionKeys[_SettingsSection.profile],
+                            ),
+                          ),
                         _SettingsMode.global => _GlobalSettingsSections(
                             key: const ValueKey('global-settings'),
                             sectionKeys: _sectionKeys,
                             appPreferences: appPreferences,
                             mapState: mapState,
+                            showsMapTheme: !strategyOpen,
                           ),
                         _SettingsMode.shortcuts => _ShortcutSettingsSection(
                             key: _sectionKeys[_SettingsSection.shortcuts],
@@ -148,12 +184,14 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
   }
 
   void _selectSection(_SettingsSection section) {
-    final nextMode = _modeForSection(section);
-    final modeChanged = nextMode != _mode;
-    setState(() {
-      _mode = nextMode;
-      _selectedSection = section;
-    });
+    final strategyOpen = ref.read(strategyProvider).strategyName != null;
+    final currentMode = _modeForSection(
+      _selectedSection(strategyOpen: strategyOpen),
+      strategyOpen: strategyOpen,
+    );
+    final modeChanged =
+        _modeForSection(section, strategyOpen: strategyOpen) != currentMode;
+    setState(() => _pickedSection = section);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final context = _sectionKeys[section]?.currentContext;
@@ -173,12 +211,17 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
     });
   }
 
-  _SettingsMode _modeForSection(_SettingsSection section) {
+  _SettingsMode _modeForSection(
+    _SettingsSection section, {
+    required bool strategyOpen,
+  }) {
     switch (section) {
       case _SettingsSection.strategyObjects:
-      case _SettingsSection.strategyMapTheme:
         return _SettingsMode.strategy;
-      case _SettingsSection.globalAccount:
+      case _SettingsSection.mapTheme:
+        return strategyOpen ? _SettingsMode.strategy : _SettingsMode.global;
+      case _SettingsSection.profile:
+        return _SettingsMode.profile;
       case _SettingsSection.globalLanguage:
       case _SettingsSection.globalDefaults:
       case _SettingsSection.globalSaving:
@@ -188,6 +231,109 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
       case _SettingsSection.shortcuts:
         return _SettingsMode.shortcuts;
     }
+  }
+}
+
+class _PhoneSettings extends StatelessWidget {
+  const _PhoneSettings({
+    required this.strategyOpen,
+    required this.sectionKeys,
+    required this.strategySettings,
+    required this.appPreferences,
+    required this.mapState,
+  });
+
+  final bool strategyOpen;
+  final Map<_SettingsSection, GlobalKey> sectionKeys;
+  final StrategySettings strategySettings;
+  final AppPreferences appPreferences;
+  final MapState mapState;
+
+  @override
+  Widget build(BuildContext context) {
+    const theme = Settings.tacticalVioletTheme;
+    final screenSize = MediaQuery.sizeOf(context);
+    return ShadDialog(
+      constraints: BoxConstraints(
+        maxWidth: screenSize.width,
+        maxHeight: screenSize.height,
+      ),
+      radius: BorderRadius.zero,
+      border: const Border(),
+      shadows: const [],
+      padding: EdgeInsets.zero,
+      scrollable: false,
+      closeIcon: const SizedBox.shrink(),
+      child: Material(
+        color: Colors.transparent,
+        child: SizedBox(
+          width: screenSize.width,
+          height: screenSize.height,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        context.l10n.settingsTitle,
+                        style: ShadTheme.of(context).textTheme.h4.copyWith(
+                              color: theme.foreground,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w500,
+                            ),
+                      ),
+                    ),
+                    ShadIconButton.ghost(
+                      key: const ValueKey('settings-close'),
+                      width: 40,
+                      height: 40,
+                      foregroundColor: theme.mutedForeground,
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(LucideIcons.x, size: 20),
+                    ),
+                  ],
+                ),
+              ),
+              Container(height: 1, color: theme.border),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (strategyOpen) ...[
+                        StrategyEditBoundary(
+                          disabledOpacity: 0.55,
+                          child: _StrategySettingsSections(
+                            sectionKeys: sectionKeys,
+                            strategySettings: strategySettings,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                      ],
+                      ProfileSettingsSection(
+                        key: sectionKeys[_SettingsSection.profile],
+                      ),
+                      const SizedBox(height: 28),
+                      _GlobalSettingsSections(
+                        sectionKeys: sectionKeys,
+                        appPreferences: appPreferences,
+                        mapState: mapState,
+                        showsMapTheme: !strategyOpen,
+                      ),
+                      const _VersionFooter(),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -296,7 +442,7 @@ class _StrategySettingsSections extends ConsumerWidget {
         ),
         const SizedBox(height: 28),
         KeyedSubtree(
-          key: sectionKeys[_SettingsSection.strategyMapTheme],
+          key: sectionKeys[_SettingsSection.mapTheme],
           child: const MapThemeSettingsSection(),
         ),
         const SizedBox(height: 24),
@@ -311,11 +457,13 @@ class _GlobalSettingsSections extends ConsumerWidget {
     required this.sectionKeys,
     required this.appPreferences,
     required this.mapState,
+    required this.showsMapTheme,
   });
 
   final Map<_SettingsSection, GlobalKey> sectionKeys;
   final AppPreferences appPreferences;
   final MapState mapState;
+  final bool showsMapTheme;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -328,12 +476,6 @@ class _GlobalSettingsSections extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        AccountSettingsSection(
-          key: sectionKeys[_SettingsSection.globalAccount],
-        ),
-        const SizedBox(height: 20),
-        const _SettingsItemDivider(),
-        const SizedBox(height: 20),
         SettingsScopeCard(
           key: sectionKeys[_SettingsSection.globalLanguage],
           title: l10n.settingsLanguage,
@@ -395,6 +537,13 @@ class _GlobalSettingsSections extends ConsumerWidget {
             ],
           ),
         ),
+        if (showsMapTheme) ...[
+          const SizedBox(height: 28),
+          KeyedSubtree(
+            key: sectionKeys[_SettingsSection.mapTheme],
+            child: const MapThemeSettingsSection(),
+          ),
+        ],
         if (allowsLocalLibrary || discordPresenceSupported) ...[
           const SizedBox(height: 28),
           SettingsScopeCard(
@@ -686,7 +835,7 @@ class _ShortcutSettingsSectionState
                   });
                 },
               ),
-              const _SettingsItemDivider(),
+              const SettingsItemDivider(),
             ],
           if (snapToMapMatches) const _SnapToMapRow(),
         ],
@@ -1157,216 +1306,13 @@ class _ShortcutEmptySearch extends StatelessWidget {
   }
 }
 
-class AccountSettingsSection extends ConsumerWidget {
-  const AccountSettingsSection({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final authState = ref.watch(authProvider);
-    final l10n = context.l10n;
-
-    return SettingsScopeCard(
-      title: l10n.settingsAccount,
-      description: authState.isAuthenticated
-          ? l10n.settingsAccountSignedInDescription
-          : l10n.settingsAccountSignedOutDescription,
-      child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 180),
-        switchInCurve: Settings.easeOut,
-        switchOutCurve: Settings.easeOut.flipped,
-        child: authState.isAuthenticated
-            ? _SignedInAccountRow(
-                key: const ValueKey('account-signed-in'),
-                authState: authState,
-              )
-            : Padding(
-                key: const ValueKey('account-signed-out'),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Row(
-                  children: [
-                    Icon(
-                      LucideIcons.cloudOff,
-                      size: 18,
-                      color: Settings.tacticalVioletTheme.mutedForeground,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        l10n.settingsAccountNotSignedIn,
-                        style: TextStyle(
-                          color: Settings.tacticalVioletTheme.mutedForeground,
-                        ),
-                      ),
-                    ),
-                    ShadButton(
-                      size: ShadButtonSize.sm,
-                      onPressed: authState.isLoading
-                          ? null
-                          : () {
-                              showDialog<void>(
-                                context: context,
-                                builder: (_) => const AuthDialog(),
-                              );
-                            },
-                      child: Text(l10n.commonLogIn),
-                    ),
-                  ],
-                ),
-              ),
-      ),
-    );
-  }
-}
-
-class _SignedInAccountRow extends ConsumerWidget {
-  const _SignedInAccountRow({super.key, required this.authState});
-
-  final AppAuthState authState;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    const theme = Settings.tacticalVioletTheme;
-    final email = authState.user?.email;
-    final avatarUrl = authState.avatarUrl;
-    // The server refuses this build. Reconnecting can't help; reloading or
-    // updating can, so this row says what the sync button says.
-    final needsNewerIcarus = ref.watch(clientUpgradeRequiredProvider);
-    final l10n = context.l10n;
-
-    final (String statusLabel, IconData statusIcon, Color statusColor) =
-        needsNewerIcarus
-            ? (
-                l10n.settingsSyncNeedsNewerIcarus,
-                LucideIcons.circleAlert,
-                theme.destructive,
-              )
-            : switch (authState.convexAuthStatus) {
-                ConvexAuthStatus.ready => (
-                    l10n.settingsSyncActive,
-                    LucideIcons.cloudCheck,
-                    theme.mutedForeground,
-                  ),
-                ConvexAuthStatus.configuring => (
-                    l10n.settingsSyncConnecting,
-                    LucideIcons.refreshCw,
-                    theme.mutedForeground,
-                  ),
-                ConvexAuthStatus.offline => (
-                    l10n.settingsSyncOffline,
-                    LucideIcons.cloudOff,
-                    theme.mutedForeground,
-                  ),
-                ConvexAuthStatus.incident => (
-                    l10n.settingsSyncNeedsAttention,
-                    LucideIcons.circleAlert,
-                    theme.destructive,
-                  ),
-                ConvexAuthStatus.signedOut => (
-                    l10n.settingsSyncInactive,
-                    LucideIcons.cloudOff,
-                    theme.mutedForeground,
-                  ),
-              };
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Row(
-        children: [
-          AccountAvatar(
-            radius: 16,
-            backgroundColor: theme.muted,
-            avatarUrl: avatarUrl,
-            fallback: Text(
-              authState.displayName(l10n).characters.first.toUpperCase(),
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: theme.foreground,
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  authState.displayName(l10n),
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                if (email != null && email != authState.displayName(l10n))
-                  Text(
-                    email,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: theme.mutedForeground,
-                      fontSize: 12,
-                    ),
-                  ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Icon(statusIcon, size: 13, color: statusColor),
-                    const SizedBox(width: 5),
-                    Flexible(
-                      child: Text(
-                        statusLabel,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: statusColor,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          if (needsNewerIcarus) ...[
-            ClientUpgradeNotice(
-              buttonSize: ShadButtonSize.sm,
-              builder: (context, message, action) =>
-                  action ?? const SizedBox.shrink(),
-            ),
-            const SizedBox(width: 8),
-          ] else if (authState.convexAuthStatus ==
-              ConvexAuthStatus.incident) ...[
-            ShadButton(
-              size: ShadButtonSize.sm,
-              onPressed: () {
-                ref
-                    .read(authProvider.notifier)
-                    .reinitializeConvexAuth(source: 'settings_account');
-              },
-              child: Text(l10n.commonReconnect),
-            ),
-            const SizedBox(width: 8),
-          ],
-          ShadButton.outline(
-            key: const ValueKey('settings-sign-out'),
-            size: ShadButtonSize.sm,
-            onPressed: authState.isLoading
-                ? null
-                : () async {
-                    await ref.read(guardedSignOutRequestProvider)(context);
-                  },
-            child: Text(l10n.commonSignOut),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _SettingsNavigationRail extends ConsumerWidget {
   const _SettingsNavigationRail({
+    required this.strategyOpen,
     required this.selectedSection,
     required this.onSectionSelected,
   });
-
+  final bool strategyOpen;
   final _SettingsSection selectedSection;
   final ValueChanged<_SettingsSection> onSectionSelected;
 
@@ -1375,6 +1321,16 @@ class _SettingsNavigationRail extends ConsumerWidget {
     final allowsLocalLibrary =
         ref.watch(platformPolicyProvider).allowsLocalLibrary;
     final l10n = context.l10n;
+
+    Widget item(_SettingsSection section, IconData icon, String label) =>
+        _SettingsNavItem(
+          icon: icon,
+          label: label,
+          isSelected: selectedSection == section,
+          onTap: () => onSectionSelected(section),
+        );
+    final mapTheme =
+        item(_SettingsSection.mapTheme, LucideIcons.palette, l10n.mapThemeTitle);
 
     return Container(
       width: SettingsTab._navigationWidth,
@@ -1391,66 +1347,51 @@ class _SettingsNavigationRail extends ConsumerWidget {
                 ),
           ),
           const SizedBox(height: 20),
-          _SettingsNavHeader(label: l10n.settingsNavCurrentStrategy),
-          const SizedBox(height: 4),
-          _SettingsNavItem(
-            icon: LucideIcons.slidersHorizontal,
-            label: l10n.settingsObjectStyling,
-            isSelected: selectedSection == _SettingsSection.strategyObjects,
-            onTap: () => onSectionSelected(_SettingsSection.strategyObjects),
-          ),
-          _SettingsNavItem(
-            icon: LucideIcons.palette,
-            label: l10n.mapThemeTitle,
-            isSelected: selectedSection == _SettingsSection.strategyMapTheme,
-            onTap: () => onSectionSelected(_SettingsSection.strategyMapTheme),
-          ),
-          const SizedBox(height: 20),
-          _SettingsNavHeader(label: l10n.settingsNavAppWide),
-          const SizedBox(height: 4),
-          _SettingsNavItem(
-            icon: LucideIcons.user,
-            label: l10n.settingsAccount,
-            isSelected: selectedSection == _SettingsSection.globalAccount,
-            onTap: () => onSectionSelected(_SettingsSection.globalAccount),
-          ),
-          _SettingsNavItem(
-            icon: LucideIcons.languages,
-            label: l10n.settingsLanguage,
-            isSelected: selectedSection == _SettingsSection.globalLanguage,
-            onTap: () => onSectionSelected(_SettingsSection.globalLanguage),
-          ),
-          _SettingsNavItem(
-            icon: LucideIcons.wandSparkles,
-            label: l10n.settingsNavDefaults,
-            isSelected: selectedSection == _SettingsSection.globalDefaults,
-            onTap: () => onSectionSelected(_SettingsSection.globalDefaults),
-          ),
-          if (allowsLocalLibrary)
-            _SettingsNavItem(
-              icon: LucideIcons.save,
-              label: l10n.settingsNavAutosave,
-              isSelected: selectedSection == _SettingsSection.globalSaving,
-              onTap: () => onSectionSelected(_SettingsSection.globalSaving),
+          if (strategyOpen) ...[
+            _SettingsNavHeader(label: l10n.settingsNavCurrentStrategy),
+            const SizedBox(height: 4),
+            item(
+              _SettingsSection.strategyObjects,
+              LucideIcons.slidersHorizontal,
+              l10n.settingsObjectStyling,
             ),
-          _SettingsNavItem(
-            icon: LucideIcons.map,
-            label: l10n.settingsNavMapLayers,
-            isSelected: selectedSection == _SettingsSection.globalMapVisibility,
-            onTap: () =>
-                onSectionSelected(_SettingsSection.globalMapVisibility),
+            mapTheme,
+            const SizedBox(height: 20),
+            _SettingsNavHeader(label: l10n.settingsNavAppWide),
+            const SizedBox(height: 4),
+          ],
+          item(_SettingsSection.profile, LucideIcons.user, l10n.settingsProfile),
+          item(
+            _SettingsSection.globalLanguage,
+            LucideIcons.languages,
+            l10n.settingsLanguage,
           ),
-          _SettingsNavItem(
-            icon: LucideIcons.shield,
-            label: l10n.settingsPrivacy,
-            isSelected: selectedSection == _SettingsSection.globalPrivacy,
-            onTap: () => onSectionSelected(_SettingsSection.globalPrivacy),
+          item(
+            _SettingsSection.globalDefaults,
+            LucideIcons.wandSparkles,
+            l10n.settingsNavDefaults,
           ),
-          _SettingsNavItem(
-            icon: LucideIcons.keyboard,
-            label: l10n.settingsKeybinds,
-            isSelected: selectedSection == _SettingsSection.shortcuts,
-            onTap: () => onSectionSelected(_SettingsSection.shortcuts),
+          if (!strategyOpen) mapTheme,
+          if (allowsLocalLibrary)
+            item(
+              _SettingsSection.globalSaving,
+              LucideIcons.save,
+              l10n.settingsNavAutosave,
+            ),
+          item(
+            _SettingsSection.globalMapVisibility,
+            LucideIcons.map,
+            l10n.settingsNavMapLayers,
+          ),
+          item(
+            _SettingsSection.globalPrivacy,
+            LucideIcons.shield,
+            l10n.settingsPrivacy,
+          ),
+          item(
+            _SettingsSection.shortcuts,
+            LucideIcons.keyboard,
+            l10n.settingsKeybinds,
           ),
           const Spacer(),
           const _VersionFooter(),
@@ -1832,18 +1773,6 @@ class _LanguageTile extends ConsumerWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _SettingsItemDivider extends StatelessWidget {
-  const _SettingsItemDivider();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 1,
-      color: Settings.tacticalVioletTheme.border.withValues(alpha: 0.55),
     );
   }
 }

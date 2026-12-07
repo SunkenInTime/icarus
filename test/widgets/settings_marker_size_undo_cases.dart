@@ -10,14 +10,27 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/hive/hive_registration.dart';
 import 'package:icarus/providers/action_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
+import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/widgets/settings_tab.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 class _SignedOut extends AuthProvider {
   @override
   AppAuthState build() => AppAuthState.fromSession(null);
+}
+
+class _OpenLocalStrategy extends StrategyProvider {
+  @override
+  StrategyState build() => const StrategyState(
+        strategyId: 'local-strategy',
+        strategyName: 'Local Strategy',
+        source: StrategySource.local,
+        storageDirectory: null,
+        isOpen: true,
+      );
 }
 
 Future<ProviderContainer> _openSettings(WidgetTester tester) async {
@@ -30,7 +43,10 @@ Future<ProviderContainer> _openSettings(WidgetTester tester) async {
 
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [authProvider.overrideWith(_SignedOut.new)],
+      overrides: [
+        authProvider.overrideWith(_SignedOut.new),
+        strategyProvider.overrideWith(_OpenLocalStrategy.new),
+      ],
       child: const ShadApp(home: Scaffold(body: SettingsTab())),
     ),
   );
@@ -97,6 +113,7 @@ void main() {
       await tester.pump();
 
       expect(read(container.read(strategySettingsProvider)), start);
+      container.read(strategyProvider.notifier).cancelPendingSave();
     });
   }
 }

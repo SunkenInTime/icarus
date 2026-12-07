@@ -55,3 +55,15 @@ class SettingsScopeCard extends StatelessWidget {
     );
   }
 }
+
+class SettingsItemDivider extends StatelessWidget {
+  const SettingsItemDivider({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 1,
+      color: Settings.tacticalVioletTheme.border.withValues(alpha: 0.55),
+    );
+  }
+}

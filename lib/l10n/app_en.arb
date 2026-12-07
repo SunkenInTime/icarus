@@ -1960,6 +1960,10 @@
   "@libraryLogInSemantics": {
     "description": "Screen reader label of the Log In button in the library's title strip."
   },
+  "libraryAccountMenuSemantics": "More account options",
+  "@libraryAccountMenuSemantics": {
+    "description": "Screen reader label of the chevron beside Log In in the library's title strip; it opens a menu with Settings."
+  },
   "libraryAccountSemantics": "Account for {displayName}",
   "@libraryAccountSemantics": {
     "description": "Screen reader label of the account avatar button. {displayName} is the user's name.",
@@ -2657,9 +2661,9 @@
   "@settingsObjectStyling": {
     "description": "Settings section (and its navigation item) for marker sizes and colors in the open strategy."
   },
-  "settingsAccount": "Account",
-  "@settingsAccount": {
-    "description": "Settings section (and its navigation item) for the signed-in account."
+  "settingsProfile": "Profile",
+  "@settingsProfile": {
+    "description": "Settings section (and its navigation item) for the account: who is signed in, cloud sync, how they sign in."
   },
   "settingsPrivacy": "Privacy",
   "@settingsPrivacy": {
@@ -2750,7 +2754,6 @@
   },
   "settingsAnalyticsTitle": "Anonymous analytics",
   "settingsAnalyticsDescription": "Share app opens and a few feature-use events — never strategy content or personal details.",
-  "settingsAccountSignedInDescription": "Your cloud identity and sync connection.",
   "settingsAccountSignedOutDescription": "Sign in to sync strategies to the cloud and share them.",
   "settingsAccountNotSignedIn": "Not signed in",
   "settingsSyncNeedsNewerIcarus": "Cloud sync needs a newer Icarus",
@@ -2762,6 +2765,22 @@
   "settingsSyncOffline": "Offline. Cloud sync resumes when you're back online",
   "settingsSyncNeedsAttention": "Cloud connection needs attention",
   "settingsSyncInactive": "Cloud sync inactive",
+  "settingsProfileCloudSync": "Cloud sync",
+  "@settingsProfileCloudSync": {
+    "description": "Profile settings row label; its value is the cloud sync status."
+  },
+  "settingsProfileSignIn": "Sign-in",
+  "@settingsProfileSignIn": {
+    "description": "Profile settings row label; its value is how the account was made (Discord, or email and password)."
+  },
+  "settingsProfileSignInDiscord": "Discord",
+  "@settingsProfileSignInDiscord": {
+    "description": "Profile settings Sign-in value for an account made with Discord."
+  },
+  "settingsProfileSignInEmail": "Email and password",
+  "@settingsProfileSignInEmail": {
+    "description": "Profile settings Sign-in value for an account made with an email address and password."
+  },
   "settingsCopyVersionTooltip": "Copy version",
   "@settingsCopyVersionTooltip": {
     "description": "Tooltip on the app version at the bottom of the settings navigation."

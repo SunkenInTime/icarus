@@ -479,7 +479,7 @@
   "lib/widgets/role_badge.dart": 13,
   "lib/widgets/rotate_helpers.dart": 12,
   "lib/widgets/selectable_icon_button.dart": 8,
-  "lib/widgets/settings_tab.dart": 15,
+  "lib/widgets/settings_tab.dart": 13,
   "lib/widgets/sidebar_widgets/ability_bar.dart": 4,
   "lib/widgets/sidebar_widgets/agent_dragable.dart": 2,
   "lib/widgets/sidebar_widgets/custom_shape_tools.dart": 6,

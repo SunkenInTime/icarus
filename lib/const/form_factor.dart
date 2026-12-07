@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+    show TargetPlatform, defaultTargetPlatform, kIsWeb, visibleForTesting;
 import 'package:flutter/widgets.dart';
 
 /// The shortest side a phone's screen stays under, in logical pixels.
@@ -17,8 +17,11 @@ enum FormFactor {
   tablet,
   phone;
 
+  @visibleForTesting
+  static FormFactor? debugOverride;
+
   static FormFactor of(BuildContext context) =>
-      forWindow(MediaQuery.sizeOf(context));
+      debugOverride ?? forWindow(MediaQuery.sizeOf(context));
 
   /// [isWeb] is here for tests, whose builds aren't web.
   static FormFactor forWindow(Size window, {bool isWeb = kIsWeb}) {

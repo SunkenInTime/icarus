@@ -8,7 +8,7 @@ import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
 import 'package:icarus/providers/desktop_update_provider.dart';
 import 'package:icarus/providers/update_status_provider.dart';
 import 'package:icarus/services/guarded_sign_out.dart';
-import 'package:icarus/widgets/settings_tab.dart';
+import 'package:icarus/widgets/profile_settings_section.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -25,7 +25,7 @@ void main() {
           }),
         ],
         child: const ShadApp(
-          home: Scaffold(body: AccountSettingsSection()),
+          home: Scaffold(body: ProfileSettingsSection()),
         ),
       ),
     );
@@ -59,7 +59,7 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: const ShadApp(
-          home: Scaffold(body: AccountSettingsSection()),
+          home: Scaffold(body: ProfileSettingsSection()),
         ),
       ),
     );
