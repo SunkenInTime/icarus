@@ -455,6 +455,10 @@ CloudStoreLine? _senderReportLine(SenderReport report) => switch (report) {
           'and starts its results again from the rows it holds',
           problem: false,
         ),
+      StoredTrashUnreadableReport(:final strategyId) => CloudStoreLine(
+          'CLOUDSTORE the stored trash of $strategyId could not be read',
+          problem: false,
+        ),
       HeldRowsNotRead(:final strategyId, :final why) => CloudStoreLine(
           'CLOUDSTORE the rows the store holds for a watched page of '
           '$strategyId could not be read ($why), so its next answer is '

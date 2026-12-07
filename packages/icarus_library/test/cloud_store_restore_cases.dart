@@ -753,6 +753,10 @@ void main() {
       expect(cloud.queue.shown.trashListed, isA<TrashUnreadable>());
       expect(cloud.queue.shown.pages, pagesBefore);
       expect(changes.whereType<StoredTrashUnreadable>(), hasLength(1));
+      expect(
+        reopened.trashUnreadable,
+        changes.whereType<StoredTrashUnreadable>(),
+      );
     });
 
     test('a stored mark of unreadable trash that is not text reads as '

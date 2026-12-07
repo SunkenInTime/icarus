@@ -1,8 +1,8 @@
 import 'package:icarus/collab/collab_models.dart'
     show maxCloudBatchBytes, serializedConvexValueUtf8Bytes;
 import 'package:icarus/library_store/storage_failure_words.dart';
+import 'package:icarus/library_store/store_problem_log.dart';
 import 'package:icarus/library_store/store_sessions.dart';
-import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus_library/icarus_library.dart';
 
 final class ClaimedBatch {
@@ -40,13 +40,14 @@ final class ClaimedBatch {
 }
 
 sealed class StoreTrouble {
-  const StoreTrouble(this.why);
+  const StoreTrouble(this.why, {this.failure});
 
   final String why;
+  final StorageFailure? failure;
 }
 
 final class NotWrittenNow extends StoreTrouble {
-  const NotWrittenNow(super.why);
+  const NotWrittenNow(super.why, {super.failure});
 }
 
 final class StrategyHeld extends StoreTrouble {
@@ -58,7 +59,7 @@ final class ResultNotStored extends StoreTrouble {
 }
 
 final class StoreShut extends StoreTrouble {
-  const StoreShut(super.why);
+  const StoreShut(super.why, {super.failure});
 }
 
 sealed class Written {
@@ -225,9 +226,11 @@ final class ReadRecorded extends SenderReport {
 }
 
 final class EventNotApplied extends SenderReport {
-  const EventNotApplied(super.strategyId, this.why);
+  const EventNotApplied(super.strategyId, this.declined);
 
-  final String why;
+  final Inapplicable declined;
+
+  String get why => '$declined';
 }
 
 final class BatchSentAs extends SenderReport {
@@ -252,6 +255,12 @@ final class StoredResultsDroppedReport extends SenderReport {
   const StoredResultsDroppedReport(super.strategyId, this.dropped);
 
   final StoredResultsDropped dropped;
+}
+
+final class StoredTrashUnreadableReport extends SenderReport {
+  const StoredTrashUnreadableReport(super.strategyId, this.unreadable);
+
+  final StoredTrashUnreadable unreadable;
 }
 
 final class HeldRowsNotRead extends SenderReport {
@@ -284,13 +293,44 @@ base class SenderStore {
       reports.removeAt(0);
       reportsDropped++;
     }
+    StoreProblemLog.of(store).reported(report);
   }
+
+  void storeChanged(StoreChange change) {
+    switch (change) {
+      case StrategyRefused(:final strategyPublicId, :final refusal):
+        refused(strategyPublicId, refusal);
+      case StoredResultsDropped(:final strategyPublicId):
+        report(StoredResultsDroppedReport(strategyPublicId, change));
+      case StoredTrashUnreadable(:final strategyPublicId):
+        report(StoredTrashUnreadableReport(strategyPublicId, change));
+      case StrategyEdited() || StrategyRefreshed() || LibraryEdited():
+        break;
+    }
+  }
+
+  void storeProblemsSoFar() {
+    for (final MapEntry(key: strategyId, value: refusal)
+        in store.refusedStrategies.entries) {
+      refused(strategyId, refusal);
+    }
+    store.resultsDropped.forEach(storeChanged);
+    store.trashUnreadable.forEach(storeChanged);
+  }
+
+  void stalled(String strategyId, StoreTrouble trouble) =>
+      StoreProblemLog.of(store).stalled(strategyId, trouble);
 
   StoreShut? get shut {
     if (store.library case LibraryShut(:final failure)) {
-      return StoreShut(storageFailureWords(failure, StoreStep.read));
+      return StoreShut(
+        storageFailureWords(failure, StoreStep.read),
+        failure: failure,
+      );
     }
-    if (store.isClosing) return const StoreShut('the store is closing');
+    if (store.isClosing) {
+      return const StoreShut('the store is closing', failure: StoreClosed());
+    }
     return null;
   }
 
@@ -344,7 +384,9 @@ base class SenderStore {
       case NotFound() || InUnreadableStrategy():
         return HeldOnPage.nothing;
       case NotRead(:final failure):
-        report(HeldRowsNotRead(strategyId, '$failure'));
+        if (failure is! StoreClosed) {
+          report(HeldRowsNotRead(strategyId, '$failure'));
+        }
         return HeldOnPage.nothing;
     }
   }
@@ -400,7 +442,7 @@ base class SenderStore {
             case ReportNotApplicable(:final why, effects: final opened):
               effects.addAll(opened);
               notApplied.add(QueueDeclined(why));
-              report(EventNotApplied(strategyId, '$why'));
+              report(EventNotApplied(strategyId, why));
             case EditsGoThroughCommit():
               notApplied.add(const EditGoesThroughCommit());
           }
@@ -428,14 +470,14 @@ base class SenderStore {
   }
 
   WriteTroubled _lostAnswer(String strategyId, StorageFailure failure) {
-    final words = storageFailureWords(failure, StoreStep.saveInDoubt);
-    AppErrorReporter.reportError(
-      'The library store lost the answer to a cloud write for $strategyId, '
-      'which may have landed: $words',
-      source: 'libraryStore.lostAnswer',
-      promptUser: false,
+    StoreProblemLog.of(store).lostAnswer(strategyId, failure);
+    return _troubled(
+      strategyId,
+      StoreShut(
+        storageFailureWords(failure, StoreStep.saveInDoubt),
+        failure: failure,
+      ),
     );
-    return _troubled(strategyId, StoreShut(words));
   }
 
   WriteTroubled _troubled(String strategyId, StoreTrouble trouble) {
@@ -450,8 +492,8 @@ base class SenderStore {
       EngineClosed() ||
       LeaseEnded() ||
       StoreStopped() =>
-        StoreShut(words),
-      _ => shut ?? NotWrittenNow(words),
+        StoreShut(words, failure: failure),
+      _ => shut ?? NotWrittenNow(words, failure: failure),
     };
   }
 
