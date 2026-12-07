@@ -57,7 +57,6 @@ fn every_replay_probes_fast_without_decompressing() {
         assert!(elapsed.as_millis() < 50, "{} took {elapsed:?}", probe.id);
         assert!(probe.supported, "{} build {}", probe.id, probe.build);
         assert_eq!(probe.decoder_version, header::DECODER_VERSION);
-        // A custom game's observers are in the header too, with no agent.
         let agents = probe.players.iter().filter(|p| p.agent_id.is_some());
         assert_eq!(agents.count(), 10, "{}", probe.id);
     }
@@ -90,8 +89,6 @@ fn every_replay_decodes_to_the_contract() {
         assert_eq!(doc["quality"]["transformVerified"], true);
         assert_eq!(doc["quality"]["decodeErrors"], 0);
 
-        // An observer of a custom game never has a body, so no agent, no team
-        // and no movement; everyone else plays.
         let (players, observers): (Vec<&Value>, Vec<&Value>) = doc["players"]
             .as_array()
             .unwrap()
@@ -301,10 +298,11 @@ fn check_score(id: &str, format: Format, rounds: &[Value]) -> Format {
         }
     }
     let last = rounds.last().expect("a round");
-    // A custom game can turn overtime off: tied at `wins - 1`, one round
-    // decides, on the second half's sides.
     let (r, b) = (score["Red"], score["Blue"]);
-    let sudden_death = format.overtime && r.max(b) == format.wins && r.abs_diff(b) == 1;
+    let sudden_death = format.overtime
+        && !last["winningTeam"].is_null()
+        && r.max(b) == format.wins
+        && r.abs_diff(b) == 1;
     assert!(
         decided(&score)
             || sudden_death
@@ -402,14 +400,18 @@ fn check_vitals(
     }
 }
 
-/// Every player moves and no observer does; each span is in bounds, sorted,
-/// and signed in pitch.
+/// Players move and observers don't; each span is in bounds, sorted, and signed in pitch.
 fn check_movement(id: &str, doc: &Value, blob: &[u8], team: &HashMap<&str, &str>) {
     let movement = doc["movement"].as_object().unwrap();
+    for subject in team.keys() {
+        assert!(
+            movement.contains_key(*subject),
+            "{id} {subject}: no movement"
+        );
+    }
     for (subject, span) in movement {
         let offset = span["offset"].as_u64().unwrap() as usize;
         let count = span["count"].as_u64().unwrap() as usize;
-        // An observer's span is empty.
         assert_eq!(
             count > 0,
             team.contains_key(subject.as_str()),

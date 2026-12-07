@@ -71,7 +71,6 @@ pub fn header_players(game_specific_data: &[String]) -> Vec<HeaderPlayer> {
             if let Some(subject) = loadout["subject"].as_str() {
                 players.push(HeaderPlayer {
                     subject: subject.to_ascii_lowercase(),
-                    // An observer's characterId is "".
                     agent_id: loadout["characterId"]
                         .as_str()
                         .filter(|id| !id.is_empty())

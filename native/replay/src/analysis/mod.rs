@@ -247,7 +247,8 @@ pub(crate) fn analyse(
             character_guids: p.bodies.clone(),
         })
         .collect();
-    for p in &players {
+    let playing = players.iter().filter(|p| !p.character_guids.is_empty());
+    for p in playing {
         if p.agent_id.is_none() {
             cx.warnings.push(format!(
                 "player {} has no agent in the header's playerLoadouts",
