@@ -384,7 +384,9 @@ base class SenderStore {
       case NotFound() || InUnreadableStrategy():
         return HeldOnPage.nothing;
       case NotRead(:final failure):
-        report(HeldRowsNotRead(strategyId, '$failure'));
+        if (failure is! StoreClosed) {
+          report(HeldRowsNotRead(strategyId, '$failure'));
+        }
         return HeldOnPage.nothing;
     }
   }

@@ -428,6 +428,23 @@ void main() {
 
   group('the running sender logs what it meets', () {
     test(
+        'a held-rows read the closing store turns away is no problem and '
+        'logs nothing', () {
+      inWorld((world) {
+        world.settle();
+        appProviderContainer.read(inAppDebugProvider.notifier).clearLogs();
+        final store = SenderStore(world.store);
+        world.store.close();
+        HeldOnPage? held;
+        store.heldOnPage(strategyId, pageId).then((value) => held = value);
+        world.async.flushMicrotasks();
+        expect(held, same(HeldOnPage.nothing));
+        expect(store.reports, isEmpty);
+        expect(storeSources(), isEmpty);
+      });
+    });
+
+    test(
         'writes the disk refuses over minutes of retries make one entry that '
         'names the failure and none of the strategy\'s content', () {
       inWorld((world) {
@@ -585,11 +602,8 @@ void main() {
           expect(world.server.applied, 1);
           expect(storeSources(), ['libraryStore.storedResultsDropped']);
           expect(storeEntries().single.message, contains('read/header'));
-          for (final dropped in world.store.resultsDropped) {
-            SenderStore(world.store).report(
-              StoredResultsDroppedReport(dropped.strategyPublicId, dropped),
-            );
-          }
+          final again = SenderStore(world.store)..storeProblemsSoFar();
+          expect(again.reports, [isA<StoredResultsDroppedReport>()]);
           expect(storeSources(), ['libraryStore.storedResultsDropped']);
           expectEachOnce();
           expectNoUserContent();
