@@ -79,17 +79,13 @@ List<_Problem> _problemsIn(SenderReport report) => switch (report) {
         ],
       SessionOpenedFor() || ReadRecorded() || BatchSentAs() => const [],
       EventNotApplied(:final strategyId, :final declined) => [
-          _Problem(
-            ('eventNotApplied', strategyId, '$declined'),
-            'The cloud queue of strategy $strategyId did not apply an event: '
-            '$declined',
-          ),
+          _declinedProblem(strategyId, declined),
         ],
       UncheckedWithoutBasis(:final strategyId, :final batch) => [
           _Problem(
             ('uncheckedWithoutBasis', strategyId, null),
             'Attempt ${batch.attempt} of strategy $strategyId went out with '
-            'unchecked ops ${batch.unchecked.join(', ')} and no basis, and '
+            '${batch.unchecked.length} unchecked op(s) and no basis, and '
             'the server refused it for that',
             weight: _Weight.error,
           ),
@@ -124,6 +120,73 @@ List<_Problem> _problemsIn(SenderReport report) => switch (report) {
       WriteNotMade(:final strategyId, :final trouble) => [
           if (_troubleProblem(strategyId, trouble) case final problem?) problem,
         ],
+    };
+
+typedef _Decline = ({String key, String text});
+
+_Problem _declinedProblem(String strategyId, Inapplicable declined) {
+  final (:key, :text) = _declineWords(declined);
+  return _Problem(
+    ('eventNotApplied', strategyId, key),
+    'The cloud queue of strategy $strategyId did not apply an event: $text',
+  );
+}
+
+_Decline _kindOnly(String kind) => (key: kind, text: kind);
+
+_Decline _declineWords(Inapplicable declined) => switch (declined) {
+      NoSuchOp() => _kindOnly('NoSuchOp'),
+      NotInThatState() => _kindOnly('NotInThatState'),
+      HeldBack() => _kindOnly('HeldBack'),
+      NoSuchAttempt(:final attempt) => (
+          key: 'NoSuchAttempt',
+          text: 'NoSuchAttempt(attempt $attempt)'
+        ),
+      NotInAttempt(:final attempt) => (
+          key: 'NotInAttempt',
+          text: 'NotInAttempt(attempt $attempt)'
+        ),
+      NotOfAnotherLife() => _kindOnly('NotOfAnotherLife'),
+      OpIdTaken() => _kindOnly('OpIdTaken'),
+      AlreadyHeld() => _kindOnly('AlreadyHeld'),
+      NotJson() => _kindOnly('NotJson'),
+      StandingBlocks(:final standing) => _kindOnly(
+          'StandingBlocks(${standing.name})',
+        ),
+      OutOfOrder() => _kindOnly('OutOfOrder'),
+      OtherClient() => _kindOnly('OtherClient'),
+      OtherEntity() => _kindOnly('OtherEntity'),
+      PageBeingRestored(:final pagePublicId) => _kindOnly(
+          'PageBeingRestored(page $pagePublicId)',
+        ),
+      RowNotReadYet(:final named, :final held) => (
+          key: 'RowNotReadYet',
+          text: 'RowNotReadYet(named $named, held $held)',
+        ),
+      RowGone(:final held) => (key: 'RowGone', text: 'RowGone(held $held)'),
+      RowChangedAgain(:final shown, :final held) => (
+          key: 'RowChangedAgain',
+          text: 'RowChangedAgain(shown $shown, held $held)',
+        ),
+      ReplacementOutOfScope() => _kindOnly('ReplacementOutOfScope'),
+      StartedInAnotherLife() => _kindOnly('StartedInAnotherLife'),
+      OlderResult() => _kindOnly('OlderResult'),
+      SameResult() => _kindOnly('SameResult'),
+      AnswerAlreadyHandled(:final attempt) => (
+          key: 'AnswerAlreadyHandled',
+          text: 'AnswerAlreadyHandled(attempt $attempt)',
+        ),
+      NothingSetAsideToDiscard() => _kindOnly('NothingSetAsideToDiscard'),
+      NothingClaimed() => _kindOnly('NothingClaimed'),
+      ConnectionAlreadyEnded(:final generation) => (
+          key: 'ConnectionAlreadyEnded',
+          text: 'ConnectionAlreadyEnded(${generation.client}.'
+              '${generation.connection})',
+        ),
+      FromAnEndedSession(:final session) => (
+          key: 'FromAnEndedSession',
+          text: 'FromAnEndedSession(session $session)',
+        ),
     };
 
 _Problem? _effectProblem(String strategyId, QueueEffect effect) =>

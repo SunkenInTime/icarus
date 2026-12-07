@@ -46,6 +46,13 @@ ClaimedBatch batchWith(int attempt) => ClaimedBatch(
           expectedStrategyRevision: 1,
           name: secret,
         ),
+        ElementDeleteOp(
+          opId: '$secret delete $attempt',
+          elementPublicId: 'element-1',
+          pagePublicId: pageId,
+          expectedElementRevision: 1,
+          lastWriterWins: true,
+        ),
       ],
       session: 1,
       strategyLife: null,
@@ -61,6 +68,52 @@ final problemKinds =
     'libraryStore.eventNotApplied',
     DebugLogLevel.warning,
     (_) => const EventNotApplied(strategyId, OlderResult()),
+  ),
+  (
+    'an event naming an op the queue does not hold',
+    'libraryStore.eventNotApplied',
+    DebugLogLevel.warning,
+    (retry) => EventNotApplied(strategyId, NoSuchOp('$secret $retry')),
+  ),
+  (
+    'an event for an op another client sent',
+    'libraryStore.eventNotApplied',
+    DebugLogLevel.warning,
+    (retry) => EventNotApplied(
+          strategyId,
+          OtherClient('$secret $retry', '$secret client $retry'),
+        ),
+  ),
+  (
+    'an event for an op already held as another',
+    'libraryStore.eventNotApplied',
+    DebugLogLevel.warning,
+    (retry) => EventNotApplied(
+          strategyId,
+          AlreadyHeld('$secret $retry', '$secret held $retry'),
+        ),
+  ),
+  (
+    'an event for an op not in the state it names',
+    'libraryStore.eventNotApplied',
+    DebugLogLevel.warning,
+    (retry) => EventNotApplied(
+          strategyId,
+          NotInThatState('$secret $retry', '$secret view $retry'),
+        ),
+  ),
+  (
+    'an event for a row that changed again',
+    'libraryStore.eventNotApplied',
+    DebugLogLevel.warning,
+    (retry) => EventNotApplied(
+          strategyId,
+          RowChangedAgain(
+            '$secret $retry',
+            shown: Version(retry),
+            held: Version(retry + 1),
+          ),
+        ),
   ),
   (
     'a batch the server refused for going out unchecked with no basis',
@@ -258,6 +311,66 @@ void main() {
           contains('the page list'),
         );
         expect(storeEntries()[1].message, contains('page page-1'));
+      }, addStrategy: false);
+    });
+
+    test(
+        'a declined event names its kind with the versions, page, standing '
+        'and attempt it carries, and never an op or client id', () {
+      inWorld((world) {
+        appProviderContainer.read(inAppDebugProvider.notifier).clearLogs();
+        SenderStore(world.store)
+          ..report(const EventNotApplied(
+            strategyId,
+            RowChangedAgain(
+              secret,
+              shown: Version(3),
+              held: Version(4, life: 2),
+            ),
+          ))
+          ..report(const EventNotApplied(
+            strategyId,
+            RowNotReadYet(secret, named: Version(5), held: null),
+          ))
+          ..report(const EventNotApplied(strategyId, PageBeingRestored('p-1')))
+          ..report(const EventNotApplied(strategyId, PageBeingRestored('p-2')))
+          ..report(const EventNotApplied(strategyId, PageBeingRestored('p-1')))
+          ..report(const EventNotApplied(
+            strategyId,
+            StandingBlocks(Standing.editAccessLost),
+          ))
+          ..report(const EventNotApplied(strategyId, NotInAttempt(secret, 7)))
+          ..report(
+              const EventNotApplied(strategyId, OtherClient(secret, secret)))
+          ..report(const EventNotApplied(strategyId, OtherEntity(secret)))
+          ..report(const EventNotApplied(strategyId, OtherClient('a', 'b')));
+        expect(storeEntries().map((entry) => entry.message), [
+          endsWith('RowChangedAgain(shown 3, held 4 of life 2)'),
+          endsWith('RowNotReadYet(named 5, held null)'),
+          endsWith('PageBeingRestored(page p-1)'),
+          endsWith('PageBeingRestored(page p-2)'),
+          endsWith('StandingBlocks(editAccessLost)'),
+          endsWith('NotInAttempt(attempt 7)'),
+          endsWith('OtherClient'),
+          endsWith('OtherEntity'),
+        ]);
+        expectEachOnce();
+        expectNoUserContent();
+      }, addStrategy: false);
+    });
+
+    test(
+        'a batch refused for going out unchecked counts its unchecked ops '
+        'and names none of them', () {
+      inWorld((world) {
+        appProviderContainer.read(inAppDebugProvider.notifier).clearLogs();
+        SenderStore(world.store)
+            .report(UncheckedWithoutBasis(strategyId, batchWith(3)));
+        expect(
+          storeEntries().single.message,
+          allOf(contains('Attempt 3'), contains('1 unchecked op(s)')),
+        );
+        expectNoUserContent();
       }, addStrategy: false);
     });
 
