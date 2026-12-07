@@ -41,7 +41,7 @@ first byte.
 
 ```jsonc
 {
-  "decoder": { "name": "icarus_replay", "version": "0.3.6+vrfkit.0.5.0-6194bde", "vrfkit": "0.5.0-6194bde" },
+  "decoder": { "name": "icarus_replay", "version": "0.3.7+vrfkit.0.7.0-f9f64f5", "vrfkit": "0.7.0-f9f64f5" },
   "match": {
     "id": "dc078274-2d68-495b-8321-5e58b2a3eeba",
     "mapPath": "/Game/Maps/Juliett/Juliett",
@@ -54,6 +54,7 @@ first byte.
     {
       "subject": "978b3946-…",
       "agentId": "1dbf2edd-…",              // valorant-api.com agent UUID; null if the header lacks it
+                                             // (a custom game's observer: no team or body either)
       "team": "Red",                         // null if no combat report names it
       "characterGuids": [1206, 45530]       // every body this player had, in order
     }
@@ -316,7 +317,7 @@ the first). A clean replay has none.
   "durationMs": 321499,
   "recordedAt?": "2026-07-08T00:35:45Z",
   "supported": true,                       // a payload transform is registered for the build
-  "decoderVersion": "0.3.6+vrfkit.0.5.0-6194bde",  // same as the document's decoder.version
+  "decoderVersion": "0.3.7+vrfkit.0.7.0-f9f64f5",  // same as the document's decoder.version
   "players": [{ "subject": "…", "agentId": "…" }]
 }
 ```

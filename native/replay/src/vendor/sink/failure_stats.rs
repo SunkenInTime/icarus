@@ -1,4 +1,4 @@
-// Vendored from vrfkit 6194bde (v0.5.0 + PR #45), crates/vrfkit/src/sink/failure_stats.rs. Apache-2.0;
+// Vendored from vrfkit f9f64f5 (v0.7.0 + PR #90), crates/vrfkit/src/sink/failure_stats.rs. Apache-2.0;
 // see native/replay/NOTICE.md. Local edits: listed in src/vendor/mod.rs.
 
 //! The opt-in, bounded aggregate of stream failures. Only `diag` enables and
@@ -324,11 +324,12 @@ mod tests {
         let field = failure(StreamKind::RepLayout, StreamFailureCause::ReadError, 9);
         agg.note_failure(&field, "A".into());
         agg.note_failure(&rpc, "B".into());
-        let net = |field, rpc, preserved| NetStats {
-            field_stream_failures: field,
-            rpc_stream_failures: rpc,
-            unresolved_rpc_payloads_preserved: preserved,
-            ..NetStats::default()
+        let net = |field, rpc, preserved| {
+            let mut stats = NetStats::default();
+            stats.field_stream_failures = field;
+            stats.rpc_stream_failures = rpc;
+            stats.unresolved_rpc_payloads_preserved = preserved;
+            stats
         };
         assert!(agg.reconciles(&net(1, 1, 1)));
         for wrong in [net(1, 2, 1), net(0, 1, 1), net(1, 1, 0)] {

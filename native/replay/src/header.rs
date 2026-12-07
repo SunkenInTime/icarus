@@ -13,8 +13,8 @@ use crate::error::{ErrorCode, ReplayError};
 
 /// Changes whenever the decoded output could: our version plus vrfkit's tag.
 /// The Dart cache keys decoded replays by it.
-pub const DECODER_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "+vrfkit.0.5.0-6194bde");
-pub const VRFKIT_VERSION: &str = "0.5.0-6194bde";
+pub const DECODER_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "+vrfkit.0.7.0-f9f64f5");
+pub const VRFKIT_VERSION: &str = "0.7.0-f9f64f5";
 
 /// The facts the probe returns (docs/replay-format.md, "Probe").
 #[derive(Debug, Clone, Serialize)]
@@ -71,7 +71,11 @@ pub fn header_players(game_specific_data: &[String]) -> Vec<HeaderPlayer> {
             if let Some(subject) = loadout["subject"].as_str() {
                 players.push(HeaderPlayer {
                     subject: subject.to_ascii_lowercase(),
-                    agent_id: loadout["characterId"].as_str().map(str::to_ascii_lowercase),
+                    // An observer's characterId is "".
+                    agent_id: loadout["characterId"]
+                        .as_str()
+                        .filter(|id| !id.is_empty())
+                        .map(str::to_ascii_lowercase),
                 });
             }
         }
@@ -187,7 +191,7 @@ mod tests {
 
     #[test]
     fn decoder_version_names_both_versions() {
-        assert_eq!(DECODER_VERSION, "0.3.6+vrfkit.0.5.0-6194bde");
+        assert_eq!(DECODER_VERSION, "0.3.7+vrfkit.0.7.0-f9f64f5");
         assert!(DECODER_VERSION.ends_with(VRFKIT_VERSION));
     }
 
@@ -196,7 +200,7 @@ mod tests {
         let data = vec![
             "{\"serializedVersion\": 2}".to_owned(),
             "not json".to_owned(),
-            r#"{"playerLoadouts":[{"subject":"AB-1","characterId":"CD-2"},{"subject":"x"}]}"#
+            r#"{"playerLoadouts":[{"subject":"AB-1","characterId":"CD-2"},{"subject":"x"},{"subject":"y","characterId":""}]}"#
                 .to_owned(),
         ];
         assert_eq!(
@@ -208,6 +212,10 @@ mod tests {
                 },
                 HeaderPlayer {
                     subject: "x".into(),
+                    agent_id: None
+                },
+                HeaderPlayer {
+                    subject: "y".into(),
                     agent_id: None
                 },
             ]
