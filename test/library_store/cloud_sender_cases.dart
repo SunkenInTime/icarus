@@ -1581,12 +1581,15 @@ void main() {
         final kept = SenderStore(world.store);
         final all = SenderStore(world.store, keepsAllReports: true);
         for (var n = 0; n < 1200; n++) {
-          kept.report(EventNotApplied(strategyId, '$n'));
-          all.report(EventNotApplied(strategyId, '$n'));
+          kept.report(EventNotApplied(strategyId, NoSuchAttempt(n)));
+          all.report(EventNotApplied(strategyId, NoSuchAttempt(n)));
         }
         expect(kept.reports, hasLength(SenderStore.reportsKept));
         expect(kept.reportsDropped, 200);
-        expect((kept.reports.first as EventNotApplied).why, '200');
+        expect(
+          (kept.reports.first as EventNotApplied).why,
+          '${const NoSuchAttempt(200)}',
+        );
         expect(all.reports, hasLength(1200));
       });
     });

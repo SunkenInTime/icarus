@@ -76,3 +76,23 @@ String storageFailureWords(StorageFailure failure, StoreStep step) =>
       DeviceFailure() =>
         'Something went wrong reading or writing your library.',
     };
+
+String storageFailureName(StorageFailure failure) => switch (failure) {
+      DeviceFailure() => 'device failure',
+      KeyTooLong() => 'key too long',
+      NameNotAllowed() => 'name not allowed',
+      EngineClosed() => 'engine closed',
+      LeaseEnded() => 'lease ended',
+      StoreStopped(:final cause) =>
+        'store stopped after ${storageFailureName(cause)}',
+      WouldNotReadBack() => 'would not read back',
+      StoreClosed() => 'store closed',
+      NoRoomForCommit() => 'no room for commit',
+      OutOfRoom() => 'out of room',
+      AbortedForQuota() => 'aborted for quota',
+      NewerFormat() => 'newer format',
+      DamagedLibrary() => 'damaged library',
+      LibraryFileGone() => 'library file gone',
+      BrowserLacks() => 'browser lacks storage',
+      NoAnswer() => 'no answer',
+    };

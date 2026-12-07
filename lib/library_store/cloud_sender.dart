@@ -693,27 +693,22 @@ final class CloudSender implements LiveResults {
 
   void start() {
     _changes ??= _store.store.changes.listen(
-      (change) => switch (change) {
-        StrategyEdited(:final strategyPublicId) => edited(strategyPublicId),
-        StrategyRefused(:final strategyPublicId, :final refusal) =>
-          _store.refused(strategyPublicId, refusal),
-        final StoredResultsDropped dropped => _store.report(
-            StoredResultsDroppedReport(dropped.strategyPublicId, dropped),
-          ),
-        LibraryEdited(:final summaries) => _libraryEdited(summaries),
-        _ => wake(),
+      (change) {
+        _store.storeChanged(change);
+        switch (change) {
+          case StrategyEdited(:final strategyPublicId):
+            edited(strategyPublicId);
+          case LibraryEdited(:final summaries):
+            _libraryEdited(summaries);
+          case StrategyRefused() || StoredResultsDropped():
+            break;
+          case StrategyRefreshed() || StoredTrashUnreadable():
+            wake();
+        }
       },
       onDone: wake,
     );
-    for (final MapEntry(key: strategyId, value: refusal)
-        in _store.store.refusedStrategies.entries) {
-      _store.refused(strategyId, refusal);
-    }
-    for (final dropped in _store.store.resultsDropped) {
-      _store.report(
-        StoredResultsDroppedReport(dropped.strategyPublicId, dropped),
-      );
-    }
+    _store.storeProblemsSoFar();
     _running ??= _runUntilEnded();
   }
 
@@ -2926,6 +2921,7 @@ final class CloudSender implements LiveResults {
   }
 
   _Step _troubled(String id, StoreTrouble trouble) {
+    _store.stalled(id, trouble);
     switch (trouble) {
       case NotWrittenNow(:final why):
         final failures = _failures[id] = (_failures[id] ?? 0) + 1;
