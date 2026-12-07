@@ -1731,11 +1731,11 @@ class _FakeCloud extends ConvexStrategyRepository {
           _CloudElement(
             op.elementPublicId,
             op.pagePublicId,
-            op.payload['kind'] as String,
-            cloudPayloadData(op.payload),
+            op.payload.kind.name,
+            cloudPayloadData(op.payload.toJson()),
           ),
         );
-      } else if (op is LineupAddOp) {
+      } else if (op is LineupGroupAddOp) {
         strategy.lineups.add(op.lineupPublicId);
       }
     }

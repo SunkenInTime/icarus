@@ -678,14 +678,18 @@ void main() {
         accountId: 'account-a',
         strategyPublicId: 'strategy-a',
         entityKey: const EntitySyncKey.element('page-a', 'racing-image'),
-        pending: const PendingOp(
+        pending: PendingOp(
           clientId: 'client-a',
           op: ElementAddOp(
             opId: 'new-reference',
             elementPublicId: 'racing-image',
             pagePublicId: 'page-a',
             sortIndex: 0,
-            payload: {'id': 'racing-image'},
+            payload: ElementPayload(
+              kind: ElementKind.image,
+              payloadVersion: 1,
+              data: const {'id': 'racing-image'},
+            ),
           ),
         ),
         status: DurableOutboxStatus.queued,
@@ -973,16 +977,19 @@ void main() {
 
   test('restart promotes a staged lineup batch without opening its strategy',
       () async {
-    const lineupOp = LineupAddOp(
+    final lineupOp = LineupGroupAddOp(
       opId: 'lineup-op',
       lineupPublicId: 'lineup-a',
       pagePublicId: 'page-a',
-      payload: <String, dynamic>{
-        'images': [
-          {'id': 'lineup-image-1'},
-          {'id': 'lineup-image-2'},
-        ],
-      },
+      payload: LineupGroupPayload(
+        payloadVersion: 1,
+        data: const <String, Object?>{
+          'images': [
+            {'id': 'lineup-image-1'},
+            {'id': 'lineup-image-2'},
+          ],
+        },
+      ),
       sortIndex: 0,
     );
     final mediaStore = MemoryDurableCloudMediaOutboxStore();
@@ -1158,12 +1165,16 @@ void main() {
         'a staged upload that only a change waiting in the old outbox shows '
         'is kept, though the store does not hold it', () async {
       final oldOutbox = MemoryDurableStrategyOutboxStore();
-      await oldOutbox.put(_durableRecord(const ElementAddOp(
+      await oldOutbox.put(_durableRecord(ElementAddOp(
         opId: 'old-add',
         elementPublicId: 'store-image',
         pagePublicId: 'page-a',
         sortIndex: 0,
-        payload: {'id': 'store-image'},
+        payload: ElementPayload(
+          kind: ElementKind.image,
+          payloadVersion: 1,
+          data: const {'id': 'store-image'},
+        ),
       )));
       expect(
         await afterRestart(
@@ -2005,12 +2016,16 @@ void main() {
           );
 
           if (referencedOnceSaved) {
-            unawaited(strategyStore.put(_durableRecord(const ElementAddOp(
+            unawaited(strategyStore.put(_durableRecord(ElementAddOp(
               opId: 'placed',
               elementPublicId: assetId,
               pagePublicId: 'page-a',
               sortIndex: 0,
-              payload: {'id': assetId},
+              payload: ElementPayload(
+                kind: ElementKind.image,
+                payloadVersion: 1,
+                data: const {'id': assetId},
+              ),
             ))));
           } else {
             container.read(placedImageProvider.notifier).removeImage(assetId);
@@ -2135,12 +2150,16 @@ void main() {
         ['orphan'],
       );
 
-      await oldOutbox.put(_durableRecord(const ElementAddOp(
+      await oldOutbox.put(_durableRecord(ElementAddOp(
         opId: 'placed',
         elementPublicId: 'orphan',
         pagePublicId: 'page-a',
         sortIndex: 0,
-        payload: {'id': 'orphan'},
+        payload: ElementPayload(
+          kind: ElementKind.image,
+          payloadVersion: 1,
+          data: const {'id': 'orphan'},
+        ),
       )));
       shown = false;
       await queue.retryNow(ignoreBackoff: true);

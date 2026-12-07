@@ -3,12 +3,9 @@ import 'package:icarus/collab/canonical_json.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
-import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/cloud_page_rows.dart';
-import 'package:icarus/strategy/store_page_commit.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
-import 'package:icarus_library/icarus_library.dart' as store show StrategyOp;
 
 import 'library_rows/generated_strategies.dart';
 
@@ -140,39 +137,37 @@ List<StrategyOp> _everyOpTheCanvasMakes() {
     const StrategyPatchOp(
       opId: 'strategy-map',
       expectedStrategyRevision: 7,
-      payload: {'mapData': 'lotus'},
+      mapData: 'lotus',
     ),
-    StrategyPatchOp(
+    const StrategyPatchOp(
       opId: 'strategy-theme',
       expectedStrategyRevision: 7,
-      payload: {
-        'themeProfileId': 'profile-custom',
-        'themeOverridePalette': MapThemePalette(
-          baseColorValue: 0xFF101820,
-          detailColorValue: 0xFFF2AA4C,
-          highlightColorValue: 0xFFFFFFFF,
-        ).toJson(),
-      },
+      themeProfile: SetValue('profile-custom'),
+      themeOverridePalette: SetValue(
+        ThemePalette(
+          base: '#101820',
+          detail: '#F2AA4C',
+          highlight: '#FFFFFF',
+        ),
+      ),
     ),
     const StrategyPatchOp(
       opId: 'strategy-theme-cleared',
       expectedStrategyRevision: 7,
-      payload: {
-        'mapData': 'ascent',
-        'clearThemeProfileId': true,
-        'clearThemeOverridePalette': true,
-      },
+      mapData: 'ascent',
+      themeProfile: ClearValue(),
+      themeOverridePalette: ClearValue(),
     ),
   ];
 }
 
 void main() {
   test(
-      'every op the canvas makes for the store converts once and reads back '
-      'as the op it was made as, so a save drops or doubles nothing', () {
+      'every op the canvas makes for the store round-trips as the op it was '
+      'made as, so a save drops or doubles nothing', () {
     final ops = _everyOpTheCanvasMakes();
     final made = {
-      for (final op in ops) (op.runtimeType, op.kind),
+      for (final op in ops) (op.runtimeType, op.type),
     };
     expect(
       made.map((made) => made.$1).toSet(),
@@ -180,11 +175,11 @@ void main() {
         ElementAddOp,
         ElementPatchOp,
         ElementDeleteOp,
-        LineupAddOp,
-        LineupPatchOp,
-        LineupDeleteOp,
+        LineupGroupAddOp,
+        LineupGroupPatchOp,
+        LineupGroupDeleteOp,
         PagePatchOp,
-        PageContentPatchOp,
+        PageSettingsPatchOp,
         StrategyPatchOp,
       ]),
     );
@@ -193,28 +188,24 @@ void main() {
       {true, false},
     );
     expect(
-      ops.whereType<ElementAddOp>().map((op) => op.expectedRevision).toSet(),
+      ops
+          .whereType<ElementAddOp>()
+          .map((op) => op.expectedElementRevision)
+          .toSet(),
       containsAll([null, 3]),
     );
-    final converted = [for (final op in ops) storeOpOf(op)];
-    for (final (index, op) in ops.indexed) {
+    for (final op in ops) {
+      final decoded = decodeStrategyOp(op.toJson());
       expect(
-        converted[index],
-        isNotNull,
-        reason: '${op.runtimeType} ${op.toConvexJson()} did not convert: '
-            '${store.StrategyOp.decode(op.toConvexJson())}',
+        decoded,
+        op,
+        reason: '${op.runtimeType} ${op.toJson()} read back as $decoded',
       );
-    }
-    expect(
-      [for (final op in converted) op!.opId],
-      [for (final op in ops) op.opId],
-    );
-    for (final (index, op) in ops.indexed) {
       expect(
-        cloudJsonEquivalent(converted[index]!.toJson(), op.toConvexJson()),
+        cloudJsonEquivalent(decoded.toJson(), op.toJson()),
         isTrue,
-        reason: '${op.runtimeType} ${op.toConvexJson()} read back as '
-            '${converted[index]!.toJson()}',
+        reason: '${op.runtimeType} ${op.toJson()} read back as '
+            '${decoded.toJson()}',
       );
     }
   });

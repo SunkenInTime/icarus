@@ -853,7 +853,7 @@ class MoveToCloudNotifier extends Notifier<void> {
     ];
     if (snapshot.pages.length != plan.pages.length ||
         elements != plan.ops.whereType<ElementAddOp>().length ||
-        lineups != plan.ops.whereType<LineupAddOp>().length ||
+        lineups != plan.ops.whereType<LineupGroupAddOp>().length ||
         missingPictures.isNotEmpty) {
       throw StateError(
         'The cloud copy is incomplete: ${snapshot.pages.length} pages, '

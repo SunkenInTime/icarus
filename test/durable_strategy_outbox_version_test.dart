@@ -70,18 +70,22 @@ void main() {
 }
 
 DurableOutboxRecord _record() {
-  const op = ElementPatchOp(
+  final op = ElementPatchOp(
     opId: 'pending-cloud-edit',
     elementPublicId: 'element-one',
     pagePublicId: 'page-one',
-    payload: {'value': 'keep-me'},
+    payload: ElementPayload(
+      kind: ElementKind.text,
+      payloadVersion: 1,
+      data: const {'value': 'keep-me'},
+    ),
     expectedElementRevision: 1,
   );
   return DurableOutboxRecord(
     accountId: 'account-a',
     strategyPublicId: 'strategy-a',
     entityKey: const EntitySyncKey.element('page-one', 'element-one'),
-    pending: const PendingOp(op: op, clientId: 'client-a'),
+    pending: PendingOp(op: op, clientId: 'client-a'),
     status: DurableOutboxStatus.queued,
     createdAt: DateTime.utc(2026, 9, 4),
     updatedAt: DateTime.utc(2026, 9, 4),

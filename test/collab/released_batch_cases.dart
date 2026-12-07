@@ -34,59 +34,57 @@ typedef ReleasedCase = ({
   Future<void> Function(ConvexStrategyRepository repository) send,
 });
 
-final _payload = <String, dynamic>{
-  'kind': 'agent',
-  'payloadVersion': 2,
-  'data': {
+final _payload = app.ElementPayload(
+  kind: app.ElementKind.agent,
+  payloadVersion: 2,
+  data: const {
     'id': 'jett',
     'elementType': 'agent',
     'position': {'x': 1.5, 'y': 2.0},
   },
-};
+);
 
-final _lineup = <String, dynamic>{
-  'kind': 'lineups',
-  'payloadVersion': 1,
-  'data': {'id': 'g1', 'links': <Object?>[]},
-};
+final _lineup = app.LineupGroupPayload(
+  payloadVersion: 1,
+  data: const {'id': 'g1', 'links': <Object?>[]},
+);
 
-final _settings = <String, dynamic>{
-  'agentSize': 34.5,
-  'abilitySize': 20,
-  'useNeutralTeamColors': false,
-};
+const _settings = app.PageSettings(
+  agentSize: 34.5,
+  abilitySize: 20,
+  useNeutralTeamColors: false,
+);
 
 final releasedOps = <String, app.StrategyOp>{
   'strategy.patch': const app.StrategyPatchOp(
     opId: 'op-strategy-patch',
-    payload: {
-      'name': 'Renamed',
-      'mapData': 'bind',
-      'themeProfileId': 'ember',
-      'themeOverridePalette': {
-        'base': '#101010',
-        'detail': '#202020',
-        'highlight': '#303030',
-      },
-    },
+    name: 'Renamed',
+    mapData: 'bind',
+    themeProfile: app.SetValue('ember'),
+    themeOverridePalette: app.SetValue(
+      app.ThemePalette(
+        base: '#101010',
+        detail: '#202020',
+        highlight: '#303030',
+      ),
+    ),
     expectedStrategyRevision: 2,
   ),
-  'page.add': app.PageAddOp(
+  'page.add': const app.PageAddOp(
     opId: 'op-page-add',
     pagePublicId: 'page-2',
-    payload: {
-      'name': 'Page 2',
-      'isAttack': true,
-      'isAutoNamed': false,
-      'settings': _settings,
-    },
+    name: 'Page 2',
+    isAttack: true,
+    isAutoNamed: false,
+    settings: _settings,
     sortIndex: 1,
     expectedStrategyRevision: 3,
   ),
   'page.add copying a page': const app.PageAddOp(
     opId: 'op-page-copy',
     pagePublicId: 'page-3',
-    payload: {'name': 'Page 3', 'isAttack': false},
+    name: 'Page 3',
+    isAttack: false,
     sortIndex: 2,
     expectedStrategyRevision: 4,
     copyContentFromPagePublicId: 'page-1',
@@ -94,7 +92,7 @@ final releasedOps = <String, app.StrategyOp>{
   'page.patch': const app.PagePatchOp(
     opId: 'op-page-patch',
     pagePublicId: 'page-1',
-    payload: {'name': 'First'},
+    name: 'First',
     expectedPageRevision: 5,
   ),
   'page.delete': const app.PageDeleteOp(
@@ -108,11 +106,11 @@ final releasedOps = <String, app.StrategyOp>{
     sortIndex: 3,
     expectedStrategyRevision: 7,
   ),
-  'page.content.patch': app.PageContentPatchOp(
+  'page.content.patch': const app.PageSettingsPatchOp(
     opId: 'op-page-content',
     pagePublicId: 'page-1',
     settings: _settings,
-    expectedPageContentRevision: 8,
+    expectedPageSettingsRevision: 8,
   ),
   'element.add': app.ElementAddOp(
     opId: 'op-element-add',
@@ -142,16 +140,16 @@ final releasedOps = <String, app.StrategyOp>{
     elementPublicId: 'element-1',
     expectedElementRevision: 11,
     payload: _payload,
-    merge: const FieldMerge(fields: ['position', '@sortIndex']),
+    merge: FieldMerge(fields: const ['position', '@sortIndex']),
   ),
   'element.patch field merge with a base': app.ElementPatchOp(
     opId: 'op-element-merge-base',
     elementPublicId: 'element-1',
     expectedElementRevision: 12,
     payload: _payload,
-    merge: const FieldMerge(
-      fields: ['position'],
-      base: {
+    merge: FieldMerge(
+      fields: const ['position'],
+      base: const {
         'position': {'x': 1.0, 'y': 1},
       },
     ),
@@ -176,33 +174,33 @@ final releasedOps = <String, app.StrategyOp>{
     sortIndex: 7,
     expectedElementRevision: 15,
   ),
-  'lineup.add': app.LineupAddOp(
+  'lineup.add': app.LineupGroupAddOp(
     opId: 'op-lineup-add',
     lineupPublicId: 'lineup-1',
     pagePublicId: 'page-1',
     payload: _lineup,
     sortIndex: 8,
   ),
-  'lineup.patch': app.LineupPatchOp(
+  'lineup.patch': app.LineupGroupPatchOp(
     opId: 'op-lineup-patch',
     lineupPublicId: 'lineup-1',
     expectedLineupRevision: 16,
     payload: _lineup,
   ),
-  'lineup.patch field merge': app.LineupPatchOp(
+  'lineup.patch field merge': app.LineupGroupPatchOp(
     opId: 'op-lineup-merge',
     lineupPublicId: 'lineup-1',
     expectedLineupRevision: 17,
     payload: _lineup,
-    merge: const FieldMerge(fields: ['position']),
+    merge: FieldMerge(fields: const ['position']),
   ),
-  'lineup.delete': const app.LineupDeleteOp(
+  'lineup.delete': const app.LineupGroupDeleteOp(
     opId: 'op-lineup-delete',
     lineupPublicId: 'lineup-1',
     pagePublicId: 'page-1',
     expectedLineupRevision: 18,
   ),
-  'lineup.reorder': const app.LineupReorderOp(
+  'lineup.reorder': const app.LineupGroupReorderOp(
     opId: 'op-lineup-reorder',
     lineupPublicId: 'lineup-1',
     pagePublicId: 'page-1',

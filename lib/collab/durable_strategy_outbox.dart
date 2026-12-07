@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce_flutter/adapters.dart';
+import 'package:icarus/collab/cloud_lineup_rows.dart'
+    show isRetiredCloudLineupOp, isRetiredCloudLineupOpJson;
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/page_changes.dart';
 import 'package:icarus/config/cloud_startup.dart';
@@ -77,6 +79,8 @@ class DurableOutboxRecord {
     this.waitsForPageAdd = false,
     this.pageCopyKeys,
     this.seenPage,
+    this.retiredRawOp,
+    this.retiredRawSuccessorOp,
   });
 
   final String accountId;
@@ -89,6 +93,15 @@ class DurableOutboxRecord {
   final PendingOp? successorPending;
   final String? lastError;
   final int? latestServerRevision;
+  final Map<String, dynamic>? retiredRawOp;
+  final Map<String, dynamic>? retiredRawSuccessorOp;
+
+  bool get isRetiredLineup =>
+      retiredRawOp != null ||
+      retiredRawSuccessorOp != null ||
+      isRetiredCloudLineupOp(pending.op) ||
+      (successorPending != null &&
+          isRetiredCloudLineupOp(successorPending!.op));
 
   /// What the server holds now, as it told a refusal: Keep mine after a
   /// field collision checks against it, so a teammate's later change still
@@ -175,19 +188,32 @@ class DurableOutboxRecord {
       waitsForPageAdd: waitsForPageAdd ?? this.waitsForPageAdd,
       pageCopyKeys: pageCopyKeys ?? this.pageCopyKeys,
       seenPage: clearSeenPage ? null : (seenPage ?? this.seenPage),
+      retiredRawOp: (pending == null || pending.op == this.pending.op)
+          ? retiredRawOp
+          : null,
+      retiredRawSuccessorOp: clearSuccessorPending
+          ? null
+          : (successorPending == null ||
+                  successorPending.op == this.successorPending?.op)
+              ? retiredRawSuccessorOp
+              : null,
     );
   }
 
   /// Whether this record holds work a build from before field merging must
   /// not send.
-  bool get _mergesByField => [
+  bool get _mergesByField =>
+      retiredRawOp?['merge'] != null ||
+      retiredRawSuccessorOp?['merge'] != null ||
+      [
         pending.op,
         if (successorPending case final successor?) successor.op,
-      ].any((op) =>
-          op.merge != null ||
-          switch (op) {
+      ].any((op) => switch (op) {
+            ElementPatchOp(:final merge) ||
+            LineupGroupPatchOp(:final merge) =>
+              merge != null,
             ElementDeleteOp(:final lastWriterWins) ||
-            LineupDeleteOp(:final lastWriterWins) =>
+            LineupGroupDeleteOp(:final lastWriterWins) =>
               lastWriterWins,
             _ => false,
           });
@@ -205,12 +231,15 @@ class DurableOutboxRecord {
         'entityKey': entityKey.toString(),
         'clientId': pending.clientId,
         'opId': pending.op.opId,
-        'op': pending.op.toConvexJson(),
+        'op': retiredRawOp ?? pending.op.toJson(),
         'attempts': pending.attempts,
         if (pending.lastAttemptAt != null)
           'lastAttemptAt': pending.lastAttemptAt!.toUtc().toIso8601String(),
         if (successorPending != null)
-          'successorPending': _pendingToJson(successorPending!),
+          'successorPending': _pendingToJson(
+            successorPending!,
+            retiredRaw: retiredRawSuccessorOp,
+          ),
         'status': status.name,
         'createdAt': createdAt.toUtc().toIso8601String(),
         'updatedAt': updatedAt.toUtc().toIso8601String(),
@@ -235,7 +264,7 @@ class DurableOutboxRecord {
       throw FormatException('Unsupported outbox record version: $version');
     }
     final opJson = _object(json['op'], field: 'op');
-    final op = StrategyOp.fromJson(opJson);
+    final (op, retiredRawOp) = _decodeOutboxOp(opJson);
     if (json['opId'] != op.opId) {
       throw const FormatException('Outbox opId does not match serialized op');
     }
@@ -265,11 +294,13 @@ class DurableOutboxRecord {
     if (entityKey == null || entityKey.toString() != json['entityKey']) {
       throw const FormatException('Outbox entity key does not match op');
     }
-    final successor = json['successorPending'] == null
+    final decodedSuccessor = json['successorPending'] == null
         ? null
         : _pendingFromJson(
             _object(json['successorPending'], field: 'successorPending'),
           );
+    final successor = decodedSuccessor?.$1;
+    final retiredRawSuccessorOp = decodedSuccessor?.$2;
     if (successor != null &&
         EntitySyncKey.forStrategyOp(successor.op) != entityKey) {
       throw const FormatException(
@@ -310,31 +341,67 @@ class DurableOutboxRecord {
       seenPage: isPageChange && json['seenPage'] != null
           ? SeenPage.fromJson(json['seenPage'])
           : null,
+      retiredRawOp: retiredRawOp,
+      retiredRawSuccessorOp: retiredRawSuccessorOp,
     );
   }
 
-  static Map<String, dynamic> _pendingToJson(PendingOp value) =>
+  static (StrategyOp, Map<String, dynamic>?) _decodeOutboxOp(
+    Map<String, dynamic> opJson,
+  ) {
+    try {
+      return (decodeStrategyOp(opJson), null);
+    } on FormatException {
+      if (!isRetiredCloudLineupOpJson(opJson)) rethrow;
+      final opId = _nonEmptyString(opJson['opId'], field: 'opId');
+      final lineupPublicId =
+          _nonEmptyString(opJson['lineupPublicId'], field: 'lineupPublicId');
+      final pagePublicId =
+          _nonEmptyString(opJson['pagePublicId'], field: 'pagePublicId');
+      return (
+        LineupGroupDeleteOp(
+          opId: opId,
+          lineupPublicId: lineupPublicId,
+          pagePublicId: pagePublicId,
+          expectedLineupRevision: 0,
+        ),
+        Map<String, dynamic>.from(opJson),
+      );
+    }
+  }
+
+  static Map<String, dynamic> _pendingToJson(
+    PendingOp value, {
+    Map<String, dynamic>? retiredRaw,
+  }) =>
       <String, dynamic>{
         'clientId': value.clientId,
         'opId': value.op.opId,
-        'op': value.op.toConvexJson(),
+        'op': retiredRaw ?? value.op.toJson(),
         'attempts': value.attempts,
         if (value.lastAttemptAt != null)
           'lastAttemptAt': value.lastAttemptAt!.toUtc().toIso8601String(),
       };
 
-  static PendingOp _pendingFromJson(Map<String, dynamic> json) {
-    final op = StrategyOp.fromJson(_object(json['op'], field: 'successor op'));
+  static (PendingOp, Map<String, dynamic>?) _pendingFromJson(
+    Map<String, dynamic> json,
+  ) {
+    final (op, retiredRaw) = _decodeOutboxOp(
+      _object(json['op'], field: 'successor op'),
+    );
     if (json['opId'] != op.opId) {
       throw const FormatException(
         'Outbox successor opId does not match serialized op',
       );
     }
-    return PendingOp(
-      op: op,
-      clientId: _nonEmptyString(json['clientId'], field: 'successor clientId'),
-      attempts: (json['attempts'] as num?)?.toInt() ?? 0,
-      lastAttemptAt: _optionalDate(json['lastAttemptAt']),
+    return (
+      PendingOp(
+        op: op,
+        clientId: _nonEmptyString(json['clientId'], field: 'successor clientId'),
+        attempts: (json['attempts'] as num?)?.toInt() ?? 0,
+        lastAttemptAt: _optionalDate(json['lastAttemptAt']),
+      ),
+      retiredRaw,
     );
   }
 

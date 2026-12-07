@@ -247,12 +247,16 @@ void main() {
       accountId: 'account-a',
       strategyPublicId: 'strategy-1',
       entityKey: const EntitySyncKey.element('page-1', 'element-1'),
-      pending: const PendingOp(
+      pending: PendingOp(
         op: ElementPatchOp(
           opId: 'edit',
           elementPublicId: 'element-1',
           pagePublicId: 'page-1',
-          payload: {'value': 'unsent'},
+          payload: ElementPayload(
+            kind: ElementKind.text,
+            payloadVersion: 1,
+            data: const {'value': 'unsent'},
+          ),
           expectedElementRevision: 1,
         ),
         clientId: 'client-1',

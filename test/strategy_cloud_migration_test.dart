@@ -60,7 +60,7 @@ LineUpGraph _sharedIdLineup() => LineUpGraph(
       ],
     );
 
-List<LineupAddOp> _upload(
+List<LineupGroupAddOp> _upload(
   LineUpGraph graph, {
   MovedItemIds? ids,
 }) {
@@ -71,20 +71,21 @@ List<LineupAddOp> _upload(
     cloudPageId: 'cloud-page-1',
     ids: ids ?? MovedItemIds(),
   );
-  return ops.whereType<LineupAddOp>().toList();
+  return ops.whereType<LineupGroupAddOp>().toList();
 }
 
 /// What a client hydrates from the uploaded rows, JSON round-tripped as the
 /// server returns them.
-LineUpGraph _hydrate(List<LineupAddOp> adds) => _hydrated(adds).graph;
+LineUpGraph _hydrate(List<LineupGroupAddOp> adds) => _hydrated(adds).graph;
 
 /// [_hydrate], with the group each lineup and spot was drawn from.
-CloudLineups _hydrated(List<LineupAddOp> adds) {
+CloudLineups _hydrated(List<LineupGroupAddOp> adds) {
   return lineUpGraphFromCloudRows([
     for (final add in adds)
       CloudLineupRow(
         publicId: add.lineupPublicId,
-        payload: jsonDecode(jsonEncode(add.payload)) as Map<String, dynamic>,
+        payload:
+            jsonDecode(jsonEncode(add.payload.toJson())) as Map<String, dynamic>,
       ),
   ]);
 }
@@ -99,9 +100,9 @@ void main() {
     final adds = _upload(_sharedIdLineup());
 
     expect(adds.map((add) => add.lineupPublicId), ['link-1']);
-    expect(adds.single.payload['kind'], cloudLineupsPayloadKind);
+    expect(adds.single.payload.toJson()['kind'], cloudLineupsPayloadKind);
     expect(adds.single.sortIndex, 0);
-    final data = cloudPayloadData(adds.single.payload);
+    final data = cloudPayloadData(adds.single.payload.toJson());
     expect((data['origins'] as List).single['id'], 'origin-1');
     expect((data['landings'] as List).single['id'], 'link-1');
     expect((data['links'] as List).single['id'], 'link-1');
@@ -124,7 +125,7 @@ void main() {
     final newId = adds.single.lineupPublicId;
     expect(newId, isNot('link-1'));
     expect(ids.lineupGroupIds, {'link-1', newId});
-    final data = cloudPayloadData(adds.single.payload);
+    final data = cloudPayloadData(adds.single.payload.toJson());
     expect(data['id'], newId);
     // Ids inside a row only need to be unique in the row, so they stay.
     expect((data['links'] as List).single['id'], 'link-1');
@@ -134,7 +135,7 @@ void main() {
     final resent = cloudLineupRows(hydrated.graph, groupOf: hydrated.groupOf);
     expect(
       _canonical([for (final row in resent.rows) row.payload]),
-      _canonical([for (final add in adds) add.payload]),
+      _canonical([for (final add in adds) add.payload.toJson()]),
     );
   });
 

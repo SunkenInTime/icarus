@@ -17,8 +17,7 @@ import 'package:icarus_library/icarus_library.dart' as store
         MadeChecked,
         OpRefusal,
         StoreClosed,
-        StoreStopped,
-        StrategyOp;
+        StoreStopped;
 import 'package:icarus_library/icarus_library.dart'
     show
         Account,
@@ -893,28 +892,13 @@ class StorePageSource extends CloudStrategyPageSource {
       );
     }
     if (made.isEmpty) return const _Ended(NothingToHandOver(), true);
-    final ops = <store.StrategyOp>[];
-    for (final op in made) {
-      final converted = storeOpOf(op);
-      if (converted == null) {
-        _reportError(
-          'A ${op.kind} the canvas made for $strategyId did not read back as '
-          'an op the store takes; nothing was saved.',
-        );
-        return _Ended(
-          _told(const NotSavedHereFace(), HeldReason.storeRefused),
-          false,
-        );
-      }
-      ops.add(converted);
-    }
     const dropped = _Ended(HeldOnCanvas(HeldReason.strategyMissing), false);
     final AnsweredBatch result;
     try {
       result = await owned.store.commitEachAs(
         owned.reader,
         strategyId,
-        ops,
+        made,
         seen: seen,
         made: store.MadeChecked(
           drawnLives: drawnLivesOf(

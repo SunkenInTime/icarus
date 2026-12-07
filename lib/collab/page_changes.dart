@@ -13,7 +13,7 @@ import 'package:icarus/collab/collab_models.dart';
 
 bool isPageChangeOp(StrategyOp op) => switch (op) {
       PageAddOp() || PageDeleteOp() || PageReorderOp() => true,
-      PagePatchOp(:final payload) => payload.containsKey('name'),
+      PagePatchOp(:final name) => name != null,
       _ => false,
     };
 
@@ -110,7 +110,9 @@ List<DrawnPage> drawPages(
     switch (change) {
       case PageAddOp(
           :final pagePublicId,
-          :final payload,
+          :final name,
+          :final isAutoNamed,
+          :final isAttack,
           :final sortIndex,
           :final copyContentFromPagePublicId,
         ):
@@ -119,9 +121,9 @@ List<DrawnPage> drawPages(
           sortIndex.clamp(0, pages.length),
           DrawnPage(
             publicId: pagePublicId,
-            name: payload['name'] as String? ?? 'Page',
-            isAutoNamed: payload['isAutoNamed'] == true,
-            isAttack: payload['isAttack'] as bool? ?? true,
+            name: name ?? 'Page',
+            isAutoNamed: isAutoNamed == true,
+            isAttack: isAttack ?? true,
             revision: null,
             madeHere: copyContentFromPagePublicId == null,
           ),
@@ -139,13 +141,18 @@ List<DrawnPage> drawPages(
         final moved = pages.removeAt(index);
         pages.insert(sortIndex.clamp(0, pages.length), moved);
         renumber();
-      case PagePatchOp(:final pagePublicId, :final payload):
+      case PagePatchOp(
+          :final pagePublicId,
+          :final name,
+          :final isAutoNamed,
+          :final isAttack,
+        ):
         final index = indexOf(pagePublicId);
         if (index < 0) continue;
         pages[index] = pages[index].copyWith(
-          name: payload['name'] as String?,
-          isAutoNamed: payload['isAutoNamed'] as bool?,
-          isAttack: payload['isAttack'] as bool?,
+          name: name,
+          isAutoNamed: isAutoNamed,
+          isAttack: isAttack,
         );
       default:
         continue;
@@ -207,21 +214,31 @@ class SeenPage {
   SeenPage after(StrategyOp op, int revision) {
     if (op is PagePatchOp) {
       return SeenPage(
-        name: op.payload['name'] as String? ?? name,
-        isAttack: op.payload['isAttack'] as bool? ?? isAttack,
+        name: op.name ?? name,
+        isAttack: op.isAttack ?? isAttack,
         content: content,
       );
     }
     final seen = content;
-    final key = switch (op.entityType) {
-      StrategyOpEntityType.pageContent => 'content',
-      StrategyOpEntityType.element => 'element:${op.entityPublicId}',
-      StrategyOpEntityType.lineup => 'lineup:${op.entityPublicId}',
+    final key = switch (op) {
+      PageSettingsPatchOp() => 'content',
+      ElementAddOp(:final elementPublicId) ||
+      ElementPatchOp(:final elementPublicId) ||
+      ElementDeleteOp(:final elementPublicId) ||
+      ElementReorderOp(:final elementPublicId) =>
+        'element:$elementPublicId',
+      LineupGroupAddOp(:final lineupPublicId) ||
+      LineupGroupPatchOp(:final lineupPublicId) ||
+      LineupGroupDeleteOp(:final lineupPublicId) ||
+      LineupGroupReorderOp(:final lineupPublicId) =>
+        'lineup:$lineupPublicId',
       _ => null,
     };
     if (seen == null || key == null) return this;
     final before = seen[key];
-    final isNew = before == null && op.kind == StrategyOpKind.add;
+    final isAdd = op is ElementAddOp || op is LineupGroupAddOp;
+    final isDelete = op is ElementDeleteOp || op is LineupGroupDeleteOp;
+    final isNew = before == null && isAdd;
     if (before != revision - 1 && !isNew) return this;
     return SeenPage(
       name: name,
@@ -229,7 +246,7 @@ class SeenPage {
       content: {
         for (final entry in seen.entries)
           if (entry.key != key) entry.key: entry.value,
-        if (op.kind != StrategyOpKind.delete) key: revision,
+        if (!isDelete) key: revision,
       },
     );
   }

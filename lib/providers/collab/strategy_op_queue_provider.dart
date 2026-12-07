@@ -3,7 +3,6 @@ import 'dart:developer';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:icarus/collab/cloud_lineup_rows.dart';
 import 'package:icarus/collab/cloud_sync_error_message.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/durable_strategy_outbox.dart';
@@ -188,7 +187,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState>
   /// user's discard removes it: reconciling the canvas's work never touches
   /// attention. Like [_resumedAfterUpgrade], only the copy in memory changes.
   static DurableOutboxRecord _retiredAsAttention(DurableOutboxRecord record) {
-    if (!isRetiredCloudLineupOp(record.pending.op) ||
+    if (!record.isRetiredLineup ||
         (record.status == DurableOutboxStatus.attention &&
             record.lastError == retiredLineupOpMessage)) {
       return record;
@@ -205,7 +204,8 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState>
   /// memory changes: the next write of the record saves it, and until then
   /// every start resumes it again.
   static DurableOutboxRecord _resumedAfterUpgrade(DurableOutboxRecord record) {
-    if (!isClientUpgradeRequiredReason(record.lastError) ||
+    if (record.isRetiredLineup ||
+        !isClientUpgradeRequiredReason(record.lastError) ||
         (record.status != DurableOutboxStatus.paused &&
             record.status != DurableOutboxStatus.queued)) {
       return record;
@@ -401,7 +401,7 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState>
       final present = keysOf(add);
       if (copyKeys.every(present.contains)) continue;
       final message = incompletePageCopyMessage(
-        (add.pending.op as PageAddOp).payload['name'] as String? ?? 'a page',
+        (add.pending.op as PageAddOp).name ?? 'a page',
       );
       held ??= Map.of(records);
       for (final record in [

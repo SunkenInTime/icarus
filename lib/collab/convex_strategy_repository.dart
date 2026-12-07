@@ -1016,7 +1016,7 @@ class ConvexStrategyRepository {
   }
 
   List<OpsApplyBatchArgsOpsItem> _typedOps(List<StrategyOp> ops) =>
-      _typedWire([for (final op in ops) op.toConvexJson()]);
+      _typedWire([for (final op in ops) op.toJson()]);
 
   List<OpsApplyBatchArgsOpsItem> _typedWire(List<Map<String, Object?>> ops) =>
       ops.indexed

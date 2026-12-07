@@ -75,13 +75,15 @@ Future<Map<String, Object?>> _samples() async {
     for (final op in ops) {
       switch (op) {
         case ElementAddOp(:final payload):
-          final data = Map<String, dynamic>.from(payload['data'] as Map)
+          final raw = payload.toJson();
+          final data = Map<String, dynamic>.from(raw['data'] as Map)
             ..['id'] = 'sample';
           if (data.containsKey('assetId')) data['assetId'] = 'picture';
-          final sample = {...payload, 'data': data};
+          final sample = {...raw, 'data': data};
           elements.putIfAbsent(_shape(sample), () => sample);
-        case LineupAddOp(:final payload):
-          final data = Map<String, dynamic>.from(payload['data'] as Map)
+        case LineupGroupAddOp(:final payload):
+          final raw = payload.toJson();
+          final data = Map<String, dynamic>.from(raw['data'] as Map)
             ..['id'] = 'sample';
           final links = [
             for (final link in data['links'] as List<dynamic>)
@@ -99,7 +101,7 @@ Future<Map<String, Object?>> _samples() async {
           ];
           data['links'] = links;
           groups.putIfAbsent(
-              '${links.length}', () => {...payload, 'data': data});
+              '${links.length}', () => {...raw, 'data': data});
         default:
           break;
       }
