@@ -15,6 +15,7 @@ import {
 import schema from "./schema";
 import { oneLineupPayload } from "./testContent.helpers";
 import { modules } from "./test.setup";
+import { purgeFromTrash } from "./strategyTrash.helpers";
 
 const ensureCurrentUser = makeFunctionReference<"mutation">(
   "users:ensureCurrentUser",
@@ -293,6 +294,7 @@ describe("a strategy deleted and made again under the same id is another life", 
         strategyPublicId,
         expectedRevision: 0,
       });
+      await purgeFromTrash(t, strategyPublicId);
       vi.setSystemTime(start + 60_000);
       await create(me);
     } else {

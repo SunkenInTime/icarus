@@ -21,13 +21,19 @@ import type { StrategyRole } from "./lib/auth";
 import {
   assertMoveFinished,
   assertWithinFolder,
+  deleterNamesOf,
+  deleterOf,
   getFolderByPublicId,
   getStrategyByPublicId,
+  getStrategyRowByPublicId,
   livePagesQuery,
   isListed,
+  isPastTrashRetention,
+  isTrashed,
   libraryScopeValidator,
   listedStrategiesInFolder,
   matchesScope,
+  TRASH_RETENTION_MS,
   type LibraryScope,
 } from "./lib/entities";
 import {
@@ -42,6 +48,7 @@ import {
   conflictError,
   errorWithCode,
   forbiddenError,
+  notFoundError,
 } from "./lib/errors";
 import { copyStrategy, deleteStrategyRecord } from "./lib/strategyCopy";
 import { assertSafeFileNameId } from "./lib/fileNameIds";
@@ -49,9 +56,11 @@ import { assertKnownMapChange } from "./lib/maps";
 import {
   createResultValidator,
   okResultValidator,
+  restoreStrategyResultValidator,
   revisionResultValidator,
   strategyHeaderValidator,
   strategySummaryValidator,
+  trashedStrategyValidator,
 } from "./lib/publicValidators";
 
 type StrategyCreateInput = {
@@ -230,11 +239,14 @@ async function listStrategiesInFolder(
   } else {
     candidates = await ctx.db
       .query("strategies")
-      .withIndex("by_ownerId_and_folderId_and_unfinishedMove", (q) =>
-        q
-          .eq("ownerId", userId)
-          .eq("folderId", undefined)
-          .eq("unfinishedMove", undefined),
+      .withIndex(
+        "by_ownerId_and_folderId_and_unfinishedMove_and_deletedAt",
+        (q) =>
+          q
+            .eq("ownerId", userId)
+            .eq("folderId", undefined)
+            .eq("unfinishedMove", undefined)
+            .eq("deletedAt", undefined),
       )
       .collect();
 
@@ -338,10 +350,11 @@ async function createStrategyWithInitialPageRecord(
   if (existingOwned !== undefined) {
     // A retry carries the same move state. Reusing a listed strategy for a
     // move, or a moving one for an ordinary create, would show a partial
-    // strategy or hide a finished one.
+    // strategy or hide a finished one; reusing one in the trash, the same.
     if (
+      isTrashed(existingOwned) ||
       (existingOwned.unfinishedMove === true) !==
-      (args.unfinishedMove === true)
+        (args.unfinishedMove === true)
     ) {
       throw conflictError(`Strategy publicId already exists: ${args.publicId}`);
     }
@@ -455,12 +468,13 @@ export const listInventory = query({
     const folderPublicIds = new Map(
       folders.map((folder) => [folder._id, folder.publicId]),
     );
-    // Every strategy of the owner, half-moved ones too (filtered below):
-    // this is read once, not watched, so their writes cost nothing here.
+    // Every strategy of the owner, half-moved and trashed ones too (filtered
+    // below): this is read once, not watched, so their writes cost nothing.
     const strategies = await ctx.db
       .query("strategies")
-      .withIndex("by_ownerId_and_folderId_and_unfinishedMove", (q) =>
-        q.eq("ownerId", user._id),
+      .withIndex(
+        "by_ownerId_and_folderId_and_unfinishedMove_and_deletedAt",
+        (q) => q.eq("ownerId", user._id),
       )
       .collect();
     return {
@@ -604,7 +618,7 @@ export const duplicate = mutation({
       .withIndex("by_publicId", (q) => q.eq("publicId", args.publicId))
       .first();
     if (existing !== null) {
-      if (existing.ownerId === user._id) {
+      if (existing.ownerId === user._id && !isTrashed(existing)) {
         // A retry of a duplicate that already committed.
         return { ok: true, reused: true } as const;
       }
@@ -800,7 +814,7 @@ const deleteStrategy = mutation({
   handler: async (ctx, args) => {
     assertSupportedCloudProtocol(args.clientProtocolVersion);
     const strategy = await getStrategyByPublicId(ctx, args.strategyPublicId);
-    await assertStrategyRole(ctx, strategy, "owner");
+    const { user } = await assertStrategyRole(ctx, strategy, "owner");
     if (args.expectedRevision !== strategy.revision) {
       throw conflictError("Strategy revision mismatch");
     }
@@ -809,12 +823,130 @@ const deleteStrategy = mutation({
       strategy.folderId,
       args.withinFolderPublicId,
     );
-    await deleteStrategyRecord(ctx, strategy);
+    if (strategy.unfinishedMove === true) {
+      await deleteStrategyRecord(ctx, strategy);
+    } else {
+      await ctx.db.patch(strategy._id, {
+        deletedAt: Date.now(),
+        deletedBy: user._id,
+      });
+    }
     return { ok: true } as const;
   },
 });
 
 export { deleteStrategy as delete };
+
+async function trashedStrategiesInFolderTree(
+  ctx: QueryCtx,
+  root: Doc<"folders">,
+): Promise<Doc<"strategies">[]> {
+  const trashed: Doc<"strategies">[] = [];
+  const queue = [root];
+  const seen = new Set<Id<"folders">>();
+  while (queue.length > 0) {
+    const folder = queue.shift()!;
+    if (seen.has(folder._id)) continue;
+    seen.add(folder._id);
+    trashed.push(
+      ...(await ctx.db
+        .query("strategies")
+        .withIndex("by_folderId_and_unfinishedMove_and_deletedAt", (q) =>
+          q
+            .eq("folderId", folder._id)
+            .eq("unfinishedMove", undefined)
+            .gt("deletedAt", undefined),
+        )
+        .collect()),
+    );
+    const children = await ctx.db
+      .query("folders")
+      .withIndex("by_parentFolderId", (q) => q.eq("parentFolderId", folder._id))
+      .collect();
+    queue.push(...children.filter((child) => child.ownerId === root.ownerId));
+  }
+  return trashed.sort((a, b) => b.deletedAt! - a.deletedAt!);
+}
+
+export const listTrashed = query({
+  args: { folderPublicId: v.optional(v.string()) },
+  returns: v.array(trashedStrategyValidator),
+  handler: async (ctx, args) => {
+    let user: Doc<"users">;
+    let strategies: Doc<"strategies">[];
+    if (args.folderPublicId === undefined) {
+      user = await requireCurrentUser(ctx);
+      const userId = user._id;
+      strategies = await ctx.db
+        .query("strategies")
+        .withIndex("by_ownerId_and_deletedAt", (q) =>
+          q.eq("ownerId", userId).gt("deletedAt", undefined),
+        )
+        .order("desc")
+        .collect();
+    } else {
+      const folder = await getFolderByPublicId(ctx, args.folderPublicId);
+      ({ user } = await assertFolderRole(ctx, folder, "editor"));
+      strategies = await trashedStrategiesInFolderTree(ctx, folder);
+    }
+
+    const [deleterNames, folders] = await Promise.all([
+      deleterNamesOf(ctx, strategies),
+      Promise.all(
+        strategies.map((strategy) =>
+          strategy.folderId === undefined ? null : ctx.db.get(strategy.folderId),
+        ),
+      ),
+    ]);
+    return strategies.map((strategy, index) => {
+      const deletedAt = strategy.deletedAt!;
+      const folder = folders[index] ?? null;
+      return {
+        publicId: strategy.publicId,
+        name: strategy.name,
+        mapData: strategy.mapData,
+        folderPublicId: folder?.publicId ?? null,
+        folderName: folder?.name ?? null,
+        deletedAt,
+        restorableUntil: deletedAt + TRASH_RETENTION_MS,
+        deletedBy: deleterOf(strategy, user._id, deleterNames),
+      };
+    });
+  },
+});
+
+export const restore = mutation({
+  args: {
+    ...cloudProtocolArgs,
+    strategyPublicId: v.string(),
+  },
+  returns: restoreStrategyResultValidator,
+  handler: async (ctx, args) => {
+    assertSupportedCloudProtocol(args.clientProtocolVersion);
+    const strategy = await getStrategyRowByPublicId(ctx, args.strategyPublicId);
+    if (strategy === null) {
+      throw notFoundError("Strategy", args.strategyPublicId);
+    }
+    await assertStrategyRole(ctx, strategy, "owner");
+    const folder =
+      strategy.folderId === undefined ? null : await ctx.db.get(strategy.folderId);
+    const folderPublicId = folder?.publicId ?? null;
+    if (!isTrashed(strategy)) {
+      return { ok: true, reused: true, folderPublicId } as const;
+    }
+    if (isPastTrashRetention(strategy, Date.now())) {
+      throw notFoundError("Strategy", args.strategyPublicId);
+    }
+    await ctx.db.patch(strategy._id, {
+      deletedAt: undefined,
+      deletedBy: undefined,
+      ...(strategy.folderId !== undefined && folder === null
+        ? { folderId: undefined }
+        : {}),
+    });
+    return { ok: true, folderPublicId } as const;
+  },
+});
 
 /// Deletes a strategy a move left unfinished, and only such a strategy:
 /// one whose move failed, or that the moving app quit in the middle of. A

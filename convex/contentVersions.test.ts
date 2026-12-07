@@ -11,6 +11,7 @@ import { markAssetReferencesReady } from "./lib/assetReferences";
 import { CURRENT_CLOUD_PROTOCOL_VERSION } from "./lib/cloudProtocol";
 import schema from "./schema";
 import { modules } from "./test.setup";
+import { purgeFromTrash } from "./strategyTrash.helpers";
 
 const ensureCurrentUser = makeFunctionReference<"mutation">(
   "users:ensureCurrentUser",
@@ -256,7 +257,7 @@ describe("a strategy's content version", () => {
     expect(after.header).not.toEqual(before.header);
   });
 
-  test("a deleted strategy is gone, and its count with it", async () => {
+  test("a deleted strategy is gone, and its count with it once purged", async () => {
     const { t, owner } = await createHarness();
     await create(owner, "s");
     await addAgent(owner, "s", "agent-1");
@@ -269,6 +270,7 @@ describe("a strategy's content version", () => {
     expect(await versions(owner, "s")).toEqual([
       { strategyPublicId: "s", status: "gone" },
     ]);
+    await purgeFromTrash(t, "s");
     // Its content goes in later transactions; folding drops what they wrote.
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     await foldAll(t);

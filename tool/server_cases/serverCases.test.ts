@@ -15,6 +15,7 @@ import type { DataModel } from "../../convex/_generated/dataModel";
 import { markAssetReferencesReady } from "../../convex/lib/assetReferences";
 import { CURRENT_CLOUD_PROTOCOL_VERSION } from "../../convex/lib/cloudProtocol";
 import schema from "../../convex/schema";
+import { purgeFromTrash } from "../../convex/strategyTrash.helpers";
 import { modules } from "../../convex/test.setup";
 
 const ensureCurrentUser = makeFunctionReference<"mutation">(
@@ -155,6 +156,7 @@ describe("the stand-in server in packages/icarus_library/test/cloud_server.dart 
             strategyPublicId,
             expectedRevision: revision,
           });
+          await purgeFromTrash(t, strategyPublicId);
           vi.setSystemTime(Date.now() + 60_000);
           await create(me);
         } else if ("purge" in step) {

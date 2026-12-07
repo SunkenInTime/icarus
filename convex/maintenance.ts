@@ -17,7 +17,8 @@ import {
   sweepDeletedImageAssetsRef,
 } from "./images";
 import { refreshStrategyAgentSummary } from "./lib/strategyAgentSummary";
-import { PAGE_TRASH_RETENTION_MS } from "./lib/entities";
+import { trashCutoff } from "./lib/entities";
+import { deleteStrategyRecord } from "./lib/strategyCopy";
 import { foldOldContentChanges } from "./lib/contentVersions";
 
 const MAINTENANCE_BATCH_SIZE = 200;
@@ -54,6 +55,9 @@ export const backfillAssetReferencesRef = makeFunctionReference<"mutation">(
 );
 export const purgeTrashedPagesRef = makeFunctionReference<"mutation">(
   "maintenance:purgeTrashedPages",
+);
+export const purgeTrashedStrategiesRef = makeFunctionReference<"mutation">(
+  "maintenance:purgeTrashedStrategies",
 );
 export const foldContentChangesRef = makeFunctionReference<"mutation">(
   "maintenance:foldContentChanges",
@@ -196,7 +200,7 @@ export const purgeDeletedPageOrphans = internalMutation({
 });
 
 /// Purges, for good, pages that have been in the trash for the whole
-/// PAGE_TRASH_RETENTION_MS: first their elements and lineups, a few per run
+/// TRASH_RETENTION_MS: first their elements and lineups, a few per run
 /// (see purgeContentRows, which queues the images they showed for reclaim),
 /// then the page and its settings once nothing is left on it. One page at a
 /// time, rescheduling itself until no page is due. Restoring refuses a page
@@ -206,7 +210,7 @@ export const purgeTrashedPages = internalMutation({
   handler: async (ctx) => {
     // Waits for the reference backfill, like purgeOldTombstones.
     if (!(await assetReferencesReady(ctx))) return;
-    const cutoff = Date.now() - PAGE_TRASH_RETENTION_MS;
+    const cutoff = trashCutoff(Date.now());
     const page = await ctx.db
       .query("pages")
       .withIndex("by_deletedAt", (q) =>
@@ -237,6 +241,22 @@ export const purgeTrashedPages = internalMutation({
       await ctx.db.delete(page._id);
     }
     await ctx.scheduler.runAfter(0, purgeTrashedPagesRef, {});
+  },
+});
+
+export const purgeTrashedStrategies = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const cutoff = trashCutoff(Date.now());
+    const strategy = await ctx.db
+      .query("strategies")
+      .withIndex("by_deletedAt", (q) =>
+        q.gt("deletedAt", 0).lte("deletedAt", cutoff),
+      )
+      .first();
+    if (strategy === null) return;
+    await deleteStrategyRecord(ctx, strategy);
+    await ctx.scheduler.runAfter(0, purgeTrashedStrategiesRef, {});
   },
 });
 

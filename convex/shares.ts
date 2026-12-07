@@ -18,6 +18,7 @@ import {
   assertMoveFinished,
   getFolderByPublicId,
   getStrategyByPublicId,
+  liveStrategyById,
 } from "./lib/entities";
 import {
   assertSupportedCloudProtocol,
@@ -281,7 +282,9 @@ export const resolve = query({
       return { targetType: "folder", role: link.role } as const;
     }
     const strategy =
-      link.strategyId === undefined ? null : await ctx.db.get(link.strategyId);
+      link.strategyId === undefined
+        ? null
+        : await liveStrategyById(ctx, link.strategyId);
     if (strategy === null) {
       throw notFoundError("Share link", args.token);
     }
@@ -342,7 +345,10 @@ export const redeem = mutation({
     }
 
     if (link.targetType === "strategy") {
-      const strategy = link.strategyId === undefined ? null : await ctx.db.get(link.strategyId);
+      const strategy =
+        link.strategyId === undefined
+          ? null
+          : await liveStrategyById(ctx, link.strategyId);
       if (strategy === null) {
         throw notFoundError(
           "Strategy",
@@ -801,7 +807,9 @@ export const preview = query({
 
     if (link.targetType === "strategy") {
       const strategy =
-        link.strategyId === undefined ? null : await ctx.db.get(link.strategyId);
+        link.strategyId === undefined
+          ? null
+          : await liveStrategyById(ctx, link.strategyId);
       if (strategy === null) {
         throw notFoundError("Share link", args.token);
       }

@@ -11,7 +11,7 @@ import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import type { DataModel, Id } from "./_generated/dataModel";
 import { markAssetReferencesReady } from "./lib/assetReferences";
 import { CURRENT_CLOUD_PROTOCOL_VERSION } from "./lib/cloudProtocol";
-import { PAGE_TRASH_RETENTION_MS } from "./lib/entities";
+import { PAGE_TRASH_RETENTION_MS, TRASH_RETENTION_MS } from "./lib/entities";
 import schema from "./schema";
 import { oneLineupPayload } from "./testContent.helpers";
 import { modules } from "./test.setup";
@@ -1655,6 +1655,28 @@ const ledger: Record<string, LedgerEntry> = {
     ],
   },
 
+  "maintenance.js:purgeTrashedStrategies": {
+    scenarios: [
+      {
+        name: "a strategy past its time in the trash is purged",
+        changesRead: false,
+        setup: async (w) => {
+          await seedShared("editor")(w);
+          await w.owner.mutation(mutationRef("strategies:delete"), {
+            ...protocol,
+            strategyPublicId: S,
+            expectedRevision: await strategyRevision(w),
+          });
+          vi.setSystemTime(Date.now() + TRASH_RETENTION_MS + 1);
+        },
+        run: (w, mutate) => mutate(w.t, {}),
+        did: async (w) => {
+          expect(await strategyRow(w, S)).toBeNull();
+        },
+      },
+    ],
+  },
+
   "ops.js:applyBatch": { scenarios: applyBatch },
 
   "pages.js:add": {
@@ -2045,6 +2067,24 @@ const ledger: Record<string, LedgerEntry> = {
             strategyPublicId: S,
             expectedRevision: await strategyRevision(w),
           }),
+      },
+    ],
+  },
+  "strategies.js:restore": {
+    scenarios: [
+      {
+        name: "restoring a shared strategy brings it back to its collaborator",
+        changesRead: true,
+        setup: async (w) => {
+          await seedShared("editor")(w);
+          await w.owner.mutation(mutationRef("strategies:delete"), {
+            ...protocol,
+            strategyPublicId: S,
+            expectedRevision: await strategyRevision(w),
+          });
+        },
+        run: (w, mutate) =>
+          mutate(w.owner, { ...protocol, strategyPublicId: S }),
       },
     ],
   },

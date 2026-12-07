@@ -191,10 +191,34 @@ export const strategyShellValidator = v.object({
   pages: v.array(pageDescriptorValidator),
 });
 
-export const pageDeleterValidator = v.union(
+export const trashDeleterValidator = v.union(
   v.literal("you"),
   v.literal("unknown"),
   v.object({ name: v.string() }),
+);
+export const pageDeleterValidator = trashDeleterValidator;
+
+export const trashedStrategyValidator = v.object({
+  publicId: v.string(),
+  name: v.string(),
+  mapData: v.string(),
+  folderPublicId: v.union(v.string(), v.null()),
+  folderName: v.union(v.string(), v.null()),
+  deletedAt: v.number(),
+  restorableUntil: v.number(),
+  deletedBy: trashDeleterValidator,
+});
+
+export const restoreStrategyResultValidator = v.union(
+  v.object({
+    ok: v.literal(true),
+    folderPublicId: v.union(v.string(), v.null()),
+  }),
+  v.object({
+    ok: v.literal(true),
+    reused: v.literal(true),
+    folderPublicId: v.union(v.string(), v.null()),
+  }),
 );
 
 export const pageListTrashedPageValidator = v.object({

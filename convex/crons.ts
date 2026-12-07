@@ -4,6 +4,7 @@ import {
   purgeOldOperationEventsRef,
   purgeOldTombstonesRef,
   purgeTrashedPagesRef,
+  purgeTrashedStrategiesRef,
 } from "./maintenance";
 import { foldCountChangesRef, refreshTrendingRef } from "./community";
 import {
@@ -36,6 +37,12 @@ crons.interval(
   "purge-trashed-pages",
   { hours: 24 },
   purgeTrashedPagesRef,
+  {},
+);
+crons.interval(
+  "purge-trashed-strategies",
+  { hours: 24 },
+  purgeTrashedStrategiesRef,
   {},
 );
 crons.interval(

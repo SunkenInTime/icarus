@@ -9,6 +9,7 @@ import type { DataModel } from "./_generated/dataModel";
 import { CURRENT_CLOUD_PROTOCOL_VERSION } from "./lib/cloudProtocol";
 import schema from "./schema";
 import { modules } from "./test.setup";
+import { purgeFromTrash } from "./strategyTrash.helpers";
 
 // A client deleting a folder deletes what it listed in it, one call at a
 // time. What someone moves out meanwhile must survive.
@@ -81,6 +82,19 @@ async function revisionOf(t: RootHarness, publicId: string) {
   });
 }
 
+async function trashedIn(t: RootHarness, publicId: string) {
+  return await t.run(async (ctx) => {
+    const strategy = await ctx.db
+      .query("strategies")
+      .withIndex("by_publicId", (q) => q.eq("publicId", publicId))
+      .unique();
+    expect(strategy?.deletedAt).toBeTypeOf("number");
+    const folder =
+      strategy!.folderId === undefined ? null : await ctx.db.get(strategy!.folderId);
+    return folder?.publicId ?? null;
+  });
+}
+
 async function folderExists(t: RootHarness, publicId: string) {
   return await t.run(
     async (ctx) =>
@@ -101,7 +115,7 @@ test("a strategy anywhere below the folder being deleted is deleted", async () =
     withinFolderPublicId: "maps",
   });
 
-  expect(await revisionOf(t, "b-retake")).toBeNull();
+  expect(await trashedIn(t, "b-retake")).toBe("retakes");
 });
 
 test("a strategy moved out of the folder being deleted is kept", async () => {
@@ -206,6 +220,6 @@ test("without the folder, deletes work as before for clients that never send it"
   });
   await owner.mutation(deleteFolder, { ...protocol, folderPublicId: "bind" });
 
-  expect(await revisionOf(t, "b-retake")).toBeNull();
+  expect(await trashedIn(t, "b-retake")).toBeNull();
   expect(await folderExists(t, "bind")).toBe(false);
 });

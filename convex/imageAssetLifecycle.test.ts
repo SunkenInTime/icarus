@@ -17,6 +17,7 @@ import {
   lineupsPayload,
 } from "./testContent.helpers";
 import { modules } from "./test.setup";
+import { purgeFromTrash } from "./strategyTrash.helpers";
 
 const ensureCurrentUser = makeFunctionReference<"mutation">(
   "users:ensureCurrentUser",
@@ -397,6 +398,7 @@ describe("image asset lifecycle", () => {
       strategyPublicId,
       expectedRevision: 0,
     });
+    await purgeFromTrash(t, strategyPublicId);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
 
     expect(await allAssets(t)).toMatchObject([
@@ -577,6 +579,7 @@ describe("image asset lifecycle", () => {
       strategyPublicId,
       expectedRevision: 0,
     });
+    await purgeFromTrash(t, strategyPublicId);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await allAssets(t)).toMatchObject([
@@ -754,6 +757,7 @@ describe("image asset lifecycle", () => {
       strategyPublicId,
       expectedRevision: 0,
     });
+    await purgeFromTrash(t, strategyPublicId);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
 
     expect(await allAssets(t)).toEqual([]);

@@ -9,6 +9,7 @@ import type { DataModel } from "./_generated/dataModel";
 import { CURRENT_CLOUD_PROTOCOL_VERSION } from "./lib/cloudProtocol";
 import schema from "./schema";
 import { modules } from "./test.setup";
+import { purgeFromTrash } from "./strategyTrash.helpers";
 
 const ensureCurrentUser = makeFunctionReference<"mutation">(
   "users:ensureCurrentUser",
@@ -84,6 +85,7 @@ async function replace(t: RootHarness, me: Harness, viewer: Harness) {
     strategyPublicId,
     expectedRevision: 0,
   });
+  await purgeFromTrash(t, strategyPublicId);
   vi.setSystemTime(secondLife);
   await create(me);
   await me.mutation(createShare, {
