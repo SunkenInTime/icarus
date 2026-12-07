@@ -18,10 +18,11 @@ import {
 } from "./images";
 import { refreshStrategyAgentSummary } from "./lib/strategyAgentSummary";
 import { trashCutoff } from "./lib/entities";
-import { deleteStrategyRecord } from "./lib/strategyCopy";
+import { deleteStrategyRecordInBatches } from "./lib/strategyCopy";
 import { foldOldContentChanges } from "./lib/contentVersions";
 
 const MAINTENANCE_BATCH_SIZE = 200;
+const STRATEGY_PURGE_PAGE_BATCH_SIZE = 50;
 // Content rows can each hold up to ~900 KB (the op size cap), so passes
 // that read content take only a few rows per transaction, well under
 // Convex's 16 MiB read and write limits, and reschedule themselves.
@@ -255,7 +256,10 @@ export const purgeTrashedStrategies = internalMutation({
       )
       .first();
     if (strategy === null) return;
-    await deleteStrategyRecord(ctx, strategy);
+    await deleteStrategyRecordInBatches(ctx, strategy, {
+      pages: STRATEGY_PURGE_PAGE_BATCH_SIZE,
+      sharingRows: MAINTENANCE_BATCH_SIZE,
+    });
     await ctx.scheduler.runAfter(0, purgeTrashedStrategiesRef, {});
   },
 });

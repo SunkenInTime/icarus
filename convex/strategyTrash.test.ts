@@ -739,6 +739,73 @@ describe("the trash keeps a strategy for TRASH_RETENTION_MS", () => {
       summaries: 0,
     });
   });
+
+  test("the purge takes a big strategy a bounded batch per run, then moves on to the next", async () => {
+    const { t, owner } = await harness();
+    await create(owner, "big");
+    await create(owner, "next");
+    await t.run(async (ctx) => {
+      const big = (await ctx.db
+        .query("strategies")
+        .withIndex("by_publicId", (q) => q.eq("publicId", "big"))
+        .first())!;
+      const otherUser = (await ctx.db.query("users").collect()).find(
+        (user) => user.externalId === "strategy-trash|other",
+      )!;
+      for (let index = 1; index <= 120; index++) {
+        const pageId = await ctx.db.insert("pages", {
+          publicId: `big-p${index + 1}`,
+          strategyId: big._id,
+          name: `Page ${index + 1}`,
+          sortIndex: index,
+          isAttack: true,
+          revision: 0,
+          createdAt: start,
+          updatedAt: start,
+        });
+        await ctx.db.insert("pageContents", {
+          pageId,
+          revision: 0,
+          createdAt: start,
+          updatedAt: start,
+        });
+      }
+      for (let index = 0; index < 450; index++) {
+        await ctx.db.insert("strategyCollaborators", {
+          strategyId: big._id,
+          userId: otherUser._id,
+          role: "viewer",
+          createdAt: start,
+          updatedAt: start,
+        });
+      }
+    });
+    await trash(t, owner, "big");
+    vi.setSystemTime(start + 1_000);
+    await trash(t, owner, "next");
+    vi.setSystemTime(start + 1_000 + TRASH_RETENTION_MS);
+    const counts = () =>
+      t.run(async (ctx) => ({
+        pages: (await ctx.db.query("pages").collect()).length,
+        pageContents: (await ctx.db.query("pageContents").collect()).length,
+        collaborators: (await ctx.db.query("strategyCollaborators").collect()).length,
+      }));
+    const before = await counts();
+    expect(before).toEqual({ pages: 122, pageContents: 122, collaborators: 450 });
+
+    await t.mutation(purgeTrashedStrategies, {});
+    expect(await counts()).toEqual({
+      pages: 72,
+      pageContents: 72,
+      collaborators: 450,
+    });
+    expect(await row(t, "big")).not.toBeNull();
+
+    await settle(t);
+    expect(await row(t, "big")).toBeNull();
+    expect(await row(t, "next")).toBeNull();
+    expect(await counts()).toEqual({ pages: 0, pageContents: 0, collaborators: 0 });
+  });
 });
 
 describe("images of a strategy in the trash", () => {
