@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/store_batch.dart';
@@ -476,6 +478,59 @@ void main() {
             );
           }
           expect(storeSources(), ['libraryStore.storedResultsDropped']);
+          expectEachOnce();
+          expectNoUserContent();
+        },
+        storage: MemoryStorage(contents),
+        server: server,
+        addStrategy: false,
+      );
+    });
+
+    test(
+        'stored trash the opening store could not read makes one entry once '
+        'the sender starts, and a sender started again over the same store '
+        'adds none', () {
+      final storage = MemoryStorage();
+      final server = FakeServer();
+      inWorld(
+        (world) {
+          world.secondPageOnServer();
+          world.sender.adopt(strategyId);
+          world.settle();
+          world
+            ..show(pageId)
+            ..show(secondPage().page.publicId);
+        },
+        storage: storage,
+        server: server,
+        addStrategy: false,
+      );
+      final contents = copied(storage);
+      final area = strategyArea(strategyId);
+      final header = jsonDecode(contents[area]!['read/header']!) as Map;
+      contents[area]!['read/header'] = jsonEncode({
+        ...header,
+        'trash': [
+          {'publicId': secret, 'deleted': true},
+        ],
+      });
+      contents['library']!['summary/${digestOf(strategyId)}'] =
+          '{"broken":"$secret"}';
+      appProviderContainer.read(inAppDebugProvider.notifier).clearLogs();
+      inWorld(
+        (world) {
+          expect(world.store.trashUnreadable, [
+            isA<StoredTrashUnreadable>().having(
+              (unreadable) => unreadable.strategyPublicId,
+              'strategyPublicId',
+              strategyId,
+            ),
+          ]);
+          expect(storeSources(), ['libraryStore.trashUnreadable']);
+          world.settle(const Duration(minutes: 1));
+          SenderStore(world.store).storeProblemsSoFar();
+          expect(storeSources(), ['libraryStore.trashUnreadable']);
           expectEachOnce();
           expectNoUserContent();
         },

@@ -315,6 +315,7 @@ base class SenderStore {
       refused(strategyId, refusal);
     }
     store.resultsDropped.forEach(storeChanged);
+    store.trashUnreadable.forEach(storeChanged);
   }
 
   void stalled(String strategyId, StoreTrouble trouble) =>

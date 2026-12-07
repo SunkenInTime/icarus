@@ -450,9 +450,12 @@ final class LibraryStore {
   };
 
   final _resultsDropped = <StoredResultsDropped>[];
+  final _trashUnreadable = <StoredTrashUnreadable>{};
 
   List<StoredResultsDropped> get resultsDropped =>
       List.unmodifiable(_resultsDropped);
+  List<StoredTrashUnreadable> get trashUnreadable =>
+      List.unmodifiable(_trashUnreadable);
 
   void Function(String strategy, String page)? pageEnteringMemory;
   var _numbers = const Counters(nextAttempt: 1, nextSession: 1);

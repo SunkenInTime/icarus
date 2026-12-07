@@ -874,12 +874,12 @@ extension _CloudStore on LibraryStore {
       final header?,
       TrashUnreadable(:final problem),
     )) {
-      _emit(
-        StoredTrashUnreadable(
-          strategyPublicId: header.publicId,
-          problem: problem,
-        ),
+      final report = StoredTrashUnreadable(
+        strategyPublicId: header.publicId,
+        problem: problem,
       );
+      _trashUnreadable.add(report);
+      _emit(report);
     }
     if (resultsUnread.isNotEmpty &&
         (unreadable.isNotEmpty || storedHeader == null)) {
