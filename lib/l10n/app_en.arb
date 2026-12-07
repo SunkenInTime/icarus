@@ -2781,18 +2781,6 @@
   "@settingsProfileSignInEmail": {
     "description": "Profile settings Sign-in value for an account made with an email address and password."
   },
-  "settingsProfilePassword": "Password",
-  "@settingsProfilePassword": {
-    "description": "Profile settings row label for setting a new password by email."
-  },
-  "settingsProfilePasswordDescription": "We'll email a link to set a new one.",
-  "@settingsProfilePasswordDescription": {
-    "description": "Under the Password row label in Profile settings."
-  },
-  "settingsProfileSendPasswordLink": "Send link",
-  "@settingsProfileSendPasswordLink": {
-    "description": "Button on the Password row in Profile settings: emails a link to set a new password."
-  },
   "settingsCopyVersionTooltip": "Copy version",
   "@settingsCopyVersionTooltip": {
     "description": "Tooltip on the app version at the bottom of the settings navigation."

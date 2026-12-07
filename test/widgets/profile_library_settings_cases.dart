@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -19,7 +18,6 @@ import 'package:icarus/widgets/map_theme_settings_section.dart';
 import 'package:icarus/widgets/settings_tab.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:toastification/toastification.dart';
 
 void main() {
   late Directory tempDir;
@@ -146,50 +144,6 @@ void main() {
     expect(find.text('sam@example.com'), findsOneWidget);
     expect(find.text('Email and password'), findsOneWidget);
     expect(find.byKey(const ValueKey('settings-sign-out')), findsOneWidget);
-  });
-
-  testWidgets('Send link emails a password link once and says what happened',
-      (tester) async {
-    _desktopWindow(tester);
-    await tester.pumpWidget(
-      ToastificationWrapper(
-        child: _app(const SettingsTab(), auth: _ResettableEmailAccount.new),
-      ),
-    );
-    await tester.pump();
-    final container =
-        ProviderScope.containerOf(tester.element(find.byType(SettingsTab)));
-    final auth =
-        container.read(authProvider.notifier) as _ResettableEmailAccount;
-    final button = find.byKey(const ValueKey('settings-send-password-link'));
-
-    expect(find.text("We'll email a link to set a new one."), findsOneWidget);
-    await tester.tap(button);
-    await tester.pump();
-    expect(auth.requests, ['sam@example.com']);
-    expect(tester.widget<ShadButton>(button).onPressed, isNull);
-
-    auth.answer.complete((message: 'Link on its way', sent: true));
-    await tester.pump();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 700));
-    expect(find.text('Link on its way'), findsOneWidget);
-    expect(tester.widget<ShadButton>(button).onPressed, isNotNull);
-    await tester.pump(const Duration(seconds: 4));
-  });
-
-  testWidgets('an account with no email has no password row', (tester) async {
-    _desktopWindow(tester);
-    await tester.pumpWidget(
-      _app(const SettingsTab(), auth: _DiscordAccount.new),
-    );
-    await tester.pump();
-
-    expect(find.byKey(const ValueKey('account-signed-in')), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('settings-send-password-link')),
-      findsNothing,
-    );
   });
 
   for (final (name, strategy) in [
@@ -319,17 +273,6 @@ class _DiscordAccount extends AuthProvider {
         provider: 'discord',
         metadata: <String, dynamic>{'full_name': 'Coach'},
       );
-}
-
-class _ResettableEmailAccount extends _EmailAccount {
-  final requests = <String>[];
-  final answer = Completer<({String message, bool sent})>();
-
-  @override
-  Future<({String message, bool sent})> sendPasswordReset(String email) {
-    requests.add(email);
-    return answer.future;
-  }
 }
 
 class _EmailAccount extends AuthProvider {

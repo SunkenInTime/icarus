@@ -259,50 +259,7 @@ class _SignedInProfile extends ConsumerWidget {
                 ),
               ),
             ),
-          if (email != null) _PasswordRow(email: email),
         ],
-      ),
-    );
-  }
-}
-
-class _PasswordRow extends ConsumerStatefulWidget {
-  const _PasswordRow({required this.email});
-
-  final String email;
-
-  @override
-  ConsumerState<_PasswordRow> createState() => _PasswordRowState();
-}
-
-class _PasswordRowState extends ConsumerState<_PasswordRow> {
-  bool _sending = false;
-
-  Future<void> _sendLink() async {
-    setState(() => _sending = true);
-    final result =
-        await ref.read(authProvider.notifier).sendPasswordReset(widget.email);
-    if (!mounted) return;
-    setState(() => _sending = false);
-    Settings.showToast(
-      message: result.message,
-      backgroundColor: result.sent
-          ? Settings.tacticalVioletTheme.primary
-          : Settings.tacticalVioletTheme.destructive,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return _ProfileRow(
-      label: l10n.settingsProfilePassword,
-      description: l10n.settingsProfilePasswordDescription,
-      trailing: ShadButton.outline(
-        key: const ValueKey('settings-send-password-link'),
-        size: ShadButtonSize.sm,
-        onPressed: _sending ? null : _sendLink,
-        child: Text(l10n.settingsProfileSendPasswordLink),
       ),
     );
   }
@@ -311,57 +268,32 @@ class _PasswordRowState extends ConsumerState<_PasswordRow> {
 class _ProfileRow extends StatelessWidget {
   const _ProfileRow({
     required this.label,
-    this.description,
-    this.value,
+    required this.value,
     this.trailing,
   });
 
   final String label;
-  final String? description;
-  final Widget? value;
+  final Widget value;
   final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = ShadTheme.of(context).textTheme;
-    final labelText = Text(
-      label,
-      style: textTheme.p.copyWith(
-        color: Settings.tacticalVioletTheme.foreground,
-        fontSize: 14,
-        fontWeight: FontWeight.w400,
-      ),
-    );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
         children: [
-          if (description case final description?)
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  labelText,
-                  const SizedBox(height: 2),
-                  Text(
-                    description,
-                    style: textTheme.small.copyWith(
-                      color: Settings.tacticalVioletTheme.mutedForeground,
-                      fontSize: 12,
-                      height: 1.35,
-                    ),
-                  ),
-                ],
-              ),
-            )
-          else
-            labelText,
-          if (value case final value?) ...[
-            const SizedBox(width: 16),
-            Expanded(
-              child: Align(alignment: Alignment.centerRight, child: value),
-            ),
-          ],
+          Text(
+            label,
+            style: ShadTheme.of(context).textTheme.p.copyWith(
+                  color: Settings.tacticalVioletTheme.foreground,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w400,
+                ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Align(alignment: Alignment.centerRight, child: value),
+          ),
           if (trailing case final trailing?) ...[
             const SizedBox(width: 12),
             trailing,
