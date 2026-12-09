@@ -1,0 +1,46 @@
+[
+  {"waitAppReady": 60},
+  {"tapIcon": "x", "optional": true},
+  {"resize": [1440, 900]},
+  {"newLocal": "ascent", "name": "Drawing outline {run}"},
+  {"waitText": "Drawing outline {run}", "seconds": 30},
+  {"tapIcon": "x", "optional": true},
+  {"tapText": "Drawing outline {run}"},
+  {"waitEditor": "Drawing outline {run}"},
+  {"tapIcon": "x", "optional": true},
+  {"addAgent": "a1-{run}", "at": [400, 450]},
+  {"tapIcon": "pencil"},
+  {"waitStill": 30},
+  {"path": [[600, 250], [675, 350], [750, 450], [825, 550], [900, 650]]},
+  {"waitStill": 30},
+  {"tapIcon": "pencil"},
+  {"waitStill": 30},
+
+  {"path": [[730, 400], [790, 470]], "held": "{out}/0-box.png"},
+  {"waitStill": 30},
+  {"expectSelected": 1},
+  {"shot": "{out}/1-selected.png"},
+
+  {"path": [[750, 450], [800, 470], [850, 490]], "held": "{out}/2-group-drag-held.png"},
+  {"waitStill": 30},
+  {"expectSelected": 1},
+  {"shot": "{out}/3-after-group-drag.png"},
+
+  {"scrollAt": [800, 470, -400]},
+  {"waitStill": 30},
+  {"shot": "{out}/4-zoomed-in.png"},
+  {"scrollAt": [800, 470, 2000]},
+  {"waitStill": 30},
+
+  {"resize": [1200, 750]},
+  {"waitStill": 30},
+  {"shot": "{out}/5-resized-smaller.png"},
+
+  {"resize": [1600, 900]},
+  {"waitStill": 30},
+  {"shot": "{out}/6-resized-larger.png"},
+
+  {"key": "escape"},
+  {"waitStill": 30},
+  {"exit": 1}
+]
