@@ -533,7 +533,10 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
         );
       }
     });
-    ref.watch(strategyProvider);
+    ref.watch(
+      strategyProvider.select((state) => (state.strategyId, state.source)),
+    );
+    ref.watch(openCountProvider);
     final viewOnly = ref.watch(isViewOnlyStrategyProvider);
     final showSkeleton = _showsItsOpenLoading(
       ref.watch(strategyOpeningProvider),
