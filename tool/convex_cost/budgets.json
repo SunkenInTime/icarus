@@ -14,8 +14,8 @@
           "budget": 1489052
         },
         "readBytes": {
-          "today": 4704701,
-          "budget": 5880877
+          "today": 4690351,
+          "budget": 5862939
         }
       }
     },
@@ -78,8 +78,8 @@
           "budget": 7
         },
         "readBytes": {
-          "today": 145908,
-          "budget": 182385
+          "today": 142803,
+          "budget": 178504
         },
         "writeBytes": {
           "today": 0,
@@ -96,6 +96,10 @@
         "queryReruns": {
           "today": 0,
           "budget": 0
+        },
+        "documentsRead": {
+          "today": 469,
+          "budget": 469
         }
       }
     },
@@ -108,8 +112,8 @@
           "budget": 8
         },
         "readBytes": {
-          "today": 229239,
-          "budget": 286549
+          "today": 178599,
+          "budget": 223249
         },
         "writeBytes": {
           "today": 0,
@@ -126,6 +130,10 @@
         "queryReruns": {
           "today": 0,
           "budget": 0
+        },
+        "documentsRead": {
+          "today": 576,
+          "budget": 576
         }
       }
     },
@@ -138,8 +146,8 @@
           "budget": 9
         },
         "readBytes": {
-          "today": 414843,
-          "budget": 518554
+          "today": 364203,
+          "budget": 455254
         },
         "writeBytes": {
           "today": 0,
@@ -168,8 +176,8 @@
           "budget": 200
         },
         "readBytes": {
-          "today": 10353518,
-          "budget": 12941898
+          "today": 10302878,
+          "budget": 12878598
         },
         "writeBytes": {
           "today": 0,

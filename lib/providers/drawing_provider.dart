@@ -24,35 +24,14 @@ class DrawingState {
   final List<DrawingElement> elements;
   final int updateCounter;
   final DrawingElement? currentElement;
+  final int pathsRebuilds;
 
   DrawingState({
     required this.elements,
     this.updateCounter = 0,
     this.currentElement,
+    this.pathsRebuilds = 0,
   });
-
-  DrawingState copyWith({
-    List<DrawingElement>? elements,
-    int? updateCounter,
-    DrawingElement? currentElement,
-  }) {
-    return DrawingState(
-      elements: elements ?? this.elements,
-      updateCounter: updateCounter ?? this.updateCounter,
-      currentElement: currentElement ?? this.currentElement,
-    );
-  }
-
-  DrawingState copyWithButEvil({
-    List<DrawingElement>? elements,
-    int? updateCounter,
-  }) {
-    return DrawingState(
-      elements: elements ?? this.elements,
-      updateCounter: updateCounter ?? this.updateCounter,
-      currentElement: null,
-    );
-  }
 
   @override
   String toString() {
@@ -91,8 +70,7 @@ class DrawingProvider extends Notifier<DrawingState> {
         case ActionType.deletion:
           if (poppedElements.isEmpty) return;
           newElements.add(cloneDrawingElement(poppedElements.removeLast()));
-          state = state.copyWith(elements: newElements);
-          _triggerRepaint();
+          _set(elements: newElements, current: state.currentElement);
           return;
         case ActionType.edit:
         case ActionType.bulkDeletion:
@@ -197,8 +175,7 @@ class DrawingProvider extends Notifier<DrawingState> {
     }
     if (edits.isEmpty) return;
 
-    state = state.copyWith(elements: newElements);
-    _triggerRepaint();
+    _set(elements: newElements, current: state.currentElement);
     final history = ref.read(actionProvider.notifier);
     edits.forEach(history.addAction);
   }
@@ -225,8 +202,7 @@ class DrawingProvider extends Notifier<DrawingState> {
     }).toList();
 
     poppedElements = [];
-    state = state.copyWith(elements: newDrawings);
-    _triggerRepaint();
+    _set(elements: newDrawings, current: state.currentElement);
   }
 
   static List<DrawingElement> fromJson(String jsonString) {
@@ -460,15 +436,22 @@ class DrawingProvider extends Notifier<DrawingState> {
     throw UnsupportedError('Unknown drawing element type: $type');
   }
 
-  void _triggerRepaint() {
-    state = state.copyWith(updateCounter: (state.updateCounter + 1));
+  void _set({
+    required List<DrawingElement> elements,
+    required DrawingElement? current,
+  }) {
+    state = DrawingState(
+      elements: elements,
+      updateCounter: state.updateCounter + 1,
+      currentElement: current,
+      pathsRebuilds: state.pathsRebuilds,
+    );
   }
 
   /// Ends the drawing in progress without putting it on the page: the
   /// reader can no longer edit the strategy (see PageEditAccess).
   void _dropCurrentElement() {
-    state = state.copyWithButEvil();
-    _triggerRepaint();
+    _set(elements: state.elements, current: null);
   }
 
   void deleteDrawing(int index) {
@@ -490,15 +473,17 @@ class DrawingProvider extends Notifier<DrawingState> {
     );
     ref.read(actionProvider.notifier).addAction(action);
 
-    state = state.copyWith(elements: [...newElements]);
-    _triggerRepaint();
+    _set(elements: [...newElements], current: state.currentElement);
   }
 
   /// Adds finished [drawings] (a paste) on top, each recorded as its own
   /// addition (wrap the call in performTransaction for one undo step).
   void addDrawings(List<DrawingElement> drawings) {
     if (!ref.canEditPages || drawings.isEmpty) return;
-    state = state.copyWith(elements: [...state.elements, ...drawings]);
+    _set(
+      elements: [...state.elements, ...drawings],
+      current: state.currentElement,
+    );
     for (final drawing in drawings) {
       ref.read(actionProvider.notifier).addAction(
             UserAction(
@@ -511,7 +496,6 @@ class DrawingProvider extends Notifier<DrawingState> {
             ),
           );
     }
-    _triggerRepaint();
   }
 
   /// Deletes the drawings in [ids], each recorded as its own deletion (wrap
@@ -572,9 +556,7 @@ class DrawingProvider extends Notifier<DrawingState> {
           .screenHeightToWorld(1 / ref.read(screenZoomProvider)),
     );
 
-    state = state.copyWith(currentElement: freeDrawing);
-
-    _triggerRepaint();
+    _set(elements: state.elements, current: freeDrawing);
   }
 
   void updateFreeDrawing(Offset offset, CoordinateSystem coordinateSystem) {
@@ -585,8 +567,7 @@ class DrawingProvider extends Notifier<DrawingState> {
     _drawWithPen(currentDrawing, normalizedOffset);
     currentDrawing.rebuildPath(coordinateSystem);
 
-    state = state.copyWith(currentElement: currentDrawing);
-    _triggerRepaint();
+    _set(elements: state.elements, current: currentDrawing);
   }
 
   /// Finishes the drawing under the pointer, whichever tool it is being
@@ -638,8 +619,9 @@ class DrawingProvider extends Notifier<DrawingState> {
     finalDrawing.recomputeCachedPolylineLength();
     finalDrawing.rebuildPath(coordinateSystem);
 
-    state = state.copyWithButEvil(
+    _set(
       elements: [...state.elements, finalDrawing],
+      current: null,
     );
 
     final action = UserAction(
@@ -651,8 +633,6 @@ class DrawingProvider extends Notifier<DrawingState> {
       ),
     );
     ref.read(actionProvider.notifier).addAction(action);
-
-    _triggerRepaint();
   }
 
   void startRectangle(
@@ -682,8 +662,7 @@ class DrawingProvider extends Notifier<DrawingState> {
       boundingBox: BoundingBox(min: normalizedStart, max: normalizedStart),
     );
 
-    state = state.copyWith(currentElement: rectangle);
-    _triggerRepaint();
+    _set(elements: state.elements, current: rectangle);
   }
 
   void updateRectangle(Offset offset, CoordinateSystem coordinateSystem) {
@@ -699,8 +678,7 @@ class DrawingProvider extends Notifier<DrawingState> {
         min: rectangle.normalizedRect.topLeft,
         max: rectangle.normalizedRect.bottomRight);
 
-    state = state.copyWith(currentElement: rectangle);
-    _triggerRepaint();
+    _set(elements: state.elements, current: rectangle);
   }
 
   void finishRectangle(Offset? offset, CoordinateSystem coordinateSystem) {
@@ -720,8 +698,9 @@ class DrawingProvider extends Notifier<DrawingState> {
         min: rectangle.normalizedRect.topLeft,
         max: rectangle.normalizedRect.bottomRight);
 
-    state = state.copyWithButEvil(
+    _set(
       elements: [...state.elements, rectangle],
+      current: null,
     );
 
     final action = UserAction(
@@ -733,8 +712,6 @@ class DrawingProvider extends Notifier<DrawingState> {
       ),
     );
     ref.read(actionProvider.notifier).addAction(action);
-
-    _triggerRepaint();
   }
 
   void startEllipse(
@@ -764,8 +741,7 @@ class DrawingProvider extends Notifier<DrawingState> {
       boundingBox: BoundingBox(min: normalizedStart, max: normalizedStart),
     );
 
-    state = state.copyWith(currentElement: ellipse);
-    _triggerRepaint();
+    _set(elements: state.elements, current: ellipse);
   }
 
   void updateEllipse(Offset offset, CoordinateSystem coordinateSystem) {
@@ -782,8 +758,7 @@ class DrawingProvider extends Notifier<DrawingState> {
       max: ellipse.normalizedRect.bottomRight,
     );
 
-    state = state.copyWith(currentElement: ellipse);
-    _triggerRepaint();
+    _set(elements: state.elements, current: ellipse);
   }
 
   void finishEllipse(Offset? offset, CoordinateSystem coordinateSystem) {
@@ -804,8 +779,9 @@ class DrawingProvider extends Notifier<DrawingState> {
       max: ellipse.normalizedRect.bottomRight,
     );
 
-    state = state.copyWithButEvil(
+    _set(
       elements: [...state.elements, ellipse],
+      current: null,
     );
 
     final action = UserAction(
@@ -817,8 +793,6 @@ class DrawingProvider extends Notifier<DrawingState> {
       ),
     );
     ref.read(actionProvider.notifier).addAction(action);
-
-    _triggerRepaint();
   }
 
   void startLine(
@@ -851,8 +825,7 @@ class DrawingProvider extends Notifier<DrawingState> {
       traversalSpeedProfile: traversalSpeedProfile,
     );
 
-    state = state.copyWith(currentElement: line);
-    _triggerRepaint();
+    _set(elements: state.elements, current: line);
   }
 
   void updateCurrentLine(Offset endpoint, CoordinateSystem coordinateSystem) {
@@ -863,8 +836,7 @@ class DrawingProvider extends Notifier<DrawingState> {
     line.updateEndPoint(normalizedEndpoint);
     line.boundingBox = _boundingBoxForPoints(line.lineStart, line.lineEnd);
 
-    state = state.copyWith(currentElement: line);
-    _triggerRepaint();
+    _set(elements: state.elements, current: line);
   }
 
   void finishCurrentLine(Offset? endpoint, CoordinateSystem coordinateSystem) {
@@ -877,8 +849,9 @@ class DrawingProvider extends Notifier<DrawingState> {
     }
     line.boundingBox = _boundingBoxForPoints(line.lineStart, line.lineEnd);
 
-    state = state.copyWithButEvil(
+    _set(
       elements: [...state.elements, line],
+      current: null,
     );
 
     final action = UserAction(
@@ -890,8 +863,6 @@ class DrawingProvider extends Notifier<DrawingState> {
       ),
     );
     ref.read(actionProvider.notifier).addAction(action);
-
-    _triggerRepaint();
   }
 
   void rebuildAllPaths(CoordinateSystem coordinateSystem) {
@@ -903,8 +874,12 @@ class DrawingProvider extends Notifier<DrawingState> {
       }
     }
 
-    state = state.copyWith(elements: listOfElements);
-    _triggerRepaint();
+    state = DrawingState(
+      elements: listOfElements,
+      updateCounter: state.updateCounter + 1,
+      currentElement: state.currentElement,
+      pathsRebuilds: state.pathsRebuilds + 1,
+    );
   }
 
   /// Takes the server's copy of every item but those [keep] names; see
@@ -936,14 +911,12 @@ class DrawingProvider extends Notifier<DrawingState> {
         drawing.rebuildPath(coordinateSystem);
       }
     }
-    state = state.copyWith(elements: merged);
-    _triggerRepaint();
+    _set(elements: merged, current: state.currentElement);
   }
 
   void clearAll() {
     poppedElements = [];
-    state = DrawingState(elements: []);
-    _triggerRepaint();
+    _set(elements: [], current: null);
   }
 
   void _upsertDrawing(DrawingElement element) {
@@ -954,8 +927,7 @@ class DrawingProvider extends Notifier<DrawingState> {
     } else {
       newElements[index] = element;
     }
-    state = state.copyWith(elements: newElements);
-    _triggerRepaint();
+    _set(elements: newElements, current: state.currentElement);
   }
 
   void _removeDrawingById(String id) {
@@ -967,8 +939,7 @@ class DrawingProvider extends Notifier<DrawingState> {
     final removedElement = newElements.removeAt(index);
     poppedElements.removeWhere((element) => element.id == id);
     poppedElements.add(cloneDrawingElement(removedElement));
-    state = state.copyWith(elements: newElements);
-    _triggerRepaint();
+    _set(elements: newElements, current: state.currentElement);
   }
 }
 
