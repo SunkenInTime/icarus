@@ -159,29 +159,62 @@ class _SkeletonShimmerState extends State<_SkeletonShimmer>
       return widget.child;
     }
 
-    return AnimatedBuilder(
-      animation: _controller,
-      child: widget.child,
-      builder: (context, child) {
-        return ShaderMask(
-          blendMode: BlendMode.srcATop,
-          shaderCallback: (bounds) {
-            final shimmerOffset =
-                -bounds.width + bounds.width * 2 * _controller.value;
-            return LinearGradient(
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-              colors: [
-                Colors.transparent,
-                Colors.white.withAlpha(34),
-                Colors.transparent,
-              ],
-              stops: const [0.34, 0.5, 0.66],
-            ).createShader(bounds.translate(shimmerOffset, 0));
-          },
-          child: child,
-        );
-      },
+    // RepaintBoundary keeps the heavy static skeleton (map SVG + DotGrid +
+    // panels) rasterized once, and a narrow cached shimmer strip translates
+    // across it instead of repainting all 1440x900 pixels on every frame.
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        RepaintBoundary(child: widget.child),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: ClipRect(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.maxWidth;
+                  if (!width.isFinite || width <= 0) {
+                    return const SizedBox.shrink();
+                  }
+                  final bandWidth = width * 0.32;
+                  return AnimatedBuilder(
+                    animation: _controller,
+                    child: RepaintBoundary(
+                      child: SizedBox(
+                        width: bandWidth,
+                        height: constraints.maxHeight,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.centerLeft,
+                              end: Alignment.centerRight,
+                              colors: [
+                                Colors.transparent,
+                                Colors.white.withAlpha(24),
+                                Colors.transparent,
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    builder: (context, band) {
+                      final dx = -bandWidth +
+                          (width + bandWidth) * _controller.value;
+                      return Align(
+                        alignment: Alignment.topLeft,
+                        child: Transform.translate(
+                          offset: Offset(dx, 0),
+                          child: band,
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

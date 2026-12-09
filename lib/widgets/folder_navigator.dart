@@ -23,6 +23,7 @@ import 'package:icarus/strategy/strategy_import_export.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/providers/update_status_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
+import 'package:icarus/services/editor_asset_preloader.dart';
 import 'package:icarus/strategy_view.dart';
 import 'package:icarus/widgets/context_menu_region.dart';
 import 'package:icarus/widgets/desktop_update_dialog.dart';
@@ -76,6 +77,11 @@ class _FolderNavigatorState extends ConsumerState<FolderNavigator> {
       }
       // After the WebView warning, if there was one, so the two never stack.
       if (mounted) unawaited(showWelcomeTourAtLaunch(context));
+      // Warm all 30 agent icons, role icons, spike.svg, and the dot-grid
+      // shader from the single icon pack while the user is in the library.
+      if (mounted && kIsWeb) {
+        unawaited(EditorAssetPreloader.prewarmCore(context));
+      }
     });
   }
 

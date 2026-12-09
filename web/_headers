@@ -1,8 +1,7 @@
-# Flutter does not hash its output filenames, so these files keep the same URL
-# across deploys. no-cache makes browsers revalidate them on every load, so
-# testers get a new deploy on refresh. Everything else keeps Cloudflare's
-# default caching. `/` is listed because the app loads from the root, not
-# from /index.html.
+# Flutter does not hash its output filenames, so these entrypoints and
+# manifests keep the same URL across deploys. no-cache makes browsers
+# revalidate them on every load so testers get a new deploy on refresh.
+# `/` is listed because the app loads from the root, not from /index.html.
 /
   Cache-Control: no-cache
 /index.html
@@ -13,5 +12,27 @@
   Cache-Control: no-cache
 /main.dart.js
   Cache-Control: no-cache
+/convex.browser.bundle.js
+  Cache-Control: no-cache
 /manifest.json
   Cache-Control: no-cache
+/assets/FontManifest.json
+  Cache-Control: no-cache
+/assets/AssetManifest.bin.json
+  Cache-Control: no-cache
+/assets/web_icon_pack.bin
+  Cache-Control: no-cache
+
+# Static engine binaries, fonts, shaders, agent/map artwork, and sightline data
+# rarely change between deploys. Long cache with stale-while-revalidate avoids
+# revalidation roundtrips on warm loads while refreshing in the background.
+/canvaskit/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/assets/assets/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/assets/fonts/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/assets/packages/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/assets/shaders/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800

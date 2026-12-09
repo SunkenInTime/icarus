@@ -111,8 +111,13 @@ class ViewConeWidget extends ConsumerWidget {
       // Registered maps only paint results from their reviewed SVG semantic
       // assets. The icon remains available while loading or after a failure.
       visibilityPolygon = const [Offset.zero];
-      final runtime = ref
-          .watch(svgHeightRuntimeProvider(mapState.currentMap))
+      final runtime = (kIsWeb
+              ? ref.watch(
+                  svgHeightSideRuntimeProvider(
+                    (map: mapState.currentMap, isAttack: mapState.isAttack),
+                  ),
+                )
+              : ref.watch(svgHeightRuntimeProvider(mapState.currentMap)))
           .asData
           ?.value;
       if (runtime != null) {

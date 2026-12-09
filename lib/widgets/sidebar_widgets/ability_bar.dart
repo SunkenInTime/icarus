@@ -163,6 +163,7 @@ class AbilityBarIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     return Image.asset(
       iconPath,
+      gaplessPlayback: true,
       frameBuilder: (context, child, frame, _) {
         if (frame != null) return child;
         return ValueListenableBuilder(

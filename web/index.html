@@ -30,6 +30,34 @@
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
+  <!-- Preconnect to Supabase auth so session refresh/sign-in skips DNS+TLS. -->
+  <link rel="preconnect" href="https://gjdirtrtgnawqoruavqn.supabase.co" crossorigin>
+
+  <!-- Start downloading the app and Convex bundles immediately while HTML parses. -->
+  <link rel="preload" href="convex.browser.bundle.js" as="script">
+  <link rel="preload" href="flutter_bootstrap.js" as="script">
+  <link rel="preload" href="main.dart.js" as="script">
+  <script>
+    // Preload the exact local CanvasKit variant flutter_bootstrap.js will choose,
+    // so canvaskit.wasm downloads in parallel with main.dart.js instead of after it.
+    (function () {
+      var isBlink = navigator.vendor === 'Google Inc.' || navigator.userAgent.indexOf('Edg/') !== -1;
+      var chromium = isBlink && typeof ImageDecoder !== 'undefined' && typeof Intl !== 'undefined' && typeof Intl.Segmenter !== 'undefined';
+      var base = chromium ? 'canvaskit/chromium/' : 'canvaskit/';
+      var wasm = document.createElement('link');
+      wasm.rel = 'preload';
+      wasm.href = base + 'canvaskit.wasm';
+      wasm.as = 'fetch';
+      wasm.crossOrigin = 'anonymous';
+      document.head.appendChild(wasm);
+      var js = document.createElement('link');
+      js.rel = 'preload';
+      js.as = 'script';
+      js.href = base + 'canvaskit.js';
+      document.head.appendChild(js);
+    })();
+  </script>
+
   <!-- Flutter draws nothing until its fonts arrive; tool/prepare_web_fonts.dart
        replaces the next line with preloads so they download with main.dart.js. -->
   <!-- prepare_web_fonts preloads -->
@@ -228,9 +256,10 @@
   <!--
     Official Convex browser transport. Flutter's published Convex package still
     uses an obsolete web authentication wire shape; native builds continue to
-    use that package's Rust transport.
+    use that package's Rust transport. Both scripts use defer so neither blocks
+    HTML parsing while preserving execution order (convex before bootstrap).
   -->
-  <script src="convex.browser.bundle.js"></script>
-  <script src="flutter_bootstrap.js" async></script>
+  <script src="convex.browser.bundle.js" defer></script>
+  <script src="flutter_bootstrap.js" defer></script>
 </body>
 </html>

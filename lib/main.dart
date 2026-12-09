@@ -256,25 +256,19 @@ Future<void> main(List<String> args) async {
             context: context,
             builder: (_) => const InAppDebugDialog(),
           );
-      staticDrawingCursor = await iconCursor(
-        CustomIcons.drawcursor,
-        size: 12,
-        hotX: 6,
-        hotY: 6,
-        color: Colors.white,
-      );
-      await initializeShapeRotationCursors();
 
       registerIcarusAdapters(Hive);
 
       if (!PlatformPolicy.current.allowsLocalLibrary) {
         LocalLibrary.source = const NoLocalLibrary();
       }
-      await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
-      await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
-      await Hive.openBox<bool>(HiveBoxNames.favoriteAgentsBox);
-      await Hive.openBox<int>(HiveBoxNames.pinnedItemsBox);
-      await Hive.openBox<dynamic>(AnalyticsService.storageBoxName);
+      await Future.wait([
+        Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox),
+        Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox),
+        Hive.openBox<bool>(HiveBoxNames.favoriteAgentsBox),
+        Hive.openBox<int>(HiveBoxNames.pinnedItemsBox),
+        Hive.openBox<dynamic>(AnalyticsService.storageBoxName),
+      ]);
 
       final firstLaunch = Hive.box<AppPreferences>(
             HiveBoxNames.appPreferencesBox,
@@ -392,6 +386,16 @@ Future<void> main(List<String> args) async {
           ),
         ),
       );
+      unawaited(Future.wait([
+        iconCursor(
+          CustomIcons.drawcursor,
+          size: 12,
+          hotX: 6,
+          hotY: 6,
+          color: Colors.white,
+        ).then((cursor) => staticDrawingCursor = cursor),
+        initializeShapeRotationCursors(),
+      ]));
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _watchStrategyForDebugBreadcrumbs(),
       );

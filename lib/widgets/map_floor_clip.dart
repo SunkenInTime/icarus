@@ -14,16 +14,30 @@ class MapFloor extends ConsumerWidget {
     required this.map,
     required this.isAttack,
     required this.child,
+    this.enabled = true,
+    this.useSingleSide = false,
   });
 
   final MapValue map;
   final bool isAttack;
   final Widget child;
+  final bool enabled;
+  final bool useSingleSide;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final model =
-        ref.watch(svgHeightRuntimeProvider(map)).asData?.value?.model(isAttack);
+    final model = !enabled
+        ? null
+        : useSingleSide
+            ? ref
+                .watch(svgHeightSideModelProvider((map: map, isAttack: isAttack)))
+                .asData
+                ?.value
+            : ref
+                .watch(svgHeightRuntimeProvider(map))
+                .asData
+                ?.value
+                ?.model(isAttack);
     return _MapFloorScope(
       // Null until the map's height model loads: nothing is clipped before.
       floor: model == null

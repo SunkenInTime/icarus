@@ -24,6 +24,10 @@ class DotGrid extends ConsumerStatefulWidget {
   /// container doesn't read Hive. Everywhere else the user's setting applies.
   final double? opacity;
 
+  /// Pre-loads `shaders/dot_lattice.frag` on web so the editor canvas draws
+  /// with the shader on its first frame instead of falling back to points.
+  static Future<void> warmUp() => _DotGridState.warmUp();
+
   @override
   ConsumerState<DotGrid> createState() => _DotGridState();
 }
@@ -35,7 +39,7 @@ class _DotGridState extends ConsumerState<DotGrid> {
   // keeps the points, as do screenshots. Until the shader loads, the points
   // draw.
   static final _lattice = ValueNotifier<ui.FragmentProgram?>(null);
-  static bool _loading = false;
+  static Future<void>? _loadFuture;
 
   // This grid's shader, kept for its lifetime: each holds uniforms that are
   // only freed by dispose. A recorded picture reads the shader's current
@@ -45,13 +49,21 @@ class _DotGridState extends ConsumerState<DotGrid> {
 
   bool get _usesShader => kIsWeb && !widget.isScreenshot;
 
-  static void _load() {
-    if (_loading) return;
-    _loading = true;
-    // A failed load leaves the points drawing, and the next build tries again.
-    ui.FragmentProgram.fromAsset('shaders/dot_lattice.frag').then(
-        (program) => _lattice.value = program,
-        onError: (_) => _loading = false);
+  static Future<void> warmUp() {
+    if (!kIsWeb) return SynchronousFuture(null);
+    return _load();
+  }
+
+  static Future<void> _load() {
+    if (_lattice.value != null) return SynchronousFuture(null);
+    return _loadFuture ??= ui.FragmentProgram.fromAsset(
+      'shaders/dot_lattice.frag',
+    ).then((program) {
+      _lattice.value = program;
+    }, onError: (_) {
+      // A failed load leaves the points drawing, and the next build tries again.
+      _loadFuture = null;
+    });
   }
 
   @override

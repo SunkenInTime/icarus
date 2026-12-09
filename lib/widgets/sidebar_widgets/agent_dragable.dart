@@ -12,6 +12,7 @@ import 'package:icarus/providers/hovered_map_item_name_provider.dart';
 import 'package:icarus/providers/interaction_state_provider.dart';
 import 'package:icarus/providers/screen_zoom_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
+import 'package:icarus/services/editor_asset_preloader.dart';
 import 'package:icarus/widgets/draggable_widgets/agents/agent_feedback_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/zoom_transform.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -106,24 +107,29 @@ class _AgentDragableState extends ConsumerState<AgentDragable>
   @override
   Widget build(BuildContext context) {
     final agent = widget.agent;
-    final interactionState = ref.watch(interactionStateProvider);
-    final lineUpState = ref.watch(lineUpProvider);
-    final activeAbilityBarAgent = ref.watch(abilityBarProvider);
+    final isLineupContext = ref.watch(
+      interactionStateProvider
+          .select((s) => s == InteractionState.lineUpPlacing),
+    );
+    final activeLineupAgentType = ref.watch(
+      lineUpProvider.select((s) => s.placement?.lockedAgentType),
+    );
+    final isLockedAddItemMode = ref.watch(
+      lineUpProvider.select((s) => s.placement?.pinnedAgentType != null),
+    );
+    final isSelected = ref.watch(
+      abilityBarProvider.select((active) => active?.type == agent.type),
+    );
     final isFavorite = ref.watch(
       favoriteAgentsProvider
           .select((favorites) => favorites.contains(agent.type)),
     );
-    final isLineupContext = interactionState == InteractionState.lineUpPlacing;
-    final placement = lineUpState.placement;
-    final activeLineupAgentType = placement?.lockedAgentType;
     final isActiveLineupAgent = activeLineupAgentType == agent.type;
-    final isLockedAddItemMode = placement?.pinnedAgentType != null;
     final shouldDimForLineup = isLineupContext &&
         activeLineupAgentType != null &&
         !isActiveLineupAgent;
     final shouldDisableForLockedAddItem =
         shouldDimForLineup && isLockedAddItemMode;
-    final isSelected = activeAbilityBarAgent?.type == agent.type;
     final tileColor = isSelected
         ? Settings.tacticalVioletTheme.primary
         : Settings.tacticalVioletTheme.secondary;
@@ -186,6 +192,7 @@ class _AgentDragableState extends ConsumerState<AgentDragable>
               ? SystemMouseCursors.forbidden
               : SystemMouseCursors.click,
           onEnter: (_) {
+            EditorAssetPreloader.prewarmAgentAbilities(context, agent);
             ref.read(hoveredMapItemNameProvider.notifier).state = agent.name;
             setState(() => _isTileHovered = true);
           },
@@ -212,6 +219,10 @@ class _AgentDragableState extends ConsumerState<AgentDragable>
                   onTap: shouldDisableForLockedAddItem
                       ? null
                       : () {
+                          EditorAssetPreloader.prewarmAgentAbilities(
+                            context,
+                            agent,
+                          );
                           ref
                               .read(abilityBarProvider.notifier)
                               .updateData(agent);
@@ -223,6 +234,7 @@ class _AgentDragableState extends ConsumerState<AgentDragable>
                       child: Image.asset(
                         agent.iconPath,
                         fit: BoxFit.cover,
+                        gaplessPlayback: true,
                       ),
                     ),
                   ),

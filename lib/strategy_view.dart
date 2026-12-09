@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart'
@@ -23,6 +24,7 @@ import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/providers/share_link_provider.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/services/editor_asset_preloader.dart';
 import 'package:icarus/services/open_cloud_strategy_store.dart';
 import 'package:icarus/services/unsaved_strategy_guard.dart';
 import 'package:icarus/sidebar.dart';
@@ -289,6 +291,11 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
   /// while it animates out, so being mounted does not mean still wanted.
   bool _hasLeft = false;
 
+  /// On web, stays false until the editor's icons (30 agent portraits, role
+  /// icons, spike.svg) and target map artwork finish pre-caching in parallel
+  /// with opening the strategy, preventing progressive pop-in on frame 1.
+  bool _editorAssetsReady = !kIsWeb || EditorAssetPreloader.isCoreWarmed;
+
   /// How the initial load waits. A reader who left meanwhile gets nothing
   /// more from it: the load ends at that wait. test/open_attempt_test.dart
   /// fails on an `await` in the load that does not go through here.
@@ -303,6 +310,20 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
     super.initState();
     if (widget.initialStrategyId != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (kIsWeb) {
+          unawaited(
+            EditorAssetPreloader.prewarmForStrategyOpen(
+              context,
+              mapValue: widget.initialMapValue,
+              isAttack: widget.initialIsAttack,
+            ).whenComplete(() {
+              if (mounted && !_editorAssetsReady) {
+                setState(() => _editorAssetsReady = true);
+              }
+            }),
+          );
+        }
         unawaited(_loadInitialStrategy());
       });
     }
@@ -533,12 +554,16 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
         );
       }
     });
-    ref.watch(strategyProvider);
+    ref.watch(
+      strategyProvider.select((s) => (s.strategyId, s.source, s.isOpen)),
+    );
+    ref.watch(openCountProvider);
     final viewOnly = ref.watch(isViewOnlyStrategyProvider);
     final showSkeleton = _showsItsOpenLoading(
-      ref.watch(strategyOpeningProvider),
-      ref.read(strategyProvider.notifier).askedByTheUserNow(),
-    );
+          ref.watch(strategyOpeningProvider),
+          ref.read(strategyProvider.notifier).askedByTheUserNow(),
+        ) ||
+        (widget.initialStrategyId != null && !_editorAssetsReady);
 
     final formFactor = FormFactor.of(context);
     final touch = formFactor.isTouch;

@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -237,9 +239,22 @@ class Sunrise extends StatefulWidget {
   static const double cell = 9;
 
   static Future<ui.FragmentProgram>? _program;
+  static Future<void>? _onestLoaded;
 
   static Future<ui.FragmentProgram> _load() =>
       _program ??= ui.FragmentProgram.fromAsset('shaders/sunrise.frag');
+
+  /// On web, `tool/prepare_web_fonts.dart` drops Onest (188 KB) from
+  /// FontManifest.json so returning users never wait on it at startup. Load it
+  /// lazily here only when onboarding actually opens.
+  static Future<void> _loadOnestFont() {
+    if (!kIsWeb) return Future<void>.value();
+    return _onestLoaded ??= () async {
+      final loader = FontLoader('Onest');
+      loader.addFont(rootBundle.load('assets/fonts/Onest.ttf'));
+      await loader.load();
+    }();
+  }
 
   @override
   State<Sunrise> createState() => _SunriseState();
@@ -280,6 +295,14 @@ class _SunriseState extends State<Sunrise> with TickerProviderStateMixin {
         if (mounted) setState(() => _shader = program.fragmentShader());
       },
       onError: (_) {},
+    );
+    unawaited(
+      Sunrise._loadOnestFont().then(
+        (_) {
+          if (mounted) setState(() {});
+        },
+        onError: (_) {},
+      ),
     );
   }
 

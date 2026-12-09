@@ -1,14 +1,23 @@
+import 'dart:collection';
 import 'dart:convert';
 
-import 'package:cryptography_plus/cryptography_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/const/ability_vision.dart';
 import 'package:icarus/const/map_artwork_registration.dart';
 import 'package:icarus/const/maps.dart';
+import 'package:icarus/const/placed_classes.dart';
+import 'package:icarus/const/utilities.dart';
+import 'package:icarus/providers/ability_provider.dart';
+import 'package:icarus/providers/agent_provider.dart';
+import 'package:icarus/providers/interaction_state_provider.dart';
+import 'package:icarus/providers/transition_provider.dart';
+import 'package:icarus/providers/utility_provider.dart';
 import 'package:icarus/services/app_assets.dart';
 import 'package:icarus/view_cone/map_door_walls.dart';
 import 'package:icarus/services/app_error_reporter.dart';
+import 'package:icarus/view_cone/sha256_digest.dart';
 import 'package:icarus/view_cone/svg_height_cone_cache.dart';
 import 'package:icarus/view_cone/svg_height_visibility.dart';
 import 'package:icarus/view_cone/vision_world_gzip.dart';
@@ -157,6 +166,217 @@ final svgHeightRuntimeDependenciesProvider =
     Provider<SvgHeightRuntimeDependencies>(
         (ref) => const SvgHeightRuntimeDependencies());
 
+typedef SvgHeightSideKey = ({MapValue map, bool isAttack});
+
+bool _widgetNeedsViewCone(PlacedWidget widget) {
+  if (widget is PlacedViewConeAgent) return true;
+  if (widget is PlacedUtility && UtilityData.isViewCone(widget.type)) {
+    return true;
+  }
+  if (widget is PlacedAbility &&
+      widget.visualState.showVisionCone &&
+      AbilityVisionConeSpec.forAbility(widget.data) != null) {
+    return true;
+  }
+  return false;
+}
+
+bool _widgetNeedsFloor(PlacedWidget widget) =>
+    widget is PlacedUtility && widget.isZone;
+
+/// True when the active editor page (or a running page transition / active
+/// tool) uses view cones, so the revealed-map cone layer should be active.
+final pageNeedsViewConesProvider = Provider<bool>((ref) {
+  if (ref.watch(
+    interactionStateProvider.select((s) => s == InteractionState.visionCone),
+  )) {
+    return true;
+  }
+  if (ref.watch(
+    agentProvider.select((agents) => agents.any((a) => a is PlacedViewConeAgent)),
+  )) {
+    return true;
+  }
+  if (ref.watch(
+    utilityProvider
+        .select((utilities) => utilities.any((u) => UtilityData.isViewCone(u.type))),
+  )) {
+    return true;
+  }
+  if (ref.watch(
+    abilityProvider.select(
+      (abilities) => abilities.any(
+        (a) =>
+            a.visualState.showVisionCone &&
+            AbilityVisionConeSpec.forAbility(a.data) != null,
+      ),
+    ),
+  )) {
+    return true;
+  }
+  return ref.watch(
+    transitionProvider.select(
+      (t) => t.active && t.allWidgets.any(_widgetNeedsViewCone),
+    ),
+  );
+});
+
+/// True when the active editor page needs the map's SVG-height geometry
+/// (either for view cones or to clip zone shapes to the painted floor).
+/// Pages with neither skip downloading and parsing multi-MB sightline files.
+final pageNeedsSightlinesProvider = Provider<bool>((ref) {
+  if (ref.watch(pageNeedsViewConesProvider)) return true;
+  if (ref.watch(
+    interactionStateProvider.select((s) => s == InteractionState.customShapes),
+  )) {
+    return true;
+  }
+  if (ref.watch(
+    utilityProvider.select((utilities) => utilities.any((u) => u.isZone)),
+  )) {
+    return true;
+  }
+  return ref.watch(
+    transitionProvider.select(
+      (t) => t.active && t.allWidgets.any(_widgetNeedsFloor),
+    ),
+  );
+});
+
+class _CachedSideEntry {
+  _CachedSideEntry({required this.dependencies, required this.model});
+
+  final SvgHeightRuntimeDependencies dependencies;
+  final SvgHeightVisibility model;
+}
+
+class _SvgHeightSideLruCache {
+  static const int _maxEntries = 2;
+
+  final LinkedHashMap<SvgHeightSideKey, _CachedSideEntry> _entries =
+      LinkedHashMap();
+
+  SvgHeightVisibility? get(
+    SvgHeightSideKey key,
+    SvgHeightRuntimeDependencies dependencies,
+  ) {
+    final entry = _entries.remove(key);
+    if (entry == null) return null;
+    if (!identical(entry.dependencies, dependencies)) {
+      entry.model.closeNativeAcceleration();
+      return null;
+    }
+    _entries[key] = entry;
+    return entry.model;
+  }
+
+  void put(
+    SvgHeightSideKey key,
+    SvgHeightRuntimeDependencies dependencies,
+    SvgHeightVisibility model,
+  ) {
+    final previous = _entries.remove(key);
+    if (previous != null && !identical(previous.model, model)) {
+      previous.model.closeNativeAcceleration();
+    }
+    _entries[key] = _CachedSideEntry(dependencies: dependencies, model: model);
+    while (_entries.length > _maxEntries) {
+      final oldestKey = _entries.keys.first;
+      final evicted = _entries.remove(oldestKey);
+      evicted?.model.closeNativeAcceleration();
+    }
+  }
+
+  void dispose() {
+    for (final entry in _entries.values) {
+      entry.model.closeNativeAcceleration();
+    }
+    _entries.clear();
+  }
+}
+
+final _svgHeightSideCacheProvider = Provider<_SvgHeightSideLruCache>((ref) {
+  final cache = _SvgHeightSideLruCache();
+  ref.onDispose(cache.dispose);
+  return cache;
+});
+
+Future<SvgHeightVisibility?> _loadAndPrepareSide({
+  required SvgHeightMapRegistration registration,
+  required bool isAttack,
+  required SvgHeightRuntimeDependencies dependencies,
+  required _SvgHeightSideLruCache cache,
+  required bool Function() isDisposed,
+}) async {
+  final key = (map: registration.map, isAttack: isAttack);
+  final cached = cache.get(key, dependencies);
+  if (cached != null) return cached;
+
+  final modelFuture = dependencies.loadModel(registration, isAttack);
+  final artworkFuture = dependencies.loadArtwork(registration, isAttack);
+  final modelBytes = await modelFuture;
+  final artworkBytes = await artworkFuture;
+  if (isDisposed()) return null;
+
+  final side = await _loadSide(
+    modelBytes,
+    artworkBytes,
+    registration: registration,
+    expectedSide: isAttack ? 'attack' : 'defense',
+  );
+  if (isDisposed()) return null;
+
+  if (!side.enableNativeAcceleration()) side.prepareDartQuery();
+  cache.put(key, dependencies, side);
+  return side;
+}
+
+/// Loads only the requested side (`attack` or `defense`) of a map's SVG-height
+/// visibility model, halving download size and parse time compared to loading
+/// both sides eagerly.
+final svgHeightSideModelProvider = FutureProvider.autoDispose
+    .family<SvgHeightVisibility?, SvgHeightSideKey>((ref, key) async {
+  final registration = svgHeightRegistrationFor(key.map);
+  if (registration == null) return null;
+  var disposed = false;
+  ref.onDispose(() => disposed = true);
+  try {
+    final dependencies = ref.watch(svgHeightRuntimeDependenciesProvider);
+    final cache = ref.read(_svgHeightSideCacheProvider);
+    return await _loadAndPrepareSide(
+      registration: registration,
+      isAttack: key.isAttack,
+      dependencies: dependencies,
+      cache: cache,
+      isDisposed: () => disposed,
+    );
+  } catch (error, stack) {
+    AppErrorReporter.reportError(
+      'Could not load ${Maps.mapNames[key.map] ?? key.map.name} sightlines. View cones are hidden for this map.',
+      error: error,
+      stackTrace: stack,
+      source: 'svgHeightSideModelProvider.${key.map.name}',
+    );
+    rethrow;
+  }
+});
+
+/// Single-side runtime for web view cones so opening an Attack strategy only
+/// downloads and prepares the Attack sightline model (halving download size
+/// and main-thread decode/BVH work compared to loading both sides eagerly).
+final svgHeightSideRuntimeProvider = FutureProvider.autoDispose
+    .family<SvgHeightRuntime?, SvgHeightSideKey>((ref, key) async {
+  final model = await ref.watch(svgHeightSideModelProvider(key).future);
+  if (model == null) return null;
+  final runtime = SplitSvgHeightRuntime.singleSide(
+    key.map,
+    model,
+    isAttack: key.isAttack,
+  );
+  ref.onDispose(runtime.dispose);
+  return runtime;
+});
+
 final svgHeightRuntimeProvider = FutureProvider.autoDispose
     .family<SvgHeightRuntime?, MapValue>((ref, map) async {
   final registration = svgHeightRegistrationFor(map);
@@ -169,27 +389,33 @@ final svgHeightRuntimeProvider = FutureProvider.autoDispose
   });
   try {
     final dependencies = ref.watch(svgHeightRuntimeDependenciesProvider);
-    final attackModelFuture = dependencies.loadModel(registration, true);
-    final defenseModelFuture = dependencies.loadModel(registration, false);
-    final attackArtworkFuture = dependencies.loadArtwork(registration, true);
-    final defenseArtworkFuture = dependencies.loadArtwork(registration, false);
-    final attackModel = await attackModelFuture;
-    final attackArtwork = await attackArtworkFuture;
-    final defenseModel = await defenseModelFuture;
-    final defenseArtwork = await defenseArtworkFuture;
+    final cache = ref.read(_svgHeightSideCacheProvider);
+    final attackFuture = _loadAndPrepareSide(
+      registration: registration,
+      isAttack: true,
+      dependencies: dependencies,
+      cache: cache,
+      isDisposed: () => disposed,
+    );
+    final defenseFuture = _loadAndPrepareSide(
+      registration: registration,
+      isAttack: false,
+      dependencies: dependencies,
+      cache: cache,
+      isDisposed: () => disposed,
+    );
+    final attack = await attackFuture;
+    final defense = await defenseFuture;
     // These can land long after the user left the map, offline. Don't decode
     // a map nobody is on.
-    if (disposed) return null;
-    final attack = await _loadSide(attackModel, attackArtwork,
-        registration: registration, expectedSide: 'attack');
-    final defense = await _loadSide(defenseModel, defenseArtwork,
-        registration: registration, expectedSide: 'defense');
-    if (disposed) return null;
-    final runtime = SplitSvgHeightRuntime.forMap(map, attack, defense);
+    if (disposed || attack == null || defense == null) return null;
+    final runtime = SplitSvgHeightRuntime.forMap(
+      map,
+      attack,
+      defense,
+      ownsModels: false,
+    );
     currentRuntime = runtime;
-    for (final side in [attack, defense]) {
-      if (!side.enableNativeAcceleration()) side.prepareDartQuery();
-    }
     return runtime;
   } catch (error, stack) {
     AppErrorReporter.reportError(
@@ -282,24 +508,38 @@ List<int> _withLineFeeds(List<int> bytes) => bytes.contains(13)
       ]
     : bytes;
 
-Future<String> _sha256(List<int> bytes) async {
-  final hash = await Sha256().hash(bytes);
-  return hash.bytes
-      .map((value) => value.toRadixString(16).padLeft(2, '0'))
-      .join();
-}
+Future<String> _sha256(List<int> bytes) => sha256Hex(bytes);
 
 class SplitSvgHeightRuntime {
   SplitSvgHeightRuntime(SvgHeightVisibility attack, SvgHeightVisibility defense)
       : this.forMap(MapValue.split, attack, defense);
 
-  SplitSvgHeightRuntime.forMap(this.map, this.attack, this.defense)
-      : attackCache = SvgHeightConeCache(attack),
+  SplitSvgHeightRuntime.forMap(
+    this.map,
+    this.attack,
+    this.defense, {
+    bool ownsModels = true,
+  })  : _ownsModels = ownsModels,
+        attackCache = SvgHeightConeCache(attack),
         defenseCache = SvgHeightConeCache(defense);
+
+  /// Creates a runtime backed by a single loaded side (from the container LRU
+  /// cache). Callers keyed by `(map, isAttack)` only read that side's model
+  /// and cache.
+  SplitSvgHeightRuntime.singleSide(
+    this.map,
+    SvgHeightVisibility side, {
+    required bool isAttack,
+  })  : _ownsModels = false,
+        attack = side,
+        defense = side,
+        attackCache = SvgHeightConeCache(side),
+        defenseCache = SvgHeightConeCache(side);
 
   final MapValue map;
   final SvgHeightVisibility attack, defense;
   final SvgHeightConeCache attackCache, defenseCache;
+  final bool _ownsModels;
 
   SvgHeightVisibility model(bool isAttack) => isAttack ? attack : defense;
   SvgHeightConeCache cache(bool isAttack) =>
@@ -308,8 +548,10 @@ class SplitSvgHeightRuntime {
   void dispose() {
     attackCache.clear();
     defenseCache.clear();
-    attack.closeNativeAcceleration();
-    defense.closeNativeAcceleration();
+    if (_ownsModels) {
+      attack.closeNativeAcceleration();
+      defense.closeNativeAcceleration();
+    }
   }
 }
 

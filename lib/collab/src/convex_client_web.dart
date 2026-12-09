@@ -813,6 +813,14 @@ final class _StampingWebClient extends ConvexClient {
 
   static var _clientsBuilt = 0;
 
+  /// How long a successful one-shot `_readOnce` keeps its underlying
+  /// `BaseConvexClient` subscription alive after delivering its answer.
+  /// Opening a strategy reads `strategy:getPageList` and `page:getSnapshot`
+  /// via `queryStamped` and hands over to `subscribeStamped` milliseconds
+  /// later; keeping the refcount > 0 across that gap reuses the live query
+  /// without sending a `Remove` + duplicate `Add` over the WebSocket.
+  static const _readOnceHandoffGrace = Duration(seconds: 2);
+
   @override
   final ConvexConfig config;
   final int _number;
@@ -822,6 +830,7 @@ final class _StampingWebClient extends ConvexClient {
   JSFunction? _connectionUnsubscribe;
   late ResultStamp _applied;
   final _held = <String, _Held>{};
+  final _graceReleases = <String, ({Timer timer, void Function() release})>{};
   final _awaitedMutations = <int>{};
   final _mutationStamps = <int, ResultStamp>{};
   final _connectionStates =
@@ -891,36 +900,87 @@ final class _StampingWebClient extends ConvexClient {
     return stamp.connection == _applied.connection ? _applied : stamp;
   }
 
-  ({_Held held, void Function() leave}) _join(
+  void _cancelGrace(String token) {
+    final pending = _graceReleases.remove(token);
+    if (pending == null) return;
+    pending.timer.cancel();
+    pending.release();
+  }
+
+  void _releaseAllGrace() {
+    if (_graceReleases.isEmpty) return;
+    final pending = _graceReleases.values.toList();
+    _graceReleases.clear();
+    for (final entry in pending) {
+      entry.timer.cancel();
+      entry.release();
+    }
+  }
+
+  ({_Held held, void Function({bool holdOnEmpty}) leave}) _join(
     ({String name, Map<String, Object?> args}) query,
-    _Watcher Function(_Held held) watcherOf,
-  ) {
+    _Watcher Function(_Held held) watcherOf, {
+    Duration? holdGrace,
+  }) {
     final subscription = _base.subscribe(query.name, _toJsConvex(query.args));
+    final token = subscription.queryToken;
     final held = _held.putIfAbsent(
-      subscription.queryToken,
-      () => _Held(subscription.queryToken),
+      token,
+      () => _Held(token),
     );
     final watcher = watcherOf(held);
     held.watchers.add(watcher);
+    // Cancel any grace-held refcount AFTER adding our new refcount so the
+    // underlying BaseConvexClient refcount never drops to 0 (no Remove/Add).
+    _cancelGrace(token);
     var left = false;
     return (
       held: held,
-      leave: () {
+      leave: ({bool holdOnEmpty = false}) {
         if (left) return;
         left = true;
         held.watchers.remove(watcher);
-        if (held.watchers.isEmpty) _held.remove(held.token);
+        if (holdOnEmpty &&
+            holdGrace != null &&
+            held.watchers.isEmpty &&
+            !_disposed) {
+          _cancelGrace(token);
+          void release() {
+            if (held.watchers.isEmpty && !_graceReleases.containsKey(token)) {
+              _held.remove(token);
+            }
+            subscription.unsubscribe.callAsFunction();
+          }
+
+          late final Timer timer;
+          timer = Timer(holdGrace, () {
+            if (_graceReleases[token]?.timer == timer) {
+              _graceReleases.remove(token);
+            }
+            release();
+          });
+          _graceReleases[token] = (timer: timer, release: release);
+          return;
+        }
+        if (held.watchers.isEmpty && !_graceReleases.containsKey(token)) {
+          _held.remove(token);
+        }
         subscription.unsubscribe.callAsFunction();
       },
     );
   }
 
-  ({void Function() cancel}) _watchOne(
+  ({void Function({bool holdOnEmpty}) cancel}) _watchOne(
     ({String name, Map<String, Object?> args}) query,
-    void Function(_JsFunctionResult result, ResultStamp stamp) deliver,
-  ) {
+    void Function(_JsFunctionResult result, ResultStamp stamp) deliver, {
+    Duration? holdGrace,
+  }) {
     late final _OneWatcher watcher;
-    final joined = _join(query, (held) => watcher = _OneWatcher(held, deliver));
+    final joined = _join(
+      query,
+      (held) => watcher = _OneWatcher(held, deliver),
+      holdGrace: holdGrace,
+    );
     final held = joined.held;
     if (held.result != null) {
       scheduleMicrotask(() {
@@ -930,9 +990,9 @@ final class _StampingWebClient extends ConvexClient {
       });
     }
     return (
-      cancel: () {
+      cancel: ({bool holdOnEmpty = false}) {
         watcher.active = false;
-        joined.leave();
+        joined.leave(holdOnEmpty: holdOnEmpty);
       },
     );
   }
@@ -949,7 +1009,7 @@ final class _StampingWebClient extends ConvexClient {
       for (final query in queries) {
         final joined = _join(query, (_) => group);
         members.add(joined.held);
-        leaves.add(joined.leave);
+        leaves.add(() => joined.leave());
       }
     } catch (_) {
       group.active = false;
@@ -978,7 +1038,7 @@ final class _StampingWebClient extends ConvexClient {
   ) {
     final answered =
         Completer<({_JsFunctionResult result, ResultStamp stamp})>();
-    late final ({void Function() cancel}) watch;
+    late final ({void Function({bool holdOnEmpty}) cancel}) watch;
     var done = false;
     final deadline = Timer(config.operationTimeout, () {
       if (done) return;
@@ -989,13 +1049,18 @@ final class _StampingWebClient extends ConvexClient {
       );
     });
     try {
-      watch = _watchOne((name: name, args: args), (result, stamp) {
-        if (done) return;
-        done = true;
-        deadline.cancel();
-        scheduleMicrotask(watch.cancel);
-        answered.complete((result: result, stamp: stamp));
-      });
+      watch = _watchOne(
+        (name: name, args: args),
+        (result, stamp) {
+          if (done) return;
+          done = true;
+          deadline.cancel();
+          final shouldHold = result.success;
+          scheduleMicrotask(() => watch.cancel(holdOnEmpty: shouldHold));
+          answered.complete((result: result, stamp: stamp));
+        },
+        holdGrace: _readOnceHandoffGrace,
+      );
     } catch (_) {
       done = true;
       deadline.cancel();
@@ -1048,7 +1113,7 @@ final class _StampingWebClient extends ConvexClient {
     required void Function(StampedOutcome<Object?> outcome) onResult,
     required void Function(Object error, StackTrace stackTrace) onBroken,
   }) async {
-    late final ({void Function() cancel}) watch;
+    late final ({void Function({bool holdOnEmpty}) cancel}) watch;
     watch = _watchOne((name: name, args: args), (result, stamp) {
       final StampedOutcome<Object?> outcome;
       try {
@@ -1060,7 +1125,7 @@ final class _StampingWebClient extends ConvexClient {
       }
       onResult(outcome);
     });
-    return _StampingHandle(watch.cancel);
+    return _StampingHandle(() => watch.cancel());
   }
 
   @override
@@ -1171,7 +1236,7 @@ final class _StampingWebClient extends ConvexClient {
           ? onUpdate(jsonEncode(result.value?.dartify()))
           : onError(_resultError(result).message, null),
     );
-    return _StampingHandle(watch.cancel);
+    return _StampingHandle(() => watch.cancel());
   }
 
   @override
@@ -1187,7 +1252,7 @@ final class _StampingWebClient extends ConvexClient {
           ? onUpdate(_fromJsConvex(result.value))
           : onError(_resultError(result)),
     );
-    return _StampingHandle(watch.cancel);
+    return _StampingHandle(() => watch.cancel());
   }
 
   @override
@@ -1258,6 +1323,7 @@ final class _StampingWebClient extends ConvexClient {
     void Function(bool isAuthenticated)? onAuthChange,
   }) async {
     final generation = ++_authGeneration;
+    _releaseAllGrace();
     final tokenCallback = ((JSAny? _) {
       return fetchToken().then<JSAny?>((token) => token?.toJS).toJS;
     }).toJS;
@@ -1275,6 +1341,7 @@ final class _StampingWebClient extends ConvexClient {
       onDispose: () {
         if (generation != _authGeneration) return;
         _authGeneration += 1;
+        _releaseAllGrace();
         _base.clearAuth();
         _setAuthenticated(false);
       },
@@ -1286,6 +1353,7 @@ final class _StampingWebClient extends ConvexClient {
   @override
   Future<void> clearAuth() async {
     _authGeneration += 1;
+    _releaseAllGrace();
     _base.clearAuth();
     _setAuthenticated(false);
   }
@@ -1307,6 +1375,7 @@ final class _StampingWebClient extends ConvexClient {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _releaseAllGrace();
     _connectionUnsubscribe?.callAsFunction();
     _connectionUnsubscribe = null;
     unawaited(_base.close().toDart);
