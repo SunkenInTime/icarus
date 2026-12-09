@@ -208,6 +208,78 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
   /// Whether a drag pans, as it does unless the pen is out.
   late bool _panEnabled = !widget.drawing.active;
 
+  /// Cached static map subtrees keyed on map, side, palette, and layout box so
+  /// 60 FPS playback skips rebuilding DotGrid, base/revealed SVGs, and color
+  /// mappers on every tick.
+  static const _dotGridLayer = Positioned.fill(
+    child: Padding(
+      padding: EdgeInsets.all(4),
+      child: RepaintBoundary(child: DotGrid()),
+    ),
+  );
+  Object? _staticMapKey;
+  Widget? _baseMapLayer;
+  Widget? _revealedMapLayer;
+  Widget? _missingMapLayer;
+
+  void _ensureStaticMapLayers({
+    required bool isAttack,
+    required MapThemePalette palette,
+    required double mapLeft,
+    required double mapWidth,
+    required double height,
+  }) {
+    final key = (widget.map, isAttack, palette, mapLeft, mapWidth, height);
+    if (_staticMapKey == key) return;
+    _staticMapKey = key;
+    final mapName = Maps.mapNames[widget.map];
+    final asset =
+        'assets/maps/${mapName}_map${isAttack ? '' : '_defense'}.svg';
+    _baseMapLayer = Positioned(
+      left: mapLeft,
+      top: 0,
+      width: mapWidth,
+      height: height,
+      child: RepaintBoundary(
+        child: CanonicalMapArtwork(
+          map: widget.map,
+          isAttack: isAttack,
+          child: AssetSvg(
+            asset,
+            colorMapper: MapSvgColorMapper.forPalette(palette),
+            fit: BoxFit.contain,
+          ),
+        ),
+      ),
+    );
+    _revealedMapLayer = Stack(
+      children: [
+        Positioned(
+          left: mapLeft,
+          top: 0,
+          width: mapWidth,
+          height: height,
+          child: CanonicalMapArtwork(
+            map: widget.map,
+            isAttack: isAttack,
+            child: AssetSvg(
+              asset,
+              colorMapper: MapSvgColorMapper.revealed(palette),
+              fit: BoxFit.contain,
+            ),
+          ),
+        ),
+      ],
+    );
+    _missingMapLayer = Positioned(
+      left: mapLeft,
+      top: 0,
+      width: mapWidth,
+      height: height,
+      child: MissingMapNotice(asset),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -379,6 +451,9 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
     final palette = _palette();
     // Marker sizes a captured strategy starts with, for the same reason.
     final preferences = ref.watch(appPreferencesProvider);
+    final neutralTeamColors = ref.watch(
+      strategySettingsProvider.select((settings) => settings.useNeutralTeamColors),
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final height = constraints.maxHeight;
@@ -442,8 +517,13 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
                   final frame = widget.playback.frame;
                   final isAttack = frame.isAttack;
                   final mapName = Maps.mapNames[widget.map];
-                  final widgets = frame.widgets
-                    ..sort(PageLayering.comparePlacedWidgets);
+                  _ensureStaticMapLayers(
+                    isAttack: isAttack,
+                    palette: palette,
+                    mapLeft: mapLeft,
+                    mapWidth: mapWidth,
+                    height: height,
+                  );
                   final mapScale = Maps.mapScale[widget.map]!;
                   final abilitySize =
                       preferences.defaultAbilitySizeForNewStrategies;
@@ -456,14 +536,31 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
                         agentSize: agentSize,
                         isAttack: isAttack,
                       );
-                  final exits = frame.effects.whereType<ReplayExit>();
+                  // Partition effects in a single pass instead of scanning
+                  // frame.effects five times per frame.
+                  final exits = <ReplayExit>[];
+                  final flights = <ReplayFlight>[];
+                  final sweeps = <ReplaySweep>[];
+                  final walls = <ReplayGuidedWall>[];
+                  Map<String, ReplayFlashed>? flashed;
+                  for (final effect in frame.effects) {
+                    switch (effect) {
+                      case ReplayExit():
+                        exits.add(effect);
+                      case ReplayFlight():
+                        flights.add(effect);
+                      case ReplayFlashed():
+                        (flashed ??= {})[effect.agentId] = effect;
+                      case ReplaySweep():
+                        sweeps.add(effect);
+                      case ReplayGuidedWall():
+                        walls.add(effect);
+                      case ReplayActivation():
+                        break;
+                    }
+                  }
                   // Cones cut on the worker are drawn in one layer.
                   final cuts = widget.playback.coneCuts;
-                  final flights = frame.effects.whereType<ReplayFlight>();
-                  final flashed = {
-                    for (final flash in frame.effects.whereType<ReplayFlashed>())
-                      flash.agentId: flash,
-                  };
                   // While one player is watched, everyone else steps back.
                   // The watched agent is never wrapped, so its cone keeps
                   // its state; the rest are drawn without cones.
@@ -471,67 +568,39 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
                   final watchedId = watching == null
                       ? null
                       : ReplayFrameBuilder.agentIdOf(watching);
+                  final nonAgentPlaced = <PlacedWidget>[
+                    ...frame.utilities,
+                    ...frame.abilities,
+                  ]..sort(PageLayering.comparePlacedWidgets);
                   // The watched agent is drawn last, so no one stands on
                   // them.
-                  final agents = [
-                    for (final placed in widgets)
-                      if (placed is PlacedAgentNode && placed.id != watchedId)
-                        placed,
-                    for (final placed in widgets)
-                      if (placed is PlacedAgentNode && placed.id == watchedId)
-                        placed,
-                  ];
+                  final List<PlacedAgentNode> agents;
+                  if (watchedId == null) {
+                    agents = frame.agents;
+                  } else {
+                    PlacedAgentNode? watchedAgent;
+                    agents = [
+                      for (final agent in frame.agents)
+                        if (agent.id == watchedId)
+                          ...?(() {
+                            watchedAgent = agent;
+                            return null;
+                          })()
+                        else
+                          agent,
+                      if (watchedAgent != null) watchedAgent!,
+                    ];
+                  }
                   double opacityOf(PlacedWidget placed) =>
                       watchedId == null || placed.id == watchedId
                           ? 1
                           : _othersOpacity;
-                  final revealedMap = Stack(
-                    children: [
-                      Positioned(
-                        left: mapLeft,
-                        top: 0,
-                        width: mapWidth,
-                        height: height,
-                        child: CanonicalMapArtwork(
-                          map: widget.map,
-                          isAttack: isAttack,
-                          child: AssetSvg(
-                            'assets/maps/${mapName}_map'
-                            '${isAttack ? '' : '_defense'}.svg',
-                            colorMapper: MapSvgColorMapper.revealed(palette),
-                            fit: BoxFit.contain,
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
+                  final revealedMap = _revealedMapLayer!;
                   return Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      const Positioned.fill(
-                        child: Padding(
-                          padding: EdgeInsets.all(4),
-                          child: RepaintBoundary(child: DotGrid()),
-                        ),
-                      ),
-                      Positioned(
-                        left: mapLeft,
-                        top: 0,
-                        width: mapWidth,
-                        height: height,
-                        child: RepaintBoundary(
-                          child: CanonicalMapArtwork(
-                            map: widget.map,
-                            isAttack: isAttack,
-                            child: AssetSvg(
-                              'assets/maps/${mapName}_map'
-                              '${isAttack ? '' : '_defense'}.svg',
-                              colorMapper: MapSvgColorMapper.forPalette(palette),
-                              fit: BoxFit.contain,
-                            ),
-                          ),
-                        ),
-                      ),
+                      _dotGridLayer,
+                      _baseMapLayer!,
                       // View cones: the map as they reveal it, shown
                       // wherever one reaches, under everything placed (as in
                       // the editor). Without a worker, the agents' own cones
@@ -550,6 +619,7 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
                                   map: widget.map,
                                   isAttack: isAttack,
                                   apertureDegrees: cuts.apertureDegrees,
+                                  repaintKey: frame,
                                 ),
                                 floor: SvgHeightMapTransform.forMap(
                                         widget.map)
@@ -603,8 +673,7 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
                         ),
                       ),
                       // Areas swept so far, under the icons they run from.
-                      for (final sweep
-                          in frame.effects.whereType<ReplaySweep>())
+                      for (final sweep in sweeps)
                         Positioned.fill(
                           child: IgnorePointer(
                             child: _steppedBack(
@@ -625,8 +694,7 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
                           ),
                         ),
                       // Guided walls, under the icons at their heads.
-                      if (frame.effects.whereType<ReplayGuidedWall>()
-                          case final walls when walls.isNotEmpty)
+                      if (walls.isNotEmpty)
                         Positioned.fill(
                           child: IgnorePointer(
                             child: CustomPaint(
@@ -645,10 +713,7 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
                         child: _UtilityLayer(
                           // How it is drawn, beyond the pieces themselves.
                           look: (isAttack, abilitySize, mapScale, height),
-                          placed: [
-                            for (final placed in widgets)
-                              if (placed is! PlacedAgentNode) placed,
-                          ],
+                          placed: nonAgentPlaced,
                           dimmed: frame.dimmed,
                           view: view,
                         ),
@@ -692,7 +757,7 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
                                       view(placed), opacityOf(placed)),
                                 ),
                           // Washed with its agent, under any stacked above.
-                          if (flashed[placed.id] case final flash?)
+                          if (flashed?[placed.id] case final flash?)
                             Positioned.fill(
                               key: ValueKey('flash-${placed.id}'),
                               child: IgnorePointer(
@@ -702,9 +767,7 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
                                       flash: flash,
                                       isAttack: isAttack,
                                       agentSize: agentSize,
-                                      neutralTeamColors: ref
-                                          .watch(strategySettingsProvider)
-                                          .useNeutralTeamColors,
+                                      neutralTeamColors: neutralTeamColors,
                                     ),
                                   ),
                                   opacityOf(placed),
@@ -712,16 +775,7 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
                               ),
                             ),
                         ],
-                      Positioned(
-                        left: mapLeft,
-                        top: 0,
-                        width: mapWidth,
-                        height: height,
-                        child: MissingMapNotice(
-                          'assets/maps/${mapName}_map'
-                          '${isAttack ? '' : '_defense'}.svg',
-                        ),
-                      ),
+                      _missingMapLayer!,
                       Positioned.fill(child: strokes!),
                     ],
                   );

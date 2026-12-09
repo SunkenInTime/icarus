@@ -124,22 +124,31 @@ class ReplayDocument {
     );
   }
 
+  late final Map<String, ReplayPlayer> _playersBySubject = {
+    for (final player in players) player.subject: player,
+  };
+
   ReplayPlayer? playerBySubject(String? subject) {
     if (subject == null) return null;
-    for (final player in players) {
-      if (player.subject == subject) return player;
-    }
-    return null;
+    return _playersBySubject[subject];
   }
 
   /// The round whose span holds [timeMs]; before the first round, the first.
   ReplayRound? roundAt(int timeMs) {
-    ReplayRound? current;
-    for (final round in rounds) {
-      if (round.startMs > timeMs) break;
-      current = round;
+    if (rounds.isEmpty) return null;
+    var low = 0;
+    var high = rounds.length - 1;
+    var found = -1;
+    while (low <= high) {
+      final mid = (low + high) >> 1;
+      if (rounds[mid].startMs <= timeMs) {
+        found = mid;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
     }
-    return current ?? (rounds.isEmpty ? null : rounds.first);
+    return found >= 0 ? rounds[found] : rounds.first;
   }
 }
 

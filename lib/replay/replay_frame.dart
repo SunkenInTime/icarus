@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:collection/collection.dart';
@@ -348,9 +349,59 @@ class ReplayFrameBuilder {
     return [for (final point in line.skip(1)) point - icon];
   }
 
+  /// Precomputed end times for each entry in [document.utility].
+  late final List<int?> _utilityEndMs = List<int?>.generate(
+    document.utility.length,
+    _computeEndOf,
+    growable: false,
+  );
+
+  /// Utility indices whose end time is bounded, in ascending index (spawnMs)
+  /// order, paired with the monotonic prefix maximum of `endMs + exitMs` so
+  /// [frameAt] locates active utilities in O(log N + active) instead of
+  /// scanning every earlier round's expired utility on every tick.
+  late final ({
+    List<int> boundedIndices,
+    List<int> prefixMaxAliveEnd,
+    List<int> unboundedIndices,
+  }) _utilitySchedule = () {
+    final boundedIndices = <int>[];
+    final prefixMaxAliveEnd = <int>[];
+    final unboundedIndices = <int>[];
+    var runningMax = -1;
+    for (var i = 0; i < document.utility.length; i++) {
+      final endMs = _utilityEndMs[i];
+      if (endMs == null) {
+        unboundedIndices.add(i);
+      } else {
+        final aliveEnd = endMs + exitMs;
+        if (aliveEnd > runningMax) runningMax = aliveEnd;
+        boundedIndices.add(i);
+        prefixMaxAliveEnd.add(runningMax);
+      }
+    }
+    return (
+      boundedIndices: boundedIndices,
+      prefixMaxAliveEnd: prefixMaxAliveEnd,
+      unboundedIndices: unboundedIndices,
+    );
+  }();
+
+  late final List<ReplayPlayer?> _cachedOwners =
+      List<ReplayPlayer?>.filled(document.utility.length, null);
+  late final Uint8List _ownerResolved = Uint8List(document.utility.length);
+
+  ReplayPlayer? _cachedOwnerOf(int index, ReplayAbilityEntry entry) {
+    if (_ownerResolved[index] == 0) {
+      _ownerResolved[index] = 1;
+      _cachedOwners[index] = ownerOf(document.utility[index], entry);
+    }
+    return _cachedOwners[index];
+  }
+
   /// When the utility at [index] comes off the map: when its actor closes,
   /// or later for a guided wall its holder keeps up. Null means never.
-  int? _endOf(int index) {
+  int? _computeEndOf(int index) {
     final endMs = document.utility[index].endMs;
     final holder = _wallHolders[index];
     if (endMs == null || holder == null) return endMs;
@@ -363,14 +414,22 @@ class ReplayFrameBuilder {
   /// sees revives) and a recorded death.
   bool isAlive(ReplayPlayer player, int timeMs, ReplayRound? round) {
     final roundStart = round?.startMs ?? 0;
+    final vitals = document.vitals[player.subject]?.at(timeMs);
+    final death = _lastDeathBefore(player.subject, timeMs);
+    return _isAliveFrom(roundStart, vitals, death);
+  }
+
+  static bool _isAliveFrom(
+    int roundStart,
+    ({int timeMs, double health, double armor})? vitals,
+    ReplayKill? death,
+  ) {
     var alive = true;
     var decidedAt = roundStart;
-    final vitals = document.vitals[player.subject]?.at(timeMs);
     if (vitals != null && vitals.timeMs >= roundStart) {
       alive = vitals.health > 0;
       decidedAt = vitals.timeMs;
     }
-    final death = _lastDeathBefore(player.subject, timeMs);
     if (death != null && death.timeMs >= decidedAt) alive = false;
     return alive;
   }
@@ -381,11 +440,14 @@ class ReplayFrameBuilder {
     ReplayPlayer player,
     int timeMs, {
     int? poseTimeMs,
+    ReplayRound? round,
   }) {
-    final round = document.roundAt(timeMs);
+    final activeRound = round ?? document.roundAt(timeMs);
     final poseTime = poseTimeMs ?? timeMs;
-    final roundStart = round?.startMs ?? 0;
-    final alive = isAlive(player, timeMs, round);
+    final roundStart = activeRound?.startMs ?? 0;
+    final vitals = document.vitals[player.subject]?.at(timeMs);
+    final death = _lastDeathBefore(player.subject, timeMs);
+    final alive = _isAliveFrom(roundStart, vitals, death);
     final track = document.movement[player.subject];
     ReplayPose? pose;
     if (track != null) {
@@ -394,13 +456,11 @@ class ReplayFrameBuilder {
         pose = track.poseAt(poseTime) ??
             track.heldPose(poseTime, notBeforeMs: roundStart);
       } else {
-        final death = _lastDeathBefore(player.subject, timeMs);
         if (death != null && death.timeMs >= roundStart) {
           pose = track.heldPose(death.timeMs, notBeforeMs: roundStart);
         }
       }
     }
-    final vitals = document.vitals[player.subject]?.at(timeMs);
     final vitalsCurrent = vitals != null && vitals.timeMs >= roundStart;
     return ReplayPlayerState(
       player: player,
@@ -412,12 +472,21 @@ class ReplayFrameBuilder {
   }
 
   ReplayKill? _lastDeathBefore(String subject, int timeMs) {
-    ReplayKill? last;
-    for (final death in _deathsBySubject[subject] ?? const []) {
-      if (death.timeMs > timeMs) break;
-      last = death;
+    final deaths = _deathsBySubject[subject];
+    if (deaths == null || deaths.isEmpty) return null;
+    var low = 0;
+    var high = deaths.length - 1;
+    var found = -1;
+    while (low <= high) {
+      final mid = (low + high) >> 1;
+      if (deaths[mid].timeMs <= timeMs) {
+        found = mid;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
     }
-    return last;
+    return found >= 0 ? deaths[found] : null;
   }
 
   static int _spikeGoneMs(ReplayRound round) => [
@@ -476,7 +545,7 @@ class ReplayFrameBuilder {
       final team = player.team;
       // Without an agent or a team there is nothing honest to draw.
       if (type == null || team == null) continue;
-      final state = playerState(player, timeMs);
+      final state = playerState(player, timeMs, round: round);
       final pose = state.pose;
       if (pose == null) continue;
       final standing = projection.toWorld(pose.position.x, pose.position.y);
@@ -555,20 +624,20 @@ class ReplayFrameBuilder {
     final dimmed = <String>{};
     final effects = <ReplayEffect>[...flashed];
     final mapScale = Maps.mapScale[projection.map] ?? 1.0;
-    for (var i = 0; i < document.utility.length; i++) {
+
+    void visitUtility(int i) {
       final utility = document.utility[i];
-      if (utility.spawnMs > timeMs) break;
-      final endMs = _endOf(i);
+      final endMs = _utilityEndMs[i];
       final active = endMs == null || timeMs < endMs;
       final leaving = !active && timeMs - endMs < exitMs;
-      if (!active && !leaving) continue;
+      if (!active && !leaving) return;
       final entry = _entries[i];
-      if (entry == null) continue;
-      final owner = ownerOf(utility, entry);
+      if (entry == null) return;
+      final owner = _cachedOwnerOf(i, entry);
       // An unknown owner among duplicate agents would be a guess at the
       // team colour; leave it out instead.
       final ownerTeam = owner?.team;
-      if (ownerTeam == null) continue;
+      if (ownerTeam == null) return;
       final isAlly = ownerTeam == perspective;
 
       if (entry.kind == ReplayUtilityKind.flight) {
@@ -582,7 +651,7 @@ class ReplayFrameBuilder {
             isAlly: isAlly,
           ));
         }
-        continue;
+        return;
       }
 
       // Where it last stood, for one that has just ended.
@@ -668,7 +737,7 @@ class ReplayFrameBuilder {
           dimmed: faint,
           isAlly: isAlly,
         ));
-        continue;
+        return;
       }
       abilities.add(placed);
       if (faint) dimmed.add(placed.id);
@@ -684,6 +753,59 @@ class ReplayFrameBuilder {
           progress: age / activationMs,
           isAlly: isAlly,
         ));
+      }
+    }
+
+    // Visit every utility spawned at or before timeMs whose alive/exit window
+    // can still cover timeMs, in exact ascending document.utility index order.
+    final (:boundedIndices, :prefixMaxAliveEnd, :unboundedIndices) =
+        _utilitySchedule;
+    var firstBounded = boundedIndices.length;
+    {
+      var low = 0;
+      var high = boundedIndices.length - 1;
+      while (low <= high) {
+        final mid = (low + high) >> 1;
+        if (prefixMaxAliveEnd[mid] > timeMs) {
+          firstBounded = mid;
+          high = mid - 1;
+        } else {
+          low = mid + 1;
+        }
+      }
+    }
+    var lastBounded = -1;
+    if (firstBounded < boundedIndices.length) {
+      var low = firstBounded;
+      var high = boundedIndices.length - 1;
+      while (low <= high) {
+        final mid = (low + high) >> 1;
+        if (document.utility[boundedIndices[mid]].spawnMs <= timeMs) {
+          lastBounded = mid;
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+    }
+
+    if (unboundedIndices.isEmpty) {
+      for (var k = firstBounded; k <= lastBounded; k++) {
+        visitUtility(boundedIndices[k]);
+      }
+    } else {
+      var b = firstBounded;
+      var u = 0;
+      while (b <= lastBounded || u < unboundedIndices.length) {
+        final hasU = u < unboundedIndices.length &&
+            document.utility[unboundedIndices[u]].spawnMs <= timeMs;
+        if (b <= lastBounded && (!hasU || boundedIndices[b] < unboundedIndices[u])) {
+          visitUtility(boundedIndices[b++]);
+        } else if (hasU) {
+          visitUtility(unboundedIndices[u++]);
+        } else {
+          break;
+        }
       }
     }
 

@@ -27,6 +27,7 @@ class ReplayConesPainter extends CustomPainter {
     required this.map,
     required this.isAttack,
     required this.apertureDegrees,
+    this.repaintKey,
   });
 
   final Iterable<ReplayConeSource> cones;
@@ -40,10 +41,16 @@ class ReplayConesPainter extends CustomPainter {
   /// The cones' spread; cuts see all the way round.
   final double apertureDegrees;
 
+  /// Optional frame identity; when two paints share the same key (e.g. a
+  /// paused replay rebuilding for UI chrome), [shouldRepaint] skips work.
+  final Object? repaintKey;
+
   static final _conePaths = Expando<Path>();
 
   /// Where a cone reaches, for [RevealedFloor] to show the revealed map.
   static final _reach = Paint()..color = const Color(0xFFFFFFFF);
+  static final _layerPaint = Paint();
+  static final _clearPaint = Paint()..blendMode = BlendMode.clear;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -54,28 +61,44 @@ class ReplayConesPainter extends CustomPainter {
     Offset toScreen(Offset source) => coordinates.coordinateToScreen(
         transform.sideWorldFromSource(source, isAttack: isAttack));
     final sourceToScreen = transform.sourceToScreen(isAttack: isAttack);
+    // Transform occluders into height-model space once per frame instead of
+    // repeating the map for every living agent's cone.
+    final sourceOccluders = occluders.isEmpty
+        ? const <VisionOccluder>[]
+        : [
+            for (final occluder in occluders)
+              switch (occluder) {
+                CircleOccluder() => occluder.map(
+                    (p) => _source(p, transform),
+                    1 / transform.scale,
+                  ),
+                LineOccluder() => occluder.map((p) => _source(p, transform)),
+              },
+          ];
+    final maxReach = _range(transform);
+    final spread = apertureDegrees * math.pi / 360;
     for (final (:aim, :cut, :sight) in cones) {
       final cone = cut?.cone;
       final origin = cut?.origin;
       if (cut == null || cone == null || origin == null) continue;
       if (cone.polygon.length < 3) continue;
       // A flashed player's cone reaches only as far as they can see.
-      final reach = _range(transform) * sight;
+      final reach = maxReach * sight;
       // Where the agent stands now, in height-model space. Smokes do not
       // move with a lagging cut, so they are judged from here.
       final standing = _source(aim.origin, transform);
       final facing =
           coordinates.rotationForSide(aim.rotation, isAttack: isAttack) -
               math.pi / 2;
-      final shadows = occluders.isEmpty
+      final shadows = sourceOccluders.isEmpty
           ? null
           : _shadows(
               standing,
               reach,
-              transform,
+              sourceOccluders,
               (
                 heading: facing,
-                spread: apertureDegrees * math.pi / 360,
+                spread: spread,
               ),
             );
       if (shadows == _blind) continue;
@@ -87,7 +110,7 @@ class ReplayConesPainter extends CustomPainter {
       final from = toScreen(origin);
       final wedge = _wedge(apex, facing, reach * scale);
       if (shadows != null) {
-        canvas.saveLayer(wedge.getBounds().inflate(1), Paint());
+        canvas.saveLayer(wedge.getBounds().inflate(1), _layerPaint);
       }
       canvas.save();
       canvas.clipPath(wedge);
@@ -106,7 +129,7 @@ class ReplayConesPainter extends CustomPainter {
       if (shadows != null) {
         canvas.save();
         canvas.transform(sourceToScreen);
-        canvas.drawPath(shadows, Paint()..blendMode = BlendMode.clear);
+        canvas.drawPath(shadows, _clearPaint);
         canvas.restore();
         canvas.restore();
       }
@@ -115,16 +138,15 @@ class ReplayConesPainter extends CustomPainter {
 
   /// The sector an agent at [apex] facing [facing] sees, out to [radius].
   Path _wedge(Offset apex, double facing, double radius) {
-    const steps = 48;
+    final rect = Rect.fromCircle(center: apex, radius: radius);
+    if (apertureDegrees >= 360) {
+      return Path()..addOval(rect);
+    }
     final aperture = apertureDegrees * math.pi / 180;
     return Path()
-      ..addPolygon([
-        apex,
-        for (var i = 0; i <= steps; i++)
-          apex +
-              Offset.fromDirection(
-                  facing - aperture / 2 + aperture * i / steps, radius),
-      ], true);
+      ..moveTo(apex.dx, apex.dy)
+      ..arcTo(rect, facing - aperture / 2, aperture, false)
+      ..close();
   }
 
   /// A view cone's reach in height-model space.
@@ -151,22 +173,28 @@ class ReplayConesPainter extends CustomPainter {
   Path? _shadows(
     Offset origin,
     double reach,
-    SvgHeightMapTransform transform,
+    List<VisionOccluder> sourceOccluders,
     ConeView view,
   ) {
-    final near = [
-      for (final occluder in occluders)
-        switch (occluder) {
-          CircleOccluder() =>
-            occluder.map((p) => _source(p, transform), 1 / transform.scale),
-          LineOccluder() => occluder.map((p) => _source(p, transform)),
-        },
-    ].where((occluder) => occluder.reaches(origin, reach)).toList();
+    final near = <VisionOccluder>[
+      for (final occluder in sourceOccluders)
+        if (occluder.reaches(origin, reach)) occluder,
+    ];
     if (near.isEmpty) return null;
     if (standsInsideSmoke(origin, near)) return _blind;
     return occluderShadows(origin, reach, near, view: view);
   }
 
   @override
-  bool shouldRepaint(ReplayConesPainter oldDelegate) => true;
+  bool shouldRepaint(ReplayConesPainter oldDelegate) {
+    if (repaintKey != null &&
+        identical(oldDelegate.repaintKey, repaintKey) &&
+        oldDelegate.isAttack == isAttack &&
+        oldDelegate.map == map &&
+        oldDelegate.apertureDegrees == apertureDegrees &&
+        identical(oldDelegate.model, model)) {
+      return false;
+    }
+    return true;
+  }
 }
