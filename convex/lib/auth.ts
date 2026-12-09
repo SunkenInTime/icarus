@@ -170,7 +170,7 @@ export async function getEffectiveFolderRoleForUser(
       await getFolderRoleForUser(ctx, current, userId),
     );
     if (bestRole === "owner") {
-      return "owner";
+      return bestRole;
     }
     const parentFolderId: Id<"folders"> | undefined = current.parentFolderId;
     if (parentFolderId === undefined) {
@@ -180,101 +180,6 @@ export async function getEffectiveFolderRoleForUser(
   }
 
   return bestRole;
-}
-
-/**
- * Per-query memoized folder and role lookup for a single user. Avoids
- * repeating folder fetches, ancestor walks, and collaborator index scans when
- * checking access across many folders or strategies in one transaction.
- */
-export class FolderAccessCache {
-  private readonly folderById = new Map<
-    Id<"folders">,
-    Promise<Doc<"folders"> | null>
-  >();
-  private readonly effectiveRoleById = new Map<
-    Id<"folders">,
-    Promise<StrategyRole | null>
-  >();
-  private readonly directRoleByFolderId?: Map<Id<"folders">, CollaboratorRole>;
-
-  constructor(
-    private readonly ctx: AnyCtx,
-    private readonly userId: Id<"users">,
-    options?: {
-      folders?: Iterable<Doc<"folders">>;
-      directFolderShares?: Iterable<Doc<"folderCollaborators">>;
-    },
-  ) {
-    if (options?.folders !== undefined) {
-      for (const folder of options.folders) {
-        this.folderById.set(folder._id, Promise.resolve(folder));
-      }
-    }
-    if (options?.directFolderShares !== undefined) {
-      this.directRoleByFolderId = new Map();
-      for (const share of options.directFolderShares) {
-        const previous = this.directRoleByFolderId.get(share.folderId);
-        this.directRoleByFolderId.set(
-          share.folderId,
-          previous === undefined
-            ? share.role
-            : higherCollaboratorRole(previous, share.role),
-        );
-      }
-    }
-  }
-
-  getFolder(folderId: Id<"folders">): Promise<Doc<"folders"> | null> {
-    const cached = this.folderById.get(folderId);
-    if (cached !== undefined) return cached;
-    const promise = this.ctx.db.get(folderId);
-    this.folderById.set(folderId, promise);
-    return promise;
-  }
-
-  getEffectiveRoleForFolder(
-    folder: Doc<"folders">,
-  ): Promise<StrategyRole | null> {
-    this.folderById.set(folder._id, Promise.resolve(folder));
-    return this.getEffectiveRole(folder._id, folder);
-  }
-
-  getEffectiveRole(
-    folderId: Id<"folders">,
-    knownFolder?: Doc<"folders">,
-  ): Promise<StrategyRole | null> {
-    const cached = this.effectiveRoleById.get(folderId);
-    if (cached !== undefined) return cached;
-    const promise = (async (): Promise<StrategyRole | null> => {
-      const folder = knownFolder ?? (await this.getFolder(folderId));
-      if (folder === null) return null;
-      if (folder.ownerId === this.userId) {
-        return "owner";
-      }
-      const directRole: StrategyRole | null =
-        this.directRoleByFolderId !== undefined
-          ? (this.directRoleByFolderId.get(folder._id) ?? null)
-          : await getFolderRoleForUser(this.ctx, folder, this.userId);
-      if (folder.parentFolderId === undefined) {
-        return directRole;
-      }
-      const parentRole = await this.getEffectiveRole(folder.parentFolderId);
-      return higherRole(directRole, parentRole);
-    })();
-    this.effectiveRoleById.set(folderId, promise);
-    return promise;
-  }
-
-  async strategyFolderOpenTo(
-    strategy: Doc<"strategies">,
-  ): Promise<Doc<"folders"> | null> {
-    if (strategy.folderId === undefined) return null;
-    const folder = await this.getFolder(strategy.folderId);
-    if (folder === null) return null;
-    const role = await this.getEffectiveRole(folder._id, folder);
-    return role === null ? null : folder;
-  }
 }
 
 /**
@@ -302,7 +207,7 @@ export async function getEffectiveStrategyRoleForUser(
 ): Promise<StrategyRole | null> {
   let bestRole = await getStrategyRoleForUser(ctx, strategy, userId);
   if (bestRole === "owner") {
-    return "owner";
+    return bestRole;
   }
 
   if (strategy.folderId !== undefined) {
