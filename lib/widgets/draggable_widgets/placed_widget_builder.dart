@@ -117,10 +117,8 @@ class _PlacedWidgetBuilderState extends ConsumerState<PlacedWidgetBuilder> {
   @override
   Widget build(BuildContext context) {
     final coordinateSystem = CoordinateSystem.instance;
-    final currentMap =
-        ref.watch(mapProvider.select((state) => state.currentMap));
-    final mapScale = Maps.mapScale[currentMap] ?? 1.0;
-    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
+    final (mapScale, isAttack) = ref.watch(mapProvider.select(
+        (map) => (Maps.mapScale[map.currentMap] ?? 1.0, map.isAttack)));
 
     final strategySettings = ref.watch(strategySettingsProvider);
     final agentSize = strategySettings.agentSize;
@@ -612,17 +610,20 @@ class _AgentListState extends ConsumerState<_AgentList> {
             id: agent.id,
             kind: SelectableKind.agent,
             child: switch (agent) {
-              PlacedAgent() => () {
-                  final pos = screenPositionForWidget(
+              PlacedAgent() => Positioned(
+                  key: ValueKey(agent.id),
+                  left: screenPositionForWidget(
                     widget: agent,
                     coordinateSystem: widget.coordinateSystem,
                     agentSize: widget.agentSize,
                     isAttack: isAttack,
-                  );
-                  return Positioned(
-                    key: ValueKey(agent.id),
-                    left: pos.dx,
-                    top: pos.dy,
+                  ).dx,
+                  top: screenPositionForWidget(
+                    widget: agent,
+                    coordinateSystem: widget.coordinateSystem,
+                    agentSize: widget.agentSize,
+                    isAttack: isAttack,
+                  ).dy,
                   child: CanvasDraggable<PlacedWidget>(
                     dot: agent.position +
                         CoordinateSystem.virtualToWorld(storedAgentAnchor),
@@ -702,8 +703,7 @@ class _AgentListState extends ConsumerState<_AgentList> {
                       weapon: agent.weapon,
                     ),
                   ),
-                );
-                }(),
+                ),
               PlacedViewConeAgent() => PlacedViewConeAgentWidget(
                   key: ValueKey(agent.id),
                   agent: agent,
@@ -928,11 +928,9 @@ class _ViewConeUtilityList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final utilities =
         ref.watch(utilityProvider).where(PageLayering.isViewConeUtility);
-    final currentMap =
-        ref.watch(mapProvider.select((state) => state.currentMap));
-    final mapScale = Maps.mapScale[currentMap] ?? 1.0;
+    final (mapScale, isAttack) = ref.watch(mapProvider.select(
+        (map) => (Maps.mapScale[map.currentMap] ?? 1.0, map.isAttack)));
     final settings = ref.watch(strategySettingsProvider);
-    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
 
     return Stack(
       clipBehavior: Clip.none,

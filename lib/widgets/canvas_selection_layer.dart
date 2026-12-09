@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +12,7 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/const/shortcut_info.dart';
 import 'package:icarus/providers/canvas_clipboard_provider.dart';
+import 'package:icarus/providers/canvas_resize_provider.dart';
 import 'package:icarus/providers/canvas_selection_provider.dart';
 import 'package:icarus/providers/caption_card_provider.dart';
 import 'package:icarus/providers/drawing_provider.dart';
@@ -112,10 +114,8 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
   final _focus = FocusNode(debugLabel: 'strategy-canvas', skipTraversal: true);
 
   /// The box being drawn, in canvas coordinates, while a drag lasts, and
-  /// the corner it is drawn from. Driven through a [ValueNotifier] so pointer
-  /// moves during a marquee drag repaint only the box overlay without
-  /// rebuilding [CanvasSelectionLayer].
-  final _boxNotifier = ValueNotifier<Rect?>(null);
+  /// the corner it is drawn from.
+  final _box = ValueNotifier<Rect?>(null);
   Offset? _boxOrigin;
   bool _boxAdds = false;
 
@@ -146,7 +146,7 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
     // A drag the canvas leaves mid-way (the editor closed) is dropped, not
     // left drawn where it had carried its items.
     if (_dragPointer != null) scheduleMicrotask(() => _groupDrag.set(null));
-    _boxNotifier.dispose();
+    _box.dispose();
     _focus.dispose();
     super.dispose();
   }
@@ -187,9 +187,9 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
       _moveLineUpEnds(Offset.zero);
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.escape && _boxNotifier.value != null) {
+    if (key == LogicalKeyboardKey.escape && _box.value != null) {
       // Escape drops the box being drawn; the selection stays as it was.
-      _boxNotifier.value = null;
+      _box.value = null;
       setState(() => _boxOrigin = null);
       return KeyEventResult.handled;
     }
@@ -280,7 +280,7 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
 
   void _onBoxStart(DragStartDetails details) {
     _boxAdds = _shiftHeld;
-    setState(() => _boxOrigin = details.localPosition);
+    _boxOrigin = details.localPosition;
   }
 
   void _onBoxUpdate(DragUpdateDetails details) {
@@ -290,15 +290,13 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
     // only because nothing else wanted it is still a click.
     if (!_pressBecameDrag) _teachOnce();
     _pressBecameDrag = true;
-    _boxNotifier.value = Rect.fromPoints(origin, details.localPosition);
+    _box.value = Rect.fromPoints(origin, details.localPosition);
   }
 
   void _onBoxEnd(DragEndDetails details) {
-    final box = _boxNotifier.value;
-    _boxNotifier.value = null;
-    if (_boxOrigin != null) {
-      setState(() => _boxOrigin = null);
-    }
+    final box = _box.value;
+    _box.value = null;
+    setState(() => _boxOrigin = null);
     if (box == null) return;
     final found = _itemsIn(box);
     final selection = ref.read(canvasSelectionProvider.notifier);
@@ -306,10 +304,8 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
   }
 
   void _onBoxCancel() {
-    _boxNotifier.value = null;
-    if (_boxOrigin != null) {
-      setState(() => _boxOrigin = null);
-    }
+    _box.value = null;
+    setState(() => _boxOrigin = null);
   }
 
   /// What [box] selects: everything it touches as drawn. An item counts
@@ -392,13 +388,7 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
 
   bool get _isAttack => ref.read(mapProvider).isAttack;
 
-  /// Where a point stored in world coordinates is drawn on the canvas.
-  /// Drawings are stored attack side up and turned with the map.
-  Offset _drawn(Offset world) {
-    final coordinates = CoordinateSystem.instance;
-    final attack = coordinates.coordinateToScreen(world);
-    return _isAttack ? attack : _flip(attack, coordinates.playAreaSize);
-  }
+  Offset _drawn(Offset world) => _drawnOnCanvas(world, isAttack: _isAttack);
 
   /// The world point drawn at [onCanvas].
   Offset _stored(Offset onCanvas) {
@@ -407,10 +397,6 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
         _isAttack ? onCanvas : _flip(onCanvas, coordinates.playAreaSize);
     return coordinates.screenToCoordinate(attack);
   }
-
-  /// The defense side is the attack layout turned half a circle.
-  static Offset _flip(Offset point, Size canvas) =>
-      canvas.bottomRight(Offset.zero) - point;
 
   void _onPointerDown(PointerDownEvent event) {
     // The canvas takes the keyboard, except from a text item, which takes it
@@ -821,17 +807,10 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
                   // map, which moves.
                   IgnorePointer(ignoring: panHeld, child: widget.child),
                   const Positioned.fill(
-                    child: IgnorePointer(
-                      child: _SelectedDrawingsOverlay(),
-                    ),
+                    child: IgnorePointer(child: _SelectedDrawingsOverlay()),
                   ),
                   Positioned.fill(
-                    child: IgnorePointer(
-                      child: _SelectionBoxOverlay(
-                        active: _boxOrigin != null,
-                        boxListenable: _boxNotifier,
-                      ),
-                    ),
+                    child: IgnorePointer(child: _SelectionBoxOverlay(_box)),
                   ),
                 ],
               ),
@@ -843,8 +822,20 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
   }
 }
 
-/// Outlines selected drawings in their own [ConsumerWidget] so zoom ticks,
-/// group drags, and drawing updates do not rebuild [CanvasSelectionLayer].
+/// Where a point stored in world coordinates is drawn on the canvas.
+/// Drawings are stored attack side up and turned with the map.
+Offset _drawnOnCanvas(Offset world, {required bool isAttack}) {
+  final coordinates = CoordinateSystem.instance;
+  final attack = coordinates.coordinateToScreen(world);
+  return isAttack ? attack : _flip(attack, coordinates.playAreaSize);
+}
+
+/// The defense side is the attack layout turned half a circle.
+Offset _flip(Offset point, Size canvas) =>
+    canvas.bottomRight(Offset.zero) - point;
+
+/// The selected drawings' extents on the canvas. Drawings are painted, not
+/// laid out, so their outline is drawn here rather than by the item.
 class _SelectedDrawingsOverlay extends ConsumerWidget {
   const _SelectedDrawingsOverlay();
 
@@ -852,63 +843,45 @@ class _SelectedDrawingsOverlay extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final ids = ref.watch(selectedDrawingIdsProvider);
     if (ids.isEmpty) return const SizedBox.shrink();
-    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
+    ref.watch(canvasResizeProvider);
+    final isAttack = ref.watch(mapProvider.select((map) => map.isAttack));
+    // They follow a drag of the selection, as the drawings do.
     final drag = ref.watch(canvasGroupDragProvider);
-    final zoom = ref.watch(screenZoomProvider);
-    final elements = ref.watch(drawingProvider.select((state) => state.elements));
     final coordinates = CoordinateSystem.instance;
-    final playArea = coordinates.playAreaSize;
-
-    Offset drawn(Offset world) {
-      final point = coordinates.coordinateToScreen(world);
-      return isAttack
-          ? point
-          : Offset(playArea.width - point.dx, playArea.height - point.dy);
-    }
-
     final outlines = [
-      for (final drawing in elements)
+      for (final drawing in ref.watch(drawingProvider).elements)
         if (ids.contains(drawing.id))
           if (drawing.boundingBox case final bounds?)
-            Rect.fromPoints(drawn(bounds.min), drawn(bounds.max))
-                .inflate(coordinates.scale(drawing.thickness) / 2)
-                .shift(
+            Rect.fromPoints(
+              _drawnOnCanvas(bounds.min, isAttack: isAttack),
+              _drawnOnCanvas(bounds.max, isAttack: isAttack),
+            ).inflate(coordinates.scale(drawing.thickness) / 2).shift(
                   drag != null && drag.ids.contains(drawing.id)
                       ? drag.by
                       : Offset.zero,
                 ),
     ];
     return CustomPaint(
-      painter: _SelectedDrawingsPainter(outlines: outlines, zoom: zoom),
+      painter: _SelectedDrawingsPainter(
+        outlines: outlines,
+        zoom: ref.watch(screenZoomProvider),
+      ),
     );
   }
 }
 
-/// Paints the active marquee selection box in isolation from
-/// [CanvasSelectionLayer], watching [screenZoomProvider] only while a drag is
-/// active and repainting directly via [CustomPainter.repaint] with zero widget
-/// rebuilds per pointer move.
-class _SelectionBoxOverlay extends StatelessWidget {
-  const _SelectionBoxOverlay({
-    required this.active,
-    required this.boxListenable,
-  });
+class _SelectionBoxOverlay extends ConsumerWidget {
+  const _SelectionBoxOverlay(this.box);
 
-  final bool active;
-  final ValueNotifier<Rect?> boxListenable;
+  final ValueListenable<Rect?> box;
 
   @override
-  Widget build(BuildContext context) {
-    if (!active) return const SizedBox.shrink();
-    return Consumer(
-      builder: (context, ref, _) => CustomPaint(
+  Widget build(BuildContext context, WidgetRef ref) => CustomPaint(
         painter: _SelectionBoxPainter(
-          boxListenable: boxListenable,
+          box: box,
           zoom: ref.watch(screenZoomProvider),
         ),
-      ),
-    );
-  }
+      );
 }
 
 /// Outlines the selected drawings the way [EditorItemOutline] outlines a
@@ -951,17 +924,15 @@ class _SelectedDrawingsPainter extends CustomPainter {
 }
 
 class _SelectionBoxPainter extends CustomPainter {
-  _SelectionBoxPainter({
-    required this.boxListenable,
-    required this.zoom,
-  }) : super(repaint: boxListenable);
+  _SelectionBoxPainter({required this.box, required this.zoom})
+      : super(repaint: box);
 
-  final ValueNotifier<Rect?> boxListenable;
+  final ValueListenable<Rect?> box;
   final double zoom;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final box = boxListenable.value;
+    final box = this.box.value;
     if (box == null) return;
     final violet = Settings.tacticalVioletTheme.primary;
     canvas.drawRect(box, Paint()..color = violet.withValues(alpha: 0.12));
@@ -977,8 +948,7 @@ class _SelectionBoxPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SelectionBoxPainter oldDelegate) =>
-      !identical(boxListenable, oldDelegate.boxListenable) ||
-      zoom != oldDelegate.zoom;
+      box != oldDelegate.box || zoom != oldDelegate.zoom;
 }
 
 /// Drags the selection from a press on one of its items. It competes like
