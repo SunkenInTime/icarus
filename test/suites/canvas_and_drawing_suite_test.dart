@@ -18,6 +18,7 @@ import '../custom_rectangle_without_size_cases.dart' as c_13;
 import '../custom_shape_color_cases.dart' as c_14;
 import '../custom_shape_indicator_cases.dart' as c_15;
 import '../drawing_crosses_cases.dart' as c_16;
+import '../drawing_layers_cases.dart' as c_22;
 import '../drawing_merge_path_cases.dart' as c_17;
 import '../drawing_mode_switch_cases.dart' as c_18;
 import '../drawing_provider_cases.dart' as c_19;
@@ -53,6 +54,7 @@ void main() {
   suiteGroup('custom_shape_color', c_14.main);
   suiteGroup('custom_shape_indicator', c_15.main);
   suiteGroup('drawing_crosses', c_16.main);
+  suiteGroup('drawing_layers', c_22.main);
   suiteGroup('drawing_merge_path', c_17.main);
   suiteGroup('drawing_mode_switch', c_18.main);
   suiteGroup('drawing_provider', c_19.main);
