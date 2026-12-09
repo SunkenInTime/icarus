@@ -35,6 +35,7 @@ class ReplayDrawing extends ChangeNotifier {
   /// The pen of [_current], when it is a freehand stroke.
   FreehandPen? _pen;
   int _revision = 0;
+  int _strokesRevision = 0;
   int _timeMs;
 
   /// Whether a drag on the map draws or erases rather than pans.
@@ -51,6 +52,10 @@ class ReplayDrawing extends ChangeNotifier {
 
   /// Changes whenever what is drawn changes, for the painter.
   int get revision => _revision;
+
+  /// Changes only when [strokes] (or their screen paths) change, never while
+  /// [current] is being extended.
+  int get strokesRevision => _strokesRevision;
 
   /// Takes the pen out, pausing playback, or puts it away; with the eraser
   /// out, swaps it for the pen. Strokes stay either way.
@@ -199,6 +204,7 @@ class ReplayDrawing extends ChangeNotifier {
       default:
         break;
     }
+    _strokesRevision++;
     _changed();
   }
 
@@ -210,11 +216,15 @@ class ReplayDrawing extends ChangeNotifier {
     _strokes.removeWhere(
       (stroke) => isNearDrawing(stroke, point, Settings.erasingSize),
     );
-    if (_strokes.length != before) _changed();
+    if (_strokes.length != before) {
+      _strokesRevision++;
+      _changed();
+    }
   }
 
   void clear() {
     if (_strokes.isEmpty && _current == null) return;
+    if (_strokes.isNotEmpty) _strokesRevision++;
     _strokes.clear();
     _current = null;
     _changed();
@@ -226,6 +236,7 @@ class ReplayDrawing extends ChangeNotifier {
     for (final stroke in [..._strokes, if (_current != null) _current!]) {
       if (stroke is FreeDrawing) stroke.rebuildPath(coordinates);
     }
+    _strokesRevision++;
     _revision++;
   }
 
@@ -241,6 +252,7 @@ class ReplayDrawing extends ChangeNotifier {
       if (!_active && _strokes.isEmpty && _current == null) return;
       _active = false;
       _erasing = false;
+      if (_strokes.isNotEmpty) _strokesRevision++;
       _strokes.clear();
       _current = null;
       _changed();

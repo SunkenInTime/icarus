@@ -293,30 +293,27 @@ class FreeDrawing extends DrawingElement with HiveObjectMixin {
     }
 
     final path = Path();
-    final screenPoints = listOfPoints
-        .map((p) => coordinateSystem.coordinateToScreen(p))
-        .toList();
+    Offset previousPoint = coordinateSystem.coordinateToScreen(listOfPoints[0]);
+    path.moveTo(previousPoint.dx, previousPoint.dy);
 
-    path.moveTo(screenPoints[0].dx, screenPoints[0].dy);
-
-    Offset? previousPoint;
-    for (int i = 0; i < screenPoints.length; i++) {
-      final current = screenPoints[i];
-
-      if (i != 0 && previousPoint != null) {
-        double midX = (previousPoint.dx + current.dx) / 2;
-        double midY = (previousPoint.dy + current.dy) / 2;
-        if (i == 1) {
-          path.lineTo(midX, midY);
-        } else {
-          path.quadraticBezierTo(
-              previousPoint.dx, previousPoint.dy, midX, midY);
-        }
+    for (int i = 1; i < listOfPoints.length; i++) {
+      final current = coordinateSystem.coordinateToScreen(listOfPoints[i]);
+      final midX = (previousPoint.dx + current.dx) / 2;
+      final midY = (previousPoint.dy + current.dy) / 2;
+      if (i == 1) {
+        path.lineTo(midX, midY);
+      } else {
+        path.quadraticBezierTo(
+          previousPoint.dx,
+          previousPoint.dy,
+          midX,
+          midY,
+        );
       }
       previousPoint = current;
     }
 
-    path.lineTo(previousPoint!.dx, previousPoint.dy);
+    path.lineTo(previousPoint.dx, previousPoint.dy);
 
     _path = path;
   }

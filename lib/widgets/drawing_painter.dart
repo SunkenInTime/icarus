@@ -1,5 +1,6 @@
 
-import 'package:dash_painter/dash_painter.dart';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/agents.dart';
@@ -47,15 +48,18 @@ class _InteractivePainterState extends ConsumerState<InteractivePainter> {
   Widget build(BuildContext context) {
     CoordinateSystem coordinateSystem = CoordinateSystem.instance;
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      // During screenshots we already rebuild paths explicitly; avoid racing with capture
-      if (!coordinateSystem.isScreenshot &&
-          _previousSize != coordinateSystem.effectiveSize) {
-        ref.read(drawingProvider.notifier).rebuildAllPaths(coordinateSystem);
-        _previousSize = coordinateSystem.effectiveSize;
-      }
-    });
-    DrawingState drawingState = ref.watch(drawingProvider);
+    if (!coordinateSystem.isScreenshot &&
+        _previousSize != coordinateSystem.effectiveSize) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        // During screenshots we already rebuild paths explicitly; avoid racing with capture
+        if (!mounted) return;
+        if (!coordinateSystem.isScreenshot &&
+            _previousSize != coordinateSystem.effectiveSize) {
+          ref.read(drawingProvider.notifier).rebuildAllPaths(coordinateSystem);
+          _previousSize = coordinateSystem.effectiveSize;
+        }
+      });
+    }
     final penState = ref.watch(penProvider);
     final currentMap =
         ref.watch(mapProvider.select((state) => state.currentMap));
@@ -63,20 +67,6 @@ class _InteractivePainterState extends ConsumerState<InteractivePainter> {
         widget.mapScaleOverride ?? (Maps.mapScale[currentMap] ?? 1.0);
     final bool isAttack = widget.isAttackOverride ??
         ref.watch(mapProvider.select((state) => state.isAttack));
-
-    // Selected drawings follow a drag of the selection. This layer is turned
-    // with the map on defense, so the drag's direction turns too.
-    final groupDrag = ref.watch(canvasGroupDragProvider);
-    final shiftedIds = groupDrag?.ids ?? const <String>{};
-    CustomPainter drawingPainter = DrawingPainter(
-        updateCounter: drawingState.updateCounter,
-        coordinateSystem: coordinateSystem,
-        elements: drawingState.elements,
-        currentLine: drawingState.currentElement,
-        shiftedIds: shiftedIds,
-        shift: isAttack
-            ? groupDrag?.by ?? Offset.zero
-            : -(groupDrag?.by ?? Offset.zero));
 
     final currentInteractionState = ref.watch(interactionStateProvider);
 
@@ -229,9 +219,59 @@ class _InteractivePainterState extends ConsumerState<InteractivePainter> {
             },
             child: Stack(
               children: [
+                // Committed strokes stay raster-cached in their own
+                // RepaintBoundary while an active stroke is being drawn.
                 Positioned.fill(
-                  child: CustomPaint(
-                    painter: drawingPainter,
+                  child: RepaintBoundary(
+                    child: Consumer(
+                      builder: (context, ref, _) {
+                        final (elements, committedCounter) = ref.watch(
+                          drawingProvider.select(
+                            (state) => (state.elements, state.committedCounter),
+                          ),
+                        );
+                        // Selected drawings follow a drag of the selection.
+                        // This layer is turned with the map on defense, so the
+                        // drag's direction turns too.
+                        final groupDrag = ref.watch(canvasGroupDragProvider);
+                        final shiftedIds = groupDrag?.ids ?? const <String>{};
+                        return CustomPaint(
+                          painter: DrawingPainter(
+                            updateCounter: committedCounter,
+                            coordinateSystem: coordinateSystem,
+                            elements: elements,
+                            currentLine: null,
+                            shiftedIds: shiftedIds,
+                            shift: isAttack
+                                ? groupDrag?.by ?? Offset.zero
+                                : -(groupDrag?.by ?? Offset.zero),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                Positioned.fill(
+                  child: Consumer(
+                    builder: (context, ref, _) {
+                      final (currentElement, updateCounter) = ref.watch(
+                        drawingProvider.select(
+                          (state) =>
+                              (state.currentElement, state.updateCounter),
+                        ),
+                      );
+                      if (currentElement == null) {
+                        return const SizedBox.shrink();
+                      }
+                      return CustomPaint(
+                        painter: DrawingPainter(
+                          updateCounter: updateCounter,
+                          coordinateSystem: coordinateSystem,
+                          elements: const [],
+                          currentLine: currentElement,
+                        ),
+                      );
+                    },
                   ),
                 ),
                 Consumer(
@@ -275,12 +315,46 @@ class _InteractivePainterState extends ConsumerState<InteractivePainter> {
                 ),
                 Positioned.fill(
                   child: IgnorePointer(
-                    child: TraversalTimeOverlay(
-                      coordinateSystem: coordinateSystem,
-                      mapScale: mapScale,
-                      isAttack: isAttack,
-                      elements: drawingState.elements,
-                      currentLine: drawingState.currentElement,
+                    child: Consumer(
+                      builder: (context, ref, _) {
+                        final (elements, _) = ref.watch(
+                          drawingProvider.select(
+                            (state) => (state.elements, state.committedCounter),
+                          ),
+                        );
+                        return TraversalTimeOverlay(
+                          coordinateSystem: coordinateSystem,
+                          mapScale: mapScale,
+                          isAttack: isAttack,
+                          elements: elements,
+                          currentLine: null,
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Consumer(
+                      builder: (context, ref, _) {
+                        final (currentElement, _) = ref.watch(
+                          drawingProvider.select(
+                            (state) =>
+                                (state.currentElement, state.updateCounter),
+                          ),
+                        );
+                        if (currentElement == null ||
+                            !showsTraversalTime(currentElement)) {
+                          return const SizedBox.shrink();
+                        }
+                        return TraversalTimeOverlay(
+                          coordinateSystem: coordinateSystem,
+                          mapScale: mapScale,
+                          isAttack: isAttack,
+                          elements: const [],
+                          currentLine: currentElement,
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -515,6 +589,14 @@ Offset? _traversalAnchor(DrawingElement element) {
 }
 
 class DrawingPainter extends CustomPainter {
+  static final _freeDashedPathCache =
+      Expando<({double space, Path dashed})>('freeDashedPath');
+  static final _lineDashedPathCache =
+      Expando<({Offset start, Offset end, double space, Path dashed})>(
+          'lineDashedPath');
+  static final _rectDashedPathCache =
+      Expando<({Rect rect, double space, Path dashed})>('rectDashedPath');
+
   final CoordinateSystem coordinateSystem;
   final List<DrawingElement> elements;
   final DrawingElement? currentLine;
@@ -534,6 +616,111 @@ class DrawingPainter extends CustomPainter {
     this.shift = Offset.zero,
   });
 
+  static Path _buildDashedPath(Path source, double space) {
+    if (space <= 0) return source;
+    final partLength = space * 2;
+    final dashed = Path();
+    for (final pm in source.computeMetrics()) {
+      final count = pm.length ~/ partLength;
+      for (int i = 0; i < count; i++) {
+        final start = partLength * i;
+        dashed.addPath(pm.extractPath(start, start + space), Offset.zero);
+      }
+      final tail = pm.length % partLength;
+      if (tail > 0) {
+        dashed.addPath(
+          pm.extractPath(pm.length - tail, pm.length),
+          Offset.zero,
+        );
+      }
+    }
+    return dashed;
+  }
+
+  static Path _buildDashedLinePath(Offset start, Offset end, double space) {
+    if (space <= 0) {
+      return Path()
+        ..moveTo(start.dx, start.dy)
+        ..lineTo(end.dx, end.dy);
+    }
+    final dx = end.dx - start.dx;
+    final dy = end.dy - start.dy;
+    final length = math.sqrt(dx * dx + dy * dy);
+    if (length <= 0) return Path();
+
+    final ux = dx / length;
+    final uy = dy / length;
+    final partLength = space * 2;
+    final count = length ~/ partLength;
+    final dashed = Path();
+    for (int i = 0; i < count; i++) {
+      final segStart = partLength * i;
+      final segEnd = segStart + space;
+      dashed.moveTo(start.dx + ux * segStart, start.dy + uy * segStart);
+      dashed.lineTo(start.dx + ux * segEnd, start.dy + uy * segEnd);
+    }
+    final tail = length % partLength;
+    if (tail > 0) {
+      final tailStart = length - tail;
+      dashed.moveTo(start.dx + ux * tailStart, start.dy + uy * tailStart);
+      dashed.lineTo(end.dx, end.dy);
+    }
+    return dashed;
+  }
+
+  static Path _cachedFreeDashedPath(Path source, double space) {
+    final cached = _freeDashedPathCache[source];
+    if (cached != null && cached.space == space) return cached.dashed;
+    final dashed = _buildDashedPath(source, space);
+    _freeDashedPathCache[source] = (space: space, dashed: dashed);
+    return dashed;
+  }
+
+  static Path _cachedLineDashedPath(
+    Line line,
+    Offset start,
+    Offset end,
+    double space,
+  ) {
+    final cached = _lineDashedPathCache[line];
+    if (cached != null &&
+        cached.start == start &&
+        cached.end == end &&
+        cached.space == space) {
+      return cached.dashed;
+    }
+    final dashed = _buildDashedLinePath(start, end, space);
+    _lineDashedPathCache[line] = (
+      start: start,
+      end: end,
+      space: space,
+      dashed: dashed,
+    );
+    return dashed;
+  }
+
+  static Path _cachedRectDashedPath(
+    DrawingElement element,
+    Rect screenRect,
+    double space, {
+    required bool isOval,
+  }) {
+    final cached = _rectDashedPathCache[element];
+    if (cached != null && cached.rect == screenRect && cached.space == space) {
+      return cached.dashed;
+    }
+    final source = isOval
+        ? (Path()..addOval(screenRect))
+        : (Path()..addRect(screenRect));
+    final dashed = _buildDashedPath(source, space);
+    _rectDashedPathCache[element] = (
+      rect: screenRect,
+      space: space,
+      dashed: dashed,
+    );
+    return dashed;
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
@@ -542,6 +729,7 @@ class DrawingPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round
       ..isAntiAlias = true
       ..strokeCap = StrokeCap.round;
+    final double dashSpace = coordinateSystem.scale(10);
 
     void drawArrow(
       Canvas canvas,
@@ -568,11 +756,15 @@ class DrawingPainter extends CustomPainter {
       final screenEndOffset = coordinateSystem.coordinateToScreen(line.lineEnd);
 
       if (line.isDotted) {
-        final space = coordinateSystem.scale(10);
-        final linePath = Path()
-          ..moveTo(screenStartOffset.dx, screenStartOffset.dy)
-          ..lineTo(screenEndOffset.dx, screenEndOffset.dy);
-        DashPainter(span: space, step: space).paint(canvas, linePath, paint);
+        canvas.drawPath(
+          _cachedLineDashedPath(
+            line,
+            screenStartOffset,
+            screenEndOffset,
+            dashSpace,
+          ),
+          paint,
+        );
       } else {
         canvas.drawLine(screenStartOffset, screenEndOffset, paint);
       }
@@ -596,11 +788,34 @@ class DrawingPainter extends CustomPainter {
       );
 
       if (ellipse.isDotted) {
-        final space = coordinateSystem.scale(10);
-        final ovalPath = Path()..addOval(screenRect);
-        DashPainter(span: space, step: space).paint(canvas, ovalPath, paint);
+        canvas.drawPath(
+          _cachedRectDashedPath(ellipse, screenRect, dashSpace, isOval: true),
+          paint,
+        );
       } else {
         canvas.drawOval(screenRect, paint);
+      }
+    }
+
+    void paintRectangle(Canvas canvas, Paint paint, RectangleDrawing rectangle) {
+      paint.strokeWidth = coordinateSystem.scale(rectangle.thickness);
+      final screenRect = Rect.fromPoints(
+        coordinateSystem.coordinateToScreen(rectangle.start),
+        coordinateSystem.coordinateToScreen(rectangle.end),
+      );
+
+      if (rectangle.isDotted) {
+        canvas.drawPath(
+          _cachedRectDashedPath(
+            rectangle,
+            screenRect,
+            dashSpace,
+            isOval: false,
+          ),
+          paint,
+        );
+      } else {
+        canvas.drawRect(screenRect, paint);
       }
     }
 
@@ -609,20 +824,7 @@ class DrawingPainter extends CustomPainter {
       if (element is Line) {
         paintLine(canvas, paint, element);
       } else if (element is RectangleDrawing) {
-        final rectangle = element;
-        paint.strokeWidth = coordinateSystem.scale(rectangle.thickness);
-        final screenRect = Rect.fromPoints(
-          coordinateSystem.coordinateToScreen(rectangle.start),
-          coordinateSystem.coordinateToScreen(rectangle.end),
-        );
-
-        if (rectangle.isDotted) {
-          final space = coordinateSystem.scale(10);
-          final rectPath = Path()..addRect(screenRect);
-          DashPainter(span: space, step: space).paint(canvas, rectPath, paint);
-        } else {
-          canvas.drawRect(screenRect, paint);
-        }
+        paintRectangle(canvas, paint, element);
       } else if (element is EllipseDrawing) {
         paintEllipse(canvas, paint, element);
       } else if (element is FreeDrawing) {
@@ -632,9 +834,10 @@ class DrawingPainter extends CustomPainter {
         if (points.length < 2) return;
 
         if (freeDrawing.isDotted) {
-          final space = coordinateSystem.scale(10);
-          DashPainter(span: space, step: space)
-              .paint(canvas, freeDrawing.path, paint);
+          canvas.drawPath(
+            _cachedFreeDashedPath(freeDrawing.path, dashSpace),
+            paint,
+          );
         } else {
           canvas.drawPath(freeDrawing.path, paint);
         }
@@ -669,10 +872,10 @@ class DrawingPainter extends CustomPainter {
         paint.strokeWidth = coordinateSystem.scale(drawingElement.thickness);
 
         if (drawingElement.isDotted) {
-          final space = coordinateSystem.scale(10);
-
-          DashPainter(span: space, step: space)
-              .paint(canvas, drawingElement.path, paint);
+          canvas.drawPath(
+            _buildDashedPath(drawingElement.path, dashSpace),
+            paint,
+          );
         } else {
           canvas.drawPath(drawingElement.path, paint);
         }
@@ -688,20 +891,7 @@ class DrawingPainter extends CustomPainter {
       } else if (currentLine is Line) {
         paintLine(canvas, paint, currentLine as Line);
       } else if (currentLine is RectangleDrawing) {
-        final rectangle = currentLine as RectangleDrawing;
-        paint.strokeWidth = coordinateSystem.scale(rectangle.thickness);
-        final screenRect = Rect.fromPoints(
-          coordinateSystem.coordinateToScreen(rectangle.start),
-          coordinateSystem.coordinateToScreen(rectangle.end),
-        );
-
-        if (rectangle.isDotted) {
-          final space = coordinateSystem.scale(10);
-          final rectPath = Path()..addRect(screenRect);
-          DashPainter(span: space, step: space).paint(canvas, rectPath, paint);
-        } else {
-          canvas.drawRect(screenRect, paint);
-        }
+        paintRectangle(canvas, paint, currentLine as RectangleDrawing);
       } else if (currentLine is EllipseDrawing) {
         paintEllipse(canvas, paint, currentLine as EllipseDrawing);
       }
