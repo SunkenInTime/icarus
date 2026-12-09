@@ -32,20 +32,6 @@ class AssetSvg extends StatelessWidget {
   final ColorFilter? colorFilter;
   final String? semanticsLabel;
 
-  /// Pre-compiles [assetName] into `flutter_svg`'s cache so the first
-  /// [AssetSvg] build renders immediately without a blank placeholder frame.
-  static Future<void> precache(
-    BuildContext context,
-    String assetName, {
-    ColorMapper? colorMapper,
-  }) async {
-    final loader = _WaitingSvgLoader(assetName, colorMapper: colorMapper);
-    await svg.cache.putIfAbsent(
-      loader.cacheKey(context),
-      () => loader.loadBytes(context),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return SvgPicture(

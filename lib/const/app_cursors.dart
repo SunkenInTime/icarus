@@ -30,30 +30,26 @@ Future<CustomMouseCursor?> iconCursor(
 }
 
 Future<void> initializeShapeRotationCursors() async {
-  final results = await Future.wait([
-    iconCursor(
-      Icons.rotate_right_rounded,
-      size: 24,
-      hotX: 12,
-      hotY: 12,
-      color: Colors.white,
-      shadows: const [
-        Shadow(color: Colors.black87, blurRadius: 3),
-      ],
-    ),
-    iconCursor(
-      Icons.rotate_right_rounded,
-      size: 24,
-      hotX: 12,
-      hotY: 12,
-      color: Settings.tacticalVioletTheme.primary,
-      shadows: const [
-        Shadow(color: Colors.black87, blurRadius: 3),
-      ],
-    ),
-  ]);
-  shapeRotationCursor = results[0];
-  activeShapeRotationCursor = results[1];
+  shapeRotationCursor = await iconCursor(
+    Icons.rotate_right_rounded,
+    size: 24,
+    hotX: 12,
+    hotY: 12,
+    color: Colors.white,
+    shadows: const [
+      Shadow(color: Colors.black87, blurRadius: 3),
+    ],
+  );
+  activeShapeRotationCursor = await iconCursor(
+    Icons.rotate_right_rounded,
+    size: 24,
+    hotX: 12,
+    hotY: 12,
+    color: Settings.tacticalVioletTheme.primary,
+    shadows: const [
+      Shadow(color: Colors.black87, blurRadius: 3),
+    ],
+  );
 }
 
 MouseCursor shapeRotationMouseCursor({required bool active}) {

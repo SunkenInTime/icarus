@@ -65,20 +65,20 @@ Future<StrategyOutboxOnDisk> openCloudOutboxes({String? hiveDirectory}) async {
   final strategyOutbox = hiveDirectory == null
       ? const OldWorkMayBeOnDisk()
       : strategyOutboxOnDisk(hiveDirectory);
-  await Future.wait([
-    if (strategyOutbox is OldWorkMayBeOnDisk)
-      Hive.openBox<dynamic>(HiveBoxNames.strategyOutboxBox)
-          .then((_) => prepareDurableStrategyOutbox()),
-    Hive.openBox<dynamic>(HiveBoxNames.cloudMediaOutboxBox)
-        .then((_) => prepareDurableCloudMediaOutbox()),
-    // Moves to the cloud that have not finished (see MoveToCloudNotifier).
-    Hive.openBox<dynamic>(HiveBoxNames.cloudMovesBox),
-    // Replay captures not yet saved to the cloud (see ReplayCaptureQueue).
-    Hive.openBox<String>(HiveBoxNames.replayCapturesBox),
-    if (!deviceHasImageFiles)
-      Hive.openBox<dynamic>(HiveBoxNames.pendingMediaBytesBox),
-    openCloudStrategyCopy(),
-  ]);
+  if (strategyOutbox is OldWorkMayBeOnDisk) {
+    await Hive.openBox<dynamic>(HiveBoxNames.strategyOutboxBox);
+    await prepareDurableStrategyOutbox();
+  }
+  await Hive.openBox<dynamic>(HiveBoxNames.cloudMediaOutboxBox);
+  await prepareDurableCloudMediaOutbox();
+  // Moves to the cloud that have not finished (see MoveToCloudNotifier).
+  await Hive.openBox<dynamic>(HiveBoxNames.cloudMovesBox);
+  // Replay captures not yet saved to the cloud (see ReplayCaptureQueue).
+  await Hive.openBox<String>(HiveBoxNames.replayCapturesBox);
+  if (!deviceHasImageFiles) {
+    await Hive.openBox<dynamic>(HiveBoxNames.pendingMediaBytesBox);
+  }
+  await openCloudStrategyCopy();
   return strategyOutbox;
 }
 
@@ -127,20 +127,19 @@ FlutterAuthClientOptions authOptionsFor(
     );
 
 Future<void> initializeCloudClients(CloudBuildConfig config) async {
-  await Future.wait([
-    ConvexClient.initialize(
-      ConvexConfig(
-        deploymentUrl: config.deploymentUrl,
-        clientId: config.clientId,
-        operationTimeout: const Duration(seconds: 30),
-        healthCheckQuery: defaultConvexHealthCheckQuery,
-        stamped: true,
-      ),
+  await ConvexClient.initialize(
+    ConvexConfig(
+      deploymentUrl: config.deploymentUrl,
+      clientId: config.clientId,
+      operationTimeout: const Duration(seconds: 30),
+      healthCheckQuery: defaultConvexHealthCheckQuery,
+      stamped: true,
     ),
-    Supabase.initialize(
-      url: 'https://gjdirtrtgnawqoruavqn.supabase.co',
-      anonKey: 'sb_publishable_6M0VCSZCvRFrcgNANWPVWw_U06T_rUo',
-      authOptions: authOptionsFor(appInstance, driveBuild: driveBuild),
-    ),
-  ]);
+  );
+
+  await Supabase.initialize(
+    url: 'https://gjdirtrtgnawqoruavqn.supabase.co',
+    anonKey: 'sb_publishable_6M0VCSZCvRFrcgNANWPVWw_U06T_rUo',
+    authOptions: authOptionsFor(appInstance, driveBuild: driveBuild),
+  );
 }

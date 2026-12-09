@@ -1,5 +1,4 @@
 import 'package:icarus/widgets/draggable_widgets/ability/ability_widget_factory.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/agents.dart';
@@ -149,9 +148,7 @@ class AgentWidget extends ConsumerWidget {
     final isLineUpHovered =
         lineUpId != null && (hoverTarget?.matchesOrigin(lineUpId!) ?? false);
 
-    final agentImage = RepaintBoundary(
-      child: Image.asset(agent.iconPath, gaplessPlayback: true),
-    );
+    final agentImage = RepaintBoundary(child: Image.asset(agent.iconPath));
 
     Color bgColor = isAlly ? Settings.allyBGColor : Settings.enemyBGColor;
     if (useNeutralTeamColors) {
@@ -249,15 +246,7 @@ class AgentWidget extends ConsumerWidget {
     final svgHeightRuntime = viewConeAgent != null &&
             svgHeightMap != null &&
             hasSvgHeightRuntime(svgHeightMap)
-        ? (kIsWeb
-                ? ref.watch(
-                    svgHeightSideRuntimeProvider(
-                      (map: svgHeightMap, isAttack: mapState!.isAttack),
-                    ),
-                  )
-                : ref.watch(svgHeightRuntimeProvider(svgHeightMap)))
-            .asData
-            ?.value
+        ? ref.watch(svgHeightRuntimeProvider(svgHeightMap)).asData?.value
         : null;
     final svgHeightModel = svgHeightRuntime?.model(mapState!.isAttack);
     final svgHeightOrigin = svgHeightModel == null

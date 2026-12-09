@@ -4,10 +4,10 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/const/settings.dart';
-import 'package:icarus/services/app_assets.dart';
 
 class MapTile extends ConsumerStatefulWidget {
   const MapTile({
@@ -27,23 +27,6 @@ class MapTile extends ConsumerStatefulWidget {
   /// The tile's fixed footprint; the map card sizes itself from this.
   static const double width = 180;
   static const double height = 65;
-
-  /// The height of [MapTile] inside the editor's top-left `MapSelector` card
-  /// (65 px card height minus 2x1 px border and 2x4 px inner padding).
-  static const double selectorCardHeight = 55;
-
-  /// Pre-renders the blurred thumbnail for [mapName] into Flutter's image cache
-  /// so the tile paints immediately on its first frame.
-  static Future<void> precache(
-    BuildContext context,
-    String mapName, {
-    Size size = const Size(width, selectorCardHeight),
-  }) {
-    return precacheImage(
-      _SoftenedThumbnail('assets/maps/thumbnails/${mapName}_thumbnail.webp', size),
-      context,
-    );
-  }
 
   @override
   ConsumerState<MapTile> createState() => _MapTileState();
@@ -79,7 +62,6 @@ class _MapTileState extends ConsumerState<MapTile> {
                         constraints.biggest,
                       ),
                       fit: BoxFit.fill,
-                      gaplessPlayback: true,
                     ),
                   ),
                 ),
@@ -162,7 +144,7 @@ class _SoftenedThumbnail extends ImageProvider<_SoftenedThumbnailKey> {
     ImageDecoderCallback decode,
   ) async {
     final codec = await decode(
-      await appAssets.loadBuffer(key.asset),
+      await rootBundle.loadBuffer(key.asset),
       getTargetSize: (_, __) => const ui.TargetImageSize(
         width: _decodeWidth,
         height: _decodeHeight,
