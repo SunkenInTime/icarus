@@ -18,6 +18,7 @@ import {
   assertMoveFinished,
   getFolderByPublicId,
   getStrategyByPublicId,
+  mapReadsInSlices,
 } from "./lib/entities";
 import {
   assertSupportedCloudProtocol,
@@ -542,7 +543,10 @@ async function docsById<T extends "users" | "shareLinks">(
   ids: Id<T>[],
 ): Promise<Map<Id<T>, Doc<T> | null>> {
   const unique = [...new Set(ids)];
-  const docs = await Promise.all(unique.map((id) => ctx.db.get(id)));
+  const docs = await mapReadsInSlices(
+    unique,
+    (id): Promise<Doc<T> | null> => ctx.db.get(id),
+  );
   return new Map(unique.map((id, index) => [id, docs[index] ?? null]));
 }
 
@@ -662,8 +666,9 @@ export const listLinkJoins = query({
             .query("shareLinks")
             .withIndex("by_folderId", (q) => q.eq("folderId", resolved.folder!._id))
             .collect();
-    const rowsByLink = await Promise.all(
-      links.map((link) =>
+    const rowsByLink = await mapReadsInSlices(
+      links,
+      (link): Promise<Array<{ userId: Id<"users"> }>> =>
         link.targetType === "strategy"
           ? ctx.db
               .query("strategyCollaborators")
@@ -673,7 +678,6 @@ export const listLinkJoins = query({
               .query("folderCollaborators")
               .withIndex("by_shareLinkId", (q) => q.eq("shareLinkId", link._id))
               .take(LINK_JOIN_COUNT_CAP + 1),
-      ),
     );
     const named = rowsByLink.map((rows) => rows.slice(0, LINK_JOIN_NAMES));
     const users = await docsById(

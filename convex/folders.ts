@@ -66,7 +66,7 @@ async function listAccessibleFoldersForScope(
       .withIndex("by_userId", (q) => q.eq("userId", userId))
       .collect();
     let level = (
-      await Promise.all(directShares.map((share) => ctx.db.get(share.folderId)))
+      await mapReadsInSlices(directShares, (share) => ctx.db.get(share.folderId))
     ).filter(
       (folder): folder is Doc<"folders"> =>
         folder !== null && folder.ownerId !== userId,

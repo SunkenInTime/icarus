@@ -42,6 +42,7 @@ import {
   assertMoveFinished,
   getStrategyByPublicId,
   livePagesQuery,
+  mapReadsInSlices,
 } from "./lib/entities";
 import {
   conflictError,
@@ -231,13 +232,11 @@ export const listMyCopies = query({
       .withIndex("by_userId_and_createdAt", (q) => q.eq("userId", user._id))
       .order("desc")
       .take(500);
-    const strategies = await Promise.all(
-      copies.map((copy) =>
-        ctx.db
-          .query("strategies")
-          .withIndex("by_publicId", (q) => q.eq("publicId", copy.strategyPublicId))
-          .first(),
-      ),
+    const strategies = await mapReadsInSlices(copies, (copy) =>
+      ctx.db
+        .query("strategies")
+        .withIndex("by_publicId", (q) => q.eq("publicId", copy.strategyPublicId))
+        .first(),
     );
     return copies
       .filter((_, index) => strategies[index]?.ownerId === user._id)

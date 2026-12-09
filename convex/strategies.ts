@@ -26,6 +26,7 @@ import {
   isListed,
   libraryScopeValidator,
   listedStrategiesInFolder,
+  mapReadsInSlices,
   matchesScope,
   type LibraryScope,
 } from "./lib/entities";
@@ -202,27 +203,25 @@ async function sharedAtTopLevel(
     .query("strategyCollaborators")
     .withIndex("by_userId", (q) => q.eq("userId", userId))
     .collect();
-  const shared = await Promise.all(
-    memberships.map((membership) => ctx.db.get(membership.strategyId)),
+  const shared = await mapReadsInSlices(memberships, (membership) =>
+    ctx.db.get(membership.strategyId),
   );
   const others = shared.filter(
     (strategy): strategy is Doc<"strategies"> =>
       strategy !== null && strategy.ownerId !== userId,
   );
   const folderOpen = new Map<Id<"folders">, Promise<boolean>>();
-  const inOpenFolder = await Promise.all(
-    others.map((strategy) => {
-      if (strategy.folderId === undefined) return false;
-      let open = folderOpen.get(strategy.folderId);
-      if (open === undefined) {
-        open = strategyFolderOpenTo(ctx, strategy, userId).then(
-          (folder) => folder !== null,
-        );
-        folderOpen.set(strategy.folderId, open);
-      }
-      return open;
-    }),
-  );
+  const inOpenFolder = await mapReadsInSlices(others, async (strategy) => {
+    if (strategy.folderId === undefined) return false;
+    let open = folderOpen.get(strategy.folderId);
+    if (open === undefined) {
+      open = strategyFolderOpenTo(ctx, strategy, userId).then(
+        (folder) => folder !== null,
+      );
+      folderOpen.set(strategy.folderId, open);
+    }
+    return await open;
+  });
   return others.filter((_, index) => !inOpenFolder[index]);
 }
 
