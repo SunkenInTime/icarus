@@ -993,6 +993,13 @@ async function liveListEdit({ env, world, rng }) {
   return { ...result, metrics: { ...result.metrics, pageListReruns: listRow?.runs ?? 0 } };
 }
 
+const withDocumentsRead = (result) => ({
+  ...result,
+  metrics: { ...result.metrics, documentsRead: result.summary.total.readDocuments },
+});
+
+const launchUnchanged = launchScenario({ changed: false });
+
 export const SESSIONS = {
   libraryOpen: {
     title: "Open the library",
@@ -1016,7 +1023,7 @@ export const SESSIONS = {
         posts();
         shared();
       });
-      return result;
+      return withDocumentsRead(result);
     },
   },
 
@@ -1027,7 +1034,8 @@ export const SESSIONS = {
       "week old and none changed: listInventory, listSharedWithMe, the shared folder tree and each shared folder's list " +
       "(strategy_copy_provider.dart _listStrategies), then strategy:listContentVersions in batches of 100. No strategy " +
       "is read again.",
-    ...launchScenario({ changed: false }),
+    ...launchUnchanged,
+    run: async (args) => withDocumentsRead(await launchUnchanged.run(args)),
   },
 
   launchOneChanged: {

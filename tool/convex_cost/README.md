@@ -89,8 +89,8 @@ in here.
 | `agentDrag` | One element.patch of an agent's position on the 60-item page, watched in slices, with the library lists live behind the editor. | bytes applyBatch read and wrote, live-query re-runs, bytes read in all |
 | `sliceEdit` | One item moved on the page the editor watches as page:getFrame plus four page:getElementSlice ranges. | page-part re-runs, bytes they read, other re-runs |
 | `concurrentEdits` | Two devices each send 10 one-drag batches to the same strategy at once. | write-conflict retries (must stay 0) |
-| `libraryOpen` | My Library (folder tree, top-level list, the user's Community posts and copies), then Shared. | the everyday set (below) |
-| `launchUnchanged` | Desktop connects and checks its copy of 162 strategies by content version; nothing changed. The copy's versions are taken first, and only strategies whose header or version differ are read whole, as `_changedOf` decides. | the everyday set |
+| `libraryOpen` | My Library (folder tree, top-level list, the user's Community posts and copies), then Shared. | the everyday set (below), and documents read, which must stay as they are: a role check that walks an owner's folders again reads more |
+| `launchUnchanged` | Desktop connects and checks its copy of 162 strategies by content version; nothing changed. The copy's versions are taken first, and only strategies whose header or version differ are read whole, as `_changedOf` decides. | the everyday set, and documents read, as in `libraryOpen` |
 | `launchOneChanged` | The same with one 4-page strategy changed, which is then read whole. | the everyday set |
 | `launchWeekly` | The same once every copy is a week old: every strategy read whole. | the everyday set |
 | `openTypical`, `openLarge` | A cold open on desktop, copy read included. | the everyday set |
