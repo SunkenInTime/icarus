@@ -675,8 +675,7 @@ class SvgHeightVisibility {
     if (field == null) return true;
     return _meetsGroundCache.putIfAbsent(support.id, () {
       final bounds = support.bounds;
-      for (final (position, height) in field.vertices) {
-        if (!bounds.contains(position)) continue;
+      for (final (position, height) in field.verticesIn(bounds)) {
         final surface = support.surfaceElevationAt(position);
         if (surface == null ||
             (height - surface).abs() > _groundMeetingMeters ||
