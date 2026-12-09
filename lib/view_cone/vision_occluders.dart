@@ -27,39 +27,22 @@ class CircleOccluder extends VisionOccluder {
       CircleOccluder(point(centre), radius * scale);
 
   @override
-  bool reaches(Offset origin, double reach) {
-    final dx = centre.dx - origin.dx;
-    final dy = centre.dy - origin.dy;
-    final limit = reach + radius;
-    return dx * dx + dy * dy < limit * limit;
-  }
+  bool reaches(Offset origin, double reach) =>
+      (centre - origin).distance < reach + radius;
 
-  /// Whether [origin] stands inside (or on the rim of) this smoke.
-  bool contains(Offset origin) {
-    final dx = centre.dx - origin.dx;
-    final dy = centre.dy - origin.dy;
-    final limit = radius * 1.001;
-    return dx * dx + dy * dy <= limit * limit;
-  }
+  /// [origin] is in it or on its rim, where a shadow would be a half-plane.
+  bool contains(Offset origin) => (centre - origin).distance <= radius * 1.001;
 
   /// What this smoke hides from [origin], within [reach] of it: the smoke
   /// and the shadow behind it, in the space [origin] is in. Null when
-  /// [origin] is inside it (which hides everything) or when [view] cannot
-  /// see any part of the smoke.
-  List<Offset>? shadow(Offset origin, double reach, {ConeView? view}) {
-    final dx = centre.dx - origin.dx;
-    final dy = centre.dy - origin.dy;
-    final distSq = dx * dx + dy * dy;
-    final limit = radius * 1.001;
-    // On its rim counts as inside: the shadow would be a half-plane.
-    if (distSq <= limit * limit) return null;
-    final distance = math.sqrt(distSq);
-    final heading = math.atan2(dy, dx);
+  /// [origin] is inside it, which hides everything.
+  List<Offset>? shadow(Offset origin, double reach) {
+    if (contains(origin)) return null;
+    final toCentre = centre - origin;
+    final distance = toCentre.distance;
+    final heading = math.atan2(toCentre.dy, toCentre.dx);
     final spread = math.asin(radius / distance);
-    if (view != null && !LineOccluder._inView(view, heading - spread, spread * 2)) {
-      return null;
-    }
-    final tangent = math.sqrt(distSq - radius * radius);
+    final tangent = math.sqrt(distance * distance - radius * radius);
     // Far enough that the shadow's far edge lies beyond the cone's reach,
     // and no farther: path operations fail on runaway coordinates.
     final far = math.min(
@@ -104,18 +87,15 @@ class LineOccluder extends VisionOccluder {
 
   @override
   bool reaches(Offset origin, double reach) {
-    final reachSq = reach * reach;
     for (var i = 0; i + 1 < points.length; i++) {
       final a = points[i], b = points[i + 1];
-      final edx = b.dx - a.dx, edy = b.dy - a.dy;
-      final lengthSq = edx * edx + edy * edy;
-      final t = lengthSq == 0
+      final edge = b - a;
+      final length = edge.distanceSquared;
+      final t = length == 0
           ? 0.0
-          : (((origin.dx - a.dx) * edx + (origin.dy - a.dy) * edy) / lengthSq)
+          : (((origin - a).dx * edge.dx + (origin - a).dy * edge.dy) / length)
               .clamp(0.0, 1.0);
-      final dx = a.dx + edx * t - origin.dx;
-      final dy = a.dy + edy * t - origin.dy;
-      if (dx * dx + dy * dy < reachSq) return true;
+      if ((a + edge * t - origin).distance < reach) return true;
     }
     return false;
   }
@@ -172,18 +152,15 @@ class LineOccluder extends VisionOccluder {
 }
 
 /// Whether [origin] stands inside a smoke, where nothing beyond it shows.
-bool standsInsideSmoke(Offset origin, List<VisionOccluder> occluders) {
-  for (final occluder in occluders) {
-    if (occluder is CircleOccluder && occluder.contains(origin)) return true;
-  }
-  return false;
-}
+bool standsInsideSmoke(Offset origin, List<VisionOccluder> occluders) =>
+    occluders.any(
+        (occluder) => occluder is CircleOccluder && occluder.contains(origin));
 
 /// What [occluders] hide from [origin], within [reach] of it: one path, in
 /// the space [origin] is in, for the cone painter to erase. Null when they
 /// hide nothing. Erasing at paint time keeps path operations, which cost a
 /// millisecond or more against a cone's wall cut, off the UI thread. With
-/// [view], smokes and walls leave out what the cone can't see of them.
+/// [view], walls leave out what the cone can't see of them.
 Path? occluderShadows(
   Offset origin,
   double reach,
@@ -194,7 +171,7 @@ Path? occluderShadows(
   var any = false;
   for (final occluder in occluders) {
     final polygons = switch (occluder) {
-      CircleOccluder() => [occluder.shadow(origin, reach, view: view)],
+      CircleOccluder() => [occluder.shadow(origin, reach)],
       LineOccluder() => occluder.shadows(origin, reach, view: view),
     };
     for (final polygon in polygons) {
