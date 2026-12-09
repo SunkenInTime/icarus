@@ -231,15 +231,27 @@ export const listMyCopies = query({
       .withIndex("by_userId_and_createdAt", (q) => q.eq("userId", user._id))
       .order("desc")
       .take(500);
+    const uniqueStrategyPublicIds = [
+      ...new Set(copies.map((copy) => copy.strategyPublicId)),
+    ];
+    const strategies = await Promise.all(
+      uniqueStrategyPublicIds.map((publicId) =>
+        ctx.db
+          .query("strategies")
+          .withIndex("by_publicId", (q) => q.eq("publicId", publicId))
+          .first(),
+      ),
+    );
+    const ownedStrategyPublicIds = new Set<string>();
+    for (let i = 0; i < uniqueStrategyPublicIds.length; i++) {
+      const strategy = strategies[i];
+      if (strategy !== null && strategy !== undefined && strategy.ownerId === user._id) {
+        ownedStrategyPublicIds.add(uniqueStrategyPublicIds[i]!);
+      }
+    }
     const kept: { strategyPublicId: string; postPublicId: string }[] = [];
     for (const copy of copies) {
-      const strategy = await ctx.db
-        .query("strategies")
-        .withIndex("by_publicId", (q) =>
-          q.eq("publicId", copy.strategyPublicId),
-        )
-        .first();
-      if (strategy !== null && strategy.ownerId === user._id) {
+      if (ownedStrategyPublicIds.has(copy.strategyPublicId)) {
         kept.push({
           strategyPublicId: copy.strategyPublicId,
           postPublicId: copy.postPublicId,
@@ -280,9 +292,11 @@ export const listStarred = query({
       .withIndex("by_userId", (q) => q.eq("userId", user._id))
       .order("desc")
       .paginate({ numItems: FEED_PAGE_ROWS, cursor: args.cursor ?? null });
+    const fetchedPosts = await Promise.all(
+      page.page.map((star) => ctx.db.get(star.postId)),
+    );
     const posts: Doc<"communityPosts">[] = [];
-    for (const star of page.page) {
-      const post = await ctx.db.get(star.postId);
+    for (const post of fetchedPosts) {
       if (
         post !== null &&
         post.status === "listed" &&

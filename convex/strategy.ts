@@ -93,27 +93,34 @@ export const getPageList = query({
       "sortIndex",
     );
 
-    const list = {
-      header: serializeStrategyHeader(strategy, role),
-      pages: await Promise.all(
-        pages.map(async (page) => {
-          const content = serializePageContent(
-            await getPageContent(ctx, page._id),
-          );
-          return {
-            ...serializePageDescriptor(strategy.publicId, page),
-            settings: content.settings,
-            contentRevision: content.revision,
-            contentCreatedAt: content.createdAt,
-            contentUpdatedAt: content.updatedAt,
-          };
-        }),
-      ),
-    };
-    if (args.includeTrashed !== true) return list;
+    const pagesPromise = Promise.all(
+      pages.map(async (page) => {
+        const content = serializePageContent(
+          await getPageContent(ctx, page._id),
+        );
+        return {
+          ...serializePageDescriptor(strategy.publicId, page),
+          settings: content.settings,
+          contentRevision: content.revision,
+          contentCreatedAt: content.createdAt,
+          contentUpdatedAt: content.updatedAt,
+        };
+      }),
+    );
+    if (args.includeTrashed !== true) {
+      return {
+        header: serializeStrategyHeader(strategy, role),
+        pages: await pagesPromise,
+      };
+    }
+    const [serializedPages, trashedPages] = await Promise.all([
+      pagesPromise,
+      trashedPageEntries(ctx, strategy, role),
+    ]);
     return {
-      ...list,
-      trashedPages: await trashedPageEntries(ctx, strategy, role),
+      header: serializeStrategyHeader(strategy, role),
+      pages: serializedPages,
+      trashedPages,
     };
   },
 });
@@ -180,17 +187,18 @@ export const getFullSnapshot = query({
       throw clientUpgradeRequiredError();
     }
     const pages = await listLivePages(ctx, strategy._id);
-    const [elements, lineups] = await Promise.all([
-      elementsOnPages(ctx, pages),
-      lineupsOnPages(ctx, pages),
-    ]);
     const orderedPages = sortByNumberField(pages, "sortIndex");
     const pagePublicIds = new Map(
       orderedPages.map((page) => [page._id, page.publicId]),
     );
-    const pageContents = await Promise.all(
-      orderedPages.map((page) => getPageContent(ctx, page._id)),
-    );
+    const [elements, lineups, pageContents, contentVersion] = await Promise.all([
+      elementsOnPages(ctx, pages),
+      lineupsOnPages(ctx, pages),
+      Promise.all(orderedPages.map((page) => getPageContent(ctx, page._id))),
+      args.includeContentVersion === true
+        ? readContentVersion(ctx, strategy._id)
+        : Promise.resolve<number | undefined>(undefined),
+    ]);
     const visibleElements = elements.filter((element) =>
       pagePublicIds.has(element.pageId),
     );
@@ -247,9 +255,7 @@ export const getFullSnapshot = query({
         ),
         visibleElements,
       ).sort((left, right) => left.publicId.localeCompare(right.publicId)),
-      ...(args.includeContentVersion === true
-        ? { contentVersion: await readContentVersion(ctx, strategy._id) }
-        : {}),
+      ...(contentVersion === undefined ? {} : { contentVersion }),
     };
   },
 });

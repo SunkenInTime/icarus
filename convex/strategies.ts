@@ -9,13 +9,12 @@ import { createPublicId } from "./lib/contentCopy";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import {
-  assertFolderRole,
   assertStrategyRole,
+  FolderAccessCache,
   getEffectiveFolderRoleForUser,
-  getEffectiveStrategyRoleForUser,
+  hasRole,
   higherRole,
   requireCurrentUser,
-  strategyFolderOpenTo,
 } from "./lib/auth";
 import type { StrategyRole } from "./lib/auth";
 import {
@@ -77,50 +76,48 @@ async function summarizeStrategies(
   strategies: Doc<"strategies">[],
   userId: Id<"users">,
   includeAgentTypes: boolean,
+  options?: {
+    folderAccess?: FolderAccessCache;
+    memberships?: Doc<"strategyCollaborators">[];
+    knownFolder?: { folder: Doc<"folders">; role: StrategyRole };
+  },
 ) {
-  const memberships = await ctx.db
-    .query("strategyCollaborators")
-    .withIndex("by_userId", (q) => q.eq("userId", userId))
-    .collect();
+  const needsCollaboratorRoles = strategies.some(
+    (strategy) => strategy.ownerId !== userId,
+  );
+  const memberships = !needsCollaboratorRoles
+    ? []
+    : (options?.memberships ??
+      (await ctx.db
+        .query("strategyCollaborators")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .collect()));
   const strategyRoleById = new Map<Id<"strategies">, "viewer" | "editor">();
   for (const membership of memberships) {
     strategyRoleById.set(membership.strategyId, membership.role);
   }
 
-  const folderById = new Map<Id<"folders">, Promise<Doc<"folders"> | null>>();
-  const folderRoleById = new Map<
-    Id<"folders">,
-    Promise<StrategyRole | null>
-  >();
+  const folderAccess =
+    options?.folderAccess ??
+    new FolderAccessCache(ctx, userId, {
+      folders:
+        options?.knownFolder === undefined ? undefined : [options.knownFolder.folder],
+    });
 
   const getFolder = (folderId: Id<"folders">): Promise<Doc<"folders"> | null> => {
-    const cached = folderById.get(folderId);
-    if (cached !== undefined) {
-      return cached;
+    if (options?.knownFolder?.folder._id === folderId) {
+      return Promise.resolve(options.knownFolder.folder);
     }
-
-    const promise = ctx.db.get(folderId);
-    folderById.set(folderId, promise);
-    return promise;
+    return folderAccess.getFolder(folderId);
   };
 
   const getFolderRole = (
     folderId: Id<"folders">,
   ): Promise<StrategyRole | null> => {
-    const cached = folderRoleById.get(folderId);
-    if (cached !== undefined) {
-      return cached;
+    if (options?.knownFolder?.folder._id === folderId) {
+      return Promise.resolve(options.knownFolder.role);
     }
-
-    const promise = (async () => {
-      const folder = await getFolder(folderId);
-      if (folder === null) {
-        return null;
-      }
-      return await getEffectiveFolderRoleForUser(ctx, folder, userId);
-    })();
-    folderRoleById.set(folderId, promise);
-    return promise;
+    return folderAccess.getEffectiveRole(folderId);
   };
 
   const orderedStrategies = [...strategies].sort((a, b) => b.updatedAt - a.updatedAt);
@@ -198,7 +195,11 @@ async function summarizeStrategies(
 async function sharedAtTopLevel(
   ctx: QueryCtx,
   userId: Id<"users">,
-): Promise<Doc<"strategies">[]> {
+  folderAccess: FolderAccessCache,
+): Promise<{
+  strategies: Doc<"strategies">[];
+  memberships: Doc<"strategyCollaborators">[];
+}> {
   const memberships = await ctx.db
     .query("strategyCollaborators")
     .withIndex("by_userId", (q) => q.eq("userId", userId))
@@ -206,14 +207,22 @@ async function sharedAtTopLevel(
   const shared = await Promise.all(
     memberships.map((membership) => ctx.db.get(membership.strategyId)),
   );
+  const foreignShared = shared.filter(
+    (strategy): strategy is Doc<"strategies"> =>
+      strategy !== null && strategy.ownerId !== userId,
+  );
+  const openFolders = await Promise.all(
+    foreignShared.map((strategy) =>
+      folderAccess.strategyFolderOpenTo(strategy),
+    ),
+  );
   const topLevel: Doc<"strategies">[] = [];
-  for (const strategy of shared) {
-    if (strategy === null || strategy.ownerId === userId) continue;
-    if ((await strategyFolderOpenTo(ctx, strategy, userId)) === null) {
-      topLevel.push(strategy);
+  for (let i = 0; i < foreignShared.length; i++) {
+    if (openFolders[i] === null) {
+      topLevel.push(foreignShared[i]!);
     }
   }
-  return topLevel;
+  return { strategies: topLevel, memberships };
 }
 
 async function listStrategiesInFolder(
@@ -221,14 +230,24 @@ async function listStrategiesInFolder(
   folderId: Id<"folders"> | undefined,
   userId: Id<"users">,
   scope: LibraryScope,
-) {
+  folderAccess: FolderAccessCache,
+): Promise<{
+  strategies: Doc<"strategies">[];
+  memberships?: Doc<"strategyCollaborators">[];
+}> {
   let candidates: Doc<"strategies">[];
+  let memberships: Doc<"strategyCollaborators">[] | undefined;
+
   if (folderId !== undefined) {
+    // Caller already verified userId holds at least viewer role on folderId,
+    // so every strategy in folderId inherits at least that role.
     candidates = await listedStrategiesInFolder(ctx, folderId);
   } else if (scope === "shared") {
-    candidates = await sharedAtTopLevel(ctx, userId);
+    const shared = await sharedAtTopLevel(ctx, userId, folderAccess);
+    candidates = shared.strategies;
+    memberships = shared.memberships;
   } else {
-    candidates = await ctx.db
+    const ownedPromise = ctx.db
       .query("strategies")
       .withIndex("by_ownerId_and_folderId_and_unfinishedMove", (q) =>
         q
@@ -237,23 +256,28 @@ async function listStrategiesInFolder(
           .eq("unfinishedMove", undefined),
       )
       .collect();
-
     if (scope === "all") {
-      candidates.push(...(await sharedAtTopLevel(ctx, userId)));
+      const [owned, shared] = await Promise.all([
+        ownedPromise,
+        sharedAtTopLevel(ctx, userId, folderAccess),
+      ]);
+      candidates = [...owned, ...shared.strategies];
+      memberships = shared.memberships;
+    } else {
+      candidates = await ownedPromise;
     }
   }
 
+  // Every candidate already has a verified role: owned rows are owned by
+  // userId, sharedAtTopLevel rows come from strategyCollaborators.by_userId,
+  // and folderId rows inherit the verified folder role.
   const dedup = new Map<Id<"strategies">, Doc<"strategies">>();
   for (const strategy of candidates) {
-    if (
-      isListed(strategy) &&
-      matchesScope(strategy.ownerId, userId, scope) &&
-      (await getEffectiveStrategyRoleForUser(ctx, strategy, userId)) !== null
-    ) {
+    if (isListed(strategy) && matchesScope(strategy.ownerId, userId, scope)) {
       dedup.set(strategy._id, strategy);
     }
   }
-  return Array.from(dedup.values());
+  return { strategies: Array.from(dedup.values()), memberships };
 }
 
 async function resolveOwnedFolderId(
@@ -402,25 +426,31 @@ export const listForFolder = query({
   handler: async (ctx, args) => {
     const user = await requireCurrentUser(ctx);
     const scope = args.scope ?? "owned";
+    const folderAccess = new FolderAccessCache(ctx, user._id);
 
-    let folderId: Id<"folders"> | undefined;
+    let knownFolder: { folder: Doc<"folders">; role: StrategyRole } | undefined;
     if (args.folderPublicId !== undefined) {
       const folder = await getFolderByPublicId(ctx, args.folderPublicId);
-      await assertFolderRole(ctx, folder, "viewer");
-      folderId = folder._id;
+      const role = await getEffectiveFolderRoleForUser(ctx, folder, user._id);
+      if (!hasRole(role, "viewer")) {
+        throw forbiddenError();
+      }
+      knownFolder = { folder, role: role as StrategyRole };
     }
 
-    const strategies = await listStrategiesInFolder(
+    const { strategies, memberships } = await listStrategiesInFolder(
       ctx,
-      folderId,
+      knownFolder?.folder._id,
       user._id,
       scope,
+      folderAccess,
     );
     return await summarizeStrategies(
       ctx,
       strategies,
       user._id,
       args.includeAgentTypes === true,
+      { folderAccess, memberships, knownFolder },
     );
   },
 });
@@ -487,12 +517,19 @@ export const listSharedWithMe = query({
   returns: v.array(strategySummaryValidator),
   handler: async (ctx, args) => {
     const user = await requireCurrentUser(ctx);
-    const strategies = (await sharedAtTopLevel(ctx, user._id)).filter(isListed);
+    const folderAccess = new FolderAccessCache(ctx, user._id);
+    const { strategies: topLevel, memberships } = await sharedAtTopLevel(
+      ctx,
+      user._id,
+      folderAccess,
+    );
+    const strategies = topLevel.filter(isListed);
     return await summarizeStrategies(
       ctx,
       strategies,
       user._id,
       args.includeAgentTypes === true,
+      { folderAccess, memberships },
     );
   },
 });
