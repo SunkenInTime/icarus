@@ -87,41 +87,27 @@ Int8List svgEdgeSides(List<List<Offset>> rings, bool evenOdd) {
   // the side can change at that corner.
   final crowded = List.filled(n, false);
   final cornerMet = List.filled(n, false); // at the edge's start
-  final nearSq = near * near;
   void meet(double px, double py, int e) {
     if (toEdge(px, py, e) > near) return;
-    final dax = px - ax[e], day = py - ay[e];
-    if (dax * dax + day * day <= nearSq) {
+    if ((Offset(px, py) - Offset(ax[e], ay[e])).distance <= near) {
       cornerMet[e] = true;
+    } else if ((Offset(px, py) - Offset(bx[e], by[e])).distance <= near) {
+      cornerMet[following(e)] = true;
     } else {
-      final dbx = px - bx[e], dby = py - by[e];
-      if (dbx * dbx + dby * dby <= nearSq) {
-        cornerMet[following(e)] = true;
-      } else {
-        crowded[e] = true;
-      }
+      crowded[e] = true;
     }
   }
 
-  final minX = Float64List(n);
-  final maxX = Float64List(n);
-  final minY = Float64List(n);
-  final maxY = Float64List(n);
-  for (var i = 0; i < n; i++) {
-    minX[i] = ax[i] < bx[i] ? ax[i] : bx[i];
-    maxX[i] = ax[i] > bx[i] ? ax[i] : bx[i];
-    minY[i] = ay[i] < by[i] ? ay[i] : by[i];
-    maxY[i] = ay[i] > by[i] ? ay[i] : by[i];
-  }
   final order = List.generate(n, (i) => i)
-    ..sort((e, f) => minX[e].compareTo(minX[f]));
+    ..sort((e, f) => math.min(ax[e], bx[e]).compareTo(math.min(ax[f], bx[f])));
   final active = <int>[];
   for (final e in order) {
-    final left = minX[e];
-    active.removeWhere((f) => maxX[f] + near < left);
-    final top = minY[e], bottom = maxY[e];
+    final left = math.min(ax[e], bx[e]);
+    active.removeWhere((f) => math.max(ax[f], bx[f]) + near < left);
+    final top = math.min(ay[e], by[e]), bottom = math.max(ay[e], by[e]);
     for (final f in active) {
-      if (minY[f] > bottom + near || maxY[f] < top - near) {
+      if (math.min(ay[f], by[f]) > bottom + near ||
+          math.max(ay[f], by[f]) < top - near) {
         continue;
       }
       if (next(e, f) || next(f, e)) {
@@ -309,18 +295,7 @@ SvgFloorShadows svgFloorShadows({
       final near = 1 / last;
       final far = first == 0 ? null : 1 / first;
       // Horizontal caps matter when an eye starts below an overhead footprint.
-      final wb = wall.bounds;
       for (final factor in [near, if (far != null && far != near) far]) {
-        final projLeft = ox + (wb.left - ox) * factor;
-        final projRight = ox + (wb.right - ox) * factor;
-        final projTop = oy + (wb.top - oy) * factor;
-        final projBottom = oy + (wb.bottom - oy) * factor;
-        if (projRight < bounds.left ||
-            projLeft > bounds.right ||
-            projBottom < bounds.top ||
-            projTop > bounds.bottom) {
-          continue;
-        }
         final rings = [
           for (final ring in wall.rings)
             _clipRect(

@@ -54,7 +54,9 @@ class SvgHeightVisibility {
         }
       }
     }
-    _tree = _edges.isEmpty ? null : _EdgeNode.buildAll(_edges);
+    _tree = _edges.isEmpty
+        ? null
+        : _EdgeNode.build(_edges, List.generate(_edges.length, (i) => i));
   }
 
   /// The model in [json], with [doorWalls] added to what cones are cast
@@ -450,37 +452,23 @@ class SvgHeightVisibility {
       _topology.aVertex[id] == vertex ? _edges[id].b : _edges[id].a;
 
   List<(Offset, int, int)> _findCrossings() {
+    double cross(Offset a, Offset b) => a.dx * b.dy - a.dy * b.dx;
     final result = <(Offset, int, int)>[];
-    final tree = _tree;
-    if (tree == null) return result;
     final candidates = <int>[];
-    final edgeCount = _edges.length;
-    for (var i = 0; i < edgeCount; i++) {
-      final a = _edges[i];
-      final aax = a.a.dx, aay = a.a.dy;
-      final abx = a.b.dx, aby = a.b.dy;
-      final dax = abx - aax, day = aby - aay;
-      final minX = aax < abx ? aax : abx;
-      final maxX = aax > abx ? aax : abx;
-      final minY = aay < aby ? aay : aby;
-      final maxY = aay > aby ? aay : aby;
+    for (var i = 0; i < _edges.length; i++) {
+      final a = _edges[i], delta = a.b - a.a;
       candidates.clear();
-      tree.queryBounds(minX, minY, maxX, maxY, candidates);
-      for (var ci = 0; ci < candidates.length; ci++) {
-        final j = candidates[ci];
+      _tree?.query(Rect.fromPoints(a.a, a.b), candidates);
+      for (final j in candidates) {
         if (j <= i) continue;
-        final b = _edges[j];
-        final bax = b.a.dx, bay = b.a.dy;
-        final dbx = b.b.dx - bax, dby = b.b.dy - bay;
-        final determinant = dax * dby - day * dbx;
+        final b = _edges[j], other = b.b - b.a;
+        final determinant = cross(delta, other);
         if (determinant == 0) continue;
-        final rx = bax - aax, ry = bay - aay;
-        final invDet = 1.0 / determinant;
-        final t = (rx * dby - ry * dbx) * invDet;
-        if (t <= 0 || t >= 1) continue;
-        final u = (rx * day - ry * dax) * invDet;
-        if (u > 0 && u < 1) {
-          result.add((Offset(aax + dax * t, aay + day * t), a.wall, b.wall));
+        final relative = b.a - a.a;
+        final t = cross(relative, other) / determinant;
+        final u = cross(relative, delta) / determinant;
+        if (t > 0 && t < 1 && u > 0 && u < 1) {
+          result.add((a.a + delta * t, a.wall, b.wall));
         }
       }
     }
@@ -687,12 +675,11 @@ class SvgHeightVisibility {
     if (field == null) return true;
     return _meetsGroundCache.putIfAbsent(support.id, () {
       final bounds = support.bounds;
-      if (field.anyVertexInBounds(bounds, (position, height) {
+      for (final (position, height) in field.verticesIn(bounds)) {
         final surface = support.surfaceElevationAt(position);
-        return surface != null &&
-            (height - surface).abs() <= _groundMeetingMeters &&
-            support.contains(position);
-      })) {
+        if (surface == null ||
+            (height - surface).abs() > _groundMeetingMeters ||
+            !support.contains(position)) continue;
         return true;
       }
       for (final ring in support.rings) {
@@ -1805,88 +1792,33 @@ class _EdgeNode {
   final List<int>? ids;
   final _EdgeNode? left, right;
 
-  static _EdgeNode buildAll(List<_Edge> edges) {
-    final n = edges.length;
-    final ids = List<int>.generate(n, (i) => i, growable: false);
-    final minX = Float64List(n);
-    final maxX = Float64List(n);
-    final minY = Float64List(n);
-    final maxY = Float64List(n);
-    final sumX = Float64List(n);
-    final sumY = Float64List(n);
-    for (var i = 0; i < n; i++) {
-      final e = edges[i];
-      final ax = e.a.dx, ay = e.a.dy, bx = e.b.dx, by = e.b.dy;
-      minX[i] = ax < bx ? ax : bx;
-      maxX[i] = ax > bx ? ax : bx;
-      minY[i] = ay < by ? ay : by;
-      maxY[i] = ay > by ? ay : by;
-      sumX[i] = ax + bx;
-      sumY[i] = ay + by;
+  static _EdgeNode build(List<_Edge> edges, List<int> ids) {
+    var bounds = Rect.fromPoints(edges[ids.first].a, edges[ids.first].b);
+    for (final id in ids.skip(1)) {
+      bounds =
+          bounds.expandToInclude(Rect.fromPoints(edges[id].a, edges[id].b));
     }
-    return _buildRange(ids, 0, n, minX, maxX, minY, maxY, sumX, sumY);
+    if (ids.length <= 8) return _EdgeNode(bounds, ids, null, null);
+    final horizontal = bounds.width >= bounds.height;
+    double center(int id) => horizontal
+        ? edges[id].a.dx + edges[id].b.dx
+        : edges[id].a.dy + edges[id].b.dy;
+    ids.sort((a, b) => center(a).compareTo(center(b)));
+    final middle = ids.length ~/ 2;
+    return _EdgeNode(bounds, null, build(edges, ids.sublist(0, middle)),
+        build(edges, ids.sublist(middle)));
   }
 
-  static _EdgeNode _buildRange(
-    List<int> ids,
-    int start,
-    int end,
-    Float64List minX,
-    Float64List maxX,
-    Float64List minY,
-    Float64List maxY,
-    Float64List sumX,
-    Float64List sumY,
-  ) {
-    final first = ids[start];
-    var bMinX = minX[first];
-    var bMaxX = maxX[first];
-    var bMinY = minY[first];
-    var bMaxY = maxY[first];
-    for (var i = start + 1; i < end; i++) {
-      final id = ids[i];
-      final lx = minX[id], rx = maxX[id], ty = minY[id], by = maxY[id];
-      if (lx < bMinX) bMinX = lx;
-      if (rx > bMaxX) bMaxX = rx;
-      if (ty < bMinY) bMinY = ty;
-      if (by > bMaxY) bMaxY = by;
-    }
-    final bounds = Rect.fromLTRB(bMinX, bMinY, bMaxX, bMaxY);
-    final count = end - start;
-    if (count <= 8) {
-      return _EdgeNode(bounds, ids.sublist(start, end), null, null);
-    }
-    final keys = (bMaxX - bMinX) >= (bMaxY - bMinY) ? sumX : sumY;
-    final sub = ids.sublist(start, end)
-      ..sort((a, b) => keys[a].compareTo(keys[b]));
-    final middle = count >> 1;
-    return _EdgeNode(
-      bounds,
-      null,
-      _buildRange(sub, 0, middle, minX, maxX, minY, maxY, sumX, sumY),
-      _buildRange(sub, middle, count, minX, maxX, minY, maxY, sumX, sumY),
-    );
-  }
-
-  void query(Rect area, List<int> output) =>
-      queryBounds(area.left, area.top, area.right, area.bottom, output);
-
-  void queryBounds(
-    double leftBound,
-    double topBound,
-    double rightBound,
-    double bottomBound,
-    List<int> output,
-  ) {
-    if (bounds.left > rightBound ||
-        bounds.right < leftBound ||
-        bounds.top > bottomBound ||
-        bounds.bottom < topBound) return;
+  void query(Rect area, List<int> output) {
+    if (bounds.left > area.right ||
+        bounds.right < area.left ||
+        bounds.top > area.bottom ||
+        bounds.bottom < area.top) return;
     if (ids != null) {
       output.addAll(ids!);
     } else {
-      left!.queryBounds(leftBound, topBound, rightBound, bottomBound, output);
-      right!.queryBounds(leftBound, topBound, rightBound, bottomBound, output);
+      left!.query(area, output);
+      right!.query(area, output);
     }
   }
 
@@ -1963,28 +1895,23 @@ bool _evenOdd(Map<String, dynamic> row) {
 }
 
 List<List<Offset>> _rings(Map<String, dynamic> row) {
-  final rawRings = _list(row['rings'], 'rings');
   final result = <List<Offset>>[];
-  for (var ri = 0; ri < rawRings.length; ri++) {
-    final values = _list(rawRings[ri], 'ring');
+  for (final raw in _list(row['rings'], 'rings')) {
+    final values = _list(raw, 'ring');
     if (values.length < 6 || values.length.isOdd)
       throw const FormatException('Invalid footprint ring.');
-    final pointCount = values.length >> 1;
-    final points = List<Offset>.filled(pointCount, Offset.zero);
-    for (var i = 0, pi = 0; i < values.length; i += 2, pi++) {
-      points[pi] = Offset(_number(values[i], 'X'), _number(values[i + 1], 'Y'));
-    }
+    final points = <Offset>[
+      for (var i = 0; i < values.length; i += 2)
+        Offset(_number(values[i], 'X'), _number(values[i + 1], 'Y')),
+    ];
     // Translate near the ring before summing. Absolute SVG coordinates can be
     // hundreds of units while a valid semantic partition is microscopic;
     // summing their absolute cross products can cancel to exactly zero.
-    final ox = points[0].dx;
-    final oy = points[0].dy;
+    final origin = points.first;
     var area = 0.0;
-    for (var i = 0; i < pointCount; i++) {
-      final a = points[i];
-      final b = points[i + 1 == pointCount ? 0 : i + 1];
-      area += (a.dx - ox) * (b.dy - oy) - (a.dy - oy) * (b.dx - ox);
-    }
+    for (var i = 0; i < points.length; i++)
+      area +=
+          _cross(points[i] - origin, points[(i + 1) % points.length] - origin);
     if (area == 0) throw const FormatException('Degenerate footprint ring.');
     result.add(List.unmodifiable(points));
   }

@@ -15,266 +15,217 @@ class SvgGroundHeight {
       throw const FormatException('Invalid ground arrays.');
     }
     final triangleCount = rawTriangles.length ~/ 3;
-    final standing = Uint8List(triangleCount);
-    final rawStanding = json['standingTriangles'];
-    if (rawStanding != null) {
-      if (rawStanding is! List) {
-        throw const FormatException('Invalid physical ground triangle indices.');
-      }
-      for (var i = 0; i < rawStanding.length; i++) {
-        final v = rawStanding[i];
-        if (v is! int || v < 0 || v >= triangleCount) {
-          throw const FormatException(
-              'Invalid physical ground triangle indices.');
-        }
-        if (standing[v] != 0) {
-          throw const FormatException(
-              'Duplicate physical ground triangle index.');
-        }
-        standing[v] = 1;
-      }
-    }
-    _standing = standing;
-
-    final vertexCount = rawVertices.length ~/ 3;
-    final vx = Float64List(vertexCount);
-    final vy = Float64List(vertexCount);
-    final vz = Float64List(vertexCount);
-    for (var i = 0, vi = 0; i < rawVertices.length; i += 3, vi++) {
-      final rx = rawVertices[i];
-      final ry = rawVertices[i + 1];
-      final rz = rawVertices[i + 2];
-      if (rx is! num ||
-          !rx.isFinite ||
-          ry is! num ||
-          !ry.isFinite ||
-          rz is! num ||
-          !rz.isFinite) {
+    final standing = _standingTriangles(
+      json['standingTriangles'],
+      triangleCount,
+    );
+    _vertices = Float64List(rawVertices.length);
+    for (var i = 0; i < rawVertices.length; i++) {
+      final value = rawVertices[i];
+      if (value is! num || !value.isFinite) {
         throw const FormatException('Invalid ground vertex.');
       }
-      vx[vi] = rx.toDouble();
-      vy[vi] = ry.toDouble();
-      vz[vi] = rz.toDouble();
+      _vertices[i] = value.toDouble();
     }
-    _vx = vx;
-    _vy = vy;
-    _vz = vz;
-
-    if (triangleCount == 0) {
-      _invCellSize = 1.0 / 16.0;
-      _minCellX = 0;
-      _minCellY = 0;
-      _gridWidth = 0;
-      _gridHeight = 0;
-      _triData = Float64List(0);
-      _cellOffsets = Int32List(1);
-      _cellTris = Int32List(0);
-      return;
-    }
-
-    // Large baked meshes (100k+ triangles on Ascent/Bind/Icebox) pack hundreds
-    // of triangles into a 16-unit cell; using 4-unit cells keeps buckets small
-    // while keeping the grid under ~60 KB.
-    final invCellSize = triangleCount > 15000 ? 0.25 : 0.0625;
-    _invCellSize = invCellSize;
-
-    final triData = Float64List(triangleCount * _triStride);
-    final triMinCx = Int32List(triangleCount);
-    final triMaxCx = Int32List(triangleCount);
-    final triMinCy = Int32List(triangleCount);
-    final triMaxCy = Int32List(triangleCount);
-    var minCx = 0x7fffffff;
-    var maxCx = -0x7fffffff;
-    var minCy = 0x7fffffff;
-    var maxCy = -0x7fffffff;
-
-    for (var i = 0, ti = 0, base = 0;
-        i < rawTriangles.length;
-        i += 3, ti++, base += _triStride) {
-      final ia = rawTriangles[i];
-      final ib = rawTriangles[i + 1];
-      final ic = rawTriangles[i + 2];
-      if (ia is! int ||
-          ia < 0 ||
-          ia >= vertexCount ||
-          ib is! int ||
-          ib < 0 ||
-          ib >= vertexCount ||
-          ic is! int ||
-          ic < 0 ||
-          ic >= vertexCount) {
+    final vertexCount = _vertices.length ~/ 3;
+    final triangles = <_GroundTriangle>[];
+    for (var i = 0; i < rawTriangles.length; i += 3) {
+      final a = rawTriangles[i], b = rawTriangles[i + 1];
+      final c = rawTriangles[i + 2];
+      if (a is! int ||
+          b is! int ||
+          c is! int ||
+          a < 0 ||
+          b < 0 ||
+          c < 0 ||
+          a >= vertexCount ||
+          b >= vertexCount ||
+          c >= vertexCount) {
         throw const FormatException('Invalid ground triangle.');
       }
-      final ax = vx[ia], ay = vy[ia], az = vz[ia];
-      final bx = vx[ib], by = vy[ib], bz = vz[ib];
-      final cx = vx[ic], cy = vy[ic], cz = vz[ic];
-      final abx = bx - ax, aby = by - ay;
-      final acx = cx - ax, acy = cy - ay;
-      final det = abx * acy - aby * acx;
-      if (det.abs() < 1e-12) {
+      final triangle = _GroundTriangle(
+        _vertices,
+        a,
+        b,
+        c,
+        standing[triangles.length],
+      );
+      if (triangle.determinant.abs() < 1e-12) {
         throw const FormatException('Degenerate ground triangle.');
       }
-      triData[base] = ax;
-      triData[base + 1] = ay;
-      triData[base + 2] = az;
-      triData[base + 3] = abx;
-      triData[base + 4] = aby;
-      triData[base + 5] = acx;
-      triData[base + 6] = acy;
-      triData[base + 7] = bz - az;
-      triData[base + 8] = cz - az;
-      triData[base + 9] = 1.0 / det;
-
-      final left = math.min(ax, math.min(bx, cx));
-      final right = math.max(ax, math.max(bx, cx));
-      final top = math.min(ay, math.min(by, cy));
-      final bottom = math.max(ay, math.max(by, cy));
-      final cMinX = (left * invCellSize).floor();
-      final cMaxX = (right * invCellSize).floor();
-      final cMinY = (top * invCellSize).floor();
-      final cMaxY = (bottom * invCellSize).floor();
-      triMinCx[ti] = cMinX;
-      triMaxCx[ti] = cMaxX;
-      triMinCy[ti] = cMinY;
-      triMaxCy[ti] = cMaxY;
-      if (cMinX < minCx) minCx = cMinX;
-      if (cMaxX > maxCx) maxCx = cMaxX;
-      if (cMinY < minCy) minCy = cMinY;
-      if (cMaxY > maxCy) maxCy = cMaxY;
+      triangles.add(triangle);
     }
-    _triData = triData;
-
-    final gridWidth = maxCx - minCx + 1;
-    final gridHeight = maxCy - minCy + 1;
-    _minCellX = minCx;
-    _minCellY = minCy;
-    _gridWidth = gridWidth;
-    _gridHeight = gridHeight;
-
-    final cellCount = gridWidth * gridHeight;
-    final counts = Int32List(cellCount);
-    var totalRefs = 0;
-    for (var ti = 0; ti < triangleCount; ti++) {
-      final cMinX = triMinCx[ti];
-      final cMaxX = triMaxCx[ti];
-      final cMinY = triMinCy[ti];
-      final cMaxY = triMaxCy[ti];
-      for (var cy = cMinY; cy <= cMaxY; cy++) {
-        final rowOffset = (cy - minCy) * gridWidth - minCx;
-        for (var cx = cMinX; cx <= cMaxX; cx++) {
-          counts[rowOffset + cx]++;
-          totalRefs++;
-        }
-      }
-    }
-
-    final offsets = Int32List(cellCount + 1);
-    var running = 0;
-    for (var c = 0; c < cellCount; c++) {
-      offsets[c] = running;
-      running += counts[c];
-      counts[c] = offsets[c];
-    }
-    offsets[cellCount] = running;
-
-    final cellTris = Int32List(totalRefs);
-    for (var ti = 0; ti < triangleCount; ti++) {
-      final cMinX = triMinCx[ti];
-      final cMaxX = triMaxCx[ti];
-      final cMinY = triMinCy[ti];
-      final cMaxY = triMaxCy[ti];
-      for (var cy = cMinY; cy <= cMaxY; cy++) {
-        final rowOffset = (cy - minCy) * gridWidth - minCx;
-        for (var cx = cMinX; cx <= cMaxX; cx++) {
-          final slot = rowOffset + cx;
-          cellTris[counts[slot]++] = ti;
-        }
-      }
-    }
-    _cellOffsets = offsets;
-    _cellTris = cellTris;
+    _grid = _CellGrid(triangles);
   }
 
-  static const int _triStride = 10;
-
-  late final Float64List _vx;
-  late final Float64List _vy;
-  late final Float64List _vz;
-  late final Float64List _triData;
-  late final Uint8List _standing;
-  late final double _invCellSize;
-  late final int _minCellX;
-  late final int _minCellY;
-  late final int _gridWidth;
-  late final int _gridHeight;
-  late final Int32List _cellOffsets;
-  late final Int32List _cellTris;
-
-  List<(Offset, double)>? _verticesCache;
-
-  /// Every reference vertex with its height, in load order.
-  /// Materialized lazily so parsing large meshes avoids allocating hundreds of
-  /// thousands of boxed `(Offset, double)` records until actually read.
-  List<(Offset, double)> get vertices => _verticesCache ??= List.unmodifiable([
-        for (var i = 0; i < _vx.length; i++) (Offset(_vx[i], _vy[i]), _vz[i]),
-      ]);
-
-  /// Tests vertices whose `(x, y)` lies inside [bounds] without materializing
-  /// [vertices] or boxing out-of-bounds points.
-  bool anyVertexInBounds(
-    Rect bounds,
-    bool Function(Offset position, double height) predicate,
-  ) {
-    final left = bounds.left;
-    final right = bounds.right;
-    final top = bounds.top;
-    final bottom = bounds.bottom;
-    final vx = _vx;
-    final vy = _vy;
-    final vz = _vz;
-    for (var i = 0; i < vx.length; i++) {
-      final x = vx[i];
-      if (x < left || x >= right) continue;
-      final y = vy[i];
-      if (y < top || y >= bottom) continue;
-      if (predicate(Offset(x, y), vz[i])) return true;
+  static List<bool> _standingTriangles(Object? raw, int triangleCount) {
+    final standing = List.filled(triangleCount, false);
+    if (raw == null) return standing;
+    if (raw is! List ||
+        raw.any((v) => v is! int || v < 0 || v >= triangleCount)) {
+      throw const FormatException('Invalid physical ground triangle indices.');
     }
-    return false;
+    for (final index in raw.cast<int>()) {
+      if (standing[index]) {
+        throw const FormatException(
+            'Duplicate physical ground triangle index.');
+      }
+      standing[index] = true;
+    }
+    return standing;
+  }
+
+  late final Float64List _vertices;
+  late final _CellGrid _grid;
+
+  /// Every reference vertex inside [bounds] with its height, in load order.
+  Iterable<(Offset, double)> verticesIn(Rect bounds) sync* {
+    for (var i = 0; i < _vertices.length; i += 3) {
+      final position = Offset(_vertices[i], _vertices[i + 1]);
+      if (bounds.contains(position)) yield (position, _vertices[i + 2]);
+    }
   }
 
   double? heightAt(Offset point) {
-    return _heightAt(point.dx, point.dy, requireStanding: false);
+    return _heightAt(point, requireStanding: false);
   }
 
   /// Only the first covering ground triangle can establish a physical floor.
   double? standingHeightAt(Offset point) =>
-      _heightAt(point.dx, point.dy, requireStanding: true);
+      _heightAt(point, requireStanding: true);
 
-  double? _heightAt(double px, double py, {required bool requireStanding}) {
-    final cx = (px * _invCellSize).floor() - _minCellX;
-    if (cx < 0 || cx >= _gridWidth) return null;
-    final cy = (py * _invCellSize).floor() - _minCellY;
-    if (cy < 0 || cy >= _gridHeight) return null;
-    final cellIndex = cy * _gridWidth + cx;
-    final start = _cellOffsets[cellIndex];
-    final end = _cellOffsets[cellIndex + 1];
-    if (start == end) return null;
-    final cellTris = _cellTris;
-    final triData = _triData;
-    final standing = _standing;
-    for (var i = start; i < end; i++) {
-      final ti = cellTris[i];
-      final base = ti * _triStride;
-      final dx = px - triData[base];
-      final dy = py - triData[base + 1];
-      final invDet = triData[base + 9];
-      final u = (dx * triData[base + 6] - dy * triData[base + 5]) * invDet;
-      if (u < -1e-9) continue;
-      final v = (triData[base + 3] * dy - triData[base + 4] * dx) * invDet;
-      if (v < -1e-9 || u + v > 1 + 1e-9) continue;
-      if (requireStanding && standing[ti] == 0) return null;
-      return triData[base + 2] + u * triData[base + 7] + v * triData[base + 8];
+  double? _heightAt(Offset point, {required bool requireStanding}) {
+    for (final triangle in _grid.cellAt(point)) {
+      final value = triangle.heightAt(point);
+      if (value != null)
+        return !requireStanding || triangle.standingAllowed ? value : null;
     }
     return null;
+  }
+}
+
+class _CellGrid {
+  factory _CellGrid(List<_GroundTriangle> triangles) {
+    if (triangles.isEmpty) return _CellGrid._(0, 0, 0, 0, Int32List(1), []);
+    var left = triangles.first.left, top = triangles.first.top;
+    var right = triangles.first.right, bottom = triangles.first.bottom;
+    for (final triangle in triangles) {
+      left = math.min(left, triangle.left);
+      top = math.min(top, triangle.top);
+      right = math.max(right, triangle.right);
+      bottom = math.max(bottom, triangle.bottom);
+    }
+    final column0 = _cell(left), row0 = _cell(top);
+    final columns = _cell(right) - column0 + 1;
+    final rows = _cell(bottom) - row0 + 1;
+    void forEachCell(_GroundTriangle triangle, void Function(int) visit) {
+      for (var x = _cell(triangle.left); x <= _cell(triangle.right); x++) {
+        for (var y = _cell(triangle.top); y <= _cell(triangle.bottom); y++) {
+          visit((y - row0) * columns + x - column0);
+        }
+      }
+    }
+
+    final starts = Int32List(columns * rows + 1);
+    for (final triangle in triangles) {
+      forEachCell(triangle, (cell) => starts[cell + 1]++);
+    }
+    for (var cell = 0; cell < columns * rows; cell++) {
+      starts[cell + 1] += starts[cell];
+    }
+    final filled = Int32List.fromList(starts);
+    final entries = List.filled(starts.last, triangles.first);
+    for (final triangle in triangles) {
+      forEachCell(triangle, (cell) => entries[filled[cell]++] = triangle);
+    }
+    return _CellGrid._(column0, row0, columns, rows, starts, entries);
+  }
+
+  _CellGrid._(
+    this.column0,
+    this.row0,
+    this.columns,
+    this.rows,
+    this._starts,
+    this._entries,
+  );
+
+  static const size = 16;
+  static int _cell(double coordinate) => (coordinate / size).floor();
+
+  final int column0, row0, columns, rows;
+  final Int32List _starts;
+  final List<_GroundTriangle> _entries;
+
+  Iterable<_GroundTriangle> cellAt(Offset point) {
+    final column = _cell(point.dx) - column0, row = _cell(point.dy) - row0;
+    if (column < 0 || column >= columns || row < 0 || row >= rows) {
+      return const [];
+    }
+    final cell = row * columns + column;
+    return _entries.getRange(_starts[cell], _starts[cell + 1]);
+  }
+}
+
+class _GroundTriangle {
+  factory _GroundTriangle(
+    Float64List vertices,
+    int a,
+    int b,
+    int c,
+    bool standingAllowed,
+  ) {
+    final ax = vertices[a * 3], ay = vertices[a * 3 + 1];
+    final bx = vertices[b * 3], by = vertices[b * 3 + 1];
+    final cx = vertices[c * 3], cy = vertices[c * 3 + 1];
+    final az = vertices[a * 3 + 2];
+    final abx = bx - ax, aby = by - ay, acx = cx - ax, acy = cy - ay;
+    return _GroundTriangle._(
+      ax: ax,
+      ay: ay,
+      az: az,
+      abx: abx,
+      aby: aby,
+      abz: vertices[b * 3 + 2] - az,
+      acx: acx,
+      acy: acy,
+      acz: vertices[c * 3 + 2] - az,
+      determinant: abx * acy - aby * acx,
+      standingAllowed: standingAllowed,
+      left: math.min(ax, math.min(bx, cx)),
+      right: math.max(ax, math.max(bx, cx)),
+      top: math.min(ay, math.min(by, cy)),
+      bottom: math.max(ay, math.max(by, cy)),
+    );
+  }
+
+  _GroundTriangle._({
+    required this.ax,
+    required this.ay,
+    required this.az,
+    required this.abx,
+    required this.aby,
+    required this.abz,
+    required this.acx,
+    required this.acy,
+    required this.acz,
+    required this.determinant,
+    required this.standingAllowed,
+    required this.left,
+    required this.right,
+    required this.top,
+    required this.bottom,
+  });
+
+  final double ax, ay, az, abx, aby, abz, acx, acy, acz, determinant;
+  final double left, right, top, bottom;
+  final bool standingAllowed;
+
+  double? heightAt(Offset point) {
+    final dx = point.dx - ax, dy = point.dy - ay;
+    final u = (dx * acy - dy * acx) / determinant;
+    final v = (abx * dy - aby * dx) / determinant;
+    if (u < -1e-9 || v < -1e-9 || u + v > 1 + 1e-9) return null;
+    return az + u * abz + v * acz;
   }
 }
