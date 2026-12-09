@@ -81,8 +81,13 @@ class SvgGroundHeight {
   /// Every reference vertex inside [bounds] with its height, in load order.
   Iterable<(Offset, double)> verticesIn(Rect bounds) sync* {
     for (var i = 0; i < _vertices.length; i += 3) {
-      final position = Offset(_vertices[i], _vertices[i + 1]);
-      if (bounds.contains(position)) yield (position, _vertices[i + 2]);
+      final x = _vertices[i], y = _vertices[i + 1];
+      if (x >= bounds.left &&
+          x < bounds.right &&
+          y >= bounds.top &&
+          y < bounds.bottom) {
+        yield (Offset(x, y), _vertices[i + 2]);
+      }
     }
   }
 
