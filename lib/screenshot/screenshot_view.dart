@@ -256,6 +256,7 @@ class ScreenshotView extends ConsumerWidget {
     return MapFloor(
       map: mapValue,
       isAttack: isAttack,
+      sightlines: true,
       child: SizedBox(
         height: CoordinateSystem.screenShotSize.height,
         width: CoordinateSystem.screenShotSize.width,

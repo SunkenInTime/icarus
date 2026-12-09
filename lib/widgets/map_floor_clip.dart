@@ -13,17 +13,20 @@ class MapFloor extends ConsumerWidget {
     super.key,
     required this.map,
     required this.isAttack,
+    required this.sightlines,
     required this.child,
   });
 
   final MapValue map;
   final bool isAttack;
+  final bool sightlines;
   final Widget child;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final model =
-        ref.watch(svgHeightRuntimeProvider(map)).asData?.value?.model(isAttack);
+    final model = sightlines
+        ? ref.watch(svgHeightRuntimeProvider(map)).asData?.value?.model(isAttack)
+        : null;
     return _MapFloorScope(
       // Null until the map's height model loads: nothing is clipped before.
       floor: model == null

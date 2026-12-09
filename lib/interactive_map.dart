@@ -1,10 +1,12 @@
 // ignore_for_file: prefer_const_constructors
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/widgets/asset_svg.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/widgets/draggable_widgets/utilities/svg_height_view_cone.dart';
+import 'package:icarus/providers/page_uses_sightlines_provider.dart';
 import 'package:icarus/providers/svg_height_runtime_provider.dart';
 import 'package:icarus/widgets/editor_operation_scope.dart';
 import 'package:icarus/const/coordinate_system.dart';
@@ -135,6 +137,8 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
   /// The page's view cones, painted together on the map art.
   final _cones = ConeCoverage();
 
+  MapValue? _keepsSightlinesFor;
+
   @override
   void initState() {
     super.initState();
@@ -166,6 +170,11 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
     // A drag of the selection moves the cones without a new layout.
     ref.listen(canvasGroupDragProvider, (_, __) => _cones.moved());
     bool isAttack = ref.watch(mapProvider).isAttack;
+    final map = ref.watch(mapProvider).currentMap;
+    if (!kIsWeb || ref.watch(pageUsesSightlinesProvider)) {
+      _keepsSightlinesFor = map;
+    }
+    final sightlines = _keepsSightlinesFor == map;
     final canEditPages = ref.watch(
       currentStrategyCapabilitiesProvider.select(
         (capabilities) => capabilities.canEditPages,
@@ -303,6 +312,7 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                               child: MapFloor(
                                 map: ref.watch(mapProvider).currentMap,
                                 isAttack: isAttack,
+                                sightlines: sightlines,
                                 child: SizedBox(
                                   width: worldWidth,
                                   height: height,
@@ -377,49 +387,50 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                       ),
                                       // View cones: the map as they reveal it,
                                       // shown wherever one reaches.
-                                      Positioned.fill(
-                                        child: IgnorePointer(
-                                          child: ConeCoverageLayer(
-                                            coverage: _cones,
-                                            floor: _revealedFloor(isAttack),
-                                            opacity: ref.watch(
-                                                  appPreferencesProvider.select(
-                                                    (preferences) => preferences
-                                                        .viewConeOpacity,
-                                                  ),
-                                                ) *
-                                                (ref
-                                                        .watch(
-                                                            interactionStateProvider)
-                                                        .isLineUpMode
-                                                    ? 0.2
-                                                    : 1.0),
-                                            child: Stack(
-                                              children: [
-                                                Positioned(
-                                                  left: mapLeft,
-                                                  top: 0,
-                                                  width: mapWidth,
-                                                  height: height,
-                                                  child: CanonicalMapArtwork(
-                                                    map: ref
-                                                        .watch(mapProvider)
-                                                        .currentMap,
-                                                    isAttack: isAttack,
-                                                    child: AssetSvg(
-                                                      assetName,
-                                                      colorMapper: MapSvgColorMapper
-                                                          .revealed(
-                                                              effectivePalette),
-                                                      fit: BoxFit.contain,
+                                      if (sightlines)
+                                        Positioned.fill(
+                                          child: IgnorePointer(
+                                            child: ConeCoverageLayer(
+                                              coverage: _cones,
+                                              floor: _revealedFloor(isAttack),
+                                              opacity: ref.watch(
+                                                    appPreferencesProvider.select(
+                                                      (preferences) => preferences
+                                                          .viewConeOpacity,
+                                                    ),
+                                                  ) *
+                                                  (ref
+                                                          .watch(
+                                                              interactionStateProvider)
+                                                          .isLineUpMode
+                                                      ? 0.2
+                                                      : 1.0),
+                                              child: Stack(
+                                                children: [
+                                                  Positioned(
+                                                    left: mapLeft,
+                                                    top: 0,
+                                                    width: mapWidth,
+                                                    height: height,
+                                                    child: CanonicalMapArtwork(
+                                                      map: ref
+                                                          .watch(mapProvider)
+                                                          .currentMap,
+                                                      isAttack: isAttack,
+                                                      child: AssetSvg(
+                                                        assetName,
+                                                        colorMapper: MapSvgColorMapper
+                                                            .revealed(
+                                                                effectivePalette),
+                                                        fit: BoxFit.contain,
+                                                      ),
                                                     ),
                                                   ),
-                                                ),
-                                              ],
+                                                ],
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
                                       if (ref
                                           .watch(mapProvider)
                                           .showSpawnBarrier)
