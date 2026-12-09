@@ -1,4 +1,3 @@
-
 import 'package:dash_painter/dash_painter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -55,7 +54,6 @@ class _InteractivePainterState extends ConsumerState<InteractivePainter> {
         _previousSize = coordinateSystem.effectiveSize;
       }
     });
-    DrawingState drawingState = ref.watch(drawingProvider);
     final penState = ref.watch(penProvider);
     final currentMap =
         ref.watch(mapProvider.select((state) => state.currentMap));
@@ -63,20 +61,6 @@ class _InteractivePainterState extends ConsumerState<InteractivePainter> {
         widget.mapScaleOverride ?? (Maps.mapScale[currentMap] ?? 1.0);
     final bool isAttack = widget.isAttackOverride ??
         ref.watch(mapProvider.select((state) => state.isAttack));
-
-    // Selected drawings follow a drag of the selection. This layer is turned
-    // with the map on defense, so the drag's direction turns too.
-    final groupDrag = ref.watch(canvasGroupDragProvider);
-    final shiftedIds = groupDrag?.ids ?? const <String>{};
-    CustomPainter drawingPainter = DrawingPainter(
-        updateCounter: drawingState.updateCounter,
-        coordinateSystem: coordinateSystem,
-        elements: drawingState.elements,
-        currentLine: drawingState.currentElement,
-        shiftedIds: shiftedIds,
-        shift: isAttack
-            ? groupDrag?.by ?? Offset.zero
-            : -(groupDrag?.by ?? Offset.zero));
 
     final currentInteractionState = ref.watch(interactionStateProvider);
 
@@ -165,7 +149,6 @@ class _InteractivePainterState extends ConsumerState<InteractivePainter> {
                 default:
               }
             },
-
             onPanUpdate: (details) {
               switch (currentInteractionState) {
                 case InteractionState.drawing:
@@ -230,8 +213,50 @@ class _InteractivePainterState extends ConsumerState<InteractivePainter> {
             child: Stack(
               children: [
                 Positioned.fill(
-                  child: CustomPaint(
-                    painter: drawingPainter,
+                  child: RepaintBoundary(
+                    child: Consumer(
+                      builder: (context, ref, _) {
+                        final (elements, pathsRebuilds) = ref.watch(
+                          drawingProvider.select(
+                            (state) => (state.elements, state.pathsRebuilds),
+                          ),
+                        );
+                        // Selected drawings follow a drag of the selection;
+                        // on defense the drag turns with the map.
+                        final groupDrag = ref.watch(canvasGroupDragProvider);
+                        final drag = groupDrag?.by ?? Offset.zero;
+                        return CustomPaint(
+                          painter: DrawingPainter(
+                            revision: pathsRebuilds,
+                            coordinateSystem: coordinateSystem,
+                            elements: elements,
+                            currentLine: null,
+                            shiftedIds: groupDrag?.ids ?? const <String>{},
+                            shift: isAttack ? drag : -drag,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                Positioned.fill(
+                  child: Consumer(
+                    builder: (context, ref, _) {
+                      final (current, updateCounter) = ref.watch(
+                        drawingProvider.select(
+                          (state) =>
+                              (state.currentElement, state.updateCounter),
+                        ),
+                      );
+                      return CustomPaint(
+                        painter: DrawingPainter(
+                          revision: updateCounter,
+                          coordinateSystem: coordinateSystem,
+                          elements: const [],
+                          currentLine: current,
+                        ),
+                      );
+                    },
                   ),
                 ),
                 Consumer(
@@ -275,12 +300,17 @@ class _InteractivePainterState extends ConsumerState<InteractivePainter> {
                 ),
                 Positioned.fill(
                   child: IgnorePointer(
-                    child: TraversalTimeOverlay(
-                      coordinateSystem: coordinateSystem,
-                      mapScale: mapScale,
-                      isAttack: isAttack,
-                      elements: drawingState.elements,
-                      currentLine: drawingState.currentElement,
+                    child: Consumer(
+                      builder: (context, ref, _) {
+                        final drawingState = ref.watch(drawingProvider);
+                        return TraversalTimeOverlay(
+                          coordinateSystem: coordinateSystem,
+                          mapScale: mapScale,
+                          isAttack: isAttack,
+                          elements: drawingState.elements,
+                          currentLine: drawingState.currentElement,
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -518,7 +548,7 @@ class DrawingPainter extends CustomPainter {
   final CoordinateSystem coordinateSystem;
   final List<DrawingElement> elements;
   final DrawingElement? currentLine;
-  final int updateCounter;
+  final int revision;
 
   /// Drawings drawn [shift] from where they are saved, in this painter's
   /// coordinates, while a drag of the selection carries them.
@@ -526,7 +556,7 @@ class DrawingPainter extends CustomPainter {
   final Offset shift;
 
   DrawingPainter({
-    required this.updateCounter,
+    required this.revision,
     required this.currentLine,
     required this.coordinateSystem,
     required this.elements,
@@ -710,7 +740,9 @@ class DrawingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(DrawingPainter oldDelegate) {
-    if (oldDelegate.updateCounter != updateCounter ||
+    if (!identical(oldDelegate.elements, elements) ||
+        !identical(oldDelegate.currentLine, currentLine) ||
+        oldDelegate.revision != revision ||
         oldDelegate.shift != shift ||
         !identical(oldDelegate.shiftedIds, shiftedIds) ||
         oldDelegate.coordinateSystem.isScreenshot) {

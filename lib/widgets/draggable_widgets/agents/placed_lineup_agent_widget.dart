@@ -32,7 +32,7 @@ class PlacedLineupAgentWidget extends ConsumerWidget {
     ref.watch(canvasResizeProvider);
     final coordinateSystem = CoordinateSystem.instance;
     final agentSize = ref.watch(strategySettingsProvider).agentSize;
-    final isAttack = ref.watch(mapProvider).isAttack;
+    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
     final screenPosition = screenPositionForWidget(
       widget: agent,
       coordinateSystem: coordinateSystem,

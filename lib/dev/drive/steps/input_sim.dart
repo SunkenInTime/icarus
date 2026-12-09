@@ -575,6 +575,7 @@ const _icons = {
   'clipboard': LucideIcons.clipboard,
   'plus': LucideIcons.plus,
   'archiveRestore': LucideIcons.archiveRestore,
+  'dottedLine': CustomIcons.dottedline,
 };
 
 

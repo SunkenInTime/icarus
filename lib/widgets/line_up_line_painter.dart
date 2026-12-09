@@ -67,7 +67,8 @@ class _LineUpLinePainterState extends ConsumerState<ConsumerStatefulWidget> {
                   ref.watch(strategySettingsProvider).agentSize,
                 ),
                 mapScale: mapScale,
-                isAttack: ref.watch(mapProvider).isAttack,
+                isAttack:
+                    ref.watch(mapProvider.select((state) => state.isAttack)),
               ),
               size: Size.infinite,
             ),
