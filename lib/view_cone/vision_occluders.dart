@@ -30,14 +30,16 @@ class CircleOccluder extends VisionOccluder {
   bool reaches(Offset origin, double reach) =>
       (centre - origin).distance < reach + radius;
 
+  /// [origin] is in it or on its rim, where a shadow would be a half-plane.
+  bool contains(Offset origin) => (centre - origin).distance <= radius * 1.001;
+
   /// What this smoke hides from [origin], within [reach] of it: the smoke
   /// and the shadow behind it, in the space [origin] is in. Null when
   /// [origin] is inside it, which hides everything.
   List<Offset>? shadow(Offset origin, double reach) {
+    if (contains(origin)) return null;
     final toCentre = centre - origin;
     final distance = toCentre.distance;
-    // On its rim counts as inside: the shadow would be a half-plane.
-    if (distance <= radius * 1.001) return null;
     final heading = math.atan2(toCentre.dy, toCentre.dx);
     final spread = math.asin(radius / distance);
     final tangent = math.sqrt(distance * distance - radius * radius);
@@ -151,8 +153,8 @@ class LineOccluder extends VisionOccluder {
 
 /// Whether [origin] stands inside a smoke, where nothing beyond it shows.
 bool standsInsideSmoke(Offset origin, List<VisionOccluder> occluders) =>
-    occluders.any((occluder) =>
-        occluder is CircleOccluder && occluder.shadow(origin, 0) == null);
+    occluders.any(
+        (occluder) => occluder is CircleOccluder && occluder.contains(origin));
 
 /// What [occluders] hide from [origin], within [reach] of it: one path, in
 /// the space [origin] is in, for the cone painter to erase. Null when they

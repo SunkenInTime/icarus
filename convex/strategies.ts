@@ -12,7 +12,6 @@ import {
   assertFolderRole,
   assertStrategyRole,
   getEffectiveFolderRoleForUser,
-  getEffectiveStrategyRoleForUser,
   higherRole,
   requireCurrentUser,
   strategyFolderOpenTo,
@@ -245,11 +244,7 @@ async function listStrategiesInFolder(
 
   const dedup = new Map<Id<"strategies">, Doc<"strategies">>();
   for (const strategy of candidates) {
-    if (
-      isListed(strategy) &&
-      matchesScope(strategy.ownerId, userId, scope) &&
-      (await getEffectiveStrategyRoleForUser(ctx, strategy, userId)) !== null
-    ) {
+    if (isListed(strategy) && matchesScope(strategy.ownerId, userId, scope)) {
       dedup.set(strategy._id, strategy);
     }
   }

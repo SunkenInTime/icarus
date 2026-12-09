@@ -234,8 +234,10 @@ class _PlacedAbilityWidgetState extends ConsumerState<PlacedAbilityWidget> {
         : index >= 0
             ? ref.watch(abilityProvider)[index]
             : widget.ability;
-    final mapScale = Maps.mapScale[ref.watch(mapProvider).currentMap] ?? 1;
-    final isAttack = ref.watch(mapProvider).isAttack;
+    final currentMap =
+        ref.watch(mapProvider.select((state) => state.currentMap));
+    final mapScale = Maps.mapScale[currentMap] ?? 1;
+    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
     final contextMenuItems = widget.isLineUp
         ? null
         : buildAbilityContextMenuItems(ref, abilityRef, context: context);

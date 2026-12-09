@@ -64,7 +64,7 @@ class CurrentLineUpPainter extends ConsumerWidget {
     final double mapScale = Maps.mapScale[currentMap] ?? 1.0;
     final lineUpState = ref.watch(lineUpProvider);
     final placement = lineUpState.placement;
-    final isAttack = ref.watch(mapProvider).isAttack;
+    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
 
     Offset? originAnchor;
     Offset? landingAnchor;
