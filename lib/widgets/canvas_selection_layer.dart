@@ -280,7 +280,7 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
 
   void _onBoxStart(DragStartDetails details) {
     _boxAdds = _shiftHeld;
-    _boxOrigin = details.localPosition;
+    setState(() => _boxOrigin = details.localPosition);
   }
 
   void _onBoxUpdate(DragUpdateDetails details) {
@@ -809,9 +809,10 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
                   const Positioned.fill(
                     child: IgnorePointer(child: _SelectedDrawingsOverlay()),
                   ),
-                  Positioned.fill(
-                    child: IgnorePointer(child: _SelectionBoxOverlay(_box)),
-                  ),
+                  if (_boxOrigin != null)
+                    Positioned.fill(
+                      child: IgnorePointer(child: _SelectionBoxOverlay(_box)),
+                    ),
                 ],
               ),
             ),
