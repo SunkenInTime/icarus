@@ -576,7 +576,6 @@ const _icons = {
   'plus': LucideIcons.plus,
   'archiveRestore': LucideIcons.archiveRestore,
   'dottedLine': CustomIcons.dottedline,
-  'lineSquiggle': LucideIcons.lineSquiggle,
 };
 
 
