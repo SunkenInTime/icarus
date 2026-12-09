@@ -5,6 +5,7 @@ import '../canvas_coordinates_cases.dart' as c_1;
 import '../canvas_entity_hold_cases.dart' as c_2;
 import '../canvas_paste_cases.dart' as c_3;
 import '../canvas_selection_cases.dart' as c_4;
+import '../canvas_selection_isolation_cases.dart' as c_22;
 import '../canvas_selection_layer_cases.dart' as c_5;
 import '../canvas_shows_cases.dart' as c_6;
 import '../caption_export_layout_cases.dart' as c_7;
@@ -39,6 +40,7 @@ void main() {
   suiteGroup('canvas_entity_hold', c_2.main);
   suiteGroup('canvas_paste', c_3.main);
   suiteGroup('canvas_selection', c_4.main);
+  suiteGroup('canvas_selection_isolation', c_22.main);
   suiteGroup('canvas_selection_layer', c_5.main);
   suiteGroup('canvas_shows', c_6.main);
   suiteGroup('caption_export_layout', c_7.main);

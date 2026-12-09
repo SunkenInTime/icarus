@@ -45,7 +45,7 @@ class LineUpOriginAgentWidget extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final coordinateSystem = CoordinateSystem.instance;
     final agentSize = ref.watch(strategySettingsProvider).agentSize;
-    final isAttack = ref.watch(mapProvider).isAttack;
+    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
     final agentScreen = screenPositionForWidget(
       widget: origin.agent,
       coordinateSystem: coordinateSystem,
@@ -126,7 +126,7 @@ class LineUpLandingAbilityWidget extends ConsumerWidget {
     final currentMap = ref.watch(
       mapProvider.select((state) => state.currentMap),
     );
-    final isAttack = ref.watch(mapProvider).isAttack;
+    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
     final mapScale = Maps.mapScale[currentMap] ?? 1.0;
     final abilitySize = ref.watch(strategySettingsProvider).abilitySize;
     final ability = landing.ability;

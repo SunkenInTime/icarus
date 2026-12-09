@@ -107,7 +107,9 @@ class _PlacedViewConeWidgetState extends ConsumerState<PlacedViewConeWidget> {
     }
 
     final viewConeUtility = widget.utility.viewCone;
-    final mapScale = Maps.mapScale[ref.watch(mapProvider).currentMap] ?? 1.0;
+    final mapScale = Maps.mapScale[
+            ref.watch(mapProvider.select((state) => state.currentMap))] ??
+        1.0;
     final settings = ref.watch(strategySettingsProvider);
     final displayRotation = coordinateSystem.rotationForSide(
       localRotation!,
