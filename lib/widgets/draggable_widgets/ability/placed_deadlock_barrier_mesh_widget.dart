@@ -129,7 +129,7 @@ class _PlacedDeadlockBarrierMeshWidgetState
       _localArmLengthsMeters,
     );
     final localRotation = _localRotation ?? providerRotation;
-    final isAttack = ref.watch(mapProvider).isAttack;
+    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
     final displayRotation = coordinateSystem.rotationForSide(
       localRotation,
       isAttack: isAttack,

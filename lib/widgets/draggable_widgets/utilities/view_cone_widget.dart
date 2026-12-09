@@ -102,25 +102,27 @@ class ViewConeWidget extends ConsumerWidget {
     ShadContextMenuItem? sightlineReportItem;
     Widget? heightCone;
     if (resolvedWorldOrigin != null) {
-      final mapState = ref.watch(mapProvider);
+      final (currentMap, isAttack) = ref.watch(
+        mapProvider.select((state) => (state.currentMap, state.isAttack)),
+      );
       final sideWorldOrigin = coord.positionForSide(
         canonicalPosition: resolvedWorldOrigin,
         reflectionOffset: Offset.zero,
-        isAttack: mapState.isAttack,
+        isAttack: isAttack,
       );
       // Registered maps only paint results from their reviewed SVG semantic
       // assets. The icon remains available while loading or after a failure.
       visibilityPolygon = const [Offset.zero];
       final runtime = ref
-          .watch(svgHeightRuntimeProvider(mapState.currentMap))
+          .watch(svgHeightRuntimeProvider(currentMap))
           .asData
           ?.value;
       if (runtime != null) {
-        svgHeightModel = runtime.model(mapState.isAttack);
-        svgHeightOrigin = SvgHeightMapTransform.forMap(mapState.currentMap)
+        svgHeightModel = runtime.model(isAttack);
+        svgHeightOrigin = SvgHeightMapTransform.forMap(currentMap)
             .sourceFromSideWorld(
           sideWorldOrigin,
-          isAttack: mapState.isAttack,
+          isAttack: isAttack,
         );
         final changedDoors = ref.watch(changedMapDoorsProvider);
         heightCone = Builder(builder: (context) {
@@ -130,17 +132,17 @@ class ViewConeWidget extends ConsumerWidget {
             canonicalOrigin: resolvedWorldOrigin,
             rotation: rotation ??
                 coord.rotationForSide(placedUtility?.rotation ?? 0,
-                    isAttack: mapState.isAttack),
+                    isAttack: isAttack),
             range: coord.virtualLengthToWorld(currentLength),
             angle: angle * pi / 180,
-            isAttack: mapState.isAttack,
+            isAttack: isAttack,
             elevation: resolvedElevation,
             opacity: opacity,
             changedDoors: changedDoors,
             blockers: SightBlockersScope.of(context),
             carriedBy: carried == null
                 ? Offset.zero
-                : selectionDragInWorld(carried, isAttack: mapState.isAttack),
+                : selectionDragInWorld(carried, isAttack: isAttack),
           );
         });
       }
@@ -148,13 +150,13 @@ class ViewConeWidget extends ConsumerWidget {
       if (placedUtility != null) {
         sightlineReportItem = buildSightlineReportMenuItem(
           l10n: context.l10n,
-          map: mapState.currentMap,
-          isAttack: mapState.isAttack,
+          map: currentMap,
+          isAttack: isAttack,
           model: svgHeightModel,
           canonicalOrigin: resolvedWorldOrigin,
           rotation: rotation ??
               coord.rotationForSide(placedUtility.rotation,
-                  isAttack: mapState.isAttack),
+                  isAttack: isAttack),
           coneAngleDegrees: angle,
           lengthVirtual: currentLength,
           visionElevationCm: resolvedElevation,

@@ -117,8 +117,10 @@ class _PlacedWidgetBuilderState extends ConsumerState<PlacedWidgetBuilder> {
   @override
   Widget build(BuildContext context) {
     final coordinateSystem = CoordinateSystem.instance;
-    final mapScale = Maps.mapScale[ref.watch(mapProvider).currentMap] ?? 1.0;
-    final isAttack = ref.watch(mapProvider).isAttack;
+    final currentMap =
+        ref.watch(mapProvider.select((state) => state.currentMap));
+    final mapScale = Maps.mapScale[currentMap] ?? 1.0;
+    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
 
     final strategySettings = ref.watch(strategySettingsProvider);
     final agentSize = strategySettings.agentSize;
@@ -505,7 +507,7 @@ class _AbilityList extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final abilities = ref.watch(abilityProvider);
-    final isAttack = ref.watch(mapProvider).isAttack;
+    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
 
     return Stack(
       clipBehavior: Clip.none,
@@ -597,7 +599,7 @@ class _AgentListState extends ConsumerState<_AgentList> {
   @override
   Widget build(BuildContext context) {
     final agents = ref.watch(agentProvider);
-    final isAttack = ref.watch(mapProvider).isAttack;
+    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
     final zoomDragAnchorStrategy =
         ref.read(screenZoomProvider.notifier).zoomDragAnchorStrategy;
 
@@ -610,20 +612,17 @@ class _AgentListState extends ConsumerState<_AgentList> {
             id: agent.id,
             kind: SelectableKind.agent,
             child: switch (agent) {
-              PlacedAgent() => Positioned(
-                  key: ValueKey(agent.id),
-                  left: screenPositionForWidget(
+              PlacedAgent() => () {
+                  final pos = screenPositionForWidget(
                     widget: agent,
                     coordinateSystem: widget.coordinateSystem,
                     agentSize: widget.agentSize,
                     isAttack: isAttack,
-                  ).dx,
-                  top: screenPositionForWidget(
-                    widget: agent,
-                    coordinateSystem: widget.coordinateSystem,
-                    agentSize: widget.agentSize,
-                    isAttack: isAttack,
-                  ).dy,
+                  );
+                  return Positioned(
+                    key: ValueKey(agent.id),
+                    left: pos.dx,
+                    top: pos.dy,
                   child: CanvasDraggable<PlacedWidget>(
                     dot: agent.position +
                         CoordinateSystem.virtualToWorld(storedAgentAnchor),
@@ -703,7 +702,8 @@ class _AgentListState extends ConsumerState<_AgentList> {
                       weapon: agent.weapon,
                     ),
                   ),
-                ),
+                );
+                }(),
               PlacedViewConeAgent() => PlacedViewConeAgentWidget(
                   key: ValueKey(agent.id),
                   agent: agent,
@@ -792,7 +792,7 @@ class _TextList extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final placedTexts = ref.watch(textProvider);
-    final isAttack = ref.watch(mapProvider).isAttack;
+    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
 
     return Stack(
       clipBehavior: Clip.none,
@@ -858,7 +858,7 @@ class _PlacedImageList extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final images = ref.watch(placedImageProvider).images;
-    final isAttack = ref.watch(mapProvider).isAttack;
+    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
 
     return Stack(
       clipBehavior: Clip.none,
@@ -928,9 +928,11 @@ class _ViewConeUtilityList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final utilities =
         ref.watch(utilityProvider).where(PageLayering.isViewConeUtility);
-    final mapScale = Maps.mapScale[ref.watch(mapProvider).currentMap] ?? 1.0;
+    final currentMap =
+        ref.watch(mapProvider.select((state) => state.currentMap));
+    final mapScale = Maps.mapScale[currentMap] ?? 1.0;
     final settings = ref.watch(strategySettingsProvider);
-    final isAttack = ref.watch(mapProvider).isAttack;
+    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
 
     return Stack(
       clipBehavior: Clip.none,
@@ -1012,7 +1014,7 @@ class _UtilityList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final utilities =
         ref.watch(utilityProvider).where(PageLayering.isTopUtility);
-    final isAttack = ref.watch(mapProvider).isAttack;
+    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
 
     return Stack(
       clipBehavior: Clip.none,
@@ -1103,14 +1105,14 @@ class _CustomShapeUtilityList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final map = ref.watch(mapProvider).currentMap;
+    final map = ref.watch(mapProvider.select((state) => state.currentMap));
     final customShapes = ref.watch(utilityProvider).where(
           (utility) =>
               PageLayering.isCustomShapeUtility(utility) &&
               mapDoorOfRow(utility, map) == null,
         );
     final settings = ref.watch(strategySettingsProvider);
-    final isAttack = ref.watch(mapProvider).isAttack;
+    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
 
     return Stack(
       clipBehavior: Clip.none,

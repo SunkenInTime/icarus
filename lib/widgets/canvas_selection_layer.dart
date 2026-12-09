@@ -112,8 +112,10 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
   final _focus = FocusNode(debugLabel: 'strategy-canvas', skipTraversal: true);
 
   /// The box being drawn, in canvas coordinates, while a drag lasts, and
-  /// the corner it is drawn from.
-  Rect? _box;
+  /// the corner it is drawn from. Driven through a [ValueNotifier] so pointer
+  /// moves during a marquee drag repaint only the box overlay without
+  /// rebuilding [CanvasSelectionLayer].
+  final _boxNotifier = ValueNotifier<Rect?>(null);
   Offset? _boxOrigin;
   bool _boxAdds = false;
 
@@ -144,6 +146,7 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
     // A drag the canvas leaves mid-way (the editor closed) is dropped, not
     // left drawn where it had carried its items.
     if (_dragPointer != null) scheduleMicrotask(() => _groupDrag.set(null));
+    _boxNotifier.dispose();
     _focus.dispose();
     super.dispose();
   }
@@ -184,10 +187,10 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
       _moveLineUpEnds(Offset.zero);
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.escape && _box != null) {
+    if (key == LogicalKeyboardKey.escape && _boxNotifier.value != null) {
       // Escape drops the box being drawn; the selection stays as it was.
-      _boxOrigin = null;
-      setState(() => _box = null);
+      _boxNotifier.value = null;
+      setState(() => _boxOrigin = null);
       return KeyEventResult.handled;
     }
     if (!widget.enabled) return KeyEventResult.ignored;
@@ -277,7 +280,7 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
 
   void _onBoxStart(DragStartDetails details) {
     _boxAdds = _shiftHeld;
-    _boxOrigin = details.localPosition;
+    setState(() => _boxOrigin = details.localPosition);
   }
 
   void _onBoxUpdate(DragUpdateDetails details) {
@@ -287,13 +290,15 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
     // only because nothing else wanted it is still a click.
     if (!_pressBecameDrag) _teachOnce();
     _pressBecameDrag = true;
-    setState(() => _box = Rect.fromPoints(origin, details.localPosition));
+    _boxNotifier.value = Rect.fromPoints(origin, details.localPosition);
   }
 
   void _onBoxEnd(DragEndDetails details) {
-    final box = _box;
-    _boxOrigin = null;
-    setState(() => _box = null);
+    final box = _boxNotifier.value;
+    _boxNotifier.value = null;
+    if (_boxOrigin != null) {
+      setState(() => _boxOrigin = null);
+    }
     if (box == null) return;
     final found = _itemsIn(box);
     final selection = ref.read(canvasSelectionProvider.notifier);
@@ -301,8 +306,10 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
   }
 
   void _onBoxCancel() {
-    _boxOrigin = null;
-    setState(() => _box = null);
+    _boxNotifier.value = null;
+    if (_boxOrigin != null) {
+      setState(() => _boxOrigin = null);
+    }
   }
 
   /// What [box] selects: everything it touches as drawn. An item counts
@@ -741,29 +748,6 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
     );
   }
 
-  /// The selected drawings' extents on the canvas. Drawings are painted, not
-  /// laid out, so their outline is drawn here rather than by the item.
-  List<Rect> _selectedDrawingOutlines() {
-    final ids = ref.watch(selectedDrawingIdsProvider);
-    if (ids.isEmpty) return const [];
-    // They follow a drag of the selection, as the drawings do.
-    final drag = ref.watch(canvasGroupDragProvider);
-    return [
-      for (final drawing in ref.watch(drawingProvider).elements)
-        if (ids.contains(drawing.id))
-          if (drawing.boundingBox case final bounds?)
-            Rect.fromPoints(_drawn(bounds.min), _drawn(bounds.max))
-                .inflate(
-                  CoordinateSystem.instance.scale(drawing.thickness) / 2,
-                )
-                .shift(
-                  drag != null && drag.ids.contains(drawing.id)
-                      ? drag.by
-                      : Offset.zero,
-                ),
-    ];
-  }
-
   @override
   Widget build(BuildContext context) {
     ref.listen(strategyOpeningProvider, (before, now) {
@@ -836,31 +820,91 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
                   // With Space held, the press goes past the items to the
                   // map, which moves.
                   IgnorePointer(ignoring: panHeld, child: widget.child),
+                  const Positioned.fill(
+                    child: IgnorePointer(
+                      child: _SelectedDrawingsOverlay(),
+                    ),
+                  ),
                   Positioned.fill(
                     child: IgnorePointer(
-                      child: CustomPaint(
-                        painter: _SelectedDrawingsPainter(
-                          outlines: _selectedDrawingOutlines(),
-                          zoom: ref.watch(screenZoomProvider),
-                        ),
+                      child: _SelectionBoxOverlay(
+                        active: _boxOrigin != null,
+                        boxListenable: _boxNotifier,
                       ),
                     ),
                   ),
-                  if (_box case final box?)
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: CustomPaint(
-                          painter: _SelectionBoxPainter(
-                            box: box,
-                            zoom: ref.watch(screenZoomProvider),
-                          ),
-                        ),
-                      ),
-                    ),
                 ],
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Outlines selected drawings in their own [ConsumerWidget] so zoom ticks,
+/// group drags, and drawing updates do not rebuild [CanvasSelectionLayer].
+class _SelectedDrawingsOverlay extends ConsumerWidget {
+  const _SelectedDrawingsOverlay();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ids = ref.watch(selectedDrawingIdsProvider);
+    if (ids.isEmpty) return const SizedBox.shrink();
+    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
+    final drag = ref.watch(canvasGroupDragProvider);
+    final zoom = ref.watch(screenZoomProvider);
+    final elements = ref.watch(drawingProvider.select((state) => state.elements));
+    final coordinates = CoordinateSystem.instance;
+    final playArea = coordinates.playAreaSize;
+
+    Offset drawn(Offset world) {
+      final point = coordinates.coordinateToScreen(world);
+      return isAttack
+          ? point
+          : Offset(playArea.width - point.dx, playArea.height - point.dy);
+    }
+
+    final outlines = [
+      for (final drawing in elements)
+        if (ids.contains(drawing.id))
+          if (drawing.boundingBox case final bounds?)
+            Rect.fromPoints(drawn(bounds.min), drawn(bounds.max))
+                .inflate(coordinates.scale(drawing.thickness) / 2)
+                .shift(
+                  drag != null && drag.ids.contains(drawing.id)
+                      ? drag.by
+                      : Offset.zero,
+                ),
+    ];
+    return CustomPaint(
+      painter: _SelectedDrawingsPainter(outlines: outlines, zoom: zoom),
+    );
+  }
+}
+
+/// Paints the active marquee selection box in isolation from
+/// [CanvasSelectionLayer], watching [screenZoomProvider] only while a drag is
+/// active and repainting directly via [CustomPainter.repaint] with zero widget
+/// rebuilds per pointer move.
+class _SelectionBoxOverlay extends StatelessWidget {
+  const _SelectionBoxOverlay({
+    required this.active,
+    required this.boxListenable,
+  });
+
+  final bool active;
+  final ValueNotifier<Rect?> boxListenable;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!active) return const SizedBox.shrink();
+    return Consumer(
+      builder: (context, ref, _) => CustomPaint(
+        painter: _SelectionBoxPainter(
+          boxListenable: boxListenable,
+          zoom: ref.watch(screenZoomProvider),
         ),
       ),
     );
@@ -907,13 +951,18 @@ class _SelectedDrawingsPainter extends CustomPainter {
 }
 
 class _SelectionBoxPainter extends CustomPainter {
-  _SelectionBoxPainter({required this.box, required this.zoom});
+  _SelectionBoxPainter({
+    required this.boxListenable,
+    required this.zoom,
+  }) : super(repaint: boxListenable);
 
-  final Rect box;
+  final ValueNotifier<Rect?> boxListenable;
   final double zoom;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final box = boxListenable.value;
+    if (box == null) return;
     final violet = Settings.tacticalVioletTheme.primary;
     canvas.drawRect(box, Paint()..color = violet.withValues(alpha: 0.12));
     canvas.drawRect(
@@ -928,7 +977,8 @@ class _SelectionBoxPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SelectionBoxPainter oldDelegate) =>
-      box != oldDelegate.box || zoom != oldDelegate.zoom;
+      !identical(boxListenable, oldDelegate.boxListenable) ||
+      zoom != oldDelegate.zoom;
 }
 
 /// Drags the selection from a press on one of its items. It competes like
