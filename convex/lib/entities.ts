@@ -421,3 +421,18 @@ export function assertMoveFinished(strategy: Doc<"strategies">): void {
     throw invalidOpError("Strategy is still being moved in");
   }
 }
+
+const CONVEX_CONCURRENT_IO_LIMIT = 1000;
+const READS_IN_FLIGHT = CONVEX_CONCURRENT_IO_LIMIT / 2;
+
+export async function mapReadsInSlices<T, R>(
+  items: readonly T[],
+  read: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  for (let start = 0; start < items.length; start += READS_IN_FLIGHT) {
+    const slice = items.slice(start, start + READS_IN_FLIGHT);
+    results.push(...(await Promise.all(slice.map(read))));
+  }
+  return results;
+}

@@ -502,28 +502,48 @@ const memberValidator = v.object({
 
 export const MEMBER_PAGE_SIZE = 50;
 
-async function describeMember(
+async function describeMembers(
   ctx: AnyCtx,
-  row: {
+  rows: Array<{
     _id: string;
     userId: Id<"users">;
     role: CollaboratorRole;
     createdAt: number;
     shareLinkId?: Id<"shareLinks">;
-  },
+  }>,
 ) {
-  const user = await ctx.db.get(row.userId);
-  const link =
-    row.shareLinkId === undefined ? null : await ctx.db.get(row.shareLinkId);
-  return {
-    memberId: row._id,
-    displayName: memberName(user),
-    // Rows written before avatars were checked can hold any address.
-    avatarUrl: discordAvatarUrl(user?.avatarUrl),
-    role: row.role,
-    joinedAt: row.createdAt,
-    shareLinkToken: link?.token ?? null,
-  };
+  const [users, links] = await Promise.all([
+    docsById(ctx, rows.map((row) => row.userId)),
+    docsById(
+      ctx,
+      rows.flatMap((row) =>
+        row.shareLinkId === undefined ? [] : [row.shareLinkId],
+      ),
+    ),
+  ]);
+  return rows.map((row) => {
+    const user = users.get(row.userId) ?? null;
+    const link =
+      row.shareLinkId === undefined ? null : links.get(row.shareLinkId);
+    return {
+      memberId: row._id,
+      displayName: memberName(user),
+      // Rows written before avatars were checked can hold any address.
+      avatarUrl: discordAvatarUrl(user?.avatarUrl),
+      role: row.role,
+      joinedAt: row.createdAt,
+      shareLinkToken: link?.token ?? null,
+    };
+  });
+}
+
+async function docsById<T extends "users" | "shareLinks">(
+  ctx: AnyCtx,
+  ids: Id<T>[],
+): Promise<Map<Id<T>, Doc<T> | null>> {
+  const unique = [...new Set(ids)];
+  const docs = await Promise.all(unique.map((id) => ctx.db.get(id)));
+  return new Map(unique.map((id, index) => [id, docs[index] ?? null]));
 }
 
 function memberName(user: Doc<"users"> | null): string | null {
@@ -564,12 +584,8 @@ export const listMembers = query({
             .query("folderCollaborators")
             .withIndex("by_folderId", (q) => q.eq("folderId", resolved.folder!._id))
             .paginate(pageOpts);
-    const members = [];
-    for (const row of result.page) {
-      members.push(await describeMember(ctx, row));
-    }
     return {
-      members,
+      members: await describeMembers(ctx, result.page),
       nextCursor: result.isDone ? null : result.continueCursor,
     };
   },
@@ -646,30 +662,35 @@ export const listLinkJoins = query({
             .query("shareLinks")
             .withIndex("by_folderId", (q) => q.eq("folderId", resolved.folder!._id))
             .collect();
-    const joins = [];
-    for (const link of links) {
-      const rows =
+    const rowsByLink = await Promise.all(
+      links.map((link) =>
         link.targetType === "strategy"
-          ? await ctx.db
+          ? ctx.db
               .query("strategyCollaborators")
               .withIndex("by_shareLinkId", (q) => q.eq("shareLinkId", link._id))
               .take(LINK_JOIN_COUNT_CAP + 1)
-          : await ctx.db
+          : ctx.db
               .query("folderCollaborators")
               .withIndex("by_shareLinkId", (q) => q.eq("shareLinkId", link._id))
-              .take(LINK_JOIN_COUNT_CAP + 1);
-      const names = [];
-      for (const row of rows.slice(0, LINK_JOIN_NAMES)) {
-        names.push(memberName(await ctx.db.get(row.userId)) ?? "Teammate");
-      }
-      joins.push({
+              .take(LINK_JOIN_COUNT_CAP + 1),
+      ),
+    );
+    const named = rowsByLink.map((rows) => rows.slice(0, LINK_JOIN_NAMES));
+    const users = await docsById(
+      ctx,
+      named.flat().map((row) => row.userId),
+    );
+    return links.map((link, index) => {
+      const rows = rowsByLink[index]!;
+      return {
         token: link.token,
         joined: Math.min(rows.length, LINK_JOIN_COUNT_CAP),
         more: rows.length > LINK_JOIN_COUNT_CAP,
-        names,
-      });
-    }
-    return joins;
+        names: named[index]!.map(
+          (row) => memberName(users.get(row.userId) ?? null) ?? "Teammate",
+        ),
+      };
+    });
   },
 });
 

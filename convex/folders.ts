@@ -14,6 +14,7 @@ import {
   isListed,
   libraryScopeValidator,
   listedStrategiesInFolder,
+  mapReadsInSlices,
   matchesScope,
   type LibraryScope,
 } from "./lib/entities";
@@ -64,46 +65,42 @@ async function listAccessibleFoldersForScope(
       .query("folderCollaborators")
       .withIndex("by_userId", (q) => q.eq("userId", userId))
       .collect();
-    const queue = (
+    let level = (
       await Promise.all(directShares.map((share) => ctx.db.get(share.folderId)))
     ).filter(
       (folder): folder is Doc<"folders"> =>
         folder !== null && folder.ownerId !== userId,
     );
 
-    while (queue.length > 0) {
-      const folder = queue.shift()!;
-      if (candidates.has(folder._id)) {
-        continue;
+    while (level.length > 0) {
+      const added: Doc<"folders">[] = [];
+      for (const folder of level) {
+        if (candidates.has(folder._id)) {
+          continue;
+        }
+        candidates.set(folder._id, folder);
+        added.push(folder);
       }
-      candidates.set(folder._id, folder);
-      const children = await ctx.db
-        .query("folders")
-        .withIndex("by_parentFolderId", (q) =>
-          q.eq("parentFolderId", folder._id),
-        )
-        .collect();
-      queue.push(...children.filter((child) => child.ownerId !== userId));
+      const children = await mapReadsInSlices(added, (folder) =>
+        ctx.db
+          .query("folders")
+          .withIndex("by_parentFolderId", (q) => q.eq("parentFolderId", folder._id))
+          .collect(),
+      );
+      level = children.flat().filter((child) => child.ownerId !== userId);
     }
   }
 
-  const results: Array<{
-    folder: Doc<"folders">;
-    role: "owner" | "editor" | "viewer";
-  }> = [];
-
-  for (const folder of candidates.values()) {
-    const role = await getEffectiveFolderRoleForUser(ctx, folder, userId);
-    if (role === null) {
-      continue;
-    }
-    if (!matchesScope(folder.ownerId, userId, scope)) {
-      continue;
-    }
-    results.push({ folder, role });
-  }
-
-  return results;
+  const folders = [...candidates.values()];
+  const roles = await mapReadsInSlices(folders, (folder) =>
+    getEffectiveFolderRoleForUser(ctx, folder, userId),
+  );
+  return folders.flatMap((folder, index) => {
+    const role = roles[index]!;
+    return role !== null && matchesScope(folder.ownerId, userId, scope)
+      ? [{ folder, role }]
+      : [];
+  });
 }
 
 async function assertFolderMoveIsAcyclic(
@@ -322,7 +319,7 @@ async function summariseFolderTrees(
   ctx: AnyCtx,
   folders: Doc<"folders">[],
 ): Promise<Map<Id<"folders">, FolderTreeSummary>> {
-  const listed = new Set(folders.map((folder) => folder._id));
+  const listed = new Map(folders.map((folder) => [folder._id, folder]));
   const strategyCounts = new Map<Id<"folders">, number>();
   const mapCounts = new Map<Id<"folders">, Map<string, number>>();
   const agentCounts = new Map<Id<"folders">, Map<string, number>>();
@@ -334,22 +331,32 @@ async function summariseFolderTrees(
   const bump = (counts: Map<string, number>, key: string) =>
     counts.set(key, (counts.get(key) ?? 0) + 1);
 
-  for (const folder of folders) {
-    const strategies = await listedStrategiesInFolder(ctx, folder._id);
+  const strategiesByFolder = await mapReadsInSlices(folders, (folder) =>
+    listedStrategiesInFolder(ctx, folder._id),
+  );
+  const listedStrategies = strategiesByFolder.flat();
+  const agentTypesRead = await mapReadsInSlices(listedStrategies, (strategy) =>
+    readStrategyAgentTypes(ctx, strategy._id),
+  );
+  const agentTypes = new Map(
+    listedStrategies.map((strategy, index) => [strategy._id, agentTypesRead[index]!]),
+  );
+  folders.forEach((folder, index) => {
+    const strategies = strategiesByFolder[index]!;
     const agentTypesSeen = new Map<string, number>();
-    for (const strategy of strategies) {
+    strategies.forEach((strategy) => {
       // A row written before maps were checked can hold any string, and
       // every folder above it would return it.
       if (isKnownMapName(strategy.mapData)) {
         bump(mapCounts.get(folder._id)!, strategy.mapData);
       }
-      for (const type of await readStrategyAgentTypes(ctx, strategy._id)) {
+      for (const type of agentTypes.get(strategy._id)!) {
         bump(agentTypesSeen, type);
       }
-    }
+    });
     strategyCounts.set(folder._id, strategies.length);
     agentCounts.set(folder._id, agentTypesSeen);
-  }
+  });
 
   const merged = new Map<Id<"folders">, FolderTreeSummary>();
   const totals = new Map<
@@ -372,10 +379,7 @@ async function summariseFolderTrees(
       mergeCounts(total.maps, mapCounts.get(folder._id)!);
       mergeCounts(total.agents, agentCounts.get(folder._id)!);
       const parentId: Id<"folders"> | undefined = current.parentFolderId;
-      current =
-        parentId !== undefined && listed.has(parentId)
-          ? folders.find((candidate) => candidate._id === parentId)
-          : undefined;
+      current = parentId === undefined ? undefined : listed.get(parentId);
     }
   }
   const ranked = (counts: Map<string, number>) =>

@@ -205,14 +205,25 @@ async function sharedAtTopLevel(
   const shared = await Promise.all(
     memberships.map((membership) => ctx.db.get(membership.strategyId)),
   );
-  const topLevel: Doc<"strategies">[] = [];
-  for (const strategy of shared) {
-    if (strategy === null || strategy.ownerId === userId) continue;
-    if ((await strategyFolderOpenTo(ctx, strategy, userId)) === null) {
-      topLevel.push(strategy);
-    }
-  }
-  return topLevel;
+  const others = shared.filter(
+    (strategy): strategy is Doc<"strategies"> =>
+      strategy !== null && strategy.ownerId !== userId,
+  );
+  const folderOpen = new Map<Id<"folders">, Promise<boolean>>();
+  const inOpenFolder = await Promise.all(
+    others.map((strategy) => {
+      if (strategy.folderId === undefined) return false;
+      let open = folderOpen.get(strategy.folderId);
+      if (open === undefined) {
+        open = strategyFolderOpenTo(ctx, strategy, userId).then(
+          (folder) => folder !== null,
+        );
+        folderOpen.set(strategy.folderId, open);
+      }
+      return open;
+    }),
+  );
+  return others.filter((_, index) => !inOpenFolder[index]);
 }
 
 async function listStrategiesInFolder(
