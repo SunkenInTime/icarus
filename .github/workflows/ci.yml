@@ -569,6 +569,9 @@ jobs:
       - name: Open The Library Store In A Browser
         run: fvm flutter test --platform chrome --reporter expanded test/library_store/library_store_web_open_test.dart
 
+      - name: Decode Sightlines In A Worker
+        run: fvm flutter test --platform chrome --reporter expanded test/web/sightline_model_decode_cases.dart
+
   convex:
     needs: changes
     if: needs.changes.outputs.convex == 'true'
