@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart'
@@ -23,6 +24,7 @@ import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/providers/share_link_provider.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/widgets/editor_pictures.dart';
 import 'package:icarus/services/open_cloud_strategy_store.dart';
 import 'package:icarus/services/unsaved_strategy_guard.dart';
 import 'package:icarus/sidebar.dart';
@@ -289,6 +291,8 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
   /// while it animates out, so being mounted does not mean still wanted.
   bool _hasLeft = false;
 
+  late bool _picturesDecoded = !kIsWeb || widget.initialStrategyId == null;
+
   /// How the initial load waits. A reader who left meanwhile gets nothing
   /// more from it: the load ends at that wait. test/open_attempt_test.dart
   /// fails on an `await` in the load that does not go through here.
@@ -303,10 +307,17 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
     super.initState();
     if (widget.initialStrategyId != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_picturesDecoded) unawaited(_waitForPictures());
         unawaited(_loadInitialStrategy());
       });
     }
     StrategyView.onScreen.value++;
+  }
+
+  Future<void> _waitForPictures() async {
+    await EditorPictures.decode(context)
+        .timeout(EditorPictures.longestWait, onTimeout: () {});
+    if (mounted) setState(() => _picturesDecoded = true);
   }
 
   @override
@@ -538,10 +549,11 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
     );
     ref.watch(openCountProvider);
     final viewOnly = ref.watch(isViewOnlyStrategyProvider);
-    final showSkeleton = _showsItsOpenLoading(
-      ref.watch(strategyOpeningProvider),
-      ref.read(strategyProvider.notifier).askedByTheUserNow(),
-    );
+    final showSkeleton = !_picturesDecoded ||
+        _showsItsOpenLoading(
+          ref.watch(strategyOpeningProvider),
+          ref.read(strategyProvider.notifier).askedByTheUserNow(),
+        );
 
     final formFactor = FormFactor.of(context);
     final touch = formFactor.isTouch;

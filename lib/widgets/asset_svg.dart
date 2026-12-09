@@ -32,6 +32,14 @@ class AssetSvg extends StatelessWidget {
   final ColorFilter? colorFilter;
   final String? semanticsLabel;
 
+  static Future<void> decode(BuildContext context, String assetName) {
+    final loader = _WaitingSvgLoader(assetName);
+    return svg.cache.putIfAbsent(
+      loader.cacheKey(context),
+      () => loader.loadBytes(context),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return SvgPicture(
