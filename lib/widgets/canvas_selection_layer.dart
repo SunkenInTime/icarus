@@ -749,7 +749,7 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
     // They follow a drag of the selection, as the drawings do.
     final drag = ref.watch(canvasGroupDragProvider);
     return [
-      for (final drawing in ref.watch(drawingProvider.select((s) => s.elements)))
+      for (final drawing in ref.watch(drawingProvider).elements)
         if (ids.contains(drawing.id))
           if (drawing.boundingBox case final bounds?)
             Rect.fromPoints(_drawn(bounds.min), _drawn(bounds.max))

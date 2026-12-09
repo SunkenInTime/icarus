@@ -117,28 +117,15 @@ class _ReplayDrawingLayerState extends ConsumerState<ReplayDrawingLayer> {
                       child: Stack(
                         children: [
                           Positioned.fill(
-                            child: RepaintBoundary(
-                              child: CustomPaint(
-                                painter: DrawingPainter(
-                                  updateCounter: drawing.strokesRevision,
-                                  coordinateSystem: coordinates,
-                                  elements: drawing.strokes,
-                                  currentLine: null,
-                                ),
+                            child: CustomPaint(
+                              painter: DrawingPainter(
+                                revision: drawing.revision,
+                                coordinateSystem: coordinates,
+                                elements: drawing.strokes,
+                                currentLine: drawing.current,
                               ),
                             ),
                           ),
-                          if (drawing.current != null)
-                            Positioned.fill(
-                              child: CustomPaint(
-                                painter: DrawingPainter(
-                                  updateCounter: drawing.revision,
-                                  coordinateSystem: coordinates,
-                                  elements: const [],
-                                  currentLine: drawing.current,
-                                ),
-                              ),
-                            ),
                           Positioned.fill(
                             child: IgnorePointer(
                               child: TraversalTimeOverlay(
