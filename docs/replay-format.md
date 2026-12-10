@@ -17,7 +17,8 @@ holds the rules and the wire quirks they rest on.
 
 ## Container
 
-Magic `ICRP`, a format version, a JSON document, zero padding to 8 bytes,
+Magic `ICRP`, a format version, the JSON document's byte length as a
+little-endian `u32`, the UTF-8 JSON document, zero padding to 8 bytes,
 then a binary blob of movement records. JSON offsets into the blob are
 relative to the blob's first byte.
 

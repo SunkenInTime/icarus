@@ -384,62 +384,78 @@ function blank(text) {
 }
 
 export function stripDartCode(source) {
-  let out = "";
+  const out = [];
   let i = 0;
-  while (i < source.length) {
-    if (source.startsWith("//", i)) {
-      const end = source.indexOf("\n", i);
-      const stop = end < 0 ? source.length : end;
-      out += blank(source.slice(i, stop));
-      i = stop;
-      continue;
-    }
-    if (source.startsWith("/*", i)) {
-      let depth = 0;
-      let j = i;
-      while (j < source.length) {
-        if (source.startsWith("/*", j)) {
-          depth++;
-          j += 2;
-        } else if (source.startsWith("*/", j)) {
-          j += 2;
-          if (--depth === 0) break;
-        } else {
-          j++;
-        }
-      }
-      out += blank(source.slice(i, j));
-      i = j;
-      continue;
-    }
-    const raw = (source[i] === "r" || source[i] === "R") && (source[i + 1] === "'" || source[i + 1] === '"') &&
-      !/[A-Za-z0-9_$]/.test(source[i - 1] ?? "");
-    const quoteAt = raw ? i + 1 : i;
-    const quote = source[quoteAt];
-    if (quote === "'" || quote === '"') {
-      const triple = source.startsWith(quote.repeat(3), quoteAt);
-      const close = triple ? quote.repeat(3) : quote;
-      let j = quoteAt + close.length;
-      while (j < source.length) {
-        if (!raw && source[j] === "\\") {
-          j += 2;
-          continue;
-        }
-        if (source.startsWith(close, j)) {
-          j += close.length;
-          break;
-        }
-        if (!triple && source[j] === "\n") break;
+  const mask = (stop) => {
+    out.push(blank(source.slice(i, stop)));
+    i = stop;
+  };
+  const blockCommentEnd = () => {
+    let depth = 0;
+    let j = i;
+    while (j < source.length) {
+      if (source.startsWith("/*", j)) {
+        depth++;
+        j += 2;
+      } else if (source.startsWith("*/", j)) {
+        j += 2;
+        if (--depth === 0) break;
+      } else {
         j++;
       }
-      out += blank(source.slice(i, j));
-      i = j;
-      continue;
     }
-    out += source[i];
-    i++;
-  }
-  return out;
+    return j;
+  };
+  const string = (raw, quoteAt) => {
+    const quote = source[quoteAt];
+    const triple = source.startsWith(quote.repeat(3), quoteAt);
+    const close = triple ? quote.repeat(3) : quote;
+    mask(quoteAt + close.length);
+    while (i < source.length) {
+      if (source.startsWith(close, i)) {
+        mask(i + close.length);
+        return;
+      }
+      if (!triple && source[i] === "\n") return;
+      if (!raw && source[i] === "\\") {
+        mask(Math.min(i + 2, source.length));
+      } else if (!raw && source.startsWith("${", i)) {
+        mask(i + 2);
+        code(true);
+        if (source[i] === "}") mask(i + 1);
+      } else {
+        mask(i + 1);
+      }
+    }
+  };
+  const code = (insideInterpolation) => {
+    let depth = 0;
+    while (i < source.length) {
+      const ch = source[i];
+      if (insideInterpolation && ch === "}" && depth-- === 0) return;
+      if (insideInterpolation && ch === "{") depth++;
+      if (source.startsWith("//", i)) {
+        const end = source.indexOf("\n", i);
+        mask(end < 0 ? source.length : end);
+        continue;
+      }
+      if (source.startsWith("/*", i)) {
+        mask(blockCommentEnd());
+        continue;
+      }
+      const raw = (ch === "r" || ch === "R") && (source[i + 1] === "'" || source[i + 1] === '"') &&
+        !/[A-Za-z0-9_$]/.test(source[i - 1] ?? "");
+      const quoteAt = raw ? i + 1 : i;
+      if (source[quoteAt] === "'" || source[quoteAt] === '"') {
+        string(raw, quoteAt);
+        continue;
+      }
+      out.push(ch);
+      i++;
+    }
+  };
+  code(false);
+  return out.join("");
 }
 
 function dartCodeLines(root, rel) {
@@ -543,34 +559,39 @@ function isCount(value) {
 
 function parseHiveAdaptersYaml(text) {
   const types = [];
+  const unsupported = [];
   let nextTypeId;
   let type = null;
   let field = null;
-  for (const raw of text.split(/\r?\n/)) {
-    if (raw.trim() === "" || raw.trimStart().startsWith("#")) continue;
-    const match = raw.match(/^( *)([A-Za-z0-9_$]+):\s*(\S*)\s*$/);
-    if (!match) continue;
-    const [, indent, key, value] = match;
-    const depth = indent.length;
+  text.split(/\r?\n/).forEach((raw, index) => {
+    const line = raw.replace(/(?:^|\s)#.*$/, "").trimEnd();
+    if (line.trim() === "") return;
+    const match = line.match(/^( *)([A-Za-z0-9_$]+):(?: +(\S+))?$/);
+    const [, indent, key, value = ""] = match ?? [];
+    const depth = indent?.length;
     if (depth === 0 && key === "nextTypeId") nextTypeId = yamlCount(value);
-    else if (depth === 2) {
+    else if (depth === 0 && key === "types" && value === "") type = null;
+    else if (depth === 2 && value === "") {
       type = { name: key, typeId: undefined, nextIndex: undefined, fields: [] };
+      field = null;
       types.push(type);
     } else if (depth === 4 && type && key === "typeId") type.typeId = yamlCount(value);
     else if (depth === 4 && type && key === "nextIndex") type.nextIndex = yamlCount(value);
-    else if (depth === 6 && type) {
+    else if (depth === 4 && type && key === "fields" && (value === "" || value === "{}")) field = null;
+    else if (depth === 6 && type && value === "") {
       field = { name: key, index: undefined };
       type.fields.push(field);
     } else if (depth === 8 && field && key === "index") field.index = yamlCount(value);
-  }
-  return { nextTypeId, types };
+    else unsupported.push(`${HIVE_ADAPTERS_YAML}:${index + 1}: unsupported line ${JSON.stringify(raw.trim())}`);
+  });
+  return { nextTypeId, types, unsupported };
 }
 
 export function checkHiveAdapterYaml(root = DEFAULT_ROOT) {
   const file = join(root, HIVE_ADAPTERS_YAML);
   if (!existsSync(file)) return [];
-  const { nextTypeId, types } = parseHiveAdaptersYaml(readFileSync(file, "utf8"));
-  const violations = [];
+  const { nextTypeId, types, unsupported } = parseHiveAdaptersYaml(readFileSync(file, "utf8"));
+  const violations = [...unsupported];
   if (!isCount(nextTypeId)) {
     violations.push(`${HIVE_ADAPTERS_YAML}: nextTypeId ${nextTypeId} is not a non-negative integer`);
   }
@@ -643,7 +664,14 @@ function topLevelArgs(text) {
 }
 
 const EXECUTABLE_DIR = /^(?:File\(Platform\.resolvedExecutable\)\.parent\.path|p\.dirname\(Platform\.resolvedExecutable\))$/;
-const DART_STRING_LITERAL = /^(?:'[^'\\$]*'|"[^"\\$]*")$/;
+const DART_STRING_LITERAL = /^(?:'([^'\\$]*)'|"([^"\\$]*)")$/;
+
+function isPathSegmentLiteral(arg) {
+  const literal = arg.match(DART_STRING_LITERAL);
+  if (!literal) return false;
+  const segment = literal[1] ?? literal[2];
+  return segment !== "" && segment !== "." && segment !== ".." && !/[/\\:]/.test(segment);
+}
 
 function besideExecutable(expr, bound) {
   const trimmed = expr.trim();
@@ -651,7 +679,7 @@ function besideExecutable(expr, bound) {
   const joined = trimmed.match(/^p\.join\(([\s\S]*)\)$/);
   if (joined) {
     const [first, ...rest] = topLevelArgs(joined[1]);
-    return first !== undefined && besideExecutable(first, bound) && rest.every((arg) => DART_STRING_LITERAL.test(arg));
+    return first !== undefined && besideExecutable(first, bound) && rest.every(isPathSegmentLiteral);
   }
   const list = trimmed.match(/^\[([\s\S]*)\]$/);
   if (list) {
@@ -661,23 +689,57 @@ function besideExecutable(expr, bound) {
   return false;
 }
 
+const FINAL_BINDING = /\bfinal\s+(?:[\w<>?]+\s+)?(\w+)\s*=(?![=>])\s*([^;]*);/g;
+const FINAL_LOOP_BINDING = /\bfor\s*\(\s*final\s+(?:[\w<>?]+\s+)?(\w+)\s+in\s+(\w+)\s*\)/g;
+const ASSIGNMENT = /(?<![\w.$])(\w+)\s*(\?\?|~\/|<<|>>>?|[-+*/%&|^])?=(?![=>])/g;
+const FINAL_DECLARED = /\bfinal\s+(?:[\w<>?]+\s+)?$/;
+
+function untrustedNames(block) {
+  const untrusted = new Set();
+  for (const match of block.matchAll(ASSIGNMENT)) {
+    const declaration = match[2] === undefined && FINAL_DECLARED.test(block.slice(0, match.index));
+    if (!declaration) untrusted.add(match[1]);
+  }
+  return untrusted;
+}
+
 function pathsBesideExecutable(block) {
   const bound = new Set();
+  const untrusted = untrustedNames(block);
   const bindings = [
-    ...[...block.matchAll(/\b(?:final|var)\s+(\w+)\s*=\s*([^;]*);/g)].map(([, name, expr]) => ({ name, expr })),
-    ...[...block.matchAll(/\bfor\s*\(\s*(?:final|var)\s+(\w+)\s+in\s+(\w+)\s*\)/g)].map(([, name, expr]) => ({ name, expr })),
+    ...[...block.matchAll(FINAL_BINDING)].map(([, name, expr]) => ({ name, expr })),
+    ...[...block.matchAll(FINAL_LOOP_BINDING)].map(([, name, expr]) => ({ name, expr })),
   ];
+  const declarations = new Map();
+  for (const { name } of bindings) declarations.set(name, (declarations.get(name) ?? 0) + 1);
   let grew = true;
   while (grew) {
     grew = false;
     for (const { name, expr } of bindings) {
-      if (!bound.has(name) && besideExecutable(expr, bound)) {
+      if (!bound.has(name) && !untrusted.has(name) && declarations.get(name) === 1 && besideExecutable(expr, bound)) {
         bound.add(name);
         grew = true;
       }
     }
   }
   return bound;
+}
+
+function endsWithTopLevelReturn(block) {
+  const inner = block.slice(1, -1);
+  const code = stripDartCode(inner).trimEnd();
+  if (!code.endsWith(";")) return false;
+  let depth = 0;
+  let statementStart = 0;
+  for (let i = 0; i < code.length - 1; i++) {
+    const ch = code[i];
+    if ("([{".includes(ch)) depth++;
+    else if (")]}".includes(ch)) {
+      depth--;
+      if (ch === "}" && depth === 0) statementStart = i + 1;
+    } else if (ch === ";" && depth === 0) statementStart = i + 1;
+  }
+  return depth === 0 && /^return\b/.test(code.slice(statementStart).trimStart());
 }
 
 export function checkWindowsFfmpegNoPathLookup(root = DEFAULT_ROOT) {
@@ -693,6 +755,9 @@ export function checkWindowsFfmpegNoPathLookup(root = DEFAULT_ROOT) {
   if (!windows) {
     violations.push(`${FFMPEG_ENCODER}: resolveBinary() has no Windows branch to check`);
     return violations;
+  }
+  if (!endsWithTopLevelReturn(windows)) {
+    violations.push(`${FFMPEG_ENCODER}: the Windows branch of resolveBinary() must end with a return so it never reaches the PATH lookup`);
   }
   const bound = pathsBesideExecutable(windows);
   const returned = [...windows.matchAll(/\breturn\b([^;]*);/g)].map(([, expr]) => expr.trim());
@@ -753,8 +818,40 @@ function markdownOutsideFences(text) {
   return lines.join("\n");
 }
 
+function paragraphEnd(text, from) {
+  const gap = text.slice(from).search(/\n[ \t]*\n/);
+  return gap < 0 ? text.length : from + gap;
+}
+
+function blankCodeSpans(text) {
+  const runs = [...text.matchAll(/`+/g)];
+  let out = "";
+  let at = 0;
+  for (let k = 0; k < runs.length; k++) {
+    const open = runs[k];
+    if (open.index < at) continue;
+    const limit = paragraphEnd(text, open.index);
+    let close = null;
+    for (let j = k + 1; j < runs.length && runs[j].index < limit; j++) {
+      if (runs[j][0].length === open[0].length) {
+        close = runs[j];
+        break;
+      }
+    }
+    if (!close) continue;
+    const end = close.index + close[0].length;
+    out += text.slice(at, open.index) + blank(text.slice(open.index, end));
+    at = end;
+  }
+  return out + text.slice(at);
+}
+
 function markdownProse(text) {
-  return markdownOutsideFences(text).replace(/(`+)[\s\S]*?\1/g, (span) => blank(span));
+  return blankCodeSpans(markdownOutsideFences(text));
+}
+
+function unescapeMarkdown(target) {
+  return target.replace(/\\([!-/:-@[-`{-~])/g, "$1");
 }
 
 function lineAt(text, offset) {
@@ -794,10 +891,10 @@ function markdownLinkTargets(text) {
   const targets = [];
   for (const match of prose.matchAll(/\]([ \t]*\n?[ \t]*)\(/g)) {
     const destination = inlineDestination(prose, match.index + match[0].length - 1);
-    if (destination) targets.push({ line: lineAt(prose, destination.start), target: destination.target });
+    if (destination) targets.push({ line: lineAt(prose, destination.start), target: unescapeMarkdown(destination.target) });
   }
-  for (const match of prose.matchAll(/^ {0,3}\[[^\]]+\]:[ \t]*(<[^>\n]*>|\S+)/gm)) {
-    targets.push({ line: lineAt(prose, match.index), target: match[1].replace(/^<|>$/g, "") });
+  for (const match of prose.matchAll(/^ {0,3}\[[^\]]+\]:[ \t]*\n?[ \t]*(<[^>\n]*>|\S+)/gm)) {
+    targets.push({ line: lineAt(prose, match.index), target: unescapeMarkdown(match[1].replace(/^<|>$/g, "")) });
   }
   return targets.sort((x, y) => x.line - y.line);
 }

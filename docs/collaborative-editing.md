@@ -69,8 +69,9 @@ Known limits: an op that names a page only as a place (add onto, move to)
 carries no life for that page, so an item can still land on a page re-created
 under the same id within one strategy life. Two rows created under one id in
 the same millisecond share a life. If the connection drops while a live op is
-in flight, the transport can resend it without a base, and it lands as the
-last write.
+in flight, the transport can resend it without a base, and within 30 seconds
+of its live basis it lands as the last write. Past that window the server
+refuses the batch.
 
 ## Fields added after clients shipped
 

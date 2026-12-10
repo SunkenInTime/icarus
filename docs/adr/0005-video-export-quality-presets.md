@@ -28,7 +28,8 @@ The benchmark is directional; visual metrics depend on content and machine.
 3. Potato drops to 720p only when its bitrate hits the floor, and the dialog
    shows which resolution the chosen length gets. Pages still render at 1080p
    and ffmpeg downscales once, so the renderer keeps one coordinate system.
-4. An oversized result gets one proportionally lower-bitrate retry. After
+4. An oversized result gets one proportionally lower-bitrate retry when a
+   lower readable bitrate remains, at or above the 250 kbps floor. After
    that the video is saved even if it is over target: a changing external
    limit never stops a user finishing their work.
 5. Size-targeted presets do not fall back to MPEG-4 Part 2 when H.264 fails,

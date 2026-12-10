@@ -15,8 +15,9 @@ No pure-Dart H.264 encoder exists.
 1. Icarus runs ffmpeg as a child process, never as an in-process library.
    LGPL obligations then attach to the shipped ffmpeg files, not to Icarus.
 2. On Windows the bundled ffmpeg is an LGPL build with no x264. H.264 comes
-   from Media Foundation (`h264_mf`), which needs no GPL component; if it
-   fails on a machine, the export falls back to `mpeg4`. Other platforms use
+   from Media Foundation (`h264_mf`), which needs no GPL component. If it
+   fails on a machine, a Max export falls back to `mpeg4`; Potato and Social
+   have no fallback and fail. Other platforms use
    an ffmpeg the user installed, so `libx264` is allowed there.
 3. `scripts/fetch_ffmpeg.ps1` downloads BtbN's `win64-lgpl-shared` build
    from a pinned URL and SHA-256, and the desktop and Store release scripts

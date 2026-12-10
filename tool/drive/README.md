@@ -16,7 +16,9 @@ store's sender, shows there and nowhere else.
 Final checks happen on Windows (`build.ps1`, `run.ps1`). Linux (`linux.dart`)
 and headless Chrome (`web.dart`, Linux only) are for fast iteration. Driver
 and web runs sign in to a Convex preview made with `preview.ps1` on the PC,
-never the dev deployment; `web.dart` refuses dev and production outright.
+never the dev deployment. Pass its URL as `-Convex` to `build.ps1` and
+`--convex` to `linux.dart build`; without it both build against dev.
+`web.dart` refuses dev and production outright.
 
 ## Where taps lie
 
@@ -55,10 +57,11 @@ script exercises.
 
 `web.dart --cut-network` and `linux-cut-network.sh` drop one run's traffic
 with an nftables table matched on that run's cgroup
-(`icarus_web_cut_<runner pid>` for web). A table left behind keeps dropping
-traffic on this machine. After any run that stopped badly, check
-`sudo nft list tables` shows no `icarus_web_cut_` table, and remove one with
-`sudo nft delete table inet icarus_web_cut_<pid>`.
+(`icarus_web_cut_<runner pid>` for web, `icarus_cut_network_<script pid>` for
+the script). A table left behind keeps dropping traffic on this machine. After
+any run that stopped badly, check `sudo nft list tables` shows no
+`icarus_web_cut_` or `icarus_cut_network_` table, and remove one with
+`sudo nft delete table inet <name>`.
 
 ## Previews
 

@@ -217,6 +217,24 @@ test("checkUiCurves flags linear and bare easeIn anywhere in lib outside their e
   );
 });
 
+test("Dart string interpolations stay visible to the checks while nested strings stay masked", () => {
+  withRepo(
+    {
+      "lib/const/settings.dart": "final a = Color(0xff18181b);\n",
+      "lib/widgets/label.dart": "final label = '${Color(0xff18181b)}';\nfinal raw = r'${Color(0xff18181b)}';\n",
+      "lib/widgets/nested.dart":
+        "final s = '${'foo // bar'}'; final curve = Curves.linear;\n" +
+        "final t = r'''${Curves.linear}''' + \"${\"Curves.linear\"}\";\n",
+    },
+    (dir) => {
+      assert.deepEqual(checkNoHardcodedSettingsColors(dir), [
+        "lib/widgets/label.dart:1 hardcodes Color(0xff18181b), which lib/const/settings.dart already names",
+      ]);
+      assert.deepEqual(checkUiCurves(dir), ["lib/widgets/nested.dart:1 uses Curves.linear on UI; use Settings.easeOut"]);
+    },
+  );
+});
+
 test("checkNoWeb404Html flags web/404.html only when it exists", () => {
   withRepo({ "web/index.html": "<html></html>\n" }, (dir) => {
     assert.deepEqual(checkNoWeb404Html(dir), []);
@@ -304,6 +322,29 @@ test("checkHiveAdapterYaml rejects counts that are not non-negative integers", (
   );
 });
 
+test("checkHiveAdapterYaml reads past inline comments", () => {
+  const yaml = (typeId) =>
+    "nextTypeId: 1 # comment\ntypes:\n  A: # persisted type\n" +
+    `    typeId: ${typeId}\n    nextIndex: 1\n    fields:\n      x: # field\n        index: 0 # first\n`;
+  withRepo({ "lib/hive/hive_adapters.g.yaml": yaml(0) }, (dir) => {
+    assert.deepEqual(checkHiveAdapterYaml(dir), []);
+  });
+  withRepo({ "lib/hive/hive_adapters.g.yaml": yaml(1) }, (dir) => {
+    assert.deepEqual(checkHiveAdapterYaml(dir), ["lib/hive/hive_adapters.g.yaml: A typeId 1 is not below nextTypeId 1"]);
+  });
+});
+
+test("checkHiveAdapterYaml flags lines it does not understand", () => {
+  withRepo(
+    { "lib/hive/hive_adapters.g.yaml": "nextTypeId: 1\ntypes:\n  A: {typeId: -1, nextIndex: 0, fields: {}}\n" },
+    (dir) => {
+      assert.deepEqual(checkHiveAdapterYaml(dir), [
+        'lib/hive/hive_adapters.g.yaml:3: unsupported line "A: {typeId: -1, nextIndex: 0, fields: {}}"',
+      ]);
+    },
+  );
+});
+
 const ffmpegEncoder = (windowsBranch, rest = "") =>
   "class FfmpegVideoEncoder {\n" +
   "  static Future<String?> resolveBinary() async {\n" +
@@ -360,12 +401,68 @@ test("checkWindowsFfmpegNoPathLookup flags a Windows branch that names the execu
   }
 });
 
+test("checkWindowsFfmpegNoPathLookup flags segments that leave the executable's folder", () => {
+  for (const returned of ["p.join(exeDir, '..', 'ffmpeg.exe')", "p.join(exeDir, 'C:/ffmpeg.exe')"]) {
+    withRepo(
+      {
+        "lib/services/video_export/ffmpeg_video_encoder.dart": ffmpegEncoder(
+          "      final exeDir = File(Platform.resolvedExecutable).parent.path;\n" + `      return ${returned};\n`,
+        ),
+      },
+      (dir) => {
+        assert.deepEqual(checkWindowsFfmpegNoPathLookup(dir), [
+          "lib/services/video_export/ffmpeg_video_encoder.dart: the Windows branch of resolveBinary() must resolve ffmpeg beside Platform.resolvedExecutable",
+          `lib/services/video_export/ffmpeg_video_encoder.dart: the Windows branch of resolveBinary() returns ${returned}, which is not a path beside Platform.resolvedExecutable`,
+        ]);
+      },
+    );
+  }
+});
+
+test("checkWindowsFfmpegNoPathLookup trusts only final bindings", () => {
+  withRepo(
+    {
+      "lib/services/video_export/ffmpeg_video_encoder.dart": ffmpegEncoder(
+        "      final exeDir = File(Platform.resolvedExecutable).parent.path;\n" +
+          "      var candidate = p.join(exeDir, 'ffmpeg.exe');\n" +
+          "      candidate = 'C:/ffmpeg.exe';\n" +
+          "      return candidate;\n",
+      ),
+    },
+    (dir) => {
+      assert.deepEqual(checkWindowsFfmpegNoPathLookup(dir), [
+        "lib/services/video_export/ffmpeg_video_encoder.dart: the Windows branch of resolveBinary() must resolve ffmpeg beside Platform.resolvedExecutable",
+        "lib/services/video_export/ffmpeg_video_encoder.dart: the Windows branch of resolveBinary() returns candidate, which is not a path beside Platform.resolvedExecutable",
+      ]);
+    },
+  );
+});
+
+test("checkWindowsFfmpegNoPathLookup flags a Windows branch that can fall through to the PATH lookup", () => {
+  withRepo(
+    {
+      "lib/services/video_export/ffmpeg_video_encoder.dart": ffmpegEncoder(
+        "      final exeDir = File(Platform.resolvedExecutable).parent.path;\n" +
+          "      final bundled = p.join(exeDir, 'ffmpeg.exe');\n" +
+          "      if (File(bundled).existsSync()) return bundled;\n",
+        "    final probe = await Process.run('which', ['ffmpeg']);\n",
+      ),
+    },
+    (dir) => {
+      assert.deepEqual(checkWindowsFfmpegNoPathLookup(dir), [
+        "lib/services/video_export/ffmpeg_video_encoder.dart: the Windows branch of resolveBinary() must end with a return so it never reaches the PATH lookup",
+      ]);
+    },
+  );
+});
+
 test("checkWindowsFfmpegNoPathLookup flags where, PATH and working-directory lookups", () => {
   withRepo(
     {
       "lib/services/video_export/ffmpeg_video_encoder.dart": ffmpegEncoder(
         "      final probe = await Process.run('where', ['ffmpeg']);\n" +
-          "      final cwd = Directory.current.path;\n",
+          "      final cwd = Directory.current.path;\n" +
+          "      return null;\n",
       ),
     },
     (dir) => {
@@ -456,5 +553,28 @@ test("checkDocLinks flags missing targets and paths on one machine", () => {
     ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("checkDocLinks unescapes destinations, reads multi-line reference definitions and ignores unmatched backticks", () => {
+  const ok = makeTempRepo({
+    "README.md": "[doc](docs/doc\\(1\\).md)\n",
+    "docs/doc(1).md": "",
+  });
+  try {
+    assert.deepEqual(checkDocLinks(ok), []);
+  } finally {
+    rmSync(ok, { recursive: true, force: true });
+  }
+  const broken = makeTempRepo({
+    "README.md": "[ref]:\n  missing.md\n\nA stray ` then [broken](gone.md) and ``code``.\n",
+  });
+  try {
+    assert.deepEqual(checkDocLinks(broken), [
+      "README.md:1: links to missing.md, which does not exist",
+      "README.md:4: links to gone.md, which does not exist",
+    ]);
+  } finally {
+    rmSync(broken, { recursive: true, force: true });
   }
 });
