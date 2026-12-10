@@ -6,7 +6,7 @@ param(
 )
 
 # Downloads a pinned shared LGPL FFmpeg Windows build for the video export
-# feature (ADR 0001/0004). Splitting FFmpeg into its executable and runtime
+# feature (ADR 0004). Splitting FFmpeg into its executable and runtime
 # DLLs keeps every published file below GitHub Pages' 100 MiB blob limit.
 # Update the URL, checksum, and runtime file list together. LGPL build only —
 # the GPL variants (with x264) must not be bundled. H.264 encoding uses Media

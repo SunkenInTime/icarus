@@ -354,7 +354,7 @@ class _MapCanvasSkeleton extends StatelessWidget {
                     center: Alignment.center,
                     radius: 1.5,
                     colors: [
-                      const Color(0xff18181b),
+                      Settings.tacticalVioletTheme.card,
                       ShadTheme.of(context).colorScheme.background,
                     ],
                   ),

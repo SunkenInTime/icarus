@@ -257,6 +257,34 @@ void main() {
     });
   });
 
+  test(
+      'counts as a placed shape, as circles and rectangles do, '
+      'while a map door, spike, view cone and role icon do not', () {
+    PlacedUtility placed(UtilityType type, {String? mapDoor}) => PlacedUtility(
+          id: type.name,
+          type: type,
+          position: const Offset(30, 40),
+          mapDoor: mapDoor,
+        );
+
+    expect(UtilityData.isPlacedShape(_shape('zone', isZone: true)), isTrue);
+    expect(UtilityData.isPlacedShape(_shape('rectangle')), isTrue);
+    expect(UtilityData.isPlacedShape(placed(UtilityType.customCircle)), isTrue);
+    expect(
+      UtilityData.isPlacedShape(
+        placed(UtilityType.customRectangle, mapDoor: 'door-a'),
+      ),
+      isFalse,
+    );
+    for (final type in [
+      UtilityType.spike,
+      UtilityType.viewCone90,
+      UtilityType.controller,
+    ]) {
+      expect(UtilityData.isPlacedShape(placed(type)), isFalse, reason: '$type');
+    }
+  });
+
   test('a library reload, a real .ica and a library backup round-trip it',
       () async {
     final directory = await Directory.systemTemp.createTemp('icarus-zone-');

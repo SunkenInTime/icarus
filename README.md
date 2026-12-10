@@ -28,7 +28,7 @@ Icarus is a free, open-source VALORANT strategy and lineup planner for Windows, 
 - **Cloud and live presence.** Convex in `convex/` runs accounts, sync, and shared strategies through a patched Rust and Flutter transport in `third_party/convex_rs/` and `third_party/convex_flutter/`. A standalone generator in `tool/icarus_convex_codegen/` builds the typed Dart client and checks compatibility against shipped clients. Cloudflare R2 stores uploaded media, and a Cloudflare Worker in `presence/` runs live cursor rooms.
 - **Native modules.** Native C++ and Rust modules in `native/height/` and `native/replay/` connect over FFI to calculate height visibility and decode VALORANT replays.
 - **Verification and tooling.** The repository includes an automated UI driver in `tool/drive/`, deterministic Convex cost budgets in `tool/convex_cost/`, randomized client-versus-server parity tests in `tool/library_parity/`, and Architecture Decision Records in `docs/adr/`.
-- **Project docs.** Read [AGENTS.md](AGENTS.md), [CONTEXT.md](CONTEXT.md), [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md), and [docs/adr/](docs/adr/).
+- **Project docs.** Read [AGENTS.md](AGENTS.md), [CONTEXT.md](CONTEXT.md), [DESIGN.md](DESIGN.md), and [docs/adr/](docs/adr/).
 
 ## Requirements
 

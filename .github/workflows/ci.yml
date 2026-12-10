@@ -208,7 +208,7 @@ jobs:
               echo "$1: skipped"
             fi
           }
-          lane analyze ''
+          lane analyze '' guarded '^(package(-lock)?\.json$|web/convex\.browser\.bundle\.js$|tool/check_convex_web_binding\.mjs$)'
           # test/shipped_field_guard_test.dart reads the later fields the
           # server keeps, so a change to them alone runs it.
           lane test '' guarded '^(convex/lib/elementFields\.ts|packages/icarus_library/lib/src/field_rules\.dart)$'
@@ -288,9 +288,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
+          cache: npm
+
+      - name: Install Convex Package
+        run: npm ci --ignore-scripts
 
       - name: Check Convex Web Binding Against The Browser Bundle
-        run: node tool/check_convex_web_binding.mjs
+        run: node tool/check_convex_web_binding.mjs --require-installed
 
       - name: Check The Browser Bundle Resends A Pending Mutation Unchanged
         run: node tool/check_convex_web_replay.mjs

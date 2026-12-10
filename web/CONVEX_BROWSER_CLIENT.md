@@ -17,4 +17,4 @@ node tool/check_convex_web_binding.mjs
 node tool/convex_client_gauntlet/runtime/tool/run_with_local_deployment.mjs
 ```
 
-The first checks every member the binding uses, and the bundle behaviour the stamped client rests on ([ADR 0011](../docs/adr/0011-result-stamps.md)). The second runs the stamped transport checks in Chrome against a local deployment, after the gauntlet.
+The first checks every member the binding uses, and the bundle behaviour the stamped client rests on ([ADR 0011](../docs/adr/0011-result-stamps.md)). The second runs the gauntlet and then the stamped transport checks in Chrome, against a local deployment.

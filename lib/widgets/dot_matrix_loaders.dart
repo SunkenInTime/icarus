@@ -12,9 +12,9 @@ import 'package:icarus/const/settings.dart';
 /// [DitherFireBanner]. Unlit lattice points render as faint "off" dots,
 /// like a real dot-matrix display.
 
-const _kViolet = Color(0xff7c3aed);
-const _kDeepViolet = Color(0xff4c1d95);
-const _kWhite = Color(0xfffafafa);
+final _kViolet = Settings.tacticalVioletTheme.primary;
+final _kDeepViolet = Settings.tacticalVioletTheme.selection;
+final _kWhite = Settings.tacticalVioletTheme.foreground;
 
 /// One lit dot: [intensity] (0..1) drives the dot radius, [color] its paint.
 class _DotSample {
