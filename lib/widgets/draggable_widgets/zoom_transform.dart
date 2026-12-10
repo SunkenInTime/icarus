@@ -6,14 +6,35 @@ class ZoomTransform extends ConsumerWidget {
   const ZoomTransform({
     super.key,
     required this.child,
+  })  : rotation = null,
+        rotationOrigin = Offset.zero;
+
+  const ZoomTransform.rotated({
+    super.key,
+    required double this.rotation,
+    required this.rotationOrigin,
+    required this.child,
   });
+
+  final double? rotation;
+  final Offset rotationOrigin;
   final Widget child;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Transform.scale(
-      scale: ref.watch(screenZoomProvider),
+    final zoom = ref.watch(screenZoomProvider);
+    final zoomed = Transform.scale(
+      scale: zoom,
       alignment: Alignment.topLeft,
       child: child,
+    );
+    final rotation = this.rotation;
+    if (rotation == null) return zoomed;
+    return Transform.rotate(
+      angle: rotation,
+      alignment: Alignment.topLeft,
+      origin: rotationOrigin * zoom,
+      child: zoomed,
     );
   }
 }

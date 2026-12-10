@@ -283,7 +283,7 @@ class _PlacedViewConeAgentWidgetState
             isAttack: isAttack,
           );
           final nextLength = (coordinateSystem.normalize(delta.distance) /
-                  ref.watch(screenZoomProvider))
+                  ref.read(screenZoomProvider))
               .clamp(ViewConeUtility.minLength, ViewConeUtility.maxLength);
 
           setState(() {

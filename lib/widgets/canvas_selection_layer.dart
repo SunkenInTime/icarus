@@ -807,11 +807,17 @@ class _CanvasSelectionLayerState extends ConsumerState<CanvasSelectionLayer>
                   // map, which moves.
                   IgnorePointer(ignoring: panHeld, child: widget.child),
                   const Positioned.fill(
-                    child: IgnorePointer(child: _SelectedDrawingsOverlay()),
+                    child: IgnorePointer(
+                      child: RepaintBoundary(child: _SelectedDrawingsOverlay()),
+                    ),
                   ),
                   if (_boxOrigin != null)
                     Positioned.fill(
-                      child: IgnorePointer(child: _SelectionBoxOverlay(_box)),
+                      child: IgnorePointer(
+                        child: RepaintBoundary(
+                          child: _SelectionBoxOverlay(_box),
+                        ),
+                      ),
                     ),
                 ],
               ),

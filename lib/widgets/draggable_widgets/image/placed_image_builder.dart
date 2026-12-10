@@ -143,6 +143,7 @@ class _PlacedImageBuilderState extends State<PlacedImageBuilder> {
     }
 
     return Consumer(builder: (context, ref, child) {
+      final colors = ref.watch(colorLibraryProvider);
       final index = PlacedWidget.getIndexByID(
           widget.placedImage.id, ref.watch(placedImageProvider).images);
 
@@ -228,8 +229,8 @@ class _PlacedImageBuilderState extends State<PlacedImageBuilder> {
               });
             },
             child: EditorItemOutline(
-              child: ContextMenuRegion(
-                items: _buildTagColorItems(ref),
+              child: ContextMenuRegion.builder(
+                itemsBuilder: (_) => _buildTagColorItems(ref, colors),
                 child: MouseWatch(
                   cursor: SystemMouseCursors.click,
                   deleteTarget: HoveredDeleteTarget.image(
@@ -253,14 +254,17 @@ class _PlacedImageBuilderState extends State<PlacedImageBuilder> {
     });
   }
 
-  List<ShadContextMenuItem> _buildTagColorItems(WidgetRef ref) {
+  List<ShadContextMenuItem> _buildTagColorItems(
+    WidgetRef ref,
+    List<ColorLibraryEntry> colors,
+  ) {
     final l10n = context.l10n;
     return [
       buildTagColorMenuItem(
         context,
         current: widget.placedImage.tagColorValue,
         choices: [
-          for (final entry in ref.watch(colorLibraryProvider))
+          for (final entry in colors)
             (color: entry.color, label: colorLibraryEntryLabel(l10n, entry)),
         ],
         onPicked: (colorValue) {

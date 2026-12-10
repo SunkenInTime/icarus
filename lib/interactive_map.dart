@@ -379,43 +379,48 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                       // shown wherever one reaches.
                                       Positioned.fill(
                                         child: IgnorePointer(
-                                          child: ConeCoverageLayer(
-                                            coverage: _cones,
-                                            floor: _revealedFloor(isAttack),
-                                            opacity: ref.watch(
-                                                  appPreferencesProvider.select(
-                                                    (preferences) => preferences
-                                                        .viewConeOpacity,
-                                                  ),
-                                                ) *
-                                                (ref
-                                                        .watch(
-                                                            interactionStateProvider)
-                                                        .isLineUpMode
-                                                    ? 0.2
-                                                    : 1.0),
-                                            child: Stack(
-                                              children: [
-                                                Positioned(
-                                                  left: mapLeft,
-                                                  top: 0,
-                                                  width: mapWidth,
-                                                  height: height,
-                                                  child: CanonicalMapArtwork(
-                                                    map: ref
-                                                        .watch(mapProvider)
-                                                        .currentMap,
-                                                    isAttack: isAttack,
-                                                    child: AssetSvg(
-                                                      assetName,
-                                                      colorMapper: MapSvgColorMapper
-                                                          .revealed(
-                                                              effectivePalette),
-                                                      fit: BoxFit.contain,
+                                          child: RepaintBoundary(
+                                            child: ConeCoverageLayer(
+                                              coverage: _cones,
+                                              floor: _revealedFloor(isAttack),
+                                              opacity: ref.watch(
+                                                    appPreferencesProvider
+                                                        .select(
+                                                      (preferences) =>
+                                                          preferences
+                                                              .viewConeOpacity,
+                                                    ),
+                                                  ) *
+                                                  (ref
+                                                          .watch(
+                                                              interactionStateProvider)
+                                                          .isLineUpMode
+                                                      ? 0.2
+                                                      : 1.0),
+                                              child: Stack(
+                                                children: [
+                                                  Positioned(
+                                                    left: mapLeft,
+                                                    top: 0,
+                                                    width: mapWidth,
+                                                    height: height,
+                                                    child: CanonicalMapArtwork(
+                                                      map: ref
+                                                          .watch(mapProvider)
+                                                          .currentMap,
+                                                      isAttack: isAttack,
+                                                      child: AssetSvg(
+                                                        assetName,
+                                                        colorMapper:
+                                                            MapSvgColorMapper
+                                                                .revealed(
+                                                                    effectivePalette),
+                                                        fit: BoxFit.contain,
+                                                      ),
                                                     ),
                                                   ),
-                                                ),
-                                              ],
+                                                ],
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -469,7 +474,9 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                           ),
                                         ),
                                       const Positioned.fill(
-                                        child: MapDoorLayer(),
+                                        child: RepaintBoundary(
+                                          child: MapDoorLayer(),
+                                        ),
                                       ),
                                       Positioned.fill(
                                         // PlacedWidgetBuilder keeps a viewer's
@@ -494,8 +501,10 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                       ),
                                       if (showCaptionMarkers)
                                         Positioned.fill(
-                                          child: CaptionMarkers(
-                                            transformation: controller,
+                                          child: RepaintBoundary(
+                                            child: CaptionMarkers(
+                                              transformation: controller,
+                                            ),
                                           ),
                                         ),
                                       Positioned(
@@ -583,9 +592,11 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                           ),
                                         ),
                                       Positioned.fill(
-                                        child: RemoteCursorsLayer(
-                                          coordinateSystem: coordinateSystem,
-                                          isAttack: isAttack,
+                                        child: RepaintBoundary(
+                                          child: RemoteCursorsLayer(
+                                            coordinateSystem: coordinateSystem,
+                                            isAttack: isAttack,
+                                          ),
                                         ),
                                       ),
                                     ],

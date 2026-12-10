@@ -1,6 +1,8 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +16,7 @@ import 'package:icarus/providers/action_provider.dart';
 import 'package:icarus/providers/color_library_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/screenshot_provider.dart';
+import 'package:icarus/providers/svg_height_runtime_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
 import 'package:icarus/widgets/draggable_widgets/placed_widget_builder.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -457,6 +460,102 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('crossing zones show only the top one where they overlap',
+      (tester) async {
+    const red = Color(0xFFFF0000);
+    const blue = Color(0x800000FF);
+    const captureKey = ValueKey('crossing-zones');
+    Widget zone(Color color, int order) => MapFloorClip(
+          order: order,
+          child: ColoredBox(color: color),
+        );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          svgHeightRuntimeProvider.overrideWith((ref, map) async => null),
+        ],
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: RepaintBoundary(
+              key: captureKey,
+              child: SizedBox(
+                width: 300,
+                height: 200,
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: 200,
+                    height: 200,
+                    child: MapFloor(
+                      map: MapValue.ascent,
+                      isAttack: true,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Positioned(
+                            left: 20,
+                            top: 20,
+                            width: 260,
+                            height: 100,
+                            child: zone(red, 0),
+                          ),
+                          Positioned(
+                            left: 60,
+                            top: 60,
+                            width: 80,
+                            height: 80,
+                            child: Transform.rotate(
+                              angle: math.pi / 4,
+                              child: zone(blue, 1),
+                            ),
+                          ),
+                          Positioned(
+                            left: 170,
+                            top: 40,
+                            width: 100,
+                            height: 40,
+                            child: zone(blue, 2),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final pixels = await tester.runAsync(() async {
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(captureKey),
+      );
+      final image = await boundary.toImage();
+      try {
+        return (await image.toByteData(
+            format: ui.ImageByteFormat.rawStraightRgba))!;
+      } finally {
+        image.dispose();
+      }
+    });
+    Color at(int x, int y) {
+      final i = (y * 300 + x) * 4;
+      return Color.fromARGB(pixels!.getUint8(i + 3), pixels.getUint8(i),
+          pixels.getUint8(i + 1), pixels.getUint8(i + 2));
+    }
+
+    expect(at(30, 30), red);
+    expect(at(100, 100), const Color(0x800000FF));
+    expect(at(100, 60), const Color(0x800000FF));
+    expect(at(180, 60), const Color(0x800000FF));
+    expect(at(250, 60), const Color(0x800000FF));
+    expect(at(250, 100), const Color(0x00000000));
   });
 
   testWidgets('rectangle rotation handle communicates hover and active states',

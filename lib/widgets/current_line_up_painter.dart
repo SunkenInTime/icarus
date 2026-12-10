@@ -92,16 +92,18 @@ class CurrentLineUpPainter extends ConsumerWidget {
 
     return IgnorePointer(
       ignoring: true,
-      child: CustomPaint(
-        painter: _CurrentLinePainter(
-          strokeWidth: coordinateSystem.scale(Settings.brushSize),
-          color: Settings.accentInk,
-          originAnchor: originAnchor,
-          landingAnchor: landingAnchor,
-          dragHover: ref.watch(lineUpDragHoverProvider),
-          abilitySize: abilitySize,
-          agentSize: agentSize,
-          resizeCounter: ref.watch(lineUpCanvasResizeProvider),
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _CurrentLinePainter(
+            strokeWidth: coordinateSystem.scale(Settings.brushSize),
+            color: Settings.accentInk,
+            originAnchor: originAnchor,
+            landingAnchor: landingAnchor,
+            dragHover: ref.watch(lineUpDragHoverProvider),
+            abilitySize: abilitySize,
+            agentSize: agentSize,
+            resizeCounter: ref.watch(lineUpCanvasResizeProvider),
+          ),
         ),
       ),
     );

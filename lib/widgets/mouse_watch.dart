@@ -36,7 +36,7 @@ class MouseWatch extends ConsumerStatefulWidget {
   final Widget child;
   final HoveredDeleteTarget? deleteTarget;
   final SystemMouseCursor cursor;
-  final List<ShadContextMenuItem>? contextMenuItems;
+  final ContextMenuItemsBuilder? contextMenuItems;
   final VoidCallback? onTap;
   @override
   ConsumerState<MouseWatch> createState() => _MouseWatchState();
@@ -311,20 +311,20 @@ class _MouseWatchState extends ConsumerState<MouseWatch> {
         : widget.contextMenuItems ??
             (widget.lineUpOriginId == null
                 ? null
-                : [
-                    ShadContextMenuItem(
-                      leading: Icon(
-                        Icons.delete,
-                        color: Settings.tacticalVioletTheme.destructive,
+                : (context) => [
+                      ShadContextMenuItem(
+                        leading: Icon(
+                          Icons.delete,
+                          color: Settings.tacticalVioletTheme.destructive,
+                        ),
+                        child: Text(context.l10n.mouseWatchDeleteOrigin),
+                        onPressed: () {
+                          ref
+                              .read(lineUpProvider.notifier)
+                              .deleteOrigin(widget.lineUpOriginId!);
+                        },
                       ),
-                      child: Text(context.l10n.mouseWatchDeleteOrigin),
-                      onPressed: () {
-                        ref
-                            .read(lineUpProvider.notifier)
-                            .deleteOrigin(widget.lineUpOriginId!);
-                      },
-                    ),
-                  ]);
+                    ]);
 
     final content = MouseRegion(
       cursor: widget.cursor,
@@ -380,9 +380,9 @@ class _MouseWatchState extends ConsumerState<MouseWatch> {
         child: interactiveChild,
       );
     }
-    if (!_isLanding && menuItems != null && menuItems.isNotEmpty) {
-      interactiveChild = ContextMenuRegion(
-        items: menuItems,
+    if (!_isLanding && menuItems != null) {
+      interactiveChild = ContextMenuRegion.builder(
+        itemsBuilder: menuItems,
         child: interactiveChild,
       );
     }

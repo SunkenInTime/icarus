@@ -171,17 +171,19 @@ class _LineUpPlacementEditorState extends ConsumerState<LineUpPlacementEditor> {
       children: [
         Positioned.fill(
           child: IgnorePointer(
-            child: CustomPaint(
-              painter: LinePainter(
-                resizeCounter: ref.watch(lineUpCanvasResizeProvider),
-                hoveredLineUpTarget: null,
-                lineUpState: draft,
-                coordinateSystem: coordinateSystem,
-                abilitySize: settings.abilitySize,
-                agentSize: coordinateSystem.scale(settings.agentSize),
-                mapScale: mapScale,
-                isAttack: isAttack,
-                color: Settings.accentInk,
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: LinePainter(
+                  resizeCounter: ref.watch(lineUpCanvasResizeProvider),
+                  hoveredLineUpTarget: null,
+                  lineUpState: draft,
+                  coordinateSystem: coordinateSystem,
+                  abilitySize: settings.abilitySize,
+                  agentSize: coordinateSystem.scale(settings.agentSize),
+                  mapScale: mapScale,
+                  isAttack: isAttack,
+                  color: Settings.accentInk,
+                ),
               ),
             ),
           ),

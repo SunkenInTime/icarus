@@ -141,7 +141,8 @@ class CustomRectangleUtilityWidget extends ConsumerWidget {
                     ? HoveredDeleteTarget.utility(id: id!, ownerToken: Object())
                     : null,
                 contextMenuItems: (id?.isNotEmpty ?? false) && utility != null
-                    ? buildCustomShapeContextMenuItems(context, ref, utility)
+                    ? (context) =>
+                        buildCustomShapeContextMenuItems(context, ref, utility)
                     : null,
                 child: MouseRegion(
                   opaque: false,
