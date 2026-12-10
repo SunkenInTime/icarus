@@ -2111,6 +2111,7 @@ class StrategyProvider extends Notifier<StrategyState> {
       return;
     }
     _requireLocalLibrary('save');
+    final savingFor = _seen;
     final dirtyMarksSaved =
         ref.read(strategySaveStateProvider.notifier).dirtyMarks;
     final unsaved = ref.read(strategySaveStateProvider).isDirty ||
@@ -2149,6 +2150,7 @@ class StrategyProvider extends Notifier<StrategyState> {
         );
         (await const LocalLibrary().saveStrategyFields(fields)).orThrow();
     }
+    if (!savingFor.isNow(_seen)) return;
 
     ref
         .read(strategySaveStateProvider.notifier)
