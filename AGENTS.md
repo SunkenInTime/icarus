@@ -8,6 +8,7 @@ Read first: [CONTEXT.md](CONTEXT.md) for domain words, [DESIGN.md](DESIGN.md) be
 
 - A new stored field whose default reproduces old behavior needs only a test that reads a record written without it. Any other change to what past versions wrote needs a migration in `lib/migrations/`.
 - Size is part of placement: a placed item saves the top-left of its box, and the box comes from its definition in `lib/const/`. Changing an ability's size, shape or anchor keeps the old box (`CircleAbility.storedSize`, `storedAgentAnchor`) and changes only what is drawn inside, proven by a render of an old placement landing on the same pixel. If the new drawing can't fit the old box, migrate.
+- Keep removed fields' indices reserved in `lib/hive/hive_adapters.g.yaml` so persisted Hive indices are never reused.
 - When a write path is uncertain, fail loudly without saving rather than save something wrong.
 - A change to what a strategy contains changes `.ica` export and import in the same commit. Every file any shipped version exported must import.
 - Library format, migrations and the sync protocol are one-way doors: staged rollout, and Dara looks first.

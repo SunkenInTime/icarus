@@ -19,10 +19,13 @@ client; stamps from two clients are never compared. `serverTime` does not
 order answers on its own, because two snapshots can tie on it and a new
 connection can start at an earlier time.
 
-A successful mutation's stamp is the first snapshot whose time is at or after
-its commit. That results from that snapshot on include the write rests on the
-sync protocol, not on the client, so a reader that needs a result to include
-a write checks both snapshot and time. A failed mutation carries the last
+A successful mutation's stamp carries a snapshot whose time is at or after its
+commit: if the response arrives first, the first transition that reaches that
+time; if a qualifying transition already arrived, the snapshot held when the
+response is handled, which qualifies even if it is later than the first. That
+results from that snapshot on include the write rests on the sync protocol,
+not on the client, so a reader that needs a result to include a write checks
+both snapshot and time. A failed mutation carries the last
 snapshot the client applied: when this client handled the answer, not which
 server state the function ran against.
 

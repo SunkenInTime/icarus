@@ -9,7 +9,7 @@
 // web/convex.browser.bundle.js over a stub WebSocket (no network), and fails
 // if any member is missing.
 //
-// Run: node tool/check_convex_web_binding.mjs
+// Run: node tool/check_convex_web_binding.mjs [--require-installed]
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -100,9 +100,15 @@ function loadBundle() {
 }
 
 const failures = [];
-const installedBundlePath = path.join(root, 'node_modules/convex/dist/browser.bundle.js');
-if (!fs.existsSync(installedBundlePath)) {
+const requireInstalled = process.argv.slice(2).includes('--require-installed');
+const installedPkgDir = path.join(root, 'node_modules/convex');
+const installedBundlePath = path.join(installedPkgDir, 'dist/browser.bundle.js');
+if (!requireInstalled && !fs.existsSync(installedPkgDir)) {
   console.log('skip  node_modules/convex is not installed, so the shipped bundle is not compared with it');
+} else if (!fs.existsSync(installedBundlePath)) {
+  failures.push(
+    'node_modules/convex/dist/browser.bundle.js is missing; check whether convex moved its browser bundle',
+  );
 } else if (!fs.readFileSync(installedBundlePath).equals(fs.readFileSync(bundlePath))) {
   failures.push(
     'web/convex.browser.bundle.js differs from node_modules/convex/dist/browser.bundle.js. ' +

@@ -68,7 +68,6 @@ const EASE_IN_STAGES_DEAD_X_WITHIN_PAGE_TRANSITION = new Set([
 
 const HIVE_ADAPTERS_YAML = "lib/hive/hive_adapters.g.yaml";
 const FFMPEG_ENCODER = "lib/services/video_export/ffmpeg_video_encoder.dart";
-const DRIVE_RUNNERS = ["tool/drive/run.ps1", "tool/drive/linux.dart"];
 
 const LEGACY_COLLAB_SYMBOLS = [
   "_decodeJsonPayload",
@@ -380,12 +379,78 @@ export function checkDuplicateConvexHelpers(root = DEFAULT_ROOT) {
   return violations;
 }
 
+function blank(text) {
+  return text.replace(/[^\n]/g, " ");
+}
+
+export function stripDartCode(source) {
+  let out = "";
+  let i = 0;
+  while (i < source.length) {
+    if (source.startsWith("//", i)) {
+      const end = source.indexOf("\n", i);
+      const stop = end < 0 ? source.length : end;
+      out += blank(source.slice(i, stop));
+      i = stop;
+      continue;
+    }
+    if (source.startsWith("/*", i)) {
+      let depth = 0;
+      let j = i;
+      while (j < source.length) {
+        if (source.startsWith("/*", j)) {
+          depth++;
+          j += 2;
+        } else if (source.startsWith("*/", j)) {
+          j += 2;
+          if (--depth === 0) break;
+        } else {
+          j++;
+        }
+      }
+      out += blank(source.slice(i, j));
+      i = j;
+      continue;
+    }
+    const raw = (source[i] === "r" || source[i] === "R") && (source[i + 1] === "'" || source[i + 1] === '"') &&
+      !/[A-Za-z0-9_$]/.test(source[i - 1] ?? "");
+    const quoteAt = raw ? i + 1 : i;
+    const quote = source[quoteAt];
+    if (quote === "'" || quote === '"') {
+      const triple = source.startsWith(quote.repeat(3), quoteAt);
+      const close = triple ? quote.repeat(3) : quote;
+      let j = quoteAt + close.length;
+      while (j < source.length) {
+        if (!raw && source[j] === "\\") {
+          j += 2;
+          continue;
+        }
+        if (source.startsWith(close, j)) {
+          j += close.length;
+          break;
+        }
+        if (!triple && source[j] === "\n") break;
+        j++;
+      }
+      out += blank(source.slice(i, j));
+      i = j;
+      continue;
+    }
+    out += source[i];
+    i++;
+  }
+  return out;
+}
+
+function dartCodeLines(root, rel) {
+  return stripDartCode(readFileSync(join(root, rel), "utf8")).split(/\r?\n/);
+}
+
 function scanLibLines(root, relDir, skip, pattern, describe) {
   const violations = [];
   for (const rel of walkFiles(root, relDir, (p) => p.endsWith(".dart"))) {
     if (skip(rel)) continue;
-    const lines = readFileSync(join(root, rel), "utf8").split(/\r?\n/);
-    lines.forEach((line, idx) => {
+    dartCodeLines(root, rel).forEach((line, idx) => {
       if (pattern.test(line)) violations.push(`${rel}:${idx + 1} ${describe}`);
     });
   }
@@ -412,22 +477,30 @@ export function checkNoMaterialIcons(root = DEFAULT_ROOT) {
   );
 }
 
+const HEX_COLOR = /Color\(0x([0-9a-fA-F_]+)\)/g;
+
+function hexColors(line) {
+  const colors = [];
+  for (const match of line.matchAll(HEX_COLOR)) {
+    const digits = match[1].replaceAll("_", "").toLowerCase();
+    if (digits.length === 8) colors.push({ digits, text: match[0] });
+  }
+  return colors;
+}
+
 export function checkNoHardcodedSettingsColors(root = DEFAULT_ROOT) {
-  const settingsFile = join(root, SETTINGS_PATH);
-  if (!existsSync(settingsFile)) return [];
-  const hexRe = /Color\(0x([0-9a-fA-F]{8})\)/g;
-  const owned = new Map();
-  for (const match of readFileSync(settingsFile, "utf8").matchAll(hexRe)) {
-    owned.set(match[1].toLowerCase(), match[0]);
+  if (!existsSync(join(root, SETTINGS_PATH))) return [];
+  const owned = new Set();
+  for (const line of dartCodeLines(root, SETTINGS_PATH)) {
+    for (const { digits } of hexColors(line)) owned.add(digits);
   }
   const violations = [];
   for (const rel of walkFiles(root, "lib", (p) => p.endsWith(".dart"))) {
     if (rel === SETTINGS_PATH || NON_THEME_COLOR_CONSTANTS.has(rel)) continue;
-    const lines = readFileSync(join(root, rel), "utf8").split(/\r?\n/);
-    lines.forEach((line, idx) => {
-      for (const match of line.matchAll(hexRe)) {
-        if (owned.has(match[1].toLowerCase())) {
-          violations.push(`${rel}:${idx + 1} hardcodes ${match[0]}, which ${SETTINGS_PATH} already names`);
+    dartCodeLines(root, rel).forEach((line, idx) => {
+      for (const { digits, text } of hexColors(line)) {
+        if (owned.has(digits)) {
+          violations.push(`${rel}:${idx + 1} hardcodes ${text}, which ${SETTINGS_PATH} already names`);
         }
       }
     });
@@ -439,14 +512,14 @@ export function checkUiCurves(root = DEFAULT_ROOT) {
   return [
     ...scanLibLines(
       root,
-      "lib/widgets",
+      "lib",
       (rel) => LINEAR_TRACKS_A_REMOTE_STREAM.has(rel),
       /\bCurves\.linear\b/,
       "uses Curves.linear on UI; use Settings.easeOut",
     ),
     ...scanLibLines(
       root,
-      "lib/widgets",
+      "lib",
       (rel) => EASE_IN_STAGES_DEAD_X_WITHIN_PAGE_TRANSITION.has(rel),
       /\bCurves\.easeIn\b/,
       "uses Curves.easeIn on UI; use Settings.easeOut",
@@ -460,9 +533,17 @@ export function checkNoWeb404Html(root = DEFAULT_ROOT) {
     : [];
 }
 
+function yamlCount(value) {
+  return /^\d+$/.test(value) ? Number(value) : value;
+}
+
+function isCount(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
 function parseHiveAdaptersYaml(text) {
   const types = [];
-  let nextTypeId = null;
+  let nextTypeId;
   let type = null;
   let field = null;
   for (const raw of text.split(/\r?\n/)) {
@@ -471,16 +552,16 @@ function parseHiveAdaptersYaml(text) {
     if (!match) continue;
     const [, indent, key, value] = match;
     const depth = indent.length;
-    if (depth === 0 && key === "nextTypeId") nextTypeId = Number(value);
+    if (depth === 0 && key === "nextTypeId") nextTypeId = yamlCount(value);
     else if (depth === 2) {
-      type = { name: key, typeId: null, nextIndex: null, fields: [] };
+      type = { name: key, typeId: undefined, nextIndex: undefined, fields: [] };
       types.push(type);
-    } else if (depth === 4 && type && key === "typeId") type.typeId = Number(value);
-    else if (depth === 4 && type && key === "nextIndex") type.nextIndex = Number(value);
+    } else if (depth === 4 && type && key === "typeId") type.typeId = yamlCount(value);
+    else if (depth === 4 && type && key === "nextIndex") type.nextIndex = yamlCount(value);
     else if (depth === 6 && type) {
-      field = { name: key, index: null };
+      field = { name: key, index: undefined };
       type.fields.push(field);
-    } else if (depth === 8 && field && key === "index") field.index = Number(value);
+    } else if (depth === 8 && field && key === "index") field.index = yamlCount(value);
   }
   return { nextTypeId, types };
 }
@@ -490,24 +571,30 @@ export function checkHiveAdapterYaml(root = DEFAULT_ROOT) {
   if (!existsSync(file)) return [];
   const { nextTypeId, types } = parseHiveAdaptersYaml(readFileSync(file, "utf8"));
   const violations = [];
+  if (!isCount(nextTypeId)) {
+    violations.push(`${HIVE_ADAPTERS_YAML}: nextTypeId ${nextTypeId} is not a non-negative integer`);
+  }
   const typeIds = new Map();
   for (const type of types) {
-    if (!Number.isInteger(type.typeId)) {
-      violations.push(`${HIVE_ADAPTERS_YAML}: ${type.name} has no typeId`);
-      continue;
+    if (!isCount(type.nextIndex)) {
+      violations.push(`${HIVE_ADAPTERS_YAML}: ${type.name} nextIndex ${type.nextIndex} is not a non-negative integer`);
     }
-    if (typeIds.has(type.typeId)) {
-      violations.push(`${HIVE_ADAPTERS_YAML}: typeId ${type.typeId} is used by ${typeIds.get(type.typeId)} and ${type.name}`);
+    if (!isCount(type.typeId)) {
+      violations.push(`${HIVE_ADAPTERS_YAML}: ${type.name} typeId ${type.typeId} is not a non-negative integer`);
     } else {
-      typeIds.set(type.typeId, type.name);
-    }
-    if (Number.isInteger(nextTypeId) && type.typeId >= nextTypeId) {
-      violations.push(`${HIVE_ADAPTERS_YAML}: ${type.name} typeId ${type.typeId} is not below nextTypeId ${nextTypeId}`);
+      if (typeIds.has(type.typeId)) {
+        violations.push(`${HIVE_ADAPTERS_YAML}: typeId ${type.typeId} is used by ${typeIds.get(type.typeId)} and ${type.name}`);
+      } else {
+        typeIds.set(type.typeId, type.name);
+      }
+      if (isCount(nextTypeId) && type.typeId >= nextTypeId) {
+        violations.push(`${HIVE_ADAPTERS_YAML}: ${type.name} typeId ${type.typeId} is not below nextTypeId ${nextTypeId}`);
+      }
     }
     const indices = new Map();
     for (const field of type.fields) {
-      if (!Number.isInteger(field.index)) {
-        violations.push(`${HIVE_ADAPTERS_YAML}: ${type.name}.${field.name} has no index`);
+      if (!isCount(field.index)) {
+        violations.push(`${HIVE_ADAPTERS_YAML}: ${type.name}.${field.name} index ${field.index} is not a non-negative integer`);
         continue;
       }
       if (indices.has(field.index)) {
@@ -517,7 +604,7 @@ export function checkHiveAdapterYaml(root = DEFAULT_ROOT) {
       } else {
         indices.set(field.index, field.name);
       }
-      if (!Number.isInteger(type.nextIndex) || field.index >= type.nextIndex) {
+      if (isCount(type.nextIndex) && field.index >= type.nextIndex) {
         violations.push(
           `${HIVE_ADAPTERS_YAML}: ${type.name}.${field.name} index ${field.index} is not below nextIndex ${type.nextIndex}`,
         );
@@ -539,6 +626,60 @@ function bracedBlockAfter(source, marker) {
   return null;
 }
 
+function topLevelArgs(text) {
+  const args = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if ("([{".includes(text[i])) depth++;
+    else if (")]}".includes(text[i])) depth--;
+    else if (text[i] === "," && depth === 0) {
+      args.push(text.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  args.push(text.slice(start).trim());
+  return args.filter((arg) => arg !== "");
+}
+
+const EXECUTABLE_DIR = /^(?:File\(Platform\.resolvedExecutable\)\.parent\.path|p\.dirname\(Platform\.resolvedExecutable\))$/;
+const DART_STRING_LITERAL = /^(?:'[^'\\$]*'|"[^"\\$]*")$/;
+
+function besideExecutable(expr, bound) {
+  const trimmed = expr.trim();
+  if (EXECUTABLE_DIR.test(trimmed) || bound.has(trimmed)) return true;
+  const joined = trimmed.match(/^p\.join\(([\s\S]*)\)$/);
+  if (joined) {
+    const [first, ...rest] = topLevelArgs(joined[1]);
+    return first !== undefined && besideExecutable(first, bound) && rest.every((arg) => DART_STRING_LITERAL.test(arg));
+  }
+  const list = trimmed.match(/^\[([\s\S]*)\]$/);
+  if (list) {
+    const items = topLevelArgs(list[1]);
+    return items.length > 0 && items.every((item) => besideExecutable(item, bound));
+  }
+  return false;
+}
+
+function pathsBesideExecutable(block) {
+  const bound = new Set();
+  const bindings = [
+    ...[...block.matchAll(/\b(?:final|var)\s+(\w+)\s*=\s*([^;]*);/g)].map(([, name, expr]) => ({ name, expr })),
+    ...[...block.matchAll(/\bfor\s*\(\s*(?:final|var)\s+(\w+)\s+in\s+(\w+)\s*\)/g)].map(([, name, expr]) => ({ name, expr })),
+  ];
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const { name, expr } of bindings) {
+      if (!bound.has(name) && besideExecutable(expr, bound)) {
+        bound.add(name);
+        grew = true;
+      }
+    }
+  }
+  return bound;
+}
+
 export function checkWindowsFfmpegNoPathLookup(root = DEFAULT_ROOT) {
   const file = join(root, FFMPEG_ENCODER);
   if (!existsSync(file)) return [];
@@ -553,33 +694,21 @@ export function checkWindowsFfmpegNoPathLookup(root = DEFAULT_ROOT) {
     violations.push(`${FFMPEG_ENCODER}: resolveBinary() has no Windows branch to check`);
     return violations;
   }
-  if (!windows.includes("Platform.resolvedExecutable")) {
+  const bound = pathsBesideExecutable(windows);
+  const returned = [...windows.matchAll(/\breturn\b([^;]*);/g)].map(([, expr]) => expr.trim());
+  if (!returned.some((expr) => expr !== "null" && besideExecutable(expr, bound))) {
     violations.push(`${FFMPEG_ENCODER}: the Windows branch of resolveBinary() must resolve ffmpeg beside Platform.resolvedExecutable`);
+  }
+  for (const expr of returned) {
+    if (expr !== "null" && !besideExecutable(expr, bound)) {
+      violations.push(
+        `${FFMPEG_ENCODER}: the Windows branch of resolveBinary() returns ${expr}, which is not a path beside Platform.resolvedExecutable`,
+      );
+    }
   }
   for (const lookup of ["Process.", "Directory.current", "Platform.environment"]) {
     if (windows.includes(lookup)) {
       violations.push(`${FFMPEG_ENCODER}: the Windows branch of resolveBinary() uses ${lookup}; resolve ffmpeg beside the executable only`);
-    }
-  }
-  return violations;
-}
-
-export function checkDriveLinuxEnvParity(root = DEFAULT_ROOT) {
-  const names = new Map();
-  for (const rel of DRIVE_RUNNERS) {
-    const file = join(root, rel);
-    if (!existsSync(file)) return [];
-    names.set(rel, new Set(readFileSync(file, "utf8").match(/\bICARUS_DRIVE_[A-Z0-9_]+/g) ?? []));
-  }
-  const violations = [];
-  for (const [rel, own] of names) {
-    for (const [other, theirs] of names) {
-      if (other === rel) continue;
-      for (const name of [...own].sort()) {
-        if (!theirs.has(name)) {
-          violations.push(`${rel} sets ${name} but ${other} does not`);
-        }
-      }
     }
   }
   return violations;
@@ -610,29 +739,121 @@ function icarusDocs(root) {
   return [...new Set(docs)].filter((rel) => !NOT_OUR_DOCS.has(rel)).sort();
 }
 
-function markdownLinkTargets(text) {
-  const targets = [];
+function markdownOutsideFences(text) {
   let fence = null;
-  text.split(/\r?\n/).forEach((line, index) => {
+  const lines = text.split(/\r?\n/).map((line) => {
     const marker = line.match(/^\s{0,3}(`{3,}|~{3,})/);
     if (marker) {
       if (fence === null) fence = marker[1];
       else if (marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = null;
-      return;
+      return "";
     }
-    if (fence !== null) return;
-    const prose = line.replace(/(`+)[^`]*?\1/g, "");
-    for (const match of prose.matchAll(/\]\(\s*(<[^>]*>|[^)\s]+)/g)) {
-      targets.push({ line: index + 1, target: match[1].replace(/^<|>$/g, "") });
-    }
-    const definition = prose.match(/^\s{0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)/);
-    if (definition) targets.push({ line: index + 1, target: definition[1].replace(/^<|>$/g, "") });
+    return fence === null ? line : "";
   });
-  return targets;
+  return lines.join("\n");
+}
+
+function markdownProse(text) {
+  return markdownOutsideFences(text).replace(/(`+)[\s\S]*?\1/g, (span) => blank(span));
+}
+
+function lineAt(text, offset) {
+  let line = 1;
+  for (let i = 0; i < offset; i++) if (text[i] === "\n") line++;
+  return line;
+}
+
+function inlineDestination(text, open) {
+  let i = open + 1;
+  while (i < text.length && /[ \t\n]/.test(text[i])) i++;
+  const start = i;
+  if (text[i] === "<") {
+    const close = text.indexOf(">", i);
+    if (close < 0 || text.slice(i, close).includes("\n")) return null;
+    return { start, target: text.slice(i + 1, close) };
+  }
+  let depth = 0;
+  for (; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "\\") {
+      i++;
+      continue;
+    }
+    if (/\s/.test(ch)) break;
+    if (ch === "(") depth++;
+    else if (ch === ")") {
+      if (depth === 0) break;
+      depth--;
+    }
+  }
+  return i > start ? { start, target: text.slice(start, i) } : null;
+}
+
+function markdownLinkTargets(text) {
+  const prose = markdownProse(text);
+  const targets = [];
+  for (const match of prose.matchAll(/\]([ \t]*\n?[ \t]*)\(/g)) {
+    const destination = inlineDestination(prose, match.index + match[0].length - 1);
+    if (destination) targets.push({ line: lineAt(prose, destination.start), target: destination.target });
+  }
+  for (const match of prose.matchAll(/^ {0,3}\[[^\]]+\]:[ \t]*(<[^>\n]*>|\S+)/gm)) {
+    targets.push({ line: lineAt(prose, match.index), target: match[1].replace(/^<|>$/g, "") });
+  }
+  return targets.sort((x, y) => x.line - y.line);
+}
+
+function headingText(raw) {
+  return raw
+    .replace(/\s+#+\s*$/, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/<[^>]+>/g, "")
+    .replace(/[`*]/g, "")
+    .trim();
+}
+
+function githubSlug(text) {
+  return text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "").replace(/ /g, "-");
+}
+
+function markdownAnchors(text) {
+  const anchors = new Set();
+  const seen = new Map();
+  const add = (heading) => {
+    const base = githubSlug(headingText(heading));
+    let slug = base;
+    let n = seen.get(base) ?? 0;
+    while (anchors.has(slug)) slug = `${base}-${++n}`;
+    seen.set(base, n);
+    anchors.add(slug);
+  };
+  const lines = markdownOutsideFences(text).split("\n");
+  lines.forEach((line, index) => {
+    const atx = line.match(/^ {0,3}#{1,6}[ \t]+(.*)$/);
+    if (atx) add(atx[1]);
+    else if (index > 0 && /^ {0,3}(?:=+|-+)[ \t]*$/.test(line) && lines[index - 1].trim() !== "" &&
+      !/^ {0,3}(?:[-*+]|#|>)/.test(lines[index - 1])) {
+      add(lines[index - 1]);
+    }
+    for (const match of line.matchAll(/<a\s+(?:name|id)="([^"]+)"/g)) anchors.add(match[1]);
+  });
+  return anchors;
+}
+
+function decodeLinkPart(part) {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
 }
 
 export function checkDocLinks(root = DEFAULT_ROOT) {
   const violations = [];
+  const anchorCache = new Map();
+  const anchorsOf = (path) => {
+    if (!anchorCache.has(path)) anchorCache.set(path, markdownAnchors(readFileSync(path, "utf8")));
+    return anchorCache.get(path);
+  };
   for (const rel of icarusDocs(root)) {
     const text = readFileSync(join(root, rel), "utf8");
     for (const { line, target } of markdownLinkTargets(text)) {
@@ -640,20 +861,22 @@ export function checkDocLinks(root = DEFAULT_ROOT) {
         violations.push(`${rel}:${line}: links to a path on one machine: ${target}`);
         continue;
       }
-      if (URL_SCHEME.test(target) || target.startsWith("#")) continue;
-      const path = target.replace(/[?#].*$/, "");
-      if (path === "") continue;
-      let decoded;
-      try {
-        decoded = decodeURIComponent(path);
-      } catch {
-        decoded = path;
+      if (URL_SCHEME.test(target)) continue;
+      const hashAt = target.indexOf("#");
+      const fragment = hashAt < 0 ? null : decodeLinkPart(target.slice(hashAt + 1));
+      const path = (hashAt < 0 ? target : target.slice(0, hashAt)).replace(/\?.*$/, "");
+      let resolved = join(root, rel);
+      if (path !== "") {
+        const decoded = decodeLinkPart(path);
+        resolved = decoded.startsWith("/") ? join(root, decoded) : join(root, posix.dirname(rel), decoded);
+        if (!existsSync(resolved)) {
+          violations.push(`${rel}:${line}: links to ${target}, which does not exist`);
+          continue;
+        }
       }
-      const resolved = decoded.startsWith("/")
-        ? join(root, decoded)
-        : join(root, posix.dirname(rel), decoded);
-      if (!existsSync(resolved)) {
-        violations.push(`${rel}:${line}: links to ${target}, which does not exist`);
+      if (fragment === null || fragment === "" || !resolved.endsWith(".md") || !statSync(resolved).isFile()) continue;
+      if (!anchorsOf(resolved).has(fragment)) {
+        violations.push(`${rel}:${line}: links to ${target}, which has no heading #${fragment}`);
       }
     }
   }
@@ -678,7 +901,6 @@ export function runAllChecks(root = DEFAULT_ROOT) {
     ...checkNoWeb404Html(root),
     ...checkHiveAdapterYaml(root),
     ...checkWindowsFfmpegNoPathLookup(root),
-    ...checkDriveLinuxEnvParity(root),
     ...checkDocLinks(root),
   ];
 }

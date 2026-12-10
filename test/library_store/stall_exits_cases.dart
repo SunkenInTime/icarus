@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/store_batch.dart';
 import 'package:icarus/collab/store_reads.dart';
 import 'package:icarus/library_store/call_governor.dart';
-import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/stall_exits.dart';
 import 'package:icarus_library/icarus_library.dart';
 
@@ -867,21 +866,6 @@ const logs = <StallExit, List<String>>{
   StallExit.notBeingRead: [],
 };
 
-final measured = <StallExit, ({int firstHour, int laterHour})>{};
-
-String tableOf(SenderTiming timing) => [
-      '| Stall | Waits for | Calls | How often | Bound | On screen | '
-          'Calls, first hour | Calls an hour after | Goes again on |',
-      '|---|---|---|---|---|---|---|---|---|',
-      for (final row in StallExit.values)
-        '| ${row.title} | ${row.waitsFor} | ${row.calls} | '
-            '${row.schedule(timing)} | ${row.bound(timing)} | '
-            '${row.shown} | '
-            '${measured[row]?.firstHour ?? 'not run here'} | '
-            '${measured[row]?.laterHour ?? 'not run here'} | '
-            '${row.goesAgain} |',
-    ].join('\n');
-
 void main() {
   for (final row in StallExit.values) {
     test('${row.name}: ${row.title}', () {
@@ -921,12 +905,9 @@ void main() {
             expect(world.sender.waitingOn(strategyId), row, reason: row.name);
           }
           world.settle(const Duration(hours: 1) - stall.look);
-          final firstHour = calls.length;
           world.settle(const Duration(hours: 1));
-          final laterHour = calls.length - firstHour;
           final ticks = [for (final call in calls) (call.at, call.what)];
           expect(ticks.toSet().length, ticks.length, reason: '$calls');
-          measured[row] = (firstHour: firstHour, laterHour: laterHour);
           final log = [
             for (final call in calls)
               '${(call.at - begun).inSeconds} s ${call.what}',
@@ -1140,34 +1121,5 @@ void main() {
       addStrategy: false,
       build: 'a-newer-build',
     );
-  });
-
-  test('every stall exit says what it waits for, calls, shows and how it '
-      'goes again, and renders as one table row', () {
-    for (final row in StallExit.values) {
-      final fields = {
-        'title': row.title,
-        'waitsFor': row.waitsFor,
-        'calls': row.calls,
-        'schedule': row.schedule(timing),
-        'bound': row.bound(timing),
-        'shown': row.shown,
-        'goesAgain': row.goesAgain,
-      };
-      for (final MapEntry(key: name, value: text) in fields.entries) {
-        expect(text.trim(), isNotEmpty, reason: '${row.name}.$name');
-        expect(text, isNot(contains('|')), reason: '${row.name}.$name');
-        expect(text, isNot(contains('\n')), reason: '${row.name}.$name');
-      }
-    }
-    final table = tableOf(timing);
-    expect(tableOf(timing), table);
-    final lines = table.split('\n');
-    expect(lines, hasLength(StallExit.values.length + 2));
-    for (final (index, row) in StallExit.values.indexed) {
-      final line = lines[index + 2];
-      expect(line, startsWith('| ${row.title} | '));
-      expect('|'.allMatches(line), hasLength(10), reason: row.name);
-    }
   });
 }

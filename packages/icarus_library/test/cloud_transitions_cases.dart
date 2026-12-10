@@ -196,18 +196,21 @@ final rows = <Row>[
     'unanswered, ready to send again',
     () => sentAndLost()..clock = now.add(const Duration(minutes: 1)),
   ),
-  Row('refused whole as UNCHECKED_TOO_LATE, waiting to be sent again', () {
-    final client = Client()..edit(movePatch('x'));
-    final attempt = client.claim(['x']);
-    return client..must(
-      BatchRefused(
-        attempt,
-        BatchRefusal.uncheckedTooLate,
-        at: now,
-        point: tick(),
-      ),
-    );
-  }),
+  Row(
+    'refused whole as UNCHECKED_OUTSIDE_WINDOW, waiting to be sent again',
+    () {
+      final client = Client()..edit(movePatch('x'));
+      final attempt = client.claim(['x']);
+      return client..must(
+        BatchRefused(
+          attempt,
+          BatchRefusal.uncheckedTooLate,
+          at: now,
+          point: tick(),
+        ),
+      );
+    },
+  ),
   Row(
     'needs user: rejected with revision_mismatch',
     () => answered(

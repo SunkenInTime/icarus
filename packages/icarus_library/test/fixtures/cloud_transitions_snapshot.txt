@@ -367,7 +367,7 @@ Starts as: unanswered (1 failures, retry after 2026-11-20T12:00:00.600Z).
 
 Does not apply: claimed under another client id; answer from an attempt that did not hold it; edit access confirmed after attempt 5; user: retry; user: keep mine, same item; user: use cloud; user: delete anyway; user: discard; result: page-a from a session that ended; user: discard what was set aside; result: page list of an earlier strategy life.
 
-## refused whole as UNCHECKED_TOO_LATE, waiting to be sent again
+## refused whole as UNCHECKED_OUTSIDE_WINDOW, waiting to be sent again
 
 Starts as: refused and sent again (1 refusals, retry after 2026-11-20T12:00:00.600Z), until 2026-11-20T12:00:00.600Z.
 

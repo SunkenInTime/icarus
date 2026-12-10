@@ -174,4 +174,6 @@ GitHub's immutable format:
 `repo:SunkenInTime@76637177/icarus@890026480:ref:refs/heads/main`. A legacy
 subject without the numeric IDs fails Azure login with `AADSTS700213`; check
 `gh api repos/SunkenInTime/icarus/actions/oidc/customization/sub` shows
-`use_immutable_subject: true`.
+`use_immutable_subject: true`. Assign the service principal the Artifact
+Signing Certificate Profile Signer role on the signing profile, and keep public
+trust identity validation and the certificate profile active.
