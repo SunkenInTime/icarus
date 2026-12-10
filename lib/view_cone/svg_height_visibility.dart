@@ -71,6 +71,7 @@ class SvgHeightVisibility {
     Map<String, dynamic> json, {
     List<SvgDoorWall> doorWalls = const [],
     SvgGroundHeight? ground,
+    List<SvgHeightSupport>? supports,
   }) {
     final physicalGround = json['version'] == 3;
     final sourceElevations = (json['version'] == 2 || physicalGround) &&
@@ -87,9 +88,9 @@ class SvgHeightVisibility {
           'Physical ground eligibility must be explicit.');
     }
     final walls = <SvgHeightWall>[];
-    final supports = <SvgHeightSupport>[];
+    supports ??= supportsFromJson(json);
     final receivers = <SvgHeightReceiver>[];
-    final wallIds = <String>{}, supportIds = <String>{};
+    final wallIds = <String>{};
     for (final raw in _list(json['walls'], 'walls')) {
       final row = _map(raw);
       final id = _id(row);
@@ -118,44 +119,6 @@ class SvgHeightVisibility {
           bands,
           row['unknownHeight'] as bool,
           _optionalNumber(row['floorElevationMeters'], 'wall floor')));
-    }
-    for (final raw in _list(json['supports'] ?? [], 'supports')) {
-      final row = _map(raw);
-      final id = _id(row);
-      if (!supportIds.add(id)) throw FormatException('Duplicate support $id.');
-      final height = _number(row['heightAboveFloorMeters'], 'support height');
-      final floor =
-          _optionalNumber(row['floorElevationMeters'], 'support floor');
-      final surface =
-          _optionalNumber(row['surfaceElevationMeters'], 'support surface');
-      if (floor != null &&
-          surface != null &&
-          (floor + height - surface).abs() > 1e-6) {
-        throw FormatException('Inconsistent support elevation for $id.');
-      }
-      final label = row['label'];
-      if (label != null && (label is! String || label.trim().isEmpty)) {
-        throw FormatException('Invalid support label for $id.');
-      }
-      final automatic = row['automaticStandingAllowed'] ?? false;
-      if (automatic is! bool) {
-        throw FormatException(
-            'Invalid automatic standing eligibility for $id.');
-      }
-      final rawPlane = row['surfacePlane'];
-      List<double>? plane;
-      if (rawPlane != null) {
-        final values = _list(rawPlane, 'support surface plane');
-        if (!sourceElevations || values.length != 3 || surface == null) {
-          throw FormatException('Invalid surface plane for $id.');
-        }
-        plane = List.unmodifiable([
-          for (final value in values)
-            _number(value, 'surface plane coefficient')
-        ]);
-      }
-      supports.add(SvgHeightSupport._(id, _rings(row), _evenOdd(row), height,
-          label as String?, floor, surface, automatic, plane));
     }
     for (final raw in _list(json['receiver'] ?? [], 'receiver')) {
       final row = _map(raw);
@@ -245,15 +208,59 @@ class SvgHeightVisibility {
         List.unmodifiable(receivers),
         camera,
         cellSize,
-        ground ??
-            (json['ground'] == null
-                ? null
-                : SvgGroundHeight.fromJson(_map(json['ground']))),
+        json['ground'] == null
+            ? null
+            : ground ?? SvgGroundHeight.fromJson(_map(json['ground'])),
         physicalGround,
         List.unmodifiable(sightlineFloors),
         runtimeWalls == null ? null : List.unmodifiable(runtimeWalls),
         _standableFloor(json['standable']),
         doorWalls);
+  }
+
+  static List<SvgHeightSupport> supportsFromJson(Map<String, dynamic> json) {
+    final sourceElevations = (json['version'] == 2 || json['version'] == 3) &&
+        json['verticalSpace'] == 'meters-source-elevation';
+    final supports = <SvgHeightSupport>[], supportIds = <String>{};
+    for (final raw in _list(json['supports'] ?? [], 'supports')) {
+      final row = _map(raw);
+      final id = _id(row);
+      if (!supportIds.add(id)) throw FormatException('Duplicate support $id.');
+      final height = _number(row['heightAboveFloorMeters'], 'support height');
+      final floor =
+          _optionalNumber(row['floorElevationMeters'], 'support floor');
+      final surface =
+          _optionalNumber(row['surfaceElevationMeters'], 'support surface');
+      if (floor != null &&
+          surface != null &&
+          (floor + height - surface).abs() > 1e-6) {
+        throw FormatException('Inconsistent support elevation for $id.');
+      }
+      final label = row['label'];
+      if (label != null && (label is! String || label.trim().isEmpty)) {
+        throw FormatException('Invalid support label for $id.');
+      }
+      final automatic = row['automaticStandingAllowed'] ?? false;
+      if (automatic is! bool) {
+        throw FormatException(
+            'Invalid automatic standing eligibility for $id.');
+      }
+      final rawPlane = row['surfacePlane'];
+      List<double>? plane;
+      if (rawPlane != null) {
+        final values = _list(rawPlane, 'support surface plane');
+        if (!sourceElevations || values.length != 3 || surface == null) {
+          throw FormatException('Invalid surface plane for $id.');
+        }
+        plane = List.unmodifiable([
+          for (final value in values)
+            _number(value, 'surface plane coefficient')
+        ]);
+      }
+      supports.add(SvgHeightSupport._(id, _rings(row), _evenOdd(row), height,
+          label as String?, floor, surface, automatic, plane));
+    }
+    return supports;
   }
 
   static _Footprint? _standableFloor(Object? raw) {
@@ -486,15 +493,13 @@ class SvgHeightVisibility {
 
   bool get usesNativeAcceleration => _native != null;
 
-  void prepareEdges() => _tree;
+  List<void Function()> get edgeSteps => [() => _edges, () => _tree];
 
   /// Builds the wall crossings and topology the Dart cone query reads, which
   /// it would otherwise build on its first cone: a frame-long stall the
   /// first time a cone is dragged on the web.
-  void prepareDartQuery() {
-    _crossings;
-    _topology;
-  }
+  List<void Function()> get dartQuerySteps =>
+      [() => _crossings, () => _topology];
 
   /// Height selection and SVG footprints remain owned by this model. Native
   /// acceleration executes the same two-dimensional edge query only.
