@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -52,18 +54,7 @@ void main() {
       ))
       .colorMapper as MapSvgColorMapper?;
 
-  Future<void> settleLoads(WidgetTester tester) async {
-    for (var i = 0; i < 5; i++) {
-      await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)));
-      await tester.pump();
-    }
-  }
-
-  testWidgets(
-      'dragging a colour redraws the map at most every 65ms, ends on the '
-      'colour let go of, and cancelling leaves no previews in the picture '
-      'cache', (tester) async {
+  Future<void> openEditor(WidgetTester tester) async {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -93,15 +84,32 @@ void main() {
     );
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
+  }
+
+  Rect colourSlider(WidgetTester tester) => tester.getRect(find
+      .byWidgetPredicate(
+        (widget) => widget.runtimeType.toString() == '_HSVColorSlider',
+      )
+      .first);
+
+  Future<void> settleLoads(WidgetTester tester) async {
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
+  }
+
+  testWidgets(
+      'dragging a colour redraws the map at most every 65ms, ends on the '
+      'colour let go of, and cancelling leaves no previews in the picture '
+      'cache', (tester) async {
+    await openEditor(tester);
     await settleLoads(tester);
     final cachedBefore = svg.cache.count;
     expect(previewMapper(tester), MapSvgColorMapper.forPalette(start));
 
-    final box = tester.getRect(find
-        .byWidgetPredicate(
-          (widget) => widget.runtimeType.toString() == '_HSVColorSlider',
-        )
-        .first);
+    final box = colourSlider(tester);
     final drag = await tester.startGesture(box.center);
     final shown = <MapSvgColorMapper?>{};
     const moves = 40;
@@ -132,5 +140,52 @@ void main() {
 
     expect(find.byType(MapThemeEditorDialog), findsNothing);
     expect(svg.cache.count, cachedBefore);
+  });
+
+  testWidgets(
+      'a colour left while its map is still drawing, then picked again and '
+      'applied, stays in the picture cache once that drawing finishes',
+      (tester) async {
+    await openEditor(tester);
+    await settleLoads(tester);
+
+    final box = colourSlider(tester);
+    final a = Offset(box.left + box.width * 0.2, box.top + box.height * 0.3);
+    final b = Offset(box.left + box.width * 0.7, box.top + box.height * 0.6);
+    Future<void> pick(Offset at) async {
+      await tester.tapAt(at);
+      await tester.pump();
+    }
+
+    await pick(a);
+    await settleLoads(tester);
+    final preview = find.descendant(
+      of: find.byType(MapThemeEditorDialog),
+      matching: find.byType(AssetSvg),
+    );
+    final shownA = tester.widget<AssetSvg>(preview);
+    final keyA = AssetSvg.cacheKeyOf(
+      tester.element(preview),
+      shownA.assetName,
+      colorMapper: shownA.colorMapper,
+    );
+    final bytesA = await svg.cache.putIfAbsent(keyA, () => fail('not cached'));
+    await pick(b);
+    await settleLoads(tester);
+    expect(svg.cache.evict(keyA), isFalse);
+
+    final loadA = Completer<ByteData>();
+    svg.cache.putIfAbsent(keyA, () => loadA.future);
+    await pick(a);
+    await pick(b);
+    await pick(a);
+    expect(previewMapper(tester), shownA.colorMapper);
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MapThemeEditorDialog), findsNothing);
+
+    loadA.complete(bytesA);
+    await settleLoads(tester);
+    expect(svg.cache.evict(keyA), isTrue);
   });
 }

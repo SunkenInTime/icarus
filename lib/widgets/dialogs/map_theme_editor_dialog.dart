@@ -385,10 +385,14 @@ class _MapThemeEditorDialogState extends ConsumerState<MapThemeEditorDialog> {
   void _forgetPreviewsExcept(Object? kept) {
     for (final key in _previewLoads.keys.toList()) {
       if (key == kept) continue;
-      _previewLoads.remove(key)!.then(
-            (_) => AssetSvg.forget(key),
-            onError: (Object _) => AssetSvg.forget(key),
-          );
+      void forgetUnlessBack(Object? _) {
+        if (_previewLoads.containsKey(key) || key == _keptPreview) return;
+        AssetSvg.forget(key);
+      }
+
+      _previewLoads
+          .remove(key)!
+          .then(forgetUnlessBack, onError: forgetUnlessBack);
     }
   }
 
