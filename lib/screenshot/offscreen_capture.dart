@@ -6,11 +6,12 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/strategy_image_source.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/providers/svg_height_runtime_provider.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 /// The provider container one offscreen capture renders in, cut off from the
 /// editor's, with [images] as what its images paint, rendered at
-/// [pixelRatio].
+/// [pixelRatio], reusing the editor's loaded [sightlines] when it has them.
 ///
 /// A capture's providers are built fresh here, and a real auth provider
 /// among them would reach the one Convex client the app syncs through:
@@ -27,6 +28,7 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 ProviderContainer createCaptureContainer({
   Map<String, StrategyImageSource> images = const {},
   double pixelRatio = 1,
+  SvgHeightRuntime? sightlines,
 }) =>
     ProviderContainer(
       overrides: [
@@ -34,6 +36,9 @@ ProviderContainer createCaptureContainer({
         strategyProvider.overrideWith(_CaptureStrategy.new),
         captureImageSourcesProvider.overrideWithValue(images),
         capturePixelRatioProvider.overrideWithValue(pixelRatio),
+        if (sightlines != null)
+          svgHeightRuntimeProvider(sightlines.map)
+              .overrideWith((ref) => sightlines),
       ],
     );
 
