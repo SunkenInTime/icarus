@@ -186,12 +186,19 @@ final svgHeightRuntimeProvider = FutureProvider.autoDispose
     final runtime = SplitSvgHeightRuntime.forMap(map, attack, defense);
     currentRuntime = runtime;
     for (final side in [attack, defense]) {
+      for (final step in side.edgeSteps) {
+        await _yieldToTheEventLoop();
+        if (disposed) return null;
+        step();
+      }
       await _yieldToTheEventLoop();
       if (disposed) return null;
-      side.prepareEdges();
-      await _yieldToTheEventLoop();
-      if (disposed) return null;
-      if (!side.enableNativeAcceleration()) side.prepareDartQuery();
+      if (side.enableNativeAcceleration()) continue;
+      for (final step in side.querySteps) {
+        step();
+        await _yieldToTheEventLoop();
+        if (disposed) return null;
+      }
     }
     return runtime;
   } catch (error, stack) {
@@ -262,9 +269,14 @@ Future<SvgHeightVisibility> _loadSide(Uint8List source, List<int> artworkBytes,
   await _yieldToTheEventLoop();
   final groundHeights = SvgGroundHeight.fromJson(ground as Map<String, dynamic>);
   await _yieldToTheEventLoop();
+  groundHeights.prepareGrid();
+  await _yieldToTheEventLoop();
+  final supportShapes = SvgHeightVisibility.supportsFromJson(decoded);
+  await _yieldToTheEventLoop();
   final model = SvgHeightVisibility.fromJson(
     decoded,
     ground: groundHeights,
+    supports: supportShapes,
     doorWalls: mapDoorWalls(registration.map, isAttack: expectedSide == 'attack'),
   );
   if (model.receivers.isEmpty) {
