@@ -1,17 +1,15 @@
-import 'dart:convert';
-
 import 'package:cryptography_plus/cryptography_plus.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/map_artwork_registration.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/services/app_assets.dart';
 import 'package:icarus/view_cone/map_door_walls.dart';
+import 'package:icarus/view_cone/sightline_model_decode.dart';
 import 'package:icarus/services/app_error_reporter.dart';
+import 'package:icarus/view_cone/svg_ground_height.dart';
 import 'package:icarus/view_cone/svg_height_cone_cache.dart';
 import 'package:icarus/view_cone/svg_height_visibility.dart';
-import 'package:icarus/view_cone/vision_world_gzip.dart';
 
 /// A map enters the SVG-height runtime only through this reviewed registration.
 /// Keep both model sides paired with the exact artwork used to build them.
@@ -188,6 +186,11 @@ final svgHeightRuntimeProvider = FutureProvider.autoDispose
     final runtime = SplitSvgHeightRuntime.forMap(map, attack, defense);
     currentRuntime = runtime;
     for (final side in [attack, defense]) {
+      await _yieldToTheEventLoop();
+      if (disposed) return null;
+      side.prepareEdges();
+      await _yieldToTheEventLoop();
+      if (disposed) return null;
       if (!side.enableNativeAcceleration()) side.prepareDartQuery();
     }
     return runtime;
@@ -205,7 +208,7 @@ final svgHeightRuntimeProvider = FutureProvider.autoDispose
 Future<SvgHeightVisibility> _loadSide(Uint8List source, List<int> artworkBytes,
     {required SvgHeightMapRegistration registration,
     required String expectedSide}) async {
-  final decoded = await compute(_decodeModel, source);
+  final decoded = await decodeSightlineModelOffThread(source);
   final expectedMap = Maps.mapNames[registration.map]!;
   if (decoded['map'] != expectedMap || decoded['side'] != expectedSide) {
     throw FormatException(
@@ -256,8 +259,12 @@ Future<SvgHeightVisibility> _loadSide(Uint8List source, List<int> artworkBytes,
     throw FormatException(
         '$expectedMap $expectedSide artwork does not match its sightline data.');
   }
+  await _yieldToTheEventLoop();
+  final groundHeights = SvgGroundHeight.fromJson(ground as Map<String, dynamic>);
+  await _yieldToTheEventLoop();
   final model = SvgHeightVisibility.fromJson(
     decoded,
+    ground: groundHeights,
     doorWalls: mapDoorWalls(registration.map, isAttack: expectedSide == 'attack'),
   );
   if (model.receivers.isEmpty) {
@@ -267,13 +274,7 @@ Future<SvgHeightVisibility> _loadSide(Uint8List source, List<int> artworkBytes,
   return model;
 }
 
-Future<Map<String, dynamic>> _decodeModel(Uint8List source) async {
-  final decoded = jsonDecode(utf8.decode(await inflateWorldGzip(source)));
-  if (decoded is! Map<String, dynamic>) {
-    throw const FormatException('SVG sightline asset must be an object.');
-  }
-  return decoded;
-}
+Future<void> _yieldToTheEventLoop() => Future<void>.delayed(Duration.zero);
 
 List<int> _withLineFeeds(List<int> bytes) => bytes.contains(13)
     ? [

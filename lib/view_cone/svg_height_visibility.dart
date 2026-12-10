@@ -5,6 +5,9 @@ import 'dart:ui';
 import 'svg_ground_height.dart';
 import 'svg_height_native.dart';
 import 'svg_floor_visibility.dart';
+import 'svg_visibility_stats.dart';
+
+export 'svg_visibility_stats.dart';
 
 /// Offline SVG ink footprints with vertical bands above connected local ground.
 /// Ground slopes are not geometry here. The caller clips the result to SVG fill.
@@ -33,8 +36,12 @@ class SvgHeightVisibility {
         SvgHeightWall._(door.id, [door.ring], false,
             const [SvgHeightBand(0, double.infinity)], false, null)
     ];
+  }
+
+  List<_Edge> _findEdges() {
+    final edges = <_Edge>[];
     for (final shape in [
-      ...this.runtimeWalls,
+      ...runtimeWalls,
       for (var i = 0; i < _doorFootprints.length; i++)
         SvgRuntimeWall._(walls.length + i, _doorFootprints[i].rings, false)
     ]) {
@@ -45,7 +52,7 @@ class SvgHeightVisibility {
           final a = points[i], b = points[(i + 1) % points.length];
           if (a == b) continue;
           final side = sides[k++];
-          _edges.add(_Edge(a, b, shape.wall,
+          edges.add(_Edge(a, b, shape.wall,
               interior: side == 0
                   ? null
                   : side > 0
@@ -54,9 +61,7 @@ class SvgHeightVisibility {
         }
       }
     }
-    _tree = _edges.isEmpty
-        ? null
-        : _EdgeNode.build(_edges, List.generate(_edges.length, (i) => i));
+    return edges;
   }
 
   /// The model in [json], with [doorWalls] added to what cones are cast
@@ -65,6 +70,7 @@ class SvgHeightVisibility {
   factory SvgHeightVisibility.fromJson(
     Map<String, dynamic> json, {
     List<SvgDoorWall> doorWalls = const [],
+    SvgGroundHeight? ground,
   }) {
     final physicalGround = json['version'] == 3;
     final sourceElevations = (json['version'] == 2 || physicalGround) &&
@@ -239,9 +245,10 @@ class SvgHeightVisibility {
         List.unmodifiable(receivers),
         camera,
         cellSize,
-        json['ground'] == null
-            ? null
-            : SvgGroundHeight.fromJson(_map(json['ground'])),
+        ground ??
+            (json['ground'] == null
+                ? null
+                : SvgGroundHeight.fromJson(_map(json['ground']))),
         physicalGround,
         List.unmodifiable(sightlineFloors),
         runtimeWalls == null ? null : List.unmodifiable(runtimeWalls),
@@ -312,8 +319,10 @@ class SvgHeightVisibility {
               (wall.floorElevationMeters ?? 0) + band.top
             )
       ];
-  final _edges = <_Edge>[];
-  _EdgeNode? _tree;
+  late final _edges = _findEdges();
+  late final _tree = _edges.isEmpty
+      ? null
+      : _EdgeNode.build(_edges, List.generate(_edges.length, (i) => i));
   SvgHeightNative? _native;
 
   // A dragged cone asks for the same eye height frame after frame; the wall
@@ -476,6 +485,8 @@ class SvgHeightVisibility {
   }
 
   bool get usesNativeAcceleration => _native != null;
+
+  void prepareEdges() => _tree;
 
   /// Builds the wall crossings and topology the Dart cone query reads, which
   /// it would otherwise build on its first cone: a frame-long stall the
@@ -1535,21 +1546,6 @@ void paintSvgConeArea(Canvas canvas, SvgVisibilityCone cone, Path outline,
     canvas.restore();
   }
   canvas.restore();
-}
-
-class SvgVisibilityStats {
-  const SvgVisibilityStats(this.rayCount, this.edgeTests, this.spatialNodes,
-      this.unknownWallHits, this.elapsedMicroseconds,
-      {this.preparationMicros = 0,
-      this.candidateMicros = 0,
-      this.nativeMicros = 0});
-  final double nativeMicros;
-  final int preparationMicros, candidateMicros;
-  final int rayCount,
-      edgeTests,
-      spatialNodes,
-      unknownWallHits,
-      elapsedMicroseconds;
 }
 
 class _Counters {
