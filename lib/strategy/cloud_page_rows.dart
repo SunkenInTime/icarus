@@ -394,10 +394,8 @@ CollabElementEnvelope localEnvelopeOf(Object item) {
     DrawingElement() => (
         item.id,
         CollabElementKind.drawing,
-        Map<String, dynamic>.from(
-          (jsonDecode(DrawingProvider.objectToJson([item])) as List).first
-              as Map,
-        ),
+        decodedJsonOf(DrawingProvider.elementToJson(item))
+            as Map<String, dynamic>,
       ),
     PlacedText() => (item.id, CollabElementKind.text, item.toJson()),
     PlacedImage() => (
@@ -685,11 +683,33 @@ bool unchangedOnCanvas(
     _sameEntity(
       shown,
       drawnFrom,
-      (a, b) => payloadsEquivalent(
-        _asTheCanvasWritesIt(shown!.overlayEntityType, shown.key, a),
-        _asTheCanvasWritesIt(shown.overlayEntityType, shown.key, b),
-      ),
+      (a, b) =>
+          _writtenByTheCanvas(shown!.overlayEntityType, shown.key, a) ==
+          _writtenByTheCanvas(shown.overlayEntityType, shown.key, b),
     );
+
+final _canvasWritten = Expando<
+    ({ActivePageOverlayEntityType type, EntitySyncKey key, String json})>();
+
+String _writtenByTheCanvas(
+  ActivePageOverlayEntityType type,
+  EntitySyncKey key,
+  Object payload,
+) {
+  if (payload is! Map && payload is! List) {
+    return _canonicalWithDefaults(_asTheCanvasWritesIt(type, key, payload));
+  }
+  if (_canvasWritten[payload] case final written?
+      when written.type == type && written.key == key) {
+    return written.json;
+  }
+  final json = _canonicalWithDefaults(_asTheCanvasWritesIt(type, key, payload));
+  _canvasWritten[payload] = (type: type, key: key, json: json);
+  return json;
+}
+
+String _canonicalWithDefaults(Object? payload) =>
+    canonicalCloudJsonEncode(withFieldDefaults(payload));
 
 bool _sameEntity(
   NormalizedEntity? local,

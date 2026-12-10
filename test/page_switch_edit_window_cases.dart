@@ -7,6 +7,7 @@ import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/drawing_element.dart';
+import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/transition_data.dart';
 import 'package:icarus/const/traversal_speed.dart';
@@ -283,6 +284,24 @@ void main() {
       expect(container.read(mapProvider).isAttack, !wasAttack);
       expect(storedPage(target).isAttack, !wasAttack);
       expect(storedPage(left).isAttack, !wasAttack);
+    });
+
+    test(
+        'on ${library.name}, a save writes the strategy once, with the page '
+        'on screen and the map it is drawn on', () async {
+      final gate = await open(library);
+      final mapBefore = stored().mapData;
+      final map = MapValue.values.firstWhere((map) => map != mapBefore);
+      addEdit();
+      container.read(mapProvider.notifier).updateMap(map);
+      final writes = _WritesOfTheStrategy(library, gate, strategy.id);
+
+      await editor().saveToHive(strategy.id);
+
+      expect(await writes.stop(), 1);
+      expect(pagesHoldingTheEdit(), [left]);
+      expect(stored().mapData, map);
+      expect(container.read(strategyProvider).isSaved, isTrue);
     });
 
     test(
