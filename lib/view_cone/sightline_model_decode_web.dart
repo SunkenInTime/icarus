@@ -12,7 +12,6 @@ const groundArrays = [
   ['triangles', Int32Array, (v) => Number.isInteger(v) && (v | 0) === v],
   ['standingTriangles', Int32Array, (v) => Number.isInteger(v) && (v | 0) === v],
 ];
-const negativeZero = 'JSON.stringify writes -0 as 0';
 async function decode(gzip) {
   const inflated = await new Response(
     new Response(gzip).body.pipeThrough(new DecompressionStream('gzip')),
@@ -20,21 +19,27 @@ async function decode(gzip) {
   const footer = new DataView(gzip.buffer, gzip.byteOffset + gzip.byteLength - 4);
   if (footer.getUint32(0, true) !== inflated.byteLength) throw new Error('length');
   const json = new TextDecoder('utf-8', { fatal: true }).decode(inflated);
-  if (json.includes(negativeZero)) throw new Error('marker');
-  const model = JSON.parse(json);
-  const ground = model === null || Array.isArray(model) ? null : model.ground;
-  const typed = {};
-  if (typeof ground === 'object' && ground !== null && !Array.isArray(ground)) {
-    for (const [key, TypedArray, fits] of groundArrays) {
-      const values = ground[key];
-      if (!Array.isArray(values) || !values.every(fits)) continue;
-      typed[key] = new TypedArray(values);
-      delete ground[key];
-    }
+  const ground = JSON.parse(json).ground;
+  const cuts = [];
+  for (const [key, TypedArray, fits] of groundArrays) {
+    const values = ground?.[key];
+    if (!Array.isArray(values) || values.length === 0 || !values.every(fits)) continue;
+    const openings = [...json.matchAll(new RegExp(`"${key}"\\s*:\\s*\\[`, 'g'))];
+    if (openings.length !== 1) continue;
+    const from = openings[0].index + openings[0][0].length;
+    cuts.push({ key, from, to: json.indexOf(']', from), typed: new TypedArray(values) });
   }
-  const rest = JSON.stringify(model, (_, value) => Object.is(value, -0) ? negativeZero : value)
-    .replaceAll(JSON.stringify(negativeZero), '-0');
-  return { rest, ...typed };
+  cuts.sort((a, b) => a.from - b.from);
+  let rest = '';
+  let kept = 0;
+  for (const { from, to } of cuts) {
+    rest += json.slice(kept, from);
+    kept = to;
+  }
+  rest += json.slice(kept);
+  const restGround = JSON.parse(rest).ground;
+  if (cuts.some(({ key }) => restGround[key].length !== 0)) throw new Error('cut');
+  return { rest, ...Object.fromEntries(cuts.map(({ key, typed }) => [key, typed])) };
 }
 self.onmessage = (event) => decode(event.data).then(
   (reply) => self.postMessage(
@@ -65,6 +70,7 @@ extension type _Worker._(JSObject _) implements JSObject {
   external factory _Worker(String url);
   external set onmessage(JSFunction handler);
   external set onerror(JSFunction handler);
+  external set onmessageerror(JSFunction handler);
   external void postMessage(JSAny message);
   external void terminate();
 }
@@ -82,7 +88,8 @@ extension type _Reply._(JSObject _) implements JSObject {
 
 Future<Map<String, dynamic>> decodeSightlineModelOffThread(
     Uint8List gzip) async {
-  if (!globalContext.has('Worker') ||
+  if (const bool.fromEnvironment('dart.tool.dart2wasm') ||
+      !globalContext.has('Worker') ||
       !globalContext.has('DecompressionStream')) {
     return decodeSightlineModel(gzip);
   }
@@ -107,17 +114,22 @@ Future<_Reply?> _decodeInWorker(Uint8List gzip) async {
     [_workerSource.toJS].toJS,
     _BlobOptions(type: 'text/javascript'),
   ));
-  final worker = _Worker(url);
-  final reply = Completer<_Reply?>();
-  worker.onmessage = ((_MessageEvent event) => reply.complete(event.data)).toJS;
-  worker.onerror = ((JSAny _) {
-    if (!reply.isCompleted) reply.complete(null);
-  }).toJS;
+  _Worker? worker;
   try {
+    final reply = Completer<_Reply?>();
+    final failed = ((JSAny _) {
+      if (!reply.isCompleted) reply.complete(null);
+    }).toJS;
+    worker = _Worker(url)
+      ..onmessage = ((_MessageEvent event) => reply.complete(event.data)).toJS
+      ..onerror = failed
+      ..onmessageerror = failed;
     worker.postMessage(gzip.toJS);
     return await reply.future;
+  } on Object {
+    return null;
   } finally {
-    worker.terminate();
+    worker?.terminate();
     _Url.revokeObjectURL(url);
   }
 }

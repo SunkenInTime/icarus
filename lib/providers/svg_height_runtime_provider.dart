@@ -186,10 +186,10 @@ final svgHeightRuntimeProvider = FutureProvider.autoDispose
     final runtime = SplitSvgHeightRuntime.forMap(map, attack, defense);
     currentRuntime = runtime;
     for (final side in [attack, defense]) {
-      await _letAFrameThrough();
+      await _yieldToTheEventLoop();
       if (disposed) return null;
       side.prepareEdges();
-      await _letAFrameThrough();
+      await _yieldToTheEventLoop();
       if (disposed) return null;
       if (!side.enableNativeAcceleration()) side.prepareDartQuery();
     }
@@ -259,9 +259,9 @@ Future<SvgHeightVisibility> _loadSide(Uint8List source, List<int> artworkBytes,
     throw FormatException(
         '$expectedMap $expectedSide artwork does not match its sightline data.');
   }
-  await _letAFrameThrough();
+  await _yieldToTheEventLoop();
   final groundHeights = SvgGroundHeight.fromJson(ground as Map<String, dynamic>);
-  await _letAFrameThrough();
+  await _yieldToTheEventLoop();
   final model = SvgHeightVisibility.fromJson(
     decoded,
     ground: groundHeights,
@@ -274,7 +274,7 @@ Future<SvgHeightVisibility> _loadSide(Uint8List source, List<int> artworkBytes,
   return model;
 }
 
-Future<void> _letAFrameThrough() => Future<void>.delayed(Duration.zero);
+Future<void> _yieldToTheEventLoop() => Future<void>.delayed(Duration.zero);
 
 List<int> _withLineFeeds(List<int> bytes) => bytes.contains(13)
     ? [
