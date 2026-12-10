@@ -44,6 +44,32 @@ const SERVICE_UI_ALLOWLIST = new Set([
   "lib/services/video_export/video_exporter.dart",
 ]);
 
+const LOADING_SPINNER = "lib/widgets/loading_spinner.dart";
+
+const PERSISTED_FOLDER_ICON_REGISTRY = [
+  "lib/const/folder_icons.dart",
+  "lib/domain/folder.dart",
+  "lib/strategy/strategy_import_export.dart",
+];
+const CURSOR_GLYPHS = ["lib/const/app_cursors.dart"];
+const MATERIAL_ICONS_ALLOWED = new Set([...PERSISTED_FOLDER_ICON_REGISTRY, ...CURSOR_GLYPHS]);
+
+const SETTINGS_PATH = "lib/const/settings.dart";
+const NON_THEME_COLOR_CONSTANTS = new Set([
+  "lib/widgets/map_svg_color_mapper.dart",
+  "lib/widgets/better_color_picker.dart",
+  "lib/widgets/draggable_widgets/text/placed_text_builder.dart",
+]);
+
+const LINEAR_TRACKS_A_REMOTE_STREAM = new Set(["lib/widgets/strategy_presence.dart"]);
+const EASE_IN_STAGES_DEAD_X_WITHIN_PAGE_TRANSITION = new Set([
+  "lib/widgets/draggable_widgets/agents/agent_widget.dart",
+]);
+
+const HIVE_ADAPTERS_YAML = "lib/hive/hive_adapters.g.yaml";
+const FFMPEG_ENCODER = "lib/services/video_export/ffmpeg_video_encoder.dart";
+const DRIVE_RUNNERS = ["tool/drive/run.ps1", "tool/drive/linux.dart"];
+
 const LEGACY_COLLAB_SYMBOLS = [
   "_decodeJsonPayload",
   "_decodeObjectList",
@@ -98,11 +124,9 @@ function lineCount(text) {
 
 export function checkHiveReadsBoundary(root = DEFAULT_ROOT) {
   const violations = [];
-  const reader = "lib/library_store/hive_reads.dart";
   const boxAccess = ["package:hive_ce", "Hive.box", "HiveBoxNames"];
   const rawReads = ["HiveReads.over", "LibraryBoxes"];
   for (const rel of walkFiles(root, "lib/library_store", (p) => p.endsWith(".dart"))) {
-    if (rel === reader) continue;
     const lines = readFileSync(join(root, rel), "utf8").split(/\r?\n/);
     lines.forEach((line, idx) => {
       for (const needle of boxAccess) {
@@ -111,7 +135,6 @@ export function checkHiveReadsBoundary(root = DEFAULT_ROOT) {
     });
   }
   for (const rel of walkFiles(root, "lib", (p) => p.endsWith(".dart"))) {
-    if (rel === reader) continue;
     const lines = readFileSync(join(root, rel), "utf8").split(/\r?\n/);
     lines.forEach((line, idx) => {
       for (const needle of rawReads) {
@@ -357,6 +380,211 @@ export function checkDuplicateConvexHelpers(root = DEFAULT_ROOT) {
   return violations;
 }
 
+function scanLibLines(root, relDir, skip, pattern, describe) {
+  const violations = [];
+  for (const rel of walkFiles(root, relDir, (p) => p.endsWith(".dart"))) {
+    if (skip(rel)) continue;
+    const lines = readFileSync(join(root, rel), "utf8").split(/\r?\n/);
+    lines.forEach((line, idx) => {
+      if (pattern.test(line)) violations.push(`${rel}:${idx + 1} ${describe}`);
+    });
+  }
+  return violations;
+}
+
+export function checkNoBareCircularProgressIndicator(root = DEFAULT_ROOT) {
+  return scanLibLines(
+    root,
+    "lib",
+    (rel) => rel === LOADING_SPINNER,
+    /\bCircularProgressIndicator\b/,
+    `uses CircularProgressIndicator; use the spinner in ${LOADING_SPINNER}`,
+  );
+}
+
+export function checkNoMaterialIcons(root = DEFAULT_ROOT) {
+  return scanLibLines(
+    root,
+    "lib",
+    (rel) => MATERIAL_ICONS_ALLOWED.has(rel),
+    /\bIcons\./,
+    "uses Material Icons; use LucideIcons",
+  );
+}
+
+export function checkNoHardcodedSettingsColors(root = DEFAULT_ROOT) {
+  const settingsFile = join(root, SETTINGS_PATH);
+  if (!existsSync(settingsFile)) return [];
+  const hexRe = /Color\(0x([0-9a-fA-F]{8})\)/g;
+  const owned = new Map();
+  for (const match of readFileSync(settingsFile, "utf8").matchAll(hexRe)) {
+    owned.set(match[1].toLowerCase(), match[0]);
+  }
+  const violations = [];
+  for (const rel of walkFiles(root, "lib", (p) => p.endsWith(".dart"))) {
+    if (rel === SETTINGS_PATH || NON_THEME_COLOR_CONSTANTS.has(rel)) continue;
+    const lines = readFileSync(join(root, rel), "utf8").split(/\r?\n/);
+    lines.forEach((line, idx) => {
+      for (const match of line.matchAll(hexRe)) {
+        if (owned.has(match[1].toLowerCase())) {
+          violations.push(`${rel}:${idx + 1} hardcodes ${match[0]}, which ${SETTINGS_PATH} already names`);
+        }
+      }
+    });
+  }
+  return violations;
+}
+
+export function checkUiCurves(root = DEFAULT_ROOT) {
+  return [
+    ...scanLibLines(
+      root,
+      "lib/widgets",
+      (rel) => LINEAR_TRACKS_A_REMOTE_STREAM.has(rel),
+      /\bCurves\.linear\b/,
+      "uses Curves.linear on UI; use Settings.easeOut",
+    ),
+    ...scanLibLines(
+      root,
+      "lib/widgets",
+      (rel) => EASE_IN_STAGES_DEAD_X_WITHIN_PAGE_TRANSITION.has(rel),
+      /\bCurves\.easeIn\b/,
+      "uses Curves.easeIn on UI; use Settings.easeOut",
+    ),
+  ];
+}
+
+export function checkNoWeb404Html(root = DEFAULT_ROOT) {
+  return existsSync(join(root, "web/404.html"))
+    ? ["web/404.html exists; Cloudflare Pages serves it instead of index.html and breaks SPA routes"]
+    : [];
+}
+
+function parseHiveAdaptersYaml(text) {
+  const types = [];
+  let nextTypeId = null;
+  let type = null;
+  let field = null;
+  for (const raw of text.split(/\r?\n/)) {
+    if (raw.trim() === "" || raw.trimStart().startsWith("#")) continue;
+    const match = raw.match(/^( *)([A-Za-z0-9_$]+):\s*(\S*)\s*$/);
+    if (!match) continue;
+    const [, indent, key, value] = match;
+    const depth = indent.length;
+    if (depth === 0 && key === "nextTypeId") nextTypeId = Number(value);
+    else if (depth === 2) {
+      type = { name: key, typeId: null, nextIndex: null, fields: [] };
+      types.push(type);
+    } else if (depth === 4 && type && key === "typeId") type.typeId = Number(value);
+    else if (depth === 4 && type && key === "nextIndex") type.nextIndex = Number(value);
+    else if (depth === 6 && type) {
+      field = { name: key, index: null };
+      type.fields.push(field);
+    } else if (depth === 8 && field && key === "index") field.index = Number(value);
+  }
+  return { nextTypeId, types };
+}
+
+export function checkHiveAdapterYaml(root = DEFAULT_ROOT) {
+  const file = join(root, HIVE_ADAPTERS_YAML);
+  if (!existsSync(file)) return [];
+  const { nextTypeId, types } = parseHiveAdaptersYaml(readFileSync(file, "utf8"));
+  const violations = [];
+  const typeIds = new Map();
+  for (const type of types) {
+    if (!Number.isInteger(type.typeId)) {
+      violations.push(`${HIVE_ADAPTERS_YAML}: ${type.name} has no typeId`);
+      continue;
+    }
+    if (typeIds.has(type.typeId)) {
+      violations.push(`${HIVE_ADAPTERS_YAML}: typeId ${type.typeId} is used by ${typeIds.get(type.typeId)} and ${type.name}`);
+    } else {
+      typeIds.set(type.typeId, type.name);
+    }
+    if (Number.isInteger(nextTypeId) && type.typeId >= nextTypeId) {
+      violations.push(`${HIVE_ADAPTERS_YAML}: ${type.name} typeId ${type.typeId} is not below nextTypeId ${nextTypeId}`);
+    }
+    const indices = new Map();
+    for (const field of type.fields) {
+      if (!Number.isInteger(field.index)) {
+        violations.push(`${HIVE_ADAPTERS_YAML}: ${type.name}.${field.name} has no index`);
+        continue;
+      }
+      if (indices.has(field.index)) {
+        violations.push(
+          `${HIVE_ADAPTERS_YAML}: ${type.name} index ${field.index} is used by ${indices.get(field.index)} and ${field.name}`,
+        );
+      } else {
+        indices.set(field.index, field.name);
+      }
+      if (!Number.isInteger(type.nextIndex) || field.index >= type.nextIndex) {
+        violations.push(
+          `${HIVE_ADAPTERS_YAML}: ${type.name}.${field.name} index ${field.index} is not below nextIndex ${type.nextIndex}`,
+        );
+      }
+    }
+  }
+  return violations;
+}
+
+function bracedBlockAfter(source, marker) {
+  const at = source.indexOf(marker);
+  if (at < 0) return null;
+  const open = source.indexOf("{", at + marker.length - 1);
+  let depth = 0;
+  for (let i = open; i < source.length; i++) {
+    if (source[i] === "{") depth++;
+    else if (source[i] === "}" && --depth === 0) return source.slice(open, i + 1);
+  }
+  return null;
+}
+
+export function checkWindowsFfmpegNoPathLookup(root = DEFAULT_ROOT) {
+  const file = join(root, FFMPEG_ENCODER);
+  if (!existsSync(file)) return [];
+  const source = readFileSync(file, "utf8");
+  const violations = [];
+  if (/Process\.(?:run|runSync|start)\(\s*['"]where(?:\.exe)?['"]/.test(source)) {
+    violations.push(`${FFMPEG_ENCODER}: runs \`where\`, which searches PATH and the working directory on Windows`);
+  }
+  const resolver = bracedBlockAfter(source, "resolveBinary()");
+  const windows = resolver && bracedBlockAfter(resolver, "if (Platform.isWindows) {");
+  if (!windows) {
+    violations.push(`${FFMPEG_ENCODER}: resolveBinary() has no Windows branch to check`);
+    return violations;
+  }
+  if (!windows.includes("Platform.resolvedExecutable")) {
+    violations.push(`${FFMPEG_ENCODER}: the Windows branch of resolveBinary() must resolve ffmpeg beside Platform.resolvedExecutable`);
+  }
+  for (const lookup of ["Process.", "Directory.current", "Platform.environment"]) {
+    if (windows.includes(lookup)) {
+      violations.push(`${FFMPEG_ENCODER}: the Windows branch of resolveBinary() uses ${lookup}; resolve ffmpeg beside the executable only`);
+    }
+  }
+  return violations;
+}
+
+export function checkDriveLinuxEnvParity(root = DEFAULT_ROOT) {
+  const names = new Map();
+  for (const rel of DRIVE_RUNNERS) {
+    const file = join(root, rel);
+    if (!existsSync(file)) return [];
+    names.set(rel, new Set(readFileSync(file, "utf8").match(/\bICARUS_DRIVE_[A-Z0-9_]+/g) ?? []));
+  }
+  const violations = [];
+  for (const [rel, own] of names) {
+    for (const [other, theirs] of names) {
+      if (other === rel) continue;
+      for (const name of [...own].sort()) {
+        if (!theirs.has(name)) {
+          violations.push(`${rel} sets ${name} but ${other} does not`);
+        }
+      }
+    }
+  }
+  return violations;
+}
+
 export function runAllChecks(root = DEFAULT_ROOT) {
   return [
     ...checkHiveReadsBoundary(root),
@@ -368,6 +596,14 @@ export function runAllChecks(root = DEFAULT_ROOT) {
     ...checkCrossTestMainImports(root),
     ...checkFileSizes(root),
     ...checkTestEntrypointCounts(root),
+    ...checkNoBareCircularProgressIndicator(root),
+    ...checkNoMaterialIcons(root),
+    ...checkNoHardcodedSettingsColors(root),
+    ...checkUiCurves(root),
+    ...checkNoWeb404Html(root),
+    ...checkHiveAdapterYaml(root),
+    ...checkWindowsFfmpegNoPathLookup(root),
+    ...checkDriveLinuxEnvParity(root),
   ];
 }
 

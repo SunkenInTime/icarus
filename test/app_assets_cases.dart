@@ -1,12 +1,22 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/const/folder_icons.dart';
+import 'package:icarus/const/weapons.dart';
 import 'package:icarus/screenshot/capture_images.dart';
 import 'package:icarus/screenshot/persistent_offscreen_renderer.dart';
 import 'package:icarus/services/app_assets.dart';
+import 'package:path/path.dart' as p;
+
+Set<String> _assetFiles(String dir, String extension) => {
+      for (final file in Directory(dir).listSync().whereType<File>())
+        if (p.extension(file.path) == extension)
+          '$dir/${p.basename(file.path)}',
+    };
 
 final _png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA'
@@ -135,5 +145,29 @@ void main() {
 
     expect(text, '{}');
     expect(appAssets.missing.value, isNot(contains('sightlines.json')));
+  });
+
+  test('every weapon picture belongs to a weapon and every weapon has one', () {
+    expect(
+      _assetFiles('assets/weapons', '.png'),
+      {
+        for (final weapon in WeaponType.values)
+          if (weapon != WeaponType.none) weapon.iconPath,
+      },
+    );
+  });
+
+  test(
+      'every gamemode picture is a folder icon and every gamemode icon has one',
+      () {
+    expect(
+      _assetFiles('assets/gamemodes', '.webp'),
+      {
+        for (final entry in FolderIconRegistry.entries)
+          if (entry.category == FolderIconCategory.gamemode &&
+              entry.kind == FolderIconRenderKind.asset)
+            entry.assetPath,
+      },
+    );
   });
 }

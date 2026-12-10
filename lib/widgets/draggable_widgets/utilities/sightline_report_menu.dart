@@ -34,7 +34,7 @@ ShadContextMenuItem buildSightlineReportMenuItem({
   required SightBlockers? blockers,
 }) {
   return ShadContextMenuItem(
-    leading: const Icon(Icons.bug_report_outlined),
+    leading: const Icon(LucideIcons.bug),
     onPressed: () => copySightlineReport(
       map: map,
       isAttack: isAttack,

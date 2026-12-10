@@ -100,6 +100,17 @@ function loadBundle() {
 }
 
 const failures = [];
+const installedBundlePath = path.join(root, 'node_modules/convex/dist/browser.bundle.js');
+if (!fs.existsSync(installedBundlePath)) {
+  console.log('skip  node_modules/convex is not installed, so the shipped bundle is not compared with it');
+} else if (!fs.readFileSync(installedBundlePath).equals(fs.readFileSync(bundlePath))) {
+  failures.push(
+    'web/convex.browser.bundle.js differs from node_modules/convex/dist/browser.bundle.js. ' +
+      'Copy the installed bundle over it after changing the convex version.',
+  );
+} else {
+  console.log('ok  web/convex.browser.bundle.js matches the installed convex package');
+}
 const types = readBinding(fs.readFileSync(bindingPath, 'utf8'));
 const context = loadBundle();
 

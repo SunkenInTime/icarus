@@ -6,9 +6,17 @@ import test from "node:test";
 
 import {
   checkCrossTestMainImports,
+  checkDriveLinuxEnvParity,
   checkDuplicateConvexHelpers,
+  checkHiveAdapterYaml,
   checkHiveReadsBoundary,
   checkImportLayers,
+  checkNoBareCircularProgressIndicator,
+  checkNoHardcodedSettingsColors,
+  checkNoMaterialIcons,
+  checkNoWeb404Html,
+  checkUiCurves,
+  checkWindowsFfmpegNoPathLookup,
   runAllChecks,
 } from "./repo_policy.mjs";
 
@@ -26,7 +34,7 @@ test("repo policy passes on this checkout", () => {
   assert.deepEqual(runAllChecks(), []);
 });
 
-test("checkHiveReadsBoundary flags box access outside hive_reads.dart", () => {
+test("checkHiveReadsBoundary flags box access in lib/library_store and raw reads anywhere in lib", () => {
   const dir = makeTempRepo({
     "lib/library_store/outside.dart":
       "final read = Hive.box<StrategyData>(HiveBoxNames.strategiesBox);\n" +
@@ -96,4 +104,225 @@ test("checkDuplicateConvexHelpers flags helpers defined in multiple convex modul
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+function withRepo(files, body) {
+  const dir = makeTempRepo(files);
+  try {
+    body(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("checkHiveReadsBoundary has no exempt file in lib/library_store", () => {
+  withRepo(
+    { "lib/library_store/hive_reads.dart": "import 'package:hive_ce/hive.dart';\n" },
+    (dir) => {
+      assert.deepEqual(checkHiveReadsBoundary(dir), [
+        "lib/library_store/hive_reads.dart:1 references package:hive_ce",
+      ]);
+    },
+  );
+});
+
+test("checkNoBareCircularProgressIndicator allows only the shared spinner", () => {
+  withRepo(
+    {
+      "lib/widgets/loading_spinner.dart": "final s = CircularProgressIndicator();\n",
+      "lib/widgets/library.dart": "final a = 1;\nfinal s = CircularProgressIndicator(strokeWidth: 2);\n",
+      "lib/widgets/adaptive.dart": "final s = CircularProgressIndicator.adaptive();\n",
+      "lib/widgets/linear.dart": "final s = LinearProgressIndicator();\n",
+    },
+    (dir) => {
+      const found = checkNoBareCircularProgressIndicator(dir);
+      assert.equal(found.length, 2);
+      assert.match(found[0], /^lib\/widgets\/adaptive\.dart:1 /);
+      assert.match(found[1], /^lib\/widgets\/library\.dart:2 /);
+    },
+  );
+});
+
+test("checkNoMaterialIcons allows the persisted folder icons and cursor glyphs only", () => {
+  withRepo(
+    {
+      "lib/const/folder_icons.dart": "final i = Icons.folder;\n",
+      "lib/domain/folder.dart": "final i = Icons.star;\n",
+      "lib/strategy/strategy_import_export.dart": "final i = Icons.home;\n",
+      "lib/const/app_cursors.dart": "final i = Icons.edit;\n",
+      "lib/widgets/menu.dart": "final a = Icon(Icons.delete);\nfinal b = Icon(LucideIcons.trash2);\n",
+      "lib/widgets/cupertino.dart": "final c = Icon(CupertinoIcons.add);\n",
+    },
+    (dir) => {
+      assert.deepEqual(checkNoMaterialIcons(dir), [
+        "lib/widgets/menu.dart:1 uses Material Icons; use LucideIcons",
+      ]);
+    },
+  );
+});
+
+test("checkNoHardcodedSettingsColors flags hex values settings.dart already names", () => {
+  withRepo(
+    {
+      "lib/const/settings.dart":
+        "static const card = Color(0xff18181b);\nstatic const primary = Color(0xFF7C3AED);\n",
+      "lib/widgets/panel.dart":
+        "final a = Color(0xFF18181B);\nfinal b = Color(0xff123456);\nfinal c = [Color(0xff7c3aed), Color(0xff18181b)];\n",
+      "lib/widgets/map_svg_color_mapper.dart": "final a = Color(0xff18181b);\n",
+      "lib/widgets/better_color_picker.dart": "final a = Color(0xff18181b);\n",
+      "lib/widgets/draggable_widgets/text/placed_text_builder.dart": "final a = Color(0xff7c3aed);\n",
+    },
+    (dir) => {
+      const found = checkNoHardcodedSettingsColors(dir);
+      assert.equal(found.length, 3);
+      assert.match(found[0], /^lib\/widgets\/panel\.dart:1 hardcodes Color\(0xFF18181B\)/);
+      assert.match(found[1], /^lib\/widgets\/panel\.dart:3 hardcodes Color\(0xff7c3aed\)/);
+      assert.match(found[2], /^lib\/widgets\/panel\.dart:3 hardcodes Color\(0xff18181b\)/);
+    },
+  );
+});
+
+test("checkUiCurves flags linear and bare easeIn in widgets outside their exemptions", () => {
+  withRepo(
+    {
+      "lib/widgets/strategy_presence.dart": "curve: Curves.linear,\ncurve: Curves.easeIn,\n",
+      "lib/widgets/draggable_widgets/agents/agent_widget.dart":
+        "Curves.easeIn.transform(t);\ncurve: Curves.linear,\n",
+      "lib/widgets/shimmer.dart":
+        "curve: Curves.easeInOut,\ncurve: Curves.easeInCubic,\ncurve: Curves.linearToEaseOut,\n",
+      "lib/widgets/fade.dart": "curve: Curves.easeIn,\n",
+      "lib/strategy/timing.dart": "curve: Curves.linear,\n",
+    },
+    (dir) => {
+      assert.deepEqual(checkUiCurves(dir), [
+        "lib/widgets/draggable_widgets/agents/agent_widget.dart:2 uses Curves.linear on UI; use Settings.easeOut",
+        "lib/widgets/fade.dart:1 uses Curves.easeIn on UI; use Settings.easeOut",
+        "lib/widgets/strategy_presence.dart:2 uses Curves.easeIn on UI; use Settings.easeOut",
+      ]);
+    },
+  );
+});
+
+test("checkNoWeb404Html flags web/404.html only when it exists", () => {
+  withRepo({ "web/index.html": "<html></html>\n" }, (dir) => {
+    assert.deepEqual(checkNoWeb404Html(dir), []);
+  });
+  withRepo({ "web/404.html": "<html></html>\n" }, (dir) => {
+    assert.equal(checkNoWeb404Html(dir).length, 1);
+  });
+});
+
+const hiveYaml = (types) =>
+  "# Generated by Hive CE\nnextTypeId: 5\ntypes:\n" +
+  Object.entries(types)
+    .map(
+      ([name, { typeId, nextIndex, fields }]) =>
+        `  ${name}:\n    typeId: ${typeId}\n    nextIndex: ${nextIndex}\n    fields:\n` +
+        Object.entries(fields)
+          .map(([field, index]) => `      ${field}:\n        index: ${index}\n`)
+          .join(""),
+    )
+    .join("");
+
+test("checkHiveAdapterYaml accepts distinct typeIds and indices below nextIndex", () => {
+  withRepo(
+    {
+      "lib/hive/hive_adapters.g.yaml": hiveYaml({
+        A: { typeId: 0, nextIndex: 3, fields: { x: 0, y: 2 } },
+        B: { typeId: 4, nextIndex: 1, fields: { x: 0 } },
+      }),
+    },
+    (dir) => {
+      assert.deepEqual(checkHiveAdapterYaml(dir), []);
+    },
+  );
+});
+
+test("checkHiveAdapterYaml flags duplicate typeIds, duplicate indices and indices at nextIndex", () => {
+  withRepo(
+    {
+      "lib/hive/hive_adapters.g.yaml": hiveYaml({
+        A: { typeId: 1, nextIndex: 2, fields: { x: 0, y: 0, z: 2 } },
+        B: { typeId: 1, nextIndex: 1, fields: { x: 0 } },
+        C: { typeId: 5, nextIndex: 1, fields: {} },
+      }),
+    },
+    (dir) => {
+      assert.deepEqual(checkHiveAdapterYaml(dir), [
+        "lib/hive/hive_adapters.g.yaml: A index 0 is used by x and y",
+        "lib/hive/hive_adapters.g.yaml: A.z index 2 is not below nextIndex 2",
+        "lib/hive/hive_adapters.g.yaml: typeId 1 is used by A and B",
+        "lib/hive/hive_adapters.g.yaml: C typeId 5 is not below nextTypeId 5",
+      ]);
+    },
+  );
+});
+
+const ffmpegEncoder = (windowsBranch, rest = "") =>
+  "class FfmpegVideoEncoder {\n" +
+  "  static Future<String?> resolveBinary() async {\n" +
+  "    if (Platform.isWindows) {\n" +
+  windowsBranch +
+  "    }\n" +
+  rest +
+  "    return null;\n" +
+  "  }\n" +
+  "}\n";
+
+test("checkWindowsFfmpegNoPathLookup accepts ffmpeg resolved beside the executable", () => {
+  withRepo(
+    {
+      "lib/services/video_export/ffmpeg_video_encoder.dart": ffmpegEncoder(
+        "      final exeDir = File(Platform.resolvedExecutable).parent.path;\n" +
+          "      if (File(p.join(exeDir, 'ffmpeg.exe')).existsSync()) return 'x';\n",
+        "    final probe = await Process.run('which', ['ffmpeg']);\n",
+      ),
+    },
+    (dir) => {
+      assert.deepEqual(checkWindowsFfmpegNoPathLookup(dir), []);
+    },
+  );
+});
+
+test("checkWindowsFfmpegNoPathLookup flags where, PATH and working-directory lookups", () => {
+  withRepo(
+    {
+      "lib/services/video_export/ffmpeg_video_encoder.dart": ffmpegEncoder(
+        "      final probe = await Process.run('where', ['ffmpeg']);\n" +
+          "      final cwd = Directory.current.path;\n",
+      ),
+    },
+    (dir) => {
+      const found = checkWindowsFfmpegNoPathLookup(dir);
+      assert.equal(found.length, 4);
+      assert.match(found[0], /runs `where`/);
+      assert.match(found[1], /must resolve ffmpeg beside Platform\.resolvedExecutable/);
+      assert.match(found[2], /uses Process\./);
+      assert.match(found[3], /uses Directory\.current/);
+    },
+  );
+});
+
+test("checkDriveLinuxEnvParity flags a variable only one runner sets", () => {
+  withRepo(
+    {
+      "tool/drive/run.ps1": "$env:ICARUS_DRIVE_SCRIPT = $s\n$env:ICARUS_DRIVE_OUT = $o\n$env:ICARUS_DRIVE_NEW = 1\n",
+      "tool/drive/linux.dart": "'ICARUS_DRIVE_SCRIPT': s,\n'ICARUS_DRIVE_OUT': o,\n'ICARUS_DRIVE_LINUX': 1,\n",
+    },
+    (dir) => {
+      assert.deepEqual(checkDriveLinuxEnvParity(dir), [
+        "tool/drive/run.ps1 sets ICARUS_DRIVE_NEW but tool/drive/linux.dart does not",
+        "tool/drive/linux.dart sets ICARUS_DRIVE_LINUX but tool/drive/run.ps1 does not",
+      ]);
+    },
+  );
+  withRepo(
+    {
+      "tool/drive/run.ps1": "$env:ICARUS_DRIVE_SCRIPT = $s\n",
+      "tool/drive/linux.dart": "'ICARUS_DRIVE_SCRIPT': s,\n",
+    },
+    (dir) => {
+      assert.deepEqual(checkDriveLinuxEnvParity(dir), []);
+    },
+  );
 });
