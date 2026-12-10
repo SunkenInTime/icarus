@@ -585,6 +585,81 @@ export function checkDriveLinuxEnvParity(root = DEFAULT_ROOT) {
   return violations;
 }
 
+const DOC_SCOPES = [
+  ["docs", () => true],
+  ["packages/icarus_library", () => true],
+  ["tool", () => true],
+  ["assets", () => true],
+  ["packages", (rel) => /^packages\/[^/]+\/ICARUS\.md$/.test(rel)],
+  ["third_party", (rel) => /^third_party\/[^/]+\/ICARUS_PATCH\.md$/.test(rel)],
+  ["presence", (rel) => rel.split("/").length === 2],
+  ["web", (rel) => rel.split("/").length === 2],
+  ["integration_test", (rel) => rel.split("/").length === 2],
+];
+const NOT_OUR_DOCS = new Set(["CLAUDE.local.md"]);
+const MACHINE_PATH = /^(?:file:|[A-Za-z]:[\\/]|\/Users\/|\/home\/)/i;
+const URL_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+
+function icarusDocs(root) {
+  const docs = existsSync(root)
+    ? readdirSync(root).filter((entry) => entry.endsWith(".md") && statSync(join(root, entry)).isFile())
+    : [];
+  for (const [dir, keep] of DOC_SCOPES) {
+    docs.push(...walkFiles(root, dir, (rel) => rel.endsWith(".md") && keep(rel)));
+  }
+  return [...new Set(docs)].filter((rel) => !NOT_OUR_DOCS.has(rel)).sort();
+}
+
+function markdownLinkTargets(text) {
+  const targets = [];
+  let fence = null;
+  text.split(/\r?\n/).forEach((line, index) => {
+    const marker = line.match(/^\s{0,3}(`{3,}|~{3,})/);
+    if (marker) {
+      if (fence === null) fence = marker[1];
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = null;
+      return;
+    }
+    if (fence !== null) return;
+    const prose = line.replace(/(`+)[^`]*?\1/g, "");
+    for (const match of prose.matchAll(/\]\(\s*(<[^>]*>|[^)\s]+)/g)) {
+      targets.push({ line: index + 1, target: match[1].replace(/^<|>$/g, "") });
+    }
+    const definition = prose.match(/^\s{0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)/);
+    if (definition) targets.push({ line: index + 1, target: definition[1].replace(/^<|>$/g, "") });
+  });
+  return targets;
+}
+
+export function checkDocLinks(root = DEFAULT_ROOT) {
+  const violations = [];
+  for (const rel of icarusDocs(root)) {
+    const text = readFileSync(join(root, rel), "utf8");
+    for (const { line, target } of markdownLinkTargets(text)) {
+      if (MACHINE_PATH.test(target)) {
+        violations.push(`${rel}:${line}: links to a path on one machine: ${target}`);
+        continue;
+      }
+      if (URL_SCHEME.test(target) || target.startsWith("#")) continue;
+      const path = target.replace(/[?#].*$/, "");
+      if (path === "") continue;
+      let decoded;
+      try {
+        decoded = decodeURIComponent(path);
+      } catch {
+        decoded = path;
+      }
+      const resolved = decoded.startsWith("/")
+        ? join(root, decoded)
+        : join(root, posix.dirname(rel), decoded);
+      if (!existsSync(resolved)) {
+        violations.push(`${rel}:${line}: links to ${target}, which does not exist`);
+      }
+    }
+  }
+  return violations;
+}
+
 export function runAllChecks(root = DEFAULT_ROOT) {
   return [
     ...checkHiveReadsBoundary(root),
@@ -604,6 +679,7 @@ export function runAllChecks(root = DEFAULT_ROOT) {
     ...checkHiveAdapterYaml(root),
     ...checkWindowsFfmpegNoPathLookup(root),
     ...checkDriveLinuxEnvParity(root),
+    ...checkDocLinks(root),
   ];
 }
 

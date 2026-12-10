@@ -6,6 +6,7 @@ import test from "node:test";
 
 import {
   checkCrossTestMainImports,
+  checkDocLinks,
   checkDriveLinuxEnvParity,
   checkDuplicateConvexHelpers,
   checkHiveAdapterYaml,
@@ -325,4 +326,47 @@ test("checkDriveLinuxEnvParity flags a variable only one runner sets", () => {
       assert.deepEqual(checkDriveLinuxEnvParity(dir), []);
     },
   );
+});
+
+test("checkDocLinks accepts links that resolve and skips urls, fragments and code", () => {
+  const dir = makeTempRepo({
+    "README.md":
+      "[context](CONTEXT.md) [adr](docs/adr/0001-a.md#why) [site](https://example.com) " +
+      "[mail](mailto:a@b.c) [here](#top) [root](/docs/adr/0001-a.md?plain=1) [dir](docs/)\n" +
+      "`[inline](missing-inline.md)`\n" +
+      "```md\n[fenced](missing-fenced.md)\n```\n",
+    "CONTEXT.md": "[readme][r]\n\n[r]: ./README.md\n",
+    "docs/adr/0001-a.md": "[up](../../CONTEXT.md) [space](with%20space.md)\n",
+    "docs/adr/with space.md": "",
+    "CLAUDE.local.md": "[local](C:/Users/dara/notes.md)\n",
+    "packages/shadcn_ui/README.md": "[upstream](missing.md)\n",
+    "third_party/convex_rs/CHANGELOG.md": "[upstream](missing.md)\n",
+  });
+  try {
+    assert.deepEqual(checkDocLinks(dir), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("checkDocLinks flags missing targets and paths on one machine", () => {
+  const dir = makeTempRepo({
+    "AGENTS.md": "Read [the adr](docs/adr/0002-gone.md#context) first.\n",
+    "docs/guide.md": "[shot](file:///tmp/a.png)\n[drive](E:/Projects/icarus/x.md)\n",
+    "packages/desktop_drop/ICARUS.md": "[notes](/Users/me/notes.md)\n",
+    "third_party/convex_rs/ICARUS_PATCH.md": "[log](/home/me/log.md)\n",
+    "tool/drive/README.md": "[ref]: ../../missing.md\n",
+  });
+  try {
+    assert.deepEqual(checkDocLinks(dir), [
+      "AGENTS.md:1: links to docs/adr/0002-gone.md#context, which does not exist",
+      "docs/guide.md:1: links to a path on one machine: file:///tmp/a.png",
+      "docs/guide.md:2: links to a path on one machine: E:/Projects/icarus/x.md",
+      "packages/desktop_drop/ICARUS.md:1: links to a path on one machine: /Users/me/notes.md",
+      "third_party/convex_rs/ICARUS_PATCH.md:1: links to a path on one machine: /home/me/log.md",
+      "tool/drive/README.md:1: links to ../../missing.md, which does not exist",
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
