@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/collab/cloud_library_models.dart';
 import 'package:icarus/domain/folder.dart';
@@ -118,4 +119,13 @@ List<LibraryStrategyRow> sortLibraryStrategies(
     return direction * result;
   });
   return sorted;
+}
+
+ChildIndexGetter indexOfRow<T>(List<T> rows, String Function(T row) idOf) {
+  Map<String, int>? indices;
+  return (key) {
+    if (key is! ValueKey<String>) return null;
+    indices ??= {for (final (index, row) in rows.indexed) idOf(row): index};
+    return indices![key.value];
+  };
 }
