@@ -1,11 +1,11 @@
 import 'library_store/unit_harness.dart';
+import 'package:icarus/strategy/export_zip.dart';
 import 'package:icarus/strategy/strategy_import_export.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/const/hive_boxes.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:cross_file/cross_file.dart';
-import 'package:archive/archive_io.dart';
 import 'dart:io';
 import 'dart:convert';
 
@@ -424,9 +424,7 @@ void main() {
     final backup = await service.buildLibraryExportDirectoryForTest();
     addTearDown(() => backup.delete(recursive: true));
     final backupFile = '${directory.path}/library.zip';
-    final encoder = ZipFileEncoder()..create(backupFile);
-    await encoder.addDirectory(backup, includeDirName: false);
-    await encoder.close();
+    await zipExportDirectory(backupFile, backup.path);
     final fromBackup = await service.loadFromFileDrop([XFile(backupFile)]);
     expect(fromBackup.issues, isEmpty);
     expect(fromBackup.strategiesImported, 2);

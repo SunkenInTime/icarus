@@ -38,6 +38,7 @@ import 'package:icarus/services/cloud_work_sent.dart';
 import 'package:icarus/library_store/library_migration.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/library_store/store_library.dart';
+import 'package:icarus/strategy/export_zip.dart';
 import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus/strategy/strategy_import_export.dart';
 import 'package:icarus/strategy/strategy_models.dart';
@@ -155,6 +156,66 @@ void main() {
     expect(_strategyByName('Local Root').folderID, isNull);
     expect(_strategyByName('Local In Folder').folderID, localFolder.id);
 
+    await _expectCloudRootRestored(_strategyByName('Cloud Root'));
+  });
+
+  test('a backup restores an empty folder and pictures stored as written',
+      () async {
+    await _storeLocalLibrary();
+    final empty = Folder(
+      id: 'empty-folder',
+      name: 'Empty Plays',
+      dateCreated: DateTime.utc(2026, 1, 1),
+    );
+    await storedFolders.put(empty.id, empty);
+    final container = signedIn();
+
+    final backup = await _zip(
+      await StrategyImportExportService(container)
+          .buildLibraryExportDirectoryForTest(),
+      path.join(tempDir.path, 'library-backup.zip'),
+    );
+
+    final entries = {
+      for (final entry in ZipDecoder().decodeBytes(await backup.readAsBytes()))
+        entry.name: entry,
+    };
+    expect(
+      entries['$libraryBackupRootDirectoryName/folders/Empty Plays/']?.isFile,
+      isFalse,
+    );
+    final cloudRoot = entries.values.singleWhere(
+      (entry) =>
+          entry.name.startsWith('$libraryBackupRootDirectoryName/') &&
+          entry.name.endsWith('/Cloud Root.ica'),
+    );
+    expect(cloudRoot.compression, CompressionType.none);
+    final pictures = ZipDecoder()
+        .decodeBytes(cloudRoot.content)
+        .where((entry) => entry.name.endsWith('.png'));
+    expect(
+      pictures.map((entry) => entry.name),
+      unorderedEquals(['cloud-picture.png', 'lineup-picture.png']),
+    );
+    for (final picture in pictures) {
+      expect(picture.compression, CompressionType.none, reason: picture.name);
+      expect(picture.content, _png, reason: picture.name);
+    }
+
+    await _emptyLocalLibrary();
+    final result = await StrategyImportExportService(container)
+        .loadFromFileDrop([XFile(backup.path)]);
+
+    expect(result.issues, isEmpty);
+    expect(result.strategiesImported, 4);
+    expect(result.foldersCreated, 4);
+    expect(_folderByName('Empty Plays').parentID, isNull);
+    expect(
+      storedStrategies.values.where(
+        (strategy) => strategy.folderID == _folderByName('Empty Plays').id,
+      ),
+      isEmpty,
+    );
     await _expectCloudRootRestored(_strategyByName('Cloud Root'));
   });
 
@@ -651,9 +712,7 @@ Future<void> _emptyLocalLibrary() async {
 
 /// Zips [stagingDirectory] as the export actions do, then removes it.
 Future<File> _zip(Directory stagingDirectory, String zipPath) async {
-  final encoder = ZipFileEncoder()..create(zipPath);
-  await encoder.addDirectory(stagingDirectory, includeDirName: false);
-  await encoder.close();
+  await zipExportDirectory(zipPath, stagingDirectory.path);
   await stagingDirectory.delete(recursive: true);
   return File(zipPath);
 }

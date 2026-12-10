@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:archive/archive_io.dart';
 import 'package:cross_file/cross_file.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,6 +26,7 @@ import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
+import 'package:icarus/strategy/export_zip.dart';
 import 'package:icarus/strategy/strategy_import_export.dart';
 import 'library_store/unit_harness.dart'
     show
@@ -300,9 +300,7 @@ void main() {
     final backup = await service.buildLibraryExportDirectoryForTest();
     addTearDown(() => backup.delete(recursive: true));
     final backupFile = '${directory.path}/library.zip';
-    final encoder = ZipFileEncoder()..create(backupFile);
-    await encoder.addDirectory(backup, includeDirName: false);
-    await encoder.close();
+    await zipExportDirectory(backupFile, backup.path);
     final imported = await service.loadFromFileDrop([XFile(backupFile)]);
 
     expect(imported.issues, isEmpty);
