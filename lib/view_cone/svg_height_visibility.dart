@@ -208,9 +208,10 @@ class SvgHeightVisibility {
         List.unmodifiable(receivers),
         camera,
         cellSize,
-        json['ground'] == null
-            ? null
-            : ground ?? SvgGroundHeight.fromJson(_map(json['ground'])),
+        ground ??
+            (json['ground'] == null
+                ? null
+                : SvgGroundHeight.fromJson(_map(json['ground']))),
         physicalGround,
         List.unmodifiable(sightlineFloors),
         runtimeWalls == null ? null : List.unmodifiable(runtimeWalls),
@@ -498,8 +499,7 @@ class SvgHeightVisibility {
   /// Builds the wall crossings and topology the Dart cone query reads, which
   /// it would otherwise build on its first cone: a frame-long stall the
   /// first time a cone is dragged on the web.
-  List<void Function()> get dartQuerySteps =>
-      [() => _crossings, () => _topology];
+  List<void Function()> get querySteps => [() => _crossings, () => _topology];
 
   /// Height selection and SVG footprints remain owned by this model. Native
   /// acceleration executes the same two-dimensional edge query only.

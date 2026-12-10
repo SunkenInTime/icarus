@@ -194,7 +194,7 @@ final svgHeightRuntimeProvider = FutureProvider.autoDispose
       await _yieldToTheEventLoop();
       if (disposed) return null;
       if (side.enableNativeAcceleration()) continue;
-      for (final step in side.dartQuerySteps) {
+      for (final step in side.querySteps) {
         step();
         await _yieldToTheEventLoop();
         if (disposed) return null;
