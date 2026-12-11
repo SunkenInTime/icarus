@@ -314,7 +314,7 @@ class _MouseWatchState extends ConsumerState<MouseWatch> {
                 : [
                     ShadContextMenuItem(
                       leading: Icon(
-                        Icons.delete,
+                        LucideIcons.trash2,
                         color: Settings.tacticalVioletTheme.destructive,
                       ),
                       child: Text(context.l10n.mouseWatchDeleteOrigin),

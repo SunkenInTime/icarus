@@ -119,7 +119,7 @@ class _ReplayDrawingLayerState extends ConsumerState<ReplayDrawingLayer> {
                           Positioned.fill(
                             child: CustomPaint(
                               painter: DrawingPainter(
-                                updateCounter: drawing.revision,
+                                revision: drawing.revision,
                                 coordinateSystem: coordinates,
                                 elements: drawing.strokes,
                                 currentLine: drawing.current,

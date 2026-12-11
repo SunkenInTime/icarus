@@ -323,4 +323,30 @@ void main() {
       1,
     );
   });
+
+  testWidgets(
+      'a tile rebuilds only when its own selection or lineup state changes',
+      (tester) async {
+    final container = _createContainer();
+    await _pumpHarness(tester, container: container);
+    final rebuilt = <AgentType>[];
+    debugOnRebuildDirtyWidget = (element, builtOnce) {
+      if (element.widget case AgentDragable(:final agent)) {
+        rebuilt.add(agent.type);
+      }
+    };
+    addTearDown(() => debugOnRebuildDirtyWidget = null);
+
+    container
+        .read(interactionStateProvider.notifier)
+        .update(InteractionState.drawing);
+    await tester.pump();
+    expect(rebuilt, isEmpty);
+
+    container
+        .read(abilityBarProvider.notifier)
+        .updateData(AgentData.agents[AgentType.breach]!);
+    await tester.pump();
+    expect(rebuilt, [AgentType.breach]);
+  });
 }

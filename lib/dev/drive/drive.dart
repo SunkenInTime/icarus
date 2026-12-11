@@ -60,6 +60,7 @@ import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/coordinate_system.dart';
+import 'package:icarus/const/custom_icons.dart';
 import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/map_doors.dart';
 import 'package:icarus/const/maps.dart';

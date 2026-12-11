@@ -31,7 +31,7 @@ import 'package:icarus/widgets/page_transition_overlay.dart';
 
 /// Renders a strategy's selected pages into an .mp4 slideshow: each page is
 /// held for the step duration, with full-fidelity page transitions between
-/// consecutive included pages (ADR 0002).
+/// consecutive included pages.
 class VideoExporter {
   VideoExporter({
     required this.strategy,

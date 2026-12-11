@@ -83,3 +83,32 @@ flutter_rust_bridge_codegen generate
 
 This directory can be removed once a published `convex_flutter` release uses a
 Convex Rust client with the same fixes and passes the Icarus auth gauntlet.
+
+## Why not Dartvex (2026-11-10)
+
+Dartvex 0.3.0 was tested as a replacement for this package and the patched
+crate, on native and with our own generator over its raw client. It passed the
+same runtime scenarios our client passes, but it is not a drop-in. It needs:
+
+1. **Auth refresh.** Icarus redoes auth and reconnects on every token refresh;
+   Dartvex treats that as a change of user and fails any save or action still
+   unanswered at the reconnect. The adapter would have to push same-user
+   tokens with `updateAuthToken`.
+2. **Refused token.** Dartvex reports signed out within 0.2 s and sends what it
+   holds unauthenticated, so the op queue counts each failure as an attempt
+   and can pause the batch, where our client lands it without a resend.
+3. **Grouped reads.** `subscribe` seeds a new subscription from the cache of a
+   cancelled one, so a `subscribeValues` group can mix two server states. This
+   needs an upstream option to skip the cache seed.
+4. **Reconnect and actions.** A 1 s initial backoff after a drop, and actions
+   are never resent across a reconnect, so each action needs its own decision
+   about whether a retry is safe.
+
+`dartvex_codegen` itself is out: it refuses 11 of our 61 public functions and
+writes 46 MB of Dart for the rest. Revisit the move when the Rust client
+produces another bug like
+[#512](https://github.com/SunkenInTime/icarus/pull/512),
+[#514](https://github.com/SunkenInTime/icarus/pull/514),
+[#530](https://github.com/SunkenInTime/icarus/pull/530) or
+[#532](https://github.com/SunkenInTime/icarus/pull/532), or when Dartvex ships
+`subscribe` without the cache seed.

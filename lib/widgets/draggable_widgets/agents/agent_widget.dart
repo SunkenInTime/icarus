@@ -135,9 +135,15 @@ class AgentWidget extends ConsumerWidget {
     final canInteract = isInteractive &&
         !isScreenshot &&
         (lineUpId != null || (id?.isNotEmpty ?? false));
-    final mapState = canInteract ? ref.watch(mapProvider) : null;
+    final mapInfo = canInteract
+        ? ref.watch(
+            mapProvider.select(
+              (state) => (currentMap: state.currentMap, isAttack: state.isAttack),
+            ),
+          )
+        : null;
     final mapScale =
-        mapState == null ? 1.0 : (Maps.mapScale[mapState.currentMap] ?? 1.0);
+        mapInfo == null ? 1.0 : (Maps.mapScale[mapInfo.currentMap] ?? 1.0);
     final deadProgress =
         (deadStateProgress ?? (state == AgentState.dead ? 1.0 : 0.0))
             .clamp(0.0, 1.0);
@@ -242,13 +248,13 @@ class AgentWidget extends ConsumerWidget {
         placedAgentNode is PlacedViewConeAgent ? placedAgentNode : null;
     final circleAgent =
         placedAgentNode is PlacedCircleAgent ? placedAgentNode : null;
-    final svgHeightMap = mapState?.currentMap;
+    final svgHeightMap = mapInfo?.currentMap;
     final svgHeightRuntime = viewConeAgent != null &&
             svgHeightMap != null &&
             hasSvgHeightRuntime(svgHeightMap)
         ? ref.watch(svgHeightRuntimeProvider(svgHeightMap)).asData?.value
         : null;
-    final svgHeightModel = svgHeightRuntime?.model(mapState!.isAttack);
+    final svgHeightModel = svgHeightRuntime?.model(mapInfo!.isAttack);
     final svgHeightOrigin = svgHeightModel == null
         ? null
         : SvgHeightMapTransform.forMap(svgHeightMap!).sourceFromSideWorld(
@@ -258,9 +264,9 @@ class AgentWidget extends ConsumerWidget {
                     storedAgentAnchor,
                   ),
               reflectionOffset: Offset.zero,
-              isAttack: mapState!.isAttack,
+              isAttack: mapInfo!.isAttack,
             ),
-            isAttack: mapState.isAttack,
+            isAttack: mapInfo.isAttack,
           );
     final adjacentPageCopyItems = !canInteract
         ? const <ShadContextMenuItem>[]
@@ -356,11 +362,11 @@ class AgentWidget extends ConsumerWidget {
                       elevation: elevation,
                     ),
           ),
-      if (canInteract && viewConeAgent != null && mapState != null)
+      if (canInteract && viewConeAgent != null && mapInfo != null)
         buildSightlineReportMenuItem(
           l10n: l10n,
-          map: mapState.currentMap,
-          isAttack: mapState.isAttack,
+          map: mapInfo.currentMap,
+          isAttack: mapInfo.isAttack,
           model: svgHeightModel,
           canonicalOrigin: viewConeAgent.position +
               coordinateSystem.virtualOffsetToWorld(
@@ -368,7 +374,7 @@ class AgentWidget extends ConsumerWidget {
               ),
           rotation: coordinateSystem.rotationForSide(
             viewConeAgent.rotation,
-            isAttack: mapState.isAttack,
+            isAttack: mapInfo.isAttack,
           ),
           coneAngleDegrees:
               UtilityData.getViewConeAngle(viewConeAgent.presetType),

@@ -62,7 +62,7 @@ Future<Process> _startFfmpegProcess(
     );
 
 /// Encodes a rendered frame sequence into an .mp4 by invoking a bundled (or
-/// PATH-installed) ffmpeg binary as a child process (ADR 0001).
+/// PATH-installed) ffmpeg binary as a child process (ADR 0004).
 class FfmpegVideoEncoder {
   FfmpegVideoEncoder({
     required AppLocalizations l10n,

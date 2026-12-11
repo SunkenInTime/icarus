@@ -161,7 +161,7 @@ class _SkeletonShimmerState extends State<_SkeletonShimmer>
 
     return AnimatedBuilder(
       animation: _controller,
-      child: widget.child,
+      child: RepaintBoundary(child: widget.child),
       builder: (context, child) {
         return ShaderMask(
           blendMode: BlendMode.srcATop,
@@ -354,7 +354,7 @@ class _MapCanvasSkeleton extends StatelessWidget {
                     center: Alignment.center,
                     radius: 1.5,
                     colors: [
-                      const Color(0xff18181b),
+                      Settings.tacticalVioletTheme.card,
                       ShadTheme.of(context).colorScheme.background,
                     ],
                   ),
