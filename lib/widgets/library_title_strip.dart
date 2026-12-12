@@ -667,8 +667,6 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
     );
   }
 
-  /// Signed in, Settings is in the account menu. Signed out there is no
-  /// menu, so it stands with the strip's other icons.
   Widget _buildSignedOutSettings({double size = _controlHeight}) {
     final auth = ref.watch(authProvider);
     if (auth.isLoading || auth.isAuthenticated) return const SizedBox.shrink();

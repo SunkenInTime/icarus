@@ -20,7 +20,7 @@ Icarus is a tactical workbench: dark, dense, map-first. The canvas and its tacti
 
 - Each top-level desktop screen draws its own 40px strip (`lib/widgets/window_chrome.dart`), which is the drag handle. macOS leaves a 78px inset for its traffic lights; Windows and Linux get app-drawn caption buttons on the right; web has neither.
 - The update icon exists only while an update waits, drawn by `AppWindowStrip` so no screen places it.
-- Strip contents: the library strip holds the three tabs on the left and only What's new, search, sort, New and the account on the right. A folder's breadcrumb lives in the content area. The app version sits muted at the foot of the settings rail, click to copy.
+- Strip contents: the library strip holds the three tabs on the left and only What's new, search, sort, New and the account on the right. Signed out there is no account menu to hold Settings, so a gear stands with the icons, away from the window buttons. A folder's breadcrumb lives in the content area. The app version sits muted at the foot of the settings rail, click to copy.
 - The editor's document actions sit in one card at the top-left of the canvas (`lib/widgets/editor_toolbar.dart`). For a cloud strategy the save button's glyph is the sync state, its words are in the tooltip, and a popover opens only when sync needs attention. No status chips or labels in the editor.
 
 ## Icons
