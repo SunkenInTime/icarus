@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:icarus/strategy/export_strategy_reads.dart';
+import 'package:icarus/strategy/export_zip.dart';
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/collab/cloud_library_models.dart';
 import 'package:icarus/collab/cloud_lineup_rows.dart';
@@ -2317,10 +2318,7 @@ class StrategyImportExportService {
 
       if (outputFile == null) return;
 
-      final encoder = ZipFileEncoder();
-      encoder.create(outputFile);
-      await encoder.addDirectory(stagingDirectory, includeDirName: false);
-      await encoder.close();
+      await zipExportDirectory(outputFile, stagingDirectory.path);
     } finally {
       try {
         await stagingDirectory.delete(recursive: true);
@@ -2342,10 +2340,7 @@ class StrategyImportExportService {
 
       if (outputFile == null) return;
 
-      final encoder = ZipFileEncoder();
-      encoder.create(outputFile);
-      await encoder.addDirectory(stagingDirectory, includeDirName: false);
-      await encoder.close();
+      await zipExportDirectory(outputFile, stagingDirectory.path);
     } finally {
       try {
         await stagingDirectory.delete(recursive: true);
@@ -2986,11 +2981,6 @@ class StrategyImportExportService {
       outPath = path.join(saveDir.path, '$archiveBase.ica');
     }
 
-    final jsonArchiveFile =
-        ArchiveFile.bytes('$archiveBase.json', utf8.encode(data));
-
-    final zipEncoder = ZipFileEncoder()..create(outPath);
-
     final supportDirectory =
         await _getApplicationSupportDirectoryOrSystemTemp();
     final customDirectory =
@@ -2999,14 +2989,11 @@ class StrategyImportExportService {
         Directory(path.join(customDirectory.path, 'images'));
     await imagesDirectory.create(recursive: true);
 
-    await for (final entity in imagesDirectory.list()) {
-      if (entity is File) {
-        await zipEncoder.addFile(entity);
-      }
-    }
-
-    zipEncoder.addArchiveFile(jsonArchiveFile);
-    await zipEncoder.close();
+    await zipStrategyExport(
+      outPath,
+      imagesPath: imagesDirectory.path,
+      json: (name: '$archiveBase.json', bytes: utf8.encode(data)),
+    );
     return outPath;
   }
 

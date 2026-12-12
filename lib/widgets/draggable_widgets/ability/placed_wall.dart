@@ -378,14 +378,16 @@ class _PlacedWallState extends ConsumerState<PlacedWall>
       return const SizedBox.shrink();
     }
 
-    final mapState = ref.watch(mapProvider);
-    final mapScale = Maps.mapScale[mapState.currentMap] ?? 1;
+    final (currentMap, isAttack) = ref.watch(
+      mapProvider.select((state) => (state.currentMap, state.isAttack)),
+    );
+    final mapScale = Maps.mapScale[currentMap] ?? 1;
     final settings = ref.watch(strategySettingsProvider);
     final wall = WallOnScreen.of(
       ability,
       mapScale: mapScale,
       abilitySize: settings.abilitySize,
-      isAttack: mapState.isAttack,
+      isAttack: isAttack,
     );
     final shift = ref.watch(
       canvasGroupDragProvider.select(
@@ -432,14 +434,16 @@ class WallFeedback extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final path = ability.wallPath;
     if (path == null || path.isEmpty) return child;
-    final mapState = ref.watch(mapProvider);
-    final mapScale = Maps.mapScale[mapState.currentMap] ?? 1;
+    final (currentMap, isAttack) = ref.watch(
+      mapProvider.select((state) => (state.currentMap, state.isAttack)),
+    );
+    final mapScale = Maps.mapScale[currentMap] ?? 1;
     final settings = ref.watch(strategySettingsProvider);
     final wall = WallOnScreen.of(
       ability,
       mapScale: mapScale,
       abilitySize: settings.abilitySize,
-      isAttack: mapState.isAttack,
+      isAttack: isAttack,
     );
     final coordinates = CoordinateSystem.instance;
     final middle = ability.data.abilityData!
@@ -664,13 +668,15 @@ class _PlacedWallHandlesState extends ConsumerState<PlacedWallHandles>
       _releaseAfterFrame();
       return const SizedBox.shrink();
     }
-    final mapState = ref.watch(mapProvider);
-    final mapScale = Maps.mapScale[mapState.currentMap] ?? 1;
+    final (currentMap, isAttack) = ref.watch(
+      mapProvider.select((state) => (state.currentMap, state.isAttack)),
+    );
+    final mapScale = Maps.mapScale[currentMap] ?? 1;
     final wall = WallOnScreen.of(
       widget.ability,
       mapScale: mapScale,
       abilitySize: ref.watch(strategySettingsProvider).abilitySize,
-      isAttack: mapState.isAttack,
+      isAttack: isAttack,
     );
     final points = wall.points(path);
     final dragging = _dragged != null;

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/widgets/edit_refused_words.dart';
@@ -64,8 +66,14 @@ class MapThemeEditorDialog extends ConsumerStatefulWidget {
 
 enum _PaletteSlot { base, detail, highlight }
 
+const _previewInterval = Duration(milliseconds: 65);
+
 class _MapThemeEditorDialogState extends ConsumerState<MapThemeEditorDialog> {
   late MapThemePalette _palette = widget.initialPalette;
+  late MapThemePalette _previewPalette = widget.initialPalette;
+  final Map<Object, Future<void>> _previewLoads = {};
+  Object? _keptPreview;
+  Timer? _previewThrottle;
   late final TextEditingController _nameController = TextEditingController();
   _PaletteSlot _selectedSlot = _PaletteSlot.base;
 
@@ -88,9 +96,14 @@ class _MapThemeEditorDialogState extends ConsumerState<MapThemeEditorDialog> {
 
   @override
   void dispose() {
+    _previewThrottle?.cancel();
+    _forgetPreviewsExcept(_keptPreview);
     _nameController.dispose();
     super.dispose();
   }
+
+  String _mapAssetOf(MapState mapState) =>
+      'assets/maps/${Maps.mapNames[mapState.currentMap]}_map${mapState.isAttack ? "" : "_defense"}.svg';
 
   @override
   Widget build(BuildContext context) {
@@ -98,9 +111,7 @@ class _MapThemeEditorDialogState extends ConsumerState<MapThemeEditorDialog> {
     final dialogWidth = (screenSize.width - 96).clamp(560.0, 1120.0);
     final dialogHeight = (screenSize.height - 80).clamp(420.0, 780.0);
 
-    final mapState = ref.watch(mapProvider);
-    final mapAsset =
-        'assets/maps/${Maps.mapNames[mapState.currentMap]}_map${mapState.isAttack ? "" : "_defense"}.svg';
+    final mapAsset = _mapAssetOf(ref.watch(mapProvider));
 
     return ShadDialog(
       constraints: BoxConstraints(
@@ -160,7 +171,7 @@ class _MapThemeEditorDialogState extends ConsumerState<MapThemeEditorDialog> {
                 isAttack: ref.watch(mapProvider).isAttack,
                 child: AssetSvg(
                   mapAsset,
-                  colorMapper: MapSvgColorMapper.forPalette(_palette),
+                  colorMapper: MapSvgColorMapper.forPalette(_previewPalette),
                   fit: BoxFit.contain,
                   semanticsLabel: context.l10n.mapThemeEditorPreviewLabel,
                 ),
@@ -226,8 +237,8 @@ class _MapThemeEditorDialogState extends ConsumerState<MapThemeEditorDialog> {
                     value: _selectedSlotColor,
                     initialMode: BetterColorPickerMode.hsv,
                     style: icarusColorPickerStyle,
-                    onChanging: (next) => _updateSlot(_selectedSlot, next),
-                    onChanged: (next) => _updateSlot(_selectedSlot, next),
+                    onChanging: (next) => _dragSlot(_selectedSlot, next),
+                    onChanged: (next) => _commitSlot(_selectedSlot, next),
                   ),
                 ],
               ),
@@ -329,17 +340,69 @@ class _MapThemeEditorDialogState extends ConsumerState<MapThemeEditorDialog> {
     };
   }
 
-  void _updateSlot(_PaletteSlot slot, Color color) {
-    setState(() {
-      _palette = switch (slot) {
-        _PaletteSlot.base =>
-          _palette.copyWith(baseColorValue: color.toARGB32()),
-        _PaletteSlot.detail =>
-          _palette.copyWith(detailColorValue: color.toARGB32()),
-        _PaletteSlot.highlight =>
-          _palette.copyWith(highlightColorValue: color.toARGB32()),
-      };
-    });
+  MapThemePalette _withSlot(_PaletteSlot slot, Color color) {
+    return switch (slot) {
+      _PaletteSlot.base => _palette.copyWith(baseColorValue: color.toARGB32()),
+      _PaletteSlot.detail =>
+        _palette.copyWith(detailColorValue: color.toARGB32()),
+      _PaletteSlot.highlight =>
+        _palette.copyWith(highlightColorValue: color.toARGB32()),
+    };
+  }
+
+  void _dragSlot(_PaletteSlot slot, Color color) {
+    setState(() => _palette = _withSlot(slot, color));
+    if (_previewThrottle == null) _showLatestPreview();
+  }
+
+  void _commitSlot(_PaletteSlot slot, Color color) {
+    _previewThrottle?.cancel();
+    _previewThrottle = null;
+    setState(() => _palette = _withSlot(slot, color));
+    _showPreview(_palette);
+  }
+
+  void _showLatestPreview() {
+    _previewThrottle = null;
+    if (!mounted || _previewPalette == _palette) return;
+    _showPreview(_palette);
+    _previewThrottle = Timer(_previewInterval, _showLatestPreview);
+  }
+
+  void _showPreview(MapThemePalette palette) {
+    if (palette == _previewPalette) return;
+    final mapAsset = _mapAssetOf(ref.read(mapProvider));
+    final mapper = MapSvgColorMapper.forPalette(palette);
+    final key = AssetSvg.cacheKeyOf(context, mapAsset, colorMapper: mapper);
+    if (palette != widget.initialPalette) {
+      _previewLoads[key] ??=
+          AssetSvg.decode(context, mapAsset, colorMapper: mapper);
+    }
+    _forgetPreviewsExcept(key);
+    setState(() => _previewPalette = palette);
+  }
+
+  void _forgetPreviewsExcept(Object? kept) {
+    for (final key in _previewLoads.keys.toList()) {
+      if (key == kept) continue;
+      void forgetUnlessBack(Object? _) {
+        if (_previewLoads.containsKey(key) || key == _keptPreview) return;
+        AssetSvg.forget(key);
+      }
+
+      _previewLoads
+          .remove(key)!
+          .then(forgetUnlessBack, onError: forgetUnlessBack);
+    }
+  }
+
+  void _keepPreview() {
+    final mapAsset = _mapAssetOf(ref.read(mapProvider));
+    _keptPreview = AssetSvg.cacheKeyOf(
+      context,
+      mapAsset,
+      colorMapper: MapSvgColorMapper.forPalette(_palette),
+    );
   }
 
   Widget _buildFooter(BuildContext context) {
@@ -391,6 +454,7 @@ class _MapThemeEditorDialogState extends ConsumerState<MapThemeEditorDialog> {
       return;
     }
     if (!mounted) return;
+    _keepPreview();
     final hasActiveStrategy = ref.read(strategyProvider).stratName != null;
     if (hasActiveStrategy) {
       ref
@@ -437,6 +501,7 @@ class _MapThemeEditorDialogState extends ConsumerState<MapThemeEditorDialog> {
       );
     }
     if (!mounted) return;
+    _keepPreview();
     Navigator.of(context).pop();
     Settings.showToast(
       message: renamed
@@ -452,6 +517,7 @@ class _MapThemeEditorDialogState extends ConsumerState<MapThemeEditorDialog> {
     final gate = ref
         .read(strategyProvider.notifier)
         .setThemeOverrideForCurrentStrategy(_palette);
+    _keepPreview();
     Navigator.of(context).pop();
     tellEditRefused(ref.read(l10nProvider), gate);
   }

@@ -14,14 +14,13 @@ import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/svg_height_runtime_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
 import 'package:icarus/view_cone/page_occluders.dart';
-import 'package:icarus/view_cone/svg_height_visibility.dart';
 import 'package:icarus/widgets/draggable_widgets/adjacent_page_copy_menu.dart';
 import 'package:icarus/widgets/draggable_widgets/caption_menu.dart';
+import 'package:icarus/widgets/context_menu_region.dart';
 import 'package:icarus/widgets/mouse_watch.dart';
 import 'package:icarus/widgets/draggable_widgets/utilities/sightline_report_menu.dart';
 import 'package:icarus/widgets/draggable_widgets/utilities/view_cone_elevation_menu.dart';
 import 'package:icarus/widgets/draggable_widgets/utilities/svg_height_view_cone.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:icarus/widgets/editor_operation_scope.dart';
 
 class ViewConeWidget extends ConsumerWidget {
@@ -97,31 +96,23 @@ class ViewConeWidget extends ConsumerWidget {
                 coord.virtualOffsetToWorld(anchorPointVirtual));
     final resolvedElevation = visionElevation ?? placedUtility?.visionElevation;
     List<Offset>? visibilityPolygon;
-    SvgHeightVisibility? svgHeightModel;
-    Offset? svgHeightOrigin;
-    ShadContextMenuItem? sightlineReportItem;
+    ContextMenuItemsBuilder? contextMenuItems;
     Widget? heightCone;
     if (resolvedWorldOrigin != null) {
-      final mapState = ref.watch(mapProvider);
+      final (currentMap, isAttack) = ref.watch(
+        mapProvider.select((state) => (state.currentMap, state.isAttack)),
+      );
       final sideWorldOrigin = coord.positionForSide(
         canonicalPosition: resolvedWorldOrigin,
         reflectionOffset: Offset.zero,
-        isAttack: mapState.isAttack,
+        isAttack: isAttack,
       );
       // Registered maps only paint results from their reviewed SVG semantic
       // assets. The icon remains available while loading or after a failure.
       visibilityPolygon = const [Offset.zero];
-      final runtime = ref
-          .watch(svgHeightRuntimeProvider(mapState.currentMap))
-          .asData
-          ?.value;
+      final runtime =
+          ref.watch(svgHeightRuntimeProvider(currentMap)).asData?.value;
       if (runtime != null) {
-        svgHeightModel = runtime.model(mapState.isAttack);
-        svgHeightOrigin = SvgHeightMapTransform.forMap(mapState.currentMap)
-            .sourceFromSideWorld(
-          sideWorldOrigin,
-          isAttack: mapState.isAttack,
-        );
         final changedDoors = ref.watch(changedMapDoorsProvider);
         heightCone = Builder(builder: (context) {
           final carried = carriedBySelection(context);
@@ -130,56 +121,55 @@ class ViewConeWidget extends ConsumerWidget {
             canonicalOrigin: resolvedWorldOrigin,
             rotation: rotation ??
                 coord.rotationForSide(placedUtility?.rotation ?? 0,
-                    isAttack: mapState.isAttack),
+                    isAttack: isAttack),
             range: coord.virtualLengthToWorld(currentLength),
             angle: angle * pi / 180,
-            isAttack: mapState.isAttack,
+            isAttack: isAttack,
             elevation: resolvedElevation,
             opacity: opacity,
             changedDoors: changedDoors,
             blockers: SightBlockersScope.of(context),
             carriedBy: carried == null
                 ? Offset.zero
-                : selectionDragInWorld(carried, isAttack: mapState.isAttack),
+                : selectionDragInWorld(carried, isAttack: isAttack),
           );
         });
       }
       // Only a placed cone carries a context menu; a drag preview has none.
-      if (placedUtility != null) {
-        sightlineReportItem = buildSightlineReportMenuItem(
-          l10n: context.l10n,
-          map: mapState.currentMap,
-          isAttack: mapState.isAttack,
-          model: svgHeightModel,
-          canonicalOrigin: resolvedWorldOrigin,
-          rotation: rotation ??
-              coord.rotationForSide(placedUtility.rotation,
-                  isAttack: mapState.isAttack),
-          coneAngleDegrees: angle,
-          lengthVirtual: currentLength,
-          visionElevationCm: resolvedElevation,
-          blockers: SightBlockersScope.of(context),
-        );
-      }
-    }
-
-    final contextMenuItems = placedUtility == null
-        ? null
-        : [
-            if (svgHeightModel != null && svgHeightOrigin != null)
+      if (placedUtility case final placed?) {
+        contextMenuItems = (context) {
+          final svgHeightModel = runtime?.model(isAttack);
+          return [
+            if (svgHeightModel != null)
               buildSvgHeightElevationMenuItem(
                 l10n: context.l10n,
                 model: svgHeightModel,
-                origin: svgHeightOrigin,
-                selectedElevationCm: placedUtility.visionElevation,
+                origin: SvgHeightMapTransform.forMap(currentMap)
+                    .sourceFromSideWorld(sideWorldOrigin, isAttack: isAttack),
+                selectedElevationCm: placed.visionElevation,
                 onChanged: (elevation) => ref
                     .read(utilityProvider.notifier)
-                    .updateViewConeElevation(placedUtility!.id, elevation),
+                    .updateViewConeElevation(placed.id, elevation),
               ),
-            if (sightlineReportItem != null) sightlineReportItem,
-            ...buildCaptionMenuItems(context, ref, placedUtility.id),
-            ...buildAdjacentPageCopyMenuItems(ref, placedUtility.id),
+            buildSightlineReportMenuItem(
+              l10n: context.l10n,
+              map: currentMap,
+              isAttack: isAttack,
+              model: svgHeightModel,
+              canonicalOrigin: resolvedWorldOrigin,
+              rotation: rotation ??
+                  coord.rotationForSide(placed.rotation, isAttack: isAttack),
+              coneAngleDegrees: angle,
+              lengthVirtual: currentLength,
+              visionElevationCm: resolvedElevation,
+              blockers: SightBlockersScope.of(context),
+            ),
+            ...buildCaptionMenuItems(context, ref, placed.id),
+            ...buildAdjacentPageCopyMenuItems(ref, placed.id),
           ];
+        };
+      }
+    }
 
     return SizedBox(
       width: totalWidth,

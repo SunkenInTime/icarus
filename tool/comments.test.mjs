@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { ContinuedLineComment, MidLineComment, blocks, codeOnly, commentLineCount, isOurs, removeBlocks, scan } from "./comments.mjs";
 
@@ -148,4 +153,27 @@ test("code equality keeps whitespace inside strings and drops it elsewhere", () 
   assert.equal(codeOnly("f( 'a b' ,\n  x )", "dart"), codeOnly("f('a b', x)", "dart"));
   assert.notEqual(codeOnly("f('a b')", "dart"), codeOnly("f('ab')", "dart"));
   assert.notEqual(codeOnly("return x", "js"), codeOnly("returnx", "js"));
+});
+
+test("check sees new files before they are committed, and skips ignored ones", (t) => {
+  const repo = mkdtempSync(join(tmpdir(), "comments-check-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const run = (...args) => execFileSync("git", args, { cwd: repo, stdio: "ignore" });
+  const check = () =>
+    spawnSync(process.execPath, [fileURLToPath(new URL("./comments.mjs", import.meta.url)), "check"], {
+      cwd: repo,
+      encoding: "utf8",
+    });
+  run("init", "-q");
+  writeFileSync(join(repo, ".gitignore"), "ignored.dart\n");
+  writeFileSync(join(repo, "tracked.dart"), "final a = 1;\n");
+  run("add", ".");
+  writeFileSync(join(repo, "ignored.dart"), "// ignored by git\nfinal b = 2;\n");
+  assert.equal(check().status, 0);
+
+  writeFileSync(join(repo, "untracked.dart"), "// not committed yet\nfinal c = 3;\n");
+  const result = check();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /^untracked\.dart: 1 comment lines, 0 allowed\.$/m);
+  assert.doesNotMatch(result.stderr, /ignored\.dart/);
 });

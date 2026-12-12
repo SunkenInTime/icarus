@@ -106,24 +106,29 @@ class _AgentDragableState extends ConsumerState<AgentDragable>
   @override
   Widget build(BuildContext context) {
     final agent = widget.agent;
-    final interactionState = ref.watch(interactionStateProvider);
-    final lineUpState = ref.watch(lineUpProvider);
-    final activeAbilityBarAgent = ref.watch(abilityBarProvider);
     final isFavorite = ref.watch(
       favoriteAgentsProvider
           .select((favorites) => favorites.contains(agent.type)),
     );
-    final isLineupContext = interactionState == InteractionState.lineUpPlacing;
-    final placement = lineUpState.placement;
-    final activeLineupAgentType = placement?.lockedAgentType;
+    final isLineupContext = ref.watch(
+      interactionStateProvider
+          .select((state) => state == InteractionState.lineUpPlacing),
+    );
+    final activeLineupAgentType = ref.watch(
+      lineUpProvider.select((state) => state.placement?.lockedAgentType),
+    );
+    final isLockedAddItemMode = ref.watch(
+      lineUpProvider.select((state) => state.placement?.pinnedAgentType != null),
+    );
     final isActiveLineupAgent = activeLineupAgentType == agent.type;
-    final isLockedAddItemMode = placement?.pinnedAgentType != null;
     final shouldDimForLineup = isLineupContext &&
         activeLineupAgentType != null &&
         !isActiveLineupAgent;
     final shouldDisableForLockedAddItem =
         shouldDimForLineup && isLockedAddItemMode;
-    final isSelected = activeAbilityBarAgent?.type == agent.type;
+    final isSelected = ref.watch(
+      abilityBarProvider.select((active) => active?.type == agent.type),
+    );
     final tileColor = isSelected
         ? Settings.tacticalVioletTheme.primary
         : Settings.tacticalVioletTheme.secondary;

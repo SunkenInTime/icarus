@@ -20,6 +20,17 @@ Object? canonicalCloudJsonValue(Object? value) {
   return value;
 }
 
+Object? decodedJsonOf(Object? value) => switch (value) {
+      null || bool() || String() || int() => value,
+      final double number when number.isFinite => number,
+      Map() => <String, dynamic>{
+          for (final MapEntry(:key, :value) in value.entries)
+            key as String: decodedJsonOf(value),
+        },
+      List() => <dynamic>[for (final item in value) decodedJsonOf(item)],
+      _ => decodedJsonOf((value as dynamic).toJson()),
+    };
+
 String canonicalCloudJsonEncode(Object? value) {
   return jsonEncode(canonicalCloudJsonValue(value));
 }

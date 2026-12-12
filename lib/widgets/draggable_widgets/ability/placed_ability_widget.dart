@@ -1,3 +1,4 @@
+import 'package:icarus/widgets/context_menu_region.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/ability_widget_factory.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,7 +27,6 @@ import 'dart:math' as math;
 
 import 'package:icarus/widgets/draggable_widgets/zoom_transform.dart';
 import 'package:icarus/view_cone/page_occluders.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:icarus/widgets/editor_operation_scope.dart';
 
 bool _shouldShowRotatableHandle(
@@ -234,11 +234,15 @@ class _PlacedAbilityWidgetState extends ConsumerState<PlacedAbilityWidget> {
         : index >= 0
             ? ref.watch(abilityProvider)[index]
             : widget.ability;
-    final mapScale = Maps.mapScale[ref.watch(mapProvider).currentMap] ?? 1;
-    final isAttack = ref.watch(mapProvider).isAttack;
-    final contextMenuItems = widget.isLineUp
+    final currentMap =
+        ref.watch(mapProvider.select((state) => state.currentMap));
+    final mapScale = Maps.mapScale[currentMap] ?? 1;
+    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
+    final ContextMenuItemsBuilder? contextMenuItems = widget.isLineUp
         ? null
-        : buildAbilityContextMenuItems(ref, abilityRef, context: context);
+        : (context) =>
+            buildAbilityContextMenuItems(ref, abilityRef, context: context) ??
+            const [];
     final dot = abilityRef.position +
         CoordinateSystem.virtualToWorld(
           storedAbilityAnchor(ability: abilityData, mapScale: mapScale),
@@ -423,7 +427,7 @@ class _PlacedAbilityWidgetState extends ConsumerState<PlacedAbilityWidget> {
               double currentLength =
                   coordinateSystem.normalize(currentPosLength.distance) /
                       mapScale /
-                      ref.watch(screenZoomProvider);
+                      ref.read(screenZoomProvider);
 
               setState(() {
                 localLength = currentLength;
@@ -470,37 +474,32 @@ class _PlacedAbilityWidgetState extends ConsumerState<PlacedAbilityWidget> {
                   .zoomOffset(rotatedPos);
             },
             feedback: _heldWhileOnPage(
-              abilityRef,
-              Opacity(
-              opacity: Settings.feedbackOpacity,
-              child: Transform.rotate(
-                angle: displayRotation,
-                alignment: Alignment.topLeft,
-                origin: abilityData
-                    .getAnchorPoint(
-                      mapScale: mapScale,
-                      abilitySize: abilitySize,
-                    )
-                    .scale(
-                      coordinateSystem.scaleFactor *
-                          ref.watch(screenZoomProvider),
-                      coordinateSystem.scaleFactor *
-                          ref.watch(screenZoomProvider),
-                    ),
-                child: ZoomTransform(
-                  child: abilityData.createWidget(
-                    id: widget.id,
-                    isAlly: isAlly,
-                    mapScale: mapScale,
+                abilityRef,
+                Opacity(
+                  opacity: Settings.feedbackOpacity,
+                  child: ZoomTransform.rotated(
                     rotation: displayRotation,
-                    length: localLength!,
-                    armLengthsMeters: abilityRef.armLengthsMeters,
-                    visualState: abilityRef.visualState,
-                    watchMouse: false,
+                    rotationOrigin: abilityData
+                        .getAnchorPoint(
+                          mapScale: mapScale,
+                          abilitySize: abilitySize,
+                        )
+                        .scale(
+                          coordinateSystem.scaleFactor,
+                          coordinateSystem.scaleFactor,
+                        ),
+                    child: abilityData.createWidget(
+                      id: widget.id,
+                      isAlly: isAlly,
+                      mapScale: mapScale,
+                      rotation: displayRotation,
+                      length: localLength!,
+                      armLengthsMeters: abilityRef.armLengthsMeters,
+                      visualState: abilityRef.visualState,
+                      watchMouse: false,
+                    ),
                   ),
-                ),
-              ),
-            )),
+                )),
             childWhenDragging: const SizedBox.shrink(),
             onDragUpdate: _dragOrigin.update,
             onDragStarted: () {
@@ -645,7 +644,7 @@ class _PlacedAbilityWidgetState extends ConsumerState<PlacedAbilityWidget> {
     required AbilityVisionConeSpec visionSpec,
     required PlacedAbility abilityRef,
     required Ability abilityData,
-    required List<ShadContextMenuItem>? contextMenuItems,
+    required ContextMenuItemsBuilder? contextMenuItems,
     required CoordinateSystem coordinateSystem,
     required double mapScale,
     required double abilitySize,
@@ -720,7 +719,7 @@ class _PlacedAbilityWidgetState extends ConsumerState<PlacedAbilityWidget> {
           );
           final nextLength = visionSpec.storedLengthFromRendered(
             renderedLength: coordinateSystem.normalize(delta.distance) /
-                ref.watch(screenZoomProvider),
+                ref.read(screenZoomProvider),
             mapScale: mapScale,
           );
 

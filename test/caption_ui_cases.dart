@@ -10,6 +10,7 @@ import 'package:icarus/const/utilities.dart';
 import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/action_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
+import 'package:icarus/providers/canvas_selection_provider.dart';
 import 'package:icarus/providers/caption_card_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
@@ -302,6 +303,42 @@ void main() {
 
       expect(container.read(captionCardProvider), isNull);
     });
+  });
+
+  testWidgets('a group drag that moves or is dropped repaints the markers',
+      (tester) async {
+    final container = _container();
+    _place(container, caption: 'Hold here');
+    final transformation = TransformationController();
+    addTearDown(transformation.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: RepaintBoundary(
+            child: CaptionMarkers(transformation: transformation),
+          ),
+        ),
+      ),
+    );
+    final markers = tester.renderObject(
+      find.descendant(
+        of: find.byType(CaptionMarkers),
+        matching: find.byType(CustomPaint),
+      ),
+    );
+    expect(markers.debugNeedsPaint, isFalse);
+
+    container
+        .read(canvasGroupDragProvider.notifier)
+        .set((ids: {'agent'}, by: const Offset(40, 0)));
+    expect(markers.debugNeedsPaint, isTrue);
+    await tester.pump();
+    expect(markers.debugNeedsPaint, isFalse);
+
+    container.read(canvasGroupDragProvider.notifier).set(null);
+    expect(markers.debugNeedsPaint, isTrue);
   });
 
   group('editing a caption', () {

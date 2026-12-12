@@ -21,7 +21,7 @@ import 'package:icarus/widgets/canvas_draggable.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/ability_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/deadlock_barrier_mesh_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/zoom_transform.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:icarus/widgets/context_menu_region.dart';
 import 'package:icarus/widgets/editor_operation_scope.dart';
 
 class PlacedDeadlockBarrierMeshWidget extends ConsumerStatefulWidget {
@@ -40,7 +40,7 @@ class PlacedDeadlockBarrierMeshWidget extends ConsumerStatefulWidget {
   final String id;
   final PlacedWidget data;
   final bool isLineUp;
-  final List<ShadContextMenuItem>? contextMenuItems;
+  final ContextMenuItemsBuilder? contextMenuItems;
 
   @override
   ConsumerState<PlacedDeadlockBarrierMeshWidget> createState() =>
@@ -129,7 +129,7 @@ class _PlacedDeadlockBarrierMeshWidgetState
       _localArmLengthsMeters,
     );
     final localRotation = _localRotation ?? providerRotation;
-    final isAttack = ref.watch(mapProvider).isAttack;
+    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
     final displayRotation = coordinateSystem.rotationForSide(
       localRotation,
       isAttack: isAttack,
@@ -149,10 +149,6 @@ class _PlacedDeadlockBarrierMeshWidgetState
       mapScale: mapScale,
       abilitySize: abilitySize,
       isAttack: isAttack,
-    );
-    final feedbackRotationOrigin = center.scale(
-      ref.watch(screenZoomProvider),
-      ref.watch(screenZoomProvider),
     );
     final showMesh = abilityRef.visualState.showRangeFill;
 
@@ -207,22 +203,19 @@ class _PlacedDeadlockBarrierMeshWidgetState
               },
               feedback: Opacity(
                 opacity: Settings.feedbackOpacity,
-                child: Transform.rotate(
-                  angle: displayRotation,
-                  alignment: Alignment.topLeft,
-                  origin: feedbackRotationOrigin,
-                  child: ZoomTransform(
-                    child: DeadlockBarrierMeshWidget(
-                      landingId: abilityRef.lineUpID,
-                      iconPath: abilityRef.data.iconPath,
-                      id: widget.id,
-                      isAlly: abilityRef.isAlly,
-                      color: barrierAbility.color,
-                      mapScale: mapScale,
-                      armLengthsMeters: armLengths,
-                      visualState: abilityRef.visualState,
-                      watchMouse: false,
-                    ),
+                child: ZoomTransform.rotated(
+                  rotation: displayRotation,
+                  rotationOrigin: center,
+                  child: DeadlockBarrierMeshWidget(
+                    landingId: abilityRef.lineUpID,
+                    iconPath: abilityRef.data.iconPath,
+                    id: widget.id,
+                    isAlly: abilityRef.isAlly,
+                    color: barrierAbility.color,
+                    mapScale: mapScale,
+                    armLengthsMeters: armLengths,
+                    visualState: abilityRef.visualState,
+                    watchMouse: false,
                   ),
                 ),
               ),

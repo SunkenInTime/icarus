@@ -237,7 +237,7 @@
   "lib/screenshot/capture_geometry.dart": 7,
   "lib/screenshot/capture_images.dart": 36,
   "lib/screenshot/offscreen_capture.dart": 27,
-  "lib/screenshot/page_screenshot.dart": 56,
+  "lib/screenshot/page_screenshot.dart": 52,
   "lib/screenshot/persistent_offscreen_renderer.dart": 52,
   "lib/screenshot/refused_captions_watch.dart": 19,
   "lib/screenshot/save_screenshots.dart": 7,

@@ -107,7 +107,9 @@ class _PlacedViewConeWidgetState extends ConsumerState<PlacedViewConeWidget> {
     }
 
     final viewConeUtility = widget.utility.viewCone;
-    final mapScale = Maps.mapScale[ref.watch(mapProvider).currentMap] ?? 1.0;
+    final mapScale = Maps.mapScale[
+            ref.watch(mapProvider.select((state) => state.currentMap))] ??
+        1.0;
     final settings = ref.watch(strategySettingsProvider);
     final displayRotation = coordinateSystem.rotationForSide(
       localRotation!,
@@ -175,7 +177,7 @@ class _PlacedViewConeWidgetState extends ConsumerState<PlacedViewConeWidget> {
 
           double newLength =
               coordinateSystem.normalize(currentPositionNormalized.distance) /
-                  ref.watch(screenZoomProvider);
+                  ref.read(screenZoomProvider);
 
           newLength = newLength.clamp(
             ViewConeUtility.minLength,
@@ -235,14 +237,12 @@ class _PlacedViewConeWidgetState extends ConsumerState<PlacedViewConeWidget> {
           // needs no offscreen layer per frame.
           feedback: SightBlockersScope(
             blockers: SightBlockersScope.of(context),
-            child: Transform.rotate(
-            angle: displayRotation,
-            alignment: Alignment.topLeft,
-            origin: anchorPoint.scale(
-              coordinateSystem.scaleFactor * ref.watch(screenZoomProvider),
-              coordinateSystem.scaleFactor * ref.watch(screenZoomProvider),
-            ),
-            child: ZoomTransform(
+            child: ZoomTransform.rotated(
+              rotation: displayRotation,
+              rotationOrigin: anchorPoint.scale(
+                coordinateSystem.scaleFactor,
+                coordinateSystem.scaleFactor,
+              ),
               child: ValueListenableBuilder<Offset?>(
                 valueListenable: _dragOrigin,
                 builder: (context, origin, child) => ViewConeWidget(
@@ -258,7 +258,7 @@ class _PlacedViewConeWidgetState extends ConsumerState<PlacedViewConeWidget> {
                 ),
               ),
             ),
-          )),
+          ),
           childWhenDragging: const SizedBox.shrink(),
           onDragUpdate: _dragOrigin.update,
           onDragStarted: () {

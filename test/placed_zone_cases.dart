@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:archive/archive_io.dart';
 import 'package:cross_file/cross_file.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,6 +26,7 @@ import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
+import 'package:icarus/strategy/export_zip.dart';
 import 'package:icarus/strategy/strategy_import_export.dart';
 import 'library_store/unit_harness.dart'
     show
@@ -257,6 +257,34 @@ void main() {
     });
   });
 
+  test(
+      'counts as a placed shape, as circles and rectangles do, '
+      'while a map door, spike, view cone and role icon do not', () {
+    PlacedUtility placed(UtilityType type, {String? mapDoor}) => PlacedUtility(
+          id: type.name,
+          type: type,
+          position: const Offset(30, 40),
+          mapDoor: mapDoor,
+        );
+
+    expect(UtilityData.isPlacedShape(_shape('zone', isZone: true)), isTrue);
+    expect(UtilityData.isPlacedShape(_shape('rectangle')), isTrue);
+    expect(UtilityData.isPlacedShape(placed(UtilityType.customCircle)), isTrue);
+    expect(
+      UtilityData.isPlacedShape(
+        placed(UtilityType.customRectangle, mapDoor: 'door-a'),
+      ),
+      isFalse,
+    );
+    for (final type in [
+      UtilityType.spike,
+      UtilityType.viewCone90,
+      UtilityType.controller,
+    ]) {
+      expect(UtilityData.isPlacedShape(placed(type)), isFalse, reason: '$type');
+    }
+  });
+
   test('a library reload, a real .ica and a library backup round-trip it',
       () async {
     final directory = await Directory.systemTemp.createTemp('icarus-zone-');
@@ -300,9 +328,7 @@ void main() {
     final backup = await service.buildLibraryExportDirectoryForTest();
     addTearDown(() => backup.delete(recursive: true));
     final backupFile = '${directory.path}/library.zip';
-    final encoder = ZipFileEncoder()..create(backupFile);
-    await encoder.addDirectory(backup, includeDirName: false);
-    await encoder.close();
+    await zipExportDirectory(backupFile, backup.path);
     final imported = await service.loadFromFileDrop([XFile(backupFile)]);
 
     expect(imported.issues, isEmpty);

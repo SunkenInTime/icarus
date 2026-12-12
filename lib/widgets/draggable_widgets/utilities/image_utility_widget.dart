@@ -27,10 +27,10 @@ class ImageUtilityWidget extends ConsumerWidget {
           ? HoveredDeleteTarget.utility(id: id!, ownerToken: Object())
           : null,
       contextMenuItems: (id?.isNotEmpty ?? false)
-          ? [
-              ...buildCaptionMenuItems(context, ref, id!),
-              ...buildAdjacentPageCopyMenuItems(ref, id!),
-            ]
+          ? (context) => [
+                ...buildCaptionMenuItems(context, ref, id!),
+                ...buildAdjacentPageCopyMenuItems(ref, id!),
+              ]
           : null,
       child: AssetSvg(
         imagePath,

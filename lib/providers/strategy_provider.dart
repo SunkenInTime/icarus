@@ -2111,6 +2111,7 @@ class StrategyProvider extends Notifier<StrategyState> {
       return;
     }
     _requireLocalLibrary('save');
+    final savingFor = _seen;
     final dirtyMarksSaved =
         ref.read(strategySaveStateProvider.notifier).dirtyMarks;
     final unsaved = ref.read(strategySaveStateProvider).isDirty ||
@@ -2133,26 +2134,23 @@ class StrategyProvider extends Notifier<StrategyState> {
         );
       case NothingShown():
         throw StateError('The canvas stopped showing the page being saved.');
-      case SavedToLibrary() || QueuedForServer() || NothingToHandOver():
+      case SavedToLibrary(:final canvas) when canvas.strategyId == id:
         break;
+      case SavedToLibrary() || QueuedForServer() || NothingToHandOver():
+        final canvas = _canvasOf(id, pageId);
+        final saved = const LocalLibrary().storedStrategy(id);
+        if (canvas == null || saved == null) return;
+        final fields = saved.copyWith(
+          mapData: canvas.map,
+          lastEdited: DateTime.now(),
+          themeProfileId: canvas.themeProfileId,
+          clearThemeProfileId: canvas.themeProfileId == null,
+          themeOverridePalette: canvas.themeOverridePalette,
+          clearThemeOverridePalette: canvas.themeOverridePalette == null,
+        );
+        (await const LocalLibrary().saveStrategyFields(fields)).orThrow();
     }
-
-    final canvas = _canvasOf(id, pageId);
-    if (canvas == null) return;
-    final StrategyData? savedStrat = const LocalLibrary().storedStrategy(id);
-
-    if (savedStrat == null) return;
-
-    final currentStrategy = savedStrat.copyWith(
-      mapData: canvas.map,
-      lastEdited: DateTime.now(),
-      themeProfileId: canvas.themeProfileId,
-      clearThemeProfileId: canvas.themeProfileId == null,
-      themeOverridePalette: canvas.themeOverridePalette,
-      clearThemeOverridePalette: canvas.themeOverridePalette == null,
-    );
-
-    (await const LocalLibrary().saveStrategyFields(currentStrategy)).orThrow();
+    if (!savingFor.isNow(_seen)) return;
 
     ref
         .read(strategySaveStateProvider.notifier)

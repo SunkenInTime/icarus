@@ -33,6 +33,7 @@ import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/services/archive_manifest.dart';
 import 'package:icarus/strategy/local_library.dart';
+import 'package:icarus/strategy/export_zip.dart';
 import 'package:icarus/strategy/strategy_import_export.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus/widgets/ica_drop_target.dart';
@@ -202,11 +203,8 @@ void main() {
     await _writeStrategyFile(rootFile);
     await _writeStrategyFile(nestedFile);
 
-    final zipFile = await _createLooseZip(
-      zipPath: path.join(tempDir.path, 'mixed.zip'),
-      topLevelFiles: [rootFile],
-      topLevelDirectories: [nested],
-    );
+    final zipFile = File(path.join(tempDir.path, 'mixed.zip'));
+    await zipExportDirectory(zipFile.path, staging.path);
 
     final result =
         await StrategyImportExportService(container).loadFromFileDrop(
@@ -1805,28 +1803,16 @@ Future<File> _zipDirectory({
   required Directory sourceDirectory,
   required String zipPath,
 }) async {
-  final encoder = ZipFileEncoder()..create(zipPath);
-  await encoder.addDirectory(sourceDirectory);
-  await encoder.close();
-  return File(zipPath);
-}
-
-Future<File> _createLooseZip({
-  required String zipPath,
-  required List<File> topLevelFiles,
-  required List<Directory> topLevelDirectories,
-}) async {
-  final encoder = ZipFileEncoder()..create(zipPath);
-
-  for (final file in topLevelFiles) {
-    await encoder.addFile(file);
+  final staging = await sourceDirectory.parent.createTemp('zip-staging-');
+  final staged = await sourceDirectory.rename(
+    path.join(staging.path, path.basename(sourceDirectory.path)),
+  );
+  try {
+    await zipExportDirectory(zipPath, staging.path);
+  } finally {
+    await staged.rename(sourceDirectory.path);
+    await staging.delete(recursive: true);
   }
-
-  for (final directory in topLevelDirectories) {
-    await encoder.addDirectory(directory);
-  }
-
-  await encoder.close();
   return File(zipPath);
 }
 

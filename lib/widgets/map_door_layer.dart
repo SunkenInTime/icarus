@@ -67,8 +67,8 @@ class MapDoorPainter extends CustomPainter {
     required this.wallColor,
     required this.thickness,
     this.hovered = false,
-    this.reach = _hoverReach,
-  });
+    double Function() reach = _unzoomedReach,
+  }) : _reach = reach;
 
   final MapDoorKind kind;
   final (Offset, Offset) line;
@@ -77,8 +77,10 @@ class MapDoorPainter extends CustomPainter {
   final double thickness;
   final bool hovered;
 
+  final double Function() _reach;
+
   /// How far past the bar a hit lands, on the canvas.
-  final double reach;
+  double get reach => _reach();
 
   void _stroke(Canvas canvas, Color color, double width) {
     canvas.drawLine(
@@ -157,9 +159,10 @@ class MapDoorPainter extends CustomPainter {
       oldDelegate.changed != changed ||
       oldDelegate.wallColor != wallColor ||
       oldDelegate.thickness != thickness ||
-      oldDelegate.hovered != hovered ||
-      oldDelegate.reach != reach;
+      oldDelegate.hovered != hovered;
 }
+
+double _unzoomedReach() => _hoverReach;
 
 double _barThickness() =>
     CoordinateSystem.instance.worldHeightToScreen(mapDoorBarWorldWidth);
@@ -304,7 +307,6 @@ class _MapDoorBarState extends ConsumerState<_MapDoorBar> {
   Widget build(BuildContext context) {
     final door = widget.door;
     final wallColor = ref.watch(effectiveMapThemePaletteProvider).detailColor;
-    final zoom = ref.watch(screenZoomProvider);
     final amount = widget.amount;
     return IgnorePointer(
       ignoring: !widget.canClick,
@@ -334,7 +336,7 @@ class _MapDoorBarState extends ConsumerState<_MapDoorBar> {
                   wallColor: wallColor,
                   thickness: _barThickness(),
                   hovered: _hovered,
-                  reach: _hoverReach / zoom,
+                  reach: () => _hoverReach / ref.read(screenZoomProvider),
                 ),
               );
             },

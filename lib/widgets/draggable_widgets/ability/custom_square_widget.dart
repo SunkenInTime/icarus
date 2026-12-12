@@ -7,7 +7,7 @@ import 'package:icarus/widgets/custom_border_container.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/ability_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/inactive_ability_trace.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/ability_range_opacity.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:icarus/widgets/context_menu_region.dart';
 import 'package:icarus/const/settings.dart';
 
 class CustomSquareWidget extends ConsumerWidget {
@@ -49,7 +49,7 @@ class CustomSquareWidget extends ConsumerWidget {
   final bool supportsInactiveState;
   final AbilityVisualState? visualState;
   final bool watchMouse;
-  final List<ShadContextMenuItem>? contextMenuItems;
+  final ContextMenuItemsBuilder? contextMenuItems;
   final double? forcedAbilitySize;
 
   @override

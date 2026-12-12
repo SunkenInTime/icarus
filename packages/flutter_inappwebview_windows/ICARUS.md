@@ -54,5 +54,4 @@ Upstream's report is
 Remove this copy and the override in `pubspec.yaml` when Icarus moves to a
 stable release that carries the same change, and check it the way this was
 checked: `tool/drive/release-close.ps1` on a release build, and the driver
-scripts `close-with-video-open` and `close-after-video-dismissed` with the
-exit judged.
+script `close-with-video-open` with the exit judged.

@@ -49,7 +49,7 @@ void main() {
   });
 
   // A newer server adds result fields; a build already installed must keep
-  // reading the results it understands (docs/adr/0001).
+  // reading the results it understands.
   test('generated decoders ignore fields a newer server adds', () {
     final tree = decodeFoldersListTreeResult(
       _folderTreeValue(

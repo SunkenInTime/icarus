@@ -571,11 +571,19 @@ function git(...args) {
   return execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28 });
 }
 
-function trackedFiles() {
-  return git("ls-files", "-z").split("\0").filter(Boolean);
+function nulList(output) {
+  return output.split("\0").filter(Boolean);
 }
 
-export function inventory(paths = trackedFiles()) {
+export function sourceFiles() {
+  return [...new Set(nulList(git("ls-files", "-z", "--cached", "--others", "--exclude-standard")))];
+}
+
+function untrackedFiles() {
+  return nulList(git("ls-files", "-z", "--others", "--exclude-standard"));
+}
+
+export function inventory(paths = sourceFiles()) {
   const files = [];
   for (const path of paths) {
     if (!languageOf(path) || !existsSync(path)) continue;
@@ -682,8 +690,7 @@ function list(paths) {
 }
 
 function expand(paths) {
-  const tracked = trackedFiles();
-  return tracked.filter((file) =>
+  return sourceFiles().filter((file) =>
     paths.some((path) => file === path || file.startsWith(path.endsWith("/") ? path : `${path}/`)),
   );
 }
@@ -754,6 +761,7 @@ function sameCode(ref) {
     const after = change.status === "D" ? "" : readFileSync(change.after, "utf8");
     if (codeOnly(before, language) !== codeOnly(after, language)) differs.push(change.after);
   }
+  added.push(...untrackedFiles().filter((path) => languageOf(path)));
   if (added.length > 0) console.log(`New source files, not compared:\n${added.join("\n")}\n`);
   if (differs.length > 0) {
     console.error(`Code changed, not only comments, in:\n${differs.join("\n")}`);

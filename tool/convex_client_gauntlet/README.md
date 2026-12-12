@@ -31,5 +31,5 @@ takes minutes:
 dart run bin/full_spec.dart --analyze --output results/full_spec_gate.json
 ```
 
-The 0.3.0 result is in
-[`convex_dart_client_dartvex_0_3_rerun_result.md`](../../docs/cloud_sync_refactor/convex_dart_client_dartvex_0_3_rerun_result.md).
+Why Icarus kept its own client over Dartvex 0.3.0 is summarised in
+[`third_party/convex_flutter/ICARUS_PATCH.md`](../../third_party/convex_flutter/ICARUS_PATCH.md).

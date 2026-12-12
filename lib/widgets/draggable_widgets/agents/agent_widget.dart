@@ -135,9 +135,15 @@ class AgentWidget extends ConsumerWidget {
     final canInteract = isInteractive &&
         !isScreenshot &&
         (lineUpId != null || (id?.isNotEmpty ?? false));
-    final mapState = canInteract ? ref.watch(mapProvider) : null;
+    final mapInfo = canInteract
+        ? ref.watch(
+            mapProvider.select(
+              (state) => (currentMap: state.currentMap, isAttack: state.isAttack),
+            ),
+          )
+        : null;
     final mapScale =
-        mapState == null ? 1.0 : (Maps.mapScale[mapState.currentMap] ?? 1.0);
+        mapInfo == null ? 1.0 : (Maps.mapScale[mapInfo.currentMap] ?? 1.0);
     final deadProgress =
         (deadStateProgress ?? (state == AgentState.dead ? 1.0 : 0.0))
             .clamp(0.0, 1.0);
@@ -242,232 +248,234 @@ class AgentWidget extends ConsumerWidget {
         placedAgentNode is PlacedViewConeAgent ? placedAgentNode : null;
     final circleAgent =
         placedAgentNode is PlacedCircleAgent ? placedAgentNode : null;
-    final svgHeightMap = mapState?.currentMap;
+    final svgHeightMap = mapInfo?.currentMap;
     final svgHeightRuntime = viewConeAgent != null &&
             svgHeightMap != null &&
             hasSvgHeightRuntime(svgHeightMap)
         ? ref.watch(svgHeightRuntimeProvider(svgHeightMap)).asData?.value
         : null;
-    final svgHeightModel = svgHeightRuntime?.model(mapState!.isAttack);
-    final svgHeightOrigin = svgHeightModel == null
-        ? null
-        : SvgHeightMapTransform.forMap(svgHeightMap!).sourceFromSideWorld(
-            coordinateSystem.positionForSide(
-              canonicalPosition: viewConeAgent!.position +
-                  coordinateSystem.virtualOffsetToWorld(
-                    storedAgentAnchor,
-                  ),
-              reflectionOffset: Offset.zero,
-              isAttack: mapState!.isAttack,
-            ),
-            isAttack: mapState.isAttack,
-          );
-    final adjacentPageCopyItems = !canInteract
-        ? const <ShadContextMenuItem>[]
-        : lineUpId != null
-            ? buildLineUpAdjacentPageCopyMenuItems(ref, {
-                for (final link in ref
-                    .read(lineUpProvider.notifier)
-                    .linksFromOrigin(lineUpId!))
-                  link.id,
-              })
-            : placedAgentNode != null
-                ? buildAdjacentPageCopyMenuItems(ref, placedAgentNode.id)
-                : const <ShadContextMenuItem>[];
-    final captionItems = canInteract && placedAgentNode != null
-        ? buildCaptionMenuItems(context, ref, placedAgentNode.id)
-        : const <ShadContextMenuItem>[];
-    final hasContextMenuItemsBelow = canInteract &&
-        (lineUpId != null || isLineUpDraft || placedAgentNode != null);
-    final l10n = context.l10n;
-    final contextMenuItems = <ShadContextMenuItem>[
-      if (canInteract)
-        ShadContextMenuItem.raw(
-          variant: ShadContextMenuItemVariant.primary,
-          height: _agentQuickActionSize,
-          closeOnTap: false,
-          padding: hasContextMenuItemsBelow
-              ? const EdgeInsets.only(bottom: _agentQuickActionGap)
-              : EdgeInsets.zero,
-          insetPadding: EdgeInsets.zero,
-          backgroundColor: Colors.transparent,
-          selectedBackgroundColor: Colors.transparent,
-          child: _AgentAbilityContextMenuRow(
-            agent: agent,
-            isAlly: isAlly,
-            mapScale: mapScale,
-          ),
-        ),
-      if (canInteract && lineUpId != null)
-        ShadContextMenuItem(
-          leading: const Icon(LucideIcons.plus, size: 16),
-          child: Text(l10n.agentMenuAddLineup),
-          onPressed: () {
-            if (!ensureFeatureAvailable(ref, PlatformFeature.addLineups)) {
-              return;
-            }
-            final origin =
-                ref.read(lineUpProvider.notifier).originById(lineUpId!);
-            if (origin == null) return;
-            ref
-                .read(abilityBarProvider.notifier)
-                .updateData(AgentData.agents[origin.agent.type]!);
-            ref.read(lineUpProvider.notifier).startFromOrigin(lineUpId!);
-            ref
-                .read(interactionStateProvider.notifier)
-                .update(InteractionState.lineUpPlacing);
-          },
-        ),
-      if (canInteract && lineUpId != null)
-        ShadContextMenuItem(
-          leading: const Icon(LucideIcons.move, size: 16),
-          child: Text(l10n.agentMenuEditPlacement),
-          onPressed: () {
-            final links =
-                ref.read(lineUpProvider.notifier).linksFromOrigin(lineUpId!);
-            if (links.isEmpty) return;
-            ref
-                .read(interactionStateProvider.notifier)
-                .editLineUpPlacement(links.first.id);
-          },
-        ),
-      if (canInteract && lineUpId != null)
-        ShadContextMenuItem(
-          leading: Icon(
-            LucideIcons.trash2,
-            size: 16,
-            color: Settings.tacticalVioletTheme.destructive,
-          ),
-          child: Text(l10n.agentMenuDeleteOrigin),
-          onPressed: () {
-            ref.read(lineUpProvider.notifier).deleteOrigin(lineUpId!);
-          },
-        ),
-      if (canInteract && viewConeAgent != null)
-        if (svgHeightModel != null && svgHeightOrigin != null)
-          buildSvgHeightElevationMenuItem(
-            l10n: l10n,
-            model: svgHeightModel,
-            origin: svgHeightOrigin,
-            selectedElevationCm: viewConeAgent.visionElevation,
-            onChanged: (elevation) =>
-                ref.read(agentProvider.notifier).updateViewConeElevation(
-                      id: viewConeAgent.id,
-                      elevation: elevation,
+    List<Widget> contextMenuItems(BuildContext context) {
+      final svgHeightModel = svgHeightRuntime?.model(mapInfo!.isAttack);
+      final svgHeightOrigin = svgHeightModel == null
+          ? null
+          : SvgHeightMapTransform.forMap(svgHeightMap!).sourceFromSideWorld(
+              coordinateSystem.positionForSide(
+                canonicalPosition: viewConeAgent!.position +
+                    coordinateSystem.virtualOffsetToWorld(
+                      storedAgentAnchor,
                     ),
-          ),
-      if (canInteract && viewConeAgent != null && mapState != null)
-        buildSightlineReportMenuItem(
-          l10n: l10n,
-          map: mapState.currentMap,
-          isAttack: mapState.isAttack,
-          model: svgHeightModel,
-          canonicalOrigin: viewConeAgent.position +
-              coordinateSystem.virtualOffsetToWorld(
-                storedAgentAnchor,
+                reflectionOffset: Offset.zero,
+                isAttack: mapInfo!.isAttack,
               ),
-          rotation: coordinateSystem.rotationForSide(
-            viewConeAgent.rotation,
-            isAttack: mapState.isAttack,
-          ),
-          coneAngleDegrees:
-              UtilityData.getViewConeAngle(viewConeAgent.presetType),
-          lengthVirtual: viewConeAgent.length,
-          visionElevationCm: viewConeAgent.visionElevation,
-          blockers: SightBlockersScope.of(context),
-        ),
-      if (canInteract && viewConeAgent != null)
-        ShadContextMenuItem(
-          leading: const Icon(LucideIcons.unlink, size: 16),
-          child: Text(l10n.agentMenuDetachViewCone),
-          onPressed: () => detachFromAgent(ref.read, viewConeAgent),
-        ),
-      if (canInteract && viewConeAgent != null)
-        ShadContextMenuItem(
-          leading: const Icon(LucideIcons.eyeOff, size: 16),
-          child: Text(l10n.agentMenuRemoveViewCone),
-          onPressed: () {
-            ref.read(actionProvider.notifier).performTransaction(
-              groups: const [ActionGroup.agent],
-              mutation: () {
-                ref
-                    .read(agentProvider.notifier)
-                    .convertViewConeAgentToPlain(id: viewConeAgent.id);
-              },
+              isAttack: mapInfo.isAttack,
             );
-          },
-        ),
-      if (canInteract && circleAgent != null)
-        ShadContextMenuItem(
-          leading: const Icon(LucideIcons.unlink, size: 16),
-          child: Text(l10n.agentMenuDetachCircle),
-          onPressed: () => detachFromAgent(ref.read, circleAgent),
-        ),
-      if (canInteract && circleAgent != null)
-        ShadContextMenuItem(
-          leading: const Icon(LucideIcons.circleOff, size: 16),
-          child: Text(l10n.agentMenuRemoveCircle),
-          onPressed: () {
-            ref.read(actionProvider.notifier).performTransaction(
-              groups: const [ActionGroup.agent],
-              mutation: () {
-                ref
-                    .read(agentProvider.notifier)
-                    .convertCircleAgentToPlain(id: circleAgent.id);
-              },
-            );
-          },
-        ),
-      if (canInteract &&
-          lineUpId == null &&
-          plainAgent != null &&
-          plainAgent.id.isNotEmpty)
-        ShadContextMenuItem(
-          leading: const Icon(LucideIcons.plus, size: 16),
-          child: Text(l10n.agentMenuCreateLineup),
-          onPressed: () {
-            ref.read(abilityBarProvider.notifier).updateData(agent);
-            final lineUps = ref.read(lineUpProvider.notifier);
-            lineUps.startFresh();
-            lineUps.setDraftAgent(plainAgent);
-            ref
-                .read(interactionStateProvider.notifier)
-                .update(InteractionState.lineUpPlacing);
-          },
-        ),
-      if (canInteract &&
-          (placedAgentNode != null ||
-              lineUpId != null ||
-              onWeaponSelected != null))
-        ...buildAgentWeaponMenu(
-          l10n: l10n,
-          selectedWeapon: weapon,
-          onSelected: (selectedWeapon) {
-            if (onWeaponSelected != null) {
-              onWeaponSelected!(selectedWeapon);
-            } else if (lineUpId != null) {
-              ref.read(lineUpProvider.notifier).setOriginWeapon(
-                    lineUpId!,
-                    selectedWeapon,
-                  );
-            } else if (id != null) {
-              ref.read(agentProvider.notifier).setWeapon(id!, selectedWeapon);
-            }
-          },
-        ),
-      ...captionItems,
-      ...adjacentPageCopyItems,
-      if (placedAgentNode != null)
-        ShadContextMenuItem(
-          leading: Icon(
-            LucideIcons.trash2,
-            size: 16,
-            color: Settings.tacticalVioletTheme.destructive,
+      final adjacentPageCopyItems = !canInteract
+          ? const <ShadContextMenuItem>[]
+          : lineUpId != null
+              ? buildLineUpAdjacentPageCopyMenuItems(ref, {
+                  for (final link in ref
+                      .read(lineUpProvider.notifier)
+                      .linksFromOrigin(lineUpId!))
+                    link.id,
+                })
+              : placedAgentNode != null
+                  ? buildAdjacentPageCopyMenuItems(ref, placedAgentNode.id)
+                  : const <ShadContextMenuItem>[];
+      final captionItems = canInteract && placedAgentNode != null
+          ? buildCaptionMenuItems(context, ref, placedAgentNode.id)
+          : const <ShadContextMenuItem>[];
+      final hasContextMenuItemsBelow = canInteract &&
+          (lineUpId != null || isLineUpDraft || placedAgentNode != null);
+      final l10n = context.l10n;
+      return <ShadContextMenuItem>[
+        if (canInteract)
+          ShadContextMenuItem.raw(
+            variant: ShadContextMenuItemVariant.primary,
+            height: _agentQuickActionSize,
+            closeOnTap: false,
+            padding: hasContextMenuItemsBelow
+                ? const EdgeInsets.only(bottom: _agentQuickActionGap)
+                : EdgeInsets.zero,
+            insetPadding: EdgeInsets.zero,
+            backgroundColor: Colors.transparent,
+            selectedBackgroundColor: Colors.transparent,
+            child: _AgentAbilityContextMenuRow(
+              agent: agent,
+              isAlly: isAlly,
+              mapScale: mapScale,
+            ),
           ),
-          child: Text(l10n.commonDelete),
-          onPressed: () => deleteAgentFromMenu(ref, placedAgentNode.id),
-        ),
-    ];
+        if (canInteract && lineUpId != null)
+          ShadContextMenuItem(
+            leading: const Icon(LucideIcons.plus, size: 16),
+            child: Text(l10n.agentMenuAddLineup),
+            onPressed: () {
+              if (!ensureFeatureAvailable(ref, PlatformFeature.addLineups)) {
+                return;
+              }
+              final origin =
+                  ref.read(lineUpProvider.notifier).originById(lineUpId!);
+              if (origin == null) return;
+              ref
+                  .read(abilityBarProvider.notifier)
+                  .updateData(AgentData.agents[origin.agent.type]!);
+              ref.read(lineUpProvider.notifier).startFromOrigin(lineUpId!);
+              ref
+                  .read(interactionStateProvider.notifier)
+                  .update(InteractionState.lineUpPlacing);
+            },
+          ),
+        if (canInteract && lineUpId != null)
+          ShadContextMenuItem(
+            leading: const Icon(LucideIcons.move, size: 16),
+            child: Text(l10n.agentMenuEditPlacement),
+            onPressed: () {
+              final links =
+                  ref.read(lineUpProvider.notifier).linksFromOrigin(lineUpId!);
+              if (links.isEmpty) return;
+              ref
+                  .read(interactionStateProvider.notifier)
+                  .editLineUpPlacement(links.first.id);
+            },
+          ),
+        if (canInteract && lineUpId != null)
+          ShadContextMenuItem(
+            leading: Icon(
+              LucideIcons.trash2,
+              size: 16,
+              color: Settings.tacticalVioletTheme.destructive,
+            ),
+            child: Text(l10n.agentMenuDeleteOrigin),
+            onPressed: () {
+              ref.read(lineUpProvider.notifier).deleteOrigin(lineUpId!);
+            },
+          ),
+        if (canInteract && viewConeAgent != null)
+          if (svgHeightModel != null && svgHeightOrigin != null)
+            buildSvgHeightElevationMenuItem(
+              l10n: l10n,
+              model: svgHeightModel,
+              origin: svgHeightOrigin,
+              selectedElevationCm: viewConeAgent.visionElevation,
+              onChanged: (elevation) =>
+                  ref.read(agentProvider.notifier).updateViewConeElevation(
+                        id: viewConeAgent.id,
+                        elevation: elevation,
+                      ),
+            ),
+        if (canInteract && viewConeAgent != null && mapInfo != null)
+          buildSightlineReportMenuItem(
+            l10n: l10n,
+            map: mapInfo.currentMap,
+            isAttack: mapInfo.isAttack,
+            model: svgHeightModel,
+            canonicalOrigin: viewConeAgent.position +
+                coordinateSystem.virtualOffsetToWorld(
+                  storedAgentAnchor,
+                ),
+            rotation: coordinateSystem.rotationForSide(
+              viewConeAgent.rotation,
+              isAttack: mapInfo.isAttack,
+            ),
+            coneAngleDegrees:
+                UtilityData.getViewConeAngle(viewConeAgent.presetType),
+            lengthVirtual: viewConeAgent.length,
+            visionElevationCm: viewConeAgent.visionElevation,
+            blockers: SightBlockersScope.of(context),
+          ),
+        if (canInteract && viewConeAgent != null)
+          ShadContextMenuItem(
+            leading: const Icon(LucideIcons.unlink, size: 16),
+            child: Text(l10n.agentMenuDetachViewCone),
+            onPressed: () => detachFromAgent(ref.read, viewConeAgent),
+          ),
+        if (canInteract && viewConeAgent != null)
+          ShadContextMenuItem(
+            leading: const Icon(LucideIcons.eyeOff, size: 16),
+            child: Text(l10n.agentMenuRemoveViewCone),
+            onPressed: () {
+              ref.read(actionProvider.notifier).performTransaction(
+                groups: const [ActionGroup.agent],
+                mutation: () {
+                  ref
+                      .read(agentProvider.notifier)
+                      .convertViewConeAgentToPlain(id: viewConeAgent.id);
+                },
+              );
+            },
+          ),
+        if (canInteract && circleAgent != null)
+          ShadContextMenuItem(
+            leading: const Icon(LucideIcons.unlink, size: 16),
+            child: Text(l10n.agentMenuDetachCircle),
+            onPressed: () => detachFromAgent(ref.read, circleAgent),
+          ),
+        if (canInteract && circleAgent != null)
+          ShadContextMenuItem(
+            leading: const Icon(LucideIcons.circleOff, size: 16),
+            child: Text(l10n.agentMenuRemoveCircle),
+            onPressed: () {
+              ref.read(actionProvider.notifier).performTransaction(
+                groups: const [ActionGroup.agent],
+                mutation: () {
+                  ref
+                      .read(agentProvider.notifier)
+                      .convertCircleAgentToPlain(id: circleAgent.id);
+                },
+              );
+            },
+          ),
+        if (canInteract &&
+            lineUpId == null &&
+            plainAgent != null &&
+            plainAgent.id.isNotEmpty)
+          ShadContextMenuItem(
+            leading: const Icon(LucideIcons.plus, size: 16),
+            child: Text(l10n.agentMenuCreateLineup),
+            onPressed: () {
+              ref.read(abilityBarProvider.notifier).updateData(agent);
+              final lineUps = ref.read(lineUpProvider.notifier);
+              lineUps.startFresh();
+              lineUps.setDraftAgent(plainAgent);
+              ref
+                  .read(interactionStateProvider.notifier)
+                  .update(InteractionState.lineUpPlacing);
+            },
+          ),
+        if (canInteract &&
+            (placedAgentNode != null ||
+                lineUpId != null ||
+                onWeaponSelected != null))
+          ...buildAgentWeaponMenu(
+            l10n: l10n,
+            selectedWeapon: weapon,
+            onSelected: (selectedWeapon) {
+              if (onWeaponSelected != null) {
+                onWeaponSelected!(selectedWeapon);
+              } else if (lineUpId != null) {
+                ref.read(lineUpProvider.notifier).setOriginWeapon(
+                      lineUpId!,
+                      selectedWeapon,
+                    );
+              } else if (id != null) {
+                ref.read(agentProvider.notifier).setWeapon(id!, selectedWeapon);
+              }
+            },
+          ),
+        ...captionItems,
+        ...adjacentPageCopyItems,
+        if (placedAgentNode != null)
+          ShadContextMenuItem(
+            leading: Icon(
+              LucideIcons.trash2,
+              size: 16,
+              color: Settings.tacticalVioletTheme.destructive,
+            ),
+            child: Text(l10n.commonDelete),
+            onPressed: () => deleteAgentFromMenu(ref, placedAgentNode.id),
+          ),
+      ];
+    }
 
     Widget agentCard;
     // Use Ink + InkWell so the ripple shows on top of the background
@@ -535,7 +543,7 @@ class AgentWidget extends ConsumerWidget {
       lineUpOriginId: lineUpId,
       cursor: SystemMouseCursors.click,
       deleteTarget: deleteTarget,
-      contextMenuItems: contextMenuItems.isEmpty ? null : contextMenuItems,
+      contextMenuItems: contextMenuItems,
       child: agentCard,
     );
   }

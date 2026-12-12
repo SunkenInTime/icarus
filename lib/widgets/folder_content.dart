@@ -712,16 +712,10 @@ class FolderContent extends ConsumerWidget {
                     mainAxisExtent: folderCardHeight,
                     mainAxisSpacing: 14,
                   ),
-                  delegate: SliverChildListDelegate.fixed(
-                    [
-                      for (final row in folders)
-                        FolderCard(
-                          key: ValueKey(row.id),
-                          data: row.card,
-                          store: row.store,
-                          cloudRole: row.cloudRole,
-                        ),
-                    ],
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) => _folderCard(folders[index]),
+                    childCount: folders.length,
+                    findChildIndexCallback: indexOfRow(folders, (r) => r.id),
                   ),
                 ),
               ),
@@ -733,18 +727,10 @@ class FolderContent extends ConsumerWidget {
                     crossAxisCount: crossAxisCount,
                     mainAxisExtent: strategyTileGridMainAxisExtent,
                   ),
-                  delegate: SliverChildListDelegate.fixed(
-                    [
-                      for (final row in strategies)
-                        if (row.local case final local?)
-                          StrategyTile.local(
-                            key: ValueKey(row.id),
-                            localStrategy: local,
-                            showDeviceBadge: row.showDeviceBadge,
-                          )
-                        else
-                          _cloudTile(row.cloud!),
-                    ],
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) => _strategyTile(strategies[index]),
+                    childCount: strategies.length,
+                    findChildIndexCallback: indexOfRow(strategies, (r) => r.id),
                   ),
                 ),
               ),
@@ -799,11 +785,25 @@ class FolderContent extends ConsumerWidget {
     );
   }
 
-  Widget _cloudTile(CloudStrategyEntry entry) {
-    final caps = StrategyCapabilities.fromCloudRole(entry.role);
+  Widget _folderCard(LibraryFolderRow row) => FolderCard(
+        key: ValueKey(row.id),
+        data: row.card,
+        store: row.store,
+        cloudRole: row.cloudRole,
+      );
+
+  Widget _strategyTile(LibraryStrategyRow row) {
+    if (row.local case final local?) {
+      return StrategyTile.local(
+        key: ValueKey(row.id),
+        localStrategy: local,
+        showDeviceBadge: row.showDeviceBadge,
+      );
+    }
+    final caps = StrategyCapabilities.fromCloudRole(row.cloud!.role);
     return StrategyTile.cloud(
-      key: ValueKey(entry.strategy.id),
-      cloudStrategy: entry,
+      key: ValueKey(row.id),
+      cloudStrategy: row.cloud!,
       canRename: caps.canRenameStrategy,
       canDuplicate: caps.canDuplicateStrategy,
       canDelete: caps.canDeleteStrategy,
