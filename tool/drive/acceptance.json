@@ -6,6 +6,7 @@
     "paste-on-canvas": "the clipboard step puts a picture on the Windows clipboard",
     "paste-while-busy": "the clipboard step puts a picture on the Windows clipboard",
     "captions-write-in-place": "it waits for a helper to type into the app",
+    "cloud-store-send-web-tab-second": "it is the second browser tab of the web two-tab handover run, waiting on another tab holding the store",
     "spawn-barriers-all-maps": "growing the window to 2400x1350 crashes the Linux engine",
     "door-old-build-1-new": "stage 1 of the old-build compatibility chain whose later stages run only on Windows against a released build",
     "door-old-build-2-old": "it opens the library in a released build, which is built for Windows",
@@ -102,7 +103,8 @@
     "wall-old-build-2-old": "it opens the library in the released build before this one, which this run does not have",
     "wall-old-build-3-new": "it follows wall-old-build-2-old",
     "first-frame": "every driver run already logs FIRSTFRAME before step 1; run explicitly when benchmarking startup",
-    "captions-write-in-place": "it waits for a helper to type into the app"
+    "captions-write-in-place": "it waits for a helper to type into the app",
+    "cloud-store-send-web-tab-second": "it is the second browser tab of the web two-tab handover run, waiting on another tab holding the store"
   },
   "closesTheApp": [
     "close-with-unsaved-local",
