@@ -267,9 +267,9 @@ class _FolderCardState extends ConsumerState<FolderCard>
 
   @override
   Widget build(BuildContext context) {
-    final pinned = ref.watch(pinnedItemsProvider);
     final id = _folder.id;
-    final isPinned = pinned.containsKey(id);
+    final isPinned =
+        ref.watch(pinnedItemsProvider.select((pins) => pins.containsKey(id)));
     _isMovingToCloud = !_isCloud &&
         !widget.isDemo &&
         ref.watch(movingToCloudProvider.select((ids) => ids.contains(id)));
@@ -289,6 +289,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
       return true;
     }, onMove: (details) {
       final item = details.data;
+      final pinned = ref.read(pinnedItemsProvider);
       final nextSide =
           _isPinnedFolderReorderCandidate(item, pinned, id, isPinned)
               ? resolveDropInsertionSide(
@@ -308,6 +309,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
     }, onAcceptWithDetails: (details) async {
       if (widget.isDemo) return;
       final item = details.data;
+      final pinned = ref.read(pinnedItemsProvider);
       if (item is FolderItem &&
           item.folder.id != id &&
           isPinned &&
@@ -359,6 +361,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
             );
       }
     }, builder: (context, candidateData, rejectedData) {
+      final pinned = ref.read(pinnedItemsProvider);
       final isPinnedDropTarget = candidateData.any(
         (item) =>
             item is FolderItem &&
@@ -369,6 +372,15 @@ class _FolderCardState extends ConsumerState<FolderCard>
       final isDropTarget = candidateData.isNotEmpty;
       final isMoveIntoFolderTarget = isDropTarget && !isPinnedDropTarget;
       _syncOpenState(isDropTarget: isMoveIntoFolderTarget);
+      final menuItems = _buildMenuItems(isPinned: isPinned);
+      final dropSide = _pinnedDropSide;
+      final slotKey = dropSide == null
+          ? null
+          : dropInsertionSlotKey(
+              itemId: id,
+              side: dropSide,
+              pinnedOrder: pinnedIdsInManualOrder(pinned),
+            );
 
       return AnimatedOpacity(
         duration: const Duration(milliseconds: 200),
@@ -404,7 +416,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
                 cursor: SystemMouseCursors.click,
                 child: ContextMenuRegion(
                   controller: _rightClickMenuController,
-                  items: _buildMenuItems(isPinned: isPinned),
+                  items: menuItems,
                   child: GestureDetector(
                     onTap: () {
                       if (widget.isDemo) return;
@@ -415,15 +427,11 @@ class _FolderCardState extends ConsumerState<FolderCard>
                     },
                     child: AnimatedBuilder(
                       animation: _open,
-                      builder: (context, _) {
-                        final dropSide = _pinnedDropSide;
-                        final slotKey = dropSide == null
-                            ? null
-                            : dropInsertionSlotKey(
-                                itemId: id,
-                                side: dropSide,
-                                pinnedOrder: pinnedIdsInManualOrder(pinned),
-                              );
+                      child: _buildFolderLabel(
+                        isPinned: isPinned,
+                        menuItems: menuItems,
+                      ),
+                      builder: (context, label) {
                         return Transform.scale(
                           scale:
                               isPinnedDropTarget ? 1 : 1 + 0.015 * _open.value,
@@ -432,7 +440,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
                             children: [
                               _buildFolderBody(
                                 isMoveIntoFolderTarget: isMoveIntoFolderTarget,
-                                isPinned: isPinned,
+                                label: label!,
                               ),
                               if (dropSide != null && slotKey != null)
                                 Positioned.fill(
@@ -476,9 +484,26 @@ class _FolderCardState extends ConsumerState<FolderCard>
     }
   }
 
+  Widget _buildFolderLabel({
+    required bool isPinned,
+    required List<ShadContextMenuItem> menuItems,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        _buildNameRow(isPinned: isPinned, menuItems: menuItems),
+        Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: _buildFooterRow(),
+        ),
+      ],
+    );
+  }
+
   Widget _buildFolderBody({
     required bool isMoveIntoFolderTarget,
-    required bool isPinned,
+    required Widget label,
   }) {
     final t = _open.value;
     final borderColor = isMoveIntoFolderTarget
@@ -503,9 +528,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
               ),
             ),
           ),
-
           ..._buildMapPeeks(t),
-
           Positioned(
             left: 0,
             right: 0,
@@ -529,17 +552,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
                   ],
                 ),
                 padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    _buildNameRow(isPinned),
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: _buildFooterRow(),
-                    ),
-                  ],
-                ),
+                child: label,
               ),
             ),
           ),
@@ -608,7 +621,10 @@ class _FolderCardState extends ConsumerState<FolderCard>
     ];
   }
 
-  Widget _buildNameRow(bool isPinned) {
+  Widget _buildNameRow({
+    required bool isPinned,
+    required List<ShadContextMenuItem> menuItems,
+  }) {
     return Row(
       children: [
         FolderIconView(
@@ -635,7 +651,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
             size: 13,
           ),
         ],
-        _buildMenuButton(isPinned: isPinned),
+        _buildMenuButton(menuItems),
       ],
     );
   }
@@ -704,13 +720,13 @@ class _FolderCardState extends ConsumerState<FolderCard>
     );
   }
 
-  Widget _buildMenuButton({required bool isPinned}) {
+  Widget _buildMenuButton(List<ShadContextMenuItem> menuItems) {
     final backgroundAlpha = _isMenuButtonHovered ? 0.16 : 0.04;
     final iconAlpha = _isMenuButtonHovered ? 0.96 : 0.74;
 
     return ContextMenuRegion(
       controller: _contextMenuController,
-      items: _buildMenuItems(isPinned: isPinned),
+      items: menuItems,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _isMenuButtonHovered = true),

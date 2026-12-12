@@ -200,9 +200,10 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
   @override
   Widget build(BuildContext context) {
     final viewData = _viewData;
-    final pinned = ref.watch(pinnedItemsProvider);
     final id = _strategyId;
-    final isPinned = pinned.containsKey(id);
+    final isPinned =
+        ref.watch(pinnedItemsProvider.select((pins) => pins.containsKey(id)));
+    final menuItems = _buildMenuItems(isPinned: isPinned);
     // Moving to the cloud, it can't be opened, changed or moved elsewhere.
     final isMoving = !_isCloud &&
         ref.watch(movingToCloudProvider.select((ids) => ids.contains(id)));
@@ -219,14 +220,14 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
         return item is StrategyItem &&
             item.strategyId != id &&
             isPinned &&
-            pinned.containsKey(item.strategyId);
+            ref.read(pinnedItemsProvider).containsKey(item.strategyId);
       },
       onMove: (details) {
         final item = details.data;
         final nextSide = item is StrategyItem &&
                 item.strategyId != id &&
                 isPinned &&
-                pinned.containsKey(item.strategyId)
+                ref.read(pinnedItemsProvider).containsKey(item.strategyId)
             ? resolveDropInsertionSide(
                 context: context,
                 globalOffset: details.offset,
@@ -265,6 +266,7 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
             );
       },
       builder: (context, candidateData, rejectedData) {
+        final pinned = ref.read(pinnedItemsProvider);
         final isPinDropTarget = candidateData.any(
           (item) =>
               item is StrategyItem &&
@@ -299,7 +301,7 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
                 absorbing: _isLoading || isMoving,
                 child: ContextMenuRegion(
                   controller: _rightClickMenuController,
-                  items: _buildMenuItems(),
+                  items: menuItems,
                   child: GestureDetector(
                     onTap: () => _openStrategy(context),
                     child: Builder(
@@ -398,7 +400,7 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
                                 padding: const EdgeInsets.all(16),
                                 child: ContextMenuRegion(
                                   controller: _menuButtonController,
-                                  items: _buildMenuItems(),
+                                  items: menuItems,
                                   child: Listener(
                                     onPointerDown: (_) {
                                       _menuButtonWasOpenOnPointerDown =
@@ -458,11 +460,9 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
         ref.read(cloudLibraryShowsCopyProvider),
       );
 
-  List<ShadContextMenuItem> _buildMenuItems() {
+  List<ShadContextMenuItem> _buildMenuItems({required bool isPinned}) {
     final l10n = context.l10n;
-    final pinned = ref.watch(pinnedItemsProvider);
     final id = _strategyId;
-    final isPinned = pinned.containsKey(id);
     return [
       ShadContextMenuItem(
         leading: Icon(isPinned ? LucideIcons.pinOff : LucideIcons.pin),

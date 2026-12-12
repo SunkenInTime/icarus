@@ -51,11 +51,11 @@ class _HoverDotGridState extends ConsumerState<HoverDotGrid>
   late final Ticker _ticker;
 
   // Eased state (what the shader sees) vs targets (raw input).
-  Offset _mouse = Offset.zero;
+  final _glow = _Glow();
   Offset _mouseTarget = Offset.zero;
-  double _hover = 0;
   double _hoverTarget = 0;
   bool _hasEverHovered = false;
+  bool _routeIsCurrent = true;
   Duration _lastTick = Duration.zero;
 
   @override
@@ -73,20 +73,28 @@ class _HoverDotGridState extends ConsumerState<HoverDotGrid>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _routeIsCurrent = ModalRoute.isCurrentOf(context) ?? true;
+    if (!_routeIsCurrent) _onExit();
+  }
+
+  @override
   void dispose() {
     GestureBinding.instance.pointerRouter
         .removeGlobalRoute(_handleGlobalPointer);
     _ticker.dispose();
+    _glow.dispose();
     _shader?.dispose();
     super.dispose();
   }
 
   void _handleGlobalPointer(PointerEvent event) {
-    if (event.kind != PointerDeviceKind.mouse) return;
+    if (event.kind != PointerDeviceKind.mouse || !_routeIsCurrent) return;
     // A hidden grid has no glow to animate. Drop any glow at once, so
     // turning the dots back on doesn't show it at a stale spot.
     if (ref.read(appPreferencesProvider).backgroundDotOpacity <= 0) {
-      _hover = 0;
+      _glow.hover = 0;
       _hoverTarget = 0;
       return;
     }
@@ -126,18 +134,16 @@ class _HoverDotGridState extends ConsumerState<HoverDotGrid>
     final posLerp = 1 - math.exp(-dt * 10);
     final hoverLerp = 1 - math.exp(-dt * 6);
 
-    setState(() {
-      _mouse = Offset.lerp(_mouse, _mouseTarget, posLerp)!;
-      _hover += (_hoverTarget - _hover) * hoverLerp;
-    });
-
-    final settled = (_mouse - _mouseTarget).distanceSquared < 0.05 &&
-        (_hoverTarget - _hover).abs() < 0.004;
+    final mouse = Offset.lerp(_glow.mouse, _mouseTarget, posLerp)!;
+    final hover = _glow.hover + (_hoverTarget - _glow.hover) * hoverLerp;
+    final settled = (mouse - _mouseTarget).distanceSquared < 0.05 &&
+        (_hoverTarget - hover).abs() < 0.004;
     if (settled) {
-      _mouse = _mouseTarget;
-      _hover = _hoverTarget;
+      _glow.move(_mouseTarget, _hoverTarget);
       _ticker.stop();
       _lastTick = Duration.zero;
+    } else {
+      _glow.move(mouse, hover);
     }
   }
 
@@ -153,7 +159,7 @@ class _HoverDotGridState extends ConsumerState<HoverDotGrid>
     if (!_hasEverHovered) {
       // Don't sweep in from (0,0) on first contact.
       _hasEverHovered = true;
-      _mouse = _mouseTarget;
+      _glow.mouse = _mouseTarget;
     }
     _hoverTarget = 1;
     _ensureTicking();
@@ -179,37 +185,49 @@ class _HoverDotGridState extends ConsumerState<HoverDotGrid>
     final glowColor = widget.glowColor ??
         Settings.tacticalVioletTheme.foreground.withValues(alpha: 0.45);
 
-    return CustomPaint(
-      size: Size.infinite,
-      painter: _HoverDotGridPainter(
-        shader: shader,
-        mouse: _mouse,
-        hover: _hover,
-        spacing: widget.spacing,
-        dotRadius: widget.dotRadius,
-        glowRadius: widget.glowRadius,
-        baseColor: baseColor.withValues(alpha: baseColor.a * opacity),
-        glowColor: glowColor.withValues(alpha: glowColor.a * opacity),
+    return RepaintBoundary(
+      child: CustomPaint(
+        size: Size.infinite,
+        painter: _HoverDotGridPainter(
+          shader: shader,
+          glow: _glow,
+          spacing: widget.spacing,
+          dotRadius: widget.dotRadius,
+          glowRadius: widget.glowRadius,
+          baseColor: baseColor.withValues(alpha: baseColor.a * opacity),
+          glowColor: glowColor.withValues(alpha: glowColor.a * opacity),
+        ),
       ),
     );
+  }
+}
+
+class _Glow extends ChangeNotifier {
+  Offset mouse = Offset.zero;
+  double hover = 0;
+
+  void move(Offset mouse, double hover) {
+    this.mouse = mouse;
+    this.hover = hover;
+    notifyListeners();
   }
 }
 
 class _HoverDotGridPainter extends CustomPainter {
   _HoverDotGridPainter({
     required this.shader,
-    required this.mouse,
-    required this.hover,
+    required this.glow,
     required this.spacing,
     required this.dotRadius,
     required this.glowRadius,
     required this.baseColor,
     required this.glowColor,
-  });
+  }) : super(repaint: glow);
 
   final ui.FragmentShader shader;
-  final Offset mouse;
-  final double hover;
+  final _Glow glow;
+  Offset get mouse => glow.mouse;
+  double get hover => glow.hover;
   final double spacing;
   final double dotRadius;
   final double glowRadius;
@@ -244,8 +262,7 @@ class _HoverDotGridPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_HoverDotGridPainter oldDelegate) {
-    return oldDelegate.mouse != mouse ||
-        oldDelegate.hover != hover ||
+    return oldDelegate.glow != glow ||
         oldDelegate.spacing != spacing ||
         oldDelegate.dotRadius != dotRadius ||
         oldDelegate.glowRadius != glowRadius ||
