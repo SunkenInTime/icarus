@@ -22,6 +22,7 @@ import '../widgets/pages_bar_undo_delete_cases.dart' as c_18;
 import '../widgets/post_await_ref_guard_cases.dart' as c_34;
 import '../widgets/post_to_community_sync_cases.dart' as c_19;
 import '../widgets/press_scale_cases.dart' as c_20;
+import '../widgets/profile_library_settings_cases.dart' as c_35;
 import '../widgets/recently_deleted_dialog_cases.dart' as c_21;
 import '../widgets/rename_strategy_dialog_cases.dart' as c_22;
 import '../widgets/settings_marker_size_undo_cases.dart' as c_23;
@@ -59,6 +60,7 @@ void main() {
   suiteGroup('post_await_ref_guard', c_34.main);
   suiteGroup('post_to_community_sync', c_19.main);
   suiteGroup('press_scale', c_20.main);
+  suiteGroup('profile_library_settings', c_35.main);
   suiteGroup('recently_deleted_dialog', c_21.main);
   suiteGroup('rename_strategy_dialog', c_22.main);
   suiteGroup('settings_marker_size_undo', c_23.main);

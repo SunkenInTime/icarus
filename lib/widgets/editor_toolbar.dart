@@ -132,12 +132,7 @@ class _EditorToolbarState extends ConsumerState<EditorToolbar> {
                 EditorToolbarButton(
                   style: style,
                   tooltip: l10n.editorToolbarSettings,
-                  onPressed: () {
-                    showShadDialog(
-                      context: context,
-                      builder: (context) => const SettingsTab(),
-                    );
-                  },
+                  onPressed: () => showSettingsDialog(context),
                   icon: const Icon(LucideIcons.settings200),
                 ),
               ],

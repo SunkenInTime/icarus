@@ -19,6 +19,7 @@ import 'package:icarus/widgets/community/community_review.dart';
 import 'package:icarus/widgets/dialogs/auth/auth_dialog.dart';
 import 'package:icarus/widgets/dialogs/share_links_dialog.dart';
 import 'package:icarus/widgets/replay/replay_library_content.dart';
+import 'package:icarus/widgets/settings_tab.dart';
 import 'package:icarus/widgets/strip_status_icons.dart';
 import 'package:icarus/widgets/web_beta_tag.dart';
 import 'package:icarus/widgets/window_chrome.dart';
@@ -176,6 +177,7 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
             ),
           ),
           const WhatsNewIcon(),
+          _buildSignedOutSettings(),
           const SizedBox(width: 4),
           if (tab == LibraryTab.replays) ...[
             _buildAddReplayButton(),
@@ -339,6 +341,7 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
         : Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
+              _buildSignedOutSettings(size: _phoneControlHeight),
               if (canSearch) ...[
                 ShadIconButton.ghost(
                   key: const ValueKey('library-search-open'),
@@ -664,6 +667,26 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
     );
   }
 
+  Widget _buildSignedOutSettings({double size = _controlHeight}) {
+    final auth = ref.watch(authProvider);
+    if (auth.isLoading || auth.isAuthenticated) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Tooltip(
+        message: context.l10n.settingsTitle,
+        child: ShadIconButton.ghost(
+          key: const ValueKey('library-account-settings'),
+          width: size,
+          height: size,
+          foregroundColor: Settings.tacticalVioletTheme.mutedForeground,
+          onPressed: () => showSettingsDialog(context),
+          icon:
+              Icon(LucideIcons.settings, size: size > _controlHeight ? 18 : 16),
+        ),
+      ),
+    );
+  }
+
   Widget _buildAccount({double size = _controlHeight}) {
     final auth = ref.watch(authProvider);
     final l10n = context.l10n;
@@ -716,22 +739,34 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
                 children: [
                   Text(
                     auth.displayName(l10n),
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+                    style: ShadTheme.of(context).textTheme.small.copyWith(
+                          color: Settings.tacticalVioletTheme.foreground,
+                          fontWeight: FontWeight.w600,
+                        ),
                     overflow: TextOverflow.ellipsis,
                   ),
-                  if (auth.user?.email case final email?)
+                  if (auth.user?.email case final email?
+                      when email != auth.displayName(l10n))
                     Text(
                       email,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Settings.tacticalVioletTheme.mutedForeground,
-                      ),
+                      style: ShadTheme.of(context).textTheme.small.copyWith(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w400,
+                            color: Settings.tacticalVioletTheme.mutedForeground,
+                          ),
                       overflow: TextOverflow.ellipsis,
                     ),
                 ],
               ),
             ),
             const _MenuDivider(),
+            _MenuItem(
+              menu: _accountController,
+              key: const ValueKey('library-account-settings'),
+              icon: LucideIcons.settings,
+              label: l10n.settingsTitle,
+              onPressed: () => showSettingsDialog(context),
+            ),
             _MenuItem(
               menu: _accountController,
               icon: LucideIcons.logOut,

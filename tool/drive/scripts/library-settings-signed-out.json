@@ -1,0 +1,20 @@
+[
+  {"waitAppReady": 60},
+  {"tapIcon": "x", "optional": true},
+  {"resize": [1280, 760]},
+  {"waitStill": 5},
+  {"shot": "{out}/1-strip.png"},
+  {"tapKey": "library-account-settings"},
+  {"waitStill": 5},
+  {"expectText": "Not signed in", "count": 1},
+  {"shot": "{out}/3-settings-profile.png"},
+  {"tapText": "Map theme"},
+  {"waitStill": 5},
+  {"shot": "{out}/4-settings-map-theme.png"},
+  {"key": "escape"},
+  {"waitStill": 5},
+  {"tapKey": "library-account-action"},
+  {"waitStill": 5},
+  {"shot": "{out}/5-log-in.png"},
+  {"exit": 1}
+]
