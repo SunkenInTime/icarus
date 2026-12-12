@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' as repro_io;
 import 'dart:developer' as developer;
 import 'dart:ui' show PlatformDispatcher;
 
@@ -260,6 +261,9 @@ Future<void> main(List<String> args) async {
           publishSecondInstanceArgs(args);
         },
       );
+      final reproStall = repro_io.Platform.environment['ICARUS_REPRO_STALL'];
+      if (reproStall == 'hang') await Completer<void>().future;
+      if (reproStall == 'throw') throw StateError('repro: startup threw');
 
       _startup.step('hive');
       String? hiveDirectoryPath;
