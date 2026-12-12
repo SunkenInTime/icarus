@@ -3,9 +3,9 @@ param(
     [string]$ReleaseCandidateInstaller,
     # The last stable desktop release: the build users upgrade from, and the
     # one a rollback reinstalls.
-    [string]$PublicInstallerUrl = "https://github.com/SunkenInTime/icarus/releases/download/desktop-stable-v4.6.3%2B103/icarus-setup.exe",
-    [string]$PublicInstallerSha256 = "356196e515ccab61c547c065dbe8fc93003865ac90c15239d10b318a03055079",
-    [string]$PublicVersion = "4.6.3",
+    [string]$PublicInstallerUrl = "https://github.com/SunkenInTime/icarus/releases/download/desktop-stable-v5.2.1%2B112/icarus-setup.exe",
+    [string]$PublicInstallerSha256 = "2a41651d9709ab641a0c6cf2bf5a35bde82e95ee06fd5ab2e5b1b1f754b421ef",
+    [string]$PublicVersion = "5.2.1",
     [string]$ReleaseCandidateVersion = "",
     [string]$PublicFixtureUrl = "https://raw.githubusercontent.com/SunkenInTime/icarus/fddec2b0b6163cf3962863db18ab0f06ea467773/base-test.ica",
     [string]$PublicFixtureSha256 = "166eb3ad31a19aca418081dc3ba949aedbf12b5049cd007fda410814a03b0b1a",
@@ -31,6 +31,7 @@ $releaseCandidateInstallerPath = if ([System.IO.Path]::IsPathRooted($ReleaseCand
 $installedExe = $null
 $supportDir = Join-Path $env:APPDATA "xyz.icarus-strats\icarus"
 $strategyBox = Join-Path $supportDir "strategy_box.hive"
+$libraryStoreDir = Join-Path $supportDir "library_store"
 $testRoot = Join-Path $env:RUNNER_TEMP "icarus-online-beta-windows-smoke"
 $publicInstaller = Join-Path $testRoot "icarus-setup-$PublicVersion.exe"
 $fixtureFullPath = Join-Path $testRoot "base-test-v35.ica"
@@ -410,10 +411,20 @@ function Remove-SupportDir {
 
 function Wait-ForStrategyLibrary {
     $deadline = (Get-Date).AddSeconds(30)
+    $lastLength = -1
+    $steadySince = $null
     while ((Get-Date) -lt $deadline) {
-        if ((Test-Path $strategyBox -PathType Leaf) -and (Get-Item $strategyBox).Length -gt 0) {
-            return
+        $length = if (Test-Path $strategyBox -PathType Leaf) { (Get-Item $strategyBox).Length } else { 0 }
+        if ($length -gt 0 -and $length -eq $lastLength) {
+            if ($null -eq $steadySince) {
+                $steadySince = Get-Date
+            } elseif (((Get-Date) - $steadySince).TotalSeconds -ge 2) {
+                return
+            }
+        } else {
+            $steadySince = $null
         }
+        $lastLength = $length
         Start-Sleep -Milliseconds 500
     }
     throw "The public build did not import the legacy .ica fixture into $strategyBox"
@@ -433,19 +444,48 @@ function Get-StrategyLibraryEvidence {
     }
 }
 
-function Invoke-LibraryProbe {
-    param([Parameter(Mandatory = $true)][string]$Stage)
+function Get-LibraryStoreEvidence {
+    $store = Join-Path $libraryStoreDir "library.sqlite"
+    if (-not (Test-Path $store -PathType Leaf)) {
+        throw "The candidate build did not create its library store: $store"
+    }
+    return @(Get-ChildItem -LiteralPath $libraryStoreDir -File -Force |
+        Sort-Object Name |
+        ForEach-Object {
+            [ordered]@{
+                name = $_.Name
+                byteSize = $_.Length
+                sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            }
+        })
+}
 
-    $probePath = Join-Path $testRoot "library-$Stage.json"
-    $beforeProbe = Get-StrategyLibraryEvidence
+function Test-SameEvidence {
+    param($Left, $Right)
+
+    return ($Left | ConvertTo-Json -Depth 4 -Compress) -eq ($Right | ConvertTo-Json -Depth 4 -Compress)
+}
+
+function Invoke-LibraryProbe {
+    param(
+        [Parameter(Mandatory = $true)][string]$Stage,
+        [ValidateSet("hive", "store")][string]$Source = "hive"
+    )
+
+    $probePath = Join-Path $testRoot "library-$Stage-$Source.json"
+    $readEvidence = if ($Source -eq "store") { ${function:Get-LibraryStoreEvidence} } else { ${function:Get-StrategyLibraryEvidence} }
+    $beforeProbe = & $readEvidence
     $env:ICARUS_WINDOWS_SMOKE_SUPPORT_DIR = $supportDir
     $env:ICARUS_WINDOWS_SMOKE_PROBE_PATH = $probePath
     $env:ICARUS_WINDOWS_SMOKE_EXPECTED_STRATEGY_NAME = "base-test-v35"
+    $env:ICARUS_WINDOWS_SMOKE_LIBRARY = $Source
     Push-Location $repoRoot
     try {
-        & fvm flutter test test/windows_online_beta_library_probe_test.dart --reporter compact | Write-Host
+        & fvm flutter test test/windows_online_beta_library_probe_test.dart `
+            --plain-name "the Windows upgrade smoke probes the library" `
+            --reporter compact | Write-Host
         if ($LASTEXITCODE -ne 0) {
-            throw "The $Stage Strategy library probe failed with exit code $LASTEXITCODE."
+            throw "The $Stage $Source library probe failed with exit code $LASTEXITCODE."
         }
     }
     finally {
@@ -453,18 +493,21 @@ function Invoke-LibraryProbe {
         Remove-Item Env:ICARUS_WINDOWS_SMOKE_SUPPORT_DIR -ErrorAction SilentlyContinue
         Remove-Item Env:ICARUS_WINDOWS_SMOKE_PROBE_PATH -ErrorAction SilentlyContinue
         Remove-Item Env:ICARUS_WINDOWS_SMOKE_EXPECTED_STRATEGY_NAME -ErrorAction SilentlyContinue
+        Remove-Item Env:ICARUS_WINDOWS_SMOKE_LIBRARY -ErrorAction SilentlyContinue
     }
 
     if (-not (Test-Path $probePath -PathType Leaf)) {
-        throw "The $Stage Strategy library probe did not write $probePath"
+        throw "The $Stage $Source library probe did not write $probePath"
     }
-    $afterProbe = Get-StrategyLibraryEvidence
-    if ($afterProbe.byteSize -ne $beforeProbe.byteSize -or
-        $afterProbe.sha256 -ne $beforeProbe.sha256) {
-        throw "The read-only $Stage Strategy library probe changed the Hive file."
+    $afterProbe = & $readEvidence
+    if (-not (Test-SameEvidence $beforeProbe $afterProbe)) {
+        throw "The read-only $Stage $Source library probe changed the files it read."
     }
 
     $probe = Get-Content $probePath -Raw | ConvertFrom-Json
+    if ($probe.source -ne $Source) {
+        throw "The $Stage probe read '$($probe.source)', not '$Source'."
+    }
     $hasher = [System.Security.Cryptography.SHA256]::Create()
     try {
         $invariantHash = [System.BitConverter]::ToString(
@@ -547,6 +590,9 @@ try {
     $runningProcess = $null
     $beforeUpgrade = Get-StrategyLibraryEvidence
     $publicProbe = Invoke-LibraryProbe -Stage "public"
+    if (Test-Path $libraryStoreDir) {
+        throw "The public build $PublicVersion made $libraryStoreDir, so the candidate would not copy its Hive library. Point -PublicInstallerUrl at a build from before the store."
+    }
 
     Install-Icarus -InstallerPath $releaseCandidateInstallerPath `
         -ExpectedVersion $ReleaseCandidateVersion
@@ -556,12 +602,22 @@ try {
     Stop-Icarus -Process $runningProcess
     $runningProcess = $null
     $afterUpgrade = Get-StrategyLibraryEvidence
-    $candidateProbe = Invoke-LibraryProbe -Stage "candidate"
+    if ($afterUpgrade.byteSize -ne $beforeUpgrade.byteSize -or
+        $afterUpgrade.sha256 -ne $beforeUpgrade.sha256) {
+        throw "The release candidate wrote to $strategyBox, which a rollback to $PublicVersion reads."
+    }
+    $candidateHiveProbe = Invoke-LibraryProbe -Stage "candidate" -Source "hive"
+    if ($candidateHiveProbe.invariantSha256 -ne $publicProbe.invariantSha256 -or
+        $candidateHiveProbe.canonicalSha256 -ne $publicProbe.canonicalSha256) {
+        throw "The Hive library reads differently after the candidate ran, though its bytes are unchanged."
+    }
+    $candidateStore = Get-LibraryStoreEvidence
+    $candidateProbe = Invoke-LibraryProbe -Stage "candidate" -Source "store"
     if ($candidateProbe.invariantSha256 -ne $publicProbe.invariantSha256) {
-        throw "The release-candidate upgrade changed Strategy, page, or entity identity and ordering invariants."
+        throw "The candidate's store does not hold the Strategies, pages and entities the public build saved, by identity and order."
     }
     if ($candidateProbe.canonicalSha256 -ne $publicProbe.canonicalSha256) {
-        throw "The release-candidate upgrade changed the normalized Strategy library semantics."
+        throw "The candidate's store holds different Strategy content from the public build's Hive library."
     }
 
     Install-Icarus -InstallerPath $publicInstaller -ExpectedVersion $PublicVersion
@@ -572,15 +628,15 @@ try {
     $runningProcess = $null
     $afterRollback = Get-StrategyLibraryEvidence
     $rollbackProbe = Invoke-LibraryProbe -Stage "rollback"
-    if ($rollbackProbe.invariantSha256 -ne $candidateProbe.invariantSha256) {
-        throw "Rolling back to the public build changed Strategy, page, or entity identity and ordering invariants."
+    if ($rollbackProbe.invariantSha256 -ne $publicProbe.invariantSha256) {
+        throw "After the rollback, $PublicVersion reads different Strategy, page, or entity identity and ordering from what it saved."
     }
-    if ($rollbackProbe.canonicalSha256 -ne $candidateProbe.canonicalSha256) {
-        throw "Rolling back to the public build changed the Strategy library semantics."
+    if ($rollbackProbe.canonicalSha256 -ne $publicProbe.canonicalSha256) {
+        throw "After the rollback, $PublicVersion reads different Strategy library content from what it saved."
     }
-    if ($afterRollback.byteSize -ne $afterUpgrade.byteSize -or
-        $afterRollback.sha256 -ne $afterUpgrade.sha256) {
-        throw "The public rollback build rewrote the release-candidate Strategy library bytes."
+    if ($afterRollback.byteSize -ne $beforeUpgrade.byteSize -or
+        $afterRollback.sha256 -ne $beforeUpgrade.sha256) {
+        throw "The rollback launch of $PublicVersion rewrote its Hive library."
     }
 
     $evidence = [ordered]@{
@@ -599,6 +655,8 @@ try {
         strategyNames = $candidateProbe.strategyNames
         publicStoredVersions = $publicProbe.storedVersions
         candidateStoredVersions = $candidateProbe.storedVersions
+        candidateStoreMigration = $candidateProbe.migration
+        candidateStoreFiles = $candidateStore
         rollbackStoredVersions = $rollbackProbe.storedVersions
         preservationInvariantSha256 = $candidateProbe.invariantSha256
         normalizedLibrarySha256 = $candidateProbe.canonicalSha256
@@ -608,9 +666,10 @@ try {
         candidateLibrarySha256 = $afterUpgrade.sha256
         rollbackLibraryBytes = $afterRollback.byteSize
         rollbackLibrarySha256 = $afterRollback.sha256
-        upgradePreservedLibrarySemantics = $true
+        upgradeLeftHiveUntouched = $true
+        upgradeCopiedLibraryIntoStore = $true
         rollbackPreservedLibrarySemantics = $true
-        rollbackPreservedCandidateBytes = $true
+        rollbackLeftHiveUntouched = $true
         webView2ReadAhead = $webView2ReadAhead
         readySecondsLimit = $ReadySeconds
         launchSecondsPerBuild = $LaunchSeconds
