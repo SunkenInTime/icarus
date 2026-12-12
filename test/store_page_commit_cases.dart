@@ -1,8 +1,11 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/canonical_json.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
+import 'package:icarus/providers/drawing_provider.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/cloud_page_rows.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
@@ -162,6 +165,30 @@ List<StrategyOp> _everyOpTheCanvasMakes() {
 }
 
 void main() {
+  test(
+      'a drawing is sent as exactly the JSON its save writes, number types '
+      'and field order included', () {
+    for (final optionals in Optionals.values) {
+      final page = generatedPage(
+        id: _page,
+        sortIndex: 0,
+        optionals: optionals,
+        isAttack: true,
+      );
+      for (final drawing in page.drawingData) {
+        final saved = Map<String, dynamic>.from(
+          (jsonDecode(DrawingProvider.objectToJson([drawing])) as List).single
+              as Map,
+        )..putIfAbsent('elementType', () => 'drawing');
+        expect(
+          jsonEncode(localEnvelopeOf(drawing).payload),
+          jsonEncode(saved),
+          reason: '${drawing.runtimeType} ${optionals.name}',
+        );
+      }
+    }
+  });
+
   test(
       'every op the canvas makes for the store round-trips as the op it was '
       'made as, so a save drops or doubles nothing', () {
