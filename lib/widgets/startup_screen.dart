@@ -14,8 +14,6 @@ import 'package:icarus/widgets/window_chrome.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
-/// What the window shows while startup is stalled or after it failed. The
-/// app replaces it with its own `runApp` if startup finishes.
 class StartupScreen extends StatelessWidget {
   const StartupScreen({super.key, required this.trouble});
 

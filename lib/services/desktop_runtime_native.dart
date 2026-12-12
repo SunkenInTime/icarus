@@ -26,8 +26,6 @@ Future<void> ensureIcarusSingleInstance(
 
 Future<void>? _windowShown;
 
-/// Styles and shows the window. The startup screen may have shown it
-/// already, and a second call keeps the window where the user left it.
 Future<void> initializeIcarusDesktopWindow(String title) =>
     _windowShown ??= _showWindow(title);
 
