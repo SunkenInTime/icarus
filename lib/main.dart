@@ -10,7 +10,12 @@ import 'package:icarus/config/drive_build.dart';
 import 'package:icarus/dev/drive/drive.dart';
 import 'package:icarus/config/platform_policy.dart';
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, kIsWeb, kReleaseMode;
+    show
+        TargetPlatform,
+        ValueListenable,
+        defaultTargetPlatform,
+        kIsWeb,
+        kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:icarus/widgets/store_waits_gate.dart';
 import 'package:icarus/widgets/editor_operation_scope.dart';
@@ -84,6 +89,7 @@ import 'package:icarus/startup/cloud_bootstrap.dart';
 import 'package:icarus/startup/app_instance.dart';
 import 'package:icarus/startup/hive_store_launch.dart';
 import 'package:icarus/startup/launch_clock.dart';
+import 'package:icarus/startup/startup_watch.dart';
 import 'package:icarus/library_store/store_startup.dart';
 import 'package:icarus/strategy_view.dart';
 import 'package:icarus/widgets/folder_navigator.dart';
@@ -93,6 +99,7 @@ import 'package:icarus/widgets/mouse_navigation.dart';
 import 'package:icarus/widgets/window_close_guard.dart';
 import 'package:icarus/widgets/replay/open_replays.dart';
 import 'package:icarus/widgets/settings_tab.dart';
+import 'package:icarus/widgets/startup_screen.dart';
 import 'package:icarus/services/product_metrics.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:icarus/widgets/dialogs/auth/set_password_dialog.dart';
@@ -181,11 +188,80 @@ final _cloudOutOfReachProvider = Provider<bool>((ref) {
   return !connected || auth.convexAuthStatus == ConvexAuthStatus.offline;
 });
 
+final _darkTheme = ShadThemeData(
+  brightness: Brightness.dark,
+  colorScheme: Settings.tacticalVioletTheme,
+  breadcrumbTheme: const ShadBreadcrumbTheme(separatorSize: 18),
+  // Popovers and context menus close by running their opening
+  // effects backward, so any ease-out would hang before it leaves.
+  // They close at once instead, like Shad's tooltips and selects.
+  popoverTheme: const ShadPopoverTheme(reverseDuration: Duration.zero),
+  // Dialogs are panels: one surface step above the canvas, so they
+  // read as a sheet rather than a black box on a black screen.
+  // Fields keep the panel's surface and take the lighter input
+  // edge, so they read on a card without becoming a dark well.
+  inputTheme: ShadInputTheme(
+    decoration: ShadDecoration(
+      border: ShadBorder.all(
+        width: 1,
+        color: Settings.tacticalVioletTheme.input,
+        radius: const BorderRadius.all(Radius.circular(6)),
+      ),
+    ),
+  ),
+  primaryDialogTheme: Settings.dialogTheme,
+  alertDialogTheme: Settings.dialogTheme,
+  // Ghost buttons are quiet controls (menu items, icon buttons),
+  // not primary commands, so they don't get the command color.
+  ghostButtonTheme: ShadButtonTheme(
+    foregroundColor: Settings.tacticalVioletTheme.foreground,
+  ),
+  outlineButtonTheme: ShadButtonTheme(
+    foregroundColor: Settings.tacticalVioletTheme.foreground,
+  ),
+  // Primary commands are raised like the selected tab: a lighter top
+  // of the fill, a bright 1px edge inside the top, a 1px shadow
+  // beneath. A rounded Border must be one color, so the theme paints
+  // the top light only and the gradient carries the bottom shade.
+  primaryButtonTheme: ShadButtonTheme(
+    decoration: ShadDecoration(
+      gradient: Settings.raisedPrimaryFill,
+      shadows: const [Settings.raisedDropShadow],
+      border: const ShadBorder(
+        radius: BorderRadius.all(Radius.circular(6)),
+        top: ShadBorderSide(color: Settings.raisedTopLight, width: 1),
+      ),
+    ),
+  ),
+  destructiveButtonTheme: ShadButtonTheme(
+    decoration: ShadDecoration(
+      gradient: Settings.raisedDestructiveFill,
+      shadows: const [Settings.raisedDropShadow],
+      border: const ShadBorder(
+        radius: BorderRadius.all(Radius.circular(6)),
+        top: ShadBorderSide(color: Settings.raisedTopLight, width: 1),
+      ),
+    ),
+  ),
+);
+
+const _windowTitle =
+    'Icarus: Valorant Strategies & Line ups ${Settings.versionName}';
+
+final _startup = StartupWatch(showScreen: _showStartupScreen);
+
+void _showStartupScreen(ValueListenable<StartupTrouble?> trouble) {
+  if (kIsWeb) return;
+  showStartupScreen(trouble, theme: _darkTheme);
+  unawaited(initializeIcarusDesktopWindow(_windowTitle));
+}
+
 Future<void> main(List<String> args) async {
   await runZonedGuarded(
-    () async {
+    () => _startup.watch(() async {
       if (driveBuild) launchClock.start();
       IcarusBinding();
+      if (!kIsWeb) _startup.begin();
       watchForDebugBreadcrumbs();
       // Shad's dialogs, menus, popovers and tooltips animate through
       // flutter_animate, whose default is 300ms linear. Give them the app's
@@ -224,20 +300,26 @@ Future<void> main(List<String> args) async {
       decideAppInstance(appInstanceAt(alternateHiveStore?.hiveDirectoryPath));
       await _initializePersistedDebugLog();
       _installGlobalErrorHandlers();
-      AppErrorReporter.describeSession = _describeSession;
       final cloudBuildConfig = CloudBuildConfig.fromEnvironment(
         isReleaseMode: kReleaseMode,
       );
 
+      _startup.step('deep links');
       await registerDeepLinkProtocol('icarus');
       await _initializeDeepLinkHandling();
 
+      _startup.step('single instance');
       await ensureIcarusSingleInstance(
         launch.fileOpenArgs,
         instanceId: alternateHiveStore?.windowsSingleInstanceId ??
             HiveStoreLaunch.defaultWindowsSingleInstanceId,
+        openedAgain: (args) {
+          _startup.openedAgain();
+          publishSecondInstanceArgs(args);
+        },
       );
 
+      _startup.step('hive');
       String? hiveDirectoryPath;
       if (kIsWeb) {
         // On web, Hive uses IndexedDB; no path needed.
@@ -258,6 +340,7 @@ Future<void> main(List<String> args) async {
             context: context,
             builder: (_) => const InAppDebugDialog(),
           );
+      _startup.step('cursors');
       staticDrawingCursor = await iconCursor(
         CustomIcons.drawcursor,
         size: 12,
@@ -272,6 +355,7 @@ Future<void> main(List<String> args) async {
       if (!PlatformPolicy.current.allowsLocalLibrary) {
         LocalLibrary.source = const NoLocalLibrary();
       }
+      _startup.step('settings boxes');
       await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
       await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
       await Hive.openBox<bool>(HiveBoxNames.favoriteAgentsBox);
@@ -282,6 +366,7 @@ Future<void> main(List<String> args) async {
             HiveBoxNames.appPreferencesBox,
           ).get(MapThemeProfilesProvider.appPreferencesSingletonKey) ==
           null;
+      _startup.step('map themes');
       await MapThemeProfilesProvider.bootstrap();
 
       Future<void> bringLibraryUpToDate() async {
@@ -317,6 +402,7 @@ Future<void> main(List<String> args) async {
                 recordLeftBehindClosed(appProviderContainer, record),
           );
 
+      _startup.step('library store');
       final movedIntoStore = await openLibraryOnStore(
         appProviderContainer,
         hiveDirectory: hiveDirectoryPath,
@@ -324,8 +410,9 @@ Future<void> main(List<String> args) async {
         build: Settings.versionName,
         bringUpToDate: bringLibraryUpToDate,
         servedAgain: () => tellWhatWasLeftBehind(Future.value()),
-        firstFrame: WidgetsBinding.instance.waitUntilFirstFrameRasterized,
+        firstFrame: _startup.appFirstFrame,
       );
+      _startup.step('library update');
       await bringLibraryUpToDate();
 
       final stores = openStores(
@@ -337,6 +424,7 @@ Future<void> main(List<String> args) async {
 
       // The cloud comes up degraded rather than not at all: a failure here
       // must never keep anyone from the library on this device.
+      _startup.step('cloud');
       appProviderContainer.read(cloudStartupProvider.notifier).state =
           await startCloud(
         openOutboxes: () async => appProviderContainer
@@ -348,9 +436,11 @@ Future<void> main(List<String> args) async {
       // needs the network to load at all.
       if (!kIsWeb &&
           appProviderContainer.read(cloudStartupProvider).isAvailable) {
+        _startup.step('cloud library copy');
         await openCloudLibraryCopyBox();
       }
 
+      _startup.step('analytics');
       await AnalyticsService.instance.initialize();
       unawaited(CloudUsageMeter.instance.reportLeftover());
       if (PlatformPolicy.current.allowsLocalLibrary && LocalLibrary.isOpen) {
@@ -361,9 +451,8 @@ Future<void> main(List<String> args) async {
       }
 
       if (!kIsWeb) {
-        await initializeIcarusDesktopWindow(
-          "Icarus: Valorant Strategies & Line ups ${Settings.versionName}",
-        );
+        _startup.step('window');
+        await initializeIcarusDesktopWindow(_windowTitle);
       }
       final opensFileOrLink =
           launch.fileOpenArgs.isNotEmpty || _bufferedDeepLinks.isNotEmpty;
@@ -386,20 +475,23 @@ Future<void> main(List<String> args) async {
             .state = true;
       }
       runApp(
-        UncontrolledProviderScope(
-          container: appProviderContainer,
-          child: DefaultAssetBundle(
-            bundle: appAssets,
-            child: MyApp(data: launch.fileOpenArgs),
+        _startup.app(
+          UncontrolledProviderScope(
+            container: appProviderContainer,
+            child: DefaultAssetBundle(
+              bundle: appAssets,
+              child: MyApp(data: launch.fileOpenArgs),
+            ),
           ),
         ),
       );
+      AppErrorReporter.describeSession = _describeSession;
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _watchStrategyForDebugBreadcrumbs(),
       );
       if (driveBuild) {
         unawaited(
-          WidgetsBinding.instance.waitUntilFirstFrameRasterized.then(
+          _startup.appFirstFrame.then(
             (_) => appProviderContainer
                 .read(firstFrameProvider.notifier)
                 .state = FirstFrameDrawn(launchClock.elapsed),
@@ -416,11 +508,9 @@ Future<void> main(List<String> args) async {
       }
       beginCloudSender(appProviderContainer, stores,
           build: Settings.versionName);
-      tellWhatWasLeftBehind(
-        WidgetsBinding.instance.waitUntilFirstFrameRasterized,
-      );
+      tellWhatWasLeftBehind(_startup.appFirstFrame);
       if (driveBuild) startDrive();
-    },
+    }),
     (error, stackTrace) {
       AppErrorReporter.reportError(
         'An unexpected application error occurred.',
@@ -1025,62 +1115,7 @@ class _MyAppState extends ConsumerState<MyApp> {
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         navigatorObservers: [mouseNavigationRouteObserver],
         themeMode: ThemeMode.dark,
-        darkTheme: ShadThemeData(
-          brightness: Brightness.dark,
-          colorScheme: Settings.tacticalVioletTheme,
-          breadcrumbTheme: const ShadBreadcrumbTheme(separatorSize: 18),
-          // Popovers and context menus close by running their opening
-          // effects backward, so any ease-out would hang before it leaves.
-          // They close at once instead, like Shad's tooltips and selects.
-          popoverTheme: const ShadPopoverTheme(reverseDuration: Duration.zero),
-          // Dialogs are panels: one surface step above the canvas, so they
-          // read as a sheet rather than a black box on a black screen.
-          // Fields keep the panel's surface and take the lighter input
-          // edge, so they read on a card without becoming a dark well.
-          inputTheme: ShadInputTheme(
-            decoration: ShadDecoration(
-              border: ShadBorder.all(
-                width: 1,
-                color: Settings.tacticalVioletTheme.input,
-                radius: const BorderRadius.all(Radius.circular(6)),
-              ),
-            ),
-          ),
-          primaryDialogTheme: Settings.dialogTheme,
-          alertDialogTheme: Settings.dialogTheme,
-          // Ghost buttons are quiet controls (menu items, icon buttons),
-          // not primary commands, so they don't get the command color.
-          ghostButtonTheme: ShadButtonTheme(
-            foregroundColor: Settings.tacticalVioletTheme.foreground,
-          ),
-          outlineButtonTheme: ShadButtonTheme(
-            foregroundColor: Settings.tacticalVioletTheme.foreground,
-          ),
-          // Primary commands are raised like the selected tab: a lighter top
-          // of the fill, a bright 1px edge inside the top, a 1px shadow
-          // beneath. A rounded Border must be one color, so the theme paints
-          // the top light only and the gradient carries the bottom shade.
-          primaryButtonTheme: ShadButtonTheme(
-            decoration: ShadDecoration(
-              gradient: Settings.raisedPrimaryFill,
-              shadows: const [Settings.raisedDropShadow],
-              border: const ShadBorder(
-                radius: BorderRadius.all(Radius.circular(6)),
-                top: ShadBorderSide(color: Settings.raisedTopLight, width: 1),
-              ),
-            ),
-          ),
-          destructiveButtonTheme: ShadButtonTheme(
-            decoration: ShadDecoration(
-              gradient: Settings.raisedDestructiveFill,
-              shadows: const [Settings.raisedDropShadow],
-              border: const ShadBorder(
-                radius: BorderRadius.all(Radius.circular(6)),
-                top: ShadBorderSide(color: Settings.raisedTopLight, width: 1),
-              ),
-            ),
-          ),
-        ),
+        darkTheme: _darkTheme,
         home: const MyHomePage(),
         routes: {
           Routes.folderNavigator: (context) => const FolderNavigator(),
