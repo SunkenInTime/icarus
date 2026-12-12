@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/providers/text_draft_provider.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
@@ -27,6 +28,8 @@ class StrategySaveState {
   final DateTime? lastPersistedAt;
 
   final StoreOwnedSave? storeOwned;
+
+  bool get leavingLosesEdits => storeOwned?.canvasAheadOfStore ?? false;
 
   bool get canLeaveSafely =>
       !isDirty &&
@@ -65,6 +68,13 @@ final strategySaveStateProvider =
     NotifierProvider<StrategySaveStateNotifier, StrategySaveState>(
   StrategySaveStateNotifier.new,
 );
+
+bool closingTabLosesEdits(ProviderContainer container) {
+  final saved = container.read(strategySaveStateProvider);
+  if (saved.leavingLosesEdits) return true;
+  return saved.storeOwned != null &&
+      container.read(textDraftProvider).isNotEmpty;
+}
 
 class StrategySaveStateNotifier extends Notifier<StrategySaveState> {
   @override

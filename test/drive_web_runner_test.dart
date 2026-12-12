@@ -113,6 +113,59 @@ void main() {
     expect(File('${out.path}/main-reloaded.log').readAsStringSync(), 'two');
   });
 
+  test(
+      'a second tab that loads itself again plays its after-reload script, '
+      'and the runner counts its loads', () async {
+    final root = Directory.systemTemp.createTempSync('drive-web-test-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final out = Directory('${root.path}/out')..createSync();
+    final main = File('${root.path}/main.json')..writeAsStringSync('[]');
+    final waits = File('${root.path}/waits.json')..writeAsStringSync('[]');
+    final wins = File('${root.path}/wins.json')..writeAsStringSync('[{}]');
+    final server = await DriveWebServer.start(
+      build: Directory(root.path),
+      out: out,
+      token: 't',
+      instances: [
+        WebInstance('main', main.path),
+        WebInstance(
+          'second-tab',
+          waits.path,
+          afterReload: wins.path,
+          getsPasswords: false,
+        ),
+      ],
+      passwords: const {},
+    );
+    addTearDown(server.close);
+    final client = HttpClient();
+    addTearDown(client.close);
+    Future<(int, String)> call(String method, String path,
+        [String? body]) async {
+      final request = await client.openUrl(
+        method,
+        Uri.parse('http://127.0.0.1:${server.port}/drive/t/second-tab/$path'),
+      );
+      if (body != null) request.write(body);
+      final response = await request.close();
+      return (response.statusCode, await utf8.decodeStream(response));
+    }
+
+    expect(server.loadsOf('second-tab'), 0);
+    final first = jsonDecode((await call('GET', 'script')).$2) as Map;
+    expect((first['name'], first['load']), (waits.path, 1));
+    expect(server.loadsOf('second-tab'), 1);
+    final second = jsonDecode((await call('GET', 'script')).$2) as Map;
+    expect((second['name'], second['load']), (wins.path, 2));
+    expect(server.loadsOf('second-tab'), 2);
+    expect(server.loadsOf('main'), 0);
+    expect((await call('PUT', 'log/2', 'won')).$1, 200);
+    expect(
+      File('${out.path}/second-tab-reloaded.log').readAsStringSync(),
+      'won',
+    );
+  });
+
   test('a run hands out the password once and never writes it', () async {
     final root = Directory.systemTemp.createTempSync('drive-web-test-');
     addTearDown(() => root.deleteSync(recursive: true));

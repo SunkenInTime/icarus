@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/collab/cloud_lineup_rows.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/library_rows/page_items.dart';
 import 'package:icarus/library_store/library_store_sqlite.dart';
 import 'package:icarus/services/app_error_reporter.dart';
+import 'package:icarus/services/browser_url.dart' show reloadBrowserPage;
 import 'package:icarus_library/icarus_library.dart';
 import 'package:path/path.dart' as path;
 
@@ -143,17 +145,21 @@ bool appReadsLineup(LineupGroupPayload payload) {
 
 final libraryStoreProvider =
     NotifierProvider<LibraryStoreNotifier, LibraryStoreState>(
-  LibraryStoreNotifier.new,
+  () => LibraryStoreNotifier(
+    reloadOnceWon: kIsWeb ? reloadBrowserPage : null,
+  ),
 );
 
 class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
   LibraryStoreNotifier({
     this.wrapEngine,
     this.heldRetryAfter = const Duration(seconds: 1),
+    this.reloadOnceWon,
   });
 
   final StorageEngine Function(StorageEngine engine)? wrapEngine;
   final Duration heldRetryAfter;
+  final void Function()? reloadOnceWon;
   final _attachAfterReopen = <Future<void> Function(LibraryStore store)>[];
 
   void attachAfterReopen(Future<void> Function(LibraryStore store) attach) =>
@@ -216,7 +222,20 @@ class LibraryStoreNotifier extends Notifier<LibraryStoreState> {
       await _inTurn(() async {
         if (!identical(_asked, ask)) return;
         if (state case LibraryStoreHeldElsewhere(:final retryingAfter)) {
-          _show(await _opened(ask, after: retryingAfter));
+          final opened = await _opened(ask, after: retryingAfter);
+          if ((opened, retryingAfter, reloadOnceWon)
+              case (
+                LibraryStoreReady(:final store, :final closeEngine),
+                null,
+                final reload?,
+              )) {
+            _asked = null;
+            await store.close();
+            await closeEngine();
+            reload();
+            return;
+          }
+          _show(opened);
         }
       });
     }

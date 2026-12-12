@@ -14,6 +14,7 @@ import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
+import 'package:icarus/providers/text_draft_provider.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
@@ -513,6 +514,72 @@ void main() {
         heldAsRoleSays(conflict, const RoleKnown(CloudRole.viewer)),
         conflict,
       );
+    });
+  });
+
+  group('closing the page asks first only while the canvas is ahead', () {
+    StrategySaveState saved({required bool dirty, StoreOwnedSave? owned}) =>
+        StrategySaveState(
+          isDirty: dirty,
+          isSaving: false,
+          hasPendingCloudSync: false,
+          cloudSyncError: null,
+          hasPendingMediaSync: false,
+          mediaSyncErrorCount: 0,
+          lastPersistedAt: null,
+          storeOwned: owned,
+        );
+
+    test('an edit the store has not committed yet is lost by leaving', () {
+      expect(
+        saved(
+          dirty: true,
+          owned: const StoreOwnedSave(
+            canvasAheadOfStore: true,
+            storeAheadOfServer: StoreUnverified(),
+          ),
+        ).leavingLosesEdits,
+        isTrue,
+      );
+    });
+
+    test('work the store holds but has not sent is not', () {
+      expect(
+        saved(
+          dirty: false,
+          owned: StoreOwnedSave(
+            canvasAheadOfStore: false,
+            storeAheadOfServer: StoreNeedsUser(1, const {HeldFor.conflict: 1}),
+          ),
+        ).leavingLosesEdits,
+        isFalse,
+      );
+    });
+
+    test('nor is a strategy the store does not own', () {
+      expect(saved(dirty: true).leavingLosesEdits, isFalse);
+    });
+
+    test('an open text draft in a store-owned strategy is lost by leaving', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      container.read(strategySaveStateProvider.notifier).beginStoreOwned();
+      expect(closingTabLosesEdits(container), isFalse);
+
+      container.read(textDraftProvider.notifier).setDraft('text-1', 'mid');
+      expect(closingTabLosesEdits(container), isTrue);
+
+      container.read(textDraftProvider.notifier).clearDraft('text-1');
+      expect(closingTabLosesEdits(container), isFalse);
+    });
+
+    test('an open text draft without a store-owned strategy does not warn', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      container.read(textDraftProvider.notifier).setDraft('text-1', 'mid');
+      expect(closingTabLosesEdits(container), isFalse);
     });
   });
 }

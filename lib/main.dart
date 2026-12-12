@@ -48,6 +48,7 @@ import 'package:icarus/providers/share_link_provider.dart';
 import 'package:icarus/migrations/hidden_folder_repair.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/widgets/dialogs/left_behind_dialog.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
@@ -60,6 +61,7 @@ import 'package:icarus/share/share_link_format.dart';
 import 'package:icarus/widgets/community/community_link.dart';
 import 'package:icarus/services/auth_callback_uri.dart';
 import 'package:icarus/widgets/dialogs/auth/auth_dialog.dart';
+import 'package:icarus/services/browser_leave_warning.dart';
 import 'package:icarus/services/browser_url.dart';
 import 'package:icarus/services/app_assets.dart';
 import 'package:icarus/services/app_error_reporter.dart';
@@ -406,6 +408,11 @@ Future<void> main(List<String> args) async {
       }
       if (stores.opening != null) {
         closeLibraryStoreOnExit(appProviderContainer);
+      }
+      if (kIsWeb) {
+        warnBeforeLeavingWhile(
+          () => closingTabLosesEdits(appProviderContainer),
+        );
       }
       beginCloudSender(appProviderContainer, stores,
           build: Settings.versionName);

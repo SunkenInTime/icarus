@@ -30,7 +30,7 @@ Convex preview only, and is only ever served from the runner's own server on
       [--build DIR] [--out DIR] [--accounts-file FILE] [--accounts-host HOST]
       [--timeout-seconds N] [--chrome FILE]
       [--cut-network both|in] [--second-tab FILE] [--after-reload FILE]
-      [--cpu-quota N%]
+      [--second-tab-after-reload FILE] [--cpu-quota N%]
 
 build   Builds this checkout for the web into --out (default
         build/drive-web), talking to the preview at --convex with client
@@ -63,6 +63,9 @@ run     Serves the build in --build (default build/drive-web) on 127.0.0.1
         a script signals close-first-tab the runner closes the main tab
         and signals first-tab-closed. The second tab starts signed in as
         --account through the shared profile; no password is served to it.
+        A second tab that waited for the first to let go of the library
+        loads itself again once it has it; its new page plays
+        --second-tab-after-reload FILE and logs to second-tab-reloaded.log.
         --after-reload reloads the main tab when its script signals reload,
         waits for the new page's load event, and signals reloaded; the
         reloaded page plays FILE, and logs to main-reloaded.log. When the
@@ -163,6 +166,7 @@ Future<void> main(List<String> args) async {
           'cpu-quota',
           'second-tab',
           'after-reload',
+          'second-tab-after-reload',
         })));
       default:
         throw UsageError('no command called "${args.first}"; see --help');
@@ -324,6 +328,8 @@ final class DriveWebServer {
           'drive-run': run,
         },
       );
+
+  int loadsOf(String instance) => _loads[instance] ?? 0;
 
   Future<void> finished(String instance) =>
       _finished.putIfAbsent(instance, Completer.new).future;
@@ -895,6 +901,10 @@ Future<int> _run(Map<String, String> options) async {
         'second-tab',
         _absolute(secondTab),
         email: options['account'],
+        afterReload: switch (options['second-tab-after-reload']) {
+          final String path => _absolute(path),
+          null => null,
+        },
         getsPasswords: false,
       ),
   ];
@@ -1138,10 +1148,14 @@ Future<int> _run(Map<String, String> options) async {
         lines.where(_failed).forEach((line) => stdout.writeln('$file: $line'));
         final summary = lastSummary(lines);
         final last = load == instance.scripts.length;
-        final ended =
-            switch ((closed.contains(name), reloaded.contains(name))) {
-          (true, _) when last => 'closed by its script before SUMMARY',
-          (_, true) when !last => 'reloaded by its script before SUMMARY',
+        final ended = switch ((
+          closed.contains(name),
+          reloaded.contains(name),
+          server.loadsOf(name) > load,
+        )) {
+          (true, _, _) when last => 'closed by its script before SUMMARY',
+          (_, true, _) when !last => 'reloaded by its script before SUMMARY',
+          (_, _, true) when !last => 'loaded itself again before SUMMARY',
           _ => null,
         };
         final ok = lines.isNotEmpty &&
