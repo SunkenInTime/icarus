@@ -108,4 +108,30 @@ void main() {
     expect(find.text('Workspace behavior'), findsOneWidget);
     expect(find.text('Discord Rich Presence'), findsNothing);
   });
+
+  testWidgets('the Autosave keys turn Autosave off in a driver-sized window',
+      (tester) async {
+    await _openDefaults(
+      tester,
+      policy: PlatformPolicy.desktop,
+      discordPresenceSupported: true,
+    );
+    tester.view.physicalSize = const Size(1280, 760);
+    await tester.pump();
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SettingsTab)),
+    );
+    expect(container.read(appPreferencesProvider).autosaveEnabled, isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('settings-nav-globalSaving')));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const ValueKey('settings-autosave')));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await tester.pump();
+
+    expect(container.read(appPreferencesProvider).autosaveEnabled, isFalse);
+  });
 }
