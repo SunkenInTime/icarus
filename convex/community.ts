@@ -42,6 +42,7 @@ import {
   assertMoveFinished,
   getStrategyByPublicId,
   livePagesQuery,
+  mapReadsInSlices,
 } from "./lib/entities";
 import {
   conflictError,
@@ -231,22 +232,15 @@ export const listMyCopies = query({
       .withIndex("by_userId_and_createdAt", (q) => q.eq("userId", user._id))
       .order("desc")
       .take(500);
-    const kept: { strategyPublicId: string; postPublicId: string }[] = [];
-    for (const copy of copies) {
-      const strategy = await ctx.db
+    const strategies = await mapReadsInSlices(copies, (copy) =>
+      ctx.db
         .query("strategies")
-        .withIndex("by_publicId", (q) =>
-          q.eq("publicId", copy.strategyPublicId),
-        )
-        .first();
-      if (strategy !== null && strategy.ownerId === user._id) {
-        kept.push({
-          strategyPublicId: copy.strategyPublicId,
-          postPublicId: copy.postPublicId,
-        });
-      }
-    }
-    return kept;
+        .withIndex("by_publicId", (q) => q.eq("publicId", copy.strategyPublicId))
+        .first(),
+    );
+    return copies
+      .filter((_, index) => strategies[index]?.ownerId === user._id)
+      .map(({ strategyPublicId, postPublicId }) => ({ strategyPublicId, postPublicId }));
   },
 });
 
@@ -281,8 +275,7 @@ export const listStarred = query({
       .order("desc")
       .paginate({ numItems: FEED_PAGE_ROWS, cursor: args.cursor ?? null });
     const posts: Doc<"communityPosts">[] = [];
-    for (const star of page.page) {
-      const post = await ctx.db.get(star.postId);
+    for (const post of await Promise.all(page.page.map((star) => ctx.db.get(star.postId)))) {
       if (
         post !== null &&
         post.status === "listed" &&
