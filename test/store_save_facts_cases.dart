@@ -14,6 +14,7 @@ import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
+import 'package:icarus/providers/text_draft_provider.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
@@ -557,6 +558,28 @@ void main() {
 
     test('nor is a strategy the store does not own', () {
       expect(saved(dirty: true).leavingLosesEdits, isFalse);
+    });
+
+    test('an open text draft in a store-owned strategy is lost by leaving', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      container.read(strategySaveStateProvider.notifier).beginStoreOwned();
+      expect(closingTabLosesEdits(container), isFalse);
+
+      container.read(textDraftProvider.notifier).setDraft('text-1', 'mid');
+      expect(closingTabLosesEdits(container), isTrue);
+
+      container.read(textDraftProvider.notifier).clearDraft('text-1');
+      expect(closingTabLosesEdits(container), isFalse);
+    });
+
+    test('an open text draft without a store-owned strategy does not warn', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      container.read(textDraftProvider.notifier).setDraft('text-1', 'mid');
+      expect(closingTabLosesEdits(container), isFalse);
     });
   });
 }

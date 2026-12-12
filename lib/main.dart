@@ -411,9 +411,7 @@ Future<void> main(List<String> args) async {
       }
       if (kIsWeb) {
         warnBeforeLeavingWhile(
-          () => appProviderContainer
-              .read(strategySaveStateProvider)
-              .leavingLosesEdits,
+          () => closingTabLosesEdits(appProviderContainer),
         );
       }
       beginCloudSender(appProviderContainer, stores,
