@@ -1569,5 +1569,14 @@
   "storeHeldSomeKeepable": "一部の変更は元に戻せますが、戻せないものもあります。破棄すると、元に戻せた変更も含めてすべて破棄されます。",
   "storeHeldConflictKeepBody": "チームメイトが先に同じものを変更しました。ページにはチームメイトの版が表示されています。{count, plural, other{あなたの{count}件の変更}}はここに保管されています。自分の変更に戻すか、破棄してください。",
   "storeHeldUnsentConflictSendBody": "{count, plural, other{あなたの{count}件の変更が送信される前にこれが変更されました。ページにはあなたの版が表示されていますが、まだ送信されていません。送信するか、送信しなければページには保存済みの版が表示されます。}}",
-  "storeHeldPageBackSendBody": "{count, plural, other{変更したページが削除され、その後戻りました。このページの{count}件の変更は送信されておらず、送信するか破棄するまでこのPCに残ります。破棄すると、ページには保存された版が表示されます。}}"
+  "storeHeldPageBackSendBody": "{count, plural, other{変更したページが削除され、その後戻りました。このページの{count}件の変更は送信されておらず、送信するか破棄するまでこのPCに残ります。破棄すると、ページには保存された版が表示されます。}}",
+  "startupStillGoingTitle": "Icarusを起動しています",
+  "startupStillGoingBody": "このまま開く場合も、止まっている場合もあります。もう少し待ってからIcarusを閉じて開き直すか、レポートをコピーしてIcarusのDiscordに貼り付けてください。",
+  "startupStillGoingDetail": "待機中の処理：{step}",
+  "startupFailedTitle": "Icarusを起動できませんでした",
+  "startupFailedBody": "Icarusを閉じて開き直してください。もう一度起きる場合は、レポートをコピーしてIcarusのDiscordに貼り付けてください。",
+  "startupFailedDetail": "エラー：{error}",
+  "startupCopyReport": "レポートをコピー",
+  "startupReportCopied": "コピーしました",
+  "startupClose": "Icarusを閉じる"
 }

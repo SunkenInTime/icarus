@@ -7446,5 +7446,53 @@
         "type": "int"
       }
     }
+  },
+  "startupStillGoingTitle": "Icarus is still starting",
+  "@startupStillGoingTitle": {
+    "description": "Title of the screen shown when Icarus has been starting for a while, or was opened again while starting. Startup may still finish and replace this screen."
+  },
+  "startupStillGoingBody": "It may still open on its own, or it may be stuck. Wait a little longer, then close and reopen Icarus, or copy the report to paste in the Icarus Discord.",
+  "@startupStillGoingBody": {
+    "description": "Body of the still-starting screen. The report is copied by the Copy report button."
+  },
+  "startupStillGoingDetail": "Waiting on: {step}",
+  "@startupStillGoingDetail": {
+    "description": "Small muted line under the still-starting body naming the startup step it is on.",
+    "placeholders": {
+      "step": {
+        "type": "String",
+        "description": "The startup step's internal name, untranslated, for example library store."
+      }
+    }
+  },
+  "startupFailedTitle": "Icarus couldn't start",
+  "@startupFailedTitle": {
+    "description": "Title of the screen shown when startup hit an error and will not finish."
+  },
+  "startupFailedBody": "Close and reopen Icarus. If it happens again, copy the report and paste it in the Icarus Discord.",
+  "@startupFailedBody": {
+    "description": "Body of the couldn't-start screen."
+  },
+  "startupFailedDetail": "Error: {error}",
+  "@startupFailedDetail": {
+    "description": "Small muted line under the couldn't-start body.",
+    "placeholders": {
+      "error": {
+        "type": "String",
+        "description": "The first line of the technical error, untranslated."
+      }
+    }
+  },
+  "startupCopyReport": "Copy report",
+  "@startupCopyReport": {
+    "description": "Button on the startup screen that copies a debug report to the clipboard for the Icarus Discord."
+  },
+  "startupReportCopied": "Report copied",
+  "@startupReportCopied": {
+    "description": "The copy button's label for a moment after it copied the report."
+  },
+  "startupClose": "Close Icarus",
+  "@startupClose": {
+    "description": "Button on the startup screen that quits the app."
   }
 }
