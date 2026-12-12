@@ -554,6 +554,7 @@ class _GlobalSettingsSections extends ConsumerWidget {
                 // Autosave only covers strategies on this device.
                 if (allowsLocalLibrary)
                   _SettingsToggleTile(
+                    checkboxKey: const ValueKey('settings-autosave'),
                     icon: LucideIcons.save,
                     iconColor: Settings.settingsPersistenceAccent,
                     title: l10n.settingsAutosaveTitle,
@@ -1324,6 +1325,7 @@ class _SettingsNavigationRail extends ConsumerWidget {
 
     Widget item(_SettingsSection section, IconData icon, String label) =>
         _SettingsNavItem(
+          key: ValueKey('settings-nav-${section.name}'),
           icon: icon,
           label: label,
           isSelected: selectedSection == section,
@@ -1456,6 +1458,7 @@ class _SettingsNavHeader extends StatelessWidget {
 
 class _SettingsNavItem extends StatelessWidget {
   const _SettingsNavItem({
+    super.key,
     required this.icon,
     required this.label,
     required this.isSelected,
@@ -1645,6 +1648,7 @@ class _SettingsSliderTileState extends State<_SettingsSliderTile> {
 
 class _SettingsToggleTile extends StatelessWidget {
   const _SettingsToggleTile({
+    this.checkboxKey,
     required this.icon,
     required this.iconColor,
     required this.title,
@@ -1659,6 +1663,8 @@ class _SettingsToggleTile extends StatelessWidget {
   final String description;
   final bool value;
   final ValueChanged<bool>? onChanged;
+
+  final Key? checkboxKey;
 
   @override
   Widget build(BuildContext context) {
@@ -1696,6 +1702,7 @@ class _SettingsToggleTile extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           ShadCheckbox(
+            key: checkboxKey,
             value: value,
             enabled: onChanged != null,
             onChanged: onChanged,
