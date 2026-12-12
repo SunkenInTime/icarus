@@ -337,4 +337,34 @@ void main() {
     await _rightClick(tester, 'first');
     expect(find.text('First item'), findsOneWidget);
   });
+
+  testWidgets('a region builds its items only when its menu opens',
+      (tester) async {
+    var builds = 0;
+    await tester.pumpWidget(ShadApp(
+      home: Scaffold(
+        body: Center(
+          child: ContextMenuRegion.builder(
+            itemsBuilder: (_) {
+              builds++;
+              return const [
+                ShadContextMenuItem(child: Text('Built item')),
+                ShadContextMenuItem(child: Text('Second built item')),
+              ];
+            },
+            child: _target('built'),
+          ),
+        ),
+      ),
+    ));
+    expect(builds, 0);
+
+    await _rightClick(tester, 'built');
+    expect(builds, greaterThan(0));
+    expect(find.text('Built item'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Built item')).dy,
+      lessThan(tester.getTopLeft(find.text('Second built item')).dy),
+    );
+  });
 }

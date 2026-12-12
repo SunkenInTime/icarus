@@ -45,6 +45,7 @@ import {
   isListed,
   livePagesQuery,
   liveStrategyById,
+  mapReadsInSlices,
 } from "./lib/entities";
 import {
   conflictError,
@@ -234,17 +235,15 @@ export const listMyCopies = query({
       .withIndex("by_userId_and_createdAt", (q) => q.eq("userId", user._id))
       .order("desc")
       .take(500);
-    const kept: { strategyPublicId: string; postPublicId: string }[] = [];
-    for (const copy of copies) {
-      const row = await getStrategyRowByPublicId(ctx, copy.strategyPublicId);
-      if (row?.ownerId === user._id && isListed(row)) {
-        kept.push({
-          strategyPublicId: copy.strategyPublicId,
-          postPublicId: copy.postPublicId,
-        });
-      }
-    }
-    return kept;
+    const strategies = await mapReadsInSlices(copies, (copy) =>
+      getStrategyRowByPublicId(ctx, copy.strategyPublicId),
+    );
+    return copies
+      .filter((_, index) => {
+        const row = strategies[index];
+        return row?.ownerId === user._id && isListed(row);
+      })
+      .map(({ strategyPublicId, postPublicId }) => ({ strategyPublicId, postPublicId }));
   },
 });
 
@@ -279,8 +278,7 @@ export const listStarred = query({
       .order("desc")
       .paginate({ numItems: FEED_PAGE_ROWS, cursor: args.cursor ?? null });
     const posts: Doc<"communityPosts">[] = [];
-    for (const star of page.page) {
-      const post = await ctx.db.get(star.postId);
+    for (const post of await Promise.all(page.page.map((star) => ctx.db.get(star.postId)))) {
       if (
         post !== null &&
         post.status === "listed" &&

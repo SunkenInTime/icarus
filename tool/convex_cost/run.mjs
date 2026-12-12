@@ -68,6 +68,7 @@ const METRICS = {
   documentsReadWithout: { label: "documents applyBatch read, the same ops without", unit: "", headroom: 0 },
   extraDocumentsRead: { label: "documents ops with lives read beyond the same ops without", unit: "", headroom: 0 },
   functionCalls: { label: "function calls", unit: "", headroom: 0.2 },
+  documentsRead: { label: "documents read in all", unit: "", headroom: 0 },
   writeBytes: { label: "bytes written in all", unit: "B", headroom: 0.25 },
   sentBytes: { label: "bytes of call arguments the client sent", unit: "B", headroom: 0.25 },
   returnBytes: { label: "bytes the functions returned, cached answers included", unit: "B", headroom: 0.25 },

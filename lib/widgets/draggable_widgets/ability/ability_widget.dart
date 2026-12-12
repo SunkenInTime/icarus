@@ -4,7 +4,7 @@ import 'package:icarus/providers/hovered_delete_target_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/widgets/draggable_widgets/shared/framed_ability_icon_shell.dart';
 import 'package:icarus/widgets/mouse_watch.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:icarus/widgets/context_menu_region.dart';
 import 'package:icarus/widgets/editor_operation_scope.dart';
 
 class AbilityWidget extends ConsumerWidget {
@@ -30,7 +30,7 @@ class AbilityWidget extends ConsumerWidget {
   /// Turns the glyph, not the tile: the team-coloured frame stays upright.
   final double? rotation;
   final bool watchMouse;
-  final List<ShadContextMenuItem>? contextMenuItems;
+  final ContextMenuItemsBuilder? contextMenuItems;
   final VoidCallback? onTapOverride;
 
   final double? forcedAbilitySize;

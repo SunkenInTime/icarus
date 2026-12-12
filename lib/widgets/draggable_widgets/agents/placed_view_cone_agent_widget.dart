@@ -225,7 +225,7 @@ class _PlacedViewConeAgentWidgetState
     }
 
     final agentSize = ref.watch(strategySettingsProvider).agentSize;
-    final isAttack = ref.watch(mapProvider).isAttack;
+    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
     const anchorVirtual = ViewConeWidget.anchorPointVirtual;
     final anchorScaled = anchorVirtual.scale(
       coordinateSystem.scaleFactor,
@@ -283,7 +283,7 @@ class _PlacedViewConeAgentWidgetState
             isAttack: isAttack,
           );
           final nextLength = (coordinateSystem.normalize(delta.distance) /
-                  ref.watch(screenZoomProvider))
+                  ref.read(screenZoomProvider))
               .clamp(ViewConeUtility.minLength, ViewConeUtility.maxLength);
 
           setState(() {

@@ -10,6 +10,7 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/const/utilities.dart';
 import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
+import 'package:icarus/providers/canvas_selection_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
@@ -116,6 +117,10 @@ class CaptionMarkers extends ConsumerStatefulWidget {
 
 class _CaptionMarkersState extends ConsumerState<CaptionMarkers> {
   final _items = ValueNotifier(0);
+  late Listenable _repaints = _repaintsFor(widget.transformation);
+
+  Listenable _repaintsFor(TransformationController transformation) =>
+      Listenable.merge([transformation, _items]);
 
   void _repaint() => _items.value++;
 
@@ -128,6 +133,14 @@ class _CaptionMarkersState extends ConsumerState<CaptionMarkers> {
   void initState() {
     super.initState();
     GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
+  }
+
+  @override
+  void didUpdateWidget(covariant CaptionMarkers oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.transformation != widget.transformation) {
+      _repaints = _repaintsFor(widget.transformation);
+    }
   }
 
   @override
@@ -146,6 +159,7 @@ class _CaptionMarkersState extends ConsumerState<CaptionMarkers> {
     ref.listen(textProvider, (_, __) => _repaint());
     ref.listen(placedImageProvider, (_, __) => _repaint());
     ref.listen(utilityProvider, (_, __) => _repaint());
+    ref.listen(canvasGroupDragProvider, (_, __) => _repaint());
     if (items.all.isEmpty) return const SizedBox.shrink();
     return IgnorePointer(
       child: CustomPaint(
@@ -155,7 +169,7 @@ class _CaptionMarkersState extends ConsumerState<CaptionMarkers> {
           registry: CanvasItemRegistryScope.maybeOf(context),
           stack: context.findAncestorRenderObjectOfType<RenderStack>(),
           devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-          repaint: Listenable.merge([widget.transformation, _items]),
+          repaint: _repaints,
         ),
       ),
     );
@@ -195,8 +209,8 @@ class _CaptionMarkerPainter extends CustomPainter {
     if (toCanvas == null) return;
     canvas.save();
     canvas.transform(toCanvas.storage);
-    for (final (:item, :corners) in registry.itemsIn(stack)) {
-      if (!items.all.contains(item.id)) continue;
+    for (final (:item, :corners)
+        in registry.itemsIn(stack, onlyIds: items.all)) {
       final anchor = captionMarkerAnchor(
         [for (final c in corners) MatrixUtils.transformPoint(toScreen, c)],
         round: items.round.contains(item.id),

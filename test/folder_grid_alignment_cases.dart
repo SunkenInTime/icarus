@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +15,7 @@ import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/widgets/folder_card.dart';
 import 'package:icarus/widgets/folder_content.dart';
+import 'package:icarus/widgets/overflow_tooltip_text.dart';
 import 'package:icarus/widgets/strategy_tile/strategy_tile.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -97,6 +99,46 @@ void main() {
       expect(folderColumns, strategyColumns);
     });
   }
+
+  testWidgets('a folder opening on hover keeps its name, menu and footer',
+      (tester) async {
+    tester.view.physicalSize = const Size(1100, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [authProvider.overrideWith(_SignedOutAuthProvider.new)],
+        child: ShadApp(
+          themeMode: ThemeMode.dark,
+          darkTheme: ShadThemeData(
+            brightness: Brightness.dark,
+            colorScheme: Settings.tacticalVioletTheme,
+          ),
+          home: Material(
+            child: FolderContent(onCreateStrategy: () {}),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final card = find.byType(FolderCard).first;
+    final name = find.descendant(
+      of: card,
+      matching: find.byType(OverflowTooltipText),
+    );
+    final before = tester.widget(name);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(tester.getCenter(card));
+    for (var i = 0; i < 15; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.widget(name), same(before));
+    }
+    await mouse.removePointer();
+    await tester.pumpAndSettle();
+  });
 }
 
 /// Signed out: the library shows only what is on this computer.

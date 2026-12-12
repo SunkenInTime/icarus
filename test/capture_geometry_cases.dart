@@ -13,6 +13,7 @@ import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/svg_height_runtime_provider.dart';
 import 'package:icarus/screenshot/capture_geometry.dart';
 import 'package:icarus/screenshot/capture_images.dart';
+import 'package:icarus/screenshot/offscreen_capture.dart';
 import 'package:icarus/services/app_assets.dart';
 import 'package:icarus/view_cone/svg_height_visibility.dart';
 
@@ -61,8 +62,38 @@ SvgHeightRuntime _runtime(MapValue map) {
   return SplitSvgHeightRuntime.forMap(map, model, model);
 }
 
+class _EditorRuntime extends SplitSvgHeightRuntime {
+  _EditorRuntime(SvgHeightRuntime runtime)
+      : super.forMap(runtime.map, runtime.attack, runtime.defense);
+
+  var disposed = false;
+
+  @override
+  void dispose() {
+    disposed = true;
+    super.dispose();
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('a capture paints with the editor\'s sightlines and leaves them loaded',
+      () async {
+    final editor = _EditorRuntime(_runtime(MapValue.ascent));
+    final container = createCaptureContainer(sightlines: editor);
+
+    final lease =
+        await prepareCaptureGeometry(container, MapValue.ascent, [_conePage()]);
+    expect(
+      await container.read(svgHeightRuntimeProvider(MapValue.ascent).future),
+      same(editor),
+    );
+    lease!.close();
+    container.dispose();
+
+    expect(editor.disposed, isFalse);
+  });
 
   for (final video in [false, true]) {
     test(

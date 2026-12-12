@@ -258,13 +258,11 @@ export async function elementsOnPages(
   ctx: AnyCtx,
   pages: Doc<"pages">[],
 ): Promise<Doc<"elements">[]> {
-  const byPage = await Promise.all(
-    pages.map((page) =>
-      ctx.db
-        .query("elements")
-        .withIndex("by_pageId", (q) => q.eq("pageId", page._id))
-        .collect(),
-    ),
+  const byPage = await mapReadsInSlices(pages, (page) =>
+    ctx.db
+      .query("elements")
+      .withIndex("by_pageId", (q) => q.eq("pageId", page._id))
+      .collect(),
   );
   return byPage.flat();
 }
@@ -273,13 +271,11 @@ export async function lineupsOnPages(
   ctx: AnyCtx,
   pages: Doc<"pages">[],
 ): Promise<Doc<"lineups">[]> {
-  const byPage = await Promise.all(
-    pages.map((page) =>
-      ctx.db
-        .query("lineups")
-        .withIndex("by_pageId", (q) => q.eq("pageId", page._id))
-        .collect(),
-    ),
+  const byPage = await mapReadsInSlices(pages, (page) =>
+    ctx.db
+      .query("lineups")
+      .withIndex("by_pageId", (q) => q.eq("pageId", page._id))
+      .collect(),
   );
   return byPage.flat();
 }
@@ -448,4 +444,21 @@ export function assertMoveFinished(strategy: Doc<"strategies">): void {
   if (strategy.unfinishedMove === true) {
     throw invalidOpError("Strategy is still being moved in");
   }
+}
+
+const CONVEX_CONCURRENT_IO_LIMIT = 1000;
+const READS_IN_FLIGHT = CONVEX_CONCURRENT_IO_LIMIT / 2;
+
+export async function mapReadsInSlices<T, R>(
+  items: readonly T[],
+  read: (item: T) => Promise<R>,
+  readsPerItem = 1,
+): Promise<R[]> {
+  const sliceSize = Math.floor(READS_IN_FLIGHT / readsPerItem);
+  const results: R[] = [];
+  for (let start = 0; start < items.length; start += sliceSize) {
+    const slice = items.slice(start, start + sliceSize);
+    results.push(...(await Promise.all(slice.map(read))));
+  }
+  return results;
 }

@@ -191,7 +191,7 @@ class _PlacedCircleAgentWidgetState
     }
 
     final agentSize = ref.watch(strategySettingsProvider).agentSize;
-    final isAttack = ref.watch(mapProvider).isAttack;
+    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
     final diameterMeters = _localDiameterMeters ?? current.diameterMeters;
     final meterScale = AgentData.inGameMetersDiameter * mapScale;
     final scaledDiameter = coordinateSystem.scale(diameterMeters * meterScale);

@@ -10,6 +10,7 @@ import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/placed_media_dimensions.dart';
 import 'package:icarus/const/line_provider.dart';
+import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/sort_index_order.dart';
 import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/action_history_models.dart';
@@ -25,6 +26,7 @@ import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
+import 'package:icarus/providers/svg_height_runtime_provider.dart';
 import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
@@ -88,7 +90,6 @@ Future<T> _renderEditorPage<T>(
   required _ReadFrame<T> read,
   bool includeCaptions = false,
   ValueChanged<CaptionExportLayout>? onCaptionLayout,
-  bool settleUntilQuiet = false,
   bool Function() isCancelled = _never,
   VoidCallback? onWaitingForPictures,
 }) async {
@@ -160,6 +161,7 @@ Future<T> _renderEditorPage<T>(
   final container = createCaptureContainer(
     images: images.sources,
     pixelRatio: pixelRatio,
+    sightlines: _editorSightlines(ref, mapState.currentMap),
   );
   CaptureGeometryLease? geometry;
   try {
@@ -181,14 +183,7 @@ Future<T> _renderEditorPage<T>(
             wrapForOffscreenCapture(child, container: container),
       );
       try {
-        if (settleUntilQuiet) {
-          await renderer.prepareUntilQuiet(view);
-        } else {
-          await renderer.prepare(
-            view,
-            settleDuration: const Duration(milliseconds: 800),
-          );
-        }
+        await renderer.prepareUntilQuiet(view);
         return await read(renderer, view);
       } finally {
         await renderer.dispose();
@@ -274,10 +269,6 @@ Future<List<PageScreenshot>> captureStrategyPages(
 /// are read as this device last left them, without saving or sending
 /// anything first (see [readSavedStrategy]): looking is not saving.
 ///
-/// Each page is taken as soon as nothing in it is still loading, rather
-/// than after the fixed wait a saved screenshot allows, so the dialog fills
-/// in quickly.
-///
 /// A page that cannot be drawn, say for an image that won't load, is
 /// reported to [onUnavailable] with why, and the others still render.
 /// Stops quietly once [isCancelled] turns true.
@@ -308,7 +299,6 @@ Future<void> renderPageThumbnails(
         onCaptionLayout: (layout) => captions[openPageId!] = layout,
         pixelRatio: pageThumbnailPixelRatio,
         read: _image,
-        settleUntilQuiet: true,
         isCancelled: isCancelled,
       );
       hearCaptions(openPageId!);
@@ -346,24 +336,27 @@ Future<void> renderPageThumbnails(
   final ready = <({int number, StrategyPage page})>[];
   final held = <CaptureImages>[];
   try {
-    for (final entry in pages) {
-      if (isCancelled()) return;
-      try {
-        held.add(await resolvePageImages(
+    final resolved = await Future.wait([
+      for (final entry in pages)
+        resolvePageImages(
           ref,
           read,
           [entry.page],
           pixelRatio: pageThumbnailPixelRatio,
           isCancelled: isCancelled,
-        ));
-        ready.add(entry);
-      } on VideoExportCancelled {
-        return;
-      } catch (error) {
-        onUnavailable({entry.page.id}, error);
-      }
+        ).then<CaptureImages?>((images) => images, onError: (Object error) {
+          if (error is! VideoExportCancelled) {
+            onUnavailable({entry.page.id}, error);
+          }
+          return null;
+        }),
+    ]);
+    for (final (index, images) in resolved.indexed) {
+      if (images == null) continue;
+      held.add(images);
+      ready.add(pages[index]);
     }
-    if (ready.isEmpty) return;
+    if (ready.isEmpty || isCancelled()) return;
     await _renderPages(
       ref,
       strategy: read.strategy,
@@ -380,7 +373,6 @@ Future<void> renderPageThumbnails(
       },
       onPageFailed: (page, error) => onUnavailable({page.id}, error),
       isCancelled: isCancelled,
-      settleUntilQuiet: true,
     );
   } on VideoExportCancelled {
     return;
@@ -428,7 +420,6 @@ Future<void> _renderPages<T>(
   void Function(int page, int total)? onPage,
   VoidCallback? onWaitingForPictures,
   bool Function() isCancelled = _never,
-  bool settleUntilQuiet = false,
 }) async {
   void checkCancelled() {
     if (isCancelled()) throw VideoExportCancelled();
@@ -441,6 +432,7 @@ Future<void> _renderPages<T>(
   final container = createCaptureContainer(
     images: images,
     pixelRatio: pixelRatio,
+    sightlines: _editorSightlines(ref, strategy.mapData),
   );
   CaptureGeometryLease? geometry;
   try {
@@ -461,7 +453,6 @@ Future<void> _renderPages<T>(
             wrapForOffscreenCapture(child, container: container),
       );
       try {
-        var first = true;
         for (final (index, entry) in pages.indexed) {
           checkCancelled();
           onPage?.call(index + 1, pages.length);
@@ -479,15 +470,7 @@ Future<void> _renderPages<T>(
                   onCaptionLayout?.call(entry.page, layout),
             );
             view.hydrateProviders(container);
-            if (settleUntilQuiet) {
-              await renderer.prepareUntilQuiet(view);
-            } else {
-              await renderer.prepare(
-                view,
-                settleDuration: Duration(milliseconds: first ? 800 : 300),
-              );
-            }
-            first = false;
+            await renderer.prepareUntilQuiet(view);
             onRendered(entry.number, entry.page, await read(renderer, view));
           } on VideoExportCancelled {
             rethrow;
@@ -508,6 +491,11 @@ Future<void> _renderPages<T>(
 }
 
 bool _never() => false;
+
+SvgHeightRuntime? _editorSightlines(WidgetRef ref, MapValue map) {
+  final provider = svgHeightRuntimeProvider(map);
+  return ref.exists(provider) ? ref.read(provider).valueOrNull : null;
+}
 
 /// A copy of the page on the canvas right now. The editor keeps editing
 /// its own objects in place while the capture fetches images, and a capture

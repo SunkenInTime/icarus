@@ -12,7 +12,6 @@ import {
   assertFolderRole,
   assertStrategyRole,
   getEffectiveFolderRoleForUser,
-  getEffectiveStrategyRoleForUser,
   higherRole,
   requireCurrentUser,
   strategyFolderOpenTo,
@@ -32,6 +31,7 @@ import {
   isTrashed,
   libraryScopeValidator,
   listedStrategiesInFolder,
+  mapReadsInSlices,
   matchesScope,
   TRASH_RETENTION_MS,
   type LibraryScope,
@@ -212,17 +212,26 @@ async function sharedAtTopLevel(
     .query("strategyCollaborators")
     .withIndex("by_userId", (q) => q.eq("userId", userId))
     .collect();
-  const shared = await Promise.all(
-    memberships.map((membership) => ctx.db.get(membership.strategyId)),
+  const shared = await mapReadsInSlices(memberships, (membership) =>
+    ctx.db.get(membership.strategyId),
   );
-  const topLevel: Doc<"strategies">[] = [];
-  for (const strategy of shared) {
-    if (strategy === null || strategy.ownerId === userId) continue;
-    if ((await strategyFolderOpenTo(ctx, strategy, userId)) === null) {
-      topLevel.push(strategy);
+  const others = shared.filter(
+    (strategy): strategy is Doc<"strategies"> =>
+      strategy !== null && strategy.ownerId !== userId,
+  );
+  const folderOpen = new Map<Id<"folders">, Promise<boolean>>();
+  const inOpenFolder = await mapReadsInSlices(others, async (strategy) => {
+    if (strategy.folderId === undefined) return false;
+    let open = folderOpen.get(strategy.folderId);
+    if (open === undefined) {
+      open = strategyFolderOpenTo(ctx, strategy, userId).then(
+        (folder) => folder !== null,
+      );
+      folderOpen.set(strategy.folderId, open);
     }
-  }
-  return topLevel;
+    return await open;
+  });
+  return others.filter((_, index) => !inOpenFolder[index]);
 }
 
 async function listStrategiesInFolder(
@@ -257,11 +266,7 @@ async function listStrategiesInFolder(
 
   const dedup = new Map<Id<"strategies">, Doc<"strategies">>();
   for (const strategy of candidates) {
-    if (
-      isListed(strategy) &&
-      matchesScope(strategy.ownerId, userId, scope) &&
-      (await getEffectiveStrategyRoleForUser(ctx, strategy, userId)) !== null
-    ) {
+    if (isListed(strategy) && matchesScope(strategy.ownerId, userId, scope)) {
       dedup.set(strategy._id, strategy);
     }
   }

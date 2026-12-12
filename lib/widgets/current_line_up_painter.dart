@@ -64,7 +64,7 @@ class CurrentLineUpPainter extends ConsumerWidget {
     final double mapScale = Maps.mapScale[currentMap] ?? 1.0;
     final lineUpState = ref.watch(lineUpProvider);
     final placement = lineUpState.placement;
-    final isAttack = ref.watch(mapProvider).isAttack;
+    final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
 
     Offset? originAnchor;
     Offset? landingAnchor;
@@ -92,16 +92,18 @@ class CurrentLineUpPainter extends ConsumerWidget {
 
     return IgnorePointer(
       ignoring: true,
-      child: CustomPaint(
-        painter: _CurrentLinePainter(
-          strokeWidth: coordinateSystem.scale(Settings.brushSize),
-          color: Settings.accentInk,
-          originAnchor: originAnchor,
-          landingAnchor: landingAnchor,
-          dragHover: ref.watch(lineUpDragHoverProvider),
-          abilitySize: abilitySize,
-          agentSize: agentSize,
-          resizeCounter: ref.watch(lineUpCanvasResizeProvider),
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _CurrentLinePainter(
+            strokeWidth: coordinateSystem.scale(Settings.brushSize),
+            color: Settings.accentInk,
+            originAnchor: originAnchor,
+            landingAnchor: landingAnchor,
+            dragHover: ref.watch(lineUpDragHoverProvider),
+            abilitySize: abilitySize,
+            agentSize: agentSize,
+            resizeCounter: ref.watch(lineUpCanvasResizeProvider),
+          ),
         ),
       ),
     );

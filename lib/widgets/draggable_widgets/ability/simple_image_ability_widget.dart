@@ -6,7 +6,7 @@ import 'package:icarus/providers/hovered_delete_target_provider.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/inactive_ability_trace.dart';
 import 'package:icarus/widgets/mouse_watch.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/ability_range_opacity.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:icarus/widgets/context_menu_region.dart';
 import 'package:icarus/const/settings.dart';
 
 class SimpleImageAbilityWidget extends ConsumerWidget {
@@ -33,7 +33,7 @@ class SimpleImageAbilityWidget extends ConsumerWidget {
   final AbilityVisualState? visualState;
   final Color? inactiveTraceColor;
   final bool watchMouse;
-  final List<ShadContextMenuItem>? contextMenuItems;
+  final ContextMenuItemsBuilder? contextMenuItems;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

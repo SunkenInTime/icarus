@@ -169,6 +169,9 @@ export async function getEffectiveFolderRoleForUser(
       bestRole,
       await getFolderRoleForUser(ctx, current, userId),
     );
+    if (bestRole === "owner") {
+      return bestRole;
+    }
     const parentFolderId: Id<"folders"> | undefined = current.parentFolderId;
     if (parentFolderId === undefined) {
       break;
@@ -203,6 +206,9 @@ export async function getEffectiveStrategyRoleForUser(
   userId: Id<"users">,
 ): Promise<StrategyRole | null> {
   let bestRole = await getStrategyRoleForUser(ctx, strategy, userId);
+  if (bestRole === "owner") {
+    return bestRole;
+  }
 
   if (strategy.folderId !== undefined) {
     const folder = await ctx.db.get(strategy.folderId);

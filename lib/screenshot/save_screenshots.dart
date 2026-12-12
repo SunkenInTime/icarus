@@ -50,7 +50,11 @@ Uint8List zipScreenshots(String strategyName, List<PageScreenshot> shots) {
   final archive = Archive();
   for (final shot in shots) {
     archive.addFile(
-      ArchiveFile.bytes(pageScreenshotFileName(strategyName, shot), shot.png),
+      ArchiveFile.noCompress(
+        pageScreenshotFileName(strategyName, shot),
+        shot.png.length,
+        shot.png,
+      ),
     );
   }
   return ZipEncoder().encodeBytes(archive);

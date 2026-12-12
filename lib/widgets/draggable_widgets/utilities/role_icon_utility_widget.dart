@@ -28,10 +28,10 @@ class RoleIconUtilityWidget extends ConsumerWidget {
           ? HoveredDeleteTarget.utility(id: id!, ownerToken: Object())
           : null,
       contextMenuItems: (id?.isNotEmpty ?? false)
-          ? [
-              ...buildCaptionMenuItems(context, ref, id!),
-              ...buildAdjacentPageCopyMenuItems(ref, id!),
-            ]
+          ? (context) => [
+                ...buildCaptionMenuItems(context, ref, id!),
+                ...buildAdjacentPageCopyMenuItems(ref, id!),
+              ]
           : null,
       child: FramedAbilityIconShell(
         size: size,

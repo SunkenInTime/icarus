@@ -7,6 +7,7 @@ import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/drawing_element.dart';
+import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/transition_data.dart';
 import 'package:icarus/const/traversal_speed.dart';
@@ -20,6 +21,7 @@ import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart'
     hide PageTransitionState;
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/transition_provider.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/local_library.dart';
@@ -38,6 +40,8 @@ final class _SignedOut extends AuthProvider {
 }
 
 enum _Library { store }
+
+enum _Leaving { opensAnotherStrategy, closesTheStrategy }
 
 enum _When {
   beforeTheSwitch,
@@ -94,6 +98,18 @@ void main() {
       );
 
   final strategy = written();
+  final other = generatedStrategy(Optionals.set).copyWith(
+    id: 'other',
+    pages: [
+      generatedPage(
+        id: 'other-p0',
+        sortIndex: 0,
+        optionals: Optionals.set,
+        isAttack: true,
+        itemPrefix: 'other-p0',
+      ),
+    ],
+  );
   final left = strategy.pages[0].id;
   final target = strategy.pages[1].id;
 
@@ -108,7 +124,7 @@ void main() {
         await openStoreOn(GatedEngine(MemoryEngine(MemoryStorage()), gate));
     await migrateLibraryIntoStore(
       store,
-      strategies: [written()],
+      strategies: [written(), other],
       folders: const [],
     );
     LocalLibrary.source =
@@ -284,6 +300,58 @@ void main() {
       expect(storedPage(target).isAttack, !wasAttack);
       expect(storedPage(left).isAttack, !wasAttack);
     });
+
+    test(
+        'on ${library.name}, a save writes the strategy once, with the page '
+        'on screen and the map it is drawn on', () async {
+      final gate = await open(library);
+      final mapBefore = stored().mapData;
+      final map = MapValue.values.firstWhere((map) => map != mapBefore);
+      addEdit();
+      container.read(mapProvider.notifier).updateMap(map);
+      final writes = _WritesOfTheStrategy(library, gate, strategy.id);
+
+      await editor().saveToHive(strategy.id);
+
+      expect(await writes.stop(), 1);
+      expect(pagesHoldingTheEdit(), [left]);
+      expect(stored().mapData, map);
+      expect(container.read(strategyProvider).isSaved, isTrue);
+    });
+
+    for (final leaving in _Leaving.values) {
+      test(
+          'on ${library.name}, a save still writing when the player '
+          '${leaving.name} leaves what is open now marked as it was', () async {
+        final gate = await open(library);
+        addEdit();
+        final commitsBefore = gate.commits;
+        gate.hold();
+        final saving = editor().saveToHive(strategy.id);
+        while (gate.commits == commitsBefore) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        switch (leaving) {
+          case _Leaving.opensAnotherStrategy:
+            expect(await editor().loadFromHive(other.id), isTrue);
+          case _Leaving.closesTheStrategy:
+            expect(await editor().clearCurrentStrategy(), isTrue);
+        }
+        final saveState = container.read(strategySaveStateProvider.notifier);
+        saveState.setPendingCloudSync(true);
+        saveState.setCloudSyncError('waiting on the other strategy');
+        final before = container.read(strategySaveStateProvider);
+
+        gate.release();
+        await saving;
+
+        expect(pagesHoldingTheEdit(), [left]);
+        final after = container.read(strategySaveStateProvider);
+        expect(after.hasPendingCloudSync, before.hasPendingCloudSync);
+        expect(after.cloudSyncError, before.cloudSyncError);
+        expect(after.lastPersistedAt, before.lastPersistedAt);
+      });
+    }
 
     test(
         'on the store, a second write of the page left that fails keeps the '

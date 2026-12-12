@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:icarus/replay/replay_decoder.dart';
 import 'package:icarus/replay/replay_document.dart';
@@ -40,12 +42,16 @@ class ReplayLoader {
     _throwIfCancelled();
     final document = await _parse(bytes);
     _throwIfCancelled();
+    unawaited(_writeCache(bytes));
+    return document;
+  }
+
+  Future<void> _writeCache(Uint8List bytes) async {
     try {
       await files.writeCache(file, probe.decoderVersion, bytes);
     } on Exception {
       // A failed cache write only costs a decode next time.
     }
-    return document;
   }
 
   /// Reading a whole match is too much work for a frame, so it happens on

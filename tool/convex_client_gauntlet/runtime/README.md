@@ -109,7 +109,7 @@ Generated Flutter Rust Bridge files were produced with the pinned 2.11.1
 generator and must not be edited by hand:
 
 ```sh
-cd third_party/convex_flutter/rust
+cd third_party/convex_flutter
 flutter_rust_bridge_codegen generate
 ```
 

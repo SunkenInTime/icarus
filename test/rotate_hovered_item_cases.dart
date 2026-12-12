@@ -15,10 +15,12 @@ import 'package:icarus/const/shortcut_info.dart';
 import 'package:icarus/const/transition_data.dart';
 import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
+import 'package:icarus/providers/screen_zoom_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/ability_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/placed_ability_widget.dart';
+import 'package:icarus/widgets/draggable_widgets/ability/placed_deadlock_barrier_mesh_widget.dart';
 import 'package:icarus/widgets/global_shortcuts.dart';
 import 'package:icarus/widgets/line_up_placer.dart';
 import 'package:icarus/widgets/line_up_widget.dart';
@@ -505,4 +507,38 @@ void main() {
       isA<ToggleDrawingIntent>(),
     );
   });
+
+  for (final barrier in [false, true])
+    testWidgets(
+        'zooming the canvas rebuilds no placed ${barrier ? 'barrier' : 'turned ability'}',
+        (tester) async {
+      final info = [
+        for (final agent in AgentData.agents.values) ...agent.abilities,
+      ].firstWhere((info) {
+        final data = info.abilityData;
+        return data != null &&
+            isRotatable(data) &&
+            (data is DeadlockBarrierMeshAbility) == barrier;
+      });
+      final container = await _pumpAbility(
+        tester,
+        PlacedAbility(
+          id: 'turned',
+          data: info,
+          position: const Offset(300, 300),
+          rotation: 0.4,
+        ),
+      );
+      final rebuilt = <Type>{};
+      debugOnRebuildDirtyWidget =
+          (element, _) => rebuilt.add(element.widget.runtimeType);
+      addTearDown(() => debugOnRebuildDirtyWidget = null);
+
+      container.read(screenZoomProvider.notifier).updateZoom(1.6);
+      await tester.pump();
+      debugOnRebuildDirtyWidget = null;
+
+      expect(rebuilt, isNot(contains(PlacedAbilityWidget)));
+      expect(rebuilt, isNot(contains(PlacedDeadlockBarrierMeshWidget)));
+    });
 }

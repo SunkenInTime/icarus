@@ -17,15 +17,14 @@ import {
 import {
   deleterNamesOf,
   deleterOf,
-  elementsOnPages,
   getPageContent,
   hasTrashedPages,
   getStrategyByPublicId,
   getStrategyRowByPublicId,
   isTrashed,
-  lineupsOnPages,
   listLivePages,
   listTrashedPages,
+  mapReadsInSlices,
   sortByNumberField,
 } from "./lib/entities";
 import { elementFieldLevelArg } from "./lib/elementFields";
@@ -98,20 +97,18 @@ export const getPageList = query({
 
     const list = {
       header: serializeStrategyHeader(strategy, role),
-      pages: await Promise.all(
-        pages.map(async (page) => {
-          const content = serializePageContent(
-            await getPageContent(ctx, page._id),
-          );
-          return {
-            ...serializePageDescriptor(strategy.publicId, page),
-            settings: content.settings,
-            contentRevision: content.revision,
-            contentCreatedAt: content.createdAt,
-            contentUpdatedAt: content.updatedAt,
-          };
-        }),
-      ),
+      pages: await mapReadsInSlices(pages, async (page) => {
+        const content = serializePageContent(
+          await getPageContent(ctx, page._id),
+        );
+        return {
+          ...serializePageDescriptor(strategy.publicId, page),
+          settings: content.settings,
+          contentRevision: content.revision,
+          contentCreatedAt: content.createdAt,
+          contentUpdatedAt: content.updatedAt,
+        };
+      }),
     };
     if (args.includeTrashed !== true) return list;
     return {
@@ -176,17 +173,36 @@ export const getFullSnapshot = query({
     ) {
       throw clientUpgradeRequiredError();
     }
-    const pages = await listLivePages(ctx, strategy._id);
-    const [elements, lineups] = await Promise.all([
-      elementsOnPages(ctx, pages),
-      lineupsOnPages(ctx, pages),
+    const orderedPages = sortByNumberField(
+      await listLivePages(ctx, strategy._id),
+      "sortIndex",
+    );
+    const [pageReads, contentVersion] = await Promise.all([
+      mapReadsInSlices(
+        orderedPages,
+        (page) =>
+          Promise.all([
+            ctx.db
+              .query("elements")
+              .withIndex("by_pageId", (q) => q.eq("pageId", page._id))
+              .collect(),
+            ctx.db
+              .query("lineups")
+              .withIndex("by_pageId", (q) => q.eq("pageId", page._id))
+              .collect(),
+            getPageContent(ctx, page._id),
+          ]),
+        3,
+      ),
+      args.includeContentVersion === true
+        ? readContentVersion(ctx, strategy._id)
+        : undefined,
     ]);
-    const orderedPages = sortByNumberField(pages, "sortIndex");
+    const elements = pageReads.flatMap(([pageElements]) => pageElements);
+    const lineups = pageReads.flatMap(([, pageLineups]) => pageLineups);
+    const pageContents = pageReads.map(([, , content]) => content);
     const pagePublicIds = new Map(
       orderedPages.map((page) => [page._id, page.publicId]),
-    );
-    const pageContents = await Promise.all(
-      orderedPages.map((page) => getPageContent(ctx, page._id)),
     );
     const visibleElements = elements.filter((element) =>
       pagePublicIds.has(element.pageId),
@@ -198,10 +214,8 @@ export const getFullSnapshot = query({
       visibleElements,
       visibleLineups,
     );
-    const assets = await Promise.all(
-      [...referencedAssetIds].map((assetPublicId) =>
-        getViewerAssetForStrategy(ctx, strategy._id, assetPublicId),
-      ),
+    const assets = await mapReadsInSlices([...referencedAssetIds], (assetPublicId) =>
+      getViewerAssetForStrategy(ctx, strategy._id, assetPublicId),
     );
 
     return {
@@ -237,16 +251,13 @@ export const getFullSnapshot = query({
           ),
         ),
       assets: withPictureAliases(
-        await Promise.all(
-          assets
-            .filter((asset): asset is Doc<"imageAssets"> => asset !== null)
-            .map((asset) => serializeAssetForViewer(ctx, strategy, asset)),
+        await mapReadsInSlices(
+          assets.filter((asset): asset is Doc<"imageAssets"> => asset !== null),
+          (asset) => serializeAssetForViewer(ctx, strategy, asset),
         ),
         visibleElements,
       ).sort((left, right) => left.publicId.localeCompare(right.publicId)),
-      ...(args.includeContentVersion === true
-        ? { contentVersion: await readContentVersion(ctx, strategy._id) }
-        : {}),
+      ...(contentVersion === undefined ? {} : { contentVersion }),
     };
   },
 });

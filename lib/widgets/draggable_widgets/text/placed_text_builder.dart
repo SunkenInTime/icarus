@@ -242,8 +242,8 @@ class _PlacedTextBuilderState extends ConsumerState<PlacedTextBuilder> {
             });
           },
           child: EditorItemOutline(
-            child: ContextMenuRegion(
-              items: [
+            child: ContextMenuRegion.builder(
+              itemsBuilder: (_) => [
                 ..._buildLinkItems(draftText ?? widget.placedText.text),
                 ..._buildTagColorItems(),
               ],

@@ -78,6 +78,7 @@ class _ReplayViewState extends ConsumerState<ReplayView>
 
   /// Cuts view cones off the UI thread once the map's models are in.
   ReplayConeCuts? _coneCuts;
+  Future<ReplayConeWorker?>? _coneWorker;
   var _startingConeCuts = false;
   ReplayDecodeException? _error;
   Duration _lastTick = Duration.zero;
@@ -93,6 +94,7 @@ class _ReplayViewState extends ConsumerState<ReplayView>
     );
     final map = ReplayMapProjection.forMapPath(widget.probe.mapPath)?.map;
     if (map != null) {
+      _coneWorker = _startConeWorker(map);
       // Held for the screen's life: the provider frees the model otherwise.
       _heightRuntime = ref.listenManual(
         svgHeightRuntimeProvider(map),
@@ -160,31 +162,49 @@ class _ReplayViewState extends ConsumerState<ReplayView>
     unawaited(_startConeCuts());
   }
 
-  /// Starts cutting view cones on a worker once both the replay and the
+  /// Starts while the replay decodes; without it each cone cuts its own.
+  Future<ReplayConeWorker?> _startConeWorker(MapValue map) async {
+    final registration = svgHeightRegistrationFor(map);
+    if (registration == null) return null;
+    try {
+      final dependencies = ref.read(svgHeightRuntimeDependenciesProvider);
+      final [attackModel, defenseModel] = await Future.wait([
+        dependencies.loadModel(registration, true),
+        dependencies.loadModel(registration, false),
+      ]);
+      if (!mounted) return null;
+      final worker = await ReplayConeWorker.start(
+        map: map,
+        attackModel: attackModel,
+        defenseModel: defenseModel,
+      );
+      if (!mounted) {
+        worker.dispose();
+        return null;
+      }
+      return worker;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Starts cutting view cones on the worker once both the replay and the
   /// map's height models are in. Until then each cone cuts its own.
   Future<void> _startConeCuts() async {
     final playback = _playback;
     final runtime = _heightRuntimeValue;
+    final coneWorker = _coneWorker;
     if (playback == null ||
         runtime == null ||
+        coneWorker == null ||
         _coneCuts != null ||
         _startingConeCuts) {
       return;
     }
-    final registration = svgHeightRegistrationFor(runtime.map);
-    if (registration == null) return;
     _startingConeCuts = true;
     try {
-      final dependencies = ref.read(svgHeightRuntimeDependenciesProvider);
-      final worker = await ReplayConeWorker.start(
-        map: runtime.map,
-        attackModel: await dependencies.loadModel(registration, true),
-        defenseModel: await dependencies.loadModel(registration, false),
-      );
-      if (!mounted) {
-        worker.dispose();
-        return;
-      }
+      final worker = await coneWorker;
+      if (worker == null || !mounted) return;
       _coneCuts = playback.coneCuts = ReplayConeCuts(
         worker: worker,
         map: runtime.map,
@@ -194,8 +214,6 @@ class _ReplayViewState extends ConsumerState<ReplayView>
         apertureDegrees: UtilityData.getViewConeAngle(UtilityType.viewCone180),
         onCut: playback.coneCutArrived,
       );
-    } catch (_) {
-      // Without the worker each cone cuts its own, as in the editor.
     } finally {
       _startingConeCuts = false;
     }
@@ -273,7 +291,11 @@ class _ReplayViewState extends ConsumerState<ReplayView>
     _heightRuntime?.close();
     _loader.cancel();
     _ticker.dispose();
-    _coneCuts?.dispose();
+    if (_coneCuts case final cuts?) {
+      cuts.dispose();
+    } else {
+      _coneWorker?.then((worker) => worker?.dispose());
+    }
     _drawing?.dispose();
     _playback
       ?..removeListener(_syncMapSide)
