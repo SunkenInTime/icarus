@@ -26,6 +26,8 @@ relative to the blob's first byte.
 
 - **Players.** The replay names players by account `subject` alone. The
   PlayerState's `ProfileName` is the crosshair profile name, not a Riot ID.
+  A custom game's observer is in `playerLoadouts` with `characterId` `""`;
+  it decodes with a null `agentId` and `team` and no `characterGuids`.
 - **`recordedAt`.** The header's `FDateTime` ticks carry no time zone.
 - **Casts.** Slots 3, 4, 5 and 9 are valorant-api.com's `Grenade`,
   `Ability1`, `Ability2` and `Ultimate`. Astra also reports slot 0, her

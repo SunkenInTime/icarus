@@ -57,8 +57,8 @@ fn every_replay_probes_fast_without_decompressing() {
         assert!(elapsed.as_millis() < 50, "{} took {elapsed:?}", probe.id);
         assert!(probe.supported, "{} build {}", probe.id, probe.build);
         assert_eq!(probe.decoder_version, header::DECODER_VERSION);
-        assert_eq!(probe.players.len(), 10, "{}", probe.id);
-        assert!(probe.players.iter().all(|p| p.agent_id.is_some()));
+        let agents = probe.players.iter().filter(|p| p.agent_id.is_some());
+        assert_eq!(agents.count(), 10, "{}", probe.id);
     }
 }
 
@@ -89,7 +89,14 @@ fn every_replay_decodes_to_the_contract() {
         assert_eq!(doc["quality"]["transformVerified"], true);
         assert_eq!(doc["quality"]["decodeErrors"], 0);
 
-        let players = doc["players"].as_array().unwrap();
+        let (players, observers): (Vec<&Value>, Vec<&Value>) = doc["players"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .partition(|p| !p["characterGuids"].as_array().unwrap().is_empty());
+        for o in &observers {
+            assert!(o["agentId"].is_null() && o["team"].is_null(), "{id}: {o}");
+        }
         let team: HashMap<&str, &str> = players
             .iter()
             .map(|p| (p["subject"].as_str().unwrap(), p["team"].as_str().unwrap()))
@@ -101,7 +108,7 @@ fn every_replay_decodes_to_the_contract() {
         let kills = doc["kills"].as_array().unwrap();
         check_event_counts(&id, &event_counts(&path), rounds, kills);
         let format = Format::of(doc["match"]["gameMode"].as_str().unwrap_or(""));
-        check_score(&id, format, rounds);
+        let format = check_score(&id, format, rounds);
         check_sides(&id, format, rounds, kills, &team);
         check_vitals(&id, &doc, rounds, kills, &team);
         check_movement(&id, &doc, parts.blob, &team);
@@ -268,8 +275,8 @@ impl Format {
 
 /// Winners follow the score: no round is played once a team has won the
 /// match, and the last round decides the match unless it was surrendered or
-/// the replay stops inside it.
-fn check_score(id: &str, format: Format, rounds: &[Value]) {
+/// the replay stops inside it. Returns the format the match was played in.
+fn check_score(id: &str, format: Format, rounds: &[Value]) -> Format {
     let mut score: HashMap<&str, u32> = HashMap::from([("Red", 0), ("Blue", 0)]);
     let decided = |s: &HashMap<&str, u32>| {
         let (r, b) = (s["Red"], s["Blue"]);
@@ -291,10 +298,22 @@ fn check_score(id: &str, format: Format, rounds: &[Value]) {
         }
     }
     let last = rounds.last().expect("a round");
+    let (r, b) = (score["Red"], score["Blue"]);
+    let sudden_death = format.overtime
+        && !last["winningTeam"].is_null()
+        && r.max(b) == format.wins
+        && r.abs_diff(b) == 1;
     assert!(
-        decided(&score) || last["endReason"] == "surrender" || last["winningTeam"].is_null(),
+        decided(&score)
+            || sudden_death
+            || last["endReason"] == "surrender"
+            || last["winningTeam"].is_null(),
         "{id}: the match ends undecided at {score:?}"
     );
+    Format {
+        overtime: format.overtime && !sudden_death,
+        ..format
+    }
 }
 
 /// Sides switch after the first half and every overtime round; the teams'
@@ -381,14 +400,23 @@ fn check_vitals(
     }
 }
 
-/// Every player moves; each span is in bounds, sorted, and signed in pitch.
+/// Players move and observers don't; each span is in bounds, sorted, and signed in pitch.
 fn check_movement(id: &str, doc: &Value, blob: &[u8], team: &HashMap<&str, &str>) {
     let movement = doc["movement"].as_object().unwrap();
-    assert_eq!(movement.len(), team.len(), "{id}: movement per player");
+    for subject in team.keys() {
+        assert!(
+            movement.contains_key(*subject),
+            "{id} {subject}: no movement"
+        );
+    }
     for (subject, span) in movement {
         let offset = span["offset"].as_u64().unwrap() as usize;
         let count = span["count"].as_u64().unwrap() as usize;
-        assert!(count > 0, "{id} {subject}: no movement");
+        assert_eq!(
+            count > 0,
+            team.contains_key(subject.as_str()),
+            "{id} {subject}: movement only for players"
+        );
         let bytes = &blob[offset..offset + count * MOVEMENT_RECORD_BYTES];
         let mut last = i32::MIN;
         for record in bytes.chunks(MOVEMENT_RECORD_BYTES) {
