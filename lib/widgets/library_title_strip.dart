@@ -177,6 +177,7 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
             ),
           ),
           const WhatsNewIcon(),
+          _buildSignedOutSettings(),
           const SizedBox(width: 4),
           if (tab == LibraryTab.replays) ...[
             _buildAddReplayButton(),
@@ -340,6 +341,7 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
         : Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
+              _buildSignedOutSettings(size: _phoneControlHeight),
               if (canSearch) ...[
                 ShadIconButton.ghost(
                   key: const ValueKey('library-search-open'),
@@ -665,6 +667,28 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
     );
   }
 
+  /// Signed in, Settings is in the account menu. Signed out there is no
+  /// menu, so it stands with the strip's other icons.
+  Widget _buildSignedOutSettings({double size = _controlHeight}) {
+    final auth = ref.watch(authProvider);
+    if (auth.isLoading || auth.isAuthenticated) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Tooltip(
+        message: context.l10n.settingsTitle,
+        child: ShadIconButton.ghost(
+          key: const ValueKey('library-account-settings'),
+          width: size,
+          height: size,
+          foregroundColor: Settings.tacticalVioletTheme.mutedForeground,
+          onPressed: () => showSettingsDialog(context),
+          icon:
+              Icon(LucideIcons.settings, size: size > _controlHeight ? 18 : 16),
+        ),
+      ),
+    );
+  }
+
   Widget _buildAccount({double size = _controlHeight}) {
     final auth = ref.watch(authProvider);
     final l10n = context.l10n;
@@ -683,34 +707,17 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
       );
     }
     if (!auth.isAuthenticated) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Semantics(
-            label: l10n.libraryLogInSemantics,
-            button: true,
-            onTap: _showAuthDialog,
-            child: ShadButton.secondary(
-              key: const ValueKey('library-account-action'),
-              height: size,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              onPressed: _showAuthDialog,
-              child: Text(l10n.commonLogIn),
-            ),
-          ),
-          const SizedBox(width: 4),
-          Tooltip(
-            message: l10n.settingsTitle,
-            child: ShadIconButton.ghost(
-              key: const ValueKey('library-account-settings'),
-              width: size,
-              height: size,
-              foregroundColor: Settings.tacticalVioletTheme.mutedForeground,
-              onPressed: () => showSettingsDialog(context),
-              icon: const Icon(LucideIcons.settings, size: 16),
-            ),
-          ),
-        ],
+      return Semantics(
+        label: l10n.libraryLogInSemantics,
+        button: true,
+        onTap: _showAuthDialog,
+        child: ShadButton.secondary(
+          key: const ValueKey('library-account-action'),
+          height: size,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          onPressed: _showAuthDialog,
+          child: Text(l10n.commonLogIn),
+        ),
       );
     }
     return ShadPopover(
