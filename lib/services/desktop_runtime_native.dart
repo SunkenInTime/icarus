@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart' show Size;
-import 'package:icarus/const/second_instance_args.dart';
 import 'package:icarus/startup/windows_process_termination.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:windows_single_instance/windows_single_instance.dart';
@@ -11,6 +10,7 @@ bool get isWindowsRuntime => Platform.isWindows;
 Future<void> ensureIcarusSingleInstance(
   List<String> args, {
   required String instanceId,
+  required void Function(List<String> args) openedAgain,
 }) async {
   if (!Platform.isWindows) {
     return;
@@ -19,12 +19,19 @@ Future<void> ensureIcarusSingleInstance(
   await WindowsSingleInstance.ensureSingleInstance(
     args,
     instanceId,
-    onSecondWindow: publishSecondInstanceArgs,
+    onSecondWindow: openedAgain,
     exitFunction: terminateDuplicateWindowsProcess,
   );
 }
 
-Future<void> initializeIcarusDesktopWindow(String title) async {
+Future<void>? _windowShown;
+
+/// Styles and shows the window. The startup screen may have shown it
+/// already, and a second call keeps the window where the user left it.
+Future<void> initializeIcarusDesktopWindow(String title) =>
+    _windowShown ??= _showWindow(title);
+
+Future<void> _showWindow(String title) async {
   await windowManager.ensureInitialized();
   final windowOptions = WindowOptions(
     size: const Size(1600, 900),

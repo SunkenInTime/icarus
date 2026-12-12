@@ -14,6 +14,7 @@ import '../share/share_link_copy_cases.dart' as c_11;
 import '../startup/app_instance_cases.dart' as c_12;
 import '../startup/auth_options_cases.dart' as c_13;
 import '../strategy/copied_page_check_cases.dart' as c_14;
+import '../startup_watch_cases.dart' as c_15;
 
 void main() {
   suiteGroup('splash_without_wordmark', c_2.main);
@@ -30,4 +31,5 @@ void main() {
   suiteGroup('app_instance', c_12.main);
   suiteGroup('auth_options', c_13.main);
   suiteGroup('copied_page_check', c_14.main);
+  suiteGroup('startup_watch', c_15.main);
 }
