@@ -115,7 +115,7 @@ class _Page extends StatelessWidget {
                           _CopyReportButton(primary: trouble is StartupFailed),
                           const SizedBox(width: 8),
                           ShadButton.outline(
-                            onPressed: windowManager.destroy,
+                            onPressed: _quit,
                             child: Text(l10n.startupClose),
                           ),
                         ],
@@ -203,3 +203,9 @@ class _CopyReportButtonState extends State<_CopyReportButton> {
         : ShadButton.outline(onPressed: _copy, child: label);
   }
 }
+
+void _quit() => unawaited(
+      defaultTargetPlatform == TargetPlatform.macOS
+          ? windowManager.destroy()
+          : windowManager.close(),
+    );
