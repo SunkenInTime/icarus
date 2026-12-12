@@ -318,8 +318,8 @@ class _ProfileContextMenuButtonState
       controller: _contextMenuController,
       items: _buildMenuItems(),
       child: ShadIconButton.secondary(
-        width: 26,
-        height: 26,
+        width: _menuButtonSize,
+        height: _menuButtonSize,
         icon: Icon(
           LucideIcons.ellipsisVertical,
           size: 18,
@@ -454,6 +454,8 @@ class _ProfileContextMenuButtonState
   }
 }
 
+const double _menuButtonSize = 26;
+
 class _ProfileListRow extends StatelessWidget {
   const _ProfileListRow({
     required this.title,
@@ -496,17 +498,16 @@ class _ProfileListRow extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             child: Row(
               children: [
-                if (onTap != null || isSelected)
-                  SizedBox(
-                    width: 22,
-                    child: isSelected
-                        ? Icon(
-                            LucideIcons.check,
-                            size: 15,
-                            color: theme.primary,
-                          )
-                        : null,
-                  ),
+                SizedBox(
+                  width: 22,
+                  child: isSelected
+                      ? Icon(
+                          LucideIcons.check,
+                          size: 15,
+                          color: theme.primary,
+                        )
+                      : null,
+                ),
                 Expanded(
                   child: Row(
                     children: [
@@ -535,10 +536,8 @@ class _ProfileListRow extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 _PaletteSwatches(palette: palette),
-                if (trailing != null) ...[
-                  const SizedBox(width: 4),
-                  trailing!,
-                ],
+                const SizedBox(width: 4),
+                trailing ?? const SizedBox(width: _menuButtonSize),
               ],
             ),
           ),
@@ -922,8 +921,8 @@ Future<void> _useImportedProfile(
   if (!stillThere) {
     Settings.showToast(
       message: container.read(l10nProvider).mapThemeProfileWasDeleted(
-        profile.name,
-      ),
+            profile.name,
+          ),
       backgroundColor: Settings.tacticalVioletTheme.destructive,
     );
     return;

@@ -683,67 +683,34 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
       );
     }
     if (!auth.isAuthenticated) {
-      return ShadPopover(
-        controller: _accountController,
-        padding: const EdgeInsets.all(6),
-        anchor: const ShadAnchor(
-          offset: Offset(0, 6),
-          childAlignment: Alignment.topRight,
-          overlayAlignment: Alignment.bottomRight,
-        ),
-        popover: (context) => _MenuBox(
-          minWidth: _newMenuWidth,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [_settingsMenuItem()],
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Semantics(
-              label: l10n.libraryLogInSemantics,
-              button: true,
-              onTap: _showAuthDialog,
-              child: ShadButton.secondary(
-                key: const ValueKey('library-account-action'),
-                height: size,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: const ShadDecoration(
-                  border: ShadBorder(
-                    radius: BorderRadius.horizontal(left: Radius.circular(6)),
-                  ),
-                ),
-                onPressed: _showAuthDialog,
-                child: Text(l10n.commonLogIn),
-              ),
-            ),
-            SizedBox(
-              width: 1,
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Semantics(
+            label: l10n.libraryLogInSemantics,
+            button: true,
+            onTap: _showAuthDialog,
+            child: ShadButton.secondary(
+              key: const ValueKey('library-account-action'),
               height: size,
-              child: ColoredBox(color: Settings.tacticalVioletTheme.border),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              onPressed: _showAuthDialog,
+              child: Text(l10n.commonLogIn),
             ),
-            Semantics(
-              label: l10n.libraryAccountMenuSemantics,
-              button: true,
-              onTap: _accountController.toggle,
-              child: ShadIconButton.secondary(
-                key: const ValueKey('library-account-menu'),
-                width: FormFactor.of(context).isTouch ? 32 : 24,
-                height: size,
-                padding: EdgeInsets.zero,
-                decoration: const ShadDecoration(
-                  border: ShadBorder(
-                    radius: BorderRadius.horizontal(right: Radius.circular(6)),
-                  ),
-                ),
-                onPressed: _accountController.toggle,
-                icon: const Icon(LucideIcons.chevronDown, size: 14),
-              ),
+          ),
+          const SizedBox(width: 4),
+          Tooltip(
+            message: l10n.settingsTitle,
+            child: ShadIconButton.ghost(
+              key: const ValueKey('library-account-settings'),
+              width: size,
+              height: size,
+              foregroundColor: Settings.tacticalVioletTheme.mutedForeground,
+              onPressed: () => showSettingsDialog(context),
+              icon: const Icon(LucideIcons.settings, size: 16),
             ),
-          ],
-        ),
+          ),
+        ],
       );
     }
     return ShadPopover(
@@ -767,23 +734,34 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
                 children: [
                   Text(
                     auth.displayName(l10n),
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+                    style: ShadTheme.of(context).textTheme.small.copyWith(
+                          color: Settings.tacticalVioletTheme.foreground,
+                          fontWeight: FontWeight.w600,
+                        ),
                     overflow: TextOverflow.ellipsis,
                   ),
-                  if (auth.user?.email case final email?)
+                  if (auth.user?.email case final email?
+                      when email != auth.displayName(l10n))
                     Text(
                       email,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Settings.tacticalVioletTheme.mutedForeground,
-                      ),
+                      style: ShadTheme.of(context).textTheme.small.copyWith(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w400,
+                            color: Settings.tacticalVioletTheme.mutedForeground,
+                          ),
                       overflow: TextOverflow.ellipsis,
                     ),
                 ],
               ),
             ),
             const _MenuDivider(),
-            _settingsMenuItem(),
+            _MenuItem(
+              menu: _accountController,
+              key: const ValueKey('library-account-settings'),
+              icon: LucideIcons.settings,
+              label: l10n.settingsTitle,
+              onPressed: () => showSettingsDialog(context),
+            ),
             _MenuItem(
               menu: _accountController,
               icon: LucideIcons.logOut,
@@ -813,14 +791,6 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
       ),
     );
   }
-
-  Widget _settingsMenuItem() => _MenuItem(
-        menu: _accountController,
-        key: const ValueKey('library-account-settings'),
-        icon: LucideIcons.settings,
-        label: context.l10n.settingsTitle,
-        onPressed: () => showSettingsDialog(context),
-      );
 
   Future<void> _confirmSignOut() async {
     await ref.read(guardedSignOutRequestProvider)(context);

@@ -54,7 +54,8 @@ void main() {
     expect(find.byKey(const ValueKey('account-signed-in')), findsOneWidget);
     expect(find.text('Coach'), findsOneWidget);
     expect(find.text('Discord'), findsOneWidget);
-    expect(find.text('Cloud sync active'), findsOneWidget);
+    expect(find.text('Cloud sync'), findsOneWidget);
+    expect(find.text('Connected'), findsOneWidget);
     expect(find.text('Current strategy'), findsNothing);
   });
 
@@ -69,13 +70,11 @@ void main() {
     expect(find.byType(SettingsTab), findsNothing);
   });
 
-  testWidgets('signed out, the chevron beside Log In opens Settings',
+  testWidgets('signed out, the gear beside Log In opens Settings',
       (tester) async {
     _desktopWindow(tester);
     await tester.pumpWidget(_app(_strip()));
 
-    await tester.tap(find.byKey(const ValueKey('library-account-menu')));
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('library-account-settings')));
     await tester.pumpAndSettle();
 
@@ -132,8 +131,7 @@ void main() {
     expect(find.byKey(const ValueKey('account-signed-out')), findsOneWidget);
   });
 
-  testWidgets('Profile names an email account and its sign-in',
-      (tester) async {
+  testWidgets('Profile names an email account and its sign-in', (tester) async {
     _desktopWindow(tester);
     await tester.pumpWidget(
       _app(const SettingsTab(), auth: _EmailAccount.new),

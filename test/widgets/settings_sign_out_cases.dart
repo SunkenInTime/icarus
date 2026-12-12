@@ -65,7 +65,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Cloud sync needs a newer Icarus'), findsOneWidget);
+    expect(find.text('Needs a newer Icarus'), findsOneWidget);
     expect(find.text('Reconnect'), findsNothing);
     expect(find.text('Check again'), findsOneWidget);
   });

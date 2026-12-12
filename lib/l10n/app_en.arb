@@ -1960,10 +1960,6 @@
   "@libraryLogInSemantics": {
     "description": "Screen reader label of the Log In button in the library's title strip."
   },
-  "libraryAccountMenuSemantics": "More account options",
-  "@libraryAccountMenuSemantics": {
-    "description": "Screen reader label of the chevron beside Log In in the library's title strip; it opens a menu with Settings."
-  },
   "libraryAccountSemantics": "Account for {displayName}",
   "@libraryAccountSemantics": {
     "description": "Screen reader label of the account avatar button. {displayName} is the user's name.",
@@ -2756,15 +2752,15 @@
   "settingsAnalyticsDescription": "Share app opens and a few feature-use events — never strategy content or personal details.",
   "settingsAccountSignedOutDescription": "Sign in to sync strategies to the cloud and share them.",
   "settingsAccountNotSignedIn": "Not signed in",
-  "settingsSyncNeedsNewerIcarus": "Cloud sync needs a newer Icarus",
+  "settingsSyncNeedsNewerIcarus": "Needs a newer Icarus",
   "@settingsSyncNeedsNewerIcarus": {
     "description": "Account status line when the server refuses this build of the app."
   },
-  "settingsSyncActive": "Cloud sync active",
-  "settingsSyncConnecting": "Connecting to cloud…",
-  "settingsSyncOffline": "Offline. Cloud sync resumes when you're back online",
-  "settingsSyncNeedsAttention": "Cloud connection needs attention",
-  "settingsSyncInactive": "Cloud sync inactive",
+  "settingsSyncActive": "Connected",
+  "settingsSyncConnecting": "Connecting…",
+  "settingsSyncOffline": "Offline. Sync resumes when you're back online",
+  "settingsSyncNeedsAttention": "Connection needs attention",
+  "settingsSyncInactive": "Inactive",
   "settingsProfileCloudSync": "Cloud sync",
   "@settingsProfileCloudSync": {
     "description": "Profile settings row label; its value is the cloud sync status."

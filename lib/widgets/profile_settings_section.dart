@@ -18,23 +18,29 @@ class ProfileSettingsSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final authState = ref.watch(authProvider);
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 180),
-      switchInCurve: Settings.easeOut,
-      switchOutCurve: Settings.easeOut.flipped,
-      layoutBuilder: (current, previous) => Stack(
-        alignment: Alignment.topLeft,
-        children: [...previous, if (current != null) current],
+    return SettingsScopeCard(
+      title: context.l10n.settingsProfile,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 180),
+          switchInCurve: Settings.easeOut,
+          switchOutCurve: Settings.easeOut.flipped,
+          layoutBuilder: (current, previous) => Stack(
+            alignment: Alignment.topLeft,
+            children: [...previous, if (current != null) current],
+          ),
+          child: authState.isAuthenticated
+              ? _SignedInProfile(
+                  key: const ValueKey('account-signed-in'),
+                  authState: authState,
+                )
+              : _SignedOutProfile(
+                  key: const ValueKey('account-signed-out'),
+                  authState: authState,
+                ),
+        ),
       ),
-      child: authState.isAuthenticated
-          ? _SignedInProfile(
-              key: const ValueKey('account-signed-in'),
-              authState: authState,
-            )
-          : _SignedOutProfile(
-              key: const ValueKey('account-signed-out'),
-              authState: authState,
-            ),
     );
   }
 }
@@ -47,41 +53,25 @@ class _SignedOutProfile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return SettingsScopeCard(
-      title: l10n.settingsProfile,
-      description: l10n.settingsAccountSignedOutDescription,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Row(
-          children: [
-            Icon(
-              LucideIcons.cloudOff,
-              size: 18,
-              color: Settings.tacticalVioletTheme.mutedForeground,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                l10n.settingsAccountNotSignedIn,
-                style: TextStyle(
-                  color: Settings.tacticalVioletTheme.mutedForeground,
-                ),
-              ),
-            ),
-            ShadButton(
-              size: ShadButtonSize.sm,
-              onPressed: authState.isLoading
-                  ? null
-                  : () {
-                      showDialog<void>(
-                        context: context,
-                        builder: (_) => const AuthDialog(),
-                      );
-                    },
-              child: Text(l10n.commonLogIn),
-            ),
-          ],
-        ),
+    return _IdentityCard(
+      avatar: Icon(
+        LucideIcons.user,
+        size: 24,
+        color: Settings.tacticalVioletTheme.mutedForeground,
+      ),
+      name: l10n.settingsAccountNotSignedIn,
+      detail: l10n.settingsAccountSignedOutDescription,
+      action: ShadButton(
+        size: ShadButtonSize.sm,
+        onPressed: authState.isLoading
+            ? null
+            : () {
+                showDialog<void>(
+                  context: context,
+                  builder: (_) => const AuthDialog(),
+                );
+              },
+        child: Text(l10n.commonLogIn),
       ),
     );
   }
@@ -96,12 +86,11 @@ class _SignedInProfile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     const theme = Settings.tacticalVioletTheme;
     final l10n = context.l10n;
-    final textTheme = ShadTheme.of(context).textTheme;
     final name = authState.displayName(l10n);
     final email = authState.user?.email;
     final needsNewerIcarus = ref.watch(clientUpgradeRequiredProvider);
 
-    final (String statusLabel, IconData statusIcon, Color statusColor) =
+    final (String status, IconData statusIcon, Color statusColor) =
         needsNewerIcarus
             ? (
                 l10n.settingsSyncNeedsNewerIcarus,
@@ -112,17 +101,17 @@ class _SignedInProfile extends ConsumerWidget {
                 ConvexAuthStatus.ready => (
                     l10n.settingsSyncActive,
                     LucideIcons.cloudCheck,
-                    theme.mutedForeground,
+                    Settings.settingsPersistenceAccent,
                   ),
                 ConvexAuthStatus.configuring => (
                     l10n.settingsSyncConnecting,
                     LucideIcons.refreshCw,
-                    theme.mutedForeground,
+                    Settings.settingsNeutralAccent,
                   ),
                 ConvexAuthStatus.offline => (
                     l10n.settingsSyncOffline,
                     LucideIcons.cloudOff,
-                    theme.mutedForeground,
+                    Settings.settingsNeutralAccent,
                   ),
                 ConvexAuthStatus.incident => (
                     l10n.settingsSyncNeedsAttention,
@@ -132,7 +121,7 @@ class _SignedInProfile extends ConsumerWidget {
                 ConvexAuthStatus.signedOut => (
                     l10n.settingsSyncInactive,
                     LucideIcons.cloudOff,
-                    theme.mutedForeground,
+                    Settings.settingsNeutralAccent,
                   ),
               };
 
@@ -154,145 +143,179 @@ class _SignedInProfile extends ConsumerWidget {
               )
             : null;
 
-    final signInMethod = switch (authState.signInMethod) {
-      SignInMethod.discord => l10n.settingsProfileSignInDiscord,
-      SignInMethod.email => l10n.settingsProfileSignInEmail,
-      null => null,
-    };
+    final signInMethod = authState.signInMethod;
 
-    return SettingsScopeCard(
-      title: l10n.settingsProfile,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              AccountAvatar(
-                radius: 28,
-                backgroundColor: theme.muted,
-                avatarUrl: authState.avatarUrl,
-                fallback: Text(
-                  name.characters.first.toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w500,
-                    color: theme.foreground,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _IdentityCard(
+          avatar: Text(
+            name.characters.first.toUpperCase(),
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w500,
+              color: theme.foreground,
+            ),
+          ),
+          avatarUrl: authState.avatarUrl,
+          name: name,
+          detail: email != null && email != name ? email : null,
+          action: ShadButton.outline(
+            key: const ValueKey('settings-sign-out'),
+            size: ShadButtonSize.sm,
+            onPressed: authState.isLoading
+                ? null
+                : () async {
+                    await ref.read(guardedSignOutRequestProvider)(context);
+                  },
+            child: Text(l10n.commonSignOut),
+          ),
+        ),
+        const SizedBox(height: 8),
+        _ProfileTile(
+          icon: statusIcon,
+          iconColor: statusColor,
+          title: l10n.settingsProfileCloudSync,
+          description: status,
+          trailing: syncAction,
+        ),
+        if (signInMethod != null)
+          _ProfileTile(
+            icon: LucideIcons.keyRound,
+            iconColor: switch (signInMethod) {
+              SignInMethod.discord => Settings.settingsDiscordAccent,
+              SignInMethod.email => Settings.settingsNeutralAccent,
+            },
+            title: l10n.settingsProfileSignIn,
+            description: switch (signInMethod) {
+              SignInMethod.discord => l10n.settingsProfileSignInDiscord,
+              SignInMethod.email => l10n.settingsProfileSignInEmail,
+            },
+          ),
+      ],
+    );
+  }
+}
+
+class _IdentityCard extends StatelessWidget {
+  const _IdentityCard({
+    required this.avatar,
+    required this.name,
+    required this.action,
+    this.avatarUrl,
+    this.detail,
+  });
+
+  final Widget avatar;
+  final String? avatarUrl;
+  final String name;
+  final String? detail;
+  final Widget action;
+
+  @override
+  Widget build(BuildContext context) {
+    const theme = Settings.tacticalVioletTheme;
+    final textTheme = ShadTheme.of(context).textTheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.secondary.withValues(alpha: 0.45),
+        border: Border.all(color: theme.border),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            AccountAvatar(
+              radius: 28,
+              backgroundColor: theme.muted,
+              avatarUrl: avatarUrl,
+              fallback: avatar,
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.p.copyWith(
+                      color: theme.foreground,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      height: 1.25,
+                    ),
                   ),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+                  if (detail case final detail?) ...[
+                    const SizedBox(height: 2),
                     Text(
-                      name,
+                      detail,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: textTheme.p.copyWith(
-                        color: theme.foreground,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        height: 1.25,
+                        color: theme.mutedForeground,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w400,
+                        height: 1.3,
                       ),
                     ),
-                    if (email != null && email != name) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        email,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.p.copyWith(
-                          color: theme.mutedForeground,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w400,
-                          height: 1.3,
-                        ),
-                      ),
-                    ],
                   ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              ShadButton.outline(
-                key: const ValueKey('settings-sign-out'),
-                size: ShadButtonSize.sm,
-                onPressed: authState.isLoading
-                    ? null
-                    : () async {
-                        await ref.read(guardedSignOutRequestProvider)(context);
-                      },
-                child: Text(l10n.commonSignOut),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          const SettingsItemDivider(),
-          const SizedBox(height: 12),
-          _ProfileRow(
-            label: l10n.settingsProfileCloudSync,
-            value: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(statusIcon, size: 16, color: statusColor),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    statusLabel,
-                    textAlign: TextAlign.end,
-                    style: TextStyle(color: statusColor, fontSize: 12),
-                  ),
-                ),
-              ],
-            ),
-            trailing: syncAction,
-          ),
-          if (signInMethod != null)
-            _ProfileRow(
-              label: l10n.settingsProfileSignIn,
-              value: Text(
-                signInMethod,
-                textAlign: TextAlign.end,
-                style: textTheme.p.copyWith(
-                  color: theme.mutedForeground,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w400,
-                ),
+                ],
               ),
             ),
-        ],
+            const SizedBox(width: 12),
+            action,
+          ],
+        ),
       ),
     );
   }
 }
 
-class _ProfileRow extends StatelessWidget {
-  const _ProfileRow({
-    required this.label,
-    required this.value,
+class _ProfileTile extends StatelessWidget {
+  const _ProfileTile({
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    required this.description,
     this.trailing,
   });
 
-  final String label;
-  final Widget value;
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String description;
   final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Row(
         children: [
-          Text(
-            label,
-            style: ShadTheme.of(context).textTheme.p.copyWith(
-                  color: Settings.tacticalVioletTheme.foreground,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w400,
-                ),
+          SizedBox(
+            width: 24,
+            height: 24,
+            child: Icon(icon, size: 20, color: iconColor),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 12),
           Expanded(
-            child: Align(alignment: Alignment.centerRight, child: value),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title),
+                const SizedBox(height: 2),
+                Text(
+                  description,
+                  style: ShadTheme.of(context).textTheme.small.copyWith(
+                        color: Settings.tacticalVioletTheme.mutedForeground,
+                        fontSize: 12,
+                        height: 1.35,
+                      ),
+                ),
+              ],
+            ),
           ),
           if (trailing case final trailing?) ...[
             const SizedBox(width: 12),
