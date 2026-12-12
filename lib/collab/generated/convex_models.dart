@@ -5628,6 +5628,102 @@ final class StrategiesListInventoryResultStrategiesItem {
   }
 }
 
+final class StrategiesListTrashedResultItem {
+  const StrategiesListTrashedResultItem({
+    required this.deletedAt,
+    required this.deletedBy,
+    required this.folderName,
+    required this.folderPublicId,
+    required this.mapData,
+    required this.name,
+    required this.publicId,
+    required this.restorableUntil,
+  });
+  final double deletedAt;
+  final ConvexValue deletedBy;
+  final String? folderName;
+  final String? folderPublicId;
+  final String mapData;
+  final String name;
+  final String publicId;
+  final double restorableUntil;
+
+  factory StrategiesListTrashedResultItem.decode(
+    ConvexValue value,
+    String path,
+  ) {
+    final object = _decodeObject(value, path);
+    return StrategiesListTrashedResultItem(
+      deletedAt: _decodeNumber(
+        object.value['deletedAt'] ?? _missing(path, 'deletedAt'),
+        '$path.deletedAt',
+      ),
+      deletedBy: _decodeRaw(
+        object.value['deletedBy'] ?? _missing(path, 'deletedBy'),
+        '$path.deletedBy',
+        _validateStrategiesListTrashedResultItemDeletedBy,
+      ),
+      folderName:
+          (object.value['folderName'] ?? _missing(path, 'folderName'))
+              is ConvexNull
+          ? null
+          : _decodeString(
+              object.value['folderName'] ?? _missing(path, 'folderName'),
+              '$path.folderName',
+            ),
+      folderPublicId:
+          (object.value['folderPublicId'] ?? _missing(path, 'folderPublicId'))
+              is ConvexNull
+          ? null
+          : _decodeString(
+              object.value['folderPublicId'] ??
+                  _missing(path, 'folderPublicId'),
+              '$path.folderPublicId',
+            ),
+      mapData: _decodeString(
+        object.value['mapData'] ?? _missing(path, 'mapData'),
+        '$path.mapData',
+      ),
+      name: _decodeString(
+        object.value['name'] ?? _missing(path, 'name'),
+        '$path.name',
+      ),
+      publicId: _decodeString(
+        object.value['publicId'] ?? _missing(path, 'publicId'),
+        '$path.publicId',
+      ),
+      restorableUntil: _decodeNumber(
+        object.value['restorableUntil'] ?? _missing(path, 'restorableUntil'),
+        '$path.restorableUntil',
+      ),
+    );
+  }
+
+  ConvexObject encode(String path) {
+    return ConvexObject({
+      'deletedAt': _encodeNumber(deletedAt, '$path.deletedAt'),
+      'deletedBy': _decodeRaw(
+        deletedBy,
+        '$path.deletedBy',
+        _validateStrategiesListTrashedResultItemDeletedBy,
+      ),
+      'folderName': folderName == null
+          ? const ConvexNull()
+          : ConvexString(folderName!),
+      'folderPublicId': folderPublicId == null
+          ? const ConvexNull()
+          : ConvexString(folderPublicId!),
+      'mapData': ConvexString(mapData),
+      'name': ConvexString(name),
+      'publicId': ConvexString(publicId),
+      'restorableUntil': _encodeNumber(
+        restorableUntil,
+        '$path.restorableUntil',
+      ),
+    });
+  }
+}
+
 final class StrategyGetFullSnapshotResult {
   const StrategyGetFullSnapshotResult({
     required this.assets,
@@ -5990,7 +6086,7 @@ final class StrategyGetPageListResultTrashedPagesItem {
       deletedBy: _decodeRaw(
         object.value['deletedBy'] ?? _missing(path, 'deletedBy'),
         '$path.deletedBy',
-        _validateStrategyGetPageListResultTrashedPagesItemDeletedBy,
+        _validateStrategiesListTrashedResultItemDeletedBy,
       ),
       isAttack: _decodeBoolean(
         object.value['isAttack'] ?? _missing(path, 'isAttack'),
@@ -6035,7 +6131,7 @@ final class StrategyGetPageListResultTrashedPagesItem {
       'deletedBy': _decodeRaw(
         deletedBy,
         '$path.deletedBy',
-        _validateStrategyGetPageListResultTrashedPagesItemDeletedBy,
+        _validateStrategiesListTrashedResultItemDeletedBy,
       ),
       'isAttack': ConvexBoolean(isAttack),
       if (isAutoNamed.isPresent)
@@ -6808,9 +6904,8 @@ bool _matchesRaw33(ConvexValue value) =>
     (value.value['reused'] != null && _matchesRaw1(value.value['reused']!)) &&
     (value.value['revision'] != null && _matchesRaw4(value.value['revision']!));
 
-bool _validateStrategyGetPageListResultTrashedPagesItemDeletedBy(
-  ConvexValue value,
-) => (_matchesRaw34(value) || _matchesRaw35(value) || _matchesRaw36(value));
+bool _validateStrategiesListTrashedResultItemDeletedBy(ConvexValue value) =>
+    (_matchesRaw34(value) || _matchesRaw35(value) || _matchesRaw36(value));
 
 bool _matchesRaw34(ConvexValue value) =>
     value is ConvexString && value.value == 'you';
@@ -6821,6 +6916,25 @@ bool _matchesRaw35(ConvexValue value) =>
 bool _matchesRaw36(ConvexValue value) =>
     value is ConvexObject &&
     (value.value['name'] != null && _matchesRaw11(value.value['name']!));
+
+bool _validateStrategiesRestoreResult(ConvexValue value) =>
+    (_matchesRaw37(value) || _matchesRaw39(value));
+
+bool _matchesRaw37(ConvexValue value) =>
+    value is ConvexObject &&
+    (value.value['folderPublicId'] != null &&
+        _matchesRaw38(value.value['folderPublicId']!)) &&
+    (value.value['ok'] != null && _matchesRaw1(value.value['ok']!));
+
+bool _matchesRaw38(ConvexValue value) =>
+    (_matchesRaw11(value) || _matchesRaw6(value));
+
+bool _matchesRaw39(ConvexValue value) =>
+    value is ConvexObject &&
+    (value.value['folderPublicId'] != null &&
+        _matchesRaw38(value.value['folderPublicId']!)) &&
+    (value.value['ok'] != null && _matchesRaw1(value.value['ok']!)) &&
+    (value.value['reused'] != null && _matchesRaw1(value.value['reused']!));
 
 ConvexObject encodeCommunityCopyPostArgs({
   required double clientProtocolVersion,
@@ -8341,6 +8455,24 @@ List<StrategiesListForFolderResultItem> decodeStrategiesListSharedWithMeResult(
     )
     .toList(growable: false);
 
+ConvexObject encodeStrategiesListTrashedArgs({
+  ConvexOptional<String> folderPublicId = const ConvexOptional.absent(),
+}) => ConvexObject({
+  if (folderPublicId.isPresent)
+    'folderPublicId': ConvexString(folderPublicId.value),
+});
+
+List<StrategiesListTrashedResultItem> decodeStrategiesListTrashedResult(
+  ConvexValue value,
+) => _decodeArray(value, 'strategies.js:listTrashed.returns').value.indexed
+    .map(
+      (entry) => StrategiesListTrashedResultItem.decode(
+        entry.$2,
+        _indexPath('strategies.js:listTrashed.returns', entry.$1),
+      ),
+    )
+    .toList(growable: false);
+
 ConvexObject encodeStrategiesMoveArgs({
   required double clientProtocolVersion,
   required double expectedRevision,
@@ -8362,6 +8494,23 @@ ConvexObject encodeStrategiesMoveArgs({
 
 ConvexValue decodeStrategiesMoveResult(ConvexValue value) =>
     _decodeRaw(value, 'strategies.js:move.returns', _validatePagesAddResult);
+
+ConvexObject encodeStrategiesRestoreArgs({
+  required double clientProtocolVersion,
+  required String strategyPublicId,
+}) => ConvexObject({
+  'clientProtocolVersion': _encodeNumber(
+    clientProtocolVersion,
+    'strategies.js:restore.args.clientProtocolVersion',
+  ),
+  'strategyPublicId': ConvexString(strategyPublicId),
+});
+
+ConvexValue decodeStrategiesRestoreResult(ConvexValue value) => _decodeRaw(
+  value,
+  'strategies.js:restore.returns',
+  _validateStrategiesRestoreResult,
+);
 
 ConvexObject encodeStrategiesUpdateArgs({
   ConvexOptional<bool> clearThemeOverridePalette =

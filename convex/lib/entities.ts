@@ -47,20 +47,35 @@ export async function getPageContent(
   return rows[0]!;
 }
 
+export async function getStrategyRowByPublicId(
+  ctx: AnyCtx,
+  strategyPublicId: string,
+): Promise<Doc<"strategies"> | null> {
+  return await ctx.db
+    .query("strategies")
+    .withIndex("by_publicId", (q) => q.eq("publicId", strategyPublicId))
+    .first();
+}
+
 export async function getStrategyByPublicId(
   ctx: AnyCtx,
   strategyPublicId: string,
 ): Promise<Doc<"strategies">> {
-  const strategy = await ctx.db
-    .query("strategies")
-    .withIndex("by_publicId", (q) => q.eq("publicId", strategyPublicId))
-    .first();
+  const strategy = await getStrategyRowByPublicId(ctx, strategyPublicId);
 
-  if (strategy === null) {
+  if (strategy === null || isTrashed(strategy)) {
     throw notFoundError("Strategy", strategyPublicId);
   }
 
   return strategy;
+}
+
+export async function liveStrategyById(
+  ctx: AnyCtx,
+  strategyId: Id<"strategies">,
+): Promise<Doc<"strategies"> | null> {
+  const strategy = await ctx.db.get(strategyId);
+  return strategy === null || isTrashed(strategy) ? null : strategy;
 }
 
 /// Refuses unless [folderId] is the folder [withinFolderPublicId] or lies
@@ -122,24 +137,26 @@ export async function getPageByPublicId(
   return page;
 }
 
-/// How long a deleted page stays in the trash, restorable with everything on
-/// it, before maintenance purges it for good (purgeTrashedPages).
-export const PAGE_TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+/// How long a deleted page or strategy stays in the trash, restorable with
+/// everything in it, before maintenance purges it for good.
+export const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+export const PAGE_TRASH_RETENTION_MS = TRASH_RETENTION_MS;
 
-export function isTrashed(page: Doc<"pages">): boolean {
-  return page.deletedAt !== undefined;
+export function trashCutoff(now: number): number {
+  return now - TRASH_RETENTION_MS;
 }
 
-/// Whether [page] has been in the trash for the whole retention: it is due
+export function isTrashed(row: { deletedAt?: number }): boolean {
+  return row.deletedAt !== undefined;
+}
+
+/// Whether [row] has been in the trash for the whole retention: it is due
 /// for purging, or partly purged already, so it can no longer be restored.
 export function isPastTrashRetention(
-  page: Doc<"pages">,
+  row: { deletedAt?: number },
   now: number,
 ): boolean {
-  return (
-    page.deletedAt !== undefined &&
-    page.deletedAt <= now - PAGE_TRASH_RETENTION_MS
-  );
+  return row.deletedAt !== undefined && row.deletedAt <= trashCutoff(now);
 }
 
 /// Whether the strategy has pages in the trash, restorable or not yet purged.
@@ -190,13 +207,11 @@ export async function listTrashedPages(
 
 export async function deleterNamesOf(
   ctx: AnyCtx,
-  pages: Doc<"pages">[],
+  rows: { deletedBy?: Id<"users"> }[],
 ): Promise<Map<Id<"users">, string | null>> {
   const ids = [
     ...new Set(
-      pages.flatMap((page) =>
-        page.deletedBy === undefined ? [] : [page.deletedBy],
-      ),
+      rows.flatMap((row) => (row.deletedBy === undefined ? [] : [row.deletedBy])),
     ),
   ];
   const users = await Promise.all(ids.map((id) => ctx.db.get(id)));
@@ -207,6 +222,16 @@ export async function deleterNamesOf(
       return [id, named ? user.displayName : null];
     }),
   );
+}
+
+export function deleterOf(
+  row: { deletedBy?: Id<"users"> },
+  readerId: Id<"users">,
+  names: Map<Id<"users">, string | null>,
+): "you" | "unknown" | { name: string } {
+  if (row.deletedBy === readerId) return "you";
+  const name = row.deletedBy === undefined ? null : names.get(row.deletedBy);
+  return name === null || name === undefined ? "unknown" : { name };
 }
 
 /// The strategy's pages, leaving out those in the trash. Read through an
@@ -391,21 +416,24 @@ export function clampPageIndex(index: number, maximum: number): number {
 }
 
 /// Whether library lists show [strategy]: not while a move from a device
-/// is still putting it together.
+/// is still putting it together, nor while it is in the trash.
 export function isListed(strategy: Doc<"strategies">): boolean {
-  return strategy.unfinishedMove !== true;
+  return strategy.unfinishedMove !== true && strategy.deletedAt === undefined;
 }
 
 /// The listed strategies in [folderId], read without touching the ones a
-/// move is still putting together: their writes don't re-run the read.
+/// move is still putting together or the trash holds.
 export async function listedStrategiesInFolder(
   ctx: AnyCtx,
   folderId: Id<"folders">,
 ): Promise<Doc<"strategies">[]> {
   return await ctx.db
     .query("strategies")
-    .withIndex("by_folderId_and_unfinishedMove", (q) =>
-      q.eq("folderId", folderId).eq("unfinishedMove", undefined),
+    .withIndex("by_folderId_and_unfinishedMove_and_deletedAt", (q) =>
+      q
+        .eq("folderId", folderId)
+        .eq("unfinishedMove", undefined)
+        .eq("deletedAt", undefined),
     )
     .collect();
 }

@@ -461,16 +461,16 @@ const deleteFolder = mutation({
 
     const strategies = await ctx.db
       .query("strategies")
-      .withIndex("by_folderId_and_unfinishedMove", (q) =>
+      .withIndex("by_folderId_and_unfinishedMove_and_deletedAt", (q) =>
         q.eq("folderId", folder._id),
       )
       .collect();
     if (strategies.some(isListed)) {
       throw invalidOpError("Folder has strategies");
     }
-    // A strategy a move left unfinished is listed nowhere, so the folder
-    // looks empty. It stays hidden at the top level, where the moving device
-    // deletes or finishes it; its original is still on that device.
+    // What is left is listed nowhere, so the folder looks empty: strategies
+    // a move left unfinished, which the moving device deletes or finishes,
+    // and strategies in the trash, which a restore brings back at the top.
     for (const strategy of strategies) {
       await ctx.db.patch(strategy._id, { folderId: undefined });
     }

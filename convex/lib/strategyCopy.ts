@@ -1,4 +1,8 @@
-import { makeFunctionReference } from "convex/server";
+import {
+  makeFunctionReference,
+  type GenericTableInfo,
+  type Query,
+} from "convex/server";
 import { getConvexSize } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
@@ -120,12 +124,42 @@ export async function deleteStrategyRecord(
   ctx: MutationCtx,
   strategy: Doc<"strategies">,
 ) {
+  await deleteLivePages(ctx, strategy._id);
+  await deleteSharingRows(ctx, strategy._id);
+  await deleteStrategyRow(ctx, strategy);
+}
+
+export async function deleteStrategyRecordInBatches(
+  ctx: MutationCtx,
+  strategy: Doc<"strategies">,
+  limits: { pages: number; sharingRows: number },
+) {
+  if (!(await deleteLivePages(ctx, strategy._id, limits.pages))) return;
+  if (!(await deleteSharingRows(ctx, strategy._id, limits.sharingRows))) return;
+  await deleteStrategyRow(ctx, strategy);
+}
+
+function rowsOf<T extends GenericTableInfo>(
+  query: Query<T>,
+  limit: number | undefined,
+) {
+  return limit === undefined ? query.collect() : query.take(limit);
+}
+
+function tookAll(rows: unknown[], limit: number | undefined) {
+  return limit === undefined || rows.length < limit;
+}
+
+async function deleteLivePages(
+  ctx: MutationCtx,
+  strategyId: Id<"strategies">,
+  limit?: number,
+) {
   // Pages in the trash are left to their purge (purgeTrashedPages), which
   // needs no strategy: one purge scheduled per page must stay within
   // Convex's scheduling limit however many pages the trash holds. Nothing
   // can reach or restore them once the strategy is gone.
-  const pages = await livePagesQuery(ctx, strategy._id).collect();
-
+  const pages = await rowsOf(livePagesQuery(ctx, strategyId), limit);
   for (const page of pages) {
     const pageContents = await ctx.db
       .query("pageContents")
@@ -137,34 +171,45 @@ export async function deleteStrategyRecord(
     await ctx.db.delete(page._id);
     await ctx.scheduler.runAfter(0, purgeDeletedPageOrphansRef, {
       pageId: page._id,
-      strategyId: strategy._id,
+      strategyId,
     });
   }
+  return tookAll(pages, limit);
+}
 
-  const collaborators = await ctx.db
-    .query("strategyCollaborators")
-    .withIndex("by_strategyId", (q) => q.eq("strategyId", strategy._id))
-    .collect();
-  for (const collaborator of collaborators) {
-    await ctx.db.delete(collaborator._id);
-  }
+async function deleteSharingRows(
+  ctx: MutationCtx,
+  strategyId: Id<"strategies">,
+  limit?: number,
+) {
+  const batches = [
+    await rowsOf(
+      ctx.db
+        .query("strategyCollaborators")
+        .withIndex("by_strategyId", (q) => q.eq("strategyId", strategyId)),
+      limit,
+    ),
+    await rowsOf(
+      ctx.db
+        .query("inviteTokens")
+        .withIndex("by_strategyId", (q) => q.eq("strategyId", strategyId)),
+      limit,
+    ),
+    await rowsOf(
+      ctx.db
+        .query("shareLinks")
+        .withIndex("by_strategyId", (q) => q.eq("strategyId", strategyId)),
+      limit,
+    ),
+  ];
+  for (const row of batches.flat()) await ctx.db.delete(row._id);
+  return batches.every((rows) => tookAll(rows, limit));
+}
 
-  const invites = await ctx.db
-    .query("inviteTokens")
-    .withIndex("by_strategyId", (q) => q.eq("strategyId", strategy._id))
-    .collect();
-  for (const invite of invites) {
-    await ctx.db.delete(invite._id);
-  }
-
-  const shareLinks = await ctx.db
-    .query("shareLinks")
-    .withIndex("by_strategyId", (q) => q.eq("strategyId", strategy._id))
-    .collect();
-  for (const shareLink of shareLinks) {
-    await ctx.db.delete(shareLink._id);
-  }
-
+async function deleteStrategyRow(
+  ctx: MutationCtx,
+  strategy: Doc<"strategies">,
+) {
   await ctx.scheduler.runAfter(0, markDeletedStrategyImageAssetsRef, {
     strategyId: strategy._id,
   });

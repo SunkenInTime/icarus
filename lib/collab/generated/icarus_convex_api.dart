@@ -2659,6 +2659,9 @@ abstract interface class StrategiesModule {
   ConvexQuery<List<StrategiesListForFolderResultItem>> listSharedWithMe({
     ConvexOptional<bool> includeAgentTypes = const ConvexOptional.absent(),
   });
+  ConvexQuery<List<StrategiesListTrashedResultItem>> listTrashed({
+    ConvexOptional<String> folderPublicId = const ConvexOptional.absent(),
+  });
   Future<ConvexValue> move({
     required double clientProtocolVersion,
     required double expectedRevision,
@@ -2669,6 +2672,14 @@ abstract interface class StrategiesModule {
     required double clientProtocolVersion,
     required double expectedRevision,
     ConvexOptional<String> folderPublicId = const ConvexOptional.absent(),
+    required String strategyPublicId,
+  });
+  Future<ConvexValue> restore({
+    required double clientProtocolVersion,
+    required String strategyPublicId,
+  });
+  ConvexMutation<ConvexValue> restoreMutation({
+    required double clientProtocolVersion,
     required String strategyPublicId,
   });
   Future<ConvexValue> update({
@@ -3028,6 +3039,21 @@ final class _StrategiesModule implements StrategiesModule {
   }
 
   @override
+  ConvexQuery<List<StrategiesListTrashedResultItem>> listTrashed({
+    ConvexOptional<String> folderPublicId = const ConvexOptional.absent(),
+  }) {
+    final args = encodeStrategiesListTrashedArgs(
+      folderPublicId: folderPublicId,
+    );
+    return ConvexQuery(
+      transport: _transport,
+      name: 'strategies:listTrashed',
+      args: args,
+      decode: decodeStrategiesListTrashedResult,
+    );
+  }
+
+  @override
   Future<ConvexValue> move({
     required double clientProtocolVersion,
     required double expectedRevision,
@@ -3057,6 +3083,31 @@ final class _StrategiesModule implements StrategiesModule {
       name: 'strategies:move',
       args: args,
       decode: decodeStrategiesMoveResult,
+    );
+  }
+
+  @override
+  Future<ConvexValue> restore({
+    required double clientProtocolVersion,
+    required String strategyPublicId,
+  }) => restoreMutation(
+    clientProtocolVersion: clientProtocolVersion,
+    strategyPublicId: strategyPublicId,
+  ).run();
+  @override
+  ConvexMutation<ConvexValue> restoreMutation({
+    required double clientProtocolVersion,
+    required String strategyPublicId,
+  }) {
+    final args = encodeStrategiesRestoreArgs(
+      clientProtocolVersion: clientProtocolVersion,
+      strategyPublicId: strategyPublicId,
+    );
+    return ConvexMutation(
+      transport: _transport,
+      name: 'strategies:restore',
+      args: args,
+      decode: decodeStrategiesRestoreResult,
     );
   }
 

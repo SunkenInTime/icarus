@@ -17,10 +17,12 @@ import {
   sweepDeletedImageAssetsRef,
 } from "./images";
 import { refreshStrategyAgentSummary } from "./lib/strategyAgentSummary";
-import { PAGE_TRASH_RETENTION_MS } from "./lib/entities";
+import { trashCutoff } from "./lib/entities";
+import { deleteStrategyRecordInBatches } from "./lib/strategyCopy";
 import { foldOldContentChanges } from "./lib/contentVersions";
 
 const MAINTENANCE_BATCH_SIZE = 200;
+const STRATEGY_PURGE_PAGE_BATCH_SIZE = 50;
 // Content rows can each hold up to ~900 KB (the op size cap), so passes
 // that read content take only a few rows per transaction, well under
 // Convex's 16 MiB read and write limits, and reschedule themselves.
@@ -54,6 +56,9 @@ export const backfillAssetReferencesRef = makeFunctionReference<"mutation">(
 );
 export const purgeTrashedPagesRef = makeFunctionReference<"mutation">(
   "maintenance:purgeTrashedPages",
+);
+export const purgeTrashedStrategiesRef = makeFunctionReference<"mutation">(
+  "maintenance:purgeTrashedStrategies",
 );
 export const foldContentChangesRef = makeFunctionReference<"mutation">(
   "maintenance:foldContentChanges",
@@ -196,7 +201,7 @@ export const purgeDeletedPageOrphans = internalMutation({
 });
 
 /// Purges, for good, pages that have been in the trash for the whole
-/// PAGE_TRASH_RETENTION_MS: first their elements and lineups, a few per run
+/// TRASH_RETENTION_MS: first their elements and lineups, a few per run
 /// (see purgeContentRows, which queues the images they showed for reclaim),
 /// then the page and its settings once nothing is left on it. One page at a
 /// time, rescheduling itself until no page is due. Restoring refuses a page
@@ -206,7 +211,7 @@ export const purgeTrashedPages = internalMutation({
   handler: async (ctx) => {
     // Waits for the reference backfill, like purgeOldTombstones.
     if (!(await assetReferencesReady(ctx))) return;
-    const cutoff = Date.now() - PAGE_TRASH_RETENTION_MS;
+    const cutoff = trashCutoff(Date.now());
     const page = await ctx.db
       .query("pages")
       .withIndex("by_deletedAt", (q) =>
@@ -237,6 +242,25 @@ export const purgeTrashedPages = internalMutation({
       await ctx.db.delete(page._id);
     }
     await ctx.scheduler.runAfter(0, purgeTrashedPagesRef, {});
+  },
+});
+
+export const purgeTrashedStrategies = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const cutoff = trashCutoff(Date.now());
+    const strategy = await ctx.db
+      .query("strategies")
+      .withIndex("by_deletedAt", (q) =>
+        q.gt("deletedAt", 0).lte("deletedAt", cutoff),
+      )
+      .first();
+    if (strategy === null) return;
+    await deleteStrategyRecordInBatches(ctx, strategy, {
+      pages: STRATEGY_PURGE_PAGE_BATCH_SIZE,
+      sharingRows: MAINTENANCE_BATCH_SIZE,
+    });
+    await ctx.scheduler.runAfter(0, purgeTrashedStrategiesRef, {});
   },
 });
 

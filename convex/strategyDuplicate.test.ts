@@ -11,6 +11,7 @@ import { CURRENT_CLOUD_PROTOCOL_VERSION } from "./lib/cloudProtocol";
 import schema from "./schema";
 import { lineupsPayload, oneLineupPayload } from "./testContent.helpers";
 import { modules } from "./test.setup";
+import { purgeFromTrash } from "./strategyTrash.helpers";
 import { pageCopyRoot } from "./lib/pageCopyId";
 import { ContentCopy, CopyBudget } from "./lib/contentCopy";
 
@@ -267,6 +268,7 @@ async function deleteAndSweep(
     strategyPublicId,
     expectedRevision: revision,
   });
+  await purgeFromTrash(t, strategyPublicId);
   await t.finishAllScheduledFunctions(vi.runAllTimers);
 }
 

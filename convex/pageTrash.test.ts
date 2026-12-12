@@ -13,6 +13,7 @@ import { UNKNOWN_DISPLAY_NAME } from "./lib/profile";
 import schema from "./schema";
 import { lineupsPayload, oneLineupPayload } from "./testContent.helpers";
 import { modules } from "./test.setup";
+import { purgeFromTrash } from "./strategyTrash.helpers";
 
 const ensureCurrentUser = makeFunctionReference<"mutation">(
   "users:ensureCurrentUser",
@@ -1110,7 +1111,7 @@ describe("page trash", () => {
     expect(copyPageCount).toBe(2);
   });
 
-  test("deleting the strategy leaves its trashed pages to the trash purge", async () => {
+  test("purging the deleted strategy leaves its trashed pages to the page trash purge", async () => {
     vi.useFakeTimers();
     const { t, owner } = await createHarness();
     await seed(owner);
@@ -1122,6 +1123,7 @@ describe("page trash", () => {
       strategyPublicId,
       expectedRevision: await strategyRevision(owner),
     });
+    await purgeFromTrash(t, strategyPublicId);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     // Live pages go now, one scheduled purge each; the trash waits.
     expect(await pageRow(t, pageA)).toBeNull();

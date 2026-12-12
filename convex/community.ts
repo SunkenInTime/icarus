@@ -41,7 +41,10 @@ import { readContentVersion } from "./lib/contentVersions";
 import {
   assertMoveFinished,
   getStrategyByPublicId,
+  getStrategyRowByPublicId,
+  isListed,
   livePagesQuery,
+  liveStrategyById,
   mapReadsInSlices,
 } from "./lib/entities";
 import {
@@ -233,13 +236,13 @@ export const listMyCopies = query({
       .order("desc")
       .take(500);
     const strategies = await mapReadsInSlices(copies, (copy) =>
-      ctx.db
-        .query("strategies")
-        .withIndex("by_publicId", (q) => q.eq("publicId", copy.strategyPublicId))
-        .first(),
+      getStrategyRowByPublicId(ctx, copy.strategyPublicId),
     );
     return copies
-      .filter((_, index) => strategies[index]?.ownerId === user._id)
+      .filter((_, index) => {
+        const row = strategies[index];
+        return row?.ownerId === user._id && isListed(row);
+      })
       .map(({ strategyPublicId, postPublicId }) => ({ strategyPublicId, postPublicId }));
   },
 });
@@ -335,7 +338,7 @@ export const getSourceChanged = query({
     const user = await requireCurrentUser(ctx);
     const post = await getPostByPublicId(ctx, args.postPublicId);
     if (post.authorId !== user._id) throw forbiddenError();
-    const source = await ctx.db.get(post.sourceStrategyId);
+    const source = await liveStrategyById(ctx, post.sourceStrategyId);
     if (source === null) return { sourceExists: false, changed: false };
     const version = await readContentVersion(ctx, source._id);
     const snapshot =
@@ -382,11 +385,11 @@ export const listPostable = query({
     const strategies = (
       await ctx.db
         .query("strategies")
-        .withIndex("by_ownerId_and_folderId_and_unfinishedMove", (q) =>
-          q.eq("ownerId", user._id),
+        .withIndex("by_ownerId_and_deletedAt", (q) =>
+          q.eq("ownerId", user._id).eq("deletedAt", undefined),
         )
         .take(2000)
-    ).filter((strategy) => strategy.unfinishedMove === undefined);
+    ).filter(isListed);
     const posts = await livePostsBy(ctx, user._id);
     const postBySource = new Map<string, string>();
     for (const post of posts) {
@@ -581,7 +584,7 @@ export const updatePost = mutation({
     };
 
     if (args.refresh === true) {
-      const source = await ctx.db.get(post.sourceStrategyId);
+      const source = await liveStrategyById(ctx, post.sourceStrategyId);
       if (source === null) {
         throw notFoundError("Strategy", post.sourceStrategyPublicId);
       }
@@ -721,7 +724,7 @@ export const copyPost = mutation({
       .withIndex("by_publicId", (q) => q.eq("publicId", args.publicId))
       .first();
     if (existing !== null) {
-      if (existing.ownerId === user._id) {
+      if (existing.ownerId === user._id && isListed(existing)) {
         return { ok: true, reused: true } as const;
       }
       throw conflictError(`Strategy publicId already exists: ${args.publicId}`);

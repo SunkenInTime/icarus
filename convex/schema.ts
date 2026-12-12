@@ -51,17 +51,26 @@ export default defineSchema({
     unfinishedMove: v.optional(v.literal(true)),
     createdAt: v.number(),
     updatedAt: v.number(),
+    // In the trash, read as not found, until restored or purged.
+    deletedAt: v.optional(v.number()),
+    deletedBy: v.optional(v.id("users")),
   })
     .index("by_publicId", ["publicId"])
     // Library lists read only `.eq("unfinishedMove", undefined)`, so the
-    // many writes of a move in progress never re-run them; finishing the
-    // move does, once.
-    .index("by_ownerId_and_folderId_and_unfinishedMove", [
+    // many writes of a move in progress never re-run them.
+    .index("by_ownerId_and_folderId_and_unfinishedMove_and_deletedAt", [
       "ownerId",
       "folderId",
       "unfinishedMove",
+      "deletedAt",
     ])
-    .index("by_folderId_and_unfinishedMove", ["folderId", "unfinishedMove"]),
+    .index("by_folderId_and_unfinishedMove_and_deletedAt", [
+      "folderId",
+      "unfinishedMove",
+      "deletedAt",
+    ])
+    .index("by_ownerId_and_deletedAt", ["ownerId", "deletedAt"])
+    .index("by_deletedAt", ["deletedAt"]),
   pages: defineTable({
     publicId: v.string(),
     strategyId: v.id("strategies"),
@@ -74,7 +83,7 @@ export default defineSchema({
     updatedAt: v.number(),
     // Set when the page is deleted: it is in the trash, hidden from every
     // read and refusing changes, with its content kept so it can be
-    // restored. Purged once PAGE_TRASH_RETENTION_MS has passed (see
+    // restored. Purged once TRASH_RETENTION_MS has passed (see
     // lib/entities.ts). Absent on every live page.
     deletedAt: v.optional(v.number()),
     // Who deleted it, while it is in the trash; shown in Recently deleted.

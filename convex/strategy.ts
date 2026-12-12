@@ -16,9 +16,12 @@ import {
 } from "./lib/cloudProtocol";
 import {
   deleterNamesOf,
+  deleterOf,
   getPageContent,
   hasTrashedPages,
   getStrategyByPublicId,
+  getStrategyRowByPublicId,
+  isTrashed,
   listLivePages,
   listTrashedPages,
   mapReadsInSlices,
@@ -125,19 +128,13 @@ async function trashedPageEntries(
   if (pages.length === 0) return [];
   const reader = await requireCurrentUser(ctx);
   const deleterNames = await deleterNamesOf(ctx, pages);
-  return pages.map((page) => {
-    const name =
-      page.deletedBy === undefined ? null : deleterNames.get(page.deletedBy)!;
-    return serializeTrashedPageEntry(
+  return pages.map((page) =>
+    serializeTrashedPageEntry(
       strategy.publicId,
       page,
-      page.deletedBy === reader._id
-        ? "you"
-        : name === null
-          ? "unknown"
-          : { name },
-    );
-  });
+      deleterOf(page, reader._id, deleterNames),
+    ),
+  );
 }
 
 export const getFullSnapshot = query({
@@ -304,10 +301,8 @@ export const listContentVersions = query({
     const user = await requireCurrentUser(ctx);
     return await Promise.all(
       args.strategyPublicIds.map(async (strategyPublicId) => {
-        const strategy = await ctx.db
-          .query("strategies")
-          .withIndex("by_publicId", (q) => q.eq("publicId", strategyPublicId))
-          .first();
+        const row = await getStrategyRowByPublicId(ctx, strategyPublicId);
+        const strategy = row === null || isTrashed(row) ? null : row;
         const role =
           strategy === null
             ? null

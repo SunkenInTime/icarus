@@ -8,7 +8,11 @@ import {
   requireCurrentUser,
   type CollaboratorRole,
 } from "./lib/auth";
-import { assertMoveFinished, getStrategyByPublicId } from "./lib/entities";
+import {
+  assertMoveFinished,
+  getStrategyByPublicId,
+  liveStrategyById,
+} from "./lib/entities";
 import {
   assertSupportedCloudProtocol,
   cloudProtocolArgs,
@@ -66,7 +70,7 @@ export const get = query({
         return null;
       }
 
-      const strategy = await ctx.db.get(invite.strategyId);
+      const strategy = await liveStrategyById(ctx, invite.strategyId);
       if (strategy === null) {
         return null;
       }
@@ -171,7 +175,7 @@ export const redeem = mutation({
       throw errorWithCode("INVITE_EXPIRED", "Invite expired");
     }
 
-    const strategy = await ctx.db.get(invite.strategyId);
+    const strategy = await liveStrategyById(ctx, invite.strategyId);
     if (strategy === null) {
       throw notFoundError("Strategy", invite.strategyId);
     }

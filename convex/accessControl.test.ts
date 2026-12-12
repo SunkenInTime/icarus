@@ -9,6 +9,7 @@ import type { DataModel } from "./_generated/dataModel";
 import { CURRENT_CLOUD_PROTOCOL_VERSION } from "./lib/cloudProtocol";
 import schema from "./schema";
 import { modules } from "./test.setup";
+import { purgeFromTrash } from "./strategyTrash.helpers";
 
 const ensureCurrentUser = makeFunctionReference<"mutation">(
   "users:ensureCurrentUser",
@@ -550,7 +551,7 @@ describe("A/B/C access boundary", () => {
     ]);
   });
 
-  test("deleting a Strategy removes its access records", async () => {
+  test("purging a deleted Strategy removes its access records", async () => {
     const { t, a, b } = await createHarness();
     const strategyPublicId = "deleted-strategy";
     await seedStrategy(a, strategyPublicId, "deleted-page");
@@ -571,12 +572,21 @@ describe("A/B/C access boundary", () => {
       strategyPublicId,
       expectedRevision: 0,
     });
+    const accessRecordCounts = () =>
+      t.run(async (ctx) => ({
+        collaborators: (await ctx.db.query("strategyCollaborators").collect())
+          .length,
+        shareLinks: (await ctx.db.query("shareLinks").collect()).length,
+      }));
+    expect(await accessRecordCounts()).toEqual({
+      collaborators: 1,
+      shareLinks: 1,
+    });
 
-    const accessRecordCounts = await t.run(async (ctx) => ({
-      collaborators: (await ctx.db.query("strategyCollaborators").collect())
-        .length,
-      shareLinks: (await ctx.db.query("shareLinks").collect()).length,
-    }));
-    expect(accessRecordCounts).toEqual({ collaborators: 0, shareLinks: 0 });
+    await purgeFromTrash(t, strategyPublicId);
+    expect(await accessRecordCounts()).toEqual({
+      collaborators: 0,
+      shareLinks: 0,
+    });
   });
 });
