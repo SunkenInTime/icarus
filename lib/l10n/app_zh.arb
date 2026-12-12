@@ -1581,5 +1581,6 @@
   "startupFailedDetail": "错误：{error}",
   "startupCopyReport": "复制报告",
   "startupReportCopied": "已复制报告",
-  "startupClose": "关闭 Icarus"
+  "startupClose": "关闭 Icarus",
+  "startupReportNotCopied": "无法复制，请重试"
 }

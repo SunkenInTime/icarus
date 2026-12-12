@@ -1581,5 +1581,6 @@
   "startupFailedDetail": "エラー：{error}",
   "startupCopyReport": "レポートをコピー",
   "startupReportCopied": "コピーしました",
-  "startupClose": "Icarusを閉じる"
+  "startupClose": "Icarusを閉じる",
+  "startupReportNotCopied": "コピーできませんでした"
 }

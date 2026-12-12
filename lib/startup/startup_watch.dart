@@ -78,16 +78,15 @@ class StartupWatch {
     }
   }
 
-  void showApp(Widget app) {
+  Widget app(Widget app) {
     _appRunning = true;
     _patienceTimer?.cancel();
-    if (_trouble.value == null) {
-      runApp(app);
-      unawaited(WidgetsBinding.instance.waitUntilFirstFrameRasterized
-          .then((_) => _appFirstFrame.complete()));
-    } else {
-      runApp(_FirstBuild(built: _appFirstFrame, child: app));
+    if (_trouble.value != null) {
+      return _FirstBuild(built: _appFirstFrame, child: app);
     }
+    unawaited(WidgetsBinding.instance.waitUntilFirstFrameRasterized
+        .then((_) => _appFirstFrame.complete()));
+    return app;
   }
 
   void _show(StartupTrouble trouble) {

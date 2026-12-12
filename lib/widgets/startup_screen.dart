@@ -15,6 +15,12 @@ import 'package:icarus/widgets/window_chrome.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
+void showStartupScreen(
+  ValueListenable<StartupTrouble?> trouble, {
+  required ShadThemeData theme,
+}) =>
+    runApp(StartupScreen(trouble: trouble, theme: theme));
+
 class StartupScreen extends StatelessWidget {
   const StartupScreen({super.key, required this.trouble, required this.theme});
 
@@ -110,10 +116,11 @@ class _Page extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 24),
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
                         children: [
                           _CopyReportButton(primary: trouble is StartupFailed),
-                          const SizedBox(width: 8),
                           ShadButton.outline(
                             onPressed: _quit,
                             child: Text(l10n.startupClose),
@@ -168,8 +175,10 @@ class _CopyReportButton extends StatefulWidget {
   State<_CopyReportButton> createState() => _CopyReportButtonState();
 }
 
+enum _Copy { ready, copied, failed }
+
 class _CopyReportButtonState extends State<_CopyReportButton> {
-  bool _copied = false;
+  var _copy = _Copy.ready;
   Timer? _settle;
 
   @override
@@ -178,29 +187,44 @@ class _CopyReportButtonState extends State<_CopyReportButton> {
     super.dispose();
   }
 
-  Future<void> _copy() async {
+  Future<void> _copyReport() async {
+    final result = await _putReportOnClipboard();
+    if (!mounted) return;
+    setState(() => _copy = result);
+    _settle?.cancel();
+    _settle = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _copy = _Copy.ready);
+    });
+  }
+
+  Future<_Copy> _putReportOnClipboard() async {
     final report = AppErrorReporter.buildClipboardReport(
       appProviderContainer.read(inAppDebugProvider),
     );
-    await Clipboard.setData(ClipboardData(text: report));
-    if (!mounted) return;
-    setState(() => _copied = true);
-    _settle?.cancel();
-    _settle = Timer(const Duration(seconds: 2), () {
-      if (mounted) setState(() => _copied = false);
-    });
+    try {
+      await Clipboard.setData(ClipboardData(text: report));
+      return _Copy.copied;
+    } on PlatformException catch (error) {
+      AppErrorReporter.reportWarning(
+        'The startup report could not be copied',
+        source: 'startup',
+        error: error,
+      );
+      return _Copy.failed;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final label = Text(
-      _copied
-          ? context.l10n.startupReportCopied
-          : context.l10n.startupCopyReport,
-    );
+    final l10n = context.l10n;
+    final label = Text(switch (_copy) {
+      _Copy.ready => l10n.startupCopyReport,
+      _Copy.copied => l10n.startupReportCopied,
+      _Copy.failed => l10n.startupReportNotCopied,
+    });
     return widget.primary
-        ? ShadButton(onPressed: _copy, child: label)
-        : ShadButton.outline(onPressed: _copy, child: label);
+        ? ShadButton(onPressed: _copyReport, child: label)
+        : ShadButton.outline(onPressed: _copyReport, child: label);
   }
 }
 

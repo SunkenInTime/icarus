@@ -250,7 +250,7 @@ final _startup = StartupWatch(showScreen: _showStartupScreen);
 
 void _showStartupScreen(ValueListenable<StartupTrouble?> trouble) {
   if (kIsWeb) return;
-  runApp(StartupScreen(trouble: trouble, theme: _darkTheme));
+  showStartupScreen(trouble, theme: _darkTheme);
   unawaited(initializeIcarusDesktopWindow(_windowTitle));
 }
 
@@ -472,12 +472,14 @@ Future<void> main(List<String> args) async {
             .read(welcomeTourLaunchCheckedProvider.notifier)
             .state = true;
       }
-      _startup.showApp(
-        UncontrolledProviderScope(
-          container: appProviderContainer,
-          child: DefaultAssetBundle(
-            bundle: appAssets,
-            child: MyApp(data: launch.fileOpenArgs),
+      runApp(
+        _startup.app(
+          UncontrolledProviderScope(
+            container: appProviderContainer,
+            child: DefaultAssetBundle(
+              bundle: appAssets,
+              child: MyApp(data: launch.fileOpenArgs),
+            ),
           ),
         ),
       );

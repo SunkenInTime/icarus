@@ -1,12 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/startup/startup_watch.dart';
 import 'package:icarus/widgets/startup_screen.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 final _theme = ShadThemeData(
@@ -68,7 +71,7 @@ void main() {
     await startup.watch(() async {
       startup.begin();
       startup.step('cloud');
-      startup.showApp(const SizedBox());
+      runApp(startup.app(const SizedBox()));
     });
 
     await tester.pump(const Duration(seconds: 30));
@@ -94,7 +97,7 @@ void main() {
   testWidgets('opening Icarus again once it runs leaves the app alone',
       (tester) async {
     startup.begin();
-    startup.showApp(const SizedBox());
+    runApp(startup.app(const SizedBox()));
 
     startup.openedAgain();
 
@@ -127,7 +130,7 @@ void main() {
   testWidgets('an error after the app runs goes on to the zone',
       (tester) async {
     final failing = startup.watch(() async {
-      startup.showApp(const SizedBox());
+      runApp(startup.app(const SizedBox()));
       throw StateError('later');
     });
 
@@ -139,9 +142,7 @@ void main() {
       'the app first draws when it replaces the screen, even one not drawn yet',
       (tester) async {
     startup = StartupWatch(
-      showScreen: (trouble) => runApp(
-        StartupScreen(trouble: trouble, theme: _theme),
-      ),
+      showScreen: (trouble) => showStartupScreen(trouble, theme: _theme),
     );
     startup.begin();
     startup.openedAgain();
@@ -151,15 +152,58 @@ void main() {
       appOnScreenWhenDrawn = find.text('the library').evaluate().isNotEmpty &&
           find.byType(StartupScreen).evaluate().isEmpty;
     }));
-    startup.showApp(const Directionality(
+    runApp(startup.app(const Directionality(
       textDirection: TextDirection.ltr,
       child: Text('the library'),
-    ));
+    )));
     await tester.pump();
     await tester.pump();
 
     expect(appOnScreenWhenDrawn, isTrue);
   });
+
+  for (final refused in [false, true]) {
+    testWidgets(
+        refused
+            ? 'Copy report says so when the clipboard refuses the report'
+            : 'Copy report puts the report on the clipboard', (tester) async {
+      appProviderContainer = ProviderContainer();
+      addTearDown(appProviderContainer.dispose);
+      tester.view.physicalSize = const Size(1280, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method != 'Clipboard.setData') return null;
+          if (refused) throw PlatformException(code: 'clipboard busy');
+          copied = (call.arguments as Map)['text'] as String;
+          return null;
+        },
+      );
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null));
+      final l10n = lookupAppLocalizations(const Locale('en'));
+
+      await tester.pumpWidget(StartupScreen(
+        trouble: ValueNotifier(StartupFailed(StateError('the disk said no'))),
+        theme: _theme,
+      ));
+      await tester.tap(find.text(l10n.startupCopyReport));
+      await tester.pump();
+
+      if (refused) {
+        expect(find.text(l10n.startupReportNotCopied), findsOneWidget);
+        expect(copied, isNull);
+      } else {
+        expect(find.text(l10n.startupReportCopied), findsOneWidget);
+        expect(copied, contains('Icarus Debug Report'));
+      }
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text(l10n.startupCopyReport), findsOneWidget);
+    });
+  }
 
   for (final locale in AppLocalizations.supportedLocales) {
     testWidgets('the screen reads in ${locale.languageCode}', (tester) async {

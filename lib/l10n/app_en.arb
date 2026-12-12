@@ -7509,5 +7509,9 @@
   "startupClose": "Close Icarus",
   "@startupClose": {
     "description": "Button on the startup screen that quits the app."
+  },
+  "startupReportNotCopied": "Couldn't copy, try again",
+  "@startupReportNotCopied": {
+    "description": "The copy button's label for a moment when the clipboard refused the report, for example because another program held it."
   }
 }
