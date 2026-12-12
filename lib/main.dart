@@ -186,6 +186,63 @@ final _cloudOutOfReachProvider = Provider<bool>((ref) {
   return !connected || auth.convexAuthStatus == ConvexAuthStatus.offline;
 });
 
+final _darkTheme = ShadThemeData(
+  brightness: Brightness.dark,
+  colorScheme: Settings.tacticalVioletTheme,
+  breadcrumbTheme: const ShadBreadcrumbTheme(separatorSize: 18),
+  // Popovers and context menus close by running their opening
+  // effects backward, so any ease-out would hang before it leaves.
+  // They close at once instead, like Shad's tooltips and selects.
+  popoverTheme: const ShadPopoverTheme(reverseDuration: Duration.zero),
+  // Dialogs are panels: one surface step above the canvas, so they
+  // read as a sheet rather than a black box on a black screen.
+  // Fields keep the panel's surface and take the lighter input
+  // edge, so they read on a card without becoming a dark well.
+  inputTheme: ShadInputTheme(
+    decoration: ShadDecoration(
+      border: ShadBorder.all(
+        width: 1,
+        color: Settings.tacticalVioletTheme.input,
+        radius: const BorderRadius.all(Radius.circular(6)),
+      ),
+    ),
+  ),
+  primaryDialogTheme: Settings.dialogTheme,
+  alertDialogTheme: Settings.dialogTheme,
+  // Ghost buttons are quiet controls (menu items, icon buttons),
+  // not primary commands, so they don't get the command color.
+  ghostButtonTheme: ShadButtonTheme(
+    foregroundColor: Settings.tacticalVioletTheme.foreground,
+  ),
+  outlineButtonTheme: ShadButtonTheme(
+    foregroundColor: Settings.tacticalVioletTheme.foreground,
+  ),
+  // Primary commands are raised like the selected tab: a lighter top
+  // of the fill, a bright 1px edge inside the top, a 1px shadow
+  // beneath. A rounded Border must be one color, so the theme paints
+  // the top light only and the gradient carries the bottom shade.
+  primaryButtonTheme: ShadButtonTheme(
+    decoration: ShadDecoration(
+      gradient: Settings.raisedPrimaryFill,
+      shadows: const [Settings.raisedDropShadow],
+      border: const ShadBorder(
+        radius: BorderRadius.all(Radius.circular(6)),
+        top: ShadBorderSide(color: Settings.raisedTopLight, width: 1),
+      ),
+    ),
+  ),
+  destructiveButtonTheme: ShadButtonTheme(
+    decoration: ShadDecoration(
+      gradient: Settings.raisedDestructiveFill,
+      shadows: const [Settings.raisedDropShadow],
+      border: const ShadBorder(
+        radius: BorderRadius.all(Radius.circular(6)),
+        top: ShadBorderSide(color: Settings.raisedTopLight, width: 1),
+      ),
+    ),
+  ),
+);
+
 const _windowTitle =
     'Icarus: Valorant Strategies & Line ups ${Settings.versionName}';
 
@@ -193,7 +250,7 @@ final _startup = StartupWatch(showScreen: _showStartupScreen);
 
 void _showStartupScreen(ValueListenable<StartupTrouble?> trouble) {
   if (kIsWeb) return;
-  runApp(StartupScreen(trouble: trouble));
+  runApp(StartupScreen(trouble: trouble, theme: _darkTheme));
   unawaited(initializeIcarusDesktopWindow(_windowTitle));
 }
 
@@ -241,7 +298,6 @@ Future<void> main(List<String> args) async {
       decideAppInstance(appInstanceAt(alternateHiveStore?.hiveDirectoryPath));
       await _initializePersistedDebugLog();
       _installGlobalErrorHandlers();
-      AppErrorReporter.describeSession = _describeSession;
       final cloudBuildConfig = CloudBuildConfig.fromEnvironment(
         isReleaseMode: kReleaseMode,
       );
@@ -416,7 +472,7 @@ Future<void> main(List<String> args) async {
             .read(welcomeTourLaunchCheckedProvider.notifier)
             .state = true;
       }
-      runApp(
+      _startup.showApp(
         UncontrolledProviderScope(
           container: appProviderContainer,
           child: DefaultAssetBundle(
@@ -425,7 +481,7 @@ Future<void> main(List<String> args) async {
           ),
         ),
       );
-      _startup.appRuns();
+      AppErrorReporter.describeSession = _describeSession;
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _watchStrategyForDebugBreadcrumbs(),
       );
@@ -1050,62 +1106,7 @@ class _MyAppState extends ConsumerState<MyApp> {
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         navigatorObservers: [mouseNavigationRouteObserver],
         themeMode: ThemeMode.dark,
-        darkTheme: ShadThemeData(
-          brightness: Brightness.dark,
-          colorScheme: Settings.tacticalVioletTheme,
-          breadcrumbTheme: const ShadBreadcrumbTheme(separatorSize: 18),
-          // Popovers and context menus close by running their opening
-          // effects backward, so any ease-out would hang before it leaves.
-          // They close at once instead, like Shad's tooltips and selects.
-          popoverTheme: const ShadPopoverTheme(reverseDuration: Duration.zero),
-          // Dialogs are panels: one surface step above the canvas, so they
-          // read as a sheet rather than a black box on a black screen.
-          // Fields keep the panel's surface and take the lighter input
-          // edge, so they read on a card without becoming a dark well.
-          inputTheme: ShadInputTheme(
-            decoration: ShadDecoration(
-              border: ShadBorder.all(
-                width: 1,
-                color: Settings.tacticalVioletTheme.input,
-                radius: const BorderRadius.all(Radius.circular(6)),
-              ),
-            ),
-          ),
-          primaryDialogTheme: Settings.dialogTheme,
-          alertDialogTheme: Settings.dialogTheme,
-          // Ghost buttons are quiet controls (menu items, icon buttons),
-          // not primary commands, so they don't get the command color.
-          ghostButtonTheme: ShadButtonTheme(
-            foregroundColor: Settings.tacticalVioletTheme.foreground,
-          ),
-          outlineButtonTheme: ShadButtonTheme(
-            foregroundColor: Settings.tacticalVioletTheme.foreground,
-          ),
-          // Primary commands are raised like the selected tab: a lighter top
-          // of the fill, a bright 1px edge inside the top, a 1px shadow
-          // beneath. A rounded Border must be one color, so the theme paints
-          // the top light only and the gradient carries the bottom shade.
-          primaryButtonTheme: ShadButtonTheme(
-            decoration: ShadDecoration(
-              gradient: Settings.raisedPrimaryFill,
-              shadows: const [Settings.raisedDropShadow],
-              border: const ShadBorder(
-                radius: BorderRadius.all(Radius.circular(6)),
-                top: ShadBorderSide(color: Settings.raisedTopLight, width: 1),
-              ),
-            ),
-          ),
-          destructiveButtonTheme: ShadButtonTheme(
-            decoration: ShadDecoration(
-              gradient: Settings.raisedDestructiveFill,
-              shadows: const [Settings.raisedDropShadow],
-              border: const ShadBorder(
-                radius: BorderRadius.all(Radius.circular(6)),
-                top: ShadBorderSide(color: Settings.raisedTopLight, width: 1),
-              ),
-            ),
-          ),
-        ),
+        darkTheme: _darkTheme,
         home: const MyHomePage(),
         routes: {
           Routes.folderNavigator: (context) => const FolderNavigator(),

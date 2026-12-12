@@ -3,9 +3,16 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/startup/startup_watch.dart';
 import 'package:icarus/widgets/startup_screen.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
+
+final _theme = ShadThemeData(
+  brightness: Brightness.dark,
+  colorScheme: Settings.tacticalVioletTheme,
+);
 
 class _Screen {
   ValueListenable<StartupTrouble?>? shown;
@@ -61,7 +68,7 @@ void main() {
     await startup.watch(() async {
       startup.begin();
       startup.step('cloud');
-      startup.appRuns();
+      startup.showApp(const SizedBox());
     });
 
     await tester.pump(const Duration(seconds: 30));
@@ -87,7 +94,7 @@ void main() {
   testWidgets('opening Icarus again once it runs leaves the app alone',
       (tester) async {
     startup.begin();
-    startup.appRuns();
+    startup.showApp(const SizedBox());
 
     startup.openedAgain();
 
@@ -120,12 +127,38 @@ void main() {
   testWidgets('an error after the app runs goes on to the zone',
       (tester) async {
     final failing = startup.watch(() async {
-      startup.appRuns();
+      startup.showApp(const SizedBox());
       throw StateError('later');
     });
 
     await expectLater(failing, throwsStateError);
     expect(screen.shown, isNull);
+  });
+
+  testWidgets(
+      'the app first draws when it replaces the screen, even one not drawn yet',
+      (tester) async {
+    startup = StartupWatch(
+      showScreen: (trouble) => runApp(
+        StartupScreen(trouble: trouble, theme: _theme),
+      ),
+    );
+    startup.begin();
+    startup.openedAgain();
+
+    bool? appOnScreenWhenDrawn;
+    unawaited(startup.appFirstFrame.then((_) {
+      appOnScreenWhenDrawn = find.text('the library').evaluate().isNotEmpty &&
+          find.byType(StartupScreen).evaluate().isEmpty;
+    }));
+    startup.showApp(const Directionality(
+      textDirection: TextDirection.ltr,
+      child: Text('the library'),
+    ));
+    await tester.pump();
+    await tester.pump();
+
+    expect(appOnScreenWhenDrawn, isTrue);
   });
 
   for (final locale in AppLocalizations.supportedLocales) {
@@ -140,7 +173,7 @@ void main() {
         const StartupStillGoing('library store'),
       );
 
-      await tester.pumpWidget(StartupScreen(trouble: trouble));
+      await tester.pumpWidget(StartupScreen(trouble: trouble, theme: _theme));
       expect(find.text(l10n.startupStillGoingTitle), findsOneWidget);
       expect(find.text(l10n.startupStillGoingDetail('library store')),
           findsOneWidget);

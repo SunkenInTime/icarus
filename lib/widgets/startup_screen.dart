@@ -10,14 +10,16 @@ import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/services/app_assets.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/startup/startup_watch.dart';
+import 'package:icarus/widgets/press_scale.dart';
 import 'package:icarus/widgets/window_chrome.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
 class StartupScreen extends StatelessWidget {
-  const StartupScreen({super.key, required this.trouble});
+  const StartupScreen({super.key, required this.trouble, required this.theme});
 
   final ValueListenable<StartupTrouble?> trouble;
+  final ShadThemeData theme;
 
   @override
   Widget build(BuildContext context) {
@@ -31,9 +33,10 @@ class StartupScreen extends StatelessWidget {
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         themeMode: ThemeMode.dark,
-        darkTheme: ShadThemeData(
-          brightness: Brightness.dark,
-          colorScheme: Settings.tacticalVioletTheme,
+        darkTheme: theme,
+        builder: (context, child) => ShadButtonWrapper(
+          wrap: pressScaleButton,
+          child: child ?? const SizedBox.shrink(),
         ),
         home: ValueListenableBuilder(
           valueListenable: trouble,
@@ -112,7 +115,7 @@ class _Page extends StatelessWidget {
                           _CopyReportButton(primary: trouble is StartupFailed),
                           const SizedBox(width: 8),
                           ShadButton.outline(
-                            onPressed: windowManager.close,
+                            onPressed: windowManager.destroy,
                             child: Text(l10n.startupClose),
                           ),
                         ],

@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 
@@ -79,13 +78,16 @@ class StartupWatch {
     }
   }
 
-  void appRuns() {
+  void showApp(Widget app) {
     _appRunning = true;
     _patienceTimer?.cancel();
-    final drawn = _trouble.value == null
-        ? WidgetsBinding.instance.waitUntilFirstFrameRasterized
-        : SchedulerBinding.instance.endOfFrame;
-    unawaited(drawn.then((_) => _appFirstFrame.complete()));
+    if (_trouble.value == null) {
+      runApp(app);
+      unawaited(WidgetsBinding.instance.waitUntilFirstFrameRasterized
+          .then((_) => _appFirstFrame.complete()));
+    } else {
+      runApp(_FirstBuild(built: _appFirstFrame, child: app));
+    }
   }
 
   void _show(StartupTrouble trouble) {
@@ -93,4 +95,27 @@ class StartupWatch {
     _trouble.value = trouble;
     if (!shownAlready) showScreen(_trouble);
   }
+}
+
+class _FirstBuild extends StatefulWidget {
+  const _FirstBuild({required this.built, required this.child});
+
+  final Completer<void> built;
+  final Widget child;
+
+  @override
+  State<_FirstBuild> createState() => _FirstBuildState();
+}
+
+class _FirstBuildState extends State<_FirstBuild> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!widget.built.isCompleted) widget.built.complete();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
