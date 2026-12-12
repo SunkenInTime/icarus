@@ -66,8 +66,8 @@ class CaptureImages {
 /// are, and an image the editor shows as unavailable is captured that way
 /// too. Every image that paints is decoded before this returns. Throws
 /// [CaptureImagesUnavailable] while an image is still loading, or when a
-/// fetch or a decode fails. [checkpoint] runs before each image; whatever it
-/// throws stops the work and releases what was held.
+/// fetch or a decode fails. [checkpoint] runs before each image decodes;
+/// whatever it throws stops the work and releases what was held.
 Future<CaptureImages> resolveCaptureImages(
   Map<String, CaptureImage> images, {
   required CaptureImageFetcher fetch,
@@ -88,23 +88,46 @@ Future<CaptureImages> resolveCaptureImages(
       if (source case RemoteImageUrl(:final url))
         imageId: _guard(() => fetch(imageId, url, client))..ignore(),
   };
-  final resolved = <String, StrategyImageSource>{};
   final holds = <_HeldImage>[];
-  try {
-    for (final MapEntry(key: imageId, value: (:source, :drawnAtMost))
-        in images.entries) {
-      checkpoint?.call();
-      final download = downloads[imageId];
-      final paintable = download == null ? source : ImageBytes(await download);
-      // Decoded as the capture's image widgets paint it.
-      final image = paintable.imageProvider(drawnAtMost: drawnAtMost);
-      if (image != null) {
-        holds.add(await _guard(() => _HeldImage.decode(image)));
-      }
-      resolved[imageId] = paintable;
-    }
+  var failed = false;
+  Future<StrategyImageSource> resolve(
+    String imageId,
+    StrategyImageSource source,
+    Size drawnAtMost,
+  ) async {
+    final download = downloads[imageId];
+    final paintable = download == null ? source : ImageBytes(await download);
     checkpoint?.call();
+    // Decoded as the capture's image widgets paint it.
+    final image = paintable.imageProvider(drawnAtMost: drawnAtMost);
+    if (image != null) {
+      final hold = await _guard(() => _HeldImage.decode(image));
+      if (failed) {
+        hold.release();
+      } else {
+        holds.add(hold);
+      }
+    }
+    return paintable;
+  }
+
+  try {
+    checkpoint?.call();
+    final paintables = await Future.wait(
+      [
+        for (final MapEntry(key: imageId, value: (:source, :drawnAtMost))
+            in images.entries)
+          resolve(imageId, source, drawnAtMost),
+      ],
+      eagerError: true,
+    );
+    checkpoint?.call();
+    return CaptureImages._(
+      Map.fromIterables(images.keys, paintables),
+      holds,
+    );
   } catch (_) {
+    failed = true;
     for (final hold in holds) {
       hold.release();
     }
@@ -112,7 +135,6 @@ Future<CaptureImages> resolveCaptureImages(
   } finally {
     client.close();
   }
-  return CaptureImages._(resolved, holds);
 }
 
 Future<T> _guard<T>(Future<T> Function() load) async {
