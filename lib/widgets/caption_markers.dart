@@ -10,6 +10,7 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/const/utilities.dart';
 import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
+import 'package:icarus/providers/canvas_selection_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
@@ -158,6 +159,7 @@ class _CaptionMarkersState extends ConsumerState<CaptionMarkers> {
     ref.listen(textProvider, (_, __) => _repaint());
     ref.listen(placedImageProvider, (_, __) => _repaint());
     ref.listen(utilityProvider, (_, __) => _repaint());
+    ref.listen(canvasGroupDragProvider, (_, __) => _repaint());
     if (items.all.isEmpty) return const SizedBox.shrink();
     return IgnorePointer(
       child: CustomPaint(
