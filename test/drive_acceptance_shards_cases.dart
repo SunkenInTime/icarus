@@ -69,6 +69,10 @@ void main() {
         acceptanceSet(repo, onWindows: onWindows).set,
         isNot(contains('cloud-store-send-web-reload-after')),
       );
+      expect(
+        acceptanceSet(repo, onWindows: onWindows).set,
+        isNot(contains('cloud-store-send-web-tab-second')),
+      );
     }
   });
 
