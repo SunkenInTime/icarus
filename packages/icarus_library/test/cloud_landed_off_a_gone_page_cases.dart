@@ -104,6 +104,38 @@ void main() {
     expect(client.queue.entries, isEmpty);
   });
 
+  test('I move an item from page B to page A and back, both moves land, and '
+      'page B goes: the item is not drawn on page A, and neither move is '
+      'left waiting', () {
+    final client = connectedOn();
+    client.must(arrivalAt(client, headerReadOf(initialRows()), pointAt(2)));
+    client.must(
+      arrivalAt(client, pageReadOf(initialRows(), 'page-b'), pointAt(3)),
+    );
+    for (final (opId, page, revision) in [
+      ('there', 'page-a', 2),
+      ('back', 'page-b', 3),
+    ]) {
+      client.edit(
+        movePatch(opId, elementId: 'e3', expected: revision - 1, pageId: page),
+      );
+      client.must(
+        OpAnswered(
+          client.claim([opId]),
+          AppliedAnswer(opId, revision: revision, life: fixtureLife),
+          point: pointAt(8 + revision),
+        ),
+      );
+    }
+    expect(client.queue.landed, hasLength(2));
+    client.must(arrivalAt(client, const PageGone('page-b'), pointAt(20)));
+    expect(client.visible.elementsOn('page-a').map((row) => row.publicId), [
+      'e1',
+      'e2',
+    ]);
+    expect(client.queue.landed, isEmpty);
+  });
+
   group('a removal is after my answer only by the answer\'s own test, order '
       'and server time', () {
     test('a removal with a later order but an earlier server time than my '

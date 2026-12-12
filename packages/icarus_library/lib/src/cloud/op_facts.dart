@@ -118,6 +118,12 @@ bool renumbersPages(StrategyOp op) =>
     op is PageReorderOp ||
     op is PageRestoreOp;
 
+String? pageMadeBy(StrategyOp op) => switch (op) {
+  PageAddOp(:final pagePublicId) ||
+  PageRestoreOp(:final pagePublicId) => pagePublicId,
+  _ => null,
+};
+
 Iterable<String> pagesNeeded(StrategyOp op) => switch (op) {
   StrategyPatchOp() => const [],
   PageAddOp(:final copyContentFromPagePublicId) => [

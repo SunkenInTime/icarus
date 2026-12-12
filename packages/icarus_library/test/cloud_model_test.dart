@@ -297,7 +297,7 @@ final class Model {
   final restoresChecked = <String>{};
   final restoresDrawnFromTheirRecord = <String>{};
   final madeBehindARecordedRestore = <String>{};
-  final history = <(Target, int?, int), String>{};
+  final history = <(Target, int?, int), Set<String>>{};
 
   void recordHistory() {
     for (final MapEntry(key: target, value: revision) in revisionsOf(
@@ -305,9 +305,11 @@ final class Model {
     ).entries) {
       final row = rowOf(server.rows, target);
       if (row == null) continue;
-      history[(target, createdAtOf(row), revision)] = target is StrategyTarget
-          ? strategyDigest(server.rows.strategy, server.rows.pages)
-          : rowDigest(row);
+      (history[(target, createdAtOf(row), revision)] ??= {}).add(
+        target is StrategyTarget
+            ? strategyDigest(server.rows.strategy, server.rows.pages)
+            : rowDigest(row),
+      );
     }
   }
 
@@ -352,7 +354,7 @@ final class Model {
           if (row == target &&
               revision == produced.revision &&
               (produced.life == null || life == produced.life))
-            value,
+            ...value,
       ];
       final truth = held.contains(produced.digest)
           ? produced.digest
@@ -848,6 +850,17 @@ final class Model {
         final fresh = {
           for (final op in held) ?placedFresh(op),
           for (final op in held)
+            if (op case ElementAddOp(
+              pagePublicId: final to,
+              :final elementPublicId,
+            ) when to == pageId)
+              ElementTarget(elementPublicId)
+            else if (op case LineupGroupAddOp(
+              pagePublicId: final to,
+              :final lineupPublicId,
+            ) when to == pageId)
+              LineupTarget(lineupPublicId),
+          for (final op in held)
             if (op case ElementPatchOp(
               pagePublicId: final to?,
               :final elementPublicId,
@@ -901,6 +914,30 @@ final class Model {
           _ => (null, null),
         };
         if (target == null || onPage != pageId) continue;
+        final authoredLife = switch (queue.entry(op.opId)) {
+          final PendingOp entry => expectedLifeOf(entry),
+          _ =>
+            queue.landed
+                .where((work) => work.op.opId == op.opId)
+                .firstOrNull
+                ?.life,
+        };
+        final drawnRow = switch (target) {
+          ElementTarget(:final elementPublicId) => visible.element(
+            elementPublicId,
+          ),
+          LineupTarget(:final lineupPublicId) => visible.lineupGroup(
+            lineupPublicId,
+          ),
+          _ => null,
+        };
+        final drawnLife = drawnRow == null ? null : createdAtOf(drawnRow);
+        if (authoredLife != null &&
+            drawnLife != null &&
+            authoredLife != drawnLife) {
+          count('items held on pages made here for a life since replaced');
+          continue;
+        }
         final heldOn = switch (target) {
           ElementTarget(:final elementPublicId) =>
             visible.element(elementPublicId)?.pagePublicId,
@@ -1218,6 +1255,7 @@ final class Model {
         client.queue.strategy.setAside.count == 0 &&
         switch (standingOf(client.queue)) {
           Standing.deletedOnServer => client.queue.entries.isEmpty,
+          Standing.upgradeRequired || Standing.held => false,
           Standing.editAccessLost =>
             client.queue.entries.isEmpty &&
                 ![
@@ -1749,7 +1787,7 @@ final class Model {
     }
     if (namesAnotherStrategyLife(ops)) {
       count('batches refused as the strategy was replaced');
-      apply(
+      final refused = apply(
         BatchRefused(
           attempt,
           BatchRefusal.strategyReplaced,
@@ -1759,6 +1797,10 @@ final class Model {
       );
       if (!lastAdmitted) {
         count('refusals stamped on an ended connection, taken as lost');
+        return;
+      }
+      if (refused is NotApplicable) {
+        count('refusals of an attempt the queue had already ended');
         return;
       }
       refusedStrategyLives.addAll([
@@ -3205,6 +3247,31 @@ void main() {
       reached['page edit authored behind such a restore, answered applied'],
       greaterThanOrEqualTo(1),
     );
+  });
+
+  test('the seeds the December 2026 nightly sweeps failed keep every edit and '
+      'end where the user meant', () {
+    reached.clear();
+    for (final seed in const [
+      92459,
+      92913,
+      93367,
+      93819,
+      96275,
+      96707,
+      98563,
+      98769,
+      99139,
+    ]) {
+      runSeed(seed, 150, folding: true);
+      runSeed(seed, 150, folding: false);
+    }
+    for (final what in const [
+      'refusals of an attempt the queue had already ended',
+      'items held on pages made here for a life since replaced',
+    ]) {
+      expect(reached[what], greaterThanOrEqualTo(1), reason: what);
+    }
   });
 
   final sweepFrom = int.tryParse(environment['CLOUD_MODEL_FIRST_SEED'] ?? '');

@@ -1794,6 +1794,13 @@ void main() {
   final seeds =
       int.tryParse(environment['CLOUD_STORE_MODEL_SEEDS'] ?? '') ?? 40;
 
+  test('the seeds the December 2026 nightly sweeps failed keep every edit, '
+      'with the library list counting each page as it draws', () async {
+    for (final seed in const [24293, 24419, 24493, 24899]) {
+      await runSeed(seed, 120);
+    }
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   final sweepFrom = int.tryParse(
     environment['CLOUD_STORE_MODEL_FIRST_SEED'] ?? '',
   );

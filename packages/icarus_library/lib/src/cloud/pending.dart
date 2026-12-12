@@ -4,6 +4,7 @@ import '../json.dart';
 import '../ops.dart';
 import '../outcome.dart';
 import '../rows.dart';
+import 'op_facts.dart';
 import 'shown.dart';
 import 'version.dart';
 
@@ -918,6 +919,14 @@ final class LandedWork {
   bool get shownWithoutSinceAnswer =>
       shownWithout && answeredAt != answeredBeforeAnyResult;
 
+  bool overwrites(LandedWork earlier) => switch (targetOf(op)) {
+    final item && (ElementTarget() || LineupTarget()) =>
+      targetOf(earlier.op) == item &&
+          earlier.life == life &&
+          earlier.revision < revision,
+    _ => false,
+  };
+
   LandedWork withoutProduced() => LandedWork(
     attempt: attempt,
     position: position,
@@ -991,6 +1000,16 @@ final class LandedWork {
   @override
   String toString() =>
       'Landed(${op.opId} at $revision, ${shape.name}${own ? '' : ', not ours'})';
+}
+
+extension ReadAfterAnswers on Seen {
+  bool followsAnswersOn(Iterable<LandedWork> landed, Target row) =>
+      switch (this) {
+        Seen(gone: false, :final at?) => landed.any(
+          (work) => targetOf(work.op) == row && work.answeredAt.reachedBy(at),
+        ),
+        _ => false,
+      };
 }
 
 final class StrategyFacts {

@@ -80,6 +80,88 @@ void main() {
     );
   });
 
+  test('my add lands on page B, a teammate moves the item to page A before '
+      'my edit of it lands, I delete it on page B, and the teammate puts '
+      'page B in the trash and back: once the list and page B are read again '
+      'my delete asks me, instead of waiting for a read of page B '
+      'forever', () async {
+    final server = Server();
+    final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+    await addCloud(store, server.rows);
+    Future<void> commit(StrategyOp op) async => savedValue(
+      await store.commitAs(
+        testAccount,
+        strategyId,
+        op,
+        seen: await seenIn(store),
+      ),
+    );
+    Future<void> land(StrategyOp op) async {
+      await commit(op);
+      final sent = await claimAll(store);
+      await recordAll(store, [
+        for (final op in sent.ops)
+          OpAnswered(sent.attempt, server.apply(clientId, op), point: tick()),
+      ]);
+    }
+
+    await land(elementAdd('add', pageId: 'page-b'));
+    final added = server.rows.element('e9')! as LiveElement;
+    server.rows = withOp(
+      server.rows,
+      ElementPatchOp(
+        opId: 'their-move',
+        elementPublicId: 'e9',
+        expectedElementRevision: added.revision,
+        pagePublicId: 'page-a',
+        payload: added.payload,
+        sortIndex: 0,
+      ),
+    );
+    await land(
+      movePatch(
+        'edit',
+        elementId: 'e9',
+        expected: added.revision,
+        x: 40,
+        merge: FieldMerge(fields: ['position']),
+      ),
+    );
+    final drawn = pageOf(await store.readPage(strategyId, 'page-b')).elements
+        .whereType<LiveElement>()
+        .singleWhere((row) => row.publicId == 'e9');
+    await commit(
+      elementDelete(
+        'drop',
+        elementId: 'e9',
+        pageId: 'page-b',
+        expected: drawn.revision,
+      ),
+    );
+    server.rows = withOp(
+      server.rows,
+      pageDelete(
+        'their-trash',
+        'page-b',
+        expected: server.rows.strategy.revision,
+      ),
+    );
+    await readServer(store, server.rows, pages: const []);
+    server.rows = withOp(
+      server.rows,
+      const PageRestoreOp(opId: 'their-restore', pagePublicId: 'page-b'),
+    );
+    await readServer(store, server.rows, pages: ['page-b']);
+    expect(
+      (await syncOf(store)).views['drop']?.state,
+      isA<NeedsUser>().having(
+        (state) => state.reason,
+        'reason',
+        isA<ChangedUnseen>(),
+      ),
+    );
+  });
+
   test('a read of page B taken before my add landed, arriving after the '
       'answer, does not take the item off page B', () async {
     final server = Server();
