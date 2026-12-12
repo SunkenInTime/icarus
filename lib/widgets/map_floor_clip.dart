@@ -203,16 +203,22 @@ class _RenderMapFloorClip extends RenderProxyBox {
       ..transform(fromBox.storage);
     if (floor != null) canvas.clipPath(floor);
     final reach = above.isEmpty ? Rect.zero : _outlineIn(box).getBounds();
+    final boxRect = Offset.zero & box.size;
+    var clippedToBox = false;
     for (final clip in above) {
       final outline = clip._outlineIn(box);
+      final bounds = outline.getBounds();
       // Most shapes on a page are nowhere near each other.
-      if (!outline.getBounds().overlaps(reach)) continue;
+      if (!bounds.overlaps(reach)) continue;
+      if (!clippedToBox) {
+        canvas.clipRect(boxRect);
+        clippedToBox = true;
+      }
       canvas.clipPath(
-        Path.combine(
-          PathOperation.difference,
-          Path()..addRect(Offset.zero & box.size),
-          outline,
-        ),
+        Path()
+          ..fillType = PathFillType.evenOdd
+          ..addRect(boxRect.expandToInclude(bounds))
+          ..addPath(outline, Offset.zero),
       );
     }
     canvas

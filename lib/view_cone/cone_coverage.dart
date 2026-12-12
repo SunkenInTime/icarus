@@ -274,13 +274,19 @@ ClipRectLayer? _paintRevealed(
   Size size,
   RenderBox child,
   ClipRectLayer? oldLayer,
-  void Function(Canvas canvas) mask,
-) {
+  void Function(Canvas canvas) mask, {
+  ColorFilter? maskFilter,
+}) {
   return context.pushClipRect(needsCompositing, offset, Offset.zero & size,
       (context, offset) {
     context.paintChild(child, offset);
     final canvas = context.canvas;
-    canvas.saveLayer(offset & size, Paint()..blendMode = BlendMode.dstIn);
+    canvas.saveLayer(
+      offset & size,
+      Paint()
+        ..blendMode = BlendMode.dstIn
+        ..colorFilter = maskFilter,
+    );
     canvas.translate(offset.dx, offset.dy);
     mask(canvas);
     canvas.restore();
@@ -398,7 +404,6 @@ class RenderConeCoverageLayer extends RenderProxyBox {
       // half covers is half as grey), lightened together: wherever cones
       // overlap, the strongest one counts, in any order. The grey then
       // becomes the mask's opacity.
-      canvas.saveLayer(null, Paint()..colorFilter = _greyToOpacity);
       canvas.drawColor(const Color(0xFF000000), BlendMode.src);
       for (final area in areas) {
         final strength = area.painter.opacity * area.fade * _opacity;
@@ -425,8 +430,7 @@ class RenderConeCoverageLayer extends RenderProxyBox {
         canvas.restore();
         canvas.restore();
       }
-      canvas.restore();
-    });
+    }, maskFilter: _greyToOpacity);
   }
 
   /// Opaque white wherever the grey was, as opaque as the grey was light.

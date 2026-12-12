@@ -8,7 +8,7 @@ import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/ability_range_fill.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/ability_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/ability_range_opacity.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:icarus/widgets/context_menu_region.dart';
 
 class SectorCircleWidget extends ConsumerWidget {
   static const double handleTopInsetVirtual =
@@ -50,7 +50,7 @@ class SectorCircleWidget extends ConsumerWidget {
   final double? rotation;
   final AbilityVisualState? visualState;
   final bool watchMouse;
-  final List<ShadContextMenuItem>? contextMenuItems;
+  final ContextMenuItemsBuilder? contextMenuItems;
 
   bool get hasInnerRange => innerRangeSize != null;
 

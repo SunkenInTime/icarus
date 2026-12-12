@@ -10,7 +10,7 @@ import 'package:icarus/widgets/draggable_widgets/ability/resizable_square_widget
 import 'package:icarus/widgets/draggable_widgets/ability/rotatable_image_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/sector_circle_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/simple_image_ability_widget.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:icarus/widgets/context_menu_region.dart';
 
 extension AbilityWidgetCreation on Ability {
   Widget createWidget({
@@ -23,7 +23,7 @@ extension AbilityWidgetCreation on Ability {
     AbilityVisualState? visualState,
     String? landingId,
     bool watchMouse = true,
-    List<ShadContextMenuItem>? contextMenuItems,
+    ContextMenuItemsBuilder? contextMenuItems,
     double? forcedAbilitySize,
   }) =>
       switch (this) {

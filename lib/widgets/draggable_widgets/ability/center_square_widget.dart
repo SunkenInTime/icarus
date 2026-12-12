@@ -5,7 +5,7 @@ import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/ability_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/ability_range_opacity.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:icarus/widgets/context_menu_region.dart';
 
 class CenterSquareWidget extends ConsumerWidget {
   const CenterSquareWidget({
@@ -33,7 +33,7 @@ class CenterSquareWidget extends ConsumerWidget {
   final String? landingId;
   final AbilityVisualState? visualState;
   final bool watchMouse;
-  final List<ShadContextMenuItem>? contextMenuItems;
+  final ContextMenuItemsBuilder? contextMenuItems;
 
   final double? forcedAbilitySize;
 

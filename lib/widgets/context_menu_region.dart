@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:icarus/widgets/right_click_detector.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
+typedef ContextMenuItemsBuilder = List<Widget> Function(BuildContext context);
+
 /// A right-click menu on [child]. Use this, not [ShadContextMenuRegion].
 ///
 /// A right-click or long press opens the menu with its top-left corner at the
@@ -18,12 +20,20 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 class ContextMenuRegion extends StatefulWidget {
   const ContextMenuRegion({
     super.key,
-    required this.items,
+    required List<Widget> this.items,
     required this.child,
     this.controller,
-  });
+  }) : itemsBuilder = null;
 
-  final List<Widget> items;
+  const ContextMenuRegion.builder({
+    super.key,
+    required ContextMenuItemsBuilder this.itemsBuilder,
+    required this.child,
+    this.controller,
+  }) : items = null;
+
+  final List<Widget>? items;
+  final ContextMenuItemsBuilder? itemsBuilder;
   final Widget child;
 
   /// For a menu something else opens too, like a button on [child].
@@ -70,6 +80,13 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
 
   ShadContextMenuController get _controller =>
       widget.controller ?? _ownController;
+
+  List<Widget> get _items => switch (widget.itemsBuilder) {
+        null => widget.items!,
+        final itemsBuilder => [
+            _ItemsBuiltOnOpen(() => itemsBuilder(context)),
+          ],
+      };
 
   @override
   void initState() {
@@ -135,6 +152,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   @override
   Widget build(BuildContext context) {
     final pointer = _pointer;
+    final items = _items;
     final longPress = defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS;
     // Windows opens a context menu when the button comes up.
@@ -148,12 +166,12 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
           child: ContextMenuAtPoint(
             controller: pointer == null ? _idle : _controller,
             position: pointer ?? Offset.zero,
-            items: widget.items,
+            items: items,
           ),
         ),
         child: ShadContextMenu(
           controller: pointer == null ? _controller : _idle,
-          items: widget.items,
+          items: items,
           // Not ShadGestureDetector: it gives positions in the nearest
           // Navigator's overlay, and [ContextMenuAtPoint] takes global ones.
           child: GestureDetector(
@@ -187,6 +205,19 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
       ),
     );
   }
+}
+
+class _ItemsBuiltOnOpen extends StatelessWidget {
+  const _ItemsBuiltOnOpen(this.items);
+
+  final List<Widget> Function() items;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: items(),
+      );
 }
 
 /// A context menu with its top-left corner at [position], a point in global

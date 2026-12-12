@@ -223,7 +223,17 @@ class _InteractivePainterState extends ConsumerState<InteractivePainter> {
                         );
                         // Selected drawings follow a drag of the selection;
                         // on defense the drag turns with the map.
-                        final groupDrag = ref.watch(canvasGroupDragProvider);
+                        final groupDrag = ref.watch(
+                          canvasGroupDragProvider.select(
+                            (drag) => drag != null &&
+                                    elements.any(
+                                      (element) =>
+                                          drag.ids.contains(element.id),
+                                    )
+                                ? drag
+                                : null,
+                          ),
+                        );
                         final drag = groupDrag?.by ?? Offset.zero;
                         return CustomPaint(
                           painter: DrawingPainter(
