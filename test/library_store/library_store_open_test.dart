@@ -162,4 +162,72 @@ void main() {
     expect(waiter.read(libraryStoreProvider), isA<LibraryStoreReady>());
     await waiter.read(libraryStoreProvider.notifier).close();
   });
+
+  test(
+      'a launch that waited for another holder lets go of the store and '
+      'loads again once it wins it, so it never runs on what it read while '
+      'it waited', () async {
+    final holder = ProviderContainer();
+    addTearDown(holder.dispose);
+    var reloads = 0;
+    final waiter = ProviderContainer(overrides: [
+      libraryStoreProvider.overrideWith(
+        () => LibraryStoreNotifier(
+          heldRetryAfter: const Duration(milliseconds: 20),
+          reloadOnceWon: () => reloads++,
+        ),
+      ),
+    ]);
+    addTearDown(waiter.dispose);
+    final place = StoreFile(file);
+
+    expect(
+      await holder.read(libraryStoreProvider.notifier).open(place),
+      isA<LibraryStoreReady>(),
+    );
+    expect(
+      await waiter.read(libraryStoreProvider.notifier).open(place),
+      isA<LibraryStoreHeldElsewhere>(),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(reloads, 0);
+
+    await holder.read(libraryStoreProvider.notifier).close();
+    final deadline = DateTime.now().add(const Duration(seconds: 10));
+    while (reloads == 0 && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(reloads, 1);
+    expect(waiter.read(libraryStoreProvider), isA<LibraryStoreHeldElsewhere>());
+
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(reloads, 1, reason: 'it stops trying once it has asked to load');
+    final again = ProviderContainer();
+    addTearDown(again.dispose);
+    expect(
+      await again.read(libraryStoreProvider.notifier).open(place),
+      isA<LibraryStoreReady>(),
+      reason: 'the launch that won let go before loading again',
+    );
+    await again.read(libraryStoreProvider.notifier).close();
+  });
+
+  test('a launch that opens the store at once does not load again', () async {
+    var reloads = 0;
+    final container = ProviderContainer(overrides: [
+      libraryStoreProvider.overrideWith(
+        () => LibraryStoreNotifier(reloadOnceWon: () => reloads++),
+      ),
+    ]);
+    addTearDown(container.dispose);
+
+    expect(
+      await container
+          .read(libraryStoreProvider.notifier)
+          .open(StoreFile(file)),
+      isA<LibraryStoreReady>(),
+    );
+    expect(reloads, 0);
+    await container.read(libraryStoreProvider.notifier).close();
+  });
 }

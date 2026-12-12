@@ -28,6 +28,8 @@ class StrategySaveState {
 
   final StoreOwnedSave? storeOwned;
 
+  bool get leavingLosesEdits => storeOwned?.canvasAheadOfStore ?? false;
+
   bool get canLeaveSafely =>
       !isDirty &&
       !isSaving &&

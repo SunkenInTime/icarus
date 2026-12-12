@@ -515,4 +515,48 @@ void main() {
       );
     });
   });
+
+  group('closing the page asks first only while the canvas is ahead', () {
+    StrategySaveState saved({required bool dirty, StoreOwnedSave? owned}) =>
+        StrategySaveState(
+          isDirty: dirty,
+          isSaving: false,
+          hasPendingCloudSync: false,
+          cloudSyncError: null,
+          hasPendingMediaSync: false,
+          mediaSyncErrorCount: 0,
+          lastPersistedAt: null,
+          storeOwned: owned,
+        );
+
+    test('an edit the store has not committed yet is lost by leaving', () {
+      expect(
+        saved(
+          dirty: true,
+          owned: const StoreOwnedSave(
+            canvasAheadOfStore: true,
+            storeAheadOfServer: StoreUnverified(),
+          ),
+        ).leavingLosesEdits,
+        isTrue,
+      );
+    });
+
+    test('work the store holds but has not sent is not', () {
+      expect(
+        saved(
+          dirty: false,
+          owned: StoreOwnedSave(
+            canvasAheadOfStore: false,
+            storeAheadOfServer: StoreNeedsUser(1, const {HeldFor.conflict: 1}),
+          ),
+        ).leavingLosesEdits,
+        isFalse,
+      );
+    });
+
+    test('nor is a strategy the store does not own', () {
+      expect(saved(dirty: true).leavingLosesEdits, isFalse);
+    });
+  });
 }
