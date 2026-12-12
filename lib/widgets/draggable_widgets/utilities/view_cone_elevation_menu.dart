@@ -26,7 +26,7 @@ ShadContextMenuItem buildSvgHeightElevationMenuItem({
   final automaticSurface =
       automatic?.label ?? l10n.canvasItemViewElevationGround;
   return ShadContextMenuItem(
-    leading: const Icon(Icons.layers_outlined),
+    leading: const Icon(LucideIcons.layers),
     trailing: Text(automaticSelected
         ? (unmatched
             ? l10n.canvasItemViewElevationAutoUnmatchedTrailing(

@@ -30,9 +30,8 @@ the server now refuses or receive results its decoders can't read. A result
 value the server sends only to clients that ask for it is declared in
 `tool/convex_opt_in_results.json`.
 
-CI repeats generation from the committed snapshots on Windows and Linux. Its
-contract job first creates an isolated Convex preview deployment, then runs the
-snapshot command in check mode against that deployment. The repository must
-have a Convex preview deploy key configured as the
-`CONVEX_PREVIEW_DEPLOY_KEY` Actions secret; a production or ordinary deployment
-key is intentionally rejected by `--preview-create`.
+CI's `client-contract` job, on Ubuntu, repeats generation from the committed
+snapshots and fails on drift. Its `convex` job deploys `convex/` to an isolated
+preview and runs the snapshot command in check mode against it. That needs the
+`CONVEX_PREVIEW_DEPLOY_KEY` Actions secret; `--preview-create` rejects a
+production or ordinary deploy key.

@@ -1,29 +1,32 @@
 import 'package:flutter/material.dart';
+import 'package:icarus/const/settings.dart';
 import 'package:icarus/widgets/better_color_picker.dart';
 
-const icarusColorPickerStyle = BetterColorPickerStyle(
+const _theme = Settings.tacticalVioletTheme;
+
+final icarusColorPickerStyle = BetterColorPickerStyle(
   darkPalette: BetterColorPickerPalette(
-    surface: Color(0xff18181b),
-    foreground: Color(0xfffafafa),
-    mutedForeground: Color(0xffa1a1aa),
-    inputBorder: Color(0xff27272a),
-    fieldFill: Color(0xff27272a),
+    surface: _theme.card,
+    foreground: _theme.foreground,
+    mutedForeground: _theme.mutedForeground,
+    inputBorder: _theme.border,
+    fieldFill: _theme.muted,
   ),
   lightPalette: BetterColorPickerPalette(
-    surface: Color(0xff18181b),
-    foreground: Color(0xfffafafa),
-    mutedForeground: Color(0xffa1a1aa),
-    inputBorder: Color(0xff27272a),
-    fieldFill: Color(0xff27272a),
+    surface: _theme.card,
+    foreground: _theme.foreground,
+    mutedForeground: _theme.mutedForeground,
+    inputBorder: _theme.border,
+    fieldFill: _theme.muted,
   ),
   textStyle: TextStyle(
-    color: Color(0xfffafafa),
+    color: _theme.foreground,
     fontSize: 13,
   ),
   monospaceTextStyle: TextStyle(
-    color: Color(0xfffafafa),
+    color: _theme.foreground,
     fontSize: 13,
-    fontFeatures: [FontFeature.tabularFigures()],
+    fontFeatures: const [FontFeature.tabularFigures()],
   ),
   mainSliderRadius: 6,
   channelSliderRadius: 4,

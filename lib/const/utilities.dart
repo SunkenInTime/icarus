@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/coordinate_system.dart';
+import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/settings.dart';
 
 enum UtilityType {
@@ -80,6 +81,9 @@ class UtilityData {
     return type == UtilityType.customCircle ||
         type == UtilityType.customRectangle;
   }
+
+  static bool isPlacedShape(PlacedUtility utility) =>
+      utility.mapDoor == null && isCustomShape(utility.type);
 
   static bool isRoleIcon(UtilityType type) {
     return type == UtilityType.controller ||

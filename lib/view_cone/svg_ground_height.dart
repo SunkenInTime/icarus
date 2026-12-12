@@ -19,16 +19,22 @@ class SvgGroundHeight {
       json['standingTriangles'],
       triangleCount,
     );
-    _vertices = Float64List(rawVertices.length);
-    for (var i = 0; i < rawVertices.length; i++) {
-      final value = rawVertices[i];
-      if (value is! num || !value.isFinite) {
+    if (rawVertices is Float64List) {
+      if (rawVertices.any((value) => !value.isFinite)) {
         throw const FormatException('Invalid ground vertex.');
       }
-      _vertices[i] = value.toDouble();
+      _vertices = rawVertices;
+    } else {
+      _vertices = Float64List(rawVertices.length);
+      for (var i = 0; i < rawVertices.length; i++) {
+        final value = rawVertices[i];
+        if (value is! num || !value.isFinite) {
+          throw const FormatException('Invalid ground vertex.');
+        }
+        _vertices[i] = value.toDouble();
+      }
     }
     final vertexCount = _vertices.length ~/ 3;
-    final triangles = <_GroundTriangle>[];
     for (var i = 0; i < rawTriangles.length; i += 3) {
       final a = rawTriangles[i], b = rawTriangles[i + 1];
       final c = rawTriangles[i + 2];
@@ -48,14 +54,13 @@ class SvgGroundHeight {
         a,
         b,
         c,
-        standing[triangles.length],
+        standing[_triangles.length],
       );
       if (triangle.determinant.abs() < 1e-12) {
         throw const FormatException('Degenerate ground triangle.');
       }
-      triangles.add(triangle);
+      _triangles.add(triangle);
     }
-    _grid = _CellGrid(triangles);
   }
 
   static List<bool> _standingTriangles(Object? raw, int triangleCount) {
@@ -76,7 +81,10 @@ class SvgGroundHeight {
   }
 
   late final Float64List _vertices;
-  late final _CellGrid _grid;
+  final _triangles = <_GroundTriangle>[];
+  late final _grid = _CellGrid(_triangles);
+
+  void prepareGrid() => _grid;
 
   /// Every reference vertex inside [bounds] with its height, in load order.
   Iterable<(Offset, double)> verticesIn(Rect bounds) sync* {

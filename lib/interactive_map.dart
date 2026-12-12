@@ -254,7 +254,7 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                     center: Alignment.center,
                     radius: 1.5,
                     colors: [
-                      Color(0xff18181b),
+                      Settings.tacticalVioletTheme.card,
                       ShadTheme.of(context).colorScheme.background,
                     ],
                   ),
