@@ -1,7 +1,49 @@
 {
     "appName":  "Icarus",
-    "description":  "The rectangle is back beside the zone, shared strategies keep everyone\u0027s changes, and VALORANT 13.10 replays open.",
+    "description":  "VALORANT 13.11 replays, smokes and walls cutting view cones, Settings from the library, smoother editing, and more dependable cloud sync.",
     "items":  [
+                  {
+                      "version":  "6.0.0+113",
+                      "shortVersion":  113,
+                      "changes":  [
+                                      {
+                                          "message":  "Saving and syncing are much more dependable. Edits save right away even offline, page switches never wait on your connection, and your work stays safe when teammates edit at the same time.",
+                                          "type":  "feat"
+                                      },
+                                      {
+                                          "message":  "Replays from VALORANT patch 13.11 now open and scrub, and custom-game observers are handled cleanly.",
+                                          "type":  "fix"
+                                      },
+                                      {
+                                          "message":  "Smokes and walls now cut view cones in the editor, every smoke shows a faint center dot, and the Default map theme uses darker walls.",
+                                          "type":  "feat"
+                                      },
+                                      {
+                                          "message":  "Open Settings straight from the library, including a new Profile pane.",
+                                          "type":  "feat"
+                                      },
+                                      {
+                                          "message":  "Text boxes now support clickable links (Open link in the right-click menu), tag colours live in a Tag color submenu on text boxes and pictures, and the ability bar stays open while moving items and returns when switching back to Select.",
+                                          "type":  "feat"
+                                      },
+                                      {
+                                          "message":  "Spawn barriers on all 13 maps stop cleanly against walls without overlapping wall lines or corners.",
+                                          "type":  "fix"
+                                      },
+                                      {
+                                          "message":  "Faster map and view-cone loading, smoother zooming, drawing, and library scrolling, and faster screenshots and exports.",
+                                          "type":  "fix"
+                                      },
+                                      {
+                                          "message":  "Switching tools mid-stroke finishes the line, rectangle or ellipse. On the web, opening a second tab hands over cleanly when the first closes, and closing a tab warns while an edit is still saving. Windows also closes cleanly with a video open.",
+                                          "type":  "fix"
+                                      }
+                                  ],
+                      "date":  "2026-12-13",
+                      "mandatory":  false,
+                      "url":  "https://sunkenintime.github.io/icarus/updates/windows/stable/6.0.0%2B113-windows",
+                      "platform":  "windows"
+                  },
                   {
                       "version":  "5.2.1+112",
                       "shortVersion":  112,
