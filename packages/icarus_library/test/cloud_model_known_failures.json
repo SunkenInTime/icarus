@@ -15,21 +15,6 @@
     "failsWith": "op33 is needs user: RejectedByServer(already_exists) against the server"
   },
   {
-    "seed": 73591,
-    "cause": "#1018: a put-back onto the page a queued move took the item to is not drawn there; the item stays drawn on its stored page",
-    "failsWith": "page page-38, made here, does not draw ElementTarget(e1) the queue holds"
-  },
-  {
-    "seed": 73913,
-    "cause": "#1006 (F): a page delete that keeps the page's revision overwrites the model's server history at that (row, life, revision)",
-    "failsWith": "op1 justified PageTarget(page-b) at 2 with content the server did not hold then"
-  },
-  {
-    "seed": 75805,
-    "cause": "#1006 (F): a page delete that keeps the page's revision overwrites the model's server history at that (row, life, revision)",
-    "failsWith": "op15 justified PageTarget(page-a) at 2 with content the server did not hold then"
-  },
-  {
     "seed": 81670,
     "cause": "#1054: a discarded page add whose answer may have landed draws the strategy below a revision the server confirmed",
     "failsWith": "user UserDiscarded op4 drew the strategy at 1 of life 1767322800000, below 2 of life 1767322800000, which the server confirmed to this client"

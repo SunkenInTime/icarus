@@ -27,11 +27,13 @@ ElementPatchOp moveTo(String opId, LiveElement row, String page) =>
     );
 
 void main() {
-  test(
-    'I copy page A, move a copied item to page B and page B\'s item into '
-    'the copy; a teammate deletes the copy, and the library list counts '
-    'page B as the page draws it',
-    () async {
+  for (final (told, by) in <(String, ArrivedBase Function(StrategyRowSet))>[
+    ('a page-gone answer', (_) => const PageGone('copy-1')),
+    ('a page list without the copy', headerReadOf),
+  ]) {
+    test('I copy page A, move a copied item to page B and page B\'s item into '
+        'the copy; a teammate deletes the copy, I learn it by $told, and the '
+        'library list counts page B as the page draws it', () async {
       final server = Server();
       final store = await openCloudStore(MemoryEngine(MemoryStorage()));
       await addCloud(store, server.rows);
@@ -69,9 +71,7 @@ void main() {
           expected: server.rows.strategy.revision,
         ),
       );
-      await recordAll(store, [
-        await arrivalIn(store, const PageGone('copy-1')),
-      ]);
+      await recordAll(store, [await arrivalIn(store, by(server.rows))]);
       final listed = listOf(store).strategies.single.tallies['page-b'];
       final page = pageOf(await store.readPage(strategyId, 'page-b'));
       expect(
@@ -83,8 +83,63 @@ void main() {
           newer: page.unknownKinds.length,
         ).toJson(),
       );
-    },
-    skip:
-        '#992: the summary after a page goes recounts no page; red until the fix',
-  );
+    });
+  }
+
+  test('a teammate moves an item I deleted onto page B, I delete page B, and '
+      'when my page delete lands the library list counts page B as the page '
+      'draws it', () async {
+    final server = Server();
+    final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+    await addCloud(store, server.rows);
+    final item = await drawnOn(store, 'page-a');
+    await commit(
+      store,
+      elementDelete(
+        'drop-item',
+        elementId: item.publicId,
+        expected: item.revision,
+      ),
+    );
+    server.rows = withOp(server.rows, moveTo('their-move', item, 'page-b'));
+    await commit(
+      store,
+      pageDelete(
+        'drop-page',
+        'page-b',
+        expected: server.rows.strategy.revision,
+      ),
+    );
+    final sent = effectsOf(
+      await recordAll(store, [
+        BatchClaimed(
+          clientId: clientId,
+          opIds: ['drop-page'],
+          at: fixedClock(),
+        ),
+      ]),
+    ).whereType<SendBatch>().single;
+    await readServer(store, server.rows);
+    expect(
+      pageOf(
+        await store.readPage(strategyId, 'page-b'),
+      ).elements.singleWhere((row) => row.publicId == item.publicId),
+      isA<DeletedElement>(),
+    );
+    await recordAll(store, [
+      for (final op in sent.ops)
+        OpAnswered(sent.attempt, server.apply(clientId, op), point: tick()),
+    ]);
+    final listed = listOf(store).strategies.single.tallies['page-b'];
+    final page = pageOf(await store.readPage(strategyId, 'page-b'));
+    expect(
+      (listed ?? PageTally.empty).toJson(),
+      PageTally.count(
+        elements: page.elements,
+        lineupGroups: page.lineupGroups,
+        damaged: page.unplaced.length,
+        newer: page.unknownKinds.length,
+      ).toJson(),
+    );
+  });
 }

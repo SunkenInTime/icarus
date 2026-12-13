@@ -1467,6 +1467,11 @@ extension _CloudStore on LibraryStore {
       ...queuePagesOf(entry),
       ..._rowPages(strategy, entry.op),
     };
+    Iterable<String> landedPages(LandedWork work) => [
+      ...pagesNeeded(work.op),
+      ?pageMadeBy(work.op),
+      ..._rowPages(strategy, work.op),
+    ];
     final kept = <int>{};
     for (final entry in next.entries) {
       kept.add(entry.place);
@@ -1502,20 +1507,12 @@ extension _CloudStore on LibraryStore {
     };
     for (final MapEntry(key: at, value: work) in landed.entries) {
       if (disk.landed[at] != work) writes.add(_PutLanded(area, work));
-      if (!disk.landed.containsKey(at)) {
-        pages.addAll([
-          ...pagesNeeded(work.op),
-          ..._rowPages(strategy, work.op),
-        ]);
-      }
+      if (!disk.landed.containsKey(at)) pages.addAll(landedPages(work));
     }
     for (final MapEntry(key: at, value: work) in disk.landed.entries) {
       if (!landed.containsKey(at)) {
         writes.add(_DeleteName(area, LandedName(at.$1, at.$2).name));
-        pages.addAll([
-          ...pagesNeeded(work.op),
-          ..._rowPages(strategy, work.op),
-        ]);
+        pages.addAll(landedPages(work));
       }
     }
     return (writes: writes, pages: pages);
@@ -1780,6 +1777,7 @@ extension _CloudStore on LibraryStore {
           pages.add(page);
         case PageLeft(:final page):
           dropPageAt(digestOf(page));
+          pages.add(page);
         case SettingsLeft(:final page):
           drop(SettingsName(items.of(page)));
         case UnreadableLeft(:final page, :final carried):
@@ -1890,14 +1888,18 @@ extension _CloudStore on LibraryStore {
           asBefore();
           return NotSaved(failure);
         }
+        bool onChanged(StrategyOp op, Iterable<String> pages) => [
+          ...pages,
+          ?next.shown.rows[targetOf(op)]?.page,
+          ..._cachedPages(strategy, targetOf(op)),
+        ].any(changedPages.contains);
         final changedRows = {
           ...base.rows,
           for (final entry in next.entries)
-            if (entry is PendingOp && pagesOf(entry).any(changedPages.contains))
+            if (entry is PendingOp && onChanged(entry.op, pagesOf(entry)))
               targetOf(entry.op),
           for (final work in next.landed)
-            if (pagesNeeded(work.op).any(changedPages.contains))
-              targetOf(work.op),
+            if (onChanged(work.op, pagesNeeded(work.op))) targetOf(work.op),
         };
         final now = _cloudNow();
         final StrategySummary? kept;

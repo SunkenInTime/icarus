@@ -1331,15 +1331,21 @@ void _settleLanded(_Edit edit, Shown before) {
   while (settledAny) {
     settledAny = false;
     for (final work in [...edit.landed]) {
-      if (!_settles(edit, work)) continue;
+      if (!edit.landed.contains(work) || !_settles(edit, work)) continue;
       settledAny = true;
-      edit.landed.remove(work);
-      edit.change.lives.addAll([
-        ...pagesNeeded(work.op),
-        ?before.rows[targetOf(work.op)]?.page,
-        ?edit.shown.rows[targetOf(work.op)]?.page,
-      ]);
+      _retire(edit, before, [work, ...edit.landed.where(work.overwrites)]);
     }
+  }
+}
+
+void _retire(_Edit edit, Shown before, List<LandedWork> done) {
+  for (final work in done) {
+    edit.landed.remove(work);
+    edit.change.lives.addAll([
+      ...pagesNeeded(work.op),
+      ?before.rows[targetOf(work.op)]?.page,
+      ?edit.shown.rows[targetOf(work.op)]?.page,
+    ]);
   }
 }
 
@@ -1926,9 +1932,10 @@ _Verdict _wholeBehindOwn(
         PageTarget() || SettingsTarget() => shown.listCurrentFor(page!),
         _ => page != null && shown.pageCurrent(page),
       };
+      final since = shown.pagesSeen[page]?.followsAnswersOn(queue.landed, row);
       if (left ||
           (pageCurrent &&
-              shown.highest.containsKey(row) &&
+              (shown.highest.containsKey(row) || since == true) &&
               _shownRow(shown, row) == null)) {
         return const _AskUser();
       }
@@ -2349,6 +2356,7 @@ void _landed(
     answeredAt: answeredAt,
   );
   if (_settles(edit, work)) {
+    _retire(edit, edit.shown, [...edit.landed.where(work.overwrites)]);
     _settleLanded(edit, edit.shown);
   } else {
     edit.landed
