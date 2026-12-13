@@ -1,0 +1,44 @@
+{
+  "version": "6.0.0+113",
+  "shortVersion": 113,
+  "title": "6.0.0 Update",
+  "description": "Rebuilt local and cloud storage engine, VALORANT 13.11 replays, smokes and walls cutting view cones, Settings from the library, and major speed improvements.",
+  "date": "2026-12-13",
+  "mandatory": false,
+  "channels": ["desktop", "stable"],
+  "platforms": ["windows"],
+  "changes": [
+    {
+      "message": "Rebuilt how strategies are saved and synced: local and cloud libraries now live in one store on your device (SQLite on desktop, IndexedDB on the web). Your existing library migrates automatically on first launch, cloud edits save locally before syncing, and offline work and conflicts stay safe.",
+      "type": "feat"
+    },
+    {
+      "message": "Replays from VALORANT patch 13.11 now open and scrub, and custom-game observers are handled cleanly.",
+      "type": "fix"
+    },
+    {
+      "message": "Smokes and walls now cut view cones in the editor, every smoke marks its center with a faint dot, and the Default map theme uses darker walls.",
+      "type": "feat"
+    },
+    {
+      "message": "Open Settings straight from the library, including a new Profile pane.",
+      "type": "feat"
+    },
+    {
+      "message": "Text boxes now support clickable links (Open link in the right-click menu), tag colours live in a Tag color submenu on text boxes and pictures, and the ability bar stays open while moving items and returns when switching back to Select.",
+      "type": "feat"
+    },
+    {
+      "message": "Spawn barriers on all 13 maps stop cleanly against walls without overlapping wall lines or corners.",
+      "type": "fix"
+    },
+    {
+      "message": "Faster sightline loading, smoother zooming, drawing, and library drags, and faster screenshots and zip exports.",
+      "type": "fix"
+    },
+    {
+      "message": "Switching tools mid-stroke finishes the line, rectangle or ellipse. On the web, a waiting tab reloads cleanly when taking over, and closing a tab warns while an edit or text draft is still saving. On desktop, Windows closes cleanly with video open, and a startup screen explains if Icarus cannot initialize.",
+      "type": "fix"
+    }
+  ]
+}
