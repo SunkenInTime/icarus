@@ -1333,15 +1333,19 @@ void _settleLanded(_Edit edit, Shown before) {
     for (final work in [...edit.landed]) {
       if (!edit.landed.contains(work) || !_settles(edit, work)) continue;
       settledAny = true;
-      for (final done in [work, ...edit.landed.where(work.overwrites)]) {
-        edit.landed.remove(done);
-        edit.change.lives.addAll([
-          ...pagesNeeded(done.op),
-          ?before.rows[targetOf(done.op)]?.page,
-          ?edit.shown.rows[targetOf(done.op)]?.page,
-        ]);
-      }
+      _retire(edit, before, [work, ...edit.landed.where(work.overwrites)]);
     }
+  }
+}
+
+void _retire(_Edit edit, Shown before, List<LandedWork> done) {
+  for (final work in done) {
+    edit.landed.remove(work);
+    edit.change.lives.addAll([
+      ...pagesNeeded(work.op),
+      ?before.rows[targetOf(work.op)]?.page,
+      ?edit.shown.rows[targetOf(work.op)]?.page,
+    ]);
   }
 }
 
@@ -2352,6 +2356,7 @@ void _landed(
     answeredAt: answeredAt,
   );
   if (_settles(edit, work)) {
+    _retire(edit, edit.shown, [...edit.landed.where(work.overwrites)]);
     _settleLanded(edit, edit.shown);
   } else {
     edit.landed

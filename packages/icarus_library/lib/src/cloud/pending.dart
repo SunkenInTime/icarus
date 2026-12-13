@@ -919,9 +919,12 @@ final class LandedWork {
   bool get shownWithoutSinceAnswer =>
       shownWithout && answeredAt != answeredBeforeAnyResult;
 
-  bool overwrites(LandedWork earlier) => switch (targetOf(op)) {
-    final item && (ElementTarget() || LineupTarget()) =>
-      targetOf(earlier.op) == item &&
+  bool overwrites(LandedWork earlier) => switch (op) {
+    ElementAddOp() ||
+    LineupGroupAddOp() ||
+    ElementPatchOp(pagePublicId: _?) ||
+    LineupGroupPatchOp(pagePublicId: _?) =>
+      targetOf(earlier.op) == targetOf(op) &&
           earlier.life == life &&
           earlier.revision < revision,
     _ => false,

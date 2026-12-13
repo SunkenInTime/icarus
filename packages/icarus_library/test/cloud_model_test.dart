@@ -3249,10 +3249,13 @@ void main() {
     );
   });
 
-  test('the seeds the December 2026 nightly sweeps failed keep every edit and '
-      'end where the user meant', () {
+  test('the seeds past sweeps failed keep every edit and end where the '
+      'user meant', () {
     reached.clear();
     for (final seed in const [
+      73591,
+      73913,
+      75805,
       92459,
       92913,
       93367,

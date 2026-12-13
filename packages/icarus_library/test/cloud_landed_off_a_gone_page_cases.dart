@@ -136,6 +136,72 @@ void main() {
     expect(client.queue.landed, isEmpty);
   });
 
+  Client movedToA() {
+    final client = connectedOn();
+    client.must(arrivalAt(client, headerReadOf(initialRows()), pointAt(2)));
+    client.must(
+      arrivalAt(client, pageReadOf(initialRows(), 'page-b'), pointAt(3)),
+    );
+    client.edit(movePatch('there', elementId: 'e3', pageId: 'page-a'));
+    client.must(
+      OpAnswered(
+        client.claim(['there']),
+        AppliedAnswer('there', revision: 2, life: fixtureLife),
+        point: pointAt(10),
+      ),
+    );
+    return client;
+  }
+
+  test('I move an item from page B to page A and back, and page B goes '
+      'before the answer to the move back arrives: the item is not drawn '
+      'on page A, and neither move is left waiting', () {
+    final client = movedToA();
+    client.edit(
+      movePatch('back', elementId: 'e3', expected: 2, pageId: 'page-b'),
+    );
+    final attempt = client.claim(['back']);
+    client.must(arrivalAt(client, const PageGone('page-b'), pointAt(20)));
+    client.must(
+      OpAnswered(
+        attempt,
+        AppliedAnswer('back', revision: 3, life: fixtureLife),
+        point: pointAt(11),
+      ),
+    );
+    expect(client.visible.elementsOn('page-a').map((row) => row.publicId), [
+      'e1',
+      'e2',
+    ]);
+    expect(client.queue.landed, isEmpty);
+  });
+
+  test('I move an item from page B to page A, a reorder naming page B '
+      'lands after it, and page B goes: the item stays drawn on page A', () {
+    final client = movedToA();
+    client.edit(
+      const ElementReorderOp(
+        opId: 'order',
+        elementPublicId: 'e3',
+        pagePublicId: 'page-b',
+        sortIndex: 5,
+        expectedElementRevision: 2,
+      ),
+    );
+    client.must(
+      OpAnswered(
+        client.claim(['order']),
+        AppliedAnswer('order', revision: 3, life: fixtureLife),
+        point: pointAt(11),
+      ),
+    );
+    client.must(arrivalAt(client, const PageGone('page-b'), pointAt(20)));
+    expect(
+      client.visible.elementsOn('page-a').map((row) => row.publicId),
+      contains('e3'),
+    );
+  });
+
   group('a removal is after my answer only by the answer\'s own test, order '
       'and server time', () {
     test('a removal with a later order but an earlier server time than my '
