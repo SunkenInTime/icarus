@@ -2,14 +2,14 @@
   "version": "6.0.0+113",
   "shortVersion": 113,
   "title": "6.0.0 Update",
-  "description": "Rebuilt local and cloud storage engine, VALORANT 13.11 replays, smokes and walls cutting view cones, Settings from the library, and major speed improvements.",
+  "description": "VALORANT 13.11 replays, smokes and walls cutting view cones, Settings from the library, smoother editing, and more dependable cloud sync.",
   "date": "2026-12-13",
   "mandatory": false,
   "channels": ["desktop", "stable"],
   "platforms": ["windows"],
   "changes": [
     {
-      "message": "Rebuilt how strategies are saved and synced: local and cloud libraries now live in one store on your device (SQLite on desktop, IndexedDB on the web). Your existing library migrates automatically on first launch, cloud edits save locally before syncing, and offline work and conflicts stay safe.",
+      "message": "Saving and syncing are much more dependable. Edits save right away even offline, page switches never wait on your connection, and your work stays safe when teammates edit at the same time.",
       "type": "feat"
     },
     {
@@ -17,7 +17,7 @@
       "type": "fix"
     },
     {
-      "message": "Smokes and walls now cut view cones in the editor, every smoke marks its center with a faint dot, and the Default map theme uses darker walls.",
+      "message": "Smokes and walls now cut view cones in the editor, every smoke shows a faint center dot, and the Default map theme uses darker walls.",
       "type": "feat"
     },
     {
@@ -33,11 +33,11 @@
       "type": "fix"
     },
     {
-      "message": "Faster sightline loading, smoother zooming, drawing, and library drags, and faster screenshots and zip exports.",
+      "message": "Faster map and view-cone loading, smoother zooming, drawing, and library scrolling, and faster screenshots and exports.",
       "type": "fix"
     },
     {
-      "message": "Switching tools mid-stroke finishes the line, rectangle or ellipse. On the web, a waiting tab reloads cleanly when taking over, and closing a tab warns while an edit or text draft is still saving. On desktop, Windows closes cleanly with video open, and a startup screen explains if Icarus cannot initialize.",
+      "message": "Switching tools mid-stroke finishes the line, rectangle or ellipse. On the web, opening a second tab hands over cleanly when the first closes, and closing a tab warns while an edit is still saving. Windows also closes cleanly with a video open.",
       "type": "fix"
     }
   ]
