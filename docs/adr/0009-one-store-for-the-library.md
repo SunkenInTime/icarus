@@ -29,8 +29,9 @@ stay the canonical JSON the server and .ica files already hold.
 
 - A local strategy is not edited through ops. Saving the page on screen
   writes that page's rows and the strategy's own row
-  (`StoreLibrary.putPage`), and reads no other page; an item keeps the row it
-  has, so pages that share item ids do not rewrite each other. A change to
+  (`StoreLibrary.putPage`), and reads no other page; it takes the ids other
+  pages hold as taken, so pages that share item ids do not rewrite each
+  other. A change to
   the page list (add, delete, reorder, rename, copy between pages) still
   saves the strategy whole (`StoreLibrary.putStrategy`), and so does any
   save still waiting behind one that failed. Every local strategy is still
