@@ -319,7 +319,11 @@ class ReplayFrameBuilder {
   /// The stretches of the guided wall at [index] standing at [timeMs], in
   /// world units: the anchors its holder had laid by then, split where the
   /// game left bare ground. An anchor alone between two gaps is no stretch.
-  List<List<Offset>> _wallRuns(int index, int timeMs) {
+  List<List<Offset>> _wallRuns(
+    int index,
+    int timeMs, {
+    bool sinceTeleport = false,
+  }) {
     final holder = _wallHolders[index];
     if (holder == null) return const [];
     final runs = <List<Offset>>[];
@@ -330,10 +334,11 @@ class ReplayFrameBuilder {
           i < holder.pointMs.length ? holder.pointMs[i] : holder.spawnMs;
       if (laidMs > timeMs) break;
       final at = holder.points[i];
-      if (last == null ||
-          Offset(at.x - last.x, at.y - last.y).distance > _wallGap) {
-        runs.add([]);
-      }
+      final gap = last == null
+          ? 0.0
+          : Offset(at.x - last.x, at.y - last.y).distance;
+      if (sinceTeleport && gap > replayTeleportJumpCm) runs.clear();
+      if (last == null || gap > _wallGap) runs.add([]);
       runs.last.add(projection.toWorld(at.x, at.y));
       last = at;
     }
@@ -668,7 +673,8 @@ class ReplayFrameBuilder {
           id: ability.id,
           isAlly: ability.isAlly,
           rotation: ability.rotation,
-          wallPath: _savedWall(centre, wallRuns),
+          wallPath: _savedWall(
+              centre, _wallRuns(i, shownAt, sinceTeleport: true)),
         );
       }
       final pieces = entry.kind == ReplayUtilityKind.wall

@@ -716,6 +716,66 @@ void main() {
       expect(raised.last, near(firstStretch.first));
     });
 
+    test('High Tide through a teleporter: the head jumps, a capture keeps the far side',
+        () {
+      final frames = builder(document(players: harborPlayers, utility: [
+        {
+          ...head(5, 1000),
+          'path': [
+            [2000, 2000, 0, 100],
+            [2100, 20000, 5000, 100],
+            [3000, 21000, 5000, 100],
+          ],
+        },
+        {
+          ...holder(6, 1002),
+          'points': [
+            for (var x = 400; x <= 2000; x += 200) [x, 0, 100],
+            for (var x = 20200; x <= 21000; x += 200) [x, 5000, 100],
+          ],
+          'pointMs': [
+            for (var x = 400; x <= 2000; x += 200) 1000 + x ~/ 2,
+            for (var x = 20200; x <= 21000; x += 200) 2100 + x - 20000,
+          ],
+        },
+      ]));
+      final entering = world([for (var x = 400.0; x <= 2000; x += 200) (x, 0)]);
+      final leaving =
+          world([for (var x = 20200.0; x <= 21000; x += 200) (x, 5000)]);
+
+      final jumping = frames.frameAt(2050, perspective: ReplayTeam.red);
+      expect(
+          (iconAt(jumping.abilities.single) - projection.toWorld(2000, 0))
+              .distance,
+          lessThan(1e-6));
+
+      final built = frames.frameAt(9000, perspective: ReplayTeam.red);
+      expect([
+        for (final wall in built.effects.whereType<ReplayGuidedWall>())
+          wall.points,
+      ], [
+        entering,
+        leaving,
+      ]);
+      expect([
+        for (final occluder in built.occluders)
+          (occluder as LineOccluder).points,
+      ], [
+        entering,
+        leaving,
+      ]);
+      final placed = built.abilities.single;
+      final saved = [
+        iconAt(placed),
+        for (final point in placed.wallPath!) iconAt(placed) + point,
+      ];
+      expect(
+          saved,
+          everyElement(predicate<Offset>((o) =>
+              leaving.any((anchor) => (anchor - o).distance < 1e-6))));
+      expect(saved.length, greaterThanOrEqualTo(2));
+    });
+
     test('a wall is stroked along its line, in its colour over its team', () {
       CoordinateSystem(playAreaSize: const Size(1600, 900));
       const wall = ReplayGuidedWall(

@@ -411,6 +411,11 @@ class ReplayUtility {
       if (point.timeMs > timeMs) {
         final span = point.timeMs - fromMs;
         if (span <= 0) return point.position;
+        final jumpCm = math.sqrt(math.pow(point.position.x - from.x, 2) +
+            math.pow(point.position.y - from.y, 2));
+        if (jumpCm > replayTeleportJumpCm && span <= replayTeleportWithinMs) {
+          return from;
+        }
         final t = ((timeMs - fromMs) / span).clamp(0.0, 1.0);
         return from.lerp(point.position, t);
       }
@@ -503,6 +508,9 @@ double _finite(num value) {
 }
 
 /// A point in game-world centimetres.
+const replayTeleportJumpCm = 1800.0;
+const replayTeleportWithinMs = 150;
+
 class ReplayVector {
   const ReplayVector(this.x, this.y, this.z);
 

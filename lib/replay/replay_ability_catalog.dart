@@ -168,7 +168,6 @@ List<List<ReplayVector>> replayWallStretches(
   return longerThanTheWall ? stretches : [points];
 }
 
-const replayTeleportJumpCm = 1800.0;
 const _wallPathSlack = 1.25;
 
 class ReplayAbilityEntry {
