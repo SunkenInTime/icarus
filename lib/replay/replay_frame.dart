@@ -39,7 +39,7 @@ class ReplayFrame {
     this.dimmed = const {},
     this.effects = const [],
     this.doors = const {},
-    this.inPieces = const {},
+    this.wallsInPieces = const {},
   });
 
   final int timeMs;
@@ -71,11 +71,7 @@ class ReplayFrame {
   /// [ReplayDoors.at]).
   final Map<String, double> doors;
 
-  /// Walls that went through a teleporter, by id. A placed wall can only
-  /// draw its full length in one line, so the viewer draws each of these as
-  /// its pieces instead ([ReplaySweep.withIcon]); a capture saves the placed
-  /// wall.
-  final Set<String> inPieces;
+  final Set<String> wallsInPieces;
 
   /// What a capture saves for [doors]: a door at rest has no row.
   List<PlacedUtility> get doorRows => [
@@ -185,14 +181,11 @@ class ReplayFlight extends ReplayEffect {
 }
 
 /// A directed area drawn only part of its length, since a placed ability
-/// can only draw all of it.
+/// can only draw all of it: a projectile's sweep (Paranoia, Undercut) as
+/// far as it has flown, or a wall's piece either side of a teleporter.
 ///
-/// A projectile sweeping one out from where it was cast (Paranoia, Undercut)
-/// reaches as far as it has flown. The frame's placed ability is the one a
-/// capture saves: it stands where the utility was cast with its area hidden.
-///
-/// A wall through a teleporter (see [ReplayFrame.inPieces]) is one of these
-/// up to the teleporter, with its icon, and one from each far end on.
+/// A sweep's placed ability is the one a capture saves: it stands where
+/// the utility was cast with its area hidden.
 class ReplaySweep extends ReplayEffect {
   const ReplaySweep({
     required this.area,
@@ -204,8 +197,6 @@ class ReplaySweep extends ReplayEffect {
     this.withIcon = false,
   });
 
-  /// Whether the icon at [from] is drawn with the area, rather than by the
-  /// placed ability.
   final bool withIcon;
 
   /// The placed ability with its area shown, drawn only up to [to].
@@ -214,8 +205,7 @@ class ReplaySweep extends ReplayEffect {
   /// Where it was cast, which the area runs from.
   final Offset from;
 
-  /// How far the area reaches: the projectile's head, never past the
-  /// ability's full length; or the end of a wall's piece.
+  /// How far the area reaches, never past the ability's full length.
   final Offset to;
 
   /// Half the area's width across the way it runs, world units.
@@ -373,11 +363,6 @@ class ReplayFrameBuilder {
     return heldUntil == null ? null : math.max(endMs, heldUntil);
   }
 
-  /// The pieces of a wall that went through a teleporter, in world units:
-  /// from where it starts as far as the teleporter, then from each far end
-  /// on, the way it went in (a wall can't bend), for the length it has
-  /// left. Each piece's area is [placed] moved to the piece's start. Empty
-  /// for a wall in one stretch.
   List<({PlacedAbility area, Offset from, Offset to})> _teleportedPieces(
     ReplayUtility utility,
     ReplayAbilityEntry entry,
@@ -613,7 +598,7 @@ class ReplayFrameBuilder {
     final abilities = <PlacedAbility>[];
     final occluders = <VisionOccluder>[];
     final dimmed = <String>{};
-    final inPieces = <String>{};
+    final wallsInPieces = <String>{};
     final effects = <ReplayEffect>[...flashed];
     final mapScale = Maps.mapScale[projection.map] ?? 1.0;
     for (var i = 0; i < document.utility.length; i++) {
@@ -684,7 +669,7 @@ class ReplayFrameBuilder {
       final pieces = entry.kind == ReplayUtilityKind.wall
           ? _teleportedPieces(utility, entry, ability, mapScale)
           : const <({PlacedAbility area, Offset from, Offset to})>[];
-      if (pieces.isNotEmpty) inPieces.add(ability.id);
+      if (pieces.isNotEmpty) wallsInPieces.add(ability.id);
       for (final (i, piece) in pieces.indexed) {
         effects.add(ReplaySweep(
           area: piece.area,
@@ -806,7 +791,7 @@ class ReplayFrameBuilder {
       dimmed: dimmed,
       effects: effects,
       doors: doors,
-      inPieces: inPieces,
+      wallsInPieces: wallsInPieces,
     );
   }
 

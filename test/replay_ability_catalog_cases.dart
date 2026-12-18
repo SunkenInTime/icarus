@@ -245,8 +245,7 @@ void main() {
 
   testWidgets("Neon's Fast Lane runs from its first tunnel point to its last",
       (tester) async {
-    // c8989335 (Split), the tunnel at 57646 ms: 28 points, one every
-    // 125 cm in a straight line.
+    // c8989335 (Split), the tunnel at 57646 ms, all 28 of its points.
     final projection = ReplayMapProjection.forMap(MapValue.split);
     const start = ReplayVector(6081, -4858, 210);
     const end = ReplayVector(6399, -8218, 170);

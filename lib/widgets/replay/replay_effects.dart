@@ -151,10 +151,9 @@ class ReplayWallPainter extends CustomPainter {
 }
 
 /// Keeps the part of a sweep's area swept so far: from where it was cast to
-/// its head, as wide as the area. The icon at the cast point is left out,
-/// since the placed ability draws it already, unless the sweep draws it
-/// ([ReplaySweep.withIcon]). The clip is no larger than the area and icon,
-/// so the mask Skia draws for it on Windows stays small.
+/// its head, as wide as the area, and the icon at the cast point only when
+/// the sweep draws it. The clip is no larger than the area and icon, so the
+/// mask Skia draws for it on Windows stays small.
 class ReplaySweepClipper extends CustomClipper<Path> {
   ReplaySweepClipper({
     required this.sweep,
