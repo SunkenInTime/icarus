@@ -27,14 +27,17 @@ stay the canonical JSON the server and .ica files already hold.
 
 ## As built
 
-- A local strategy is not edited through ops. Saving the page on screen
-  writes that page's rows and the strategy's own row
-  (`StoreLibrary.putPage`), and reads no other page; it takes the ids other
+- A local strategy is not edited through ops. A save hands over the whole
+  strategy, and `StoreLibrary.putStrategy` writes what differs from the one
+  it holds: the strategy's own row, every page's row and settings (small,
+  written only when they differ), and the items of the pages whose content
+  is not the held page's. So saving the page on screen reads and writes that
+  page alone; a reorder, a rename, a side or a settings change writes page
+  and settings rows and reads no items; a new page writes its own items; a
+  deleted page takes only its own rows. A page's items take the ids other
   pages hold as taken, so pages that share item ids do not rewrite each
-  other. A change to
-  the page list (add, delete, reorder, rename, copy between pages) still
-  saves the strategy whole (`StoreLibrary.putStrategy`), and so does any
-  save still waiting behind one that failed.
+  other. A strategy the library does not hold, one read at an older version,
+  and any save still waiting behind one that failed are written whole.
 - At startup the library lists each local strategy from its stored summary
   and reads only the version it was written at (`StoreLibrary.load`). A
   strategy's rows are read when something asks for it whole

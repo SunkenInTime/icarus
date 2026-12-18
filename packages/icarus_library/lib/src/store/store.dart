@@ -1893,10 +1893,14 @@ final class LibraryStore {
   Future<LibraryEditResult> putStrategy(
     StrategyRowSet rows, {
     int? writtenAt,
-  }) => _put(rows, writtenAt: writtenAt, whole: true);
+  }) => _put(rows, writtenAt: writtenAt, part: null);
 
-  Future<LibraryEditResult> putPages(StrategyRowSet rows, {int? writtenAt}) =>
-      _put(rows, writtenAt: writtenAt, whole: false);
+  Future<LibraryEditResult> putPages(
+    StrategyRowSet rows, {
+    required Set<String> content,
+    Set<String> removed = const {},
+    int? writtenAt,
+  }) => _putPart(rows, content, removed, writtenAt);
 
   Future<RecordResult> record(
     Account account,
@@ -2128,31 +2132,6 @@ final class _Staged<V extends Object> extends MapBase<String, V> {
     _put.clear();
     _gone.addAll(_base.keys);
   }
-}
-
-StrategySummary summaryOfRows(StrategyRowSet rows) {
-  final elements = <String, List<ElementRow>>{};
-  for (final row in rows.elements) {
-    (elements[row.pagePublicId] ??= []).add(row);
-  }
-  final groups = <String, List<LineupGroupRow>>{};
-  for (final row in rows.lineupGroups) {
-    (groups[row.pagePublicId] ??= []).add(row);
-  }
-  final tallies = {
-    for (final page in {...elements.keys, ...groups.keys})
-      page: PageTally.count(
-        elements: elements[page] ?? const [],
-        lineupGroups: groups[page] ?? const [],
-      ),
-  };
-  return StrategySummary.of(
-    strategy: rows.strategy,
-    pages: rows.pages,
-    settings: rows.settings,
-    tallies: tallies,
-    elsewhere: PageTally.empty,
-  );
 }
 
 final class _LibraryEdit {

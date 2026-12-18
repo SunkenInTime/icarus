@@ -121,7 +121,7 @@ void main() {
     );
 
     expect(
-      await library.savePageOnScreen(saved, 'page-attack'),
+      await library.savePageOnScreen(saved),
       isA<LibraryWritten>(),
     );
 
@@ -157,7 +157,7 @@ void main() {
     );
 
     expect(
-      await library.savePageOnScreen(saved, first.id),
+      await library.savePageOnScreen(saved),
       isA<LibraryWritten>(),
     );
 
@@ -178,7 +178,6 @@ void main() {
           first.id,
           (page) => page.copyWith(drawingData: [...page.drawingData, taken]),
         ),
-        first.id,
       ),
       isA<LibraryWritten>(),
     );
@@ -192,7 +191,7 @@ void main() {
     );
 
     expect(
-      await library.savePageOnScreen(saved, second.id),
+      await library.savePageOnScreen(saved),
       isA<LibraryWritten>(),
     );
 
@@ -222,7 +221,7 @@ void main() {
     );
 
     expect(
-      await library.savePageOnScreen(saved, page.id),
+      await library.savePageOnScreen(saved),
       isA<LibraryWritten>(),
     );
 
@@ -244,7 +243,7 @@ void main() {
     );
 
     expect(
-      await library.savePageOnScreen(saved, page.id),
+      await library.savePageOnScreen(saved),
       isA<LibraryWritten>(),
     );
 
@@ -269,7 +268,7 @@ void main() {
     );
 
     expect(
-      await library.savePageOnScreen(saved, first.id),
+      await library.savePageOnScreen(saved),
       isA<LibraryWritten>(),
     );
 
@@ -290,7 +289,6 @@ void main() {
           drawingData: [...page.drawingData, _stroke('in-the-failed-save')],
         ),
       ),
-      first.id,
     );
     final behind = _withPage(
       held(),
@@ -299,7 +297,7 @@ void main() {
         drawingData: [...page.drawingData, _stroke('in-the-save-behind')],
       ),
     );
-    final waiting = library.savePageOnScreen(behind, second.id);
+    final waiting = library.savePageOnScreen(behind);
     gate.failNext = true;
     gate.release();
 
@@ -346,7 +344,7 @@ void main() {
         drawingData: [...page.drawingData, _stroke('during-the-read')],
       ),
     );
-    final asked = library.savePageOnScreen(during, first.id);
+    final asked = library.savePageOnScreen(during);
     gate.releaseReads();
 
     expect(await failing, isA<LibraryWriteFailed>());
@@ -384,16 +382,167 @@ void main() {
     );
 
     expect(
-      await library.savePageOnScreen(saved, first.id),
+      await library.savePageOnScreen(saved),
       isA<LibraryWritten>(),
     );
 
     expect(strategyDifferences(saved, await _readBack(store)), isEmpty);
   });
 
+  group('a change to the page list writes what changed and reads no more:', () {
+    List<StrategyPage> placedInOrder(List<StrategyPage> pages) => [
+          for (final (index, page) in pages.indexed)
+            page.placed(sortIndex: index),
+        ];
+
+    Map<String, String> contentRows() => {
+          for (final MapEntry(:key, :value)
+              in storage.contents[strategyArea(_id)]!.entries)
+            if (key.startsWith('content/')) key: value,
+        };
+
+    List<String> contentPut() => [
+          for (final (area, key) in gate.puts)
+            if (area == strategyArea(_id) && key.startsWith('content/')) key,
+        ];
+
+    Set<String> contentRead() => {
+          for (final (area, prefix) in gate.listed)
+            if (area == strategyArea(_id) && prefix.startsWith('content/'))
+              prefix,
+        };
+
+    setUp(() async {
+      await serve(_sample());
+      await store.unload(_id);
+      gate.listed.clear();
+    });
+
+    test('a reorder writes page rows only', () async {
+      final before = contentRows();
+      final saved = held().copyWith(
+        pages: placedInOrder([...held().pages.reversed]),
+      );
+
+      expect(await library.changePages(saved), isA<LibraryWritten>());
+
+      expect(contentPut(), isEmpty);
+      expect(contentRead(), isEmpty);
+      expect(contentRows(), before);
+      expect(
+        [
+          for (final (area, key) in gate.puts)
+            if (area == strategyArea(_id) && key.startsWith('page/')) key,
+        ],
+        hasLength(2),
+      );
+      expect(strategyDifferences(saved, await _readBack(store)), isEmpty);
+    });
+
+    test('a rename writes that page\'s own row', () async {
+      final renamed = held().pages[1];
+      final saved = held().copyWith(
+        pages: [
+          for (final page in held().pages)
+            page.id == renamed.id
+                ? page.placed(name: 'Retake', isAutoNamed: false)
+                : page,
+        ],
+      );
+
+      expect(await library.changePages(saved), isA<LibraryWritten>());
+
+      expect(
+        [
+          for (final (area, key) in gate.puts)
+            if (area == strategyArea(_id)) key,
+        ],
+        ['page/${digestOf(renamed.id)}'],
+      );
+      expect(contentRead(), isEmpty);
+      expect(strategyDifferences(saved, await _readBack(store)), isEmpty);
+    });
+
+    test('settings changed on every page write the settings rows and no item',
+        () async {
+      final saved = held().copyWith(
+        pages: [
+          for (final page in held().pages)
+            page.placed(settings: page.settings.copyWith(agentSize: 51)),
+        ],
+      );
+
+      expect(await library.changePages(saved), isA<LibraryWritten>());
+
+      expect(contentPut(), isEmpty);
+      expect(contentRead(), isEmpty);
+      expect(strategyDifferences(saved, await _readBack(store)), isEmpty);
+    });
+
+    test(
+        'a page added as a copy of the first writes its own items and '
+        'leaves every other page\'s items as stored', () async {
+      final before = contentRows();
+      final source = held().pages.first;
+      final added = source.copyWith(id: 'added-page', name: 'Added');
+      final saved = held().copyWith(
+        pages: placedInOrder([source, added, ...held().pages.skip(1)]),
+      );
+
+      expect(await library.changePages(saved), isA<LibraryWritten>());
+
+      final ownContent = 'content/${digestOf('added-page')}/';
+      expect(contentPut(), everyElement(startsWith(ownContent)));
+      expect(contentPut(), isNotEmpty);
+      expect(contentRead(), isEmpty);
+      expect(
+        {
+          for (final MapEntry(:key, :value) in contentRows().entries)
+            if (!key.startsWith(ownContent)) key: value,
+        },
+        before,
+      );
+      expect(strategyDifferences(saved, await _readBack(store)), isEmpty);
+      expect(store.summaryOf(_id), summaryOfRows(_wholeRows(saved)));
+    });
+
+    test(
+        'a deleted page takes its own rows with it and leaves the others as '
+        'stored', () async {
+      final before = contentRows();
+      final deleted = held().pages[1];
+      final saved = held().copyWith(
+        pages: placedInOrder([
+          for (final page in held().pages)
+            if (page.id != deleted.id) page,
+        ]),
+      );
+
+      expect(await library.changePages(saved), isA<LibraryWritten>());
+
+      final itsContent = 'content/${digestOf(deleted.id)}/';
+      expect(contentPut(), isEmpty);
+      expect(contentRead(), {itsContent});
+      expect(
+        contentRows(),
+        {
+          for (final MapEntry(:key, :value) in before.entries)
+            if (!key.startsWith(itsContent)) key: value,
+        },
+      );
+      expect(
+        storage.contents[strategyArea(_id)]!.keys,
+        isNot(contains('page/${digestOf(deleted.id)}')),
+      );
+      expect(strategyDifferences(saved, await _readBack(store)), isEmpty);
+      expect(store.summaryOf(_id), summaryOfRows(_wholeRows(saved)));
+    });
+  });
+
   test(
-      'page saves mixed with whole saves, over pages that share ids, always '
-      'read back as the strategy last saved', () async {
+      'page saves mixed with reorders, added, deleted and renamed pages, over '
+      'pages that share ids, always read back as the strategy last saved',
+      () async {
     final random = Random(20261218);
     await serve(_sample());
     final spare = [
@@ -407,7 +556,7 @@ void main() {
           lineups: sharedSpotLineups('spare-$index'),
         ),
     ];
-    for (var step = 0; step < 120; step++) {
+    for (var step = 0; step < 240; step++) {
       final pages = held().pages;
       final page = pages[random.nextInt(pages.length)];
       final other = pages[random.nextInt(pages.length)];
@@ -444,15 +593,38 @@ void main() {
                 utilityData: [...page.utilityData.reversed],
               ),
           };
-      final saved = _withPage(held(), page.id, change);
+      List<StrategyPage> placed(List<StrategyPage> pages) => [
+            for (final (index, page) in pages.indexed)
+              page.placed(sortIndex: index),
+          ];
+      final saved = switch (random.nextInt(12)) {
+        8 => held().copyWith(pages: placed([...pages]..shuffle(random))),
+        9 => held().copyWith(
+            pages: placed([
+              ...pages,
+              page.copyWith(id: 'added-$step', name: 'Added $step'),
+            ]..shuffle(random)),
+          ),
+        10 when pages.length > 2 => held().copyWith(
+            pages: placed([
+              for (final each in pages)
+                if (each.id != page.id) each,
+            ]),
+          ),
+        11 => held().copyWith(
+            pages: [
+              for (final each in pages)
+                each.id == page.id
+                    ? each.placed(name: 'Renamed $step', isAutoNamed: false)
+                    : each,
+            ],
+          ),
+        _ => _withPage(held(), page.id, change),
+      };
       final written = random.nextInt(5) == 0
           ? await library.changePages(saved)
-          : await library.savePageOnScreen(saved, page.id);
-      if (written is LibraryWriteFailed) {
-        expect(strategyDifferences(held(), await _readBack(store)), isEmpty,
-            reason: 'step $step, refused: ${written.error}');
-        continue;
-      }
+          : await library.savePageOnScreen(saved);
+      expect(written, isA<LibraryWritten>(), reason: 'step $step');
       expect(
         strategyDifferences(saved, await _readBack(store)),
         isEmpty,

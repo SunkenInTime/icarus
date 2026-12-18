@@ -1,15 +1,47 @@
 part of 'store.dart';
 
+typedef _Part = ({
+  Set<String> listed,
+  Set<String> content,
+  Set<String> removed,
+});
+
 extension _PutStore on LibraryStore {
+  Future<LibraryEditResult> _putPart(
+    StrategyRowSet rows,
+    Set<String> content,
+    Set<String> removed,
+    int? writtenAt,
+  ) {
+    final listed = {for (final page in rows.pages) page.publicId};
+    if (!listed.containsAll(content) ||
+        listed.intersection(removed).isNotEmpty) {
+      throw ArgumentError.value(
+        (content: content, removed: removed),
+        'content',
+        'every page with content is listed, and no removed page is',
+      );
+    }
+    return _put(
+      rows,
+      writtenAt: writtenAt,
+      part: (
+        listed: {for (final id in listed) digestOf(id)},
+        content: {for (final id in content) digestOf(id)},
+        removed: {for (final id in removed) digestOf(id)},
+      ),
+    );
+  }
+
   Future<LibraryEditResult> _put(
     StrategyRowSet rows, {
     required int? writtenAt,
-    required bool whole,
+    required _Part? part,
   }) => _inTurn(() async {
     if (_settle() case StorageFailed(:final failure)) {
       return NotSaved(failure);
     }
-    if (_rowOutside(rows) case final key?) {
+    if (_rowOutside(rows, content: part?.content) case final key?) {
       return Refused(RowOutsideStrategy(key));
     }
     if (rows.strategy.folderPublicId case final folder?) {
@@ -20,12 +52,9 @@ extension _PutStore on LibraryStore {
     final id = rows.strategy.publicId;
     final digest = digestOf(id);
     final area = strategyArea(id);
-    final named = whole
-        ? null
-        : {for (final page in rows.pages) digestOf(page.publicId)};
     final LoadedStrategy? loaded;
     switch (await _strategyAt(digest)) {
-      case NotFound() when named != null:
+      case NotFound() when part != null:
         return Refused(NoSuchStrategy(id));
       case NotFound():
         loaded = null;
@@ -46,21 +75,33 @@ extension _PutStore on LibraryStore {
         if (strategy.keeping == Keeping.cloud) {
           return Refused(KeptInTheCloud(id));
         }
-        if (named != null) {
-          if (_outsidePages(strategy, rows, named) case final key?) {
+        if (part != null) {
+          if (_outsidePart(strategy, rows, part) case final key?) {
             return Refused(PutNeedsWholeStrategy(key));
           }
         }
-        if (await _loadPages(strategy, named ?? strategy.pageDigests)
-            case StorageFailed(:final failure)) {
+        final read = switch (part) {
+          null => strategy.pageDigests,
+          _ => {...part.content.where(strategy.hasPageRow), ...part.removed},
+        };
+        if (await _loadPages(strategy, read) case StorageFailed(
+          :final failure,
+        )) {
           return NotSaved(failure);
         }
-        if (_dropped(strategy, only: named) case final refusal?) {
+        if (_dropped(strategy, only: part == null ? null : read)
+            case final refusal?) {
           return Refused(refusal);
         }
         loaded = strategy;
     }
-    final held = loaded?.heldRowsOn(named) ?? const {};
+    final held = switch (part) {
+      null => loaded?.heldRowsOn(null, null) ?? const {},
+      _ => loaded!.heldRowsOn(
+        {...part.listed, ...part.removed},
+        {...part.content, ...part.removed},
+      ),
+    };
     final changes = <_Write>[];
     final written = <RowWrite>[];
     final kept = <RowKey>{};
@@ -99,19 +140,29 @@ extension _PutStore on LibraryStore {
     };
     if (writing != null) changes.add(_PutWritten(area, writing));
     final StrategySummary summary;
-    if (loaded == null || named == null) {
+    if (loaded == null || part == null) {
       summary = summaryOfRows(rows);
     } else {
+      bool stays(String pagePublicId) =>
+          !part.removed.contains(digestOf(pagePublicId)) &&
+          rows.page(pagePublicId) == null;
       switch (await _summaryFor(loaded)) {
         case _RebuiltSummary(summary: final before):
           summary = before.afterPages(
             rows,
+            content: {
+              for (final page in rows.pages)
+                if (part.content.contains(digestOf(page.publicId)))
+                  page.publicId,
+            },
             pages: [
-              for (final page in loaded.pages) rows.page(page.publicId) ?? page,
+              for (final page in loaded.pages)
+                if (stays(page.publicId)) page,
+              ...rows.pages,
             ],
             settings: [
               for (final row in loaded.allSettings)
-                if (rows.page(row.pagePublicId) == null) row,
+                if (stays(row.pagePublicId)) row,
               ...rows.settings,
             ],
           );
@@ -167,9 +218,12 @@ extension _PutStore on LibraryStore {
   });
 }
 
-RowKey? _rowOutside(StrategyRowSet rows) {
+RowKey? _rowOutside(StrategyRowSet rows, {Set<String>? content}) {
   final id = rows.strategy.publicId;
   final pages = {for (final page in rows.pages) page.publicId};
+  bool holds(String pagePublicId) =>
+      pages.contains(pagePublicId) &&
+      (content?.contains(digestOf(pagePublicId)) ?? true);
   for (final page in rows.pages) {
     if (page.strategyPublicId != id) return page.key;
   }
@@ -177,10 +231,10 @@ RowKey? _rowOutside(StrategyRowSet rows) {
     if (!pages.contains(row.pagePublicId)) return row.key;
   }
   for (final row in rows.elements) {
-    if (!pages.contains(row.pagePublicId)) return row.key;
+    if (!holds(row.pagePublicId)) return row.key;
   }
   for (final row in rows.lineupGroups) {
-    if (row.strategyPublicId != id || !pages.contains(row.pagePublicId)) {
+    if (row.strategyPublicId != id || !holds(row.pagePublicId)) {
       return row.key;
     }
   }
@@ -215,21 +269,22 @@ bool _keepsUnknownFields(Row stored, Row given) => switch ((stored, given)) {
   _ => true,
 };
 
-RowKey? _outsidePages(
-  LoadedStrategy strategy,
-  StrategyRowSet rows,
-  Set<String> named,
-) {
+RowKey? _outsidePart(LoadedStrategy strategy, StrategyRowSet rows, _Part part) {
   for (final page in rows.pages) {
-    if (!strategy.hasPageRow(digestOf(page.publicId))) return page.key;
+    final digest = digestOf(page.publicId);
+    if (part.removed.contains(digest)) return page.key;
+    if (!strategy.hasPageRow(digest) && !part.content.contains(digest)) {
+      return page.key;
+    }
   }
+  final written = {...part.content, ...part.removed};
   for (final row in rows.elements) {
-    if (!named.containsAll(strategy.pagesOfElement(row.publicId))) {
+    if (!written.containsAll(strategy.pagesOfElement(row.publicId))) {
       return row.key;
     }
   }
   for (final row in rows.lineupGroups) {
-    if (!named.containsAll(strategy.pagesOfLineupGroup(row.publicId))) {
+    if (!written.containsAll(strategy.pagesOfLineupGroup(row.publicId))) {
       return row.key;
     }
   }
@@ -287,4 +342,29 @@ LibraryRefusal? _dropped(LoadedStrategy strategy, {Set<String>? only}) {
     }
   }
   return null;
+}
+
+StrategySummary summaryOfRows(StrategyRowSet rows) {
+  final elements = <String, List<ElementRow>>{};
+  for (final row in rows.elements) {
+    (elements[row.pagePublicId] ??= []).add(row);
+  }
+  final groups = <String, List<LineupGroupRow>>{};
+  for (final row in rows.lineupGroups) {
+    (groups[row.pagePublicId] ??= []).add(row);
+  }
+  final tallies = {
+    for (final page in {...elements.keys, ...groups.keys})
+      page: PageTally.count(
+        elements: elements[page] ?? const [],
+        lineupGroups: groups[page] ?? const [],
+      ),
+  };
+  return StrategySummary.of(
+    strategy: rows.strategy,
+    pages: rows.pages,
+    settings: rows.settings,
+    tallies: tallies,
+    elsewhere: PageTally.empty,
+  );
 }
