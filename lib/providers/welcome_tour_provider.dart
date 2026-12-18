@@ -10,3 +10,5 @@ final launchOpensFileOrLinkProvider = StateProvider<bool>((ref) => false);
 /// The library screen can be built more than once in a run; the decision is
 /// made only the first time.
 final welcomeTourLaunchCheckedProvider = StateProvider<bool>((ref) => false);
+
+final welcomeTourLaunchDecidedProvider = StateProvider<bool>((ref) => false);

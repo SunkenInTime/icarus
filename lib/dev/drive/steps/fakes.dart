@@ -140,6 +140,13 @@ String? _appNotReady() {
   if (_countOf((widget) => widget is FolderNavigator) == 0) {
     return 'the library is not on screen';
   }
+  if (appProviderContainer.read(launchIntroProvider) == null &&
+      !appProviderContainer.read(welcomeTourLaunchDecidedProvider) &&
+      ModalRoute.of(_elementOf((widget) => widget is FolderNavigator))
+              ?.isCurrent ==
+          true) {
+    return 'the launch has not decided about the welcome tour';
+  }
   return _notStill();
 }
 

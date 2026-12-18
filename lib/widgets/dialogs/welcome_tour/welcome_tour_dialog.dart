@@ -25,21 +25,28 @@ Future<void> showWelcomeTourAtLaunch(BuildContext context) async {
   // The container outlives the library screen, which may go away while the
   // update check is answering.
   final container = ProviderScope.containerOf(context, listen: false);
-  if (container.read(welcomeTourLaunchCheckedProvider)) return;
+  final shows = await _showsAtLaunch(container, context);
+  container.read(welcomeTourLaunchDecidedProvider.notifier).state = true;
+  if (shows && context.mounted) await WelcomeTourDialog.show(context);
+}
+
+Future<bool> _showsAtLaunch(
+  ProviderContainer container,
+  BuildContext context,
+) async {
+  if (container.read(welcomeTourLaunchCheckedProvider)) return false;
   container.read(welcomeTourLaunchCheckedProvider.notifier).state = true;
 
-  if (container.read(platformPolicyProvider).isWebBeta) return;
-  if (container.read(appPreferencesProvider).welcomeTourSeen) return;
-  if (container.read(launchOpensFileOrLinkProvider)) return;
-  if (await _updateMayPrompt(container)) return;
+  if (container.read(platformPolicyProvider).isWebBeta) return false;
+  if (container.read(appPreferencesProvider).welcomeTourSeen) return false;
+  if (container.read(launchOpensFileOrLinkProvider)) return false;
+  if (await _updateMayPrompt(container)) return false;
 
   await WidgetsBinding.instance.endOfFrame;
-  if (!context.mounted) return;
-  if (ModalRoute.of(context)?.isCurrent != true) return;
+  if (!context.mounted) return false;
+  if (ModalRoute.of(context)?.isCurrent != true) return false;
   // The user may have opened it from What's new while the check answered.
-  if (container.read(appPreferencesProvider).welcomeTourSeen) return;
-
-  await WelcomeTourDialog.show(context);
+  return !container.read(appPreferencesProvider).welcomeTourSeen;
 }
 
 /// Whether the update check found an update, whose dialog then owns the
