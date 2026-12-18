@@ -92,7 +92,15 @@ Future<Future<LibraryStoreOpened>?> openLibraryOnStore(
           await bringUpToDate();
           servedAgain();
         case LibraryNotServed(:final why):
-          throw StateError(why);
+          switch (container.read(libraryMigrationProvider)?.migration) {
+            case MigrationWasFinished() || MigrationFinishedNow():
+              throw StateError(why);
+            case MigrationStopped() ||
+                  MigrationRecordUnreadable() ||
+                  MigrationNotRun() ||
+                  null:
+              break;
+          }
       }
     });
     await _serve(container, tryAgain, tries, firstFrame);
