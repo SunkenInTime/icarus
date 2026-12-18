@@ -456,7 +456,10 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
                         agentSize: agentSize,
                         isAttack: isAttack,
                       );
-                  final exits = frame.effects.whereType<ReplayExit>();
+                  // A wall through a teleporter is drawn as its pieces,
+                  // with the sweeps, not whole.
+                  final exits = frame.effects.whereType<ReplayExit>().where(
+                      (exit) => !frame.inPieces.contains(exit.ability.id));
                   // Cones cut on the worker are drawn in one layer.
                   final cuts = widget.playback.coneCuts;
                   final flights = frame.effects.whereType<ReplayFlight>();
@@ -602,7 +605,8 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
                           ),
                         ),
                       ),
-                      // Areas swept so far, under the icons they run from.
+                      // Areas swept so far, under the icons they run from,
+                      // and the pieces of walls through teleporters.
                       for (final sweep
                           in frame.effects.whereType<ReplaySweep>())
                         Positioned.fill(
@@ -647,7 +651,9 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
                           look: (isAttack, abilitySize, mapScale, height),
                           placed: [
                             for (final placed in widgets)
-                              if (placed is! PlacedAgentNode) placed,
+                              if (placed is! PlacedAgentNode &&
+                                  !frame.inPieces.contains(placed.id))
+                                placed,
                           ],
                           dimmed: frame.dimmed,
                           view: view,

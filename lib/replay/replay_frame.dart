@@ -39,6 +39,7 @@ class ReplayFrame {
     this.dimmed = const {},
     this.effects = const [],
     this.doors = const {},
+    this.inPieces = const {},
   });
 
   final int timeMs;
@@ -69,6 +70,12 @@ class ReplayFrame {
   /// The map's doors changed at this moment, by id, with how far (see
   /// [ReplayDoors.at]).
   final Map<String, double> doors;
+
+  /// Walls that went through a teleporter, by id. A placed wall can only
+  /// draw its full length in one line, so the viewer draws each of these as
+  /// its pieces instead ([ReplaySweep.withIcon]); a capture saves the placed
+  /// wall.
+  final Set<String> inPieces;
 
   /// What a capture saves for [doors]: a door at rest has no row.
   List<PlacedUtility> get doorRows => [
@@ -177,12 +184,15 @@ class ReplayFlight extends ReplayEffect {
   final List<Offset> trail;
 }
 
-/// A directed area a projectile is sweeping out from where it was cast
-/// (Paranoia, Undercut): the area as far as the projectile has flown.
+/// A directed area drawn only part of its length, since a placed ability
+/// can only draw all of it.
 ///
-/// The frame's placed ability is the one a capture saves: it stands where
-/// the utility was cast with its area hidden, since a placed ability can
-/// only draw its full length. This is the part of the area swept so far.
+/// A projectile sweeping one out from where it was cast (Paranoia, Undercut)
+/// reaches as far as it has flown. The frame's placed ability is the one a
+/// capture saves: it stands where the utility was cast with its area hidden.
+///
+/// A wall through a teleporter (see [ReplayFrame.inPieces]) is one of these
+/// up to the teleporter, with its icon, and one from each far end on.
 class ReplaySweep extends ReplayEffect {
   const ReplaySweep({
     required this.area,
@@ -191,7 +201,12 @@ class ReplaySweep extends ReplayEffect {
     required this.halfWidth,
     required this.opacity,
     required super.isAlly,
+    this.withIcon = false,
   });
+
+  /// Whether the icon at [from] is drawn with the area, rather than by the
+  /// placed ability.
+  final bool withIcon;
 
   /// The placed ability with its area shown, drawn only up to [to].
   final PlacedAbility area;
@@ -200,7 +215,7 @@ class ReplaySweep extends ReplayEffect {
   final Offset from;
 
   /// How far the area reaches: the projectile's head, never past the
-  /// ability's full length.
+  /// ability's full length; or the end of a wall's piece.
   final Offset to;
 
   /// Half the area's width across the way it runs, world units.
@@ -356,6 +371,51 @@ class ReplayFrameBuilder {
     if (endMs == null || holder == null) return endMs;
     final heldUntil = holder.endMs;
     return heldUntil == null ? null : math.max(endMs, heldUntil);
+  }
+
+  /// The pieces of a wall that went through a teleporter, in world units:
+  /// from where it starts as far as the teleporter, then from each far end
+  /// on, the way it went in (a wall can't bend), for the length it has
+  /// left. Each piece's area is [placed] moved to the piece's start. Empty
+  /// for a wall in one stretch.
+  List<({PlacedAbility area, Offset from, Offset to})> _teleportedPieces(
+    ReplayUtility utility,
+    ReplayAbilityEntry entry,
+    PlacedAbility placed,
+    double mapScale,
+  ) {
+    final shape = entry.ability.abilityData;
+    if (shape is! SquareAbility) return const [];
+    final stretches = replayWallStretches(utility.points);
+    if (stretches.length < 2) return const [];
+    Offset world(ReplayVector point) => projection.toWorld(point.x, point.y);
+    final start = world(stretches.first.first);
+    final along =
+        Offset(math.sin(placed.rotation), -math.cos(placed.rotation));
+    var left = CoordinateSystem.virtualLengthInWorld(shape.height * mapScale);
+    final pieces = <({PlacedAbility area, Offset from, Offset to})>[];
+    for (final stretch in stretches) {
+      final from = world(stretch.first);
+      final laid = world(stretch.last) - from;
+      final reach = identical(stretch, stretches.last)
+          ? left
+          : (laid.dx * along.dx + laid.dy * along.dy).clamp(0.0, left);
+      left -= reach;
+      pieces.add((
+        area: pieces.isEmpty
+            ? placed
+            : PlacedAbility(
+                data: placed.data,
+                position: placed.position + (from - start),
+                id: placed.id,
+                isAlly: placed.isAlly,
+                rotation: placed.rotation,
+              ),
+        from: from,
+        to: from + along * reach,
+      ));
+    }
+    return pieces;
   }
 
   /// Whether [player] is alive at [timeMs]: whichever came last this round
@@ -553,6 +613,7 @@ class ReplayFrameBuilder {
     final abilities = <PlacedAbility>[];
     final occluders = <VisionOccluder>[];
     final dimmed = <String>{};
+    final inPieces = <String>{};
     final effects = <ReplayEffect>[...flashed];
     final mapScale = Maps.mapScale[projection.map] ?? 1.0;
     for (var i = 0; i < document.utility.length; i++) {
@@ -620,6 +681,24 @@ class ReplayFrameBuilder {
           wallPath: _savedWall(centre, wallRuns),
         );
       }
+      final pieces = entry.kind == ReplayUtilityKind.wall
+          ? _teleportedPieces(utility, entry, ability, mapScale)
+          : const <({PlacedAbility area, Offset from, Offset to})>[];
+      if (pieces.isNotEmpty) inPieces.add(ability.id);
+      for (final (i, piece) in pieces.indexed) {
+        effects.add(ReplaySweep(
+          area: piece.area,
+          from: piece.from,
+          to: piece.to,
+          halfWidth: CoordinateSystem.virtualLengthInWorld(
+              (entry.ability.abilityData as SquareAbility).width *
+                  mapScale /
+                  2),
+          opacity: active ? 1 : 1 - (timeMs - endMs) / exitMs,
+          withIcon: i == 0,
+          isAlly: isAlly,
+        ));
+      }
       if (sweeps) {
         effects.add(ReplaySweep(
           area: ability,
@@ -673,8 +752,13 @@ class ReplayFrameBuilder {
       abilities.add(placed);
       if (faint) dimmed.add(placed.id);
       if (blocks) {
-        occluders.addAll(
-            _occludersOf(entry.kind, utility, centre, radius, wallRuns));
+        occluders.addAll(pieces.isEmpty
+            ? _occludersOf(entry.kind, utility, centre, radius, wallRuns)
+            : [
+                for (final piece in pieces)
+                  if (piece.to != piece.from)
+                    LineOccluder([piece.from, piece.to]),
+              ]);
       }
       final age = timeMs - utility.spawnMs;
       if (age < activationMs) {
@@ -722,6 +806,7 @@ class ReplayFrameBuilder {
       dimmed: dimmed,
       effects: effects,
       doors: doors,
+      inPieces: inPieces,
     );
   }
 

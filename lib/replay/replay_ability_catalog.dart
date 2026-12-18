@@ -147,6 +147,32 @@ enum ReplayUtilityKind {
 bool replayWallHolder(String classPath) =>
     replayAssetName(classPath) == 'GameObject_Mage_Q_WallManager';
 
+/// A wall's points in the stretches it stands in, in the order they were
+/// laid. A wall that runs into a teleporter (Bind's) carries on out of the
+/// other end, so its points jump there. A wall otherwise lays its points at
+/// most about 12.5 m apart (Neon's Fast Lane, in our replays), and Bind's
+/// teleporters move players 22 m or more (130 m for one, 22 m for the
+/// other, in 1a8fdff6), so a jump past [replayTeleportJump] starts a new
+/// stretch.
+List<List<ReplayVector>> replayWallStretches(List<ReplayVector> points) {
+  final stretches = <List<ReplayVector>>[];
+  ReplayVector? last;
+  for (final point in points) {
+    if (last == null ||
+        Offset(point.x - last.x, point.y - last.y).distance >
+            replayTeleportJump) {
+      stretches.add([]);
+    }
+    stretches.last.add(point);
+    last = point;
+  }
+  return stretches;
+}
+
+/// How far apart two points of a wall lie, in game units, when the wall
+/// went through a teleporter between them.
+const replayTeleportJump = 1800.0;
+
 class ReplayAbilityEntry {
   const ReplayAbilityEntry._(
     this.agent,
@@ -320,7 +346,10 @@ class _FromStart extends _Placement {
             ? utility.position
             : utility.positionAt(timeMs);
     final start = projection.toWorld(startPoint.x, startPoint.y);
-    final endPoint = points.isEmpty ? null : points.last;
+    // A wall through a teleporter runs the way it went in, not toward where
+    // it came out.
+    final endPoint =
+        points.isEmpty ? null : replayWallStretches(points).first.last;
     final end =
         endPoint == null ? null : projection.toWorld(endPoint.x, endPoint.y);
 

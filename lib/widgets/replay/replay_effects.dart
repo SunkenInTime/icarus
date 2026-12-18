@@ -152,8 +152,9 @@ class ReplayWallPainter extends CustomPainter {
 
 /// Keeps the part of a sweep's area swept so far: from where it was cast to
 /// its head, as wide as the area. The icon at the cast point is left out,
-/// since the placed ability draws it already. The clip is no larger than the
-/// area, so the mask Skia draws for it on Windows stays small.
+/// since the placed ability draws it already, unless the sweep draws it
+/// ([ReplaySweep.withIcon]). The clip is no larger than the area and icon,
+/// so the mask Skia draws for it on Windows stays small.
 class ReplaySweepClipper extends CustomClipper<Path> {
   ReplaySweepClipper({
     required this.sweep,
@@ -174,8 +175,11 @@ class ReplaySweepClipper extends CustomClipper<Path> {
   Path getClip(Size size) {
     final from = replayScreenPoint(sweep.from, isAttack: isAttack);
     final to = replayScreenPoint(sweep.to, isAttack: isAttack);
+    final icon = Path()
+      ..addRect(
+          Rect.fromCenter(center: from, width: iconSide, height: iconSide));
     final reach = to - from;
-    if (reach.distance < 0.5) return Path();
+    if (reach.distance < 0.5) return sweep.withIcon ? icon : Path();
     final along = reach / reach.distance;
     final across = Offset(-along.dy, along.dx) *
         (CoordinateSystem.instance.worldHeightToScreen(sweep.halfWidth) +
@@ -184,16 +188,18 @@ class ReplaySweepClipper extends CustomClipper<Path> {
     final swept = Path()
       ..addPolygon([back + across, back - across, to - across, to + across],
           true);
-    final icon = Path()
-      ..addRect(
-          Rect.fromCenter(center: from, width: iconSide, height: iconSide));
-    return Path.combine(PathOperation.difference, swept, icon);
+    return Path.combine(
+      sweep.withIcon ? PathOperation.union : PathOperation.difference,
+      swept,
+      icon,
+    );
   }
 
   @override
   bool shouldReclip(ReplaySweepClipper oldClipper) =>
       oldClipper.sweep.from != sweep.from ||
       oldClipper.sweep.to != sweep.to ||
+      oldClipper.sweep.withIcon != sweep.withIcon ||
       oldClipper.isAttack != isAttack ||
       oldClipper.iconSide != iconSide;
 }

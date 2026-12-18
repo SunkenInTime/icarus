@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:io';
 import 'dart:convert';
@@ -872,6 +873,135 @@ void main() {
             reason: '$isAttack');
         expect(clip.contains(at(reach / 2) + side * (halfWidth + 3)), isFalse,
             reason: '$isAttack');
+      }
+    });
+
+    // Viper's Toxic Screen thrown along +x into a teleporter at 3000: the
+    // game carries it on out of the far end at (20000, 5000).
+    const toxicScreen = '/Game/Characters/Pandemic/S0/Ability_E/'
+        'GameObject_Pandemic_E_SmokeScreenManager.'
+        'GameObject_Pandemic_E_SmokeScreenManager_C';
+    ReplayDocument viperWall(List<(double, double)> points) => document(
+          players: [
+            {'subject': 'a', 'agentId': jett, 'team': 'Red'},
+            {
+              'subject': 'v',
+              'agentId': '707eab51-4836-f488-046a-cda6bf494859',
+              'team': 'Blue',
+            },
+          ],
+          utility: [
+            {
+              'id': 7,
+              'classPath': toxicScreen,
+              'owner': 'v',
+              'spawnMs': 1000,
+              'endMs': 9000,
+              'position': [0, 0, 100],
+              'yaw': 0,
+              'points': [
+                for (final (x, y) in points) [x, y, 100],
+              ],
+            },
+          ],
+        );
+    final entering = [for (var x = 0.0; x <= 3000; x += 250) (x, 0.0)];
+    final leaving = [
+      for (var x = 20000.0; x <= 23000; x += 250) (x, 5000.0),
+    ];
+
+    test('a wall through a teleporter runs on from the far end', () {
+      final frame = builder(viperWall([...entering, ...leaving]))
+          .frameAt(2000, perspective: ReplayTeam.red);
+      Offset world((double, double) point) =>
+          projection.toWorld(point.$1, point.$2);
+      final start = world(entering.first);
+      final out = world(leaving.first);
+      final shape = AgentData.agents[AgentType.viper]!.abilities[2]
+          .abilityData as SquareAbility;
+      final full = CoordinateSystem.virtualLengthInWorld(
+          shape.height * Maps.mapScale[projection.map]!);
+
+      // What a capture saves: the wall as thrown, aimed the way it went in,
+      // not at where it came out.
+      final placed = frame.abilities.single;
+      expect((placed.data.type, placed.data.index), (AgentType.viper, 2));
+      final along = Offset(math.sin(placed.rotation), -math.cos(placed.rotation));
+      final inward = world(entering.last) - start;
+      expect((along - inward / inward.distance).distance, lessThan(1e-9));
+
+      // What the viewer draws instead: the wall up to the teleporter with
+      // its icon, then the length left from the far end, the same way.
+      expect(frame.inPieces, {placed.id});
+      final pieces = frame.effects.whereType<ReplaySweep>().toList();
+      expect(pieces, hasLength(2));
+      final (into, onFrom) = (pieces[0], pieces[1]);
+      expect(into.withIcon, isTrue);
+      expect(into.from, start);
+      expect((into.to - world(entering.last)).distance, lessThan(1e-6));
+      expect(into.area, same(placed));
+      expect(onFrom.withIcon, isFalse);
+      expect(onFrom.from, out);
+      expect((onFrom.to - onFrom.from).distance,
+          closeTo(full - inward.distance, 1e-6));
+      expect(((onFrom.to - onFrom.from) / (onFrom.to - onFrom.from).distance -
+                  along)
+              .distance,
+          lessThan(1e-9));
+      expect(onFrom.area.position, placed.position + (out - start));
+      expect(onFrom.area.rotation, placed.rotation);
+
+      // Sight is cut by the two pieces, not by a line across the map.
+      expect([
+        for (final occluder in frame.occluders)
+          (occluder as LineOccluder).points,
+      ], [
+        [into.from, into.to],
+        [onFrom.from, onFrom.to],
+      ]);
+
+      // Leaving, the pieces fade; the whole wall is never drawn.
+      final fading = builder(viperWall([...entering, ...leaving]))
+          .frameAt(9250, perspective: ReplayTeam.red);
+      expect(fading.inPieces, {placed.id});
+      expect(fading.effects.whereType<ReplaySweep>().map((p) => p.opacity),
+          everyElement(closeTo(0.5, 1e-9)));
+    });
+
+    test('a wall in one stretch is drawn whole', () {
+      final points = [
+        ...entering,
+        for (var x = 3250.0; x <= 6000; x += 250) (x, 0.0),
+      ];
+      final frame = builder(viperWall(points))
+          .frameAt(2000, perspective: ReplayTeam.red);
+      expect(frame.inPieces, isEmpty);
+      expect(frame.effects.whereType<ReplaySweep>(), isEmpty);
+      expect((frame.occluders.single as LineOccluder).points, [
+        for (final (x, y) in points) projection.toWorld(x, y),
+      ]);
+    });
+
+    test("a wall's first piece keeps its icon", () {
+      CoordinateSystem(playAreaSize: const Size(1600, 900));
+      final into = builder(viperWall([...entering, ...leaving]))
+          .frameAt(2000, perspective: ReplayTeam.red)
+          .effects
+          .whereType<ReplaySweep>()
+          .first;
+      for (final isAttack in [true, false]) {
+        final clip = ReplaySweepClipper(
+          sweep: into,
+          isAttack: isAttack,
+          iconSide: 20,
+        ).getClip(const Size(1600, 900));
+        final from = replayScreenPoint(into.from, isAttack: isAttack);
+        final to = replayScreenPoint(into.to, isAttack: isAttack);
+        final along = (to - from) / (to - from).distance;
+        expect(clip.contains(from), isTrue, reason: '$isAttack');
+        expect(clip.contains(from - along * 9), isTrue, reason: '$isAttack');
+        expect(clip.contains(to - along), isTrue, reason: '$isAttack');
+        expect(clip.contains(to + along * 3), isFalse, reason: '$isAttack');
       }
     });
   });
