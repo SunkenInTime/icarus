@@ -535,6 +535,15 @@ final class RowOutsideStrategy extends LibraryRefusal {
   String toString() => 'RowOutsideStrategy($key)';
 }
 
+final class PutNeedsWholeStrategy extends LibraryRefusal {
+  const PutNeedsWholeStrategy(this.key);
+
+  final RowKey key;
+
+  @override
+  String toString() => 'PutNeedsWholeStrategy($key)';
+}
+
 final class NoSuchFolder extends LibraryRefusal {
   const NoSuchFolder(this.folderPublicId);
 

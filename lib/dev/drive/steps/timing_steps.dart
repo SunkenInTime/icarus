@@ -824,7 +824,7 @@ Future<void> _raceLeave(Map<String, dynamic> step) async {
     final lost = before.isNotEmpty && after.isEmpty;
     if (lost) emptied++;
     if (undoes || !listEquals(before, after)) {
-      (await const LocalLibrary().savePageOnScreen(original)).orThrow();
+      (await const LocalLibrary().changePages(original)).orThrow();
     }
     final window = switch ((cleared, openedAt)) {
       (final from?, final to?) => to - from,

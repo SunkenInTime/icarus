@@ -173,7 +173,6 @@ final storeEditNoticeProvider = Provider<void Function(StoreCommitFace face)>(
   },
 );
 
-
 final storeOwnedProvider = NotifierProvider<StoreOwnership, StoreOwned?>(
   StoreOwnership.new,
 );
@@ -483,7 +482,8 @@ class LocalStrategyPageSource implements StrategyPageSource {
       lastEdited: DateTime.now(),
     );
     try {
-      (await const LocalLibrary().savePageOnScreen(updated)).orThrow();
+      (await const LocalLibrary().savePageOnScreen(updated, canvas.pageId))
+          .orThrow();
     } on Object catch (error, stackTrace) {
       AppErrorReporter.reportWarning(
         'The page on screen could not be written to the library.',

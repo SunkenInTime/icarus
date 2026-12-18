@@ -6,6 +6,7 @@ import '../json.dart';
 import '../outcome.dart';
 import '../payloads.dart';
 import '../rows.dart';
+import '../strategy_rows.dart';
 import '../wire.dart';
 import '../cloud/account.dart';
 import '../cloud/codec.dart';
@@ -492,6 +493,18 @@ final class StrategySummary {
     elsewhere: elsewhere,
     sync: sync,
   );
+
+  StrategySummary afterPages(
+    StrategyRowSet written, {
+    required Iterable<PageRow> pages,
+    required Iterable<PageSettingsRow> settings,
+  }) => after(written.strategy, pages, settings, {
+    for (final page in written.pages)
+      page.publicId: PageTally.count(
+        elements: written.elementsOn(page.publicId),
+        lineupGroups: written.lineupGroupsOn(page.publicId),
+      ),
+  });
 
   StrategySummary filed({
     required String name,

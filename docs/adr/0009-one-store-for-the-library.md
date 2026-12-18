@@ -27,9 +27,15 @@ stay the canonical JSON the server and .ica files already hold.
 
 ## As built
 
-- A local strategy is still saved whole (`StoreLibrary.putStrategy`) and read
-  whole at startup (`StoreLibrary.load`). Only cloud strategies are read a
-  page at a time and written per op.
+- A local strategy is not edited through ops. Saving the page on screen
+  writes that page's rows and the strategy's own row
+  (`StoreLibrary.putPage`), and reads no other page; an item keeps the row it
+  has, so pages that share item ids do not rewrite each other. A change to
+  the page list (add, delete, reorder, rename, copy between pages) still
+  saves the strategy whole (`StoreLibrary.putStrategy`), and so does any
+  save still waiting behind one that failed. Every local strategy is still
+  read whole at startup (`StoreLibrary.load`). Only cloud strategies are read
+  a page at a time and written per op.
 - The Hive boxes shipped builds wrote are copied into the store once and then
   never written or read again. An older build installed over this one sees
   the library as it was at the copy, and its edits do not come back.

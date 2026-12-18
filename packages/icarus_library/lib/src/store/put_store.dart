@@ -1,0 +1,290 @@
+part of 'store.dart';
+
+extension _PutStore on LibraryStore {
+  Future<LibraryEditResult> _put(
+    StrategyRowSet rows, {
+    required int? writtenAt,
+    required bool whole,
+  }) => _inTurn(() async {
+    if (_settle() case StorageFailed(:final failure)) {
+      return NotSaved(failure);
+    }
+    if (_rowOutside(rows) case final key?) {
+      return Refused(RowOutsideStrategy(key));
+    }
+    if (rows.strategy.folderPublicId case final folder?) {
+      if (_filingRefusal(folder, _folders) case final refusal?) {
+        return Refused(refusal);
+      }
+    }
+    final id = rows.strategy.publicId;
+    final digest = digestOf(id);
+    final area = strategyArea(id);
+    final named = whole
+        ? null
+        : {for (final page in rows.pages) digestOf(page.publicId)};
+    final LoadedStrategy? loaded;
+    switch (await _strategyAt(digest)) {
+      case NotFound() when named != null:
+        return Refused(NoSuchStrategy(id));
+      case NotFound():
+        loaded = null;
+      case NotRead(:final failure):
+        return NotSaved(failure);
+      case InUnreadableStrategy(:final listing):
+        return Refused(StrategyNotReadable(listing.ref));
+      case Found(value: final strategy):
+        switch (strategy.header) {
+          case HeaderPlaced(row: final ReadableStrategy row)
+              when row.publicId == id:
+            break;
+          case HeaderPlaced(row: final UnreadableStrategy row):
+            return Refused(UnreadableRowInTheWay(row));
+          case HeaderPlaced() || HeaderUnplaced() || HeaderAbsent():
+            return Refused(StrategyNotReadable(StrategyRef(area)));
+        }
+        if (strategy.keeping == Keeping.cloud) {
+          return Refused(KeptInTheCloud(id));
+        }
+        if (named != null) {
+          if (_outsidePages(strategy, rows, named) case final key?) {
+            return Refused(PutNeedsWholeStrategy(key));
+          }
+        }
+        if (await _loadPages(strategy, named ?? strategy.pageDigests)
+            case StorageFailed(:final failure)) {
+          return NotSaved(failure);
+        }
+        if (_dropped(strategy, only: named) case final refusal?) {
+          return Refused(refusal);
+        }
+        loaded = strategy;
+    }
+    final held = loaded?.heldRowsOn(named) ?? const {};
+    final changes = <_Write>[];
+    final written = <RowWrite>[];
+    final kept = <RowKey>{};
+    for (final row in rows.rows) {
+      kept.add(row.key);
+      switch (held[row.key]) {
+        case (_, final stored)
+            when sameJsonTree(stored.toJsonView(), row.toJsonView()):
+          continue;
+        case (final name, final stored) when !_keepsUnknownFields(stored, row):
+          return Refused(
+            PutWouldDrop(StoredRowRef(area, name), Dropped.unknownField),
+          );
+        case (final name, final stored):
+          changes.add(_PutRow(area, row));
+          if (nameOf(row).name != name) {
+            changes.add(_DeleteName(area, name));
+          }
+          written.add(RowChanged(before: stored, after: row, fields: const {}));
+        case null:
+          changes.add(_PutRow(area, row));
+          written.add(RowAdded(row));
+      }
+    }
+    final gone = <Row>[];
+    for (final MapEntry(key: key, value: (name, row)) in held.entries) {
+      if (kept.contains(key)) continue;
+      changes.add(_DeleteName(area, name));
+      gone.add(row);
+    }
+    final writing = switch ((writtenAt, loaded?.written)) {
+      (final version?, WrittenAt(version: final held)) when held == version =>
+        null,
+      (final version?, _) => version,
+      (null, _) => null,
+    };
+    if (writing != null) changes.add(_PutWritten(area, writing));
+    final StrategySummary summary;
+    if (loaded == null || named == null) {
+      summary = summaryOfRows(rows);
+    } else {
+      switch (await _summaryFor(loaded)) {
+        case _RebuiltSummary(summary: final before):
+          summary = before.afterPages(
+            rows,
+            pages: [
+              for (final page in loaded.pages) rows.page(page.publicId) ?? page,
+            ],
+            settings: [
+              for (final row in loaded.allSettings)
+                if (rows.page(row.pagePublicId) == null) row,
+              ...rows.settings,
+            ],
+          );
+        case _HeaderUnreadable(:final row):
+          return Refused(UnreadableRowInTheWay(row));
+        case _HeaderMissing(:final ref):
+          return Refused(StrategyNotReadable(ref));
+        case _RebuildRefused(:final refusal):
+          return Refused(refusal);
+        case _RebuildNotRead(:final failure):
+          return NotSaved(failure);
+        case _NoStrategyThere():
+          return Refused(NoSuchStrategy(id));
+      }
+    }
+    if (changes.isEmpty &&
+        summary == _summaries[digest] &&
+        !_unsaved.contains(digest)) {
+      return const NothingToSave();
+    }
+    changes.add(_PutSummary(digest, summary));
+    final result = await _commit<LibraryEdited, LibraryRefusal>(changes, () {
+      if (loaded == null) {
+        _strategies[digest] = LoadedStrategy.image(digest, rows)
+          ..written = switch (writing) {
+            final version? => WrittenAt(version),
+            null => const WrittenNotRecorded(),
+          };
+      } else {
+        if (writing != null) loaded.written = WrittenAt(writing);
+        for (final write in written) {
+          if (write case RowAdded(after: PageRow(:final publicId))) {
+            loaded.addLoadedPage(digestOf(publicId), LoadedPage());
+          }
+        }
+        loaded
+          ..drop(gone)
+          ..take(written);
+      }
+      _summaries[digest] = summary;
+      _unsaved.remove(digest);
+      _unreadable.remove(digest);
+      return LibraryEdited(
+        summaries: [summary],
+        removedStrategies: const [],
+        removedUnreadableStrategies: const [],
+        folders: const [],
+        removedFolders: const [],
+      );
+    });
+    if (result case Saved(:final value)) _emit(value);
+    return result;
+  });
+}
+
+RowKey? _rowOutside(StrategyRowSet rows) {
+  final id = rows.strategy.publicId;
+  final pages = {for (final page in rows.pages) page.publicId};
+  for (final page in rows.pages) {
+    if (page.strategyPublicId != id) return page.key;
+  }
+  for (final row in rows.settings) {
+    if (!pages.contains(row.pagePublicId)) return row.key;
+  }
+  for (final row in rows.elements) {
+    if (!pages.contains(row.pagePublicId)) return row.key;
+  }
+  for (final row in rows.lineupGroups) {
+    if (row.strategyPublicId != id || !pages.contains(row.pagePublicId)) {
+      return row.key;
+    }
+  }
+  return null;
+}
+
+Set<String> _keys(JsonObject? fields) => {...?fields?.toMap().keys};
+
+bool _keeps(JsonObject? stored, JsonObject? given) =>
+    _keys(given).containsAll(_keys(stored));
+
+bool _keepsUnknownFields(Row stored, Row given) => switch ((stored, given)) {
+  (final ReadableStrategy a, final ReadableStrategy b) =>
+    _keeps(a.unknownFields, b.unknownFields) &&
+        _keeps(
+          a.themeOverridePalette?.unknownFields,
+          b.themeOverridePalette?.unknownFields,
+        ),
+  (final ReadablePageRow a, final ReadablePageRow b) => _keeps(
+    a.unknownFields,
+    b.unknownFields,
+  ),
+  (final ReadablePageSettings a, final ReadablePageSettings b) =>
+    _keeps(a.unknownFields, b.unknownFields) &&
+        _keeps(a.settings?.unknownFields, b.settings?.unknownFields),
+  (final ReadableElementRow a, final ReadableElementRow b) =>
+    _keeps(a.unknownFields, b.unknownFields) &&
+        _keeps(a.payload.unknownFields, b.payload.unknownFields),
+  (final ReadableLineupGroupRow a, final ReadableLineupGroupRow b) =>
+    _keeps(a.unknownFields, b.unknownFields) &&
+        _keeps(a.payload.unknownFields, b.payload.unknownFields),
+  _ => true,
+};
+
+RowKey? _outsidePages(
+  LoadedStrategy strategy,
+  StrategyRowSet rows,
+  Set<String> named,
+) {
+  for (final page in rows.pages) {
+    if (!strategy.hasPageRow(digestOf(page.publicId))) return page.key;
+  }
+  for (final row in rows.elements) {
+    if (!named.containsAll(strategy.pagesOfElement(row.publicId))) {
+      return row.key;
+    }
+  }
+  for (final row in rows.lineupGroups) {
+    if (!named.containsAll(strategy.pagesOfLineupGroup(row.publicId))) {
+      return row.key;
+    }
+  }
+  return null;
+}
+
+LibraryRefusal? _dropped(LoadedStrategy strategy, {Set<String>? only}) {
+  final area = strategy.area;
+  StoredRowRef at(Row row) => StoredRowRef(area, nameOf(row).name);
+  for (final name in strategy.foreignNames) {
+    return PutWouldDrop(StoredRowRef(area, name.name), Dropped.foreignName);
+  }
+  for (final row in strategy.allUnplaced) {
+    return UnplacedRowInTheWay(row.ref);
+  }
+  for (final page in strategy.pages) {
+    switch (page) {
+      case UnreadablePage():
+        return UnreadableRowInTheWay(page);
+      case TrashedPage():
+        return PutWouldDrop(at(page), Dropped.trashedPage);
+      case LivePage():
+        break;
+    }
+  }
+  for (final row in strategy.allSettings) {
+    if (row is UnreadablePageSettings) return UnreadableRowInTheWay(row);
+  }
+  final seen = <RowKey>{};
+  for (final digest in only ?? strategy.pageDigests) {
+    final page = strategy.loadedPage(digest)!;
+    for (final row in [...page.elements.values, ...page.lineupGroups.values]) {
+      if (!seen.add(row.key)) {
+        return PutWouldDrop(at(row), Dropped.duplicateRow);
+      }
+    }
+    for (final name in page.foreignNames) {
+      return PutWouldDrop(StoredRowRef(area, name.name), Dropped.foreignName);
+    }
+    for (final row in page.unknownKinds) {
+      return PutWouldDrop(StoredRowRef(area, row.key), Dropped.unknownKind);
+    }
+    for (final row in page.unplaced.values) {
+      return UnplacedRowInTheWay(row.ref);
+    }
+    for (final row in [...page.elements.values, ...page.lineupGroups.values]) {
+      switch (row) {
+        case UnreadableElement() || UnreadableLineupGroup():
+          return UnreadableRowInTheWay(row);
+        case DeletedElement() || DeletedLineupGroup():
+          return PutWouldDrop(at(row), Dropped.tombstone);
+        case _:
+          break;
+      }
+    }
+  }
+  return null;
+}
