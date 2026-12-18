@@ -19,10 +19,10 @@
   {"logTexts": "typing"},
   {"tapAt": [850, 19]},
   {"wait": 1},
-  {"shot": "switcher-open"},
+  {"shot": "{out}/switcher-open.png"},
   {"tapAt": [730, 67]},
   {"waitStill": 30},
-  {"shot": "after-the-switch"},
+  {"shot": "{out}/after-the-switch.png"},
   {"logTexts": "after the switch"},
   {"probe": "after the switch"},
   {"tapAt": [850, 19]},
@@ -31,6 +31,6 @@
   {"waitStill": 30},
   {"logTexts": "back on the left strategy"},
   {"probe": "back on the left strategy"},
-  {"shot": "back-on-the-left-strategy"},
+  {"shot": "{out}/back-on-the-left-strategy.png"},
   {"exit": 1}
 ]
