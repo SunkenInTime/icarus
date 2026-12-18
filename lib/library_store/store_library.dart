@@ -405,7 +405,13 @@ final class StoreLibrary {
       case _ReadWhole(:final held):
         final library = StoreLibrary._(store, lost, held);
         for (final id in holding) {
-          await library.readStrategy(id);
+          final listed = held.summaries[id];
+          if (listed != null && await library.readStrategy(id) == null) {
+            return StoreLibraryNotLoaded(
+              'the strategy "${listed.name}" ($id) was being worked on and '
+              'could not be read again',
+            );
+          }
         }
         return StoreLibraryLoaded(library);
       case _ReadNot(:final why):

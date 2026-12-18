@@ -122,6 +122,50 @@ void main() {
   });
 
   test(
+      'a library served again holds what the one before it held: a strategy '
+      'still listed that cannot be read again stops it from being served, '
+      'and one no longer listed does not', () async {
+    final from = await seeded();
+    final disk = {
+      for (final MapEntry(:key, :value) in from.contents.entries)
+        key: {...value},
+    };
+    final damaged =
+        disk[strategyArea('b')]!.keys.firstWhere((key) => key.contains('/e/'));
+    disk[strategyArea('b')]![damaged] = '{"publicId": "half';
+    storage = MemoryStorage(disk);
+    gate = CommitGate();
+    store = await openStoreOn(GatedEngine(MemoryEngine(storage), gate));
+
+    final again = await StoreLibrary.load(
+      store,
+      lost: (why) => fail(why),
+      holding: ['a', 'never-landed'],
+    );
+    expect(
+      [
+        for (final held
+            in (again as StoreLibraryLoaded).library.strategies.values)
+          held.id,
+      ],
+      ['a'],
+    );
+
+    expect(
+      await StoreLibrary.load(
+        store,
+        lost: (why) => fail(why),
+        holding: ['a', 'b'],
+      ),
+      isA<StoreLibraryNotLoaded>().having(
+        (notLoaded) => notLoaded.why,
+        'why',
+        contains('"Strategy b" (b)'),
+      ),
+    );
+  });
+
+  test(
       'a stored summary that disagrees with its strategy is listed as '
       'stored until the strategy is read, and from then on as its rows say',
       () async {
