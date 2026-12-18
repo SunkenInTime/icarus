@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:io';
 import 'dart:convert';
@@ -715,6 +716,52 @@ void main() {
       expect(raised.last, near(firstStretch.first));
     });
 
+    test("a Prowler waits at a teleporter's mouth, then shows at its exit", () {
+      const prowler = '/Game/Characters/BountyHunter/S0/Ability_4/'
+          'Pawn_BountyHunter_4_WolfHound.Pawn_BountyHunter_4_WolfHound_C';
+      final frames = builder(document(
+        players: [
+          {'subject': 'a', 'agentId': jett, 'team': 'Red'},
+          {
+            'subject': 'b',
+            'agentId': 'dade69b4-4f5a-8528-247b-219e5a1facd6',
+            'team': 'Blue'
+          },
+        ],
+        utility: [
+          {
+            'id': 7,
+            'classPath': prowler,
+            'owner': 'b',
+            'spawnMs': 1000,
+            'endMs': 3000,
+            'position': [9494, 447, 294],
+            'path': [
+              [1000, 9494, 447, 294],
+              [1104, 8880, -1799, 587],
+              [1206, 8877, -1898, 586],
+              [1308, 8874, -2026, 582],
+            ],
+          },
+        ],
+      ));
+      Offset iconAt(int t) {
+        final placed = frames.frameAt(t, perspective: ReplayTeam.red).abilities.single;
+        return placed.position +
+            CoordinateSystem.virtualToWorld(storedAbilityAnchor(
+              ability: placed.data.abilityData!,
+              mapScale: Maps.mapScale[projection.map]!,
+            ));
+      }
+
+      expect((iconAt(1050) - projection.toWorld(9494, 447)).distance,
+          lessThan(1e-6));
+      expect((iconAt(1104) - projection.toWorld(8880, -1799)).distance,
+          lessThan(1e-6));
+      expect((iconAt(1257) - projection.toWorld(8875.5, -1962)).distance,
+          lessThan(1e-3));
+    });
+
     test('a wall is stroked along its line, in its colour over its team', () {
       CoordinateSystem(playAreaSize: const Size(1600, 900));
       const wall = ReplayGuidedWall(
@@ -872,6 +919,134 @@ void main() {
             reason: '$isAttack');
         expect(clip.contains(at(reach / 2) + side * (halfWidth + 3)), isFalse,
             reason: '$isAttack');
+      }
+    });
+
+    const toxicScreen = '/Game/Characters/Pandemic/S0/Ability_E/'
+        'GameObject_Pandemic_E_SmokeScreenManager.'
+        'GameObject_Pandemic_E_SmokeScreenManager_C';
+    ReplayDocument viperWall(List<(double, double)> points) => document(
+          players: [
+            {'subject': 'a', 'agentId': jett, 'team': 'Red'},
+            {
+              'subject': 'v',
+              'agentId': '707eab51-4836-f488-046a-cda6bf494859',
+              'team': 'Blue',
+            },
+          ],
+          utility: [
+            {
+              'id': 7,
+              'classPath': toxicScreen,
+              'owner': 'v',
+              'spawnMs': 1000,
+              'endMs': 9000,
+              'position': [0, 0, 100],
+              'yaw': 0,
+              'points': [
+                for (final (x, y) in points) [x, y, 100],
+              ],
+            },
+          ],
+        );
+    final entering = [for (var x = 0.0; x <= 3000; x += 250) (x, 0.0)];
+    final leaving = [
+      for (var x = 20000.0; x <= 23000; x += 250) (x, 5000.0),
+    ];
+
+    test('a wall through a teleporter runs on from the far end', () {
+      final frame = builder(viperWall([...entering, ...leaving]))
+          .frameAt(2000, perspective: ReplayTeam.red);
+      Offset world((double, double) point) =>
+          projection.toWorld(point.$1, point.$2);
+      final start = world(entering.first);
+      final out = world(leaving.first);
+      final shape = AgentData.agents[AgentType.viper]!.abilities[2]
+          .abilityData as SquareAbility;
+      final full = CoordinateSystem.virtualLengthInWorld(
+          shape.height * Maps.mapScale[projection.map]!);
+
+      final placed = frame.abilities.single;
+      expect((placed.data.type, placed.data.index), (AgentType.viper, 2));
+      final along = Offset(math.sin(placed.rotation), -math.cos(placed.rotation));
+      final inward = world(entering.last) - start;
+      expect((along - inward / inward.distance).distance, lessThan(1e-9));
+
+      expect(frame.wallsInPieces, {placed.id});
+      final pieces = frame.effects.whereType<ReplaySweep>().toList();
+      expect(pieces, hasLength(2));
+      final (into, onFrom) = (pieces[0], pieces[1]);
+      expect(into.icon, ReplaySweepIcon.drawnBySweep);
+      expect(into.from, start);
+      expect((into.to - world(entering.last)).distance, lessThan(1e-6));
+      expect(into.area, same(placed));
+      expect(onFrom.icon, ReplaySweepIcon.offTheSweep);
+      expect(onFrom.from, out);
+      expect((onFrom.to - onFrom.from).distance,
+          closeTo(full - inward.distance, 1e-6));
+      expect(((onFrom.to - onFrom.from) / (onFrom.to - onFrom.from).distance -
+                  along)
+              .distance,
+          lessThan(1e-9));
+      expect(
+          (onFrom.area.position -
+                  (placed.position + (onFrom.to - along * full - start)))
+              .distance,
+          lessThan(1e-6));
+      expect(onFrom.area.rotation, placed.rotation);
+
+      expect([
+        for (final occluder in frame.occluders)
+          (occluder as LineOccluder).points,
+      ], [
+        [into.from, into.to],
+        [onFrom.from, onFrom.to],
+      ]);
+
+      final fading = builder(viperWall([...entering, ...leaving]))
+          .frameAt(9250, perspective: ReplayTeam.red);
+      expect(fading.wallsInPieces, {placed.id});
+      expect(fading.effects.whereType<ReplaySweep>().map((p) => p.opacity),
+          everyElement(closeTo(0.5, 1e-9)));
+    });
+
+    test('a wall with a gap, but no longer than itself, is drawn whole', () {
+      final points = [...entering, (5000.0, 0.0)];
+      final frame = builder(viperWall(points))
+          .frameAt(2000, perspective: ReplayTeam.red);
+      expect(frame.wallsInPieces, isEmpty);
+      expect(frame.effects.whereType<ReplaySweep>(), isEmpty);
+      expect((frame.occluders.single as LineOccluder).points, [
+        for (final (x, y) in points) projection.toWorld(x, y),
+      ]);
+    });
+
+    test("a wall's first piece keeps its icon; the far piece starts at once",
+        () {
+      CoordinateSystem(playAreaSize: const Size(1600, 900));
+      final pieces = builder(viperWall([...entering, ...leaving]))
+          .frameAt(2000, perspective: ReplayTeam.red)
+          .effects
+          .whereType<ReplaySweep>()
+          .toList();
+      for (final isAttack in [true, false]) {
+        for (final piece in pieces) {
+          final clip = ReplaySweepClipper(
+            sweep: piece,
+            isAttack: isAttack,
+            iconSide: 20,
+          ).getClip(const Size(1600, 900));
+          final from = replayScreenPoint(piece.from, isAttack: isAttack);
+          final to = replayScreenPoint(piece.to, isAttack: isAttack);
+          final along = (to - from) / (to - from).distance;
+          final keepsIcon = identical(piece, pieces.first);
+          expect(clip.contains(from), isTrue, reason: '$isAttack');
+          expect(clip.contains(from + along), isTrue, reason: '$isAttack');
+          expect(clip.contains(from - along * 9), keepsIcon,
+              reason: '$isAttack');
+          expect(clip.contains(to - along), isTrue, reason: '$isAttack');
+          expect(clip.contains(to + along * 3), isFalse, reason: '$isAttack');
+        }
       }
     });
   });
