@@ -186,6 +186,8 @@ class ReplayFlight extends ReplayEffect {
 ///
 /// A sweep's placed ability is the one a capture saves: it stands where
 /// the utility was cast with its area hidden.
+enum ReplaySweepIcon { drawnByPlaced, drawnBySweep, offTheSweep }
+
 class ReplaySweep extends ReplayEffect {
   const ReplaySweep({
     required this.area,
@@ -194,10 +196,10 @@ class ReplaySweep extends ReplayEffect {
     required this.halfWidth,
     required this.opacity,
     required super.isAlly,
-    this.withIcon = false,
+    this.icon = ReplaySweepIcon.drawnByPlaced,
   });
 
-  final bool withIcon;
+  final ReplaySweepIcon icon;
 
   /// The placed ability with its area shown, drawn only up to [to].
   final PlacedAbility area;
@@ -377,7 +379,9 @@ class ReplayFrameBuilder {
     final start = world(stretches.first.first);
     final along =
         Offset(math.sin(placed.rotation), -math.cos(placed.rotation));
-    var left = CoordinateSystem.virtualLengthInWorld(shape.height * mapScale);
+    final full =
+        CoordinateSystem.virtualLengthInWorld(shape.height * mapScale);
+    var left = full;
     final pieces = <({PlacedAbility area, Offset from, Offset to})>[];
     for (final stretch in stretches) {
       final from = world(stretch.first);
@@ -386,18 +390,19 @@ class ReplayFrameBuilder {
           ? left
           : (laid.dx * along.dx + laid.dy * along.dy).clamp(0.0, left);
       left -= reach;
+      final to = from + along * reach;
       pieces.add((
         area: pieces.isEmpty
             ? placed
             : PlacedAbility(
                 data: placed.data,
-                position: placed.position + (from - start),
+                position: placed.position + (to - along * full - start),
                 id: placed.id,
                 isAlly: placed.isAlly,
                 rotation: placed.rotation,
               ),
         from: from,
-        to: from + along * reach,
+        to: to,
       ));
     }
     return pieces;
@@ -680,7 +685,9 @@ class ReplayFrameBuilder {
                   mapScale /
                   2),
           opacity: active ? 1 : 1 - (timeMs - endMs) / exitMs,
-          withIcon: i == 0,
+          icon: i == 0
+              ? ReplaySweepIcon.drawnBySweep
+              : ReplaySweepIcon.offTheSweep,
           isAlly: isAlly,
         ));
       }

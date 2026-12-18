@@ -930,11 +930,11 @@ void main() {
       final pieces = frame.effects.whereType<ReplaySweep>().toList();
       expect(pieces, hasLength(2));
       final (into, onFrom) = (pieces[0], pieces[1]);
-      expect(into.withIcon, isTrue);
+      expect(into.icon, ReplaySweepIcon.drawnBySweep);
       expect(into.from, start);
       expect((into.to - world(entering.last)).distance, lessThan(1e-6));
       expect(into.area, same(placed));
-      expect(onFrom.withIcon, isFalse);
+      expect(onFrom.icon, ReplaySweepIcon.offTheSweep);
       expect(onFrom.from, out);
       expect((onFrom.to - onFrom.from).distance,
           closeTo(full - inward.distance, 1e-6));
@@ -942,7 +942,11 @@ void main() {
                   along)
               .distance,
           lessThan(1e-9));
-      expect(onFrom.area.position, placed.position + (out - start));
+      expect(
+          (onFrom.area.position -
+                  (placed.position + (onFrom.to - along * full - start)))
+              .distance,
+          lessThan(1e-6));
       expect(onFrom.area.rotation, placed.rotation);
 
       expect([
@@ -974,26 +978,32 @@ void main() {
       ]);
     });
 
-    test("a wall's first piece keeps its icon", () {
+    test("a wall's first piece keeps its icon; the far piece starts at once",
+        () {
       CoordinateSystem(playAreaSize: const Size(1600, 900));
-      final into = builder(viperWall([...entering, ...leaving]))
+      final pieces = builder(viperWall([...entering, ...leaving]))
           .frameAt(2000, perspective: ReplayTeam.red)
           .effects
           .whereType<ReplaySweep>()
-          .first;
+          .toList();
       for (final isAttack in [true, false]) {
-        final clip = ReplaySweepClipper(
-          sweep: into,
-          isAttack: isAttack,
-          iconSide: 20,
-        ).getClip(const Size(1600, 900));
-        final from = replayScreenPoint(into.from, isAttack: isAttack);
-        final to = replayScreenPoint(into.to, isAttack: isAttack);
-        final along = (to - from) / (to - from).distance;
-        expect(clip.contains(from), isTrue, reason: '$isAttack');
-        expect(clip.contains(from - along * 9), isTrue, reason: '$isAttack');
-        expect(clip.contains(to - along), isTrue, reason: '$isAttack');
-        expect(clip.contains(to + along * 3), isFalse, reason: '$isAttack');
+        for (final piece in pieces) {
+          final clip = ReplaySweepClipper(
+            sweep: piece,
+            isAttack: isAttack,
+            iconSide: 20,
+          ).getClip(const Size(1600, 900));
+          final from = replayScreenPoint(piece.from, isAttack: isAttack);
+          final to = replayScreenPoint(piece.to, isAttack: isAttack);
+          final along = (to - from) / (to - from).distance;
+          final keepsIcon = identical(piece, pieces.first);
+          expect(clip.contains(from), isTrue, reason: '$isAttack');
+          expect(clip.contains(from + along), isTrue, reason: '$isAttack');
+          expect(clip.contains(from - along * 9), keepsIcon,
+              reason: '$isAttack');
+          expect(clip.contains(to - along), isTrue, reason: '$isAttack');
+          expect(clip.contains(to + along * 3), isFalse, reason: '$isAttack');
+        }
       }
     });
   });

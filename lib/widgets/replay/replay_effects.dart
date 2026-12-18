@@ -178,7 +178,9 @@ class ReplaySweepClipper extends CustomClipper<Path> {
       ..addRect(
           Rect.fromCenter(center: from, width: iconSide, height: iconSide));
     final reach = to - from;
-    if (reach.distance < 0.5) return sweep.withIcon ? icon : Path();
+    if (reach.distance < 0.5) {
+      return sweep.icon == ReplaySweepIcon.drawnBySweep ? icon : Path();
+    }
     final along = reach / reach.distance;
     final across = Offset(-along.dy, along.dx) *
         (CoordinateSystem.instance.worldHeightToScreen(sweep.halfWidth) +
@@ -187,18 +189,20 @@ class ReplaySweepClipper extends CustomClipper<Path> {
     final swept = Path()
       ..addPolygon([back + across, back - across, to - across, to + across],
           true);
-    return Path.combine(
-      sweep.withIcon ? PathOperation.union : PathOperation.difference,
-      swept,
-      icon,
-    );
+    return switch (sweep.icon) {
+      ReplaySweepIcon.drawnByPlaced =>
+        Path.combine(PathOperation.difference, swept, icon),
+      ReplaySweepIcon.drawnBySweep =>
+        Path.combine(PathOperation.union, swept, icon),
+      ReplaySweepIcon.offTheSweep => swept,
+    };
   }
 
   @override
   bool shouldReclip(ReplaySweepClipper oldClipper) =>
       oldClipper.sweep.from != sweep.from ||
       oldClipper.sweep.to != sweep.to ||
-      oldClipper.sweep.withIcon != sweep.withIcon ||
+      oldClipper.sweep.icon != sweep.icon ||
       oldClipper.isAttack != isAttack ||
       oldClipper.iconSide != iconSide;
 }
