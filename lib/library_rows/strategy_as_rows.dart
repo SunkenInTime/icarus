@@ -312,11 +312,7 @@ StrategyToRows strategyToRows(
         throw StateError('the conversion stopped before its rows'),
     };
 
-Iterable<RowsStep> strategyToRowsInSteps(
-  StrategyData strategy, {
-  Iterable<UnreadableElement> carried = const [],
-  Map<String, int> storedNumbers = const {},
-}) sync* {
+List<RowsProblem> _strategyProblems(StrategyData strategy) {
   final problems = <RowsProblem>[];
   if (strategy.versionNumber < Settings.versionNumber) {
     problems.add(NotMigrated(strategy.versionNumber));
@@ -335,6 +331,114 @@ Iterable<RowsStep> strategyToRowsInSteps(
   for (final page in strategy.pages) {
     if (!pageIds.add(page.id)) problems.add(PageIdRepeated(page.id));
   }
+  return problems;
+}
+
+ReadableStrategy _strategyRow(StrategyData strategy) => ReadableStrategy(
+      publicId: strategy.id,
+      createdAt: strategy.createdAt,
+      updatedAt: strategy.lastEdited,
+      folderPublicId: strategy.folderID,
+      name: strategy.name,
+      mapData: Maps.mapNames[strategy.mapData]!,
+      themeProfileId: strategy.themeProfileId,
+      themeOverridePalette: switch (strategy.themeOverridePalette) {
+        final palette? => themePaletteOf(palette),
+        null => null,
+      },
+      revision: _rowRevision,
+    );
+
+LivePage _pageRow(StrategyData strategy, StrategyPage page) => LivePage(
+      publicId: page.id,
+      strategyPublicId: strategy.id,
+      name: page.name,
+      isAutoNamed: page.isAutoNamed,
+      sortIndex: page.sortIndex,
+      isAttack: page.isAttack,
+      revision: _rowRevision,
+    );
+
+ReadablePageSettings _settingsRow(StrategyPage page) => ReadablePageSettings(
+      pagePublicId: page.id,
+      settings: PageSettings(
+        agentSize: page.settings.agentSize,
+        abilitySize: page.settings.abilitySize,
+        useNeutralTeamColors: page.settings.useNeutralTeamColors,
+      ),
+      revision: _rowRevision,
+    );
+
+Iterable<RowsStep> _pageInSteps(
+  StrategyData strategy,
+  StrategyPage page, {
+  required Set<String> takenElementIds,
+  required Set<String> everyItemId,
+  required Set<String> takenGroupIds,
+  required Set<String> everyLinkId,
+  required Map<String, int> storedNumbers,
+  required List<RowsProblem> problems,
+  required List<ElementRow> elements,
+  required List<LineupGroupRow> lineupGroups,
+  required Map<ElementKind, int> itemCounts,
+  void Function(int lineups)? lineupsCounted,
+}) sync* {
+  for (final items in pageItemsByKind(page)) {
+    var numberBefore = -1;
+    for (final (position, item) in items.indexed) {
+      switch (item.payload) {
+        case CouldNotRead(:final problem):
+          problems.add(ItemNotJson(page.id, item.kind, item.id, problem));
+          yield ItemConverted(page, item, null);
+        case Read(value: final payload):
+          final rowId = takenElementIds.contains(item.id)
+              ? _derivedId(
+                  {...takenElementIds, ...everyItemId},
+                  [strategy.id, page.id, item.id, position],
+                )
+              : item.id;
+          takenElementIds.add(rowId);
+          itemCounts[item.kind] = itemCounts[item.kind]! + 1;
+          final sortIndex = switch (storedNumbers[rowId]) {
+            final stored? when stored > numberBefore => stored,
+            _ => numberBefore + 1,
+          };
+          numberBefore = sortIndex;
+          final row = LiveElement(
+            publicId: rowId,
+            pagePublicId: page.id,
+            payload: payload,
+            sortIndex: sortIndex,
+            revision: _rowRevision,
+          );
+          elements.add(row);
+          yield ItemConverted(page, item, row);
+      }
+    }
+  }
+
+  final made = _lineupGroupsOf(
+    strategy,
+    page,
+    takenGroupIds: takenGroupIds,
+    everyLinkId: everyLinkId,
+    problems: problems,
+  );
+  if (made != null) {
+    lineupsCounted?.call(page.lineUpLinks.length);
+    lineupGroups.addAll(made);
+  }
+  yield PageConverted(page, made ?? const []);
+}
+
+Iterable<RowsStep> strategyToRowsInSteps(
+  StrategyData strategy, {
+  Iterable<UnreadableElement> carried = const [],
+  Map<String, int> storedNumbers = const {},
+}) sync* {
+  final problems = _strategyProblems(strategy);
+  final legacyItems = _legacyItemCount(strategy);
+  final pageIds = {for (final page in strategy.pages) page.id};
   final carriedRows = carried.toList();
   for (final row in carriedRows) {
     if (!pageIds.contains(row.pagePublicId)) {
@@ -360,73 +464,22 @@ Iterable<RowsStep> strategyToRowsInSteps(
   var lineupCount = 0;
 
   for (final page in strategy.pages) {
-    final pageRow = LivePage(
-      publicId: page.id,
-      strategyPublicId: strategy.id,
-      name: page.name,
-      isAutoNamed: page.isAutoNamed,
-      sortIndex: page.sortIndex,
-      isAttack: page.isAttack,
-      revision: _rowRevision,
-    );
-    final settingsRow = ReadablePageSettings(
-      pagePublicId: page.id,
-      settings: PageSettings(
-        agentSize: page.settings.agentSize,
-        abilitySize: page.settings.abilitySize,
-        useNeutralTeamColors: page.settings.useNeutralTeamColors,
-      ),
-      revision: _rowRevision,
-    );
-    pages.add(pageRow);
-    settings.add(settingsRow);
-
-    for (final items in pageItemsByKind(page)) {
-      var numberBefore = -1;
-      for (final (position, item) in items.indexed) {
-        switch (item.payload) {
-          case CouldNotRead(:final problem):
-            problems.add(ItemNotJson(page.id, item.kind, item.id, problem));
-            yield ItemConverted(page, item, null);
-          case Read(value: final payload):
-            final rowId = takenElementIds.contains(item.id)
-                ? _derivedId(
-                    {...takenElementIds, ...everyItemId},
-                    [strategy.id, page.id, item.id, position],
-                  )
-                : item.id;
-            takenElementIds.add(rowId);
-            itemCounts[item.kind] = itemCounts[item.kind]! + 1;
-            final sortIndex = switch (storedNumbers[rowId]) {
-              final stored? when stored > numberBefore => stored,
-              _ => numberBefore + 1,
-            };
-            numberBefore = sortIndex;
-            final row = LiveElement(
-              publicId: rowId,
-              pagePublicId: page.id,
-              payload: payload,
-              sortIndex: sortIndex,
-              revision: _rowRevision,
-            );
-            elements.add(row);
-            yield ItemConverted(page, item, row);
-        }
-      }
-    }
-
-    final made = _lineupGroupsOf(
+    pages.add(_pageRow(strategy, page));
+    settings.add(_settingsRow(page));
+    yield* _pageInSteps(
       strategy,
       page,
+      takenElementIds: takenElementIds,
+      everyItemId: everyItemId,
       takenGroupIds: takenGroupIds,
       everyLinkId: everyLinkId,
+      storedNumbers: storedNumbers,
       problems: problems,
+      elements: elements,
+      lineupGroups: lineupGroups,
+      itemCounts: itemCounts,
+      lineupsCounted: (lineups) => lineupCount += lineups,
     );
-    if (made != null) {
-      lineupCount += page.lineUpLinks.length;
-      lineupGroups.addAll(made);
-    }
-    yield PageConverted(page, made ?? const []);
   }
 
   if (problems.isNotEmpty) {
@@ -435,20 +488,7 @@ Iterable<RowsStep> strategyToRowsInSteps(
   }
   yield RowsFinished(StrategyRowsMade(
     rows: StrategyRowSet(
-      strategy: ReadableStrategy(
-        publicId: strategy.id,
-        createdAt: strategy.createdAt,
-        updatedAt: strategy.lastEdited,
-        folderPublicId: strategy.folderID,
-        name: strategy.name,
-        mapData: Maps.mapNames[strategy.mapData]!,
-        themeProfileId: strategy.themeProfileId,
-        themeOverridePalette: switch (strategy.themeOverridePalette) {
-          final palette? => themePaletteOf(palette),
-          null => null,
-        },
-        revision: _rowRevision,
-      ),
+      strategy: _strategyRow(strategy),
       pages: pages,
       settings: settings,
       elements: elements,
@@ -463,6 +503,65 @@ Iterable<RowsStep> strategyToRowsInSteps(
     ),
     supersededLegacyItems: strategy.pages.isEmpty ? 0 : legacyItems,
   ));
+}
+
+sealed class PageToRows {
+  const PageToRows();
+}
+
+final class PageRowsMade extends PageToRows {
+  const PageRowsMade({required this.rows, required this.pages});
+
+  final StrategyRowSet rows;
+  final List<PageRow> pages;
+}
+
+final class PageRowsRefused extends PageToRows {
+  const PageRowsRefused(this.problems);
+
+  final List<RowsProblem> problems;
+}
+
+final class PageNotInStrategy extends PageToRows {
+  const PageNotInStrategy();
+}
+
+PageToRows pageToRows(
+  StrategyData strategy,
+  String pageId, {
+  required Set<String> elementIdsElsewhere,
+  required Set<String> groupIdsElsewhere,
+  Map<String, int> storedNumbers = const {},
+}) {
+  final page = strategy.pages.where((page) => page.id == pageId).singleOrNull;
+  if (page == null) return const PageNotInStrategy();
+  final problems = _strategyProblems(strategy);
+  final elements = <ElementRow>[];
+  final lineupGroups = <LineupGroupRow>[];
+  _pageInSteps(
+    strategy,
+    page,
+    takenElementIds: {...elementIdsElsewhere},
+    everyItemId: {for (final item in pageItemsOf(page)) item.id},
+    takenGroupIds: {...groupIdsElsewhere},
+    everyLinkId: {for (final link in page.lineUpLinks) link.id},
+    storedNumbers: storedNumbers,
+    problems: problems,
+    elements: elements,
+    lineupGroups: lineupGroups,
+    itemCounts: {for (final kind in ElementKind.values) kind: 0},
+  ).forEach((_) {});
+  if (problems.isNotEmpty) return PageRowsRefused(problems);
+  return PageRowsMade(
+    rows: StrategyRowSet(
+      strategy: _strategyRow(strategy),
+      pages: [_pageRow(strategy, page)],
+      settings: [_settingsRow(page)],
+      elements: elements,
+      lineupGroups: lineupGroups,
+    ),
+    pages: [for (final each in strategy.pages) _pageRow(strategy, each)],
+  );
 }
 
 List<LiveLineupGroup>? _lineupGroupsOf(

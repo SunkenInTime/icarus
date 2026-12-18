@@ -358,7 +358,8 @@ void main() {
     ]);
     gate.puts.clear();
 
-    expect(await library.savePageOnScreen(removed), isA<LibraryWritten>());
+    expect(await library.savePageOnScreen(removed, page.id),
+        isA<LibraryWritten>());
 
     expect(
       [
@@ -397,7 +398,7 @@ void main() {
     gate.puts.clear();
 
     expect(
-      await library.savePageOnScreen(withDrawings([...rest, first])),
+      await library.savePageOnScreen(withDrawings([...rest, first]), page.id),
       isA<LibraryWritten>(),
     );
     expect(
@@ -410,7 +411,8 @@ void main() {
     final removed = withDrawings([...rest.take(rest.length - 1), first]);
     gate.puts.clear();
 
-    expect(await library.savePageOnScreen(removed), isA<LibraryWritten>());
+    expect(await library.savePageOnScreen(removed, page.id),
+        isA<LibraryWritten>());
 
     expect(
       [
@@ -441,7 +443,8 @@ void main() {
       page.copyWith(drawingData: [...rest, first]),
       ...stored.pages.skip(1),
     ]);
-    expect(await library.savePageOnScreen(raised), isA<LibraryWritten>());
+    expect(
+        await library.savePageOnScreen(raised, page.id), isA<LibraryWritten>());
     expect(await library.deleteStrategy('a'), isA<LibraryWritten>());
 
     expect(await library.addStrategy(raised), isA<LibraryWritten>());

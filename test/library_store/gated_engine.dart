@@ -15,6 +15,25 @@ final class CommitGate {
 
   bool get isHeld => _held != null;
 
+  Completer<void>? _readsHeld;
+  var readsWaiting = 0;
+
+  void holdReads() => _readsHeld ??= Completer<void>();
+
+  void releaseReads() {
+    _readsHeld?.complete();
+    _readsHeld = null;
+  }
+
+  Future<T> _reading<T>(Future<T> Function() read) async {
+    final held = _readsHeld;
+    if (held == null) return read();
+    readsWaiting++;
+    await held.future;
+    readsWaiting--;
+    return read();
+  }
+
   void hold() => _held ??= Completer<void>();
 
   void release() {
@@ -64,7 +83,7 @@ final class _GatedLease implements StorageLease {
     gate.reads++;
     return gate.ended
         ? Future.value(const KeyNotRead(LeaseEnded()))
-        : inner.read(area, key);
+        : gate._reading(() => inner.read(area, key));
   }
 
   @override
@@ -72,7 +91,7 @@ final class _GatedLease implements StorageLease {
     gate.reads++;
     return gate.ended
         ? Future.value(const StorageFailed(LeaseEnded()))
-        : inner.keys(area, prefix);
+        : gate._reading(() => inner.keys(area, prefix));
   }
 
   @override
@@ -80,7 +99,7 @@ final class _GatedLease implements StorageLease {
     gate.reads++;
     return gate.ended
         ? Future.value(const StorageFailed(LeaseEnded()))
-        : inner.entries(area, prefix);
+        : gate._reading(() => inner.entries(area, prefix));
   }
 
   @override
