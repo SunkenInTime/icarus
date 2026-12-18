@@ -129,7 +129,6 @@ void main() {
         final read = (await library.readStrategy('a'))!;
         (await library.savePageOnScreen(
           read.copyWith(lastEdited: DateTime.utc(2026, 12, 18)),
-          read.pages.first.id,
         ))
             .orThrow();
       },

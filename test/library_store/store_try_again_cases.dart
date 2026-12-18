@@ -230,7 +230,6 @@ void main() {
       expect(
         await const LocalLibrary().savePageOnScreen(
           again!.copyWith(lastEdited: opened.lastEdited),
-          again.pages.first.id,
         ),
         isA<LibraryWritten>(),
       );

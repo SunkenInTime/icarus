@@ -505,62 +505,70 @@ Iterable<RowsStep> strategyToRowsInSteps(
   ));
 }
 
-sealed class PageToRows {
-  const PageToRows();
+sealed class PagesToRows {
+  const PagesToRows();
 }
 
-final class PageRowsMade extends PageToRows {
-  const PageRowsMade({required this.rows, required this.pages});
+final class PagesRowsMade extends PagesToRows {
+  const PagesRowsMade(this.rows);
 
   final StrategyRowSet rows;
-  final List<PageRow> pages;
 }
 
-final class PageRowsRefused extends PageToRows {
-  const PageRowsRefused(this.problems);
+final class PagesRowsRefused extends PagesToRows {
+  const PagesRowsRefused(this.problems);
 
   final List<RowsProblem> problems;
 }
 
-final class PageNotInStrategy extends PageToRows {
-  const PageNotInStrategy();
-}
-
-PageToRows pageToRows(
-  StrategyData strategy,
-  String pageId, {
+PagesToRows pagesToRows(
+  StrategyData strategy, {
+  required Set<String> content,
   required Set<String> elementIdsElsewhere,
   required Set<String> groupIdsElsewhere,
   Map<String, int> storedNumbers = const {},
 }) {
-  final page = strategy.pages.where((page) => page.id == pageId).singleOrNull;
-  if (page == null) return const PageNotInStrategy();
   final problems = _strategyProblems(strategy);
+  final converted = [
+    for (final page in strategy.pages)
+      if (content.contains(page.id)) page,
+  ];
+  final takenElementIds = {...elementIdsElsewhere};
+  final takenGroupIds = {...groupIdsElsewhere};
+  final everyItemId = {
+    for (final page in converted)
+      for (final item in pageItemsOf(page)) item.id,
+  };
+  final everyLinkId = {
+    for (final page in converted)
+      for (final link in page.lineUpLinks) link.id,
+  };
   final elements = <ElementRow>[];
   final lineupGroups = <LineupGroupRow>[];
-  _pageInSteps(
-    strategy,
-    page,
-    takenElementIds: {...elementIdsElsewhere},
-    everyItemId: {for (final item in pageItemsOf(page)) item.id},
-    takenGroupIds: {...groupIdsElsewhere},
-    everyLinkId: {for (final link in page.lineUpLinks) link.id},
-    storedNumbers: storedNumbers,
-    problems: problems,
-    elements: elements,
-    lineupGroups: lineupGroups,
-    itemCounts: {for (final kind in ElementKind.values) kind: 0},
-  ).forEach((_) {});
-  if (problems.isNotEmpty) return PageRowsRefused(problems);
-  return PageRowsMade(
-    rows: StrategyRowSet(
+  for (final page in converted) {
+    _pageInSteps(
+      strategy,
+      page,
+      takenElementIds: takenElementIds,
+      everyItemId: everyItemId,
+      takenGroupIds: takenGroupIds,
+      everyLinkId: everyLinkId,
+      storedNumbers: storedNumbers,
+      problems: problems,
+      elements: elements,
+      lineupGroups: lineupGroups,
+      itemCounts: {for (final kind in ElementKind.values) kind: 0},
+    ).forEach((_) {});
+  }
+  if (problems.isNotEmpty) return PagesRowsRefused(problems);
+  return PagesRowsMade(
+    StrategyRowSet(
       strategy: _strategyRow(strategy),
-      pages: [_pageRow(strategy, page)],
-      settings: [_settingsRow(page)],
+      pages: [for (final page in strategy.pages) _pageRow(strategy, page)],
+      settings: [for (final page in strategy.pages) _settingsRow(page)],
       elements: elements,
       lineupGroups: lineupGroups,
     ),
-    pages: [for (final each in strategy.pages) _pageRow(strategy, each)],
   );
 }
 

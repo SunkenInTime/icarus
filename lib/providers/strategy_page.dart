@@ -154,6 +154,46 @@ class StrategyPage extends HiveObject {
         links: lineUpLinks,
       );
 
+  StrategyPage placed({
+    int? sortIndex,
+    String? name,
+    bool? isAutoNamed,
+    bool? isAttack,
+    StrategySettings? settings,
+  }) =>
+      StrategyPage._(
+        id: id,
+        name: name ?? this.name,
+        isAutoNamed: isAutoNamed ?? this.isAutoNamed,
+        drawingData: drawingData,
+        agentData: agentData,
+        abilityData: abilityData,
+        textData: textData,
+        imageData: imageData,
+        utilityData: utilityData,
+        sortIndex: sortIndex ?? this.sortIndex,
+        isAttack: isAttack ?? this.isAttack,
+        settings: settings ?? this.settings,
+        lineUpOrigins: lineUpOrigins,
+        lineUpLandings: lineUpLandings,
+        lineUpLinks: lineUpLinks,
+        // ignore: deprecated_member_use_from_same_package
+        lineUpGroups: lineUpGroups,
+        // ignore: deprecated_member_use_from_same_package
+        lineUps: lineUps,
+      );
+
+  bool sameContentAs(StrategyPage other) =>
+      identical(drawingData, other.drawingData) &&
+      identical(agentData, other.agentData) &&
+      identical(abilityData, other.abilityData) &&
+      identical(textData, other.textData) &&
+      identical(imageData, other.imageData) &&
+      identical(utilityData, other.utilityData) &&
+      identical(lineUpOrigins, other.lineUpOrigins) &&
+      identical(lineUpLandings, other.lineUpLandings) &&
+      identical(lineUpLinks, other.lineUpLinks);
+
   StrategyPage copyWith({
     String? id,
     int? sortIndex,

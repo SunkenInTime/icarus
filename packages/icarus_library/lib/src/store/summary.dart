@@ -496,13 +496,14 @@ final class StrategySummary {
 
   StrategySummary afterPages(
     StrategyRowSet written, {
+    required Set<String> content,
     required Iterable<PageRow> pages,
     required Iterable<PageSettingsRow> settings,
   }) => after(written.strategy, pages, settings, {
-    for (final page in written.pages)
-      page.publicId: PageTally.count(
-        elements: written.elementsOn(page.publicId),
-        lineupGroups: written.lineupGroupsOn(page.publicId),
+    for (final page in content)
+      page: PageTally.count(
+        elements: written.elementsOn(page),
+        lineupGroups: written.lineupGroupsOn(page),
       ),
   });
 

@@ -149,52 +149,81 @@ final class _RowIds {
             publicId: sortIndex,
       };
 
-  bool holdsPage(String pageId) => _elementsOn.containsKey(pageId);
+  Set<String> get pages => {..._elementsOn.keys};
 
-  Set<String> elementsOff(String pageId) => {
+  Set<String> elementsOff(Set<String> pages) => {
         for (final MapEntry(:key, :value) in _elementsOn.entries)
-          if (key != pageId) ...value,
+          if (!pages.contains(key)) ...value,
       };
 
-  Set<String> groupsOff(String pageId) => {
+  Set<String> groupsOff(Set<String> pages) => {
         for (final MapEntry(:key, :value) in _groupsOn.entries)
-          if (key != pageId) ...value,
+          if (!pages.contains(key)) ...value,
       };
 
-  _RowIds withPage(String pageId, StrategyRowSet written) => _RowIds._(
-        {
-          for (final MapEntry(:key, :value) in numbers.entries)
-            if (!_elementsOn[pageId]!.contains(key)) key: value,
-          ..._numbersOf(written.elements),
-        },
-        {
-          ..._elementsOn,
-          pageId: {for (final row in written.elements) row.publicId},
-        },
-        {
-          ..._groupsOn,
-          pageId: {for (final row in written.lineupGroups) row.publicId},
-        },
-      );
+  _RowIds after(
+    StrategyRowSet written, {
+    required Set<String> content,
+    required Set<String> removed,
+  }) {
+    final rewritten = {...content, ...removed};
+    Map<String, Set<String>> pagesAfter<R>(
+      Map<String, Set<String>> before,
+      Iterable<R> rows,
+      String Function(R row) pageOf,
+      String Function(R row) idOf,
+    ) {
+      final after = {
+        for (final MapEntry(:key, :value) in before.entries)
+          if (!rewritten.contains(key)) key: value,
+        for (final page in content) page: <String>{},
+      };
+      for (final row in rows) {
+        after[pageOf(row)]!.add(idOf(row));
+      }
+      return after;
+    }
+
+    final gone = {
+      for (final page in rewritten) ...?_elementsOn[page],
+    };
+    return _RowIds._(
+      {
+        for (final MapEntry(:key, :value) in numbers.entries)
+          if (!gone.contains(key)) key: value,
+        ..._numbersOf(written.elements),
+      },
+      pagesAfter(
+        _elementsOn,
+        written.elements,
+        (row) => row.pagePublicId,
+        (row) => row.publicId,
+      ),
+      pagesAfter(
+        _groupsOn,
+        written.lineupGroups,
+        (row) => row.pagePublicId,
+        (row) => row.publicId,
+      ),
+    );
+  }
 }
 
-bool _onlyPageDiffers(StrategyData held, StrategyData asked, String pageId) {
-  if (held.id != asked.id ||
-      held.versionNumber != asked.versionNumber ||
-      held.pages.length != asked.pages.length) {
-    return false;
-  }
-  var named = 0;
-  for (final (index, page) in asked.pages.indexed) {
-    final before = held.pages[index];
-    if (before.id != page.id) return false;
-    if (page.id == pageId) {
-      named++;
-    } else if (!identical(before, page)) {
-      return false;
-    }
-  }
-  return named == 1;
+typedef _Changed = ({Set<String> content, Set<String> removed});
+
+_Changed? _changedBetween(StrategyData held, StrategyData asked, _RowIds ids) {
+  if (held.versionNumber != asked.versionNumber) return null;
+  final before = {for (final page in held.pages) page.id: page};
+  final after = {for (final page in asked.pages) page.id};
+  if (after.length != asked.pages.length) return null;
+  if (!ids.pages.containsAll(before.keys)) return null;
+  return (
+    content: {
+      for (final page in asked.pages)
+        if (before[page.id]?.sameContentAs(page) != true) page.id,
+    },
+    removed: ids.pages.difference(after),
+  );
 }
 
 sealed class _Read {
@@ -572,6 +601,69 @@ final class StoreLibrary {
     if (_folderRefusal(strategy.folderID) case final refusal?) {
       return _failed(refusal);
     }
+    final held = strategies.get(strategy.id);
+    final before = summaries.get(strategy.id);
+    final ids = _rowIds[strategy.id];
+    final changed = held == null || before == null || ids == null
+        ? null
+        : _changedBetween(held, strategy, ids);
+    if (before == null || ids == null || changed == null) {
+      return _putAll(strategy);
+    }
+    final rewritten = {...changed.content, ...changed.removed};
+    final StrategyRowSet rows;
+    switch (pagesToRows(
+      strategy,
+      content: changed.content,
+      elementIdsElsewhere: ids.elementsOff(rewritten),
+      groupIdsElsewhere: ids.groupsOff(rewritten),
+      storedNumbers: ids.numbers,
+    )) {
+      case PagesRowsRefused(:final problems):
+        return _failed(_unwritable(strategy, problems));
+      case PagesRowsMade(rows: final made):
+        rows = made;
+    }
+    final summary = before.afterPages(
+      rows,
+      content: changed.content,
+      pages: rows.pages,
+      settings: rows.settings,
+    );
+    final rowIds = ids.after(
+      rows,
+      content: changed.content,
+      removed: changed.removed,
+    );
+    final readsAgain = _readsAgain;
+    return _write(
+      show: () {
+        strategies._put(strategy.id, strategy);
+        summaries._put(strategy.id, summary);
+        _rowIds[strategy.id] = rowIds;
+      },
+      replay: () {
+        strategies._put(strategy.id, strategy);
+        summaries._put(strategy.id, summary);
+        _rowIds.remove(strategy.id);
+      },
+      commit: () async {
+        if (_readsAgain != readsAgain) return _putWhole(strategy);
+        final result = await _store.putPages(
+          rows,
+          content: changed.content,
+          removed: changed.removed,
+          writtenAt: strategy.versionNumber,
+        );
+        if (result case Refused(reason: PutNeedsWholeStrategy())) {
+          return _putWhole(strategy);
+        }
+        return _commitOf(result);
+      },
+    );
+  }
+
+  Future<LibraryWrite> _putAll(StrategyData strategy) async {
     final StrategyRowSet rows;
     switch (strategyToRows(
       strategy,
@@ -594,67 +686,6 @@ final class StoreLibrary {
       show: show,
       replay: show,
       commit: () => _putRows(rows, writtenAt: strategy.versionNumber),
-    );
-  }
-
-  Future<LibraryWrite> putPage(StrategyData strategy, String pageId) async {
-    final held = strategies.get(strategy.id);
-    final before = summaries.get(strategy.id);
-    final ids = _rowIds[strategy.id];
-    if (held == null ||
-        before == null ||
-        ids == null ||
-        !ids.holdsPage(pageId) ||
-        !_onlyPageDiffers(held, strategy, pageId)) {
-      return putStrategy(strategy);
-    }
-    if (_folderRefusal(strategy.folderID) case final refusal?) {
-      return _failed(refusal);
-    }
-    final PageRowsMade made;
-    switch (pageToRows(
-      strategy,
-      pageId,
-      elementIdsElsewhere: ids.elementsOff(pageId),
-      groupIdsElsewhere: ids.groupsOff(pageId),
-      storedNumbers: ids.numbers,
-    )) {
-      case PageRowsRefused(:final problems):
-        return _failed(_unwritable(strategy, problems));
-      case PageNotInStrategy():
-        return putStrategy(strategy);
-      case final PageRowsMade rows:
-        made = rows;
-    }
-    final summary = before.afterPages(
-      made.rows,
-      pages: made.pages,
-      settings: made.rows.settings,
-    );
-    final rowIds = ids.withPage(pageId, made.rows);
-    final readsAgain = _readsAgain;
-    return _write(
-      show: () {
-        strategies._put(strategy.id, strategy);
-        summaries._put(strategy.id, summary);
-        _rowIds[strategy.id] = rowIds;
-      },
-      replay: () {
-        strategies._put(strategy.id, strategy);
-        summaries._put(strategy.id, summary);
-        _rowIds.remove(strategy.id);
-      },
-      commit: () async {
-        if (_readsAgain != readsAgain) return _putWhole(strategy);
-        final result = await _store.putPages(
-          made.rows,
-          writtenAt: strategy.versionNumber,
-        );
-        if (result case Refused(reason: PutNeedsWholeStrategy())) {
-          return _putWhole(strategy);
-        }
-        return _commitOf(result);
-      },
     );
   }
 

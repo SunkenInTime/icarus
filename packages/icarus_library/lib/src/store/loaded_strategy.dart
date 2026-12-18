@@ -130,7 +130,10 @@ final class LoadedStrategy {
     return loaded;
   }
 
-  Map<RowKey, (String, Row)> heldRowsOn(Set<String>? pageDigests) => {
+  Map<RowKey, (String, Row)> heldRowsOn(
+    Set<String>? pageDigests,
+    Set<String>? contentDigests,
+  ) => {
     if (header case HeaderPlaced(:final row))
       row.key: (const HeaderName().name, row),
     for (final MapEntry(:key, :value) in _pages.entries)
@@ -140,7 +143,7 @@ final class LoadedStrategy {
       if (pageDigests?.contains(key) ?? true)
         value.key: (SettingsName(key).name, value),
     for (final MapEntry(key: page, value: loaded) in _loaded.entries)
-      if (pageDigests?.contains(page) ?? true) ...{
+      if (contentDigests?.contains(page) ?? true) ...{
         for (final MapEntry(:key, :value) in loaded.elements.entries)
           value.key: (ElementName(page, key).name, value),
         for (final MapEntry(:key, :value) in loaded.lineupGroups.entries)

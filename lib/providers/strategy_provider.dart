@@ -858,7 +858,7 @@ class StrategyProvider extends Notifier<StrategyState> {
   ) {
     return [
       for (var i = 0; i < orderedPages.length; i++)
-        orderedPages[i].copyWith(
+        orderedPages[i].placed(
           sortIndex: i,
           name: orderedPages[i].isAutoNamed == true
               ? 'Page ${i + 1}'
@@ -1862,7 +1862,7 @@ class StrategyProvider extends Notifier<StrategyState> {
     final updatedPages = [
       for (final page in strat.pages)
         if (page.id == pageId)
-          page.copyWith(name: trimmed, isAutoNamed: false)
+          page.placed(name: trimmed, isAutoNamed: false)
         else
           page,
     ];
@@ -2261,7 +2261,7 @@ class StrategyProvider extends Notifier<StrategyState> {
         for (final page in strat.pages)
           page.id == resolvedActiveId
               ? page
-              : page.copyWith(isAttack: isAttack),
+              : page.placed(isAttack: isAttack),
       ],
       lastEdited: DateTime.now(),
     );
@@ -2303,7 +2303,7 @@ class StrategyProvider extends Notifier<StrategyState> {
 
     final newPages = [
       for (final page in strat.pages)
-        page.copyWith(settings: transform(page.settings)),
+        page.placed(settings: transform(page.settings)),
     ];
 
     final updated = strat.copyWith(
