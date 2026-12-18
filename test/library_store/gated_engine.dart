@@ -10,6 +10,7 @@ final class CommitGate {
   var commits = 0;
   var reads = 0;
   final puts = <(String, String)>[];
+  final listed = <(String, String)>[];
   var ended = false;
   int? endAfter;
 
@@ -97,6 +98,7 @@ final class _GatedLease implements StorageLease {
   @override
   Future<Stored<List<StoredEntry>>> entries(String area, String prefix) {
     gate.reads++;
+    gate.listed.add((area, prefix));
     return gate.ended
         ? Future.value(const StorageFailed(LeaseEnded()))
         : gate._reading(() => inner.entries(area, prefix));

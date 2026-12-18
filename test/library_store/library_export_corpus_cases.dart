@@ -243,7 +243,6 @@ Future<void> _oneStore(Directory store, Directory root, _Totals totals) async {
       starting.dispose();
       return;
     }
-    await StrategyMigrator.migrateAllStrategies();
     await moveOrphansToTopLevel();
     final fromStore = await _backup(container, storeBackup);
     if (fromStore == fromHive) {

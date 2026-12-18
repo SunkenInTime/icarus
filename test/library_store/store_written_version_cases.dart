@@ -10,7 +10,6 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/strategy/local_library.dart';
-import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:icarus_library/icarus_library.dart';
 import 'package:icarus_library/sqlite_storage.dart';
 
@@ -40,7 +39,9 @@ void main() {
     await directory.delete(recursive: true);
   });
 
-  Future<({LibraryOnStore onStore, int saves})> start() async {
+  Future<({LibraryOnStore onStore, int saves})> start({
+    Future<void> Function()? served,
+  }) async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     await openLibraryOnStore(
@@ -57,7 +58,7 @@ void main() {
     if (onStore is LibraryServedFromStore) {
       final saving =
           const LocalLibrary().strategyRecords.changes().listen((_) => saves++);
-      await StrategyMigrator.migrateAllStrategies();
+      await served?.call();
       await pumpEventQueue();
       await saving.cancel();
     }
@@ -107,18 +108,32 @@ void main() {
   });
 
   test(
-      'a strategy written by the version before is brought up to date and '
-      'saved once; the next start saves nothing', () async {
+      'a strategy written by the version before is served and read at this '
+      'version without being written; its next save records this version',
+      () async {
     await start();
     await recordInStore('${Settings.versionNumber - 1}');
 
-    final upgraded = await start();
+    late int readAt;
+    final upgraded = await start(
+      served: () async => readAt =
+          (await const LocalLibrary().readStrategy('a'))!.versionNumber,
+    );
     expect(upgraded.onStore, isA<LibraryServedFromStore>());
-    expect(upgraded.saves, 1);
-    expect(await writtenInStore(), '${Settings.versionNumber}');
+    expect(readAt, Settings.versionNumber);
+    expect(await writtenInStore(), '${Settings.versionNumber - 1}');
 
-    final again = await start();
-    expect(again.saves, 0);
+    await start(
+      served: () async {
+        const library = LocalLibrary();
+        final read = (await library.readStrategy('a'))!;
+        (await library.savePageOnScreen(
+          read.copyWith(lastEdited: DateTime.utc(2026, 12, 18)),
+          read.pages.first.id,
+        ))
+            .orThrow();
+      },
+    );
     expect(await writtenInStore(), '${Settings.versionNumber}');
   });
 

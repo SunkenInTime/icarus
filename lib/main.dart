@@ -84,7 +84,6 @@ import 'package:icarus/services/open_cloud_strategy_store.dart';
 import 'package:icarus/strategy/strategy_import_export.dart';
 import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus/strategy/local_library_view.dart';
-import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:icarus/startup/cloud_bootstrap.dart';
 import 'package:icarus/startup/app_instance.dart';
 import 'package:icarus/startup/hive_store_launch.dart';
@@ -370,7 +369,6 @@ Future<void> main(List<String> args) async {
       await MapThemeProfilesProvider.bootstrap();
 
       Future<void> bringLibraryUpToDate() async {
-        await StrategyMigrator.migrateLocalLibrary(PlatformPolicy.current);
         if (PlatformPolicy.current.allowsLocalLibrary) {
           try {
             final moved = await moveOrphansToTopLevel();

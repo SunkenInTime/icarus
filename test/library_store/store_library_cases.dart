@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:icarus/const/drawing_element.dart';
 import 'package:icarus/const/hive_boxes.dart';
-import 'package:icarus/const/settings.dart';
 import 'package:icarus/domain/folder.dart';
 import 'package:icarus/library_rows/strategy_comparison.dart';
 import 'package:icarus/library_store/library_migration.dart';
@@ -13,7 +12,6 @@ import 'package:icarus/library_store/store_library.dart';
 import 'package:icarus/library_store/stored_strategy.dart';
 import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus/strategy/local_library_view.dart';
-import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus_library/icarus_library.dart';
 import 'package:icarus_library/src/json.dart' show canonicalJson;
@@ -110,11 +108,15 @@ void _expectSame(_Seen actual, _Seen expected, String step) {
   expect(actual.folders, expected.folders, reason: step);
 }
 
-Future<StoreLibrary> _loaded(LibraryStore store, {List<String>? lost}) async =>
-    switch (await StoreLibrary.load(store, lost: (why) => lost?.add(why))) {
-      StoreLibraryLoaded(:final library) => library,
-      StoreLibraryNotLoaded(:final why) => fail(why),
-    };
+Future<StoreLibrary> _loaded(LibraryStore store, {List<String>? lost}) async {
+  final library =
+      switch (await StoreLibrary.load(store, lost: (why) => lost?.add(why))) {
+    StoreLibraryLoaded(:final library) => library,
+    StoreLibraryNotLoaded(:final why) => fail(why),
+  };
+  await readEveryStrategyOf(library);
+  return library;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -150,43 +152,6 @@ void main() {
       folders: _foldersOf(library.folders.values),
     );
   }
-
-  test(
-      'a load that stops part way holds nothing it read ahead: every '
-      'strategy read after it is read from the engine', () async {
-    await _library();
-    await StrategyMigrator.migrateAllStrategies();
-    final storage = MemoryStorage();
-    final writer = await moved(MemoryEngine(storage));
-    for (final id in ['a', 'b', 'c']) {
-      final rows = switch (await readStoredRows(writer, id)) {
-        StoredRowsRead(:final rows) => rows,
-        final other => fail('$id: $other'),
-      };
-      expect(
-        await writer.putStrategy(
-          rows,
-          writtenAt: Settings.versionNumber + 1,
-        ),
-        isA<Saved<LibraryEdited, LibraryRefusal>>(),
-      );
-    }
-    await writer.close();
-    final gate = CommitGate();
-    final store = await _open(GatedEngine(MemoryEngine(storage), gate));
-    addTearDown(store.close);
-
-    expect(
-      await StoreLibrary.load(store, lost: (_) {}),
-      isA<StoreLibraryNotLoaded>(),
-    );
-
-    for (final id in ['a', 'b', 'c']) {
-      gate.reads = 0;
-      expect(await store.readStrategy(id), isA<Found<StrategyContent>>());
-      expect(gate.reads, greaterThan(0), reason: id);
-    }
-  });
 
   group('a write the store would refuse is refused before it shows', () {
     late LibraryStore store;
@@ -227,7 +192,7 @@ void main() {
 
     test('a move into a folder that is not there', () async {
       await refused(() => const LocalLibrary().moveStrategy(
-            const LocalLibrary().storedStrategy('b')!,
+            'b',
             'no-folder',
           ));
     });
@@ -252,9 +217,8 @@ void main() {
 
     test('a rename through a record deleted meanwhile', () async {
       const library = LocalLibrary();
-      final held = library.storedStrategy('a')!;
       (await library.deleteStrategy('a')).orThrow();
-      await refused(() => library.renameStrategy(held, 'Back from the dead'));
+      await refused(() => library.renameStrategy('a', 'Back from the dead'));
     });
 
     test('a restyle through a record replaced meanwhile', () async {
@@ -272,8 +236,8 @@ void main() {
   });
 
   test(
-      'a strategy whose stored summary has gone stale, with a map name no '
-      'build can read, is listed as its own rows say', () async {
+      'a listed strategy on a map this build does not know stops the library '
+      'from opening, and the reason names it', () async {
     await _library();
     final storage = MemoryStorage();
     await (await moved(MemoryEngine(storage))).close();
@@ -286,33 +250,17 @@ void main() {
       if (!key.startsWith('summary/')) continue;
       final summary = jsonDecode(value) as Map<String, Object?>;
       if (summary['publicId'] != 'b') continue;
-      library[key] = canonicalJson({
-        ...summary,
-        'folderPublicId': 'folder-2',
-        'name': 'Stale',
-        'mapData': 'no-such-map',
-      });
+      library[key] = canonicalJson({...summary, 'mapData': 'no-such-map'});
     }
     final store = await _open(MemoryEngine(MemoryStorage(contents)));
-    final storedNames = switch (store.library) {
-      LibraryOpen(:final list) => {
-          for (final summary in list.strategies) summary.publicId: summary.name,
-        },
-      LibraryShut(:final failure) => fail('$failure'),
-    };
-    expect(storedNames['b'], 'Stale');
-    LocalLibrary.source = LibraryInStore(await _loaded(store));
 
-    final listed = LocalLibraryView().strategy('b')!;
-    expect(listed.name, 'Strategy b');
-    expect(listed.folderId, 'folder-1');
-    expect(listed.mapData, _strategy('b').mapData);
     expect(
-      [
-        for (final summary in LocalLibraryView().strategies.value)
-          summary.mapData
-      ],
-      hasLength(3),
+      await StoreLibrary.load(store, lost: (_) {}),
+      isA<StoreLibraryNotLoaded>().having(
+        (notLoaded) => notLoaded.why,
+        'why',
+        allOf(contains('"Strategy b" (b)'), contains('no-such-map')),
+      ),
     );
     await store.close();
   });
@@ -490,9 +438,7 @@ void main() {
         'a move into a missing folder during an autosave leaves the strategy '
         'where it was, in memory and in the store', () async {
       const library = LocalLibrary();
-      final b = library.storedStrategy('b')!;
-
-      final moving = library.moveStrategy(b, 'no-folder');
+      final moving = library.moveStrategy('b', 'no-folder');
       final saving = library.saveStrategyFields(
         library.storedStrategy('b')!.copyWith(name: 'Saved'),
       );
@@ -515,8 +461,8 @@ void main() {
         ..hold()
         ..failNext = true;
 
-      final first = library.renameStrategy(library.storedStrategy('a')!, 'X');
-      final second = library.renameStrategy(library.storedStrategy('a')!, 'Y');
+      final first = library.renameStrategy('a', 'X');
+      final second = library.renameStrategy('a', 'Y');
       gate.release();
 
       expect(await first, isA<LibraryWriteFailed>());
@@ -538,10 +484,8 @@ void main() {
         ..hold()
         ..failNext = true;
 
-      final renaming =
-          library.renameStrategy(library.storedStrategy('a')!, 'Refused');
-      final moving =
-          library.moveStrategy(library.storedStrategy('a')!, 'folder-1');
+      final renaming = library.renameStrategy('a', 'Refused');
+      final moving = library.moveStrategy('a', 'folder-1');
       gate.release();
 
       expect(await renaming, isA<LibraryWriteFailed>());
@@ -566,8 +510,7 @@ void main() {
         ..hold()
         ..failNext = true;
 
-      final moving =
-          library.moveStrategy(library.storedStrategy('a')!, 'folder-2');
+      final moving = library.moveStrategy('a', 'folder-2');
       final deleting = library.deleteFoldersWithStrategies(
         folderIds: ['folder-2'],
         strategyIds: ['c', 'a'],
@@ -576,6 +519,7 @@ void main() {
 
       expect(await moving, isA<LibraryWriteFailed>());
       expect(await deleting, isA<LibraryWriteFailed>());
+      await readEveryStrategy();
       final now = _seen();
       expect(now.strategies.keys, containsAll(['a', 'c']));
       expect(now.strategies['a']!.folderID, isNull);
@@ -668,13 +612,11 @@ void main() {
         ..hold()
         ..failNext = true;
 
-      final failing = library.renameStrategy(library.storedStrategy('a')!, 'X');
-      final renaming =
-          library.renameStrategy(library.storedStrategy('a')!, 'Y');
+      final failing = library.renameStrategy('a', 'X');
+      final renaming = library.renameStrategy('a', 'Y');
       await gate.releaseOne();
       expect(await failing, isA<LibraryWriteFailed>());
-      final moving =
-          library.moveStrategy(library.storedStrategy('a')!, 'folder-1');
+      final moving = library.moveStrategy('a', 'folder-1');
       gate.release();
 
       expect(await renaming, isA<LibraryWritten>());
@@ -772,11 +714,9 @@ void main() {
     final justA = library.strategyRecords.listenable(keys: ['a'])
       ..addListener(countA);
 
-    (await library.renameStrategy(library.storedStrategy('b')!, 'B2'))
-        .orThrow();
+    (await library.renameStrategy('b', 'B2')).orThrow();
     await pumpEventQueue();
-    (await library.renameStrategy(library.storedStrategy('a')!, 'A2'))
-        .orThrow();
+    (await library.renameStrategy('a', 'A2')).orThrow();
     await pumpEventQueue();
     everything.removeListener(countAll);
     justA.removeListener(countA);

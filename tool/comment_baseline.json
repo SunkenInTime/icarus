@@ -306,7 +306,7 @@
   "lib/strategy/remote_page_merge.dart": 19,
   "lib/strategy/strategy_cloud_migration.dart": 25,
   "lib/strategy/strategy_import_export.dart": 115,
-  "lib/strategy/strategy_migrator.dart": 5,
+  "lib/strategy/strategy_migrator.dart": 2,
   "lib/strategy/strategy_page_apply.dart": 7,
   "lib/strategy/strategy_page_source.dart": 3,
   "lib/strategy_view.dart": 66,

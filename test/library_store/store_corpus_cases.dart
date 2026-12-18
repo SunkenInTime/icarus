@@ -17,7 +17,6 @@ import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/library_store/store_library.dart';
 import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus/migrations/hidden_folder_repair.dart';
-import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus_library/icarus_library.dart';
 import 'package:icarus_library/sqlite_storage.dart';
@@ -28,6 +27,7 @@ import '../library_rows/library_sources.dart';
 import 'aged_summaries.dart';
 import 'hive_scratch.dart';
 import 'tile_parity.dart';
+import 'unit_harness.dart' show readEveryStrategy;
 
 const corpusVariable = 'ICARUS_LIBRARY_CORPUS';
 const scratchVariable = 'ICARUS_LIBRARY_SCRATCH';
@@ -65,7 +65,7 @@ Future<LibraryStore> _startAsTheAppDoes(Directory scratch) async {
     StoreLibraryLoaded(:final library) => LibraryInStore(library),
     StoreLibraryNotLoaded(:final why) => fail(why),
   };
-  await StrategyMigrator.migrateAllStrategies();
+  await readEveryStrategy();
   await moveOrphansToTopLevel();
   return store;
 }

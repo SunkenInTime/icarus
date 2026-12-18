@@ -20,6 +20,7 @@ import 'package:icarus_library/sqlite_storage.dart';
 import 'package:path/path.dart' as path;
 
 import 'library_rows/library_sources.dart';
+import 'library_store/unit_harness.dart' show readEveryStrategyOf;
 
 const smokeTestName = 'the Windows upgrade smoke probes the library';
 
@@ -182,6 +183,7 @@ Future<LibraryProbe> probeStoreLibrary(
               'The candidate library store could not be read: $why',
             ),
         };
+        await readEveryStrategyOf(library);
         return await _probeOf(
           'store',
           library.strategies.values.toList(growable: false),
@@ -395,6 +397,7 @@ Future<void> _rewrite(
     StoreLibraryLoaded(:final library) => library,
     StoreLibraryNotLoaded(:final why) => throw StateError(why),
   };
+  await readEveryStrategyOf(library);
   final strategy = library.strategies.values.firstWhere(where);
   final rows = switch (strategyToRows(change(strategy))) {
     StrategyRowsMade(:final rows) => rows,

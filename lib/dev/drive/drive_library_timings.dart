@@ -10,6 +10,7 @@ import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/drawing_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/strategy/local_library.dart';
+import 'package:icarus/strategy/local_library_view.dart';
 
 String memoryLine(String label) =>
     'MEMORY $label: ${(ProcessInfo.currentRss / (1024 * 1024)).toStringAsFixed(0)} MB resident, '
@@ -156,6 +157,6 @@ String switchWindowLine(List<Duration> times, {required int items}) =>
 
 String backupLine(List<Duration> times, int bytes) =>
     'BACKUPTIME the whole library, '
-    '${const LocalLibrary().storedStrategies.length} strategies, '
+    '${LocalLibraryView().strategyCount} strategies, '
     '${(bytes / 1024).toStringAsFixed(0)} KB, ${times.length} times: '
     '${_spread(times)}';

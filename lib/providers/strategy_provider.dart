@@ -1922,14 +1922,16 @@ class StrategyProvider extends Notifier<StrategyState> {
     if (ref.read(movingToCloudProvider).contains(id)) {
       throw StateError('This strategy is moving to the cloud.');
     }
-    final newStrat = const LocalLibrary().firstStoredWithId(id);
-    if (newStrat == null) return const Missing();
+    if (!const LocalLibrary().holdsStrategy(id)) return const Missing();
     cancelPendingSave();
 
+    var missing = false;
     return _open(id, StrategySource.local, (opening) async {
-      List<PlacedImage> pageImageData = [];
-      for (final page in newStrat.pages) {
-        pageImageData.addAll(page.imageData);
+      final newStrat =
+          await opening.wait(const LocalLibrary().readStrategy(id));
+      if (newStrat == null) {
+        missing = true;
+        return false;
       }
       if (!kIsWeb) {
         List<String> allImageIds = [];
@@ -1986,7 +1988,7 @@ class StrategyProvider extends Notifier<StrategyState> {
       );
       ref.read(strategySaveStateProvider.notifier).markPersisted();
       return true;
-    });
+    }).then<LocalOpenChange>((opened) => missing ? const Missing() : opened);
   }
 
   StrategySettings newStrategySettings() =>

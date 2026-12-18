@@ -1,5 +1,6 @@
 import 'package:icarus/domain/folder.dart';
 import 'package:icarus/strategy/local_library.dart';
+import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 
 /// Puts every local folder and strategy whose folder no longer exists at the
@@ -24,11 +25,14 @@ Future<({int folders, int strategies})> moveOrphansToTopLevel() async {
     movedFolders++;
   }
   var movedStrategies = 0;
-  for (final strategy in strategiesInMissingFolders(
-    library.storedStrategies.toList(),
-    library.holdsFolder,
-  )) {
-    (await library.moveStrategy(strategy, null)).orThrow();
+  final inMissingFolders = [
+    for (final strategy in LocalLibraryView().strategies.value)
+      if (strategy.folderId case final folderId?
+          when !library.holdsFolder(folderId))
+        strategy.id,
+  ];
+  for (final id in inMissingFolders) {
+    (await library.moveStrategy(id, null)).orThrow();
     movedStrategies++;
   }
   return (folders: movedFolders, strategies: movedStrategies);

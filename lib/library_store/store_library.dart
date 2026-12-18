@@ -12,6 +12,7 @@ import 'package:icarus/library_store/stored_strategy.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/library_records.dart';
 import 'package:icarus/strategy/local_library.dart';
+import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus_library/icarus_library.dart';
 
@@ -41,6 +42,8 @@ final class StoreRecords<T> implements LibraryRecords<T> {
 
   @override
   T? get(String id) => _items[id];
+
+  List<String> get ids => [..._items.keys];
 
   @override
   bool containsKey(String id) => _items.containsKey(id);
@@ -108,10 +111,14 @@ final class StoreLibraryNotLoaded extends StoreLibraryLoad {
 }
 
 typedef _Held = ({
-  Map<String, StrategyData> strategies,
   Map<String, StrategySummary> summaries,
   Map<String, Folder> folders,
-  Map<String, _RowIds> rowIds,
+});
+
+typedef _Whole = ({
+  StrategyData strategy,
+  StrategySummary summary,
+  _RowIds? rowIds,
 });
 
 final class _RowIds {
@@ -240,61 +247,89 @@ Future<_Read> _readLibrary(LibraryStore store) async {
     for (final summary in list.strategies)
       if (summary.sync is KeptHere) summary,
   ];
-  return store.readingAhead(
-    [for (final summary in kept) summary.publicId],
-    () => _readKept(store, kept, folders),
-  );
-}
-
-Future<_Read> _readKept(
-  LibraryStore store,
-  List<StrategySummary> kept,
-  Map<String, Folder> folders,
-) async {
-  final strategies = <String, StrategyData>{};
+  final Map<String, StrategyWritten> written;
+  switch (await store.writtenOf([for (final summary in kept) summary.publicId])) {
+    case Done(:final value):
+      written = value;
+    case StorageFailed(:final failure):
+      return _ReadNot('the versions the strategies were written at: $failure');
+  }
   final summaries = <String, StrategySummary>{};
-  final rowIds = <String, _RowIds>{};
   for (final summary in kept) {
     final id = summary.publicId;
-    final StoredStrategy read;
-    switch (await readStoredRows(store, id)) {
-      case StoredRowsRead(:final rows, written: WrittenAt(:final version))
-          when version <= Settings.versionNumber:
-        read = strategyOfRows(rows, versionNumber: version);
-        summaries[id] = summaryOfRows(rows);
-        rowIds[id] = _RowIds.of(rows);
-      case StoredRowsRead(written: WrittenAt(:final version)):
-        return _ReadNot(
-          'the strategy "${summary.name}" ($id) was written by a newer '
-          'version of Icarus ($version)',
-        );
-      case StoredRowsRead(written: WrittenNotRecorded()):
-        return _ReadNot(
-          'the strategy "${summary.name}" ($id) has no record of the version '
-          'of Icarus that wrote it: the store was written by a build from '
-          'before that record was kept',
-        );
-      case StoredRowsRead(written: WrittenUnreadable(:final stored)):
-        return _ReadNot(
-          'the strategy "${summary.name}" ($id) has a version record this '
-          'build cannot read: $stored',
-        );
-      case StoredRowsNot(:final stored):
-        read = stored;
+    if (_versionRefusal(summary, written[id]) case final refusal?) {
+      return _ReadNot(refusal);
     }
-    switch (read) {
-      case StoredAsData(:final strategy):
-        strategies[id] = strategy;
-      case final other:
-        return _ReadNot('the strategy $id reads as $other');
+    if (mapNamed(summary.mapData) == null) {
+      return _ReadNot(
+        'the strategy "${summary.name}" ($id) is on a map this build does '
+        'not know: ${summary.mapData}',
+      );
     }
+    summaries[id] = summary;
   }
-  return _ReadWhole((
-    strategies: strategies,
-    summaries: summaries,
-    folders: folders,
-    rowIds: rowIds,
-  ));
+  return _ReadWhole((summaries: summaries, folders: folders));
+}
+
+String? _versionRefusal(StrategySummary summary, StrategyWritten? written) =>
+    switch (written) {
+      WrittenAt(:final version) when version <= Settings.versionNumber => null,
+      WrittenAt(:final version) =>
+        'the strategy "${summary.name}" (${summary.publicId}) was written by '
+            'a newer version of Icarus ($version)',
+      WrittenNotRecorded() || null =>
+        'the strategy "${summary.name}" (${summary.publicId}) has no record '
+            'of the version of Icarus that wrote it: the store was written by '
+            'a build from before that record was kept',
+      WrittenUnreadable(:final stored) =>
+        'the strategy "${summary.name}" (${summary.publicId}) has a version '
+            'record this build cannot read: $stored',
+    };
+
+sealed class _WholeRead {
+  const _WholeRead();
+}
+
+final class _WholeMade extends _WholeRead {
+  const _WholeMade(this.whole);
+
+  final _Whole whole;
+}
+
+final class _WholeNot extends _WholeRead {
+  const _WholeNot(this.why);
+
+  final String why;
+}
+
+Future<_WholeRead> _readWhole(
+  LibraryStore store,
+  StrategySummary listed,
+) async {
+  final id = listed.publicId;
+  final StrategyRowSet rows;
+  final int version;
+  switch (await readStoredRows(store, id)) {
+    case StoredRowsRead(rows: final read, :final written):
+      if (_versionRefusal(listed, written) case final refusal?) {
+        return _WholeNot(refusal);
+      }
+      rows = read;
+      version = (written as WrittenAt).version;
+    case StoredRowsNot(:final stored):
+      return _WholeNot('the strategy $id reads as $stored');
+  }
+  switch (strategyOfRows(rows, versionNumber: version)) {
+    case StoredAsData(:final strategy):
+      final current = StrategyMigrator.migrateToCurrentVersion(strategy);
+      return _WholeMade((
+        strategy: current,
+        summary: summaryOfRows(rows),
+        rowIds: identical(current, strategy) ? _RowIds.of(rows) : null,
+      ));
+    case final other:
+      return _WholeNot('the strategy $id reads as $other');
+  }
 }
 
 sealed class _Commit {
@@ -358,27 +393,40 @@ LibraryWrite _failed(String words, {bool mayHaveLanded = false}) =>
 
 final class StoreLibrary {
   StoreLibrary._(this._store, this._lost, _Held held)
-      : strategies = StoreRecords(held.strategies),
-        summaries = StoreRecords(held.summaries),
-        folders = StoreRecords(held.folders),
-        _rowIds = held.rowIds;
+      : summaries = StoreRecords(held.summaries),
+        folders = StoreRecords(held.folders);
 
   static Future<StoreLibraryLoad> load(
     LibraryStore store, {
     required void Function(String why) lost,
-  }) async =>
-      switch (await _readLibrary(store)) {
-        _ReadWhole(:final held) =>
-          StoreLibraryLoaded(StoreLibrary._(store, lost, held)),
-        _ReadNot(:final why) => StoreLibraryNotLoaded(why),
-      };
+    Iterable<String> holding = const [],
+  }) async {
+    switch (await _readLibrary(store)) {
+      case _ReadWhole(:final held):
+        final library = StoreLibrary._(store, lost, held);
+        for (final id in holding) {
+          final listed = held.summaries[id];
+          if (listed != null && await library.readStrategy(id) == null) {
+            return StoreLibraryNotLoaded(
+              'the strategy "${listed.name}" ($id) was being worked on and '
+              'could not be read again',
+            );
+          }
+        }
+        return StoreLibraryLoaded(library);
+      case _ReadNot(:final why):
+        return StoreLibraryNotLoaded(why);
+    }
+  }
 
   final LibraryStore _store;
   final void Function(String why) _lost;
   var _isLost = false;
   var _readsAgain = 0;
-  Map<String, _RowIds> _rowIds;
-  final StoreRecords<StrategyData> strategies;
+  var _rowIds = <String, _RowIds>{};
+  final _reading = <String, Future<StrategyData?>>{};
+  final _headerChanges = <String, List<void Function(StrategyData)>>{};
+  final strategies = StoreRecords<StrategyData>();
   final StoreRecords<StrategySummary> summaries;
   final StoreRecords<Folder> folders;
   Future<void> _turn = Future.value();
@@ -466,13 +514,36 @@ final class StoreLibrary {
 
   Future<void> _readAgain() async {
     final read = await _readLibrary(_store);
+    final again = <String, _Whole>{};
+    if (read case _ReadWhole(:final held)) {
+      for (final id in strategies.ids) {
+        if (held.summaries[id] case final listed?) {
+          switch (await _readWhole(_store, listed)) {
+            case _WholeMade(:final whole):
+              again[id] = whole;
+            case _WholeNot(:final why):
+              _reportNotRead(why);
+          }
+        }
+      }
+    }
     _readsAgain++;
     switch (read) {
       case _ReadWhole(:final held):
-        strategies._replaceAll(held.strategies);
-        summaries._replaceAll(held.summaries);
+        strategies._replaceAll({
+          for (final MapEntry(:key, :value) in again.entries)
+            key: value.strategy,
+        });
+        summaries._replaceAll({
+          ...held.summaries,
+          for (final MapEntry(:key, :value) in again.entries)
+            key: value.summary,
+        });
         folders._replaceAll(held.folders);
-        _rowIds = held.rowIds;
+        _rowIds = {
+          for (final MapEntry(:key, :value) in again.entries)
+            if (value.rowIds case final rowIds?) key: rowIds,
+        };
         for (final inFlight in [..._inFlight]) {
           inFlight.replay();
         }
@@ -480,6 +551,12 @@ final class StoreLibrary {
         _becomeLost(why);
     }
   }
+
+  void _reportNotRead(String why) => AppErrorReporter.reportError(
+        'A strategy in the library could not be read: $why',
+        source: 'libraryStore.strategyNotRead',
+        promptUser: false,
+      );
 
   String? _folderRefusal(String? folderId) =>
       folderId == null || folders.containsKey(folderId)
@@ -591,52 +668,110 @@ final class StoreLibrary {
     };
   }
 
-  Future<LibraryWrite> renameStrategy(StrategyData stored, String name) =>
-      _changeHeader(
-        stored,
-        RenameStrategy(stored.id, name),
+  Future<StrategyData?> readStrategy(String id) {
+    if (strategies.get(id) case final held?) return SynchronousFuture(held);
+    if (!summaries.containsKey(id)) return SynchronousFuture(null);
+    return _reading[id] ??= _holdFromStore(id);
+  }
+
+  Future<StrategyData?> _holdFromStore(String id) {
+    final read = Completer<StrategyData?>();
+    _turn = _turn.then((_) async {
+      StrategyData? held;
+      try {
+        held = await _heldNow(id);
+      } on Object catch (error, stackTrace) {
+        AppErrorReporter.reportError(
+          'Reading the strategy $id from the library threw.',
+          source: 'libraryStore.strategyNotRead',
+          error: error,
+          stackTrace: stackTrace,
+          promptUser: false,
+        );
+      }
+      _reading.remove(id);
+      read.complete(held);
+    });
+    return read.future;
+  }
+
+  Future<StrategyData?> _heldNow(String id) async {
+    if (strategies.get(id) case final held?) return held;
+    final asked = summaries.get(id);
+    if (asked == null || _isLost) return null;
+    final _Whole whole;
+    switch (await _readWhole(_store, asked)) {
+      case _WholeMade(whole: final made):
+        whole = made;
+      case _WholeNot(:final why):
+        _reportNotRead(why);
+        return null;
+    }
+    if (!summaries.containsKey(id)) return null;
+    final strategy = whole.strategy;
+    for (final apply in [...?_headerChanges[id]]) {
+      apply(strategy);
+    }
+    strategies._put(id, strategy);
+    summaries._put(
+      id,
+      whole.summary.filed(
+        name: strategy.name,
+        folderPublicId: strategy.folderID,
+      ),
+    );
+    if (whole.rowIds case final rowIds?) _rowIds[id] = rowIds;
+    return strategy;
+  }
+
+  Future<LibraryWrite> renameStrategy(String id, String name) => _changeHeader(
+        id,
+        RenameStrategy(id, name),
         (strategy) => strategy.name = name,
+        (summary) =>
+            summary.filed(name: name, folderPublicId: summary.folderPublicId),
       );
 
-  Future<LibraryWrite> moveStrategy(StrategyData stored, String? folderId) {
+  Future<LibraryWrite> moveStrategy(String id, String? folderId) {
     if (_folderRefusal(folderId) case final refusal?) {
       return Future.value(_failed(refusal));
     }
     return _changeHeader(
-      stored,
-      MoveStrategy(stored.id, folderId),
+      id,
+      MoveStrategy(id, folderId),
       (strategy) => strategy.folderID = folderId,
+      (summary) => summary.filed(name: summary.name, folderPublicId: folderId),
     );
   }
 
   Future<LibraryWrite> _changeHeader(
-    StrategyData stored,
+    String id,
     LibraryChange change,
     void Function(StrategyData strategy) apply,
+    StrategySummary Function(StrategySummary summary) file,
   ) async {
-    if (_heldRefusal(strategies, stored.id, stored) case final refusal?) {
-      return _failed(refusal);
+    if (!summaries.containsKey(id)) {
+      return _failed('the library does not hold the strategy $id');
     }
-    void showing(StrategyData strategy) {
-      apply(strategy);
-      strategies._put(strategy.id, strategy);
-      if (summaries.get(strategy.id) case final summary?) {
-        summaries._put(
-          strategy.id,
-          summary.filed(
-            name: strategy.name,
-            folderPublicId: strategy.folderID,
-          ),
-        );
+    void show() {
+      if (strategies.get(id) case final held?) {
+        apply(held);
+        strategies._put(id, held);
+      }
+      if (summaries.get(id) case final summary?) {
+        summaries._put(id, file(summary));
       }
     }
 
+    final asked = _headerChanges.putIfAbsent(id, () => [])..add(apply);
     return _write(
-      show: () => showing(stored),
-      replay: () {
-        if (strategies.get(stored.id) case final restored?) showing(restored);
+      show: show,
+      replay: show,
+      commit: () async {
+        final committed = _commitOf(await _store.editLibrary([change]));
+        asked.remove(apply);
+        return committed;
       },
-      commit: () async => _commitOf(await _store.editLibrary([change])),
     );
   }
 
@@ -769,12 +904,12 @@ final class StoreLibrary {
   String? _deleteRefusal(List<String> folderIds, List<String> strategyIds) {
     final going = {...folderIds};
     final inThem = {
-      for (final strategy in strategies.values)
-        if (going.contains(strategy.folderID)) strategy.id,
+      for (final summary in summaries.values)
+        if (going.contains(summary.folderPublicId)) summary.publicId,
     };
     final asked = {
       for (final id in strategyIds)
-        if (strategies.containsKey(id)) id,
+        if (summaries.containsKey(id)) id,
     };
     if (!setEquals(inThem, asked)) {
       return 'the folders hold other strategies than the ones asked to go';

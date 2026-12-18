@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:icarus/config/platform_policy.dart';
 import 'package:icarus/const/abilities.dart';
 import 'package:icarus/const/bounding_box.dart';
 import 'package:icarus/const/drawing_element.dart';
@@ -19,29 +18,10 @@ import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/const/placed_classes.dart';
-import 'package:icarus/strategy/local_library.dart';
 import 'package:uuid/uuid.dart';
 
 class StrategyMigrator {
   static const legacyPageName = 'Page 1';
-
-  /// The startup pass over the on-device library. Where [policy] hides that
-  /// library, its records stay exactly as their version wrote them; they
-  /// migrate when local access returns.
-  static Future<void> migrateLocalLibrary(PlatformPolicy policy) async {
-    if (!policy.allowsLocalLibrary) return;
-    await migrateAllStrategies();
-  }
-
-  static Future<void> migrateAllStrategies() async {
-    for (final strat in const LocalLibrary().storedStrategies) {
-      final legacyMigrated = await migrateLegacyData(strat);
-      final migrated = migrateToCurrentVersion(legacyMigrated);
-      if (migrated != strat) {
-        (await const LocalLibrary().replaceAfterMigration(migrated)).orThrow();
-      }
-    }
-  }
 
   static StrategyData migrateAbilityScale(StrategyData strat,
       {bool force = false}) {

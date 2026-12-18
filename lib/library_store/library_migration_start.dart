@@ -86,16 +86,29 @@ Future<Future<LibraryStoreOpened>?> openLibraryOnStore(
   final opening = await move();
   if (opening != null) {
     notifier.attachAfterReopen((store) async {
-      if (await _serve(container, tryAgain, tries, firstFrame, from: store)
-          is LibraryServedFromStore) {
-        await bringUpToDate();
-        servedAgain();
+      switch (
+          await _serve(container, tryAgain, tries, firstFrame, from: store)) {
+        case LibraryServedFromStore():
+          await bringUpToDate();
+          servedAgain();
+        case LibraryNotServed(:final why):
+          switch (container.read(libraryMigrationProvider)?.migration) {
+            case MigrationWasFinished() || MigrationFinishedNow():
+              throw StateError(why);
+            case MigrationStopped() ||
+                  MigrationRecordUnreadable() ||
+                  MigrationNotRun() ||
+                  null:
+              break;
+          }
       }
     });
     await _serve(container, tryAgain, tries, firstFrame);
   }
   return opening;
 }
+
+var _heldBefore = const <String>[];
 
 Future<LibraryOnStore> _serve(
   ProviderContainer container,
@@ -118,11 +131,22 @@ Future<LibraryOnStore> _serve(
         why = 'the store is not open: $opened';
       } else {
         final loading = Stopwatch()..start();
+        _heldBefore = switch (LocalLibrary.source) {
+          LibraryInStore(:final library) => library.strategies.ids,
+          LibraryNotOpened() => _heldBefore,
+          NoLocalLibrary() => const [],
+        };
+        StoreLibrary? served;
         switch (await StoreLibrary.load(
           serving,
-          lost: (why) => _notServed(container, atStart, why, tryAgain, tries),
+          holding: _heldBefore,
+          lost: (why) {
+            _heldBefore = served?.strategies.ids ?? _heldBefore;
+            _notServed(container, atStart, why, tryAgain, tries);
+          },
         )) {
           case StoreLibraryLoaded(:final library):
+            served = library;
             LocalLibrary.source = LibraryInStore(library);
             unawaited(firstFrame.then(
               (_) => library.writeBackRebuiltSummaries(

@@ -12,6 +12,7 @@ import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus/strategy/local_library.dart';
+import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus_library/icarus_library.dart';
 import 'package:icarus_library/sqlite_storage.dart';
 
@@ -139,7 +140,7 @@ void main() {
         );
 
     List<String> served() =>
-        [for (final s in const LocalLibrary().storedStrategies) s.id];
+        [for (final s in LocalLibraryView().strategies.value) s.id];
 
     test('after a finished move the library is served from the store',
         () async {
@@ -224,7 +225,7 @@ void main() {
       expect(container.read(libraryMigrationProvider)!.migration,
           isA<MigrationWasFinished>());
       expect(served(), ['a', 'b']);
-      expect(const LocalLibrary().storedStrategy('b')!.name, 'B');
+      expect(LocalLibraryView().strategy('b')!.name, 'B');
     });
 
     test(

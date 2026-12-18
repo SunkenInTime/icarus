@@ -21,6 +21,7 @@ import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/strategy/local_library.dart';
+import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus/widgets/folder_content.dart';
@@ -150,7 +151,7 @@ void main() {
   LibraryOnStore? onStore() => container.read(libraryOnStoreProvider);
 
   List<String> shown() =>
-      [for (final s in const LocalLibrary().storedStrategies) s.id];
+      [for (final s in LocalLibraryView().strategies.value) s.id];
 
   Future<void> open({bool cloud = false}) async {
     final opening = await openLibraryOnStore(
@@ -197,6 +198,7 @@ void main() {
         'shows the could-not-open face, is reported with its words, and Try '
         'again serves a fresh read', () async {
       await open();
+      final opened = (await const LocalLibrary().readStrategy('a'))!;
       if (landed) {
         gate.doubtNext = true;
       } else {
@@ -223,6 +225,15 @@ void main() {
       expect(counted.opens, 2);
       expect(counted.served, 1);
       expect(shown(), landed ? ['a', 'c'] : ['a']);
+      final again = const LocalLibrary().storedStrategy('a');
+      expect(again, isNotNull, reason: 'the strategy read before is held');
+      expect(
+        await const LocalLibrary().savePageOnScreen(
+          again!.copyWith(lastEdited: opened.lastEdited),
+          again.pages.first.id,
+        ),
+        isA<LibraryWritten>(),
+      );
       expect(await const LocalLibrary().addStrategy(_strategy('c')),
           isA<LibraryWritten>());
       expect(shown(), ['a', 'c']);

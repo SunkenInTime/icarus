@@ -34,9 +34,17 @@ stay the canonical JSON the server and .ica files already hold.
   other. A change to
   the page list (add, delete, reorder, rename, copy between pages) still
   saves the strategy whole (`StoreLibrary.putStrategy`), and so does any
-  save still waiting behind one that failed. Every local strategy is still
-  read whole at startup (`StoreLibrary.load`). Only cloud strategies are read
-  a page at a time and written per op.
+  save still waiting behind one that failed.
+- At startup the library lists each local strategy from its stored summary
+  and reads only the version it was written at (`StoreLibrary.load`). A
+  strategy's rows are read when something asks for it whole
+  (`StoreLibrary.readStrategy`: open, duplicate, export, Move to Cloud,
+  replay capture), brought up to this build's version in memory, and held
+  for the rest of the session; its next save writes it whole at that
+  version. A strategy whose rows cannot be read stays listed and is found
+  when it is read, not at startup. A strategy written by a newer build, or
+  on a map this build does not know, still stops the library opening.
+- Only cloud strategies are read a page at a time and written per op.
 - The Hive boxes shipped builds wrote are copied into the store once and then
   never written or read again. An older build installed over this one sees
   the library as it was at the copy, and its edits do not come back.
