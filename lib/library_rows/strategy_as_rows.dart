@@ -510,15 +510,10 @@ sealed class PageToRows {
 }
 
 final class PageRowsMade extends PageToRows {
-  const PageRowsMade({
-    required this.rows,
-    required this.pages,
-    required this.settings,
-  });
+  const PageRowsMade({required this.rows, required this.pages});
 
   final StrategyRowSet rows;
   final List<PageRow> pages;
-  final List<PageSettingsRow> settings;
 }
 
 final class PageRowsRefused extends PageToRows {
@@ -557,8 +552,6 @@ PageToRows pageToRows(
     itemCounts: {for (final kind in ElementKind.values) kind: 0},
   ).forEach((_) {});
   if (problems.isNotEmpty) return PageRowsRefused(problems);
-  final pages = [for (final each in strategy.pages) _pageRow(strategy, each)];
-  final settings = [for (final each in strategy.pages) _settingsRow(each)];
   return PageRowsMade(
     rows: StrategyRowSet(
       strategy: _strategyRow(strategy),
@@ -567,8 +560,7 @@ PageToRows pageToRows(
       elements: elements,
       lineupGroups: lineupGroups,
     ),
-    pages: pages,
-    settings: settings,
+    pages: [for (final each in strategy.pages) _pageRow(strategy, each)],
   );
 }
 

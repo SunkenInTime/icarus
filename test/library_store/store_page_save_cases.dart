@@ -77,12 +77,19 @@ void main() {
   late StoreLibrary served;
   const library = LocalLibrary();
 
-  Future<void> serve(StrategyData strategy) async {
+  Future<void> serve(
+    StrategyData strategy, {
+    List<StrategyData> beside = const [],
+  }) async {
     CoordinateSystem(playAreaSize: const Size(1920, 1080));
     storage = MemoryStorage();
     gate = CommitGate();
     store = await openStoreOn(GatedEngine(MemoryEngine(storage), gate));
-    await migrateLibraryIntoStore(store, strategies: [strategy], folders: []);
+    await migrateLibraryIntoStore(
+      store,
+      strategies: [strategy, ...beside],
+      folders: [],
+    );
     served = switch (await StoreLibrary.load(store, lost: (why) => fail(why))) {
       StoreLibraryLoaded(:final library) => library,
       StoreLibraryNotLoaded(:final why) => fail(why),
@@ -299,6 +306,52 @@ void main() {
 
     expect(strategyDifferences(behind, held()), isEmpty);
     expect(strategyDifferences(behind, await _readBack(store)), isEmpty);
+  });
+
+  test(
+      'a page save asked for while the library is read again after a failed '
+      'save lands the whole strategy it showed', () async {
+    await serve(
+      _sample(),
+      beside: [_sample().copyWith(id: 'read-from-disk-again')],
+    );
+    final [first, second, ...] = held().pages;
+    gate.hold();
+    final commitsBefore = gate.commits;
+    final failing = library.changePages(
+      _withPage(
+        held(),
+        second.id,
+        (page) => page.copyWith(
+          drawingData: [...page.drawingData, _stroke('in-the-failed-save')],
+        ),
+      ),
+    );
+    while (gate.commits == commitsBefore) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    gate
+      ..failNext = true
+      ..holdReads()
+      ..release();
+    while (gate.readsWaiting == 0) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    final during = _withPage(
+      held(),
+      first.id,
+      (page) => page.copyWith(
+        drawingData: [...page.drawingData, _stroke('during-the-read')],
+      ),
+    );
+    final asked = library.savePageOnScreen(during, first.id);
+    gate.releaseReads();
+
+    expect(await failing, isA<LibraryWriteFailed>());
+    expect(await asked, isA<LibraryWritten>());
+
+    expect(strategyDifferences(during, held()), isEmpty);
+    expect(strategyDifferences(during, await _readBack(store)), isEmpty);
   });
 
   test(

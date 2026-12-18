@@ -465,8 +465,9 @@ final class StoreLibrary {
   }
 
   Future<void> _readAgain() async {
+    final read = await _readLibrary(_store);
     _readsAgain++;
-    switch (await _readLibrary(_store)) {
+    switch (read) {
       case _ReadWhole(:final held):
         strategies._replaceAll(held.strategies);
         summaries._replaceAll(held.summaries);
@@ -551,7 +552,7 @@ final class StoreLibrary {
     final summary = before.afterPages(
       made.rows,
       pages: made.pages,
-      settings: made.settings,
+      settings: made.rows.settings,
     );
     final rowIds = ids.withPage(pageId, made.rows);
     final readsAgain = _readsAgain;
