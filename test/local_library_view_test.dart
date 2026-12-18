@@ -1,6 +1,9 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/const/agents.dart';
+import 'package:icarus/l10n/generated/app_localizations.dart';
+import 'package:icarus/l10n/generated/app_localizations_en.dart';
+import 'package:icarus/strategy/local_open_failed.dart';
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 
@@ -81,5 +84,25 @@ void main() {
       expect(summary.agentTypes, mainsTileAgents(strategy),
           reason: strategy.id);
     }
+  });
+
+  test(
+      'a local strategy that did not open is named and said to be kept while '
+      'the library lists it, and gets the plain words once it is gone', () {
+    final AppLocalizations l10n = AppLocalizationsEn();
+    final listed = [
+      for (final strategy in varied()) LocalStrategySummary.fromHive(strategy),
+    ];
+    final one = listed.first;
+
+    expect(
+      localOpenFailedWords(l10n, listed, one.id),
+      'Couldn\'t open “${one.name}”. It\'s still in your library and nothing '
+      'was changed.',
+    );
+    expect(
+      localOpenFailedWords(l10n, listed.skip(1), one.id),
+      'Could not load strategy.',
+    );
   });
 }

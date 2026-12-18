@@ -26,6 +26,7 @@ import 'package:icarus/providers/share_link_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/services/unsaved_strategy_guard.dart';
+import 'package:icarus/strategy/local_open_failed.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/open_seen.dart';
 import 'package:icarus/strategy_view.dart';
@@ -551,7 +552,9 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
           };
           if (opened is Missing && mounted) {
             Settings.showToast(
-              message: context.l10n.strategyViewLoadFailed,
+              message: source == StrategySource.local
+                  ? localOpenFailedMessage(context.l10n, ref, strategyId)
+                  : context.l10n.strategyViewLoadFailed,
               backgroundColor: Settings.tacticalVioletTheme.destructive,
             );
           }

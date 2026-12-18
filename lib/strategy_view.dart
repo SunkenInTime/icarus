@@ -24,6 +24,7 @@ import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/providers/share_link_provider.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/strategy/local_open_failed.dart';
 import 'package:icarus/widgets/editor_pictures.dart';
 import 'package:icarus/services/open_cloud_strategy_store.dart';
 import 'package:icarus/services/unsaved_strategy_guard.dart';
@@ -405,7 +406,9 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
       Settings.showToast(
         message: notKept
             ? context.l10n.syncStatusStrategyNeedsConnection
-            : context.l10n.strategyViewLoadFailed,
+            : source == StrategySource.local
+                ? localOpenFailedMessage(context.l10n, ref, strategyId)
+                : context.l10n.strategyViewLoadFailed,
         backgroundColor: notKept
             ? Settings.tacticalVioletTheme.secondary
             : Settings.tacticalVioletTheme.destructive,
