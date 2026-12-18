@@ -132,6 +132,7 @@ void main() {
       StoreLibraryLoaded(:final library) => LibraryInStore(library),
       StoreLibraryNotLoaded(:final why) => fail(why),
     };
+    await readEveryStrategy();
     expect(await editor().loadFromHive(strategy.id), isTrue);
     return gate;
   }

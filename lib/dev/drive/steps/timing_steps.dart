@@ -516,12 +516,20 @@ StrategyPage _firstPageOf(StrategyData strategy) => ([
     ]..sort((a, b) => a.sortIndex.compareTo(b.sortIndex)))
         .first;
 
+Future<List<StrategyData>> _everyStrategy() async => [
+      for (final listed in [...LocalLibraryView().strategies.value])
+        if (await const LocalLibrary().readStrategy(listed.id)
+            case final strategy?)
+          strategy,
+    ];
+
 Future<void> _openFirstFrame(Map<String, dynamic> step) async {
   final c = appProviderContainer;
   final pick = step['openFirstFrame'] as String;
   final runs = (step['runs'] ?? 10) as int;
+  final every = await _everyStrategy();
   final openable = [
-    for (final strategy in const LocalLibrary().storedStrategies)
+    for (final strategy in every)
       if (strategy.pages.isNotEmpty && _markersOn(_firstPageOf(strategy)) > 0)
         strategy,
   ]..sort((a, b) => _itemsIn(a).compareTo(_itemsIn(b)));
@@ -540,7 +548,7 @@ Future<void> _openFirstFrame(Map<String, dynamic> step) async {
     _ => unique.firstWhere((strategy) => strategy.name == pick),
   };
   final others = [
-    for (final strategy in const LocalLibrary().storedStrategies)
+    for (final strategy in every)
       if (strategy.pages.isNotEmpty && strategy.id != target.id) strategy,
   ]..sort((a, b) => _itemsIn(a).compareTo(_itemsIn(b)));
   final ahead = switch (step['ahead']) {
@@ -693,9 +701,9 @@ Future<void> _raceLeave(Map<String, dynamic> step) async {
   final runs = (step['runs'] ?? 50) as int;
   final pictures = (step['unusedPictures'] ?? 20) as int;
   final undoes = step['second'] == 'undo';
-  StrategyData named(String name) => const LocalLibrary()
-      .storedStrategies
-      .firstWhere((strategy) => strategy.name == name);
+  final every = await _everyStrategy();
+  StrategyData named(String name) =>
+      every.firstWhere((strategy) => strategy.name == name);
   final left = named(leftName);
   final opened = named(openedName);
   final firstPageId = ([...left.pages]

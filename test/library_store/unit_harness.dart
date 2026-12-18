@@ -65,7 +65,20 @@ Future<StoreLibrary> _serve(LibraryStore store) async {
     StoreLibraryNotLoaded(:final why) => throw StateError(why),
   };
   LocalLibrary.source = LibraryInStore(library);
+  await readEveryStrategy();
   return library;
+}
+
+Future<void> readEveryStrategy() async {
+  if (LocalLibrary.source case LibraryInStore(:final library)) {
+    await readEveryStrategyOf(library);
+  }
+}
+
+Future<void> readEveryStrategyOf(StoreLibrary library) async {
+  for (final id in library.summaries.ids) {
+    await library.readStrategy(id);
+  }
 }
 
 Future<Directory> openUnitHive() async {

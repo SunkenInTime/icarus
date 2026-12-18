@@ -138,6 +138,7 @@ import 'package:icarus/strategy/strategy_import_export.dart';
 import 'package:icarus/widgets/dialogs/create_lineup_dialog.dart';
 import 'package:icarus/widgets/draggable_widgets/agents/agent_widget.dart';
 import 'package:icarus/strategy/local_library.dart';
+import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/services/image_file_name.dart' show strategyFolderPath;
 import 'package:icarus/services/strategy_folders.dart';

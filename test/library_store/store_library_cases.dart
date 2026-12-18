@@ -13,7 +13,6 @@ import 'package:icarus/library_store/store_library.dart';
 import 'package:icarus/library_store/stored_strategy.dart';
 import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus/strategy/local_library_view.dart';
-import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus_library/icarus_library.dart';
 import 'package:icarus_library/src/json.dart' show canonicalJson;
@@ -110,11 +109,15 @@ void _expectSame(_Seen actual, _Seen expected, String step) {
   expect(actual.folders, expected.folders, reason: step);
 }
 
-Future<StoreLibrary> _loaded(LibraryStore store, {List<String>? lost}) async =>
-    switch (await StoreLibrary.load(store, lost: (why) => lost?.add(why))) {
-      StoreLibraryLoaded(:final library) => library,
-      StoreLibraryNotLoaded(:final why) => fail(why),
-    };
+Future<StoreLibrary> _loaded(LibraryStore store, {List<String>? lost}) async {
+  final library =
+      switch (await StoreLibrary.load(store, lost: (why) => lost?.add(why))) {
+    StoreLibraryLoaded(:final library) => library,
+    StoreLibraryNotLoaded(:final why) => fail(why),
+  };
+  await readEveryStrategyOf(library);
+  return library;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -155,7 +158,6 @@ void main() {
       'a load that stops part way holds nothing it read ahead: every '
       'strategy read after it is read from the engine', () async {
     await _library();
-    await StrategyMigrator.migrateAllStrategies();
     final storage = MemoryStorage();
     final writer = await moved(MemoryEngine(storage));
     for (final id in ['a', 'b', 'c']) {
@@ -271,8 +273,8 @@ void main() {
   });
 
   test(
-      'a strategy whose stored summary has gone stale, with a map name no '
-      'build can read, is listed as its own rows say', () async {
+      'a listed strategy on a map this build does not know stops the library '
+      'from opening, and the reason names it', () async {
     await _library();
     final storage = MemoryStorage();
     await (await moved(MemoryEngine(storage))).close();
@@ -285,33 +287,17 @@ void main() {
       if (!key.startsWith('summary/')) continue;
       final summary = jsonDecode(value) as Map<String, Object?>;
       if (summary['publicId'] != 'b') continue;
-      library[key] = canonicalJson({
-        ...summary,
-        'folderPublicId': 'folder-2',
-        'name': 'Stale',
-        'mapData': 'no-such-map',
-      });
+      library[key] = canonicalJson({...summary, 'mapData': 'no-such-map'});
     }
     final store = await _open(MemoryEngine(MemoryStorage(contents)));
-    final storedNames = switch (store.library) {
-      LibraryOpen(:final list) => {
-          for (final summary in list.strategies) summary.publicId: summary.name,
-        },
-      LibraryShut(:final failure) => fail('$failure'),
-    };
-    expect(storedNames['b'], 'Stale');
-    LocalLibrary.source = LibraryInStore(await _loaded(store));
 
-    final listed = LocalLibraryView().strategy('b')!;
-    expect(listed.name, 'Strategy b');
-    expect(listed.folderId, 'folder-1');
-    expect(listed.mapData, _strategy('b').mapData);
     expect(
-      [
-        for (final summary in LocalLibraryView().strategies.value)
-          summary.mapData
-      ],
-      hasLength(3),
+      await StoreLibrary.load(store, lost: (_) {}),
+      isA<StoreLibraryNotLoaded>().having(
+        (notLoaded) => notLoaded.why,
+        'why',
+        allOf(contains('"Strategy b" (b)'), contains('no-such-map')),
+      ),
     );
     await store.close();
   });
@@ -570,6 +556,7 @@ void main() {
 
       expect(await moving, isA<LibraryWriteFailed>());
       expect(await deleting, isA<LibraryWriteFailed>());
+      await readEveryStrategy();
       final now = _seen();
       expect(now.strategies.keys, containsAll(['a', 'c']));
       expect(now.strategies['a']!.folderID, isNull);

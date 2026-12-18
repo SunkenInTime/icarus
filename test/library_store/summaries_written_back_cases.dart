@@ -11,6 +11,7 @@ import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/strategy/local_library.dart';
+import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus_library/icarus_library.dart';
 import 'package:icarus_library/sqlite_storage.dart';
 
@@ -196,7 +197,7 @@ void main() {
     final container = await open(firstFrame: firstFrame.future, gate: gate);
     const library = LocalLibrary();
     final folder = library.storedFolder('plans')!;
-    final strategy = library.storedStrategy('a')!;
+    final strategy = (await library.readStrategy('a'))!;
 
     firstFrame.complete();
     await settle();
@@ -242,7 +243,7 @@ void main() {
         isA<LibraryServedFromStore>());
     expect(openedStore(container).summariesRebuiltAtOpen, 0);
     expect(
-      [for (final s in const LocalLibrary().storedStrategies) s.id],
+      [for (final s in LocalLibraryView().strategies.value) s.id],
       ['a', 'b'],
     );
     await close(container);

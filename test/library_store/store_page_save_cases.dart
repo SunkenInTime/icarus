@@ -19,6 +19,7 @@ import 'package:icarus_library/icarus_library.dart';
 import '../library_rows/generated_strategies.dart';
 import 'gated_engine.dart';
 import 'hive_scratch.dart' show openStoreOn;
+import 'unit_harness.dart' show readEveryStrategyOf;
 
 const _id = 'strategy-set';
 
@@ -95,6 +96,7 @@ void main() {
       StoreLibraryNotLoaded(:final why) => fail(why),
     };
     LocalLibrary.source = LibraryInStore(served);
+    await readEveryStrategyOf(served);
     gate.puts.clear();
   }
 

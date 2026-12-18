@@ -384,11 +384,13 @@ void main() {
       StoreNotOpened(:final problem) => fail('$problem'),
     };
     addTearDown(reopened.close);
-    final kept = switch (await StoreLibrary.load(reopened, lost: (_) {})) {
-      StoreLibraryLoaded(:final library) =>
-        library.strategies.values.singleWhere((s) => s.name == 'Cloud Root'),
+    final again = switch (await StoreLibrary.load(reopened, lost: (_) {})) {
+      StoreLibraryLoaded(:final library) => library,
       StoreLibraryNotLoaded(:final why) => fail(why),
     };
+    final kept = (await again.readStrategy(
+      again.summaries.values.singleWhere((s) => s.name == 'Cloud Root').publicId,
+    ))!;
     await _expectCloudRootRestored(kept);
   });
 

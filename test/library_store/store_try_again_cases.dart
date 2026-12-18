@@ -21,6 +21,7 @@ import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/strategy/local_library.dart';
+import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus/widgets/folder_content.dart';
@@ -150,7 +151,7 @@ void main() {
   LibraryOnStore? onStore() => container.read(libraryOnStoreProvider);
 
   List<String> shown() =>
-      [for (final s in const LocalLibrary().storedStrategies) s.id];
+      [for (final s in LocalLibraryView().strategies.value) s.id];
 
   Future<void> open({bool cloud = false}) async {
     final opening = await openLibraryOnStore(

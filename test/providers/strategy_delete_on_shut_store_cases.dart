@@ -21,6 +21,7 @@ import 'package:icarus_library/icarus_library.dart';
 import 'package:path/path.dart' as path;
 
 import '../library_store/gated_engine.dart';
+import '../library_store/unit_harness.dart' show readEveryStrategy;
 
 const _pathProvider = MethodChannel('plugins.flutter.io/path_provider');
 
@@ -82,6 +83,7 @@ void main() {
         StoreLibraryNotLoaded(:final why) => fail(why),
       },
     );
+    await readEveryStrategy();
     container = ProviderContainer(overrides: [
       libraryWorkspaceProvider.overrideWith(_LocalWorkspace.new),
     ]);

@@ -1933,10 +1933,6 @@ class StrategyProvider extends Notifier<StrategyState> {
         missing = true;
         return false;
       }
-      List<PlacedImage> pageImageData = [];
-      for (final page in newStrat.pages) {
-        pageImageData.addAll(page.imageData);
-      }
       if (!kIsWeb) {
         List<String> allImageIds = [];
         for (final page in newStrat.pages) {
