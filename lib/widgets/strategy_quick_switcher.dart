@@ -110,8 +110,15 @@ class _StrategyQuickSwitcherState extends ConsumerState<StrategyQuickSwitcher> {
           case Changed():
             interaction.update(InteractionState.navigation);
             agentFilter.updateFilterState(FilterState.all);
-          case GaveWay() || Missing():
+          case GaveWay():
             break;
+          case Missing():
+            if (mounted) {
+              Settings.showToast(
+                message: context.l10n.strategyViewLoadFailed,
+                backgroundColor: Settings.tacticalVioletTheme.destructive,
+              );
+            }
         }
       }
     } finally {

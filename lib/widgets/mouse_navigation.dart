@@ -549,6 +549,12 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
             StrategySource.cloud =>
               await _openCloudInPlace(strategyId, navigator, claimed),
           };
+          if (opened is Missing && mounted) {
+            Settings.showToast(
+              message: context.l10n.strategyViewLoadFailed,
+              backgroundColor: Settings.tacticalVioletTheme.destructive,
+            );
+          }
           if (opened is! Changed || !mounted) return false;
           _resetStrategyUiState();
           return true;

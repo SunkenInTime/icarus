@@ -652,7 +652,15 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
     switch (await ref
         .read(strategyProvider.notifier)
         .openLocal(_strategyId, asked: asked)) {
-      case GaveWay() || Missing():
+      case GaveWay():
+        return;
+      case Missing():
+        if (mounted) {
+          Settings.showToast(
+            message: context.l10n.strategyViewLoadFailed,
+            backgroundColor: Settings.tacticalVioletTheme.destructive,
+          );
+        }
         return;
       case Changed():
         break;
