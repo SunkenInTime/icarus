@@ -319,12 +319,7 @@ class ReplayFrameBuilder {
   /// The stretches of the guided wall at [index] standing at [timeMs], in
   /// world units: the anchors its holder had laid by then, split where the
   /// game left bare ground. An anchor alone between two gaps is no stretch.
-  List<List<Offset>> _wallRuns(
-    int index,
-    int timeMs, {
-    bool sinceTeleport = false,
-    ReplayVector? runningHead,
-  }) {
+  List<List<Offset>> _wallRuns(int index, int timeMs) {
     final holder = _wallHolders[index];
     if (holder == null) return const [];
     final runs = <List<Offset>>[];
@@ -335,20 +330,12 @@ class ReplayFrameBuilder {
           i < holder.pointMs.length ? holder.pointMs[i] : holder.spawnMs;
       if (laidMs > timeMs) break;
       final at = holder.points[i];
-      final gap = last == null
-          ? 0.0
-          : Offset(at.x - last.x, at.y - last.y).distance;
-      if (sinceTeleport && gap > replayTeleportJumpCm) runs.clear();
-      if (last == null || gap > _wallGap) runs.add([]);
+      if (last == null ||
+          Offset(at.x - last.x, at.y - last.y).distance > _wallGap) {
+        runs.add([]);
+      }
       runs.last.add(projection.toWorld(at.x, at.y));
       last = at;
-    }
-    if (sinceTeleport &&
-        runningHead != null &&
-        last != null &&
-        Offset(runningHead.x - last.x, runningHead.y - last.y).distance >
-            replayTeleportJumpCm) {
-      return const [];
     }
     return [
       for (final run in runs)
@@ -671,9 +658,9 @@ class ReplayFrameBuilder {
         // wall ends, which can be short of the head: past the last anchor
         // the head ran on inside geometry or under the floor.
         final headEndMs = utility.endMs;
-        final headStopped = headEndMs != null && shownAt >= headEndMs;
-        final shift =
-            headStopped ? wallRuns.last.last - centre : Offset.zero;
+        final shift = headEndMs != null && shownAt >= headEndMs
+            ? wallRuns.last.last - centre
+            : Offset.zero;
         centre += shift;
         ability = PlacedAbility(
           data: ability.data,
@@ -681,10 +668,7 @@ class ReplayFrameBuilder {
           id: ability.id,
           isAlly: ability.isAlly,
           rotation: ability.rotation,
-          wallPath: _savedWall(
-              centre,
-              _wallRuns(i, shownAt,
-                  sinceTeleport: true, runningHead: headStopped ? null : at)),
+          wallPath: _savedWall(centre, wallRuns),
         );
       }
       final pieces = entry.kind == ReplayUtilityKind.wall

@@ -716,72 +716,50 @@ void main() {
       expect(raised.last, near(firstStretch.first));
     });
 
-    test('High Tide through a teleporter: the head jumps, a capture keeps the far side',
-        () {
-      final frames = builder(document(players: harborPlayers, utility: [
-        {
-          ...head(5, 1000),
-          'path': [
-            [2000, 2000, 0, 100],
-            [2100, 20000, 5000, 100],
-            [3000, 21000, 5000, 100],
-          ],
-        },
-        {
-          ...holder(6, 1002),
-          'points': [
-            for (var x = 400; x <= 2000; x += 200) [x, 0, 100],
-            for (var x = 20200; x <= 21000; x += 200) [x, 5000, 100],
-          ],
-          'pointMs': [
-            for (var x = 400; x <= 2000; x += 200) 1000 + x ~/ 2,
-            for (var x = 20200; x <= 21000; x += 200) 2100 + x - 20000,
-          ],
-        },
-      ]));
-      final entering = world([for (var x = 400.0; x <= 2000; x += 200) (x, 0)]);
-      final leaving =
-          world([for (var x = 20200.0; x <= 21000; x += 200) (x, 5000)]);
+    test("a Prowler waits at a teleporter's mouth, then shows at its exit", () {
+      const prowler = '/Game/Characters/BountyHunter/S0/Ability_4/'
+          'Pawn_BountyHunter_4_WolfHound.Pawn_BountyHunter_4_WolfHound_C';
+      final frames = builder(document(
+        players: [
+          {'subject': 'a', 'agentId': jett, 'team': 'Red'},
+          {
+            'subject': 'b',
+            'agentId': 'dade69b4-4f5a-8528-247b-219e5a1facd6',
+            'team': 'Blue'
+          },
+        ],
+        utility: [
+          {
+            'id': 7,
+            'classPath': prowler,
+            'owner': 'b',
+            'spawnMs': 1000,
+            'endMs': 3000,
+            'position': [9494, 447, 294],
+            'path': [
+              [1000, 9494, 447, 294],
+              [1104, 8880, -1799, 587],
+              [1206, 8877, -1898, 586],
+              [1308, 8874, -2026, 582],
+            ],
+          },
+        ],
+      ));
+      Offset iconAt(int t) {
+        final placed = frames.frameAt(t, perspective: ReplayTeam.red).abilities.single;
+        return placed.position +
+            CoordinateSystem.virtualToWorld(storedAbilityAnchor(
+              ability: placed.data.abilityData!,
+              mapScale: Maps.mapScale[projection.map]!,
+            ));
+      }
 
-      final jumping = frames.frameAt(2050, perspective: ReplayTeam.red);
-      expect(
-          (iconAt(jumping.abilities.single) - projection.toWorld(2000, 0))
-              .distance,
+      expect((iconAt(1050) - projection.toWorld(9494, 447)).distance,
           lessThan(1e-6));
-
-      final outBeforeItsWall =
-          frames.frameAt(2150, perspective: ReplayTeam.red).abilities.single;
-      expect(
-          (iconAt(outBeforeItsWall) - projection.toWorld(20000, 5000))
-              .distance,
-          lessThan(1000));
-      expect(outBeforeItsWall.wallPath, isEmpty);
-
-      final built = frames.frameAt(9000, perspective: ReplayTeam.red);
-      expect([
-        for (final wall in built.effects.whereType<ReplayGuidedWall>())
-          wall.points,
-      ], [
-        entering,
-        leaving,
-      ]);
-      expect([
-        for (final occluder in built.occluders)
-          (occluder as LineOccluder).points,
-      ], [
-        entering,
-        leaving,
-      ]);
-      final placed = built.abilities.single;
-      final saved = [
-        iconAt(placed),
-        for (final point in placed.wallPath!) iconAt(placed) + point,
-      ];
-      expect(
-          saved,
-          everyElement(predicate<Offset>((o) =>
-              leaving.any((anchor) => (anchor - o).distance < 1e-6))));
-      expect(saved.length, greaterThanOrEqualTo(2));
+      expect((iconAt(1104) - projection.toWorld(8880, -1799)).distance,
+          lessThan(1e-6));
+      expect((iconAt(1257) - projection.toWorld(8875.5, -1962)).distance,
+          lessThan(1e-3));
     });
 
     test('a wall is stroked along its line, in its colour over its team', () {

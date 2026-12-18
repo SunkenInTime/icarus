@@ -507,10 +507,10 @@ double _finite(num value) {
   return number;
 }
 
-/// A point in game-world centimetres.
 const replayTeleportJumpCm = 1800.0;
 const replayTeleportWithinMs = 150;
 
+/// A point in game-world centimetres.
 class ReplayVector {
   const ReplayVector(this.x, this.y, this.z);
 
