@@ -350,11 +350,14 @@ class ReplayFrameBuilder {
   /// anchor, where the icon stands as in the editor, on to where it ends, in
   /// as many points as a saved wall holds, each measured from the icon. A
   /// saved wall has no holes, so it runs on across the bare ground between.
-  static List<Offset> _savedWall(List<List<Offset>> runs) {
+  static List<Offset> _savedWall(Offset icon, List<List<Offset>> runs) {
     final line = keepWallShape([
-      for (final run in runs) ...run,
+      icon,
+      for (final run in runs)
+        for (final point in run)
+          if (point != icon) point,
     ], maxWallPathPoints + 1);
-    return [for (final point in line.skip(1)) point - line.first];
+    return [for (final point in line.skip(1)) point - icon];
   }
 
   /// When the utility at [index] comes off the map: when its actor closes,
@@ -659,10 +662,16 @@ class ReplayFrameBuilder {
         // Its icon is where the wall starts, as the editor places one: the
         // first anchor, or where it was cast until one is laid.
         final saved = _wallRuns(i, shownAt, untilTeleport: true);
-        final shift = (saved.isEmpty
-                ? projection.toWorld(utility.position.x, utility.position.y)
-                : saved.first.first) -
-            centre;
+        final holder = _wallHolders[i];
+        final start = holder != null &&
+                holder.points.isNotEmpty &&
+                (holder.pointMs.isEmpty
+                        ? holder.spawnMs
+                        : holder.pointMs.first) <=
+                    shownAt
+            ? holder.points.first
+            : utility.position;
+        final shift = projection.toWorld(start.x, start.y) - centre;
         centre += shift;
         ability = PlacedAbility(
           data: ability.data,
@@ -670,7 +679,7 @@ class ReplayFrameBuilder {
           id: ability.id,
           isAlly: ability.isAlly,
           rotation: ability.rotation,
-          wallPath: saved.isEmpty ? null : _savedWall(saved),
+          wallPath: saved.isEmpty ? null : _savedWall(centre, saved),
         );
       }
       final pieces = entry.kind == ReplayUtilityKind.wall

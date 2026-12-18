@@ -718,6 +718,12 @@ void main() {
       final early = cast.widgets.whereType<PlacedAbility>().single;
       expect(iconAt(early), near(projection.toWorld(0, 0)));
       expect(early.wallPath, isNull);
+      final oneLaid = frames
+          .frameAt(1250, perspective: ReplayTeam.red)
+          .widgets
+          .whereType<PlacedAbility>()
+          .single;
+      expect(iconAt(oneLaid), near(firstStretch.first));
     });
 
     test('High Tide through a teleporter: a capture keeps the side it was cast',
