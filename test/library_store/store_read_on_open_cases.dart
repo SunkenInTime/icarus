@@ -122,6 +122,33 @@ void main() {
   });
 
   test(
+      'a stored summary that disagrees with its strategy is listed as '
+      'stored until the strategy is read, and from then on as its rows say',
+      () async {
+    final from = await seeded();
+    final disk = {
+      for (final MapEntry(:key, :value) in from.contents.entries)
+        key: {...value},
+    };
+    final listing = disk['library']!;
+    for (final MapEntry(:key, :value) in [...listing.entries]) {
+      if (!key.startsWith('summary/')) continue;
+      final summary = jsonDecode(value) as Map<String, Object?>;
+      if (summary['publicId'] != 'b') continue;
+      listing[key] = jsonEncode({...summary, 'name': 'Stale', 'itemCount': 0});
+    }
+    await serve(MemoryStorage(disk));
+    expect(LocalLibraryView().strategy('b')!.name, 'Stale');
+
+    final read = (await library.readStrategy('b'))!;
+
+    expect(read.name, 'Strategy b');
+    expect(LocalLibraryView().strategy('b')!.name, 'Strategy b');
+    expect(served.summaries.get('b'), store.summaryOf('b'));
+    expect(served.summaries.get('b')!.itemCount, greaterThan(0));
+  });
+
+  test(
       'a rename asked for while its strategy is being read is on the '
       'strategy the read answers, and in the store', () async {
     await serve(await seeded());

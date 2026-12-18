@@ -334,6 +334,9 @@ class StrategyLibraryActions {
         await const LocalLibrary().readStrategy(strategyID);
     if (originalStrategy == null) {
       log("Original strategy with ID $strategyID not found.");
+      _ref.read(cloudLibraryActionReporterProvider).showMessage(
+            _ref.read(l10nProvider).strategyMsgDuplicateFailed,
+          );
       return;
     }
     final newPages = originalStrategy.pages

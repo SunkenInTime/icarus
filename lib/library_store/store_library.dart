@@ -115,7 +115,11 @@ typedef _Held = ({
   Map<String, Folder> folders,
 });
 
-typedef _Whole = ({StrategyData strategy, _RowIds? rowIds});
+typedef _Whole = ({
+  StrategyData strategy,
+  StrategySummary summary,
+  _RowIds? rowIds,
+});
 
 final class _RowIds {
   _RowIds._(this.numbers, this._elementsOn, this._groupsOn);
@@ -320,6 +324,7 @@ Future<_WholeRead> _readWhole(
       final current = StrategyMigrator.migrateToCurrentVersion(strategy);
       return _WholeMade((
         strategy: current,
+        summary: summaryOfRows(rows),
         rowIds: identical(current, strategy) ? _RowIds.of(rows) : null,
       ));
     case final other:
@@ -394,12 +399,19 @@ final class StoreLibrary {
   static Future<StoreLibraryLoad> load(
     LibraryStore store, {
     required void Function(String why) lost,
-  }) async =>
-      switch (await _readLibrary(store)) {
-        _ReadWhole(:final held) =>
-          StoreLibraryLoaded(StoreLibrary._(store, lost, held)),
-        _ReadNot(:final why) => StoreLibraryNotLoaded(why),
-      };
+    Iterable<String> holding = const [],
+  }) async {
+    switch (await _readLibrary(store)) {
+      case _ReadWhole(:final held):
+        final library = StoreLibrary._(store, lost, held);
+        for (final id in holding) {
+          await library.readStrategy(id);
+        }
+        return StoreLibraryLoaded(library);
+      case _ReadNot(:final why):
+        return StoreLibraryNotLoaded(why);
+    }
+  }
 
   final LibraryStore _store;
   final void Function(String why) _lost;
@@ -516,7 +528,11 @@ final class StoreLibrary {
           for (final MapEntry(:key, :value) in again.entries)
             key: value.strategy,
         });
-        summaries._replaceAll(held.summaries);
+        summaries._replaceAll({
+          ...held.summaries,
+          for (final MapEntry(:key, :value) in again.entries)
+            key: value.summary,
+        });
         folders._replaceAll(held.folders);
         _rowIds = {
           for (final MapEntry(:key, :value) in again.entries)
@@ -691,6 +707,13 @@ final class StoreLibrary {
       apply(strategy);
     }
     strategies._put(id, strategy);
+    summaries._put(
+      id,
+      whole.summary.filed(
+        name: strategy.name,
+        folderPublicId: strategy.folderID,
+      ),
+    );
     if (whole.rowIds case final rowIds?) _rowIds[id] = rowIds;
     return strategy;
   }

@@ -198,6 +198,7 @@ void main() {
         'shows the could-not-open face, is reported with its words, and Try '
         'again serves a fresh read', () async {
       await open();
+      final opened = (await const LocalLibrary().readStrategy('a'))!;
       if (landed) {
         gate.doubtNext = true;
       } else {
@@ -224,6 +225,15 @@ void main() {
       expect(counted.opens, 2);
       expect(counted.served, 1);
       expect(shown(), landed ? ['a', 'c'] : ['a']);
+      final again = const LocalLibrary().storedStrategy('a');
+      expect(again, isNotNull, reason: 'the strategy read before is held');
+      expect(
+        await const LocalLibrary().savePageOnScreen(
+          again!.copyWith(lastEdited: opened.lastEdited),
+          again.pages.first.id,
+        ),
+        isA<LibraryWritten>(),
+      );
       expect(await const LocalLibrary().addStrategy(_strategy('c')),
           isA<LibraryWritten>());
       expect(shown(), ['a', 'c']);
