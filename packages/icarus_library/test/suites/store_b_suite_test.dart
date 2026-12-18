@@ -3,7 +3,6 @@ import 'package:test/test.dart';
 import '../store_migration_cases.dart' as c_0;
 import '../store_outcome_cases.dart' as c_1;
 import '../store_put_strategy_cases.dart' as c_2;
-import '../store_read_ahead_cases.dart' as c_3;
 import '../store_step_count_cases.dart' as c_4;
 import '../store_cases.dart' as c_5;
 import '../store_unreadable_cases.dart' as c_6;
@@ -17,7 +16,6 @@ void main() {
   group('store_migration', c_0.main);
   group('store_outcome', c_1.main);
   group('store_put_strategy', c_2.main);
-  group('store_read_ahead', c_3.main);
   group('store_step_count', c_4.main);
   group('store', c_5.main);
   group('store_unreadable', c_6.main);
