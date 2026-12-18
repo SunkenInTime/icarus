@@ -319,7 +319,8 @@ class ReplayFrameBuilder {
   /// The stretches of the guided wall at [index] standing at [timeMs], in
   /// world units: the anchors its holder had laid by then, split where the
   /// game left bare ground. An anchor alone between two gaps is no stretch.
-  List<List<Offset>> _wallRuns(int index, int timeMs) {
+  List<List<Offset>> _wallRuns(int index, int timeMs,
+      {bool untilTeleport = false}) {
     final holder = _wallHolders[index];
     if (holder == null) return const [];
     final runs = <List<Offset>>[];
@@ -330,8 +331,10 @@ class ReplayFrameBuilder {
           i < holder.pointMs.length ? holder.pointMs[i] : holder.spawnMs;
       if (laidMs > timeMs) break;
       final at = holder.points[i];
-      if (last == null ||
-          Offset(at.x - last.x, at.y - last.y).distance > _wallGap) {
+      final gap =
+          last == null ? 0.0 : Offset(at.x - last.x, at.y - last.y).distance;
+      if (untilTeleport && gap > replayTeleportJumpCm) break;
+      if (last == null || gap > _wallGap) {
         runs.add([]);
       }
       runs.last.add(projection.toWorld(at.x, at.y));
@@ -343,14 +346,16 @@ class ReplayFrameBuilder {
     ];
   }
 
-  /// The wall [runs] as an ability saves one, for a capture: from the icon at
-  /// [icon] back to where the wall starts, in as many points as a saved wall
-  /// holds, each measured from the icon. A saved wall has no holes, so it
-  /// runs on across the bare ground between stretches.
+  /// The wall [runs] as an ability saves one, for a capture: from its first
+  /// anchor, where the icon stands as in the editor, on to where it ends, in
+  /// as many points as a saved wall holds, each measured from the icon. A
+  /// saved wall has no holes, so it runs on across the bare ground between.
   static List<Offset> _savedWall(Offset icon, List<List<Offset>> runs) {
     final line = keepWallShape([
       icon,
-      for (final run in runs.reversed) ...run.reversed,
+      for (final run in runs)
+        for (final point in run)
+          if (point != icon) point,
     ], maxWallPathPoints + 1);
     return [for (final point in line.skip(1)) point - icon];
   }
@@ -653,14 +658,20 @@ class ReplayFrameBuilder {
       final wallRuns = entry.kind == ReplayUtilityKind.guidedWall
           ? _wallRuns(i, shownAt)
           : const <List<Offset>>[];
-      if (wallRuns.isNotEmpty) {
-        // Once a guided wall's head has stopped, its icon marks where the
-        // wall ends, which can be short of the head: past the last anchor
-        // the head ran on inside geometry or under the floor.
-        final headEndMs = utility.endMs;
-        final shift = headEndMs != null && shownAt >= headEndMs
-            ? wallRuns.last.last - centre
-            : Offset.zero;
+      if (entry.kind == ReplayUtilityKind.guidedWall) {
+        // Its icon is where the wall starts, as the editor places one: the
+        // first anchor, or where it was cast until one is laid.
+        final saved = _wallRuns(i, shownAt, untilTeleport: true);
+        final holder = _wallHolders[i];
+        final start = holder != null &&
+                holder.points.isNotEmpty &&
+                (holder.pointMs.isEmpty
+                        ? holder.spawnMs
+                        : holder.pointMs.first) <=
+                    shownAt
+            ? holder.points.first
+            : utility.position;
+        final shift = projection.toWorld(start.x, start.y) - centre;
         centre += shift;
         ability = PlacedAbility(
           data: ability.data,
@@ -668,7 +679,7 @@ class ReplayFrameBuilder {
           id: ability.id,
           isAlly: ability.isAlly,
           rotation: ability.rotation,
-          wallPath: _savedWall(centre, wallRuns),
+          wallPath: saved.isEmpty ? null : _savedWall(centre, saved),
         );
       }
       final pieces = entry.kind == ReplayUtilityKind.wall

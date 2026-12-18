@@ -548,11 +548,10 @@ void main() {
 
       expect((frame.occluders.single as LineOccluder).points, wall.points);
 
-      // The icon rides the head.
+      // The icon stands where the wall starts, as the editor places one.
       final placed = frame.abilities.single;
       expect((placed.data.type, placed.data.index), (AgentType.harbor, 1));
-      expect((iconAt(placed) - projection.toWorld(2000, 900)).distance,
-          lessThan(1e-6));
+      expect((iconAt(placed) - firstStretch.first).distance, lessThan(1e-6));
     });
 
     test('High Tide stands after its head stops, until its holder closes', () {
@@ -564,7 +563,7 @@ void main() {
 
       // The head's actor closed at 3000; the wall came down at 17002. It
       // stands in two stretches, with bare ground between, and its icon
-      // marks where it ends, short of where the head stopped.
+      // stays where it starts.
       for (final t in [3000, 10000, 17001]) {
         final frame = at(t);
         final walls = frame.effects.whereType<ReplayGuidedWall>();
@@ -581,7 +580,7 @@ void main() {
         ], reason: '$t');
         final placed = frame.abilities.single;
         expect(placed.id, 'replay-utility-5', reason: '$t');
-        expect((iconAt(placed) - secondStretch.last).distance, lessThan(1e-6),
+        expect((iconAt(placed) - firstStretch.first).distance, lessThan(1e-6),
             reason: '$t');
       }
 
@@ -594,7 +593,7 @@ void main() {
       expect(walls.map((wall) => wall.opacity),
           everyElement(closeTo(0.5, 1e-9)));
       expect((leaving.effects.whereType<ReplayExit>().single.centre -
-                  secondStretch.last)
+                  firstStretch.first)
               .distance,
           lessThan(1e-6));
       expect(leaving.effects.whereType<ReplayExit>().single.progress,
@@ -681,13 +680,13 @@ void main() {
       expect(frame.abilities.map((a) => a.id), ['replay-utility-5']);
     });
 
-    test('High Tide carries its wall for a capture, from the icon back', () {
+    test('High Tide carries its wall for a capture, from the icon on', () {
       final frames = builder(document(
         players: harborPlayers,
         utility: [head(5, 1000), holder(6, 1002)],
       ));
-      // Built: the icon is at the wall's end, (2000, 1800). The saved wall
-      // runs back over the bare ground to where it starts, (400, 0), turning
+      // Built: the icon is where the wall starts, (400, 0). The saved wall
+      // runs on over the bare ground to where it ends, (2000, 1800), turning
       // at the corner, in no more points than a saved wall holds.
       final built = frames.frameAt(9000, perspective: ReplayTeam.red);
       final placed = built.widgets.whereType<PlacedAbility>().single;
@@ -697,23 +696,84 @@ void main() {
       expect(saved.length, lessThanOrEqualTo(maxWallPathPoints));
       Matcher near(Offset point) => predicate<Offset>(
           (o) => (o - point).distance < 1e-6, 'near $point');
-      expect(saved.first, near(secondStretch.first));
+      expect(icon, near(firstStretch.first));
       expect(saved, contains(near(projection.toWorld(2000, 0))));
-      expect(saved.last, near(firstStretch.first));
+      expect(saved.last, near(secondStretch.last));
       final anchors = [...firstStretch, ...secondStretch];
       expect(
           saved,
           everyElement(predicate<Offset>((o) =>
               anchors.any((anchor) => (anchor - o).distance < 1e-6))));
 
-      // Flying: from the head back over what has been raised so far.
+      // Flying: from the start on over what has been raised so far.
       final flying = frames.frameAt(2450, perspective: ReplayTeam.red);
       final riding = flying.widgets.whereType<PlacedAbility>().single;
       final raised = [
         for (final point in riding.wallPath!) iconAt(riding) + point,
       ];
-      expect(raised.first, near(projection.toWorld(2000, 800)));
-      expect(raised.last, near(firstStretch.first));
+      expect(iconAt(riding), near(firstStretch.first));
+      expect(raised.last, near(projection.toWorld(2000, 800)));
+
+      final cast = frames.frameAt(1100, perspective: ReplayTeam.red);
+      final early = cast.widgets.whereType<PlacedAbility>().single;
+      expect(iconAt(early), near(projection.toWorld(0, 0)));
+      expect(early.wallPath, isNull);
+      final oneLaid = frames
+          .frameAt(1250, perspective: ReplayTeam.red)
+          .widgets
+          .whereType<PlacedAbility>()
+          .single;
+      expect(iconAt(oneLaid), near(firstStretch.first));
+    });
+
+    test('High Tide through a teleporter: a capture keeps the side it was cast',
+        () {
+      final frames = builder(document(
+        players: harborPlayers,
+        utility: [
+          head(5, 1000)
+            ..['path'] = [
+              [2000, 2000, 0, 100],
+              [2100, 20000, 5000, 100],
+              [3000, 21000, 5000, 100],
+            ],
+          holder(6, 1002)
+            ..['points'] = [
+              for (var x = 400; x <= 2000; x += 200) [x, 0, 100],
+              for (var x = 20200; x <= 21000; x += 200) [x, 5000, 100],
+            ]
+            ..['pointMs'] = [
+              for (var x = 400; x <= 2000; x += 200) 1000 + x ~/ 2,
+              for (var x = 20200; x <= 21000; x += 200) 2100 + (x - 20000),
+            ],
+        ],
+      ));
+      final entering = world([for (var x = 400.0; x <= 2000; x += 200) (x, 0)]);
+      final leaving =
+          world([for (var x = 20200.0; x <= 21000; x += 200) (x, 5000)]);
+      final frame = frames.frameAt(9000, perspective: ReplayTeam.red);
+
+      expect([
+        for (final wall in frame.effects.whereType<ReplayGuidedWall>())
+          wall.points
+      ], [
+        entering,
+        leaving
+      ]);
+      expect(frame.occluders, hasLength(2));
+
+      final placed = frame.abilities.single;
+      Matcher near(Offset point) => predicate<Offset>(
+          (o) => (o - point).distance < 1e-6, 'near $point');
+      expect(iconAt(placed), near(entering.first));
+      final saved = [
+        for (final point in placed.wallPath!) iconAt(placed) + point,
+      ];
+      expect(saved.last, near(entering.last));
+      expect(
+          saved,
+          everyElement(predicate<Offset>((o) =>
+              entering.any((anchor) => (anchor - o).distance < 1e-6))));
     });
 
     test("a Prowler waits at a teleporter's mouth, then shows at its exit", () {
