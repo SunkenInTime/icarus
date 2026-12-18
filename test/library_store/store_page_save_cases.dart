@@ -540,8 +540,9 @@ void main() {
   });
 
   test(
-      'page saves mixed with whole saves, over pages that share ids, always '
-      'read back as the strategy last saved', () async {
+      'page saves mixed with reorders, added, deleted and renamed pages, over '
+      'pages that share ids, always read back as the strategy last saved',
+      () async {
     final random = Random(20261218);
     await serve(_sample());
     final spare = [
@@ -555,7 +556,7 @@ void main() {
           lineups: sharedSpotLineups('spare-$index'),
         ),
     ];
-    for (var step = 0; step < 120; step++) {
+    for (var step = 0; step < 240; step++) {
       final pages = held().pages;
       final page = pages[random.nextInt(pages.length)];
       final other = pages[random.nextInt(pages.length)];
@@ -592,7 +593,34 @@ void main() {
                 utilityData: [...page.utilityData.reversed],
               ),
           };
-      final saved = _withPage(held(), page.id, change);
+      List<StrategyPage> placed(List<StrategyPage> pages) => [
+            for (final (index, page) in pages.indexed)
+              page.placed(sortIndex: index),
+          ];
+      final saved = switch (random.nextInt(12)) {
+        8 => held().copyWith(pages: placed([...pages]..shuffle(random))),
+        9 => held().copyWith(
+            pages: placed([
+              ...pages,
+              page.copyWith(id: 'added-$step', name: 'Added $step'),
+            ]..shuffle(random)),
+          ),
+        10 when pages.length > 2 => held().copyWith(
+            pages: placed([
+              for (final each in pages)
+                if (each.id != page.id) each,
+            ]),
+          ),
+        11 => held().copyWith(
+            pages: [
+              for (final each in pages)
+                each.id == page.id
+                    ? each.placed(name: 'Renamed $step', isAutoNamed: false)
+                    : each,
+            ],
+          ),
+        _ => _withPage(held(), page.id, change),
+      };
       final written = random.nextInt(5) == 0
           ? await library.changePages(saved)
           : await library.savePageOnScreen(saved);
