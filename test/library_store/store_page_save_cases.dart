@@ -624,11 +624,7 @@ void main() {
       final written = random.nextInt(5) == 0
           ? await library.changePages(saved)
           : await library.savePageOnScreen(saved);
-      if (written is LibraryWriteFailed) {
-        expect(strategyDifferences(held(), await _readBack(store)), isEmpty,
-            reason: 'step $step, refused: ${written.error}');
-        continue;
-      }
+      expect(written, isA<LibraryWritten>(), reason: 'step $step');
       expect(
         strategyDifferences(saved, await _readBack(store)),
         isEmpty,

@@ -315,8 +315,7 @@ LibraryRefusal? _dropped(LoadedStrategy strategy, {Set<String>? only}) {
   }
   final seen = <RowKey>{};
   for (final digest in only ?? strategy.pageDigests) {
-    final page = strategy.loadedPage(digest);
-    if (page == null) continue;
+    final page = strategy.loadedPage(digest)!;
     for (final row in [...page.elements.values, ...page.lineupGroups.values]) {
       if (!seen.add(row.key)) {
         return PutWouldDrop(at(row), Dropped.duplicateRow);
