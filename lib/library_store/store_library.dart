@@ -591,51 +591,51 @@ final class StoreLibrary {
     };
   }
 
-  Future<LibraryWrite> renameStrategy(StrategyData stored, String name) =>
-      _changeHeader(
-        stored,
-        RenameStrategy(stored.id, name),
+  Future<StrategyData?> readStrategy(String id) =>
+      SynchronousFuture(strategies.get(id));
+
+  Future<LibraryWrite> renameStrategy(String id, String name) => _changeHeader(
+        id,
+        RenameStrategy(id, name),
         (strategy) => strategy.name = name,
+        (summary) =>
+            summary.filed(name: name, folderPublicId: summary.folderPublicId),
       );
 
-  Future<LibraryWrite> moveStrategy(StrategyData stored, String? folderId) {
+  Future<LibraryWrite> moveStrategy(String id, String? folderId) {
     if (_folderRefusal(folderId) case final refusal?) {
       return Future.value(_failed(refusal));
     }
     return _changeHeader(
-      stored,
-      MoveStrategy(stored.id, folderId),
+      id,
+      MoveStrategy(id, folderId),
       (strategy) => strategy.folderID = folderId,
+      (summary) => summary.filed(name: summary.name, folderPublicId: folderId),
     );
   }
 
   Future<LibraryWrite> _changeHeader(
-    StrategyData stored,
+    String id,
     LibraryChange change,
     void Function(StrategyData strategy) apply,
+    StrategySummary Function(StrategySummary summary) file,
   ) async {
-    if (_heldRefusal(strategies, stored.id, stored) case final refusal?) {
-      return _failed(refusal);
+    if (!summaries.containsKey(id)) {
+      return _failed('the library does not hold the strategy $id');
     }
-    void showing(StrategyData strategy) {
-      apply(strategy);
-      strategies._put(strategy.id, strategy);
-      if (summaries.get(strategy.id) case final summary?) {
-        summaries._put(
-          strategy.id,
-          summary.filed(
-            name: strategy.name,
-            folderPublicId: strategy.folderID,
-          ),
-        );
+    void show() {
+      if (strategies.get(id) case final held?) {
+        apply(held);
+        strategies._put(id, held);
+      }
+      if (summaries.get(id) case final summary?) {
+        summaries._put(id, file(summary));
       }
     }
 
     return _write(
-      show: () => showing(stored),
-      replay: () {
-        if (strategies.get(stored.id) case final restored?) showing(restored);
-      },
+      show: show,
+      replay: show,
       commit: () async => _commitOf(await _store.editLibrary([change])),
     );
   }

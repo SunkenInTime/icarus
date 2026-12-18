@@ -507,7 +507,7 @@ class MoveToCloudNotifier extends Notifier<void> {
           }
         }
       }
-      final found = const LocalLibrary().storedStrategy(localId);
+      final found = await const LocalLibrary().readStrategy(localId);
       if (found == null) return _Outcome.notMoved;
       stored = found;
       cloudId = const Uuid().v4();

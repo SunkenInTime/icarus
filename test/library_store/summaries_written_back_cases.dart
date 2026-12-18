@@ -145,7 +145,7 @@ void main() {
     const library = LocalLibrary();
 
     final renaming = library.renameStrategy(
-      library.storedStrategy('a')!,
+      'a',
       'Renamed',
     );
     firstFrame.complete();
@@ -214,7 +214,7 @@ void main() {
       isA<LibraryWritten>(),
     );
     expect(
-      await library.renameStrategy(strategy, 'A again'),
+      await library.renameStrategy(strategy.id, 'A again'),
       isA<LibraryWritten>(),
     );
     await close(container);
@@ -305,7 +305,7 @@ void main() {
 
     gate.doubtNext = true;
     final renaming = library.renameStrategy(
-      library.storedStrategy('a')!,
+      'a',
       'Renamed',
     );
     firstFrame.complete();

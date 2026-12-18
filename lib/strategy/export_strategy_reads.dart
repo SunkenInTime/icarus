@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus/strategy/strategy_models.dart';
@@ -12,7 +11,7 @@ final class HiveExportReads implements ExportStrategyReads {
 
   @override
   Future<StrategyData?> read(String strategyId) =>
-      SynchronousFuture(const LocalLibrary().storedStrategy(strategyId));
+      const LocalLibrary().readStrategy(strategyId);
 }
 
 final exportStrategyReadsProvider = Provider<ExportStrategyReads>(

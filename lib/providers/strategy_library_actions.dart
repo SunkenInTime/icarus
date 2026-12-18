@@ -260,14 +260,11 @@ class StrategyLibraryActions {
       return const StrategyRenamed();
     }
 
-    const library = LocalLibrary();
-    final strategy = library.storedStrategy(strategyID);
-
-    if (strategy == null) {
+    if (_ref.read(localLibraryViewProvider).strategy(strategyID) == null) {
       log("Strategy with ID $strategyID not found.");
       return const StrategyNotRenamed();
     }
-    (await const LocalLibrary().renameStrategy(strategy, newName)).orThrow();
+    (await const LocalLibrary().renameStrategy(strategyID, newName)).orThrow();
     onRenamed?.call(newName);
     return const StrategyRenamed();
   }
@@ -333,8 +330,8 @@ class StrategyLibraryActions {
       return;
     }
 
-    const library = LocalLibrary();
-    final originalStrategy = library.storedStrategy(strategyID);
+    final originalStrategy =
+        await const LocalLibrary().readStrategy(strategyID);
     if (originalStrategy == null) {
       log("Original strategy with ID $strategyID not found.");
       return;
@@ -510,11 +507,8 @@ class StrategyLibraryActions {
       _ref.invalidate(cloudStrategiesProvider);
       return result;
     }
-    const library = LocalLibrary();
-    final strategy = library.storedStrategy(strategyID);
-
-    if (strategy != null) {
-      (await const LocalLibrary().moveStrategy(strategy, parentID)).orThrow();
+    if (_ref.read(localLibraryViewProvider).strategy(strategyID) != null) {
+      (await const LocalLibrary().moveStrategy(strategyID, parentID)).orThrow();
       return CloudLibraryActionResult.succeeded;
     } else {
       log("Strategy with ID $strategyID not found.");

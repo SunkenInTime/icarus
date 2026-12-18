@@ -227,7 +227,7 @@ void main() {
 
     test('a move into a folder that is not there', () async {
       await refused(() => const LocalLibrary().moveStrategy(
-            const LocalLibrary().storedStrategy('b')!,
+            'b',
             'no-folder',
           ));
     });
@@ -252,9 +252,8 @@ void main() {
 
     test('a rename through a record deleted meanwhile', () async {
       const library = LocalLibrary();
-      final held = library.storedStrategy('a')!;
       (await library.deleteStrategy('a')).orThrow();
-      await refused(() => library.renameStrategy(held, 'Back from the dead'));
+      await refused(() => library.renameStrategy('a', 'Back from the dead'));
     });
 
     test('a restyle through a record replaced meanwhile', () async {
@@ -490,9 +489,7 @@ void main() {
         'a move into a missing folder during an autosave leaves the strategy '
         'where it was, in memory and in the store', () async {
       const library = LocalLibrary();
-      final b = library.storedStrategy('b')!;
-
-      final moving = library.moveStrategy(b, 'no-folder');
+      final moving = library.moveStrategy('b', 'no-folder');
       final saving = library.saveStrategyFields(
         library.storedStrategy('b')!.copyWith(name: 'Saved'),
       );
@@ -515,8 +512,8 @@ void main() {
         ..hold()
         ..failNext = true;
 
-      final first = library.renameStrategy(library.storedStrategy('a')!, 'X');
-      final second = library.renameStrategy(library.storedStrategy('a')!, 'Y');
+      final first = library.renameStrategy('a', 'X');
+      final second = library.renameStrategy('a', 'Y');
       gate.release();
 
       expect(await first, isA<LibraryWriteFailed>());
@@ -538,10 +535,8 @@ void main() {
         ..hold()
         ..failNext = true;
 
-      final renaming =
-          library.renameStrategy(library.storedStrategy('a')!, 'Refused');
-      final moving =
-          library.moveStrategy(library.storedStrategy('a')!, 'folder-1');
+      final renaming = library.renameStrategy('a', 'Refused');
+      final moving = library.moveStrategy('a', 'folder-1');
       gate.release();
 
       expect(await renaming, isA<LibraryWriteFailed>());
@@ -566,8 +561,7 @@ void main() {
         ..hold()
         ..failNext = true;
 
-      final moving =
-          library.moveStrategy(library.storedStrategy('a')!, 'folder-2');
+      final moving = library.moveStrategy('a', 'folder-2');
       final deleting = library.deleteFoldersWithStrategies(
         folderIds: ['folder-2'],
         strategyIds: ['c', 'a'],
@@ -668,13 +662,11 @@ void main() {
         ..hold()
         ..failNext = true;
 
-      final failing = library.renameStrategy(library.storedStrategy('a')!, 'X');
-      final renaming =
-          library.renameStrategy(library.storedStrategy('a')!, 'Y');
+      final failing = library.renameStrategy('a', 'X');
+      final renaming = library.renameStrategy('a', 'Y');
       await gate.releaseOne();
       expect(await failing, isA<LibraryWriteFailed>());
-      final moving =
-          library.moveStrategy(library.storedStrategy('a')!, 'folder-1');
+      final moving = library.moveStrategy('a', 'folder-1');
       gate.release();
 
       expect(await renaming, isA<LibraryWritten>());
@@ -772,11 +764,9 @@ void main() {
     final justA = library.strategyRecords.listenable(keys: ['a'])
       ..addListener(countA);
 
-    (await library.renameStrategy(library.storedStrategy('b')!, 'B2'))
-        .orThrow();
+    (await library.renameStrategy('b', 'B2')).orThrow();
     await pumpEventQueue();
-    (await library.renameStrategy(library.storedStrategy('a')!, 'A2'))
-        .orThrow();
+    (await library.renameStrategy('a', 'A2')).orThrow();
     await pumpEventQueue();
     everything.removeListener(countAll);
     justA.removeListener(countA);

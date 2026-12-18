@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:icarus/const/hive_boxes.dart';
@@ -147,10 +148,10 @@ final class LocalLibrary {
 
   StrategyData? storedStrategy(String id) => strategyRecords.get(id);
 
-  StrategyData? firstStoredWithId(String id) =>
-      strategyRecords.values.where((strategy) => strategy.id == id).firstOrNull;
-
-  bool holdsStrategy(String id) => strategyRecords.containsKey(id);
+  bool holdsStrategy(String id) => switch (source) {
+        LibraryInStore(:final library) => library.summaries.containsKey(id),
+        LibraryNotOpened() || NoLocalLibrary() => false,
+      };
 
   Iterable<StrategyData> get storedStrategies => strategyRecords.values;
 
@@ -199,16 +200,20 @@ final class LocalLibrary {
         LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
       };
 
-  Future<LibraryWrite> renameStrategy(StrategyData stored, String name) =>
+  Future<StrategyData?> readStrategy(String id) => switch (source) {
+        LibraryInStore(:final library) => library.readStrategy(id),
+        LibraryNotOpened() || NoLocalLibrary() => SynchronousFuture(null),
+      };
+
+  Future<LibraryWrite> renameStrategy(String id, String name) =>
       switch (source) {
-        LibraryInStore(:final library) => library.renameStrategy(stored, name),
+        LibraryInStore(:final library) => library.renameStrategy(id, name),
         LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
       };
 
-  Future<LibraryWrite> moveStrategy(StrategyData stored, String? folderId) =>
+  Future<LibraryWrite> moveStrategy(String id, String? folderId) =>
       switch (source) {
-        LibraryInStore(:final library) =>
-          library.moveStrategy(stored, folderId),
+        LibraryInStore(:final library) => library.moveStrategy(id, folderId),
         LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
       };
 

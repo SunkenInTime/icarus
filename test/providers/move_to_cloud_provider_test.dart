@@ -1108,7 +1108,7 @@ void main() {
     final move = mover().moveFolder('f1');
     await untilUploading();
     const library = LocalLibrary();
-    final refiling = library.moveStrategy(library.storedStrategy('s2')!, 'f2');
+    final refiling = library.moveStrategy('s2', 'f2');
     uploads
       ..autoUpload = true
       ..uploadAll();

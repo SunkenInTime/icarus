@@ -239,7 +239,7 @@ class LocalReplayCaptureStore implements ReplayCaptureStore {
     CapturedStrategy strategy,
     CapturedPage page,
   ) async {
-    final stored = _stored(strategy);
+    final stored = await _stored(strategy);
     if (stored == null) return null;
     final pages = [...stored.pages]
       ..sort((a, b) => a.sortIndex.compareTo(b.sortIndex));
@@ -248,7 +248,7 @@ class LocalReplayCaptureStore implements ReplayCaptureStore {
 
   @override
   Future<CapturedStrategy?> find(CapturedStrategy strategy) async {
-    final stored = _stored(strategy);
+    final stored = await _stored(strategy);
     if (stored == null) return null;
     final last = stored.pages.firstWhere(
       (page) => page.id == strategy.lastPageId,
@@ -257,8 +257,8 @@ class LocalReplayCaptureStore implements ReplayCaptureStore {
     return _captured(stored, last);
   }
 
-  StrategyData? _stored(CapturedStrategy strategy) {
-    final stored = const LocalLibrary().storedStrategy(strategy.id);
+  Future<StrategyData?> _stored(CapturedStrategy strategy) async {
+    final stored = await const LocalLibrary().readStrategy(strategy.id);
     return stored?.mapData == strategy.map && stored!.pages.isNotEmpty
         ? stored
         : null;

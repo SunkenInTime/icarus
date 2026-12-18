@@ -330,5 +330,5 @@ final class LocalLibraryView {
       );
 
   Future<StrategyData?> readStrategy(String id) =>
-      SynchronousFuture(_strategyBox.get(id));
+      const LocalLibrary().readStrategy(id);
 }
