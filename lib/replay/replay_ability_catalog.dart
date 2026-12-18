@@ -147,22 +147,29 @@ enum ReplayUtilityKind {
 bool replayWallHolder(String classPath) =>
     replayAssetName(classPath) == 'GameObject_Mage_Q_WallManager';
 
-List<List<ReplayVector>> replayWallStretches(List<ReplayVector> points) {
+List<List<ReplayVector>> replayWallStretches(
+  List<ReplayVector> points,
+  Ability shape,
+) {
   final stretches = <List<ReplayVector>>[];
+  var pathCm = 0.0;
   ReplayVector? last;
   for (final point in points) {
-    if (last == null ||
-        Offset(point.x - last.x, point.y - last.y).distance >
-            replayTeleportJumpCm) {
-      stretches.add([]);
-    }
+    final stepCm =
+        last == null ? 0.0 : Offset(point.x - last.x, point.y - last.y).distance;
+    if (last == null || stepCm > replayTeleportJumpCm) stretches.add([]);
     stretches.last.add(point);
+    pathCm += stepCm;
     last = point;
   }
-  return stretches;
+  final longerThanTheWall = shape is SquareAbility &&
+      pathCm >
+          shape.height / AgentData.inGameMeters * 100 * _wallPathSlack;
+  return longerThanTheWall ? stretches : [points];
 }
 
 const replayTeleportJumpCm = 1800.0;
+const _wallPathSlack = 1.25;
 
 class ReplayAbilityEntry {
   const ReplayAbilityEntry._(
@@ -338,7 +345,7 @@ class _FromStart extends _Placement {
             : utility.positionAt(timeMs);
     final start = projection.toWorld(startPoint.x, startPoint.y);
     final endPoint =
-        points.isEmpty ? null : replayWallStretches(points).first.last;
+        points.isEmpty ? null : replayWallStretches(points, shape).first.last;
     final end =
         endPoint == null ? null : projection.toWorld(endPoint.x, endPoint.y);
 

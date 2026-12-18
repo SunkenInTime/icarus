@@ -373,7 +373,7 @@ class ReplayFrameBuilder {
   ) {
     final shape = entry.ability.abilityData;
     if (shape is! SquareAbility) return const [];
-    final stretches = replayWallStretches(utility.points);
+    final stretches = replayWallStretches(utility.points, shape);
     if (stretches.length < 2) return const [];
     Offset world(ReplayVector point) => projection.toWorld(point.x, point.y);
     final start = world(stretches.first.first);

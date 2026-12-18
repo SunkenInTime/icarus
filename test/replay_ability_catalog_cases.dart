@@ -245,7 +245,7 @@ void main() {
 
   testWidgets("Neon's Fast Lane runs from its first tunnel point to its last",
       (tester) async {
-    // c8989335 (Split), the tunnel at 57646 ms, all 28 of its points.
+    // c8989335 (Split), the tunnel at 57646 ms.
     final projection = ReplayMapProjection.forMap(MapValue.split);
     const start = ReplayVector(6081, -4858, 210);
     const end = ReplayVector(6399, -8218, 170);
@@ -255,7 +255,7 @@ void main() {
         'GameObject_Sprinter_4_Tunnel_C',
         position: start,
         yaw: 275.4,
-        points: [for (var i = 0; i <= 27; i++) start.lerp(end, i / 27)],
+        points: const [start, ReplayVector(6093, -4983, 210), end],
       ),
       projection,
     );

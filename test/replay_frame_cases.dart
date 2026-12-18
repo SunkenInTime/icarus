@@ -964,11 +964,8 @@ void main() {
           everyElement(closeTo(0.5, 1e-9)));
     });
 
-    test('a wall in one stretch is drawn whole', () {
-      final points = [
-        ...entering,
-        for (var x = 3250.0; x <= 6000; x += 250) (x, 0.0),
-      ];
+    test('a wall with a gap, but no longer than itself, is drawn whole', () {
+      final points = [...entering, (5000.0, 0.0)];
       final frame = builder(viperWall(points))
           .frameAt(2000, perspective: ReplayTeam.red);
       expect(frame.wallsInPieces, isEmpty);
