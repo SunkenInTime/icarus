@@ -749,6 +749,14 @@ void main() {
               .distance,
           lessThan(1e-6));
 
+      final outBeforeItsWall =
+          frames.frameAt(2150, perspective: ReplayTeam.red).abilities.single;
+      expect(
+          (iconAt(outBeforeItsWall) - projection.toWorld(20000, 5000))
+              .distance,
+          lessThan(1000));
+      expect(outBeforeItsWall.wallPath, isEmpty);
+
       final built = frames.frameAt(9000, perspective: ReplayTeam.red);
       expect([
         for (final wall in built.effects.whereType<ReplayGuidedWall>())

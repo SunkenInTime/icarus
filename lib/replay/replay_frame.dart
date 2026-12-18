@@ -323,6 +323,7 @@ class ReplayFrameBuilder {
     int index,
     int timeMs, {
     bool sinceTeleport = false,
+    ReplayVector? runningHead,
   }) {
     final holder = _wallHolders[index];
     if (holder == null) return const [];
@@ -341,6 +342,13 @@ class ReplayFrameBuilder {
       if (last == null || gap > _wallGap) runs.add([]);
       runs.last.add(projection.toWorld(at.x, at.y));
       last = at;
+    }
+    if (sinceTeleport &&
+        runningHead != null &&
+        last != null &&
+        Offset(runningHead.x - last.x, runningHead.y - last.y).distance >
+            replayTeleportJumpCm) {
+      return const [];
     }
     return [
       for (final run in runs)
@@ -663,9 +671,9 @@ class ReplayFrameBuilder {
         // wall ends, which can be short of the head: past the last anchor
         // the head ran on inside geometry or under the floor.
         final headEndMs = utility.endMs;
-        final shift = headEndMs != null && shownAt >= headEndMs
-            ? wallRuns.last.last - centre
-            : Offset.zero;
+        final headStopped = headEndMs != null && shownAt >= headEndMs;
+        final shift =
+            headStopped ? wallRuns.last.last - centre : Offset.zero;
         centre += shift;
         ability = PlacedAbility(
           data: ability.data,
@@ -674,7 +682,9 @@ class ReplayFrameBuilder {
           isAlly: ability.isAlly,
           rotation: ability.rotation,
           wallPath: _savedWall(
-              centre, _wallRuns(i, shownAt, sinceTeleport: true)),
+              centre,
+              _wallRuns(i, shownAt,
+                  sinceTeleport: true, runningHead: headStopped ? null : at)),
         );
       }
       final pieces = entry.kind == ReplayUtilityKind.wall
