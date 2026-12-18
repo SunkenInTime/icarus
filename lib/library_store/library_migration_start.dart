@@ -86,10 +86,13 @@ Future<Future<LibraryStoreOpened>?> openLibraryOnStore(
   final opening = await move();
   if (opening != null) {
     notifier.attachAfterReopen((store) async {
-      if (await _serve(container, tryAgain, tries, firstFrame, from: store)
-          is LibraryServedFromStore) {
-        await bringUpToDate();
-        servedAgain();
+      switch (
+          await _serve(container, tryAgain, tries, firstFrame, from: store)) {
+        case LibraryServedFromStore():
+          await bringUpToDate();
+          servedAgain();
+        case LibraryNotServed(:final why):
+          throw StateError(why);
       }
     });
     await _serve(container, tryAgain, tries, firstFrame);
