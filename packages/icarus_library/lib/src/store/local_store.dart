@@ -54,12 +54,8 @@ extension _LocalStore on LibraryStore {
   ) async {
     final strategyPublicId = header.publicId;
     final digest = strategy.digest;
-    switch ((strategy.written, _writesAt)) {
-      case (WrittenAt(:final version), final int writes) when version == writes:
-      case (WrittenNotRecorded(), null):
-        break;
-      case (final written, _):
-        return Refused(WrittenAtAnotherVersion(strategyPublicId, written));
+    if (_writtenElsewhere(strategy, strategyPublicId) case final refusal?) {
+      return Refused(refusal);
     }
     for (final op in asked) {
       if (await _loadPages(strategy, _pagesFor(op, strategy))
@@ -68,7 +64,9 @@ extension _LocalStore on LibraryStore {
       }
     }
     final StrategySummary before;
-    switch (await _summaryFor(strategy)) {
+    switch (await (strategy.draft
+        ? _draftSummaryFor(strategy)
+        : _summaryFor(strategy))) {
       case _RebuiltSummary(summary: final found):
         before = found;
       case _HeaderUnreadable(:final row):
@@ -198,7 +196,7 @@ extension _LocalStore on LibraryStore {
       );
     }
     final summaryAfter = summary;
-    changes.add(_PutSummary(digest, summaryAfter));
+    if (!strategy.draft) changes.add(_PutSummary(digest, summaryAfter));
     final writtenAnswers = {
       for (final each in committed) each.change.opId: ChangeWritten(each),
     };
@@ -208,20 +206,43 @@ extension _LocalStore on LibraryStore {
           ..drop(step.removed)
           ..take(step.writes);
       }
-      _summaries[digest] = summaryAfter;
-      _unsaved.remove(digest);
+      if (strategy.draft) {
+        _draftSummaries[digest] = summaryAfter;
+      } else {
+        _summaries[digest] = summaryAfter;
+        _unsaved.remove(digest);
+      }
       return List<ChangeAnswer>.unmodifiable([
         for (final op in asked)
           ?(writtenAnswers[op.opId] ?? alreadyStored[op.opId]),
       ]);
     });
     if (result case Saved()) {
-      for (final each in committed) {
-        _emit(each.change);
+      for (final Committed(:change) in committed) {
+        _emit(
+          strategy.draft
+              ? DraftEdited(
+                  strategyPublicId: strategyPublicId,
+                  opId: change.opId,
+                  writes: change.writes,
+                  removed: change.removed,
+                )
+              : change,
+        );
       }
     }
     return result;
   }
+
+  WrittenAtAnotherVersion? _writtenElsewhere(
+    LoadedStrategy strategy,
+    String strategyPublicId,
+  ) => switch ((strategy.written, _writesAt)) {
+    (WrittenAt(:final version), final int writes) when version == writes =>
+      null,
+    (WrittenNotRecorded(), null) => null,
+    (final written, _) => WrittenAtAnotherVersion(strategyPublicId, written),
+  };
 
   Future<TrashPurged> _purgeTrash() async {
     if (_settle() case StorageFailed(:final failure)) return NotSaved(failure);

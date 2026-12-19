@@ -8,6 +8,7 @@ import 'package:icarus/library_rows/folder_as_row.dart';
 import 'package:icarus/library_rows/strategy_as_rows.dart';
 import 'package:icarus/library_store/hive_naming.dart';
 import 'package:icarus/library_store/library_migration.dart';
+import 'package:icarus/library_store/store_pictures.dart' as store_pictures;
 import 'package:icarus/library_store/stored_strategy.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/library_records.dart';
@@ -129,6 +130,7 @@ final class _Trash {
     this.listed,
     this.elementIds,
     this.groupIds,
+    this.pictures,
   );
 
   factory _Trash.of(StrategyRowSet rows, StrategySummary listed) {
@@ -150,16 +152,32 @@ final class _Trash {
         for (final row in rows.lineupGroups)
           if (ids.contains(row.pagePublicId)) row.publicId,
       },
+      _picturesOn(rows, ids),
     );
   }
 
-  static const none = _Trash([], [], null, {}, {});
+  static Set<String>? _picturesOn(StrategyRowSet rows, Set<String> pageIds) {
+    final pictures = <String>{};
+    for (final page in pageIds) {
+      final onPage = store_pictures.picturesOfRows(
+        page,
+        rows.elementsOn(page),
+        rows.lineupGroupsOn(page),
+      );
+      if (onPage == null) return null;
+      pictures.addAll(onPage);
+    }
+    return pictures;
+  }
+
+  static const none = _Trash([], [], null, {}, {}, {});
 
   final List<PageRow> pages;
   final List<PageSettingsRow> settings;
   final StrategySummary? listed;
   final Set<String> elementIds;
   final Set<String> groupIds;
+  final Set<String>? pictures;
 
   StrategyRowSet without(StrategyRowSet rows) {
     if (pages.isEmpty) return rows;
@@ -807,6 +825,16 @@ final class StoreLibrary {
       StrategyRowsMade(:final rows) =>
         _putRows(rows, writtenAt: strategy.versionNumber),
     };
+  }
+
+  Future<Set<String>?> picturesKeptAside(String id) {
+    final trashed = (_trashed[id] ?? _Trash.none).pictures;
+    if (trashed == null || !_store.hasDraft(id)) {
+      return SynchronousFuture(trashed);
+    }
+    return store_pictures.picturesInDraft(_store, id).then(
+          (drafted) => drafted == null ? null : {...trashed, ...drafted},
+        );
   }
 
   Future<StrategyData?> readStrategy(String id) {

@@ -69,6 +69,7 @@ final class LoadedStrategy {
     required Map<String, PageSettingsRow> settings,
     required Map<String, UnplacedRow> unplaced,
     required Iterable<StoreName> names,
+    this.draft = false,
   }) {
     _pages.addAll(pages);
     _settings.addAll(settings);
@@ -94,6 +95,7 @@ final class LoadedStrategy {
   }
 
   final String digest;
+  final bool draft;
   Keeping keeping = Keeping.here;
   StrategyWritten written = const WrittenNotRecorded();
   StrategyHeader header;
@@ -189,7 +191,9 @@ final class LoadedStrategy {
   final _contentPages = <String>{};
   final _loaded = <String, LoadedPage>{};
 
-  String get area => StrategyArea(digest).name;
+  StrategyArea get place => draft ? DraftArea(digest) : StrategyArea(digest);
+
+  String get area => place.name;
 
   StoredRowRef refOf(String name) => StoredRowRef(area, name);
 

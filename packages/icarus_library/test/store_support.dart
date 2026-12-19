@@ -567,14 +567,17 @@ final moveJett = everyOpType()['element.patch']!;
 
 Future<StrategyRowSet> rowsIn(
   LibraryStore store,
-  String strategyPublicId,
-) async {
-  final content = strategyOf(await store.readStrategy(strategyPublicId));
+  String strategyPublicId, {
+  bool draft = false,
+}) async {
+  final content = strategyOf(
+    await store.readStrategy(strategyPublicId, draft: draft),
+  );
   final elements = <ElementRow>[];
   final groups = <LineupGroupRow>[];
   for (final page in content.pages) {
     final onPage = pageOf(
-      await store.readPage(strategyPublicId, page.publicId),
+      await store.readPage(strategyPublicId, page.publicId, draft: draft),
     );
     elements.addAll(onPage.elements);
     groups.addAll(onPage.lineupGroups);

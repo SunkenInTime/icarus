@@ -28,6 +28,7 @@ import 'package:icarus_library/icarus_library.dart'
         CloudStrategy,
         ContentNotRead,
         ContentShown,
+        DraftEdited,
         Found,
         InUnreadableStrategy,
         LibraryEdited,
@@ -424,6 +425,7 @@ final class StoreDrawSource implements EditorDrawSource {
           id == strategyPublicId,
         LibraryEdited(:final summaries) =>
           summaries.any((summary) => summary.publicId == strategyPublicId),
+        DraftEdited() => false,
       };
 
   void _drawSoon() {

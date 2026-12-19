@@ -700,7 +700,7 @@ final class CloudSender implements LiveResults {
             edited(strategyPublicId);
           case LibraryEdited(:final summaries):
             _libraryEdited(summaries);
-          case StrategyRefused() || StoredResultsDropped():
+          case StrategyRefused() || StoredResultsDropped() || DraftEdited():
             break;
           case StrategyRefreshed() || StoredTrashUnreadable():
             wake();

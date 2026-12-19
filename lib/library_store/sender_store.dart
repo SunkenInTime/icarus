@@ -304,7 +304,10 @@ base class SenderStore {
         report(StoredResultsDroppedReport(strategyPublicId, change));
       case StoredTrashUnreadable(:final strategyPublicId):
         report(StoredTrashUnreadableReport(strategyPublicId, change));
-      case StrategyEdited() || StrategyRefreshed() || LibraryEdited():
+      case StrategyEdited() ||
+            StrategyRefreshed() ||
+            LibraryEdited() ||
+            DraftEdited():
         break;
     }
   }

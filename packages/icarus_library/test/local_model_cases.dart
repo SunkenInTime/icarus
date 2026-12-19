@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:icarus_library/icarus_library.dart';
 import 'package:icarus_library/src/page_copy.dart';
+import 'package:icarus_library/src/store/layout.dart' show draftArea;
 import 'package:test/test.dart';
 
 import 'local_ops_cases.dart' show Clock, openLocal, version;
@@ -293,11 +294,14 @@ StrategyRowSet _liveOf(StrategyRowSet rows) {
 }
 
 void _expectOnlyTrashedPagesMarkedDeleted(MemoryStorage storage, String at) {
-  for (final MapEntry(:key, :value) in storage.contents[sampleArea]!.entries) {
-    if (!key.contains('/')) continue;
-    final row = jsonDecode(value) as Map<String, Object?>;
-    if (row['deleted'] == true) {
-      expect(key, startsWith('page/'), reason: '$at: $key is marked deleted');
+  for (final area in [sampleArea, draftArea(strategyId)]) {
+    for (final MapEntry(:key, :value)
+        in (storage.contents[area] ?? const {}).entries) {
+      if (!key.contains('/')) continue;
+      final row = jsonDecode(value) as Map<String, Object?>;
+      if (row['deleted'] == true) {
+        expect(key, startsWith('page/'), reason: '$at: $key is marked deleted');
+      }
     }
   }
 }
@@ -305,9 +309,64 @@ void _expectOnlyTrashedPagesMarkedDeleted(MemoryStorage storage, String at) {
 typedef _Step = ({List<StrategyOp> ops, void Function(_Model model) expected});
 
 final class _Run {
-  _Run(this.seed) : random = Random(seed);
+  _Run(this.seed, {this.drafts = false}) : random = Random(seed);
 
   final int seed;
+  final bool drafts;
+  _Model? saved;
+  Map<String, String>? savedRows;
+  String? savedSummary;
+  bool touched = false;
+  int made = 0;
+  int saves = 0;
+  int discards = 0;
+  int stops = 0;
+  int opsOnDraft = 0;
+
+  bool get drafting => saved != null;
+
+  _Model get onDisk => saved ?? model;
+
+  String? get _summaryOnDisk =>
+      storage.contents['library']![summaryName(strategyId)];
+
+  void _noteSaved() {
+    saved = model.copy();
+    savedRows = {...storage.contents[sampleArea]!};
+    savedSummary = _summaryOnDisk;
+    touched = false;
+  }
+
+  Future<void> draftStep(String at, int roll) async {
+    switch (roll) {
+      case 0 when drafting:
+        final wrote = switch (await store.saveDraft(strategyId)) {
+          Saved() => true,
+          NothingToSave() => false,
+          final other => fail('$at: ${describeSaving(other)}'),
+        };
+        expect(wrote, touched, reason: '$at, a save writes when edited');
+        _noteSaved();
+        saves++;
+      case 1 when drafting:
+        savedValue(await store.discardDraft(strategyId));
+        model = saved!;
+        saved = null;
+        discards++;
+      case 2 when drafting:
+        await store.close();
+        store = await openLocal(MemoryEngine(storage), clock: clock.call);
+        expect(store.hasDraft(strategyId), isTrue, reason: at);
+        stops++;
+      case _ when !drafting:
+        savedValue(await store.makeDraft(strategyId));
+        _noteSaved();
+        made++;
+      case _:
+        break;
+    }
+  }
+
   final Random random;
   final clock = Clock();
   final storage = MemoryStorage();
@@ -720,7 +779,7 @@ final class _Run {
       ),
     ]) {
       expect(
-        await store.commit(strategyId, op),
+        await store.commit(strategyId, op, draft: drafting),
         isA<Refused<Committed, CommitRefusal>>(),
         reason: '$at: ${op.opId}',
       );
@@ -731,34 +790,61 @@ final class _Run {
   Future<void> daysPass(String at) async {
     await store.close();
     clock.now = clock.now.add(Duration(days: 1 + random.nextInt(25)));
-    final trashed = model.trash.length;
-    model.daysPassed(clock.now);
+    final trashed = onDisk.trash.length;
+    onDisk.daysPassed(clock.now);
     store = await openLocal(MemoryEngine(storage), clock: clock.call);
     switch (await store.purgeExpiredTrash()) {
       case Saved(:final value):
-        expect(value, trashed - model.trash.length, reason: at);
+        expect(value, trashed - onDisk.trash.length, reason: at);
         purged += value;
+        if (drafting) {
+          savedRows = {...storage.contents[sampleArea]!};
+          savedSummary = _summaryOnDisk;
+          touched = true;
+        }
       case NothingToSave():
-        expect(model.trash.length, trashed, reason: at);
+        expect(onDisk.trash.length, trashed, reason: at);
       case final other:
         fail('$at: ${describeSaving(other)}');
     }
   }
 
   Future<void> check(String at) async {
-    rows = await rowsIn(store, strategyId);
+    rows = await rowsIn(store, strategyId, draft: drafting);
     expect(_viewOf(rows), model.view(), reason: '$at, as the store holds it');
+    final kept = drafting ? await rowsIn(store, strategyId) : rows;
+    if (drafting) {
+      expect(_viewOf(kept), saved!.view(), reason: '$at, under the draft');
+      expect(
+        storage.contents[sampleArea],
+        savedRows,
+        reason: '$at, saved rows',
+      );
+      expect(_summaryOnDisk, savedSummary, reason: '$at, saved summary');
+      expect(
+        await store.draftStanding(strategyId),
+        isA<Done<DraftStanding>>().having(
+          (done) => done.value,
+          'standing',
+          touched ? DraftStanding.differs : DraftStanding.same,
+        ),
+        reason: at,
+      );
+    } else {
+      expect(store.hasDraft(strategyId), isFalse, reason: at);
+      expect(storage.contents.keys, isNot(contains(draftArea(strategyId))));
+    }
     final summary = store.summaryOf(strategyId)!;
-    expect(summary.pageCount, model.live.length, reason: at);
+    expect(summary.pageCount, onDisk.live.length, reason: at);
     expect(
       summary.itemCount,
-      model.live.fold<int>(0, (sum, page) => sum + page.elements.length),
+      onDisk.live.fold<int>(0, (sum, page) => sum + page.elements.length),
       reason: at,
     );
     _expectOnlyTrashedPagesMarkedDeleted(storage, at);
 
     final before = editable(storage.contents);
-    final live = _liveOf(rows);
+    final live = _liveOf(kept);
     expect(
       await store.putStrategy(live, writtenAt: version),
       isA<NothingToSave<LibraryEdited, LibraryRefusal>>(),
@@ -787,7 +873,7 @@ final class _Run {
       clock: clock.call,
     );
     expect(
-      _viewOf(await rowsIn(reopened, strategyId)),
+      _viewOf(await rowsIn(reopened, strategyId, draft: drafting)),
       model.view(),
       reason: '$at, read from disk',
     );
@@ -798,6 +884,42 @@ final class _Run {
       reason: '$at, the stored summary',
     );
     await reopened.close();
+    if (drafting) {
+      final saving = MemoryStorage(storage.contents);
+      final branch = await openLocal(MemoryEngine(saving), clock: clock.call);
+      await branch.saveDraft(strategyId);
+      expect(
+        _viewOf(await rowsIn(branch, strategyId)),
+        model.view(),
+        reason: '$at, saved after a stop',
+      );
+      expect(
+        saving.contents[sampleArea],
+        saving.contents[draftArea(strategyId)],
+        reason: '$at, saved after a stop',
+      );
+      await branch.unload(strategyId);
+      expect(
+        await branch.rebuildSummary(strategyId),
+        isA<NothingToSave<StrategySummary, CommitRefusal>>(),
+        reason: '$at, the summary a save after a stop stored',
+      );
+      savedValue(await branch.discardDraft(strategyId));
+      expect(saving.contents.keys, isNot(contains(draftArea(strategyId))));
+      await branch.close();
+
+      final dropping = MemoryStorage(storage.contents);
+      final other = await openLocal(MemoryEngine(dropping), clock: clock.call);
+      savedValue(await other.discardDraft(strategyId));
+      expect(dropping.contents[sampleArea], savedRows, reason: at);
+      expect(dropping.contents.keys, isNot(contains(draftArea(strategyId))));
+      expect(
+        _viewOf(await rowsIn(other, strategyId)),
+        saved!.view(),
+        reason: '$at, discarded after a stop',
+      );
+      await other.close();
+    }
 
     for (final id in model.trash.keys) {
       final branch = await openLocal(
@@ -807,11 +929,12 @@ final class _Run {
       final restored = await branch.commit(
         strategyId,
         PageRestoreOp(opId: '$at-restore-$id', pagePublicId: id),
+        draft: drafting,
       );
       if (model.restorable(id, clock.now)) {
         savedValue(restored);
         expect(
-          _viewOf(await rowsIn(branch, strategyId)),
+          _viewOf(await rowsIn(branch, strategyId, draft: drafting)),
           (model.copy()..restore(id)).view(),
           reason: '$at, $id restored',
         );
@@ -823,7 +946,7 @@ final class _Run {
           reason: '$at, $id restored after its time',
         );
         expect(
-          _viewOf(await rowsIn(branch, strategyId)),
+          _viewOf(await rowsIn(branch, strategyId, draft: drafting)),
           model.view(),
           reason: '$at, $id not restored',
         );
@@ -854,11 +977,23 @@ final class _Run {
         await check('$at, after days passed');
         continue;
       }
+      if (drafts && random.nextInt(5) == 0) {
+        final roll = random.nextInt(4);
+        await draftStep(at, roll);
+        await check('$at, draft step $roll');
+        continue;
+      }
       final next = step('s$seed-$index');
       if (next == null) continue;
-      final result = await store.commitAll(strategyId, next.ops);
+      final result = await store.commitAll(
+        strategyId,
+        next.ops,
+        draft: drafting,
+      );
       switch (result) {
         case Saved() || NothingToSave():
+          if (result is Saved) touched = true;
+          if (drafting) opsOnDraft += next.ops.length;
           next.expected(model);
           opsTaken += next.ops.length;
           kinds.addAll(next.ops.map((op) => op.type.name));
@@ -911,7 +1046,53 @@ Future<void> _runSeeds(int seeds, int steps) async {
   expect(purged, greaterThan(0));
 }
 
+Future<void> _runDraftSeeds(int seeds, int steps) async {
+  var made = 0;
+  var saves = 0;
+  var discards = 0;
+  var stops = 0;
+  var onDraft = 0;
+  var ops = 0;
+  for (var seed = 1; seed <= seeds; seed++) {
+    final run = _Run(seed, drafts: true);
+    await run.run(steps);
+    made += run.made;
+    saves += run.saves;
+    discards += run.discards;
+    stops += run.stops;
+    onDraft += run.opsOnDraft;
+    ops += run.opsTaken;
+  }
+  stdout.writeln(
+    '$seeds seeds with drafts: $ops ops taken, $onDraft of them on a draft, '
+    '$made drafts made, $saves saved, $discards discarded, $stops stops '
+    'with a draft open',
+  );
+  expect(onDraft, greaterThan(seeds * steps ~/ 8));
+  expect(ops - onDraft, greaterThan(seeds * steps ~/ 8));
+  for (final count in [made, saves, discards, stops]) {
+    expect(count, greaterThan(seeds));
+  }
+}
+
 void main() {
+  test(
+    'smoke: the same runs with a draft made, edited, saved, discarded and '
+    'left by a stop along the way: the saved strategy never changes under '
+    'a draft, a save leaves it as the draft, a discard as it was',
+    () => _runDraftSeeds(12, 90),
+  );
+
+  test(
+    'the same with drafts over many seeds',
+    () => _runDraftSeeds(
+      int.tryParse(Platform.environment['LOCAL_MODEL_SEEDS'] ?? '') ?? 300,
+      140,
+    ),
+    timeout: const Timeout(Duration(minutes: 30)),
+    tags: 'stress',
+  );
+
   test(
     'smoke: random runs of every op type on a local strategy read back as '
     'the model, save whole with nothing written, leave no row marked '

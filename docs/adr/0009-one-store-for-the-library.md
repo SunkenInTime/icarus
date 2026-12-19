@@ -71,6 +71,30 @@ stay the canonical JSON the server and .ica files already hold.
     store was opened with (`writesAt`, the app's `Settings.versionNumber`).
     Opening a strategy written by an older version does not write that row;
     its next save does.
+- A local strategy can have a draft: a second copy of its rows in an area of
+  its own (`d/<digest>`, beside the strategy's `s/<digest>`), with the same
+  ids. Nothing in the app makes one yet
+  ([#1177](https://github.com/SunkenInTime/icarus/issues/1177), for "Don't
+  save" with Autosave off).
+  - `makeDraft` copies the rows as stored, without reading them into items.
+    `commit(..., draft: true)` and the reads with `draft: true` work on the
+    copy. The strategy's own rows and its listed summary do not change, and
+    a draft edit is announced as `DraftEdited`, not `StrategyEdited`.
+  - `saveDraft` makes the strategy's rows equal the draft's in one commit,
+    writing only the rows that differ, and keeps the draft. `discardDraft`
+    removes the draft and never writes the strategy.
+  - A draft is found when the store opens (`hasDraft`), so one left by a
+    stop is still there. `draftStanding` says whether it differs from the
+    strategy.
+  - Removing the strategy removes its draft. A rename or a move from the
+    library is written to the draft too, so a later save does not undo it.
+  - A draft takes an op only at the version it was made at, like the
+    strategy. A draft from another version still saves and discards.
+  - Opening a local strategy deletes the picture files nothing uses. A
+    picture on a trashed page or in the draft counts as used, and if those
+    cannot be read no file is deleted.
+  - A build from before the draft never lists `d/` areas, so it neither reads
+    nor writes one.
 - The Hive boxes shipped builds wrote are copied into the store once and then
   never written or read again. An older build installed over this one sees
   the library as it was at the copy, and its edits do not come back.
