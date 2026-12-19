@@ -206,7 +206,7 @@ final class StoreDrawSource implements EditorDrawSource {
     if (strategyPublicId == null) {
       throw StateError('No cloud strategy is open.');
     }
-    if (reader == null) await _draw();
+    if (reader == null && !_listed(pagePublicId)) await _draw();
     return switch (await _storePage(strategyPublicId, pagePublicId)) {
       _PageFound(:final page) => page,
       _PageNotThere() => throw StateError(
@@ -215,6 +215,11 @@ final class StoreDrawSource implements EditorDrawSource {
           'Page $pagePublicId was read from a store that has stopped.'),
     };
   }
+
+  bool _listed(String pagePublicId) =>
+      _host.drawn.valueOrNull?.pages
+          .any((page) => page.publicId == pagePublicId) ??
+      false;
 
   @override
   Future<RemotePageSnapshot?> setActivePage(
