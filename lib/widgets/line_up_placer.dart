@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/widgets/draggable_widgets/ability/ability_look.dart';
+import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/line_provider.dart';
@@ -112,6 +114,11 @@ class _LineupPositionWidgetState extends ConsumerState<LineupPositionWidget> {
               isAttack: ref.read(mapProvider).isAttack,
             ),
             isAlly: ref.read(teamProvider),
+            visualState: placedAbilityLook(
+              info,
+              ref.read(appPreferencesProvider),
+              isLanding: true,
+            ),
           );
         }
 

@@ -18,6 +18,7 @@ import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/services/analytics_service.dart';
 import 'package:icarus/services/discord_presence_service.dart';
+import 'package:icarus/widgets/ability_look_settings_section.dart';
 import 'package:icarus/widgets/map_theme_settings_section.dart';
 import 'package:icarus/widgets/profile_settings_section.dart';
 import 'package:icarus/widgets/settings_scope_card.dart';
@@ -38,6 +39,7 @@ enum _SettingsSection {
   profile,
   globalLanguage,
   globalDefaults,
+  globalAbilityLook,
   globalSaving,
   globalMapVisibility,
   globalPrivacy,
@@ -224,6 +226,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
         return _SettingsMode.profile;
       case _SettingsSection.globalLanguage:
       case _SettingsSection.globalDefaults:
+      case _SettingsSection.globalAbilityLook:
       case _SettingsSection.globalSaving:
       case _SettingsSection.globalMapVisibility:
       case _SettingsSection.globalPrivacy:
@@ -536,6 +539,10 @@ class _GlobalSettingsSections extends ConsumerWidget {
               ),
             ],
           ),
+        ),
+        const SizedBox(height: 28),
+        AbilityLookSettingsSection(
+          key: sectionKeys[_SettingsSection.globalAbilityLook],
         ),
         if (showsMapTheme) ...[
           const SizedBox(height: 28),
@@ -1372,6 +1379,11 @@ class _SettingsNavigationRail extends ConsumerWidget {
             _SettingsSection.globalDefaults,
             LucideIcons.wandSparkles,
             l10n.settingsNavDefaults,
+          ),
+          item(
+            _SettingsSection.globalAbilityLook,
+            LucideIcons.shapes,
+            l10n.settingsNavAbilityLook,
           ),
           if (!strategyOpen) mapTheme,
           if (allowsLocalLibrary)

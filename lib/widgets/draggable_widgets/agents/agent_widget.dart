@@ -1,3 +1,5 @@
+import 'package:icarus/widgets/draggable_widgets/ability/ability_look.dart';
+import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/ability_widget_factory.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -651,6 +653,12 @@ class _AgentAbilityContextMenuButtonState
             id: null,
             isAlly: widget.isAlly,
             mapScale: widget.mapScale,
+            visualState: placedAbilityLook(
+              ability,
+              ref.watch(appPreferencesProvider),
+              isLanding: ref.watch(interactionStateProvider) ==
+                  InteractionState.lineUpPlacing,
+            ),
           ),
         ),
       ),

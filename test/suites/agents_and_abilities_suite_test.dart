@@ -3,6 +3,7 @@ import 'suite_isolation.dart';
 import '../ability_anchor_scaling_cases.dart' as c_0;
 import '../ability_bar_lineup_state_cases.dart' as c_1;
 import '../ability_bar_returns_cases.dart' as c_2;
+import '../ability_look_cases.dart' as c_3;
 import '../ability_visibility_widgets_cases.dart' as c_4;
 import '../ability_vision_cone_cases.dart' as c_5;
 import '../ability_visual_state_cases.dart' as c_6;
@@ -38,6 +39,7 @@ void main() {
   suiteGroup('ability_anchor_scaling', c_0.main);
   suiteGroup('ability_bar_lineup_state', c_1.main);
   suiteGroup('ability_bar_returns', c_2.main);
+  suiteGroup('ability_look', c_3.main);
   suiteGroup('ability_visibility_widgets', c_4.main);
   suiteGroup('ability_vision_cone', c_5.main);
   suiteGroup('ability_visual_state', c_6.main);

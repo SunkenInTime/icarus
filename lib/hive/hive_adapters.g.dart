@@ -1134,13 +1134,15 @@ class AppPreferencesAdapter extends TypeAdapter<AppPreferences> {
       includeVideoCaptions: fields[27] == null ? false : fields[27] as bool,
       canvasSelectionHintSeen: fields[23] == null ? false : fields[23] as bool,
       languageCode: fields[28] as String?,
+      abilityLookHiddenParts: (fields[29] as List?)?.cast<String>(),
+      abilityLookExceptions: (fields[30] as Map?)?.cast<String, String>(),
     );
   }
 
   @override
   void write(BinaryWriter writer, AppPreferences obj) {
     writer
-      ..writeByte(28)
+      ..writeByte(30)
       ..writeByte(0)
       ..write(obj.defaultThemeProfileIdForNewStrategies)
       ..writeByte(1)
@@ -1196,7 +1198,11 @@ class AppPreferencesAdapter extends TypeAdapter<AppPreferences> {
       ..writeByte(27)
       ..write(obj.includeVideoCaptions)
       ..writeByte(28)
-      ..write(obj.languageCode);
+      ..write(obj.languageCode)
+      ..writeByte(29)
+      ..write(obj.abilityLookHiddenParts)
+      ..writeByte(30)
+      ..write(obj.abilityLookExceptions);
   }
 
   @override
