@@ -131,7 +131,7 @@ final class _Trash {
     this.groupIds,
   );
 
-  factory _Trash.of(StrategyRowSet rows) {
+  factory _Trash.of(StrategyRowSet rows, StrategySummary listed) {
     final pages = [...rows.pages.whereType<TrashedPage>()];
     if (pages.isEmpty) return none;
     final ids = {for (final page in pages) page.publicId};
@@ -141,7 +141,7 @@ final class _Trash {
         for (final row in rows.settings)
           if (ids.contains(row.pagePublicId)) row,
       ],
-      summaryOfRows(rows),
+      listed,
       {
         for (final row in rows.elements)
           if (ids.contains(row.pagePublicId)) row.publicId,
@@ -420,10 +420,11 @@ Future<_WholeRead> _readWhole(
   switch (strategyOfRows(rows, versionNumber: version)) {
     case StoredAsData(:final strategy):
       final current = StrategyMigrator.migrateToCurrentVersion(strategy);
-      final trashed = _Trash.of(rows);
+      final summary = summaryOfRows(rows);
+      final trashed = _Trash.of(rows, summary);
       return _WholeMade((
         strategy: current,
-        summary: summaryOfRows(rows),
+        summary: summary,
         rowIds: identical(current, strategy)
             ? _RowIds.of(trashed.without(rows))
             : null,

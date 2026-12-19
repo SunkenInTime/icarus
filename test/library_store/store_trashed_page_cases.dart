@@ -21,6 +21,7 @@ import '../library_rows/generated_strategies.dart';
 const _id = 'strategy-set';
 const _trashed = 'page-attack';
 final _deletedAt = DateTime.utc(2026, 12, 18, 9);
+var _now = _deletedAt;
 
 StrategyData _sample() => generatedStrategy(Optionals.set)..folderID = null;
 
@@ -34,7 +35,7 @@ Future<LibraryStore> _open(MemoryStorage storage) async =>
     switch (await LibraryStore.open(
       MemoryEngine(storage),
       canRead: appCanRead,
-      clock: () => _deletedAt,
+      clock: () => _now,
       writesAt: Settings.versionNumber,
     )) {
       StoreOpened(:final store) => store,
@@ -138,6 +139,7 @@ void main() {
     expect(_differencesFromTheSample(back, [_trashed]), isEmpty);
   }
 
+  setUp(() => _now = _deletedAt);
   tearDown(() async {
     LocalLibrary.source = const NoLocalLibrary();
     await store.close();
@@ -234,6 +236,29 @@ void main() {
     expect(strategyDifferences(opened, await _readBack(store)), isEmpty);
     expect(served.summaries.get(_id), store.summaryOf(_id));
     await expectRestoredAsItWas();
+  });
+
+  test(
+      'a whole read that listed a trashed page just before the purge removed '
+      'it reads the strategy without that page', () async {
+    await storeWithThePageTrashed();
+    _now = _deletedAt.add(pageTrashRetention);
+
+    final reading = readStoredRows(store, _id);
+    final purging = store.purgeExpiredTrash();
+
+    expect(await purging, isA<Saved<int, Never>>());
+    final rows = switch (await reading) {
+      StoredRowsRead(:final rows) => rows,
+      StoredRowsNot(:final stored) => fail('the strategy reads as $stored'),
+    };
+    expect(
+      rows.pages.map((page) => page.publicId),
+      unorderedEquals(['page-defense', 'page-duplicated']),
+    );
+    expect(rows.settings.map((row) => row.pagePublicId), hasLength(2));
+    expect(strategyOfRows(rows), isA<StoredAsData>());
+    expect(_rowsOn(storage, _trashed), isEmpty);
   });
 
   test(

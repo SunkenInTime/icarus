@@ -38,10 +38,11 @@ sealed class _Pages {
 }
 
 final class _PagesRead extends _Pages {
-  const _PagesRead(this.elements, this.groups);
+  const _PagesRead(this.elements, this.groups, this.purged);
 
   final List<ElementRow> elements;
   final List<LineupGroupRow> groups;
+  final Set<String> purged;
 }
 
 final class _PagesNot extends _Pages {
@@ -88,21 +89,26 @@ Future<StoredRows> readStoredRows(LibraryStore store, String strategyId) async {
   ];
   final List<ElementRow> elements;
   final List<LineupGroupRow> groups;
+  final Set<String> purged;
   switch (await _pagesOf(store, strategyId, content, damaged)) {
     case _PagesNot(:final stored):
       await store.unload(strategyId);
       return StoredRowsNot(stored);
-    case _PagesRead(elements: final readElements, groups: final readGroups):
-      elements = readElements;
-      groups = readGroups;
+    case final _PagesRead read:
+      elements = read.elements;
+      groups = read.groups;
+      purged = read.purged;
   }
   await store.unload(strategyId);
-  for (final row in [
-    ...content.pages,
-    ...content.settings.values,
-    ...elements,
-    ...groups,
-  ]) {
+  final pages = [
+    for (final page in content.pages)
+      if (!purged.contains(page.publicId)) page,
+  ];
+  final settings = [
+    for (final row in content.settings.values)
+      if (!purged.contains(row.pagePublicId)) row,
+  ];
+  for (final row in [...pages, ...settings, ...elements, ...groups]) {
     switch (row) {
       case UnreadablePage(:final problem) ||
             UnreadablePageSettings(:final problem) ||
@@ -122,8 +128,8 @@ Future<StoredRows> readStoredRows(LibraryStore store, String strategyId) async {
         written: content.written,
         StrategyRowSet(
           strategy: header,
-          pages: content.pages,
-          settings: content.settings.values,
+          pages: pages,
+          settings: settings,
           elements: elements,
           lineupGroups: groups,
         ),
@@ -156,6 +162,7 @@ Future<_Pages> _pagesOf(
 ) async {
   final elements = <ElementRow>[];
   final groups = <LineupGroupRow>[];
+  final purged = <String>{};
   for (final page in content.pages) {
     switch (await store.readPage(strategyId, page.publicId)) {
       case Found(:final value):
@@ -168,6 +175,8 @@ Future<_Pages> _pagesOf(
             for (final name in value.foreignNames)
               'a name this build does not know: $name',
           ]);
+      case NotFound() when page is TrashedPage:
+        purged.add(page.publicId);
       case NotFound():
         damaged.add('page ${page.publicId} is listed and not found');
       case NotRead(:final failure):
@@ -178,5 +187,5 @@ Future<_Pages> _pagesOf(
         );
     }
   }
-  return _PagesRead(elements, groups);
+  return _PagesRead(elements, groups, purged);
 }
