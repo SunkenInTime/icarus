@@ -7,6 +7,11 @@ final class _PutText extends _Write {
   final String text;
 }
 
+int _unreadableIn(StrategySummary summary) => switch (summary.readability) {
+  AllReadable() => 0,
+  SomeUnreadable(:final damaged, :final newer) => damaged + newer,
+};
+
 extension _DraftStore on LibraryStore {
   Future<Stored<void>> _findDrafts() async {
     switch (await _lease.areas(draftAreaPrefix)) {
@@ -135,6 +140,21 @@ extension _DraftStore on LibraryStore {
         return NotSaved(failure);
       case _NoStrategyThere():
         return Refused(NoDraft(strategyPublicId));
+    }
+    if (_unreadableIn(summary) > 0) {
+      switch (await _rebuilt(digest)) {
+        case _RebuiltSummary(summary: final stored):
+          if (_unreadableIn(summary) > _unreadableIn(stored)) {
+            return Refused(DraftDamaged(strategyPublicId));
+          }
+        case _RebuildNotRead(:final failure):
+          return NotSaved(failure);
+        case _HeaderUnreadable() ||
+            _HeaderMissing() ||
+            _RebuildRefused() ||
+            _NoStrategyThere():
+          return Refused(StrategyNotReadable(StrategyRef(saved.area)));
+      }
     }
     final Map<String, String> kept;
     final List<StoredEntry> drafted;

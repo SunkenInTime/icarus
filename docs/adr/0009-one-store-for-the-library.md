@@ -90,6 +90,8 @@ stay the canonical JSON the server and .ica files already hold.
     library is written to the draft too, so a later save does not undo it.
   - A draft takes an op only at the version it was made at, like the
     strategy. A draft from another version still saves and discards.
+  - A draft holding more rows that cannot be read than the strategy holds
+    is not saved over it (`DraftDamaged`). It still discards.
   - Opening a local strategy deletes the picture files nothing uses. A
     picture on a trashed page or in the draft counts as used, and if those
     cannot be read no file is deleted.

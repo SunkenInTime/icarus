@@ -239,6 +239,7 @@ Future<Set<String>?> picturesInDraft(
     case NotFound() || NotRead() || InUnreadableStrategy():
       return null;
   }
+  if (draft.unplaced.isNotEmpty) return null;
   final referenced = <String>{};
   for (final page in draft.pages) {
     switch (await store.readPage(

@@ -337,6 +337,52 @@ void main() {
     await store.close();
   });
 
+  group('a draft with a row that cannot be read', () {
+    Future<MemoryStorage> spoiled({required bool alsoSaved}) async {
+      final storage = await seededAt(version);
+      final first = await openLocal(MemoryEngine(storage));
+      savedValue(await first.makeDraft(strategyId));
+      savedValue(
+        await first.commit(strategyId, addBreach('page-b'), draft: true),
+      );
+      await first.close();
+      final name = elementName('page-a', 'sova');
+      return MemoryStorage({
+        ...storage.contents,
+        draftOfSample: {...storage.contents[draftOfSample]!, name: garbledJson},
+        if (alsoSaved)
+          sampleArea: {...storage.contents[sampleArea]!, name: garbledJson},
+      });
+    }
+
+    test('is not saved over a strategy that reads, and discards', () async {
+      final storage = await spoiled(alsoSaved: false);
+      final before = editable(storage.contents);
+      final store = await openLocal(MemoryEngine(storage));
+
+      expect(
+        await store.saveDraft(strategyId),
+        refusedWith(isA<DraftDamaged>()),
+      );
+      expect(sameContents(storage.contents, before), isTrue);
+      expect(await elementsOn(store, 'page-a'), ['jett', 'line', 'sova']);
+
+      savedValue(await store.discardDraft(strategyId));
+      expect(storage.contents[sampleArea], before[sampleArea]);
+      await store.close();
+    });
+
+    test('is saved when the strategy has the same row unreadable', () async {
+      final storage = await spoiled(alsoSaved: true);
+      final store = await openLocal(MemoryEngine(storage));
+
+      savedValue(await store.saveDraft(strategyId));
+      expect(storage.contents[sampleArea], storage.contents[draftOfSample]);
+      expect(await elementsOn(store, 'page-b'), ['breach-page-b', 'omen']);
+      await store.close();
+    });
+  });
+
   test('a draft left by a stop is found at the next open, reads as it was '
       'left, takes more ops and saves with the right summary', () async {
     final storage = await seededAt(version);

@@ -210,6 +210,24 @@ void main() {
     expect(await library.picturesKeptAside(_id), isNull);
   });
 
+  test(
+      'a page row that cannot be read in the draft leaves the pictures not '
+      'known', () async {
+    expect(await store.makeDraft(_id), isA<Saved<int, LibraryRefusal>>());
+    await store.close();
+    final area = 'd/${digestOf(_id)}';
+    storage = MemoryStorage({
+      ...storage.contents,
+      area: {
+        ...storage.contents[area]!,
+        'page/${digestOf(_trashed)}': '{"publicId": "half',
+      },
+    });
+    await open();
+    expect(await library.readStrategy(_id), isNotNull);
+    expect(await library.picturesKeptAside(_id), isNull);
+  });
+
   group('when a local strategy opens', () {
     test(
         'the files kept are the pictures on its pages and the ones kept '

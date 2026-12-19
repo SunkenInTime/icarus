@@ -329,6 +329,15 @@ final class NoDraft implements CommitRefusal, LibraryRefusal {
   String toString() => 'NoDraft($strategyPublicId)';
 }
 
+final class DraftDamaged implements LibraryRefusal {
+  const DraftDamaged(this.strategyPublicId);
+
+  final String strategyPublicId;
+
+  @override
+  String toString() => 'DraftDamaged($strategyPublicId)';
+}
+
 enum DraftStanding { none, same, differs }
 
 typedef DraftCopied = Saving<int, LibraryRefusal>;
