@@ -88,6 +88,12 @@ List<AbilityLookPart> _shapeParts(Ability? ability) {
   };
 }
 
+List<AbilityLookPart> defaultableAbilityLookParts(
+  AbilityInfo info, {
+  required bool isLanding,
+}) =>
+    blocksSight(info) ? const [] : abilityLookParts(info, isLanding: isLanding);
+
 String abilityLookKey(AbilityInfo info) => '${info.type.name}/${info.index}';
 
 Set<AbilityLookPart> hiddenAbilityLookParts(AppPreferences preferences) => {
@@ -113,7 +119,7 @@ AbilityVisualState placedAbilityLook(
     null => hiddenAbilityLookParts(preferences),
   };
   var state = const AbilityVisualState();
-  for (final part in abilityLookParts(info, isLanding: isLanding)) {
+  for (final part in defaultableAbilityLookParts(info, isLanding: isLanding)) {
     if (hidden.contains(part)) state = part.withShown(state, false);
   }
   return state;

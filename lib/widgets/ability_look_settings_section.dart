@@ -73,7 +73,8 @@ class _AbilityLookSettingsSectionState
               ),
             ],
             onChanged: (value) {
-              setState(() => _customPicked = value == _AbilityLookPreset.custom);
+              setState(
+                  () => _customPicked = value == _AbilityLookPreset.custom);
               switch (value) {
                 case _AbilityLookPreset.full:
                   _setHidden(const {});
@@ -141,26 +142,35 @@ class _AbilityLookPartRow extends StatelessWidget {
           LucideIcons.target,
           l10n.abilityMenuInnerOutline
         ),
-      AbilityLookPart.innerFill => (LucideIcons.disc, l10n.abilityMenuInnerFill),
-      AbilityLookPart.visionCone => (LucideIcons.eye, l10n.abilityMenuVisionCone),
+      AbilityLookPart.innerFill => (
+          LucideIcons.disc,
+          l10n.abilityMenuInnerFill
+        ),
+      AbilityLookPart.visionCone => (
+          LucideIcons.eye,
+          l10n.abilityMenuVisionCone
+        ),
     };
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 24,
-            height: 24,
-            child: Icon(icon, size: 20, color: Settings.settingsAbilityAccent),
-          ),
-          const SizedBox(width: 12),
-          Expanded(child: Text(label)),
-          ShadCheckbox(
-            key: ValueKey('ability-look-${part.name}'),
-            value: shown,
-            onChanged: onChanged,
-          ),
-        ],
+    return MergeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 24,
+              height: 24,
+              child:
+                  Icon(icon, size: 20, color: Settings.settingsAbilityAccent),
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: Text(label)),
+            ShadCheckbox(
+              key: ValueKey('ability-look-${part.name}'),
+              value: shown,
+              onChanged: onChanged,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -329,7 +339,8 @@ class _AbilityChip extends StatelessWidget {
 List<AbilityInfo> _abilitiesWithALook() => [
       for (final agent in AgentData.agents.values)
         for (final info in agent.abilities)
-          if (abilityLookParts(info, isLanding: false).isNotEmpty) info,
+          if (defaultableAbilityLookParts(info, isLanding: false).isNotEmpty)
+            info,
     ];
 
 class _AbilityLookExceptions extends ConsumerStatefulWidget {
@@ -500,7 +511,8 @@ class _AbilityLookExceptionsState
                             child: Text(l10n.abilityLookNoMatch,
                                 style: smallMuted),
                           ),
-                        for (final (index, (info, look)) in exceptions.indexed) ...[
+                        for (final (index, (info, look))
+                            in exceptions.indexed) ...[
                           if (index > 0) const SettingsItemDivider(),
                           _AbilityExceptionRow(info: info, look: look),
                         ],
@@ -555,7 +567,8 @@ class _AbilitySearchField extends StatelessWidget {
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(8),
-              borderSide: const BorderSide(color: Settings.accentInk, width: 1.4),
+              borderSide:
+                  const BorderSide(color: Settings.accentInk, width: 1.4),
             ),
           ),
         ),

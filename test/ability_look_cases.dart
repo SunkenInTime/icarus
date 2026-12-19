@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
+import 'package:icarus/const/ability_vision.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/placed_classes.dart';
@@ -107,6 +108,19 @@ void main() {
         final look = placedAbilityLook(info, _iconsOnly, isLanding: false);
         expect(look.showRangeFill, isTrue,
             reason: '${agent.name} ${info.name} would be placed inactive');
+      }
+    }
+  });
+
+  test('icons only leaves smokes and walls that block sight whole', () {
+    for (final agent in AgentData.agents.values) {
+      for (final info in agent.abilities) {
+        if (!blocksSight(info)) continue;
+        expect(
+          placedAbilityLook(info, _iconsOnly, isLanding: false).toJson(),
+          const AbilityVisualState().toJson(),
+          reason: '${agent.name} ${info.name} would stop blocking sight',
+        );
       }
     }
   });
