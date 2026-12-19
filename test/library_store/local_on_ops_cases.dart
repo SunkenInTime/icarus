@@ -4,6 +4,7 @@ import 'package:icarus/config/local_ops.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
@@ -11,6 +12,7 @@ import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
 import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus/strategy/local_on_ops.dart';
+import 'package:icarus/strategy/open_attempt.dart';
 import 'package:icarus/strategy/store_page_structure.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
@@ -349,5 +351,20 @@ void main() {
       [for (final agent in container.read(agentProvider)) agent.id],
       [for (final agent in second.agentData) agent.id],
     );
+  });
+
+  test(
+      'an open that gave way while the store was asked does not take the '
+      'editor', () async {
+    final strategy = _sample();
+    (await const LocalLibrary().addStrategy(strategy)).orThrow();
+    final ref = container.read(Provider((ref) => ref));
+    var current = true;
+    final opening = openOnOps(ref, strategy, null, OpenAttempt(() => current));
+    current = false;
+
+    await expectLater(opening, throwsA(isA<OpenGaveWay>()));
+    expect(container.read(storeOwnedProvider), isNull);
+    expect(container.read(remoteEditorSnapshotProvider).valueOrNull, isNull);
   });
 }

@@ -7,6 +7,7 @@ import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/strategy/local_library.dart';
+import 'package:icarus/strategy/open_attempt.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
@@ -31,10 +32,11 @@ bool repeatsAnItemId(StrategyData strategy) {
   return false;
 }
 
-Future<void> openOnOpsIfAsked(
+Future<void> openOnOps(
   Ref ref,
   StrategyData strategy,
   String? pageId,
+  OpenAttempt opening,
 ) async {
   const library = LocalLibrary();
   final store = library.store;
@@ -44,7 +46,9 @@ Future<void> openOnOpsIfAsked(
       repeatsAnItemId(strategy)) {
     return;
   }
-  final writtenNow = switch (await store.writtenOf([strategy.id])) {
+  final writtenNow = switch (await opening.wait(
+    store.writtenOf([strategy.id]),
+  )) {
     Done(:final value) => switch (value[strategy.id]) {
         WrittenAt(:final version) => version == Settings.versionNumber,
         _ => false,
@@ -52,47 +56,52 @@ Future<void> openOnOpsIfAsked(
     StorageFailed() => false,
   };
   if (!writtenNow) {
-    (await library.replaceAfterMigration(strategy)).orThrow();
+    (await opening.wait(library.replaceAfterMigration(strategy))).orThrow();
   }
   final owned =
       ref.read(storeOwnedProvider.notifier).ownOnThisDevice(strategy.id, store);
-  await ref
-      .read(remoteEditorSnapshotProvider.notifier)
-      .openOnThisDevice(owned, activePagePublicId: pageId);
+  await opening.wait(
+    ref
+        .read(remoteEditorSnapshotProvider.notifier)
+        .openOnThisDevice(owned, activePagePublicId: pageId),
+  );
 }
 
 Future<void> leaveOps(Ref ref, StoreOwnership ownership) async {
   final owned = ownership.owned;
   if (owned == null || owned.account != null) return;
   final session = ref.read(strategyPageSessionProvider.notifier);
-  switch (await session.flushCurrentPage()) {
-    case HeldOnCanvas() || NothingShown():
-      return;
-    case SavedToLibrary() || QueuedForServer() || NothingToHandOver():
-      break;
-  }
-  await ownership.turnsDone();
-  if (!identical(ownership.owned, owned) ||
-      ref.read(strategySaveStateProvider).isDirty) {
-    return;
-  }
   const library = LocalLibrary();
-  library.editedThroughOps(null);
-  final held = await library.readStrategy(owned.strategyId);
-  if (!identical(ownership.owned, owned)) return;
-  if (held == null) {
-    library.editedThroughOps(owned.strategyId);
+  bool edited() => ref.read(strategySaveStateProvider).isDirty;
+  for (var tries = 0; tries < 8; tries++) {
+    switch (await session.flushCurrentPage()) {
+      case HeldOnCanvas() || NothingShown():
+        return;
+      case SavedToLibrary() || QueuedForServer() || NothingToHandOver():
+        break;
+    }
+    await ownership.turnsDone();
+    if (!identical(ownership.owned, owned)) return;
+    if (edited()) continue;
+    library.editedThroughOps(null);
+    final held = await library.readStrategy(owned.strategyId);
+    if (!identical(ownership.owned, owned)) return;
+    if (held == null || edited()) {
+      library.editedThroughOps(owned.strategyId);
+      if (held == null) return;
+      continue;
+    }
+    ownership.release();
+    ref.read(remoteEditorSnapshotProvider.notifier).clear();
+    ref.read(strategySaveStateProvider.notifier)
+      ..reset()
+      ..markPersisted();
+    await session.initializeForStrategy(
+      strategyId: owned.strategyId,
+      source: StrategySource.local,
+      selectFirstPageIfNeeded: true,
+      preferredPageId: session.activePageId,
+    );
     return;
   }
-  ownership.release();
-  ref.read(remoteEditorSnapshotProvider.notifier).clear();
-  ref.read(strategySaveStateProvider.notifier)
-    ..reset()
-    ..markPersisted();
-  await session.initializeForStrategy(
-    strategyId: owned.strategyId,
-    source: StrategySource.local,
-    selectFirstPageIfNeeded: true,
-    preferredPageId: session.activePageId,
-  );
 }

@@ -1969,7 +1969,7 @@ class StrategyProvider extends Notifier<StrategyState> {
       whenShown?.call();
       ref.read(strategySaveStateProvider.notifier).reset();
       ref.read(storeOwnedProvider.notifier).release();
-      await opening.wait(openOnOpsIfAsked(ref, migratedStrategy, pageId));
+      await opening.wait(openOnOps(ref, migratedStrategy, pageId, opening));
       await opening.wait(
         ref.read(strategyPageSessionProvider.notifier).initializeForStrategy(
               strategyId: migratedStrategy.id,
