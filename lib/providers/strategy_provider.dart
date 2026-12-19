@@ -20,6 +20,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/local_library.dart';
+import 'package:icarus/strategy/local_on_ops.dart';
 import 'package:icarus/strategy/local_unused_images.dart';
 import 'package:icarus/strategy/open_attempt.dart';
 import 'package:icarus/strategy/autosave_before_exit.dart';
@@ -436,9 +437,8 @@ class StrategyProvider extends Notifier<StrategyState> {
         : const NotAutosaved(NotAutosavedBecause.stillUnsaved);
   }
 
-  bool _currentStrategyIsCloud() {
-    return state.source == StrategySource.cloud;
-  }
+  bool _currentStrategyIsCloud() =>
+      state.source == StrategySource.cloud || _storeOwnsPages;
 
   bool _currentStrategyCanEditPages() =>
       ref.container.read(currentStrategyCapabilitiesProvider).canEditPages;
@@ -1602,8 +1602,7 @@ class StrategyProvider extends Notifier<StrategyState> {
     return none;
   }
 
-  bool get _storeOwnsPages =>
-      _currentStrategyIsCloud() && ref.container.read(storeOwnedOpenProvider);
+  bool get _storeOwnsPages => ref.container.read(storeOwnedOpenProvider);
 
   StrategyCapabilities get _storeCapabilities =>
       ref.container.read(currentStrategyCapabilitiesProvider);
@@ -1970,6 +1969,7 @@ class StrategyProvider extends Notifier<StrategyState> {
       whenShown?.call();
       ref.read(strategySaveStateProvider.notifier).reset();
       ref.read(storeOwnedProvider.notifier).release();
+      await opening.wait(openOnOpsIfAsked(ref, migratedStrategy, pageId));
       await opening.wait(
         ref.read(strategyPageSessionProvider.notifier).initializeForStrategy(
               strategyId: migratedStrategy.id,

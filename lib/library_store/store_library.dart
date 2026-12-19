@@ -515,7 +515,28 @@ LibraryWrite _failed(String words, {bool mayHaveLanded = false}) =>
 final class StoreLibrary {
   StoreLibrary._(this._store, this._lost, _Held held)
       : summaries = StoreRecords(held.summaries),
-        folders = StoreRecords(held.folders);
+        folders = StoreRecords(held.folders) {
+    _store.changes.listen(_editedInStore);
+  }
+
+  LibraryStore get store => _store;
+
+  String? _onOps;
+
+  void editedThroughOps(String? id) {
+    _onOps = id;
+    if (id != null) strategies._remove(id);
+  }
+
+  void _editedInStore(StoreChange change) {
+    if (change case StrategyEdited(:final strategyPublicId, :final summary)
+        when summaries.containsKey(strategyPublicId)) {
+      strategies._remove(strategyPublicId);
+      _rowIds.remove(strategyPublicId);
+      _trashed.remove(strategyPublicId);
+      summaries._put(strategyPublicId, summary);
+    }
+  }
 
   static Future<StoreLibraryLoad> load(
     LibraryStore store, {
@@ -838,6 +859,7 @@ final class StoreLibrary {
   }
 
   Future<StrategyData?> readStrategy(String id) {
+    if (id == _onOps) return _holdFromStore(id);
     if (strategies.get(id) case final held?) return SynchronousFuture(held);
     if (!summaries.containsKey(id)) return SynchronousFuture(null);
     return _reading[id] ??= _holdFromStore(id);
@@ -865,6 +887,7 @@ final class StoreLibrary {
   }
 
   Future<StrategyData?> _heldNow(String id) async {
+    if (id == _onOps) strategies._remove(id);
     if (strategies.get(id) case final held?) return held;
     final asked = summaries.get(id);
     if (asked == null || _isLost) return null;
@@ -881,7 +904,7 @@ final class StoreLibrary {
     for (final apply in [...?_headerChanges[id]]) {
       apply(strategy);
     }
-    strategies._put(id, strategy);
+    if (id != _onOps) strategies._put(id, strategy);
     summaries._put(
       id,
       whole.summary.filed(

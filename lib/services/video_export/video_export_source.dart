@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show editPathProvider;
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/l10n/page_names.dart';
 import 'package:icarus/collab/collab_models.dart';
@@ -32,7 +34,7 @@ List<VideoExportPageChoice> videoExportPageChoices(WidgetRef ref) {
   final l10n = ref.read(l10nProvider);
   String shown(String name, bool? isAutoNamed) =>
       shownPageName(l10n, name: name, isAutoNamed: isAutoNamed == true);
-  return switch (strategy.source) {
+  return switch (ref.read(editPathProvider)) {
     StrategySource.cloud => [
         for (final page in [
           ...?ref.read(remoteEditorSnapshotProvider).valueOrNull?.pages,

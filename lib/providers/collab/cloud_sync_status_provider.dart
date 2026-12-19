@@ -311,7 +311,7 @@ bool sameRows(Set<String>? before, Set<String>? now) =>
 
 final storeUndoBlockedProvider = Provider<StoreFact<Set<String>?>?>((ref) {
   final owned = ref.watch(storeOwnedProvider);
-  if (owned == null) return null;
+  if (owned == null || owned.account == null) return null;
   return storeFactOf(
     ref,
     owned,

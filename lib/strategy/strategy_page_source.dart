@@ -5,6 +5,7 @@ import 'package:icarus/collab/store_reads.dart' show StoreReadRole;
 import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/share_link_provider.dart';
+import 'package:icarus/strategy/local_on_ops.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/store_strategy_parts.dart';
 import 'package:icarus/strategy/strategy_part_marks.dart';
@@ -25,7 +26,9 @@ import 'package:icarus_library/icarus_library.dart'
         CloudStrategy,
         Found,
         CommitRefusal,
+        HowMade,
         LibraryStore,
+        LocalCommits,
         NotSaved,
         NothingToSave,
         Refused,
@@ -35,7 +38,9 @@ import 'package:icarus_library/icarus_library.dart'
         Saved,
         SignedInAs,
         StoreChange,
-        StrategyContent;
+        StrategyContent,
+        StrategyOp,
+        StrategyRead;
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/strategy/store_page_commit.dart';
@@ -59,6 +64,7 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/text_draft_provider.dart';
+import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/cloud_element_decoding.dart';
@@ -127,11 +133,31 @@ sealed class OpenOwnership {
 }
 
 final class StoreOwned extends OpenOwnership {
-  const StoreOwned(this.strategyId, this.store, this.reader);
+  const StoreOwned(this.strategyId, this.store, this.account);
 
   final String strategyId;
   final LibraryStore store;
-  final Account reader;
+  final Account? account;
+
+  Account get reader =>
+      account ??
+      (throw StateError('$strategyId is edited on this device, by no account'));
+
+  Future<AnsweredBatch> commitEach(
+    List<StrategyOp> ops, {
+    required StrategyRead seen,
+    HowMade? made,
+  }) =>
+      switch (account) {
+        final account? => store.commitEachAs(
+            account,
+            strategyId,
+            ops,
+            seen: seen,
+            made: made,
+          ),
+        null => store.commitEach(strategyId, ops),
+      };
 }
 
 final class NotStoreOwned extends OpenOwnership {
@@ -196,10 +222,24 @@ bool storeOwns(StoreOwned? owned, String? strategyId) =>
 final storeOwnedOpenProvider = Provider<bool>(
   (ref) => storeOwns(
     ref.watch(storeOwnedProvider),
-    ref.watch(strategyProvider.select((open) =>
-        open.source == StrategySource.cloud ? open.strategyId : null)),
+    ref.watch(strategyProvider.select((open) => open.strategyId)),
   ),
 );
+
+final editPathProvider = Provider<StrategySource?>((ref) {
+  final open = ref.watch(
+      strategyProvider.select((open) => (open.source, open.strategyId)));
+  return open.$1 == StrategySource.local &&
+          storeOwns(ref.watch(storeOwnedProvider), open.$2)
+      ? StrategySource.cloud
+      : open.$1;
+});
+
+StrategySource? editPathOf(Ref ref, StrategyState open) =>
+    open.source == StrategySource.local &&
+            storeOwns(ref.read(storeOwnedProvider), open.strategyId)
+        ? StrategySource.cloud
+        : open.source;
 
 class StoreOwnership extends Notifier<StoreOwned?> {
   StreamSubscription<StoreChange>? _aheadOfServer;
@@ -244,6 +284,14 @@ class StoreOwnership extends Notifier<StoreOwned?> {
   @override
   StoreOwned? build() {
     ref.onDispose(() => _aheadOfServer?.cancel());
+    ref.listen(
+      appPreferencesProvider.select((preferences) => preferences.autosaveEnabled),
+      (_, autosaves) {
+        if (state case StoreOwned(account: null) when !autosaves) {
+          unawaited(leaveOps(ref, this));
+        }
+      },
+    );
     return null;
   }
 
@@ -295,6 +343,15 @@ class StoreOwnership extends Notifier<StoreOwned?> {
     return state = StoreOwned(strategyId, sender.store.store, Account(subject));
   }
 
+  StoreOwned? get owned => state;
+
+  StoreOwned ownOnThisDevice(String strategyId, LibraryStore store) {
+    release();
+    const LocalLibrary().editedThroughOps(strategyId);
+    ref.read(strategySaveStateProvider.notifier).beginStoreOwned();
+    return state = StoreOwned(strategyId, store, null);
+  }
+
   NotStoreOwned _notOwned(String strategyId, NotOwnedReason reason) =>
       ref.read(storeNotOwnedProvider.notifier).state =
           NotStoreOwned(strategyId, reason);
@@ -328,24 +385,30 @@ class StoreOwnership extends Notifier<StoreOwned?> {
 
   void rebind(LibraryStore store) {
     final owned = state;
-    if (owned == null || identical(owned.store, store)) return;
+    final account = owned?.account;
+    if (owned == null || account == null || identical(owned.store, store)) {
+      return;
+    }
     unawaited(_aheadOfServer?.cancel());
     _aheadOfServer = feedStoreAheadOfServer(
       store,
       owned.strategyId,
-      SignedInAs(owned.reader),
+      SignedInAs(account),
       _tellingConflicts(
         ref.read(strategySaveStateProvider.notifier).noteStoreAheadOfServer,
       ),
     );
     _told = null;
-    state = StoreOwned(owned.strategyId, store, owned.reader);
+    state = StoreOwned(owned.strategyId, store, account);
   }
 
   int get session => _session;
   int _session = 0;
 
   void release() {
+    if (state case StoreOwned(account: null)) {
+      const LocalLibrary().editedThroughOps(null);
+    }
     _session++;
     unawaited(_aheadOfServer?.cancel());
     _aheadOfServer = null;
@@ -894,9 +957,7 @@ class StorePageSource extends CloudStrategyPageSource {
     const dropped = _Ended(HeldOnCanvas(HeldReason.strategyMissing), false);
     final AnsweredBatch result;
     try {
-      result = await owned.store.commitEachAs(
-        owned.reader,
-        strategyId,
+      result = await owned.commitEach(
         made,
         seen: seen,
         made: store.MadeChecked(

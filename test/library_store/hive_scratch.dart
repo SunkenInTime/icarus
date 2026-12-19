@@ -7,6 +7,7 @@ import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/domain/folder.dart';
 import 'package:icarus/hive/hive_registration.dart';
 import 'package:icarus/library_store/library_store_open.dart';
+import 'package:icarus/const/settings.dart';
 import 'package:icarus_library/icarus_library.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:path/path.dart' as path;
@@ -71,7 +72,11 @@ Future<Map<String, String>> hiveFiles(Directory directory) async => {
     };
 
 Future<LibraryStore> openStoreOn(StorageEngine engine) async =>
-    switch (await LibraryStore.open(engine, canRead: appCanRead)) {
+    switch (await LibraryStore.open(
+      engine,
+      canRead: appCanRead,
+      writesAt: Settings.versionNumber,
+    )) {
       StoreOpened(:final store) => store,
       StoreNotOpened(:final problem) => throw StateError('$problem'),
     };

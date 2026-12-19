@@ -339,6 +339,18 @@ class StorePageStructure {
         value: StrategyContent(:final pages, sync: final CloudStrategy cloud),
       ) =>
         offeredIn(cloud, pages, now),
+      Found(value: StrategyContent(:final pages, sync: LocalStrategy())) => [
+          for (final page in pages)
+            if (page case ConfirmedTrashedPage(restorableUntil: final until?)
+                when now.isBefore(until))
+              OfferedPage(
+                page.publicId,
+                page.name,
+                deletedAt: page.deletedAt,
+                restorableUntil: until,
+                deletedBy: page.deletedBy,
+              ),
+        ],
       _ => null,
     };
   }
@@ -658,13 +670,7 @@ class StorePageStructure {
           final what = ops.map((op) => op.type.name).toSet().join(', ');
           final AnsweredBatch result;
           try {
-            result = await owned.store.commitEachAs(
-              owned.reader,
-              owned.strategyId,
-              ops,
-              seen: seen,
-              made: how,
-            );
+            result = await owned.commitEach(ops, seen: seen, made: how);
           } catch (error) {
             _report(
               'Committing $what to ${owned.strategyId} threw: $error.',

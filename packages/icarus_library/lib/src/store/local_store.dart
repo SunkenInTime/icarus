@@ -379,3 +379,11 @@ extension _LocalStore on LibraryStore {
     }
   }
 }
+
+extension LocalCommits on LibraryStore {
+  Future<AnsweredBatch> commitEach(
+    String strategyPublicId,
+    List<StrategyOp> ops, {
+    bool draft = false,
+  }) => _commitAll(null, strategyPublicId, ops, draft: draft);
+}

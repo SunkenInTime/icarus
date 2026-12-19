@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:icarus/config/local_ops.dart';
+
 final class DriveHost {
   DriveHost._(this.script, this._env)
       : run = _env['ICARUS_DRIVE_RUN'] ??
@@ -14,6 +16,7 @@ final class DriveHost {
 
   static DriveHost? open() {
     final env = Platform.environment;
+    if (env['ICARUS_LOCAL_OPS'] == '1') LocalOps.asked = true;
     final script = env['ICARUS_DRIVE_SCRIPT'];
     return script == null ? null : DriveHost._(script, env);
   }

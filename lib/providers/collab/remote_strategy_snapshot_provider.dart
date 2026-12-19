@@ -134,7 +134,7 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
         _storeMayBeReady(source);
         return;
       }
-      if (source is! StoreDrawSource) return;
+      if (source is! StoreDrawSource || source.reader == null) return;
       final store = next.store.store;
       ref.read(storeOwnedProvider.notifier).rebind(store);
       source.rebind(store);
@@ -200,6 +200,25 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
     }
     if (offline) await server.read();
     await server.watch();
+  }
+
+  Future<void> openOnThisDevice(
+    StoreOwned owned, {
+    String? activePagePublicId,
+  }) async {
+    _opens++;
+    _opening = null;
+    _source?.close();
+    _lastReconciled = null;
+    final source = StoreDrawSource(
+      this,
+      store: owned.store,
+      reader: null,
+      strategyPublicId: owned.strategyId,
+      activePagePublicId: activePagePublicId,
+    );
+    _source = source;
+    await source.watch();
   }
 
   Future<RoleHeard?> _roleHeard(

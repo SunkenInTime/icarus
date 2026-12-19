@@ -1,8 +1,9 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show editPathProvider;
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/l10n/l10n.dart';
-import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/providers/collab/strategy_presence_provider.dart';
 import 'package:icarus/widgets/dialogs/confirm_alert_dialog.dart';
@@ -22,7 +23,7 @@ Future<bool> confirmDeletePage(
 }) {
   final l10n = context.l10n;
   final peers = ref.read(strategyPresenceProvider).peopleOn(pageId).toList();
-  final afterwards = ref.read(strategyProvider).source == StrategySource.cloud
+  final afterwards = ref.read(editPathProvider) == StrategySource.cloud
       ? l10n.deletePageRestorableFor(pageTrashRetentionDays)
       : l10n.deletePageCannotUndo;
   return ConfirmAlertDialog.show(
