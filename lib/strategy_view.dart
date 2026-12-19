@@ -338,6 +338,7 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
       return;
     }
 
+    var notRead = false;
     try {
       final LocalOpenChange opened;
       switch (source) {
@@ -375,6 +376,7 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
         case GaveWay():
           _leaveAfterFailedLoad();
         case Missing():
+          notRead = true;
           throw StateError('Strategy "$strategyId" was not found.');
       }
     } on _LeftWhileLoading {
@@ -406,7 +408,7 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
       Settings.showToast(
         message: notKept
             ? context.l10n.syncStatusStrategyNeedsConnection
-            : source == StrategySource.local
+            : notRead && source == StrategySource.local
                 ? localOpenFailedMessage(context.l10n, ref, strategyId)
                 : context.l10n.strategyViewLoadFailed,
         backgroundColor: notKept
