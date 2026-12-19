@@ -167,6 +167,9 @@ class AppPreferences extends HiveObject {
   /// follow the computer's or browser's language.
   final String? languageCode;
 
+  final List<String> abilityLookHiddenParts;
+  final Map<String, String> abilityLookExceptions;
+
   AppPreferences({
     required this.defaultThemeProfileIdForNewStrategies,
     this.autosaveEnabled = true,
@@ -196,9 +199,15 @@ class AppPreferences extends HiveObject {
     this.includeVideoCaptions = false,
     this.canvasSelectionHintSeen = false,
     this.languageCode,
+    List<String>? abilityLookHiddenParts,
+    Map<String, String>? abilityLookExceptions,
   })  : customColorValues = List.unmodifiable(customColorValues ?? const []),
         customShortcutBindings =
-            Map.unmodifiable(customShortcutBindings ?? const {});
+            Map.unmodifiable(customShortcutBindings ?? const {}),
+        abilityLookHiddenParts =
+            List.unmodifiable(abilityLookHiddenParts ?? const []),
+        abilityLookExceptions =
+            Map.unmodifiable(abilityLookExceptions ?? const {});
 
   AppPreferences copyWith({
     String? defaultThemeProfileIdForNewStrategies,
@@ -230,6 +239,8 @@ class AppPreferences extends HiveObject {
     bool? canvasSelectionHintSeen,
     // A function, so that null (follow the system) can be told from unchanged.
     String? Function()? languageCode,
+    List<String>? abilityLookHiddenParts,
+    Map<String, String>? abilityLookExceptions,
   }) {
     return AppPreferences(
       defaultThemeProfileIdForNewStrategies:
@@ -274,6 +285,10 @@ class AppPreferences extends HiveObject {
       canvasSelectionHintSeen:
           canvasSelectionHintSeen ?? this.canvasSelectionHintSeen,
       languageCode: languageCode == null ? this.languageCode : languageCode(),
+      abilityLookHiddenParts:
+          abilityLookHiddenParts ?? this.abilityLookHiddenParts,
+      abilityLookExceptions:
+          abilityLookExceptions ?? this.abilityLookExceptions,
     );
   }
 }
@@ -777,6 +792,24 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
           AppPreferences.minViewConeOpacity,
           1.0,
         ),
+      ),
+    );
+  }
+
+  Future<void> setAbilityLookHiddenParts(Iterable<String> parts) {
+    return _updatePreferences(
+      (current) => current.copyWith(
+        abilityLookHiddenParts: parts.toSet().toList(growable: false),
+      ),
+    );
+  }
+
+  Future<void> setAbilityLookException(String abilityKey, String? look) {
+    return _updatePreferences(
+      (current) => current.copyWith(
+        abilityLookExceptions: look == null
+            ? ({...current.abilityLookExceptions}..remove(abilityKey))
+            : {...current.abilityLookExceptions, abilityKey: look},
       ),
     );
   }

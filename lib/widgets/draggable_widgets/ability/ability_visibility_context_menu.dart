@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/abilities.dart';
 import 'package:icarus/const/agents.dart';
-import 'package:icarus/const/ability_vision.dart';
 import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
@@ -14,21 +13,13 @@ import 'package:icarus/providers/interaction_state_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/widgets/dialogs/create_lineup_dialog.dart';
 import 'package:icarus/widgets/dialogs/lineup_panel_dialog.dart';
-import 'package:icarus/widgets/draggable_widgets/ability/ability_range_fill.dart';
+import 'package:icarus/widgets/draggable_widgets/ability/ability_look.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/placed_wall.dart';
 import 'package:icarus/widgets/draggable_widgets/adjacent_page_copy_menu.dart';
 import 'package:icarus/widgets/draggable_widgets/caption_menu.dart';
 import 'package:icarus/config/platform_policy.dart';
 import 'package:icarus/widgets/platform_feature_toast.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
-
-bool supportsAbilityInactiveState(Ability? ability) {
-  return switch (ability) {
-    ImageAbility() => ability.supportsInactiveState,
-    SquareAbility() => ability.supportsInactiveState,
-    _ => false,
-  };
-}
 
 /// Context menu for a placed ability. With [landingId] the ability is a
 /// lineup landing spot and gets the lineup actions; [context] is needed for
@@ -39,11 +30,9 @@ List<ShadContextMenuItem>? buildAbilityContextMenuItems(
   String? landingId,
   BuildContext? context,
 }) {
-  final abilityData = ability.data.abilityData;
   final visibilityItems = _buildVisibilityItems(
     ref,
     ability,
-    abilityData,
     landingId: landingId,
   );
   final adjacentPageItems = landingId == null
@@ -183,23 +172,16 @@ List<ShadContextMenuItem> buildLandingLineUpMenuItems(
 
 List<ShadContextMenuItem> _buildVisibilityItems(
   WidgetRef ref,
-  PlacedAbility ability,
-  Ability? abilityData, {
+  PlacedAbility ability, {
   String? landingId,
 }) {
   final l10n = ref.read(l10nProvider);
-  final controls = [
-    ..._buildVisibilityControls(l10n, abilityData, ability.visualState),
-    if (landingId == null &&
-        AbilityVisionConeSpec.forAbility(ability.data) != null)
-      _AbilityVisibilityControl(
-        label: l10n.abilityMenuVisionCone,
-        isEnabled: ability.visualState.showVisionCone,
-        toggle: (state) => state.copyWith(
-          showVisionCone: !state.showVisionCone,
-        ),
-      ),
-  ];
+  final controls = _buildVisibilityControls(
+    l10n,
+    ability.data,
+    ability.visualState,
+    isLanding: landingId != null,
+  );
   return controls
       .map(
         (control) => _buildToggleItem(
@@ -218,9 +200,11 @@ List<ShadContextMenuItem> _buildVisibilityItems(
 
 List<_AbilityVisibilityControl> _buildVisibilityControls(
   AppLocalizations l10n,
-  Ability? abilityData,
-  AbilityVisualState visualState,
-) {
+  AbilityInfo info,
+  AbilityVisualState visualState, {
+  required bool isLanding,
+}) {
+  final abilityData = info.abilityData;
   if (supportsAbilityInactiveState(abilityData)) {
     return [
       _AbilityVisibilityControl(
@@ -230,52 +214,6 @@ List<_AbilityVisibilityControl> _buildVisibilityControls(
           showRangeFill: !state.showRangeFill,
         ),
       ),
-    ];
-  }
-
-  if (abilityData is CircleAbility || abilityData is SectorCircleAbility) {
-    if (_hasInnerRange(abilityData)) {
-      return [
-        _AbilityVisibilityControl(
-          label: l10n.abilityMenuRangeOutline,
-          isEnabled: visualState.showRangeOutline,
-          toggle: (state) => state.copyWith(
-            showRangeOutline: !state.showRangeOutline,
-          ),
-        ),
-        _AbilityVisibilityControl(
-          label: l10n.abilityMenuInnerOutline,
-          isEnabled: visualState.showInnerOutline,
-          toggle: (state) => state.copyWith(
-            showInnerOutline: !state.showInnerOutline,
-          ),
-        ),
-        _AbilityVisibilityControl(
-          label: l10n.abilityMenuInnerFill,
-          isEnabled: visualState.showInnerFill,
-          toggle: (state) => state.copyWith(
-            showInnerFill: !state.showInnerFill,
-          ),
-        ),
-      ];
-    }
-
-    return [
-      _AbilityVisibilityControl(
-        label: l10n.abilityMenuRangeOutline,
-        isEnabled: visualState.showRangeOutline,
-        toggle: (state) => state.copyWith(
-          showRangeOutline: !state.showRangeOutline,
-        ),
-      ),
-      if (_hasVisibleRangeFill(abilityData))
-        _AbilityVisibilityControl(
-          label: l10n.abilityMenuRangeFill,
-          isEnabled: visualState.showRangeFill,
-          toggle: (state) => state.copyWith(
-            showRangeFill: !state.showRangeFill,
-          ),
-        ),
     ];
   }
 
@@ -291,43 +229,23 @@ List<_AbilityVisibilityControl> _buildVisibilityControls(
     ];
   }
 
-  if (abilityData is SquareAbility || abilityData is CenterSquareAbility) {
-    return [
+  final isArea =
+      abilityData is SquareAbility || abilityData is CenterSquareAbility;
+  return [
+    for (final part in abilityLookParts(info, isLanding: isLanding))
       _AbilityVisibilityControl(
-        label: l10n.abilityMenuRange,
-        isEnabled: visualState.showRangeFill,
-        toggle: (state) => state.copyWith(
-          showRangeFill: !state.showRangeFill,
-        ),
+        label: switch (part) {
+          AbilityLookPart.rangeOutline => l10n.abilityMenuRangeOutline,
+          AbilityLookPart.rangeFill =>
+            isArea ? l10n.abilityMenuRange : l10n.abilityMenuRangeFill,
+          AbilityLookPart.innerOutline => l10n.abilityMenuInnerOutline,
+          AbilityLookPart.innerFill => l10n.abilityMenuInnerFill,
+          AbilityLookPart.visionCone => l10n.abilityMenuVisionCone,
+        },
+        isEnabled: part.isShownIn(visualState),
+        toggle: (state) => part.withShown(state, !part.isShownIn(state)),
       ),
-    ];
-  }
-
-  return const [];
-}
-
-bool _hasInnerRange(Ability? ability) {
-  return switch (ability) {
-    CircleAbility() => ability.hasInnerRange,
-    SectorCircleAbility() => ability.hasInnerRange,
-    _ => false,
-  };
-}
-
-bool _hasVisibleRangeFill(Ability? ability) {
-  return switch (ability) {
-    CircleAbility() => hasVisibleAbilityRangeFill(
-        rangeOutlineColor: ability.rangeOutlineColor,
-        rangeFillColor: ability.rangeFillColor,
-        opacity: ability.opacity,
-      ),
-    SectorCircleAbility() => hasVisibleAbilityRangeFill(
-        rangeOutlineColor: ability.rangeOutlineColor,
-        rangeFillColor: ability.rangeFillColor,
-        opacity: ability.opacity,
-      ),
-    _ => false,
-  };
+  ];
 }
 
 ShadContextMenuItem _buildToggleItem({

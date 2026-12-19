@@ -2,6 +2,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/widgets/draggable_widgets/ability/ability_look.dart';
+import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/const/ability_vision.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/coordinate_system.dart';
@@ -230,40 +232,15 @@ class _PlacedWidgetBuilderState extends ConsumerState<PlacedWidgetBuilder> {
               ref
                   .read(abilityBarProvider.notifier)
                   .updateData(AgentData.agents[placedAgent.type]!);
-            } else if (details.data is DraggedAbilityData) {
-              final abilityData = details.data as DraggedAbilityData;
-              final abilityPosition =
-                  storedAbilityPositionForRenderedScreenPosition(
-                ability: abilityData.ability.abilityData!,
-                coordinateSystem: coordinateSystem,
-                renderedScreenPosition: localOffset,
-                mapScale: mapScale,
-                abilitySize: abilitySize,
-                isAttack: isAttack,
-              );
-              PlacedAbility placedAbility = PlacedAbility(
-                id: uuid.v4(),
-                data: abilityData.ability,
-                position: abilityPosition,
-                isAlly: abilityData.isAlly,
-              );
-
-              if (ref.read(interactionStateProvider) ==
-                  InteractionState.lineUpPlacing) {
-                ref
-                    .read(lineUpProvider.notifier)
-                    .setDraftAbility(placedAbility);
-                return;
-              }
-
-              placedAbility.wallPath = defaultWallPath(
-                abilityData.ability.abilityData,
-                mapScale: mapScale,
-                isAttack: isAttack,
-              );
-              ref.read(abilityProvider.notifier).addAbility(placedAbility);
-            } else if (details.data is AbilityInfo) {
-              final abilityInfo = details.data as AbilityInfo;
+            } else if (details.data
+                case DraggedAbilityData() || AbilityInfo()) {
+              final (abilityInfo, isAlly) = switch (details.data) {
+                DraggedAbilityData(:final ability, :final isAlly) => (
+                    ability,
+                    isAlly
+                  ),
+                _ => (details.data as AbilityInfo, ref.read(teamProvider)),
+              };
               final abilityPosition =
                   storedAbilityPositionForRenderedScreenPosition(
                 ability: abilityInfo.abilityData!,
@@ -273,15 +250,21 @@ class _PlacedWidgetBuilderState extends ConsumerState<PlacedWidgetBuilder> {
                 abilitySize: abilitySize,
                 isAttack: isAttack,
               );
+              final isLanding = ref.read(interactionStateProvider) ==
+                  InteractionState.lineUpPlacing;
               PlacedAbility placedAbility = PlacedAbility(
                 id: uuid.v4(),
                 data: abilityInfo,
                 position: abilityPosition,
-                isAlly: ref.read(teamProvider),
+                isAlly: isAlly,
+                visualState: placedAbilityLook(
+                  abilityInfo,
+                  ref.read(appPreferencesProvider),
+                  isLanding: isLanding,
+                ),
               );
 
-              if (ref.read(interactionStateProvider) ==
-                  InteractionState.lineUpPlacing) {
+              if (isLanding) {
                 ref
                     .read(lineUpProvider.notifier)
                     .setDraftAbility(placedAbility);

@@ -2645,6 +2645,95 @@
   "@settingsNavDefaults": {
     "description": "Settings navigation item that jumps to the defaults for new strategies."
   },
+  "settingsNavAbilityLook": "Ability look",
+  "@settingsNavAbilityLook": {
+    "description": "Settings navigation item that jumps to how abilities look when placed."
+  },
+  "abilityLookTitle": "Ability look",
+  "@abilityLookTitle": {
+    "description": "Title of the settings section that sets how abilities look when placed."
+  },
+  "abilityLookDescription": "How an ability or lineup looks when you place it. Abilities already on the map keep their look; right-click one to change it.",
+  "@abilityLookDescription": {
+    "description": "Description under the Ability look title."
+  },
+  "abilityLookFull": "Full",
+  "@abilityLookFull": {
+    "description": "Look where a placed ability shows every range circle, fill and vision cone."
+  },
+  "abilityLookIconsOnly": "Icons only",
+  "@abilityLookIconsOnly": {
+    "description": "Look where placed abilities show only their icons."
+  },
+  "abilityLookCustom": "Custom",
+  "@abilityLookCustom": {
+    "description": "Look picked part by part."
+  },
+  "abilityLookShowWhenPlaced": "Show when placed",
+  "@abilityLookShowWhenPlaced": {
+    "description": "Label above the checkboxes for each part of an ability's look."
+  },
+  "abilityLookExceptions": "Exceptions",
+  "@abilityLookExceptions": {
+    "description": "Title of the list of abilities that start with their own look."
+  },
+  "abilityLookExceptionsNone": "None yet. Give one ability its own look, like keeping {ability} as icon only.",
+  "@abilityLookExceptionsNone": {
+    "description": "Shown when no ability has its own look.",
+    "placeholders": {
+      "ability": {
+        "type": "String",
+        "example": "Haunt"
+      }
+    }
+  },
+  "abilityLookExceptionsNoneFull": "None yet. Give one ability its own look, like keeping {ability} full.",
+  "@abilityLookExceptionsNoneFull": {
+    "description": "Shown when no ability has its own look and new abilities start as icons only.",
+    "placeholders": {
+      "ability": {
+        "type": "String",
+        "example": "Haunt"
+      }
+    }
+  },
+  "abilityLookExceptionsSummary": "{count, plural, =1{{ability} starts its own way.} other{{count} abilities start their own way.}}",
+  "@abilityLookExceptionsSummary": {
+    "description": "Summary of the abilities that start with their own look. ability is the only one when count is 1.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "ability": {
+        "type": "String",
+        "example": "Haunt"
+      }
+    }
+  },
+  "abilityLookAddAbility": "Add ability",
+  "@abilityLookAddAbility": {
+    "description": "Button that opens the search for an ability to give its own look."
+  },
+  "abilityLookEdit": "Edit",
+  "@abilityLookEdit": {
+    "description": "Button that opens the list of abilities with their own look."
+  },
+  "abilityLookSearchHint": "Search an ability or agent",
+  "@abilityLookSearchHint": {
+    "description": "Hint in the search for an ability to give its own look."
+  },
+  "abilityLookNoMatch": "No ability called that.",
+  "@abilityLookNoMatch": {
+    "description": "Shown when the ability search finds nothing."
+  },
+  "abilityLookIconOnly": "Icon only",
+  "@abilityLookIconOnly": {
+    "description": "Look for one ability: only its icon."
+  },
+  "abilityLookRemoveException": "Remove",
+  "@abilityLookRemoveException": {
+    "description": "Tooltip on the button that removes an ability's own look."
+  },
   "settingsNavAutosave": "Autosave",
   "@settingsNavAutosave": {
     "description": "Settings navigation item that jumps to the workspace behavior section (autosave)."
