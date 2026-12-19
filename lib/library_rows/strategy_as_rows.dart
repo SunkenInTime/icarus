@@ -300,11 +300,15 @@ StrategyToRows strategyToRows(
   StrategyData strategy, {
   Iterable<UnreadableElement> carried = const [],
   Map<String, int> storedNumbers = const {},
+  Set<String> elementIdsInTrash = const {},
+  Set<String> groupIdsInTrash = const {},
 }) =>
     switch (strategyToRowsInSteps(
       strategy,
       carried: carried,
       storedNumbers: storedNumbers,
+      elementIdsInTrash: elementIdsInTrash,
+      groupIdsInTrash: groupIdsInTrash,
     ).last) {
       RowsFinished(:final rows) => rows,
       ItemConverted() ||
@@ -435,6 +439,8 @@ Iterable<RowsStep> strategyToRowsInSteps(
   StrategyData strategy, {
   Iterable<UnreadableElement> carried = const [],
   Map<String, int> storedNumbers = const {},
+  Set<String> elementIdsInTrash = const {},
+  Set<String> groupIdsInTrash = const {},
 }) sync* {
   final problems = _strategyProblems(strategy);
   final legacyItems = _legacyItemCount(strategy);
@@ -446,7 +452,10 @@ Iterable<RowsStep> strategyToRowsInSteps(
     }
   }
 
-  final takenElementIds = {for (final row in carriedRows) row.publicId};
+  final takenElementIds = {
+    ...elementIdsInTrash,
+    for (final row in carriedRows) row.publicId,
+  };
   final everyItemId = {
     for (final page in strategy.pages)
       for (final item in pageItemsOf(page)) item.id,
@@ -455,7 +464,7 @@ Iterable<RowsStep> strategyToRowsInSteps(
     for (final page in strategy.pages)
       for (final link in page.lineUpLinks) link.id,
   };
-  final takenGroupIds = <String>{};
+  final takenGroupIds = {...groupIdsInTrash};
   final pages = <PageRow>[];
   final settings = <PageSettingsRow>[];
   final elements = <ElementRow>[...carriedRows];
@@ -760,7 +769,7 @@ StrategyFromRows strategyFromRows(
       case LivePage():
         livePages.add(page);
       case TrashedPage():
-        notInStrategy.add(page);
+        break;
       case UnreadablePage():
         problems.add(UnreadableStoredRow(page));
     }
@@ -791,7 +800,7 @@ StrategyFromRows strategyFromRows(
       case DeletedElement():
         notInStrategy.add(element);
       case LiveElement() when page is TrashedPage:
-        notInStrategy.add(element);
+        break;
       case LiveElement():
         itemsByPage[page.publicId]!.add(element);
     }
@@ -815,7 +824,7 @@ StrategyFromRows strategyFromRows(
       case DeletedLineupGroup():
         notInStrategy.add(group);
       case LiveLineupGroup() when page is TrashedPage:
-        notInStrategy.add(group);
+        break;
       case LiveLineupGroup():
         groupsByPage[page.publicId]!.add(group);
     }

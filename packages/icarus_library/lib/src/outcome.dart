@@ -6,10 +6,15 @@ sealed class ApplyResult {
 }
 
 final class OpApplied extends ApplyResult {
-  OpApplied({required List<RowWrite> writes, required this.undo})
-    : writes = List.unmodifiable(writes);
+  OpApplied({
+    required List<RowWrite> writes,
+    required this.undo,
+    List<Row> removed = const [],
+  }) : writes = List.unmodifiable(writes),
+       removed = List.unmodifiable(removed);
 
   final List<RowWrite> writes;
+  final List<Row> removed;
   final Undo undo;
 
   Iterable<Row> get rows => writes.map((write) => write.after);

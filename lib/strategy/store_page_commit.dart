@@ -479,6 +479,7 @@ StoreCommitFace faceOfRefusal(CommitRefusal refusal) => switch (refusal) {
       QueueNotHeld() ||
       NumbersUnreadable() ||
       RestoreNotTaken() ||
+      WrittenAtAnotherVersion() ||
       SettingsNeedContent() ||
       CopyStopped() ||
       CopyLeavesRowsBehind() =>

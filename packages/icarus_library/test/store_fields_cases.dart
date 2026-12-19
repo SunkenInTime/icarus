@@ -134,15 +134,23 @@ final _manyLinks = LineupGroupPayload(
   },
 );
 
-final _deletedAgainHolding = {
-  'element.add over a deleted element': (
-    elementName('page-a', 'ghost'),
-    jsonDecode(jsonEncode(agent('ghost').payload.toJson())),
-  ),
-  'lineup.add over a deleted group': (
-    lineupName('page-b', 'g0'),
-    jsonDecode(jsonEncode(lineupPayload('g0').toJson())),
-  ),
+final _removed = {
+  'element.delete': elementName('page-a', 'sova'),
+  'lineup.delete': lineupName('page-a', 'g1'),
+};
+
+const _fieldsPutBack = [
+  'publicId',
+  'strategyPublicId',
+  'pagePublicId',
+  'payload',
+  'sortIndex',
+  'deleted',
+];
+
+final _goneWhenUndone = {
+  'element.add over a deleted element': elementName('page-a', 'ghost'),
+  'lineup.add over a deleted group': lineupName('page-b', 'g0'),
 };
 
 Map<String, Object?>? _withoutClock(String? stored) => switch (stored) {
@@ -345,6 +353,10 @@ void main() {
         var checked = 0;
         for (final MapEntry(:key, :value) in probed[sampleArea]!.entries) {
           final now = after[moved[key] ?? key];
+          if (_removed[name] == key) {
+            expect(now, isNull, reason: '$name, $key');
+            continue;
+          }
           if (now == null) fail('$name dropped the row at $key');
           final kept = _probesIn(jsonDecode(now));
           for (final path in _probesIn(jsonDecode(value))) {
@@ -414,11 +426,13 @@ void main() {
       final after = disk.contents[sampleArea]!;
       for (final MapEntry(:key, :value) in probed[sampleArea]!.entries) {
         final (now, was) = (_withoutClock(after[key]), _withoutClock(value));
-        if (_deletedAgainHolding[name] case (
-          final row,
-          final added,
-        ) when row == key) {
-          expect(now, {...?was, 'payload': added}, reason: '$name, $key');
+        if (_goneWhenUndone[name] == key) {
+          expect(now, isNull, reason: '$name, $key');
+        } else if (_removed[name] == key) {
+          expect(now, {
+            for (final field in _fieldsPutBack)
+              if (was!.containsKey(field)) field: was[field],
+          }, reason: '$name, $key');
         } else if (_undoneWithDefaults[name] == key) {
           expect(now, {
             ...?was,

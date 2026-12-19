@@ -148,15 +148,15 @@ Future<LibraryOnStore> _serve(
           case StoreLibraryLoaded(:final library):
             served = library;
             LocalLibrary.source = LibraryInStore(library);
-            unawaited(firstFrame.then(
-              (_) => library.writeBackRebuiltSummaries(
-                stillServed: () => switch (LocalLibrary.source) {
+            bool stillServed() => switch (LocalLibrary.source) {
                   LibraryInStore(library: final served) =>
                     identical(served, library),
                   _ => false,
-                },
-              ),
-            ));
+                };
+            unawaited(firstFrame.then((_) async {
+              await library.writeBackRebuiltSummaries(stillServed: stillServed);
+              await library.purgeExpiredTrash(stillServed: stillServed);
+            }));
             return container.read(libraryOnStoreProvider.notifier).state =
                 LibraryServedFromStore(loading.elapsed);
           case StoreLibraryNotLoaded(why: final notLoaded):

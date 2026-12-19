@@ -63,6 +63,8 @@ export 'src/store/store.dart'
         StoreNotOpened,
         StoreOpened,
         StoreOpening,
+        TrashPurged,
+        pageTrashRetention,
         summaryOfRows;
 export 'src/store/summary.dart'
     show

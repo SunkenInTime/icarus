@@ -13,12 +13,16 @@ import 'rows.dart';
 import 'strategy_rows.dart';
 import 'undo.dart';
 
-ApplyResult applyOp(StrategyRows rows, StrategyOp op) {
+ApplyResult applyOp(
+  StrategyRows rows,
+  StrategyOp op, {
+  bool keepsDeleted = true,
+}) {
   final json = op.toJsonView();
   if (!isJson(json) || exceedsSizePolicy(json)) {
     return _failed(FailureCode.invalidPayload);
   }
-  final apply = _Apply(rows, op.opId);
+  final apply = _Apply(rows, op.opId, keepsDeleted);
   return switch (op) {
     StrategyPatchOp() => apply.strategyPatch(op),
     PageAddOp() => apply.pageAdd(op),
@@ -67,10 +71,11 @@ final class _Refused<T> extends _Target<T> {
 }
 
 final class _Apply {
-  _Apply(this.rows, this.opId);
+  _Apply(this.rows, this.opId, this.keepsDeleted);
 
   final StrategyRows rows;
   final String opId;
+  final bool keepsDeleted;
 
   ReadableStrategy get strategy => rows.strategy;
 
@@ -525,6 +530,13 @@ final class _Apply {
         return refused;
       }
     }
+    if (!keepsDeleted) {
+      return OpApplied(
+        writes: const [],
+        removed: [live],
+        undo: PutBackElement(live),
+      );
+    }
     final after = live.rewritten(deleted: true);
     return OpApplied(
       writes: [_changed(live, after)],
@@ -736,6 +748,13 @@ final class _Apply {
           case final refused?) {
         return refused;
       }
+    }
+    if (!keepsDeleted) {
+      return OpApplied(
+        writes: const [],
+        removed: [existing],
+        undo: PutBackGroup(existing),
+      );
     }
     final after = existing.rewritten(deleted: true);
     return OpApplied(

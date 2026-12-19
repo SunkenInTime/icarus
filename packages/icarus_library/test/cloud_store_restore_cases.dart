@@ -1456,8 +1456,8 @@ void main() {
     });
   });
 
-  group('RestoreNotTaken, only for a page the side list does not offer and '
-      'for a local strategy; nothing is queued', () {
+  group('RestoreNotTaken, only for a page the side list does not offer; '
+      'nothing is queued', () {
     test(
       'a batch that holds a restore of such a page is refused whole',
       () async {
@@ -1476,22 +1476,6 @@ void main() {
         expect((await syncOf(store)).queue.entries, isEmpty);
       },
     );
-
-    test('a local strategy', () async {
-      final storage = MemoryStorage(await seededClean());
-      final store = await openStore(MemoryEngine(storage));
-      savedValue(await store.commit(strategyId, pageDelete('drop', 'page-b')));
-      final before = editable(storage.contents);
-      expect(
-        await store.commit(strategyId, restoreOf('page-b')),
-        isA<Refused<Object?, Object?>>().having(
-          (refused) => refused.reason,
-          'reason',
-          const RestoreNotTaken('page-b'),
-        ),
-      );
-      expect(sameContents(storage.contents, before), isTrue);
-    });
   });
 
   test('item 15: a page deleted and brought back while my delete is in '

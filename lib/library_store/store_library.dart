@@ -119,7 +119,76 @@ typedef _Whole = ({
   StrategyData strategy,
   StrategySummary summary,
   _RowIds? rowIds,
+  _Trash trashed,
 });
+
+final class _Trash {
+  const _Trash(
+    this.pages,
+    this.settings,
+    this.listed,
+    this.elementIds,
+    this.groupIds,
+  );
+
+  factory _Trash.of(StrategyRowSet rows, StrategySummary listed) {
+    final pages = [...rows.pages.whereType<TrashedPage>()];
+    if (pages.isEmpty) return none;
+    final ids = {for (final page in pages) page.publicId};
+    return _Trash(
+      pages,
+      [
+        for (final row in rows.settings)
+          if (ids.contains(row.pagePublicId)) row,
+      ],
+      listed,
+      {
+        for (final row in rows.elements)
+          if (ids.contains(row.pagePublicId)) row.publicId,
+      },
+      {
+        for (final row in rows.lineupGroups)
+          if (ids.contains(row.pagePublicId)) row.publicId,
+      },
+    );
+  }
+
+  static const none = _Trash([], [], null, {}, {});
+
+  final List<PageRow> pages;
+  final List<PageSettingsRow> settings;
+  final StrategySummary? listed;
+  final Set<String> elementIds;
+  final Set<String> groupIds;
+
+  StrategyRowSet without(StrategyRowSet rows) {
+    if (pages.isEmpty) return rows;
+    final trashed = {for (final page in pages) page.publicId};
+    bool kept(String pageId) => !trashed.contains(pageId);
+    return StrategyRowSet(
+      strategy: rows.strategy,
+      pages: rows.pages.where((page) => kept(page.publicId)),
+      settings: rows.settings.where((row) => kept(row.pagePublicId)),
+      elements: rows.elements.where((row) => kept(row.pagePublicId)),
+      lineupGroups: rows.lineupGroups.where((row) => kept(row.pagePublicId)),
+    );
+  }
+
+  StrategySummary listedWith(StrategySummary summary, StrategyRowSet rows) =>
+      switch (listed) {
+        null => summary,
+        final listed => summary.after(
+            rows.strategy,
+            [...rows.pages, ...pages],
+            [...rows.settings, ...settings],
+            {
+              for (final page in pages)
+                if (listed.tallies[page.publicId] case final tally?)
+                  page.publicId: tally,
+            },
+          ),
+      };
+}
 
 final class _RowIds {
   _RowIds._(this.numbers, this._elementsOn, this._groupsOn);
@@ -351,10 +420,15 @@ Future<_WholeRead> _readWhole(
   switch (strategyOfRows(rows, versionNumber: version)) {
     case StoredAsData(:final strategy):
       final current = StrategyMigrator.migrateToCurrentVersion(strategy);
+      final summary = summaryOfRows(rows);
+      final trashed = _Trash.of(rows, summary);
       return _WholeMade((
         strategy: current,
-        summary: summaryOfRows(rows),
-        rowIds: identical(current, strategy) ? _RowIds.of(rows) : null,
+        summary: summary,
+        rowIds: identical(current, strategy)
+            ? _RowIds.of(trashed.without(rows))
+            : null,
+        trashed: trashed,
       ));
     case final other:
       return _WholeNot('the strategy $id reads as $other');
@@ -453,6 +527,7 @@ final class StoreLibrary {
   var _isLost = false;
   var _readsAgain = 0;
   var _rowIds = <String, _RowIds>{};
+  var _trashed = <String, _Trash>{};
   final _reading = <String, Future<StrategyData?>>{};
   final _headerChanges = <String, List<void Function(StrategyData)>>{};
   final strategies = StoreRecords<StrategyData>();
@@ -529,6 +604,24 @@ final class StoreLibrary {
     return written.future;
   }
 
+  Future<void> purgeExpiredTrash({
+    required bool Function() stillServed,
+  }) async {
+    if (_isLost || !stillServed()) return;
+    switch (await _store.purgeExpiredTrash()) {
+      case Saved() || NothingToSave() || Refused():
+        break;
+      case NotSaved(:final failure) || SaveInDoubt(:final failure):
+        AppErrorReporter.reportError(
+          'The library store did not remove the pages whose time in the trash '
+          'is up; the next open tries again: $failure',
+          source: 'libraryStore.trashPurged',
+          promptUser: false,
+        );
+        _lostIfShut();
+    }
+  }
+
   void _becomeLost(String why) {
     if (_isLost) return;
     _isLost = true;
@@ -573,6 +666,10 @@ final class StoreLibrary {
           for (final MapEntry(:key, :value) in again.entries)
             if (value.rowIds case final rowIds?) key: rowIds,
         };
+        _trashed = {
+          for (final MapEntry(:key, :value) in again.entries)
+            key: value.trashed,
+        };
         for (final inFlight in [..._inFlight]) {
           inFlight.replay();
         }
@@ -611,12 +708,16 @@ final class StoreLibrary {
       return _putAll(strategy);
     }
     final rewritten = {...changed.content, ...changed.removed};
+    final trashed = _trashed[strategy.id] ?? _Trash.none;
     final StrategyRowSet rows;
     switch (pagesToRows(
       strategy,
       content: changed.content,
-      elementIdsElsewhere: ids.elementsOff(rewritten),
-      groupIdsElsewhere: ids.groupsOff(rewritten),
+      elementIdsElsewhere: {
+        ...ids.elementsOff(rewritten),
+        ...trashed.elementIds,
+      },
+      groupIdsElsewhere: {...ids.groupsOff(rewritten), ...trashed.groupIds},
       storedNumbers: ids.numbers,
     )) {
       case PagesRowsRefused(:final problems):
@@ -627,8 +728,8 @@ final class StoreLibrary {
     final summary = before.afterPages(
       rows,
       content: changed.content,
-      pages: rows.pages,
-      settings: rows.settings,
+      pages: [...rows.pages, ...trashed.pages],
+      settings: [...rows.settings, ...trashed.settings],
     );
     final rowIds = ids.after(
       rows,
@@ -664,17 +765,20 @@ final class StoreLibrary {
   }
 
   Future<LibraryWrite> _putAll(StrategyData strategy) async {
+    final trashed = _trashed[strategy.id] ?? _Trash.none;
     final StrategyRowSet rows;
     switch (strategyToRows(
       strategy,
       storedNumbers: _rowIds[strategy.id]?.numbers ?? const {},
+      elementIdsInTrash: trashed.elementIds,
+      groupIdsInTrash: trashed.groupIds,
     )) {
       case StrategyRowsRefused(:final problems):
         return _failed(_unwritable(strategy, problems));
       case StrategyRowsMade(rows: final made):
         rows = made;
     }
-    final summary = summaryOfRows(rows);
+    final summary = trashed.listedWith(summaryOfRows(rows), rows);
     final rowIds = _RowIds.of(rows);
     void show() {
       strategies._put(strategy.id, strategy);
@@ -691,7 +795,13 @@ final class StoreLibrary {
 
   Future<_Commit> _putWhole(StrategyData strategy) {
     final numbers = _rowIds.remove(strategy.id)?.numbers ?? const {};
-    return switch (strategyToRows(strategy, storedNumbers: numbers)) {
+    final trashed = _trashed[strategy.id] ?? _Trash.none;
+    return switch (strategyToRows(
+      strategy,
+      storedNumbers: numbers,
+      elementIdsInTrash: trashed.elementIds,
+      groupIdsInTrash: trashed.groupIds,
+    )) {
       StrategyRowsRefused(:final problems) =>
         Future.value(_NotCommitted(_unwritable(strategy, problems))),
       StrategyRowsMade(:final rows) =>
@@ -752,6 +862,7 @@ final class StoreLibrary {
       ),
     );
     if (whole.rowIds case final rowIds?) _rowIds[id] = rowIds;
+    _trashed[id] = whole.trashed;
     return strategy;
   }
 
@@ -854,6 +965,7 @@ final class StoreLibrary {
       strategies._remove(id);
       summaries._remove(id);
       _rowIds.remove(id);
+      _trashed.remove(id);
     }
 
     Future<_Commit> remove() async => switch (_store.library) {
@@ -880,6 +992,7 @@ final class StoreLibrary {
       strategyIds.forEach(strategies._remove);
       strategyIds.forEach(summaries._remove);
       strategyIds.forEach(_rowIds.remove);
+      strategyIds.forEach(_trashed.remove);
       folderIds.forEach(folders._remove);
     }
 

@@ -195,6 +195,11 @@ final class LoadedStrategy {
 
   Iterable<PageRow> get pages => _pages.values;
 
+  Set<String> get trashed => {
+    for (final MapEntry(:key, :value) in _pages.entries)
+      if (value is TrashedPage) key,
+  };
+
   Iterable<PageSettingsRow> get allSettings => _settings.values;
 
   Iterable<UnplacedRow> get unplacedPages => [
@@ -552,12 +557,28 @@ final class PendingRows implements StrategyRows {
   final _settings = <String, PageSettingsRow>{};
   final _elements = <String, ElementRow>{};
   final _groups = <String, LineupGroupRow>{};
+  final _gone = <RowKey>{};
 
   @override
   ReadableStrategy strategy;
 
+  void drop(Iterable<Row> rows) {
+    for (final row in rows) {
+      switch (row) {
+        case ElementRow(:final publicId):
+          _elements.remove(publicId);
+        case LineupGroupRow(:final publicId):
+          _groups.remove(publicId);
+        case StrategyRow() || FolderRow() || PageRow() || PageSettingsRow():
+          throw StateError('$row is not removed by an op');
+      }
+      _gone.add(row.key);
+    }
+  }
+
   void take(Iterable<RowWrite> writes) {
     for (final write in writes) {
+      _gone.remove(write.after.key);
       switch (write.after) {
         case final ReadableStrategy row:
           strategy = row;
@@ -592,16 +613,22 @@ final class PendingRows implements StrategyRows {
 
   @override
   ElementRow? element(String elementPublicId) =>
-      _elements[elementPublicId] ?? _loaded.element(elementPublicId);
+      _elements[elementPublicId] ??
+      (_gone.contains(ElementKey(elementPublicId))
+          ? null
+          : _loaded.element(elementPublicId));
 
   @override
   LineupGroupRow? lineupGroup(String lineupPublicId) =>
-      _groups[lineupPublicId] ?? _loaded.lineupGroup(lineupPublicId);
+      _groups[lineupPublicId] ??
+      (_gone.contains(LineupGroupKey(strategy.publicId, lineupPublicId))
+          ? null
+          : _loaded.lineupGroup(lineupPublicId));
 
   @override
   Iterable<ElementRow> elementsOn(String pagePublicId) => [
     for (final row in _loaded.elementsOnPage(digestOf(pagePublicId)))
-      if (!_elements.containsKey(row.publicId)) row,
+      if (!_elements.containsKey(row.publicId) && !_gone.contains(row.key)) row,
     for (final row in _elements.values)
       if (row.pagePublicId == pagePublicId) row,
   ];
@@ -609,7 +636,7 @@ final class PendingRows implements StrategyRows {
   @override
   Iterable<LineupGroupRow> lineupGroupsOn(String pagePublicId) => [
     for (final row in _loaded.lineupGroupsOnPage(digestOf(pagePublicId)))
-      if (!_groups.containsKey(row.publicId)) row,
+      if (!_groups.containsKey(row.publicId) && !_gone.contains(row.key)) row,
     for (final row in _groups.values)
       if (row.pagePublicId == pagePublicId) row,
   ];

@@ -198,25 +198,6 @@ void main() {
       );
     });
 
-    test('a page in the trash', () async {
-      final sample = sampleStrategy();
-      await expectRefused(
-        await imageOf(
-          StrategyRowSet(
-            strategy: sample.strategy,
-            pages: [
-              ...sample.pages,
-              page('page-gone', sortIndex: 3, deleted: true),
-            ],
-            settings: [...sample.settings, settings('page-gone')],
-            elements: sample.elements,
-            lineupGroups: sample.lineupGroups,
-          ),
-        ),
-        dropping(Dropped.trashedPage),
-      );
-    });
-
     test('a row this build cannot read', () async {
       await expectRefused(
         await withRaw(elementName('page-a', 'smoke'), unreadableElementJson),
