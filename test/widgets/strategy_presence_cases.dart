@@ -231,6 +231,58 @@ void main() {
   group('lineup panel', () {
     const sams = PresenceEditing(pageId: 'p1', groupIds: {'g1'});
 
+    testWidgets(
+        'when its last lineup goes and the page is drawn again while it '
+        'closes, it closes alone and leaves the editor under it open',
+        (tester) async {
+      final container = _panelContainer(const PresenceRoomState(
+        connection: PresenceConnection.live,
+        selfUid: 'me',
+      ));
+      addTearDown(container.dispose);
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: ShadApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ShadButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (context) => Scaffold(
+                      body: ShadButton(
+                        onPressed: () =>
+                            showLineUpPanel(context, landingId: 'landing'),
+                        child: const Text('Open panel'),
+                      ),
+                    ),
+                  ),
+                ),
+                child: const Text('Open editor'),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('Open editor'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open panel'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LineUpPanelDialog), findsOneWidget);
+
+      container.read(lineUpProvider.notifier).fromHive(LineUpGraph.empty);
+      await tester.pump();
+      container.read(lineUpProvider.notifier).fromHive(LineUpGraph.empty);
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LineUpPanelDialog), findsNothing);
+      expect(find.text('Open panel'), findsOneWidget);
+      expect(find.text('Open editor'), findsNothing);
+    });
+
     testWidgets('says who else is editing the lineups of its spot',
         (tester) async {
       final container = _panelContainer(PresenceRoomState(

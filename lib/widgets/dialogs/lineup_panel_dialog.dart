@@ -192,7 +192,9 @@ class _LineUpPanelDialogState extends ConsumerState<LineUpPanelDialog> {
 
     if (links.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) Navigator.of(context).maybePop();
+        if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+          Navigator.of(context).pop();
+        }
       });
       return const SizedBox.shrink();
     }
