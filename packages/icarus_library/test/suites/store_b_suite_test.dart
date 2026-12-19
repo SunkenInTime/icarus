@@ -11,6 +11,8 @@ import '../sync_face_unread_cases.dart' as c_8;
 import '../trash_side_list_readers_cases.dart' as c_9;
 import '../whole_read_cost_cases.dart' as c_10;
 import '../store_put_pages_cases.dart' as c_11;
+import '../local_ops_cases.dart' as c_12;
+import '../local_model_cases.dart' as c_13;
 
 void main() {
   group('store_migration', c_0.main);
@@ -24,4 +26,6 @@ void main() {
   group('trash_side_list_readers', c_9.main);
   group('whole_read_cost', c_10.main);
   group('store_put_pages', c_11.main);
+  group('local_ops', c_12.main);
+  group('local_model', c_13.main);
 }

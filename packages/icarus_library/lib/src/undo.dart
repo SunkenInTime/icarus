@@ -85,6 +85,12 @@ final class RestoreDeletedElement extends Undo {
   final int deletedAt;
 }
 
+final class PutBackElement extends Undo {
+  const PutBackElement(this.before);
+
+  final LiveElement before;
+}
+
 final class RestoreElementFields extends Undo {
   RestoreElementFields({
     required this.before,
@@ -111,6 +117,12 @@ final class RestoreDeletedGroup extends Undo {
 
   final LiveLineupGroup before;
   final int deletedAt;
+}
+
+final class PutBackGroup extends Undo {
+  const PutBackGroup(this.before);
+
+  final LiveLineupGroup before;
 }
 
 final class RestoreGroupFields extends Undo {
@@ -208,9 +220,11 @@ UndoBuild buildUndo(
     RestoreSettings() => build.settings(undo, defaultSettings),
     RemoveAddedElement() => build.addedElement(undo),
     RestoreDeletedElement() => build.deletedElement(undo),
+    PutBackElement() => build.removedElement(undo),
     RestoreElementFields() => build.elementFields(undo),
     RemoveAddedGroup() => build.addedGroup(undo),
     RestoreDeletedGroup() => build.deletedGroup(undo),
+    PutBackGroup() => build.removedGroup(undo),
     RestoreGroupFields() => build.groupFields(undo),
   };
   return switch (built) {
@@ -573,6 +587,24 @@ final class _Build {
     };
   }
 
+  UndoBuild removedElement(PutBackElement undo) {
+    final before = undo.before;
+    return switch (rows.element(before.publicId)) {
+      LiveElement() => const NothingToUndo(),
+      UnreadableElement() => _blocked(TargetUnreadable(before.key)),
+      DeletedElement() => _blocked(ChangedSince(before.key, const ['deleted'])),
+      null => UndoReady(
+        ElementAddOp(
+          opId: opId,
+          elementPublicId: before.publicId,
+          pagePublicId: before.pagePublicId,
+          payload: before.payload,
+          sortIndex: before.sortIndex,
+        ),
+      ),
+    };
+  }
+
   UndoBuild elementFields(RestoreElementFields undo) {
     final before = undo.before;
     final key = before.key;
@@ -741,6 +773,26 @@ final class _Build {
           payload: before.payload,
           sortIndex: before.sortIndex,
           expectedLineupRevision: now.revision,
+        ),
+      ),
+    };
+  }
+
+  UndoBuild removedGroup(PutBackGroup undo) {
+    final before = undo.before;
+    return switch (rows.lineupGroup(before.publicId)) {
+      LiveLineupGroup() => const NothingToUndo(),
+      UnreadableLineupGroup() => _blocked(TargetUnreadable(before.key)),
+      DeletedLineupGroup() => _blocked(
+        ChangedSince(before.key, const ['deleted']),
+      ),
+      null => UndoReady(
+        LineupGroupAddOp(
+          opId: opId,
+          lineupPublicId: before.publicId,
+          pagePublicId: before.pagePublicId,
+          payload: before.payload,
+          sortIndex: before.sortIndex,
         ),
       ),
     };

@@ -95,8 +95,37 @@ extension _PutStore on LibraryStore {
         }
         loaded = strategy;
     }
+    final keptTrash = switch (part) {
+      null => loaded?.trashNotIn(rows) ?? const <String>{},
+      _ => const <String>{},
+    };
+    if (loaded != null && keptTrash.isNotEmpty) {
+      for (final row in [...rows.elements, ...rows.lineupGroups]) {
+        final pages = switch (row) {
+          ElementRow(:final publicId) => loaded.pagesOfElement(publicId),
+          LineupGroupRow(:final publicId) => loaded.pagesOfLineupGroup(
+            publicId,
+          ),
+          _ => const <String>[],
+        };
+        if (pages.any(keptTrash.contains)) {
+          return Refused(
+            PutWouldDrop(
+              StoredRowRef(area, nameOf(row).name),
+              Dropped.rowOfTrashedPage,
+            ),
+          );
+        }
+      }
+    }
+    final rewritten = switch (loaded) {
+      final loaded? when keptTrash.isNotEmpty => loaded.pageDigests.difference(
+        keptTrash,
+      ),
+      _ => null,
+    };
     final held = switch (part) {
-      null => loaded?.heldRowsOn(null, null) ?? const {},
+      null => loaded?.heldRowsOn(rewritten, rewritten) ?? const {},
       _ => loaded!.heldRowsOn(
         {...part.listed, ...part.removed},
         {...part.content, ...part.removed},
@@ -141,7 +170,26 @@ extension _PutStore on LibraryStore {
     if (writing != null) changes.add(_PutWritten(area, writing));
     final StrategySummary summary;
     if (loaded == null || part == null) {
-      summary = summaryOfRows(rows);
+      bool kept(String pagePublicId) =>
+          keptTrash.contains(digestOf(pagePublicId));
+      summary = switch (loaded) {
+        final loaded? when keptTrash.isNotEmpty => summaryOfRows(rows).after(
+          rows.strategy,
+          [...rows.pages, ...loaded.pages.where((page) => kept(page.publicId))],
+          [
+            ...rows.settings,
+            ...loaded.allSettings.where((row) => kept(row.pagePublicId)),
+          ],
+          {
+            for (final page in loaded.pages)
+              if (kept(page.publicId))
+                page.publicId: loaded
+                    .loadedPage(digestOf(page.publicId))!
+                    .tally(),
+          },
+        ),
+        _ => summaryOfRows(rows),
+      };
     } else {
       bool stays(String pagePublicId) =>
           !part.removed.contains(digestOf(pagePublicId)) &&
@@ -273,9 +321,10 @@ RowKey? _outsidePart(LoadedStrategy strategy, StrategyRowSet rows, _Part part) {
   for (final page in rows.pages) {
     final digest = digestOf(page.publicId);
     if (part.removed.contains(digest)) return page.key;
-    if (!strategy.hasPageRow(digest) && !part.content.contains(digest)) {
-      return page.key;
-    }
+    final brought =
+        !strategy.hasPageRow(digest) ||
+        (page is! TrashedPage && strategy.page(page.publicId) is TrashedPage);
+    if (brought && !part.content.contains(digest)) return page.key;
   }
   final written = {...part.content, ...part.removed};
   for (final row in rows.elements) {
@@ -304,9 +353,7 @@ LibraryRefusal? _dropped(LoadedStrategy strategy, {Set<String>? only}) {
     switch (page) {
       case UnreadablePage():
         return UnreadableRowInTheWay(page);
-      case TrashedPage():
-        return PutWouldDrop(at(page), Dropped.trashedPage);
-      case LivePage():
+      case TrashedPage() || LivePage():
         break;
     }
   }

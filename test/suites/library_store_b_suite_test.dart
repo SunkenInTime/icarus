@@ -17,6 +17,7 @@ import '../library_store/store_choices_cases.dart' as c_13;
 import '../library_store/store_comparison_cases.dart' as c_14;
 import '../library_store/store_viewer_words_cases.dart' as c_15;
 import '../library_store/store_written_version_cases.dart' as c_16;
+import '../library_store/store_trash_at_start_cases.dart' as c_19;
 import '../library_store/summaries_written_back_cases.dart' as c_17;
 import '../library_store/watch_to_canvas_counts_cases.dart' as c_18;
 
@@ -38,6 +39,7 @@ void main() {
   suiteGroup('store_comparison', c_14.main);
   suiteGroup('store_viewer_words', c_15.main);
   suiteGroup('store_written_version', c_16.main);
+  suiteGroup('store_trash_at_start', c_19.main);
   suiteGroup('summaries_written_back', c_17.main);
   suiteGroup('watch_to_canvas_counts', c_18.main);
 }

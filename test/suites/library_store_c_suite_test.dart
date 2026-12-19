@@ -21,6 +21,7 @@ import '../library_store/store_pictures_held_cases.dart' as c_17;
 import '../library_store/store_problem_log_cases.dart' as c_18;
 import '../library_store/store_page_save_cases.dart' as c_19;
 import '../library_store/store_read_on_open_cases.dart' as c_20;
+import '../library_store/store_trashed_page_cases.dart' as c_21;
 
 void main() {
   suiteGroup('call_governor', c_0.main);
@@ -44,4 +45,5 @@ void main() {
   suiteGroup('store_problem_log', c_18.main);
   suiteGroup('store_page_save', c_19.main);
   suiteGroup('store_read_on_open', c_20.main);
+  suiteGroup('store_trashed_page', c_21.main);
 }

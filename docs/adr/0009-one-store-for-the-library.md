@@ -48,6 +48,26 @@ stay the canonical JSON the server and .ica files already hold.
   when it is read, not at startup. A strategy written by a newer build, or
   on a map this build does not know, still stops the library opening.
 - Only cloud strategies are read a page at a time and written per op.
+- The store takes an op on a local strategy, though nothing in the app sends
+  one yet ([#1177](https://github.com/SunkenInTime/icarus/issues/1177)). It
+  writes rows a whole read and a whole save accept:
+  - Deleting an item removes its row. A row marked deleted exists to tell the
+    server, and a local strategy has no one to tell.
+  - Deleting a page keeps the page and everything on it as trash, with the
+    time it was deleted and the time until which it can be restored: 30 days,
+    the server's `TRASH_RETENTION_MS` in `convex/lib/entities.ts`.
+    `page.restore` brings it back as it was.
+  - A whole read leaves trashed pages out of the strategy it returns. A whole
+    save and a page save keep the trashed pages they were not given, and
+    refuse an item that takes the id of one on a trashed page. Any other row
+    marked deleted is still refused.
+  - `LibraryStore.purgeExpiredTrash` removes trashed pages whose time is up.
+    The app runs it after the first frame, once per start. It reads the page
+    rows of one local strategy per turn, so a save does not wait for it.
+  - An op is refused unless the strategy's `written` row says the version the
+    store was opened with (`writesAt`, the app's `Settings.versionNumber`).
+    Opening a strategy written by an older version does not write that row;
+    its next save does.
 - The Hive boxes shipped builds wrote are copied into the store once and then
   never written or read again. An older build installed over this one sees
   the library as it was at the copy, and its edits do not come back.

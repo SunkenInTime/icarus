@@ -31,6 +31,7 @@ import '../cloud/version.dart';
 import '../cloud/visible.dart';
 
 part 'cloud_store.dart';
+part 'local_store.dart';
 part 'put_store.dart';
 
 final class StoreWork {
@@ -326,7 +327,13 @@ final class _RebuildNotRead extends _Rebuilt {
 }
 
 final class LibraryStore {
-  LibraryStore._(StorageLease lease, this._canRead, this._clock, this._build) {
+  LibraryStore._(
+    StorageLease lease,
+    this._canRead,
+    this._clock,
+    this._build,
+    this._writesAt,
+  ) {
     storeWork.sessionRecords = () => _sessions.length;
     storeWork.strategiesInMemory = () => {..._strategies.keys};
     storeWork.queuesInMemory = () => {..._queues.keys};
@@ -341,6 +348,7 @@ final class LibraryStore {
     required CanRead canRead,
     DateTime Function() clock = _now,
     String build = '',
+    int? writesAt,
   }) async {
     switch (await engine.lease()) {
       case HeldByAnotherWriter():
@@ -352,7 +360,7 @@ final class LibraryStore {
           await lease.release();
           return StoreNotOpened(EngineTooSmall(lease.maxKeyLength));
         }
-        final store = LibraryStore._(lease, canRead, clock, build);
+        final store = LibraryStore._(lease, canRead, clock, build, writesAt);
         final foreign = <ForeignName>[];
         switch ((await store._readLibrary(foreign), store._settle())) {
           case (Done(value: final origin), Done()):
@@ -385,6 +393,7 @@ final class LibraryStore {
   final CanRead _canRead;
   final DateTime Function() _clock;
   final String _build;
+  final int? _writesAt;
   _State _state = const _Ready();
   Future<void> _tail = Future.value();
   Future<Releasing>? _released;
@@ -1659,7 +1668,6 @@ final class LibraryStore {
         case InUnreadableStrategy(:final listing):
           return Refused(StrategyNotReadable(listing.ref));
       }
-      final digest = strategy.digest;
       final ReadableStrategy header;
       switch (strategy.header) {
         case HeaderPlaced(row: final ReadableStrategy row):
@@ -1691,140 +1699,11 @@ final class LibraryStore {
       if (account != null) {
         return Refused(NotACloudStrategy(strategyPublicId));
       }
-      for (final op in asked) {
-        if (op case PageRestoreOp(:final pagePublicId)) {
-          return Refused(RestoreNotTaken(pagePublicId));
-        }
-      }
-      for (final op in asked) {
-        if (await _loadPages(strategy, _pagesFor(op, strategy))
-            case StorageFailed(:final failure)) {
-          return NotSaved(failure);
-        }
-      }
-      final StrategySummary before;
-      switch (await _summaryFor(strategy)) {
-        case _RebuiltSummary(summary: final found):
-          before = found;
-        case _HeaderUnreadable(:final row):
-          return Refused(UnreadableRowInTheWay(row));
-        case _HeaderMissing(:final ref):
-          return Refused(StrategyNotReadable(ref));
-        case _RebuildRefused(:final refusal):
-          return Refused(refusal);
-        case _RebuildNotRead(:final failure):
-          return NotSaved(failure);
-        case _NoStrategyThere():
-          return Refused(NoSuchStrategy(strategyPublicId));
-      }
-      final pending = PendingRows(strategy, header);
-      final applied =
-          <(StrategyOp, List<RowWrite>, Undo, Map<String, PageTally>)>[];
-      final alreadyStored = <String, ChangeAlreadyStored>{};
-      final now = _storedPrecision(_clock());
-      for (final op in asked) {
-        if (_blocked(strategy, op) case final refusal?) {
-          return Refused(refusal);
-        }
-        switch (applyOp(pending, op)) {
-          case OpUnchanged():
-            alreadyStored[op.opId] = ChangeAlreadyStored(
-              op.opId,
-              rowAt(pending, targetOf(op)),
-            );
-            continue;
-          case OpRefused(:final refusal):
-            return Refused(OpRefusal(refusal, opId: op.opId));
-          case OpApplied(:final writes, :final undo):
-            final stamped = _stamped(pending.strategy, writes, now);
-            pending.take(stamped);
-            applied.add((
-              op,
-              stamped,
-              undo,
-              {
-                for (final page in StrategySummary.pagesCounted(stamped))
-                  page: pending.tallyOn(page),
-              },
-            ));
-        }
-      }
-      if (applied.isEmpty) return Saved([...alreadyStored.values]);
-      final area = strategy.area;
-      final changes = <_Write>[];
-      final written = <RowWrite>[];
-      final committed = <Committed>[];
-      var summary = before;
-      var (after, pagesAfter, settingsAfter) = strategy.after(header, const []);
-      final pagesById = {for (final page in pagesAfter) page.publicId: page};
-      final settingsById = {
-        for (final row in settingsAfter) row.pagePublicId: row,
-      };
-      for (final (op, writes, undo, recounted) in applied) {
-        for (final write in writes) {
-          if (_inTheWay(strategy.heldUnder(nameOf(write.after)), write.after)
-              case final refusal?) {
-            return Refused(refusal);
-          }
-          changes.add(_PutRow(area, write.after));
-          if (write case RowChanged(
-            :final before,
-          ) when nameOf(before).name != nameOf(write.after).name) {
-            changes.add(_DeleteName(area, nameOf(before).name));
-          }
-          switch (write.after) {
-            case final ReadableStrategy row:
-              after = row;
-            case final PageRow row:
-              pagesById[row.publicId] = row;
-            case final PageSettingsRow row:
-              settingsById[row.pagePublicId] = row;
-            case _:
-              break;
-          }
-        }
-        written.addAll(writes);
-        summary = summary.after(
-          after,
-          pagesById.values,
-          settingsById.values,
-          recounted,
-        );
-        committed.add(
-          Committed(
-            change: StrategyEdited(
-              strategyPublicId: strategyPublicId,
-              opId: op.opId,
-              writes: writes,
-              removed: const [],
-              summary: summary,
-            ),
-            undo: undo,
-          ),
-        );
-      }
-      final summaryAfter = summary;
-      changes.add(_PutSummary(digest, summaryAfter));
-      final writtenAnswers = {
-        for (final each in committed) each.change.opId: ChangeWritten(each),
-      };
-      final AnsweredBatch result = await _commit(changes, () {
-        strategy.take(written);
-        _summaries[digest] = summaryAfter;
-        _unsaved.remove(digest);
-        return List<ChangeAnswer>.unmodifiable([
-          for (final op in asked)
-            ?(writtenAnswers[op.opId] ?? alreadyStored[op.opId]),
-        ]);
-      });
-      if (result case Saved()) {
-        for (final each in committed) {
-          _emit(each.change);
-        }
-      }
-      return result;
+      return _commitLocal(strategy, header, asked);
     });
   }
+
+  Future<TrashPurged> purgeExpiredTrash() => _purgeTrash();
 
   Future<LibraryEditResult> putStrategy(
     StrategyRowSet rows, {

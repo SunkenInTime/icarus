@@ -301,6 +301,23 @@ final class RestoreNotTaken implements CommitRefusal {
   String toString() => 'RestoreNotTaken($pagePublicId)';
 }
 
+final class WrittenAtAnotherVersion implements CommitRefusal {
+  const WrittenAtAnotherVersion(this.strategyPublicId, this.written);
+
+  final String strategyPublicId;
+  final StrategyWritten written;
+
+  @override
+  String toString() => switch (written) {
+    WrittenAt(:final version) =>
+      'WrittenAtAnotherVersion($strategyPublicId: $version)',
+    WrittenNotRecorded() =>
+      'WrittenAtAnotherVersion($strategyPublicId: none recorded)',
+    WrittenUnreadable(:final stored) =>
+      'WrittenAtAnotherVersion($strategyPublicId: unreadable $stored)',
+  };
+}
+
 final class SettingsNeedContent implements CommitRefusal {
   const SettingsNeedContent(this.pagePublicId);
 
@@ -563,7 +580,7 @@ final class FolderNotEmpty extends LibraryRefusal {
 }
 
 enum Dropped {
-  trashedPage,
+  rowOfTrashedPage,
   tombstone,
   unknownKind,
   foreignName,

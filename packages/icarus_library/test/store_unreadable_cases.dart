@@ -63,7 +63,9 @@ void main() {
       expect(
         reason: name,
         disk.contents[sampleArea]!.length,
-        greaterThanOrEqualTo(seeded[sampleArea]!.length),
+        greaterThanOrEqualTo(
+          seeded[sampleArea]!.length - (name.endsWith('.delete') ? 1 : 0),
+        ),
       );
     }
   });
