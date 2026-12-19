@@ -94,6 +94,10 @@ class LibraryExportIncomplete implements Exception {
   LibraryExportIncomplete.cloudChanged(AppLocalizations l10n, {this.cause})
       : userMessage = l10n.importExportCloudChanged;
 
+  LibraryExportIncomplete.localUnreadable(AppLocalizations l10n, String name)
+      : userMessage = l10n.importExportLocalUnreadable(name),
+        cause = null;
+
   LibraryExportIncomplete.unreadableDrawing(
     AppLocalizations l10n,
     UnreadableDrawing this.cause,
@@ -2519,10 +2523,16 @@ class StrategyImportExportService {
               folderId: strategy.folderId,
             ),
         ],
-        writeStrategy: (strategy, directory) async => (
-          path: await zipStrategy(id: strategy.id, saveDir: directory),
-          name: strategy.name,
-        ),
+        writeStrategy: (strategy, directory) async {
+          final read =
+              await ref.read(exportStrategyReadsProvider).read(strategy.id);
+          if (read == null) {
+            final l10n = ref.read(l10nProvider);
+            throw LibraryExportIncomplete.localUnreadable(l10n, strategy.name);
+          }
+          final file = await zipStrategyData(strategy: read, saveDir: directory);
+          return (path: file, name: strategy.name);
+        },
       );
 
   _ExportLibrary _exportLibraryOf({

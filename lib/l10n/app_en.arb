@@ -4523,6 +4523,16 @@
   "@strategyViewLoadFailed": {
     "description": "Error toast when the editor failed to open a strategy."
   },
+  "strategyViewLocalLoadFailed": "Couldn't open “{name}”. It's still in your library and nothing was changed.",
+  "@strategyViewLocalLoadFailed": {
+    "description": "Error toast when a strategy saved on this device could not be read from the library. The strategy stays listed and its saved data was not touched.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Lotus 13-11"
+      }
+    }
+  },
   "strategyViewShareLinkDisabled": "This share link was disabled by its owner.",
   "@strategyViewShareLinkDisabled": {
     "description": "Error toast when the owner turns off the share link the user is viewing a strategy through; the editor closes."
@@ -5242,6 +5252,16 @@
   "importExportCloudUnreadable": "Couldn't read your cloud library, so nothing was exported. Check your connection and try again.",
   "@importExportCloudUnreadable": {
     "description": "Error when a library or folder export stops because the cloud library could not be read."
+  },
+  "importExportLocalUnreadable": "Export stopped: “{name}” couldn't be read. Nothing was exported.",
+  "@importExportLocalUnreadable": {
+    "description": "Error when a library or folder export stops because one strategy saved on this device could not be read. No file is written.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Lotus 13-11"
+      }
+    }
   },
   "importExportUnreadableDrawing": "A drawing on page “{pageName}” of “{strategyName}” couldn't be read, so nothing was exported.",
   "@importExportUnreadableDrawing": {

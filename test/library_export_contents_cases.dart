@@ -337,6 +337,40 @@ void main() {
       jsonDecode(await _expectedFile.readAsString()),
     );
   });
+
+  test(
+      'a backup or a folder export holding a strategy that cannot be read '
+      'stops and names it', () async {
+    final reading = ProviderContainer(overrides: [
+      authProvider.overrideWith(_SignedOut.new),
+      exportStrategyReadsProvider
+          .overrideWithValue(const _OneUnread('strategy-deep')),
+    ]);
+    addTearDown(reading.dispose);
+    final service = StrategyImportExportService(reading);
+    final says = isA<LibraryExportIncomplete>().having(
+      (refused) => refused.userMessage,
+      'userMessage',
+      'Export stopped: “Deep” couldn\'t be read. Nothing was exported.',
+    );
+
+    await expectLater(
+        service.buildLibraryExportDirectoryForTest(), throwsA(says));
+    await expectLater(
+      service.buildFolderExportDirectoryForTest('folder-1'),
+      throwsA(says),
+    );
+  });
+}
+
+final class _OneUnread implements ExportStrategyReads {
+  const _OneUnread(this.id);
+
+  final String id;
+
+  @override
+  Future<StrategyData?> read(String strategyId) async =>
+      strategyId == id ? null : await const HiveExportReads().read(strategyId);
 }
 
 final class _CountedReads implements ExportStrategyReads {
@@ -348,4 +382,3 @@ final class _CountedReads implements ExportStrategyReads {
     return const HiveExportReads().read(strategyId);
   }
 }
-

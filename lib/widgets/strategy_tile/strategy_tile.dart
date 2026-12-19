@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icarus/strategy/local_open_failed.dart';
 import 'package:icarus/strategy/open_seen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/strategy/local_library_view.dart';
@@ -657,7 +658,7 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
       case Missing():
         if (mounted) {
           Settings.showToast(
-            message: context.l10n.strategyViewLoadFailed,
+            message: localOpenFailedMessage(context.l10n, ref, _strategyId),
             backgroundColor: Settings.tacticalVioletTheme.destructive,
           );
         }
