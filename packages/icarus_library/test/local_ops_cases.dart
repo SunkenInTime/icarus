@@ -274,6 +274,35 @@ void main() {
       await expectSummaryIsWhatTheRowsGive(storage);
     });
 
+    test('a restore is taken until its time is up and refused from then on, '
+        'purged or not', () async {
+      final clock = Clock();
+      final storage = await seededAt(version);
+      final store = await openLocal(MemoryEngine(storage), clock: clock.call);
+      savedValue(await store.commit(strategyId, deletePageB));
+      final trashed = editable(storage.contents);
+
+      clock.now = editedAt.add(pageTrashRetention);
+      expect(
+        await store.commit(strategyId, restorePageB),
+        refusedWith(
+          isA<OpRefusal>().having(
+            (refusal) => refusal.refusal,
+            'refusal',
+            const Rejected(RejectionReason.notFound),
+          ),
+        ),
+      );
+      expect(sameContents(storage.contents, trashed), isTrue);
+
+      clock.now = editedAt.add(
+        pageTrashRetention - const Duration(milliseconds: 1),
+      );
+      savedValue(await store.commit(strategyId, restorePageB));
+      await store.close();
+      expect(rowAt(storage, pageName('page-b'))['deleted'], false);
+    });
+
     test('an item on it cannot be edited, deleted or added to', () async {
       final storage = await seededAt(version);
       final store = await openLocal(MemoryEngine(storage));
@@ -658,9 +687,10 @@ void main() {
       expect(sameContents(storage.contents, before), isTrue);
     });
 
-    test('a whole save given the trashed page as a page again replaces it and '
-        'what was on it', () async {
+    test('a save that hands the trashed page back as a live page is refused, '
+        'whole or by page, and nothing is written', () async {
       final storage = await withPageBTrashed();
+      final before = editable(storage.contents);
       final store = await openLocal(MemoryEngine(storage));
       final live = liveRowsOf(await rowsIn(store, strategyId));
       final given = live.withRows([
@@ -668,30 +698,32 @@ void main() {
         settings('page-b'),
         agent('fade', type: 'fade', pageId: 'page-b'),
       ]);
+      final dropsTrash = refusedWith(
+        isA<PutWouldDrop>()
+            .having((r) => r.dropped, 'dropped', Dropped.trashedPage)
+            .having(
+              (r) => r.ref,
+              'ref',
+              StoredRowRef(sampleArea, pageName('page-b')),
+            ),
+      );
 
+      expect(await store.putStrategy(given, writtenAt: version), dropsTrash);
       expect(
         await store.putPages(
           StrategyRowSet(
             strategy: given.strategy,
             pages: given.pages,
             settings: given.settings,
+            elements: given.elementsOn('page-b'),
           ),
-          content: const {},
+          content: {'page-b'},
           writtenAt: version,
         ),
-        refusedWith(isA<PutNeedsWholeStrategy>()),
-      );
-      savedValue(await store.putStrategy(given, writtenAt: version));
-
-      expect(
-        pageOf(
-          await store.readPage(strategyId, 'page-b'),
-        ).elements.map((row) => row.publicId),
-        ['fade'],
+        dropsTrash,
       );
       await store.close();
-      expect(rowAt(storage, pageName('page-b'))['deleted'], false);
-      await expectSummaryIsWhatTheRowsGive(storage);
+      expect(sameContents(storage.contents, before), isTrue);
     });
 
     test(

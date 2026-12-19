@@ -161,9 +161,11 @@ final class _Model {
     place();
   }
 
-  void daysPassed(DateTime now) => trash.removeWhere(
-    (_, page) => !now.isBefore(page.trashedAt!.add(pageTrashRetention)),
-  );
+  bool restorable(String id, DateTime now) =>
+      now.isBefore(trash[id]!.trashedAt!.add(pageTrashRetention));
+
+  void daysPassed(DateTime now) =>
+      trash.removeWhere((id, _) => !restorable(id, now));
 
   StrategyRowSet rows() => StrategyRowSet(
     strategy: strategyRow(name: name),
@@ -314,6 +316,7 @@ final class _Run {
   late StrategyRowSet rows;
   int opsTaken = 0;
   int restoresChecked = 0;
+  int restoresRefused = 0;
   int purged = 0;
   final kinds = <String>{};
 
@@ -437,8 +440,11 @@ final class _Run {
           ],
           expected: (model) => model.trashPage(page.id, at),
         );
-      case 6 || 7 when model.trash.isNotEmpty:
-        final id = any(model.trash.keys);
+      case 6 || 7
+          when model.trash.keys.any((id) => model.restorable(id, clock.now)):
+        final id = any(
+          model.trash.keys.where((id) => model.restorable(id, clock.now)),
+        );
         return (
           ops: [PageRestoreOp(opId: opId, pagePublicId: id)],
           expected: (model) => model.restore(id),
@@ -798,19 +804,32 @@ final class _Run {
         MemoryEngine(MemoryStorage(storage.contents)),
         clock: clock.call,
       );
-      savedValue(
-        await branch.commit(
-          strategyId,
-          PageRestoreOp(opId: '$at-restore-$id', pagePublicId: id),
-        ),
+      final restored = await branch.commit(
+        strategyId,
+        PageRestoreOp(opId: '$at-restore-$id', pagePublicId: id),
       );
-      expect(
-        _viewOf(await rowsIn(branch, strategyId)),
-        (model.copy()..restore(id)).view(),
-        reason: '$at, $id restored',
-      );
+      if (model.restorable(id, clock.now)) {
+        savedValue(restored);
+        expect(
+          _viewOf(await rowsIn(branch, strategyId)),
+          (model.copy()..restore(id)).view(),
+          reason: '$at, $id restored',
+        );
+        restoresChecked++;
+      } else {
+        expect(
+          restored,
+          isA<Refused<Committed, CommitRefusal>>(),
+          reason: '$at, $id restored after its time',
+        );
+        expect(
+          _viewOf(await rowsIn(branch, strategyId)),
+          model.view(),
+          reason: '$at, $id not restored',
+        );
+        restoresRefused++;
+      }
       await branch.close();
-      restoresChecked++;
     }
   }
 
@@ -827,7 +846,11 @@ final class _Run {
       final at = 'seed $seed step $index';
       clock.now = clock.now.add(const Duration(minutes: 1));
       if (random.nextInt(14) == 0) {
-        await daysPass(at);
+        if (random.nextBool()) {
+          await daysPass(at);
+        } else {
+          clock.now = clock.now.add(Duration(days: 1 + random.nextInt(25)));
+        }
         await check('$at, after days passed');
         continue;
       }
@@ -849,15 +872,14 @@ final class _Run {
   }
 }
 
-Future<({int ops, int restores, int purged, Set<String> kinds})> runSeed(
-  int seed,
-  int steps,
-) async {
+Future<({int ops, int restores, int refused, int purged, Set<String> kinds})>
+runSeed(int seed, int steps) async {
   final run = _Run(seed);
   await run.run(steps);
   return (
     ops: run.opsTaken,
     restores: run.restoresChecked,
+    refused: run.restoresRefused,
     purged: run.purged,
     kinds: run.kinds,
   );
@@ -866,22 +888,26 @@ Future<({int ops, int restores, int purged, Set<String> kinds})> runSeed(
 Future<void> _runSeeds(int seeds, int steps) async {
   var ops = 0;
   var restores = 0;
+  var refused = 0;
   var purged = 0;
   final kinds = <String>{};
   for (var seed = 1; seed <= seeds; seed++) {
     final ran = await runSeed(seed, steps);
     ops += ran.ops;
     restores += ran.restores;
+    refused += ran.refused;
     purged += ran.purged;
     kinds.addAll(ran.kinds);
   }
   stdout.writeln(
     '$seeds seeds: $ops ops taken, $restores restores of a trashed page '
-    'checked, $purged trashed pages purged',
+    'checked, $refused restores after its time refused, $purged trashed '
+    'pages purged',
   );
   expect(kinds, {for (final type in OpType.values) type.name});
   expect(ops, greaterThan(seeds * steps ~/ 2));
   expect(restores, greaterThan(seeds * steps ~/ 4));
+  expect(refused, greaterThan(0));
   expect(purged, greaterThan(0));
 }
 

@@ -580,6 +580,7 @@ final class FolderNotEmpty extends LibraryRefusal {
 }
 
 enum Dropped {
+  trashedPage,
   rowOfTrashedPage,
   tombstone,
   unknownKind,

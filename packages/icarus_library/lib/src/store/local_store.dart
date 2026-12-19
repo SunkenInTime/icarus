@@ -90,9 +90,15 @@ extension _LocalStore on LibraryStore {
       if (LibraryStore._blocked(strategy, op) case final refusal?) {
         return Refused(refusal);
       }
-      if (op is PageRestoreOp) {
+      if (op case PageRestoreOp(:final pagePublicId)) {
         if (strategy.unplacedPages.firstOrNull case final row?) {
           return Refused(UnplacedRowInTheWay(row.ref));
+        }
+        if (pending.page(pagePublicId) case final page?
+            when _pastRestoring(page, now)) {
+          return Refused(
+            OpRefusal(const Rejected(RejectionReason.notFound), opId: op.opId),
+          );
         }
       }
       switch (applyOp(pending, op, keepsDeleted: false)) {

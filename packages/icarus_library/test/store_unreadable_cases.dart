@@ -55,6 +55,7 @@ void main() {
   );
 
   test('each op type on its own leaves them as stored', () async {
+    const removesARow = {'element.delete', 'lineup.delete'};
     for (final MapEntry(key: name, value: op) in everyOpType().entries) {
       final disk = MemoryStorage(seeded);
       final store = await openStore(MemoryEngine(disk));
@@ -64,7 +65,7 @@ void main() {
         reason: name,
         disk.contents[sampleArea]!.length,
         greaterThanOrEqualTo(
-          seeded[sampleArea]!.length - (name.endsWith('.delete') ? 1 : 0),
+          seeded[sampleArea]!.length - (removesARow.contains(name) ? 1 : 0),
         ),
       );
     }

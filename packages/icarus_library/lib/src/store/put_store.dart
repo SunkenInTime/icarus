@@ -75,6 +75,17 @@ extension _PutStore on LibraryStore {
         if (strategy.keeping == Keeping.cloud) {
           return Refused(KeptInTheCloud(id));
         }
+        for (final page in rows.pages) {
+          if (page is! TrashedPage &&
+              strategy.page(page.publicId) is TrashedPage) {
+            return Refused(
+              PutWouldDrop(
+                StoredRowRef(area, nameOf(page).name),
+                Dropped.trashedPage,
+              ),
+            );
+          }
+        }
         if (part != null) {
           if (_outsidePart(strategy, rows, part) case final key?) {
             return Refused(PutNeedsWholeStrategy(key));
@@ -321,10 +332,9 @@ RowKey? _outsidePart(LoadedStrategy strategy, StrategyRowSet rows, _Part part) {
   for (final page in rows.pages) {
     final digest = digestOf(page.publicId);
     if (part.removed.contains(digest)) return page.key;
-    final brought =
-        !strategy.hasPageRow(digest) ||
-        (page is! TrashedPage && strategy.page(page.publicId) is TrashedPage);
-    if (brought && !part.content.contains(digest)) return page.key;
+    if (!strategy.hasPageRow(digest) && !part.content.contains(digest)) {
+      return page.key;
+    }
   }
   final written = {...part.content, ...part.removed};
   for (final row in rows.elements) {

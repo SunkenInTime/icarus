@@ -105,6 +105,7 @@ void main() {
     CoordinateSystem(playAreaSize: const Size(1920, 1080));
     storage = MemoryStorage();
     store = await _open(storage);
+    addTearDown(store.close);
     await migrateLibraryIntoStore(store, strategies: [_sample()], folders: []);
     expect(
       await store.commit(
@@ -140,10 +141,7 @@ void main() {
   }
 
   setUp(() => _now = _deletedAt);
-  tearDown(() async {
-    LocalLibrary.source = const NoLocalLibrary();
-    await store.close();
-  });
+  tearDown(() => LocalLibrary.source = const NoLocalLibrary());
 
   test(
       'a strategy with a page in the trash opens as its other pages, a page '
@@ -210,6 +208,7 @@ void main() {
       },
     });
     store = await _open(storage);
+    addTearDown(store.close);
     await serve();
 
     final opened = (await library.readStrategy(_id))!;
@@ -284,6 +283,7 @@ void main() {
     CoordinateSystem(playAreaSize: const Size(1920, 1080));
     storage = MemoryStorage();
     store = await _open(storage);
+    addTearDown(store.close);
     final rows = _rowsOf(_sample());
     final gone = rows.elements.whereType<LiveElement>().first;
     expect(
