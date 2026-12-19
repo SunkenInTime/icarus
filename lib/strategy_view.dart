@@ -393,8 +393,9 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
       // Refused: the access-lost dialog says so over the skeleton, and
       // leads out (see StrategyAccessWatcher).
       if (ref.read(strategyAccessLostProvider)) return;
-      final notKept = ref.read(remoteEditorSnapshotProvider).error
-          is StrategyNotKeptOffline;
+      final notKept = source == StrategySource.cloud &&
+          ref.read(remoteEditorSnapshotProvider).error
+              is StrategyNotKeptOffline;
       final strategies = ref.read(strategyProvider.notifier);
       switch (strategies.closeAfterFailedOpen(asked: widget.asked)) {
         case Changed():
