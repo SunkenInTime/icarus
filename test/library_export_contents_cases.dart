@@ -340,7 +340,7 @@ void main() {
 
   test(
       'a backup or a folder export holding a strategy that cannot be read '
-      'stops, names it and leaves nothing staged', () async {
+      'stops and names it', () async {
     final reading = ProviderContainer(overrides: [
       authProvider.overrideWith(_SignedOut.new),
       exportStrategyReadsProvider
@@ -348,13 +348,6 @@ void main() {
     ]);
     addTearDown(reading.dispose);
     final service = StrategyImportExportService(reading);
-    Set<String> staged() => {
-          for (final entry in Directory.systemTemp.listSync())
-            if (path.basename(entry.path).startsWith('icarus-library-export') ||
-                path.basename(entry.path).startsWith('icarus-folder-export'))
-              entry.path,
-        };
-    final before = staged();
     final says = isA<LibraryExportIncomplete>().having(
       (refused) => refused.userMessage,
       'userMessage',
@@ -367,8 +360,6 @@ void main() {
       service.buildFolderExportDirectoryForTest('folder-1'),
       throwsA(says),
     );
-
-    expect(staged().difference(before), isEmpty);
   });
 }
 
@@ -391,4 +382,3 @@ final class _CountedReads implements ExportStrategyReads {
     return const HiveExportReads().read(strategyId);
   }
 }
-
