@@ -267,6 +267,17 @@ class StoreOwnership extends Notifier<StoreOwned?> {
   void storeHoldsCanvas() {
     _told = null;
     _retried.clear();
+    _leaveOpsWhileAutosaveIsOff();
+  }
+
+  var _leavingOps = false;
+
+  void _leaveOpsWhileAutosaveIsOff() {
+    if (_leavingOps || ref.read(appPreferencesProvider).autosaveEnabled) return;
+    if (state case StoreOwned(account: null)) {
+      _leavingOps = true;
+      unawaited(leaveOps(ref, this).whenComplete(() => _leavingOps = false));
+    }
   }
 
   bool firstRefusal(EntitySyncKey change) => _retried.add(change);
@@ -286,11 +297,7 @@ class StoreOwnership extends Notifier<StoreOwned?> {
     ref.onDispose(() => _aheadOfServer?.cancel());
     ref.listen(
       appPreferencesProvider.select((preferences) => preferences.autosaveEnabled),
-      (_, autosaves) {
-        if (state case StoreOwned(account: null) when !autosaves) {
-          unawaited(leaveOps(ref, this));
-        }
-      },
+      (_, __) => _leaveOpsWhileAutosaveIsOff(),
     );
     return null;
   }
