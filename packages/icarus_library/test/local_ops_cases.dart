@@ -687,16 +687,22 @@ void main() {
       expect(sameContents(storage.contents, before), isTrue);
     });
 
-    test('a save that hands the trashed page back as a live page is refused, '
-        'whole or by page, and nothing is written', () async {
+    test('a save that names the trashed page is refused and nothing is '
+        'written: handed back as a live page, handed back as trash, or listed '
+        'as removed', () async {
       final storage = await withPageBTrashed();
       final before = editable(storage.contents);
       final store = await openLocal(MemoryEngine(storage));
-      final live = liveRowsOf(await rowsIn(store, strategyId));
-      final given = live.withRows([
+      final all = await rowsIn(store, strategyId);
+      final live = liveRowsOf(all);
+      final asLive = live.withRows([
         page('page-b', sortIndex: 2),
         settings('page-b'),
         agent('fade', type: 'fade', pageId: 'page-b'),
+      ]);
+      final asTrash = live.withRows([
+        all.page('page-b')!,
+        all.settingsOf('page-b')!,
       ]);
       final dropsTrash = refusedWith(
         isA<PutWouldDrop>()
@@ -708,16 +714,31 @@ void main() {
             ),
       );
 
-      expect(await store.putStrategy(given, writtenAt: version), dropsTrash);
+      for (final given in [asLive, asTrash]) {
+        expect(await store.putStrategy(given, writtenAt: version), dropsTrash);
+        expect(
+          await store.putPages(
+            StrategyRowSet(
+              strategy: given.strategy,
+              pages: given.pages,
+              settings: given.settings,
+              elements: given.elementsOn('page-b'),
+            ),
+            content: {'page-b'},
+            writtenAt: version,
+          ),
+          dropsTrash,
+        );
+      }
       expect(
         await store.putPages(
           StrategyRowSet(
-            strategy: given.strategy,
-            pages: given.pages,
-            settings: given.settings,
-            elements: given.elementsOn('page-b'),
+            strategy: live.strategy,
+            pages: live.pages,
+            settings: live.settings,
           ),
-          content: {'page-b'},
+          content: const {},
+          removed: {'page-b'},
           writtenAt: version,
         ),
         dropsTrash,

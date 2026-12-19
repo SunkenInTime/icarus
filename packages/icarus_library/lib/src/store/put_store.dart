@@ -75,12 +75,15 @@ extension _PutStore on LibraryStore {
         if (strategy.keeping == Keeping.cloud) {
           return Refused(KeptInTheCloud(id));
         }
-        for (final page in rows.pages) {
-          if (page is! TrashedPage &&
-              strategy.page(page.publicId) is TrashedPage) {
+        final named = {
+          for (final page in rows.pages) digestOf(page.publicId),
+          ...?part?.removed,
+        };
+        for (final digest in strategy.trashed) {
+          if (named.contains(digest)) {
             return Refused(
               PutWouldDrop(
-                StoredRowRef(area, nameOf(page).name),
+                StoredRowRef(area, PageName(digest).name),
                 Dropped.trashedPage,
               ),
             );
@@ -107,7 +110,7 @@ extension _PutStore on LibraryStore {
         loaded = strategy;
     }
     final keptTrash = switch (part) {
-      null => loaded?.trashNotIn(rows) ?? const <String>{},
+      null => loaded?.trashed ?? const <String>{},
       _ => const <String>{},
     };
     if (loaded != null && keptTrash.isNotEmpty) {

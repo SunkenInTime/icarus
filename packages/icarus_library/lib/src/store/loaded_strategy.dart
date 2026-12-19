@@ -195,9 +195,9 @@ final class LoadedStrategy {
 
   Iterable<PageRow> get pages => _pages.values;
 
-  Set<String> trashNotIn(StrategyRows rows) => {
+  Set<String> get trashed => {
     for (final MapEntry(:key, :value) in _pages.entries)
-      if (value is TrashedPage && rows.page(value.publicId) == null) key,
+      if (value is TrashedPage) key,
   };
 
   Iterable<PageSettingsRow> get allSettings => _settings.values;
