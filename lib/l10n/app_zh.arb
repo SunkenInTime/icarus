@@ -552,7 +552,7 @@
   "abilityLookExceptions": "例外",
   "abilityLookExceptionsNone": "暂无。可以为单个技能设置单独的外观，例如让{ability}仅显示图标。",
   "abilityLookExceptionsNoneFull": "暂无。可以为单个技能设置单独的外观，例如让{ability}完整显示。",
-  "abilityLookExceptionsSummary": "{count, plural, other{{count} 个技能使用单独的外观。}}",
+  "abilityLookExceptionsSummary": "{count, plural, =1{{ability}使用单独的外观。} other{{count} 个技能使用单独的外观。}}",
   "abilityLookAddAbility": "添加技能",
   "abilityLookEdit": "编辑",
   "abilityLookSearchHint": "搜索技能或特工",

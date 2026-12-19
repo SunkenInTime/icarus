@@ -552,7 +552,7 @@
   "abilityLookExceptions": "例外",
   "abilityLookExceptionsNone": "まだありません。たとえば{ability}をアイコンのみにするなど、アビリティごとに見た目を設定できます。",
   "abilityLookExceptionsNoneFull": "まだありません。たとえば{ability}をすべて表示にするなど、アビリティごとに見た目を設定できます。",
-  "abilityLookExceptionsSummary": "{count, plural, other{{count}個のアビリティが個別の見た目で配置されます。}}",
+  "abilityLookExceptionsSummary": "{count, plural, =1{{ability}は個別の見た目で配置されます。} other{{count}個のアビリティが個別の見た目で配置されます。}}",
   "abilityLookAddAbility": "アビリティを追加",
   "abilityLookEdit": "編集",
   "abilityLookSearchHint": "アビリティまたはエージェントを検索",
