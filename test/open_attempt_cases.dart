@@ -70,6 +70,7 @@ void main() {
     const provider = 'lib/providers/strategy_provider.dart';
     const session = 'lib/providers/strategy_page_session_provider.dart';
     const editor = 'lib/strategy_view.dart';
+    const onOps = 'lib/strategy/local_on_ops.dart';
 
     for (final (path, signature, through) in [
       (provider, 'Future<OpenChange> openCloud(', 'opening.wait('),
@@ -78,6 +79,7 @@ void main() {
       (session, 'Future<void> _rehydrateActivePageFromSource(', 'opening.wait('),
       (session, 'Future<String?> _applyLoadedPageData(', 'opening.wait('),
       (editor, 'Future<void> _loadInitialStrategy(', '_unlessLeft('),
+      (onOps, 'Future<void> openOnOps(', 'opening.wait('),
     ]) {
       test('$signature in $path', () {
         expect(

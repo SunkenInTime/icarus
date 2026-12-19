@@ -710,9 +710,8 @@ Future<void> _raceLeave(Map<String, dynamic> step) async {
         ..sort((a, b) => a.sortIndex.compareTo(b.sortIndex)))
       .first
       .id;
-  List<String> agentsOnFirstPage() => [
-        for (final agent in const LocalLibrary()
-            .storedStrategy(left.id)!
+  Future<List<String>> agentsOnFirstPage() async => [
+        for (final agent in (await const LocalLibrary().readStrategy(left.id))!
             .pages
             .firstWhere((page) => page.id == firstPageId)
             .agentData)
@@ -738,7 +737,7 @@ Future<void> _raceLeave(Map<String, dynamic> step) async {
   });
   for (var run = 1; run <= runs; run++) {
     final original =
-        cloneStrategy(const LocalLibrary().storedStrategy(left.id)!);
+        cloneStrategy((await const LocalLibrary().readStrategy(left.id))!);
     final strategies = c.read(strategyProvider.notifier);
     switch (await strategies.openLocal(left.id,
         asked: strategies.askedByTheUserNow())) {
@@ -756,7 +755,7 @@ Future<void> _raceLeave(Map<String, dynamic> step) async {
       await c.read(strategyProvider.notifier).forceSaveNow(left.id);
       await _frames();
     }
-    final before = agentsOnFirstPage();
+    final before = await agentsOnFirstPage();
     leftAgents
       ..clear()
       ..addAll([for (final agent in c.read(agentProvider)) agent.id]);
@@ -828,7 +827,7 @@ Future<void> _raceLeave(Map<String, dynamic> step) async {
     for (final subscription in subscriptions) {
       subscription.close();
     }
-    final after = agentsOnFirstPage();
+    final after = await agentsOnFirstPage();
     final lost = before.isNotEmpty && after.isEmpty;
     if (lost) emptied++;
     if (undoes || !listEquals(before, after)) {

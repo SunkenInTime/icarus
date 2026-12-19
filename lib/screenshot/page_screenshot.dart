@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show editPathProvider;
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/l10n/page_names.dart';
@@ -535,7 +537,8 @@ String? _activePageName(WidgetRef ref) {
   final strategy = ref.read(strategyProvider);
   final pageId = ref.read(strategyPageSessionProvider).activePageId;
   if (pageId == null) return null;
-  final (String name, bool? isAutoNamed)? page = switch (strategy.source) {
+  final (String name, bool? isAutoNamed)? page =
+      switch (ref.read(editPathProvider)) {
     StrategySource.cloud => switch (ref
           .read(remoteEditorSnapshotProvider)
           .valueOrNull

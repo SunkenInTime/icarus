@@ -97,6 +97,16 @@ stay the canonical JSON the server and .ica files already hold.
     cannot be read no file is deleted.
   - A build from before the draft never lists `d/` areas, so it neither reads
     nor writes one.
+- Behind a switch only a debug or a driver build can turn on
+  (`ICARUS_LOCAL_OPS`), a local strategy opens through the store editor the
+  cloud ones use, owned by this device with no account
+  ([#1177](https://github.com/SunkenInTime/icarus/issues/1177)). Canvas
+  edits, page adds, deletes, renames and reorders, the map and the theme are
+  written as ops, a deleted page is listed for restore, and a copy onto
+  another page gets a copy id. Shipped builds cannot turn it on. With it on,
+  two kinds of strategy still open the old way: one with an item id on more
+  than one page, until those ids are made one of a kind, and any strategy
+  while Autosave is off, until Save and Don't save work on the draft.
 - The Hive boxes shipped builds wrote are copied into the store once and then
   never written or read again. An older build installed over this one sees
   the library as it was at the copy, and its edits do not come back.

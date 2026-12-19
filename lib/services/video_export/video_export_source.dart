@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show editPathProvider;
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/l10n/page_names.dart';
 import 'package:icarus/collab/collab_models.dart';
@@ -15,6 +17,7 @@ import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/share_link_provider.dart';
 import 'package:icarus/providers/strategy_image_source.dart';
 import 'package:icarus/providers/strategy_page.dart';
+import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/screenshot/capture_images.dart';
 import 'package:icarus/services/cloud_work_sent.dart';
@@ -32,7 +35,7 @@ List<VideoExportPageChoice> videoExportPageChoices(WidgetRef ref) {
   final l10n = ref.read(l10nProvider);
   String shown(String name, bool? isAutoNamed) =>
       shownPageName(l10n, name: name, isAutoNamed: isAutoNamed == true);
-  return switch (strategy.source) {
+  return switch (ref.read(editPathProvider)) {
     StrategySource.cloud => [
         for (final page in [
           ...?ref.read(remoteEditorSnapshotProvider).valueOrNull?.pages,
@@ -189,8 +192,12 @@ Future<SavedStrategyRead> readSavedStrategy(
     case StrategySource.local || null:
       final localLibrary = ref.read(localLibraryViewProvider);
       if (saveFirst) {
+        final saved = ref.read(strategySaveStateProvider.notifier);
         await ref.read(strategyProvider.notifier).forceSaveNow(strategyId);
         checkCancelled();
+        if (saved.leavingLosesEdits) {
+          throw StateError('The canvas of $strategyId was not saved.');
+        }
       }
       final saved = await localLibrary.readStrategy(strategyId);
       if (saved == null) {

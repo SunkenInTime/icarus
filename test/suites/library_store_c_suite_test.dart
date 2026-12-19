@@ -23,6 +23,7 @@ import '../library_store/store_page_save_cases.dart' as c_19;
 import '../library_store/store_read_on_open_cases.dart' as c_20;
 import '../library_store/store_trashed_page_cases.dart' as c_21;
 import '../library_store/store_pictures_aside_cases.dart' as c_22;
+import '../library_store/local_on_ops_cases.dart' as c_23;
 
 void main() {
   suiteGroup('call_governor', c_0.main);
@@ -48,4 +49,5 @@ void main() {
   suiteGroup('store_read_on_open', c_20.main);
   suiteGroup('store_trashed_page', c_21.main);
   suiteGroup('store_pictures_aside', c_22.main);
+  suiteGroup('local_on_ops', c_23.main);
 }

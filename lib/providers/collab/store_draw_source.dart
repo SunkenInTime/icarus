@@ -105,7 +105,7 @@ final class StoreDrawSource implements EditorDrawSource {
 
   final EditorDrawHost _host;
   LibraryStore _store;
-  final Account reader;
+  final Account? reader;
   final _rows = StoreRowsConverted();
   final Expando<bool> _notRead = Expando('notRead');
   final Expando<StrategyRead> _readOf = Expando('readOf');
@@ -162,16 +162,20 @@ final class StoreDrawSource implements EditorDrawSource {
     final strategyPublicId = _strategyPublicId;
     if (strategyPublicId == null) return;
     final opened = _host.drawn.valueOrNull;
-    _watchShell(strategyPublicId);
-    _watchShownPage();
-    if (opened != null && !opened.shell.fromCopy && _copyScope != null) {
-      _ref
-          .read(strategyCopyRefresherProvider.notifier)
-          .keepOpenedStrategy(strategyPublicId);
+    final reader = this.reader;
+    if (reader != null) {
+      _watchShell(strategyPublicId);
+      _watchShownPage();
+      if (opened != null && !opened.shell.fromCopy && _copyScope != null) {
+        _ref
+            .read(strategyCopyRefresherProvider.notifier)
+            .keepOpenedStrategy(strategyPublicId);
+      }
+      _oldWorkMoved = !_ref
+          .read(oldWorkMoverProvider)
+          .holdsWorkFor(strategyPublicId, reader);
     }
     _listenToStore(strategyPublicId);
-    _oldWorkMoved =
-        !_ref.read(oldWorkMoverProvider).holdsWorkFor(strategyPublicId, reader);
     _noteNotRead(opened?.activePage);
     final bound = Timer(showsWithin, _settle);
     _drawSoon();
@@ -202,6 +206,7 @@ final class StoreDrawSource implements EditorDrawSource {
     if (strategyPublicId == null) {
       throw StateError('No cloud strategy is open.');
     }
+    if (reader == null) await _draw();
     return switch (await _storePage(strategyPublicId, pagePublicId)) {
       _PageFound(:final page) => page,
       _PageNotThere() => throw StateError(
@@ -233,7 +238,7 @@ final class StoreDrawSource implements EditorDrawSource {
     if (current != null && fetched.page.publicId == _pagePublicId) {
       final shown = _upgraded(fetched, current.header.mapData);
       _host.draw(this, current.copyWith(activePage: shown));
-      _host.reconcilePageMedia(_strategyPublicId, fetched);
+      if (reader != null) _host.reconcilePageMedia(_strategyPublicId, fetched);
     }
     _noteNotRead(fetched);
     _drawSoon();
@@ -302,6 +307,7 @@ final class StoreDrawSource implements EditorDrawSource {
   }
 
   void _watchShownPage() {
+    if (reader == null) return;
     final pageId = _pagePublicId;
     final listed = _serverPages;
     _pageWatch.show(pageId == null ||
@@ -454,7 +460,8 @@ final class StoreDrawSource implements EditorDrawSource {
   Future<void> _drawOnce() async {
     final strategyPublicId = _strategyPublicId;
     if (strategyPublicId == null || _store.isClosing) return;
-    if (!_oldWorkMoved) {
+    final reader = this.reader;
+    if (!_oldWorkMoved && reader != null) {
       final moving = _store;
       final mover = _ref.read(oldWorkMoverProvider);
       final moved = await mover.move(moving, reader, strategyPublicId);
@@ -513,6 +520,7 @@ final class StoreDrawSource implements EditorDrawSource {
     _settle();
     _noteNotRead(shown);
     if (shown != null &&
+        reader != null &&
         !identical(shown, current) &&
         _notRead[shown] != true) {
       _host.reconcilePageMedia(strategyPublicId, shown);
@@ -560,7 +568,7 @@ final class StoreDrawSource implements EditorDrawSource {
       case AccessLost():
         log('Strategy $strategyPublicId is gone, or no longer this reader\'s',
             name: 'remote_editor');
-        _forgetCopy(strategyPublicId);
+        if (reader != null) _forgetCopy(strategyPublicId);
         _host.tell(this, told);
         close();
       case ReadFailed(:final error):

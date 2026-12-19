@@ -95,6 +95,16 @@ class _RecordingUrlLauncher extends UrlLauncherPlatform {
   }
 }
 
+String _shownId(String id) {
+  final items = _placedItems();
+  if (items.any((item) => item.id == id)) return id;
+  final copies = [
+    for (final item in items)
+      if (pageCopyRoot(item.id) == id) item.id,
+  ];
+  return copies.length == 1 ? copies.single : id;
+}
+
 List<PlacedWidget> _placedItems() {
   final c = appProviderContainer;
   return [

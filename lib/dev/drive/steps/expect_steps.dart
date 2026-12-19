@@ -1,10 +1,10 @@
 part of '../drive.dart';
 
 final Map<String, _StepHandler> _expectSteps = {
-  'expectActivePage': (c, step, value, nth) {
+  'expectActivePage': (c, step, value, nth) async {
     final strategyId = c.read(strategyProvider).strategyId!;
     final pages = [
-      ...const LocalLibrary().storedStrategy(strategyId)!.pages,
+      ...(await const LocalLibrary().readStrategy(strategyId))!.pages,
     ]..sort((a, b) => a.sortIndex.compareTo(b.sortIndex));
     final expected = pages[value as int].id;
     final active = c.read(strategyPageSessionProvider).activePageId;
@@ -15,10 +15,10 @@ final Map<String, _StepHandler> _expectSteps = {
           '$expected');
     }
   },
-  'storedPageHolds': (c, step, value, nth) {
+  'storedPageHolds': (c, step, value, nth) async {
     final strategyId = c.read(strategyProvider).strategyId!;
     final pages = [
-      ...const LocalLibrary().storedStrategy(strategyId)!.pages,
+      ...(await const LocalLibrary().readStrategy(strategyId))!.pages,
     ]..sort((a, b) => a.sortIndex.compareTo(b.sortIndex));
     final page = pages[(step['page'] ?? 0) as int];
     final holds = [
@@ -200,7 +200,7 @@ final Map<String, _StepHandler> _expectSteps = {
   'expectItem': (c, step, value, nth) async {
     String? id() => value == 'lastImage'
         ? appProviderContainer.read(placedImageProvider).images.lastOrNull?.id
-        : value as String;
+        : _shownId(value as String);
     final wantedAt = switch (step['at']) {
       [final num x, final num y] => Offset(x.toDouble(), y.toDouble()),
       _ => null,

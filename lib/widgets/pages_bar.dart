@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show editPathProvider;
 import 'package:icarus/widgets/edit_refused_words.dart';
 import 'package:icarus/config/drive_build.dart';
 import 'package:icarus/dev/drive/drive_screens.dart';
@@ -295,7 +297,7 @@ class _PagesBarState extends ConsumerState<PagesBar> {
     if (confirm != true || !_showing(strategyId)) return;
     final wasActive =
         ref.read(strategyPageSessionProvider).activePageId == page.id;
-    final isCloud = ref.read(strategyProvider).source == StrategySource.cloud;
+    final isCloud = ref.read(editPathProvider) == StrategySource.cloud;
     final l10n = ref.read(l10nProvider);
     final answer =
         await ref.read(strategyProvider.notifier).deletePage(page.id);
@@ -434,10 +436,7 @@ class _PagesBarState extends ConsumerState<PagesBar> {
     final persistedWidth = ref.watch(
       appPreferencesProvider.select((prefs) => prefs.pagesBarWidth),
     );
-    final isCloud = ref.watch(
-          strategyProvider.select((value) => value.source),
-        ) ==
-        StrategySource.cloud;
+    final isCloud = ref.watch(editPathProvider) == StrategySource.cloud;
 
     if (!isCloud) {
       final strategyId = ref.watch(strategyProvider).strategyId;
