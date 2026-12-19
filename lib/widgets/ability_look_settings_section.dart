@@ -234,6 +234,7 @@ class _PreviewPartPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final scale = (size.width / 800).clamp(0.45, 1.0);
     for (final sample in _previewSamples) {
       final circle = sample.circle;
       final center = Offset(sample.x * size.width, size.height / 2);
@@ -243,7 +244,7 @@ class _PreviewPartPainter extends CustomPainter {
           if (hasInner) continue;
           canvas.drawCircle(
             center,
-            sample.radius,
+            sample.radius * scale,
             Paint()
               ..color = resolveAbilityRangeFillColor(
                 rangeOutlineColor: circle.rangeOutlineColor,
@@ -254,7 +255,7 @@ class _PreviewPartPainter extends CustomPainter {
         case AbilityLookPart.rangeOutline:
           canvas.drawCircle(
             center,
-            sample.radius,
+            sample.radius * scale,
             Paint()
               ..style = PaintingStyle.stroke
               ..strokeWidth = 2
@@ -266,7 +267,7 @@ class _PreviewPartPainter extends CustomPainter {
           if (!hasInner) continue;
           canvas.drawCircle(
             center,
-            22,
+            22 * scale,
             Paint()
               ..color = circle.innerRangeColor!.withAlpha(circle.opacity ?? 70),
           );
@@ -274,7 +275,7 @@ class _PreviewPartPainter extends CustomPainter {
           if (!hasInner) continue;
           canvas.drawCircle(
             center,
-            22,
+            22 * scale,
             Paint()
               ..style = PaintingStyle.stroke
               ..strokeWidth = 2
@@ -285,7 +286,7 @@ class _PreviewPartPainter extends CustomPainter {
               .contains(AbilityLookPart.visionCone)) {
             const sweep = 100 * math.pi / 180;
             canvas.drawArc(
-              Rect.fromCircle(center: center, radius: 150),
+              Rect.fromCircle(center: center, radius: 150 * scale),
               -sweep / 2,
               sweep,
               true,
@@ -597,11 +598,21 @@ class _AbilitySearchResult extends StatelessWidget {
             children: [
               _AbilityChip(iconPath: info.iconPath, size: 26),
               const SizedBox(width: 10),
-              Text(l10n.gameName(info.name)),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(children: [
+                    TextSpan(text: l10n.gameName(info.name)),
+                    const TextSpan(text: '  '),
+                    TextSpan(
+                      text: l10n.gameName(AgentData.agents[info.type]!.name),
+                      style: muted,
+                    ),
+                  ]),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
               const SizedBox(width: 8),
-              Text(l10n.gameName(AgentData.agents[info.type]!.name),
-                  style: muted),
-              const Spacer(),
               Icon(LucideIcons.plus, size: 13, color: theme.mutedForeground),
               const SizedBox(width: 4),
               Text(
@@ -642,9 +653,15 @@ class _AbilityExceptionRow extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(l10n.gameName(info.name)),
+                Text(
+                  l10n.gameName(info.name),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 Text(
                   l10n.gameName(AgentData.agents[info.type]!.name),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: ShadTheme.of(context).textTheme.small.copyWith(
                         color: theme.mutedForeground,
                         fontSize: 11,
