@@ -192,9 +192,10 @@ Future<SavedStrategyRead> readSavedStrategy(
     case StrategySource.local || null:
       final localLibrary = ref.read(localLibraryViewProvider);
       if (saveFirst) {
+        final saved = ref.read(strategySaveStateProvider.notifier);
         await ref.read(strategyProvider.notifier).forceSaveNow(strategyId);
         checkCancelled();
-        if (ref.read(strategySaveStateProvider).leavingLosesEdits) {
+        if (saved.leavingLosesEdits) {
           throw StateError('The canvas of $strategyId was not saved.');
         }
       }
