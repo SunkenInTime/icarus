@@ -195,6 +195,10 @@ const _previewSamples = [
   _PreviewSample(AgentType.killjoy, 2, 0.86, 62),
 ];
 
+double _previewScale(double width) => (width / 800).clamp(0.45, 1.0);
+
+double _previewChipSize(double scale) => 26 * scale.clamp(0.7, 1.0);
+
 class _AbilityLookPreview extends StatelessWidget {
   const _AbilityLookPreview({required this.hidden});
 
@@ -213,25 +217,29 @@ class _AbilityLookPreview extends StatelessWidget {
         border: Border.all(color: theme.border),
       ),
       child: LayoutBuilder(
-        builder: (context, constraints) => Stack(
-          children: [
-            for (final part in AbilityLookPart.values)
-              Positioned.fill(
-                child: AnimatedOpacity(
-                  opacity: hidden.contains(part) ? 0 : 1,
-                  duration: const Duration(milliseconds: 200),
-                  curve: Settings.easeOut,
-                  child: CustomPaint(painter: _PreviewPartPainter(part)),
+        builder: (context, constraints) {
+          final chip = _previewChipSize(_previewScale(constraints.maxWidth));
+          return Stack(
+            children: [
+              for (final part in AbilityLookPart.values)
+                Positioned.fill(
+                  child: AnimatedOpacity(
+                    opacity: hidden.contains(part) ? 0 : 1,
+                    duration: const Duration(milliseconds: 200),
+                    curve: Settings.easeOut,
+                    child: CustomPaint(painter: _PreviewPartPainter(part)),
+                  ),
                 ),
-              ),
-            for (final sample in _previewSamples)
-              Positioned(
-                left: sample.x * constraints.maxWidth - 13,
-                top: constraints.maxHeight / 2 - 13,
-                child: _AbilityChip(iconPath: sample.info.iconPath, size: 26),
-              ),
-          ],
-        ),
+              for (final sample in _previewSamples)
+                Positioned(
+                  left: sample.x * constraints.maxWidth - chip / 2,
+                  top: constraints.maxHeight / 2 - chip / 2,
+                  child:
+                      _AbilityChip(iconPath: sample.info.iconPath, size: chip),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -244,7 +252,8 @@ class _PreviewPartPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final scale = (size.width / 800).clamp(0.45, 1.0);
+    final scale = _previewScale(size.width);
+    final innerRadius = math.max(22 * scale, _previewChipSize(scale) / 2 + 5);
     for (final sample in _previewSamples) {
       final circle = sample.circle;
       final center = Offset(sample.x * size.width, size.height / 2);
@@ -277,7 +286,7 @@ class _PreviewPartPainter extends CustomPainter {
           if (!hasInner) continue;
           canvas.drawCircle(
             center,
-            22 * scale,
+            innerRadius,
             Paint()
               ..color = circle.innerRangeColor!.withAlpha(circle.opacity ?? 70),
           );
@@ -285,7 +294,7 @@ class _PreviewPartPainter extends CustomPainter {
           if (!hasInner) continue;
           canvas.drawCircle(
             center,
-            22 * scale,
+            innerRadius,
             Paint()
               ..style = PaintingStyle.stroke
               ..strokeWidth = 2
