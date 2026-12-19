@@ -226,7 +226,10 @@ bool storeChangeTouches(StoreChange change, String strategyPublicId) =>
             removedStrategies.contains(strategyPublicId),
       StrategyRefused(strategyPublicId: final refused) =>
         refused == strategyPublicId,
-      StoredResultsDropped() || StoredTrashUnreadable() => false,
+      StoredResultsDropped() ||
+      StoredTrashUnreadable() ||
+      DraftEdited() =>
+        false,
     };
 
 StreamSubscription<StoreChange> feedStoreAheadOfServer(
@@ -254,7 +257,8 @@ StreamSubscription<StoreChange> feedStoreAheadOfServer(
             StrategyRefreshed() ||
             StrategyRefused() ||
             StoredResultsDropped() ||
-            StoredTrashUnreadable():
+            StoredTrashUnreadable() ||
+            DraftEdited():
         break;
     }
   });

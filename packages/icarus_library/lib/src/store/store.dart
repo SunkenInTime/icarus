@@ -31,8 +31,10 @@ import '../cloud/version.dart';
 import '../cloud/visible.dart';
 
 part 'cloud_store.dart';
+part 'draft_store.dart';
 part 'local_store.dart';
 part 'put_store.dart';
+part 'search_store.dart';
 
 final class StoreWork {
   int rowsDrawn = 0;
@@ -403,6 +405,9 @@ final class LibraryStore {
   final _folders = <String, FolderRow>{};
   final _unplaced = <String, UnplacedRow>{};
   final _strategies = <String, LoadedStrategy>{};
+  final _drafts = <String, LoadedStrategy>{};
+  final _draftSummaries = <String, StrategySummary>{};
+  final _drafted = <String>{};
   final _queues = <String, _LoadedQueue>{};
   final _refusedThisSession = <String, StoredRowsDisagree>{};
   var _refusalsMade = 0;
@@ -539,7 +544,7 @@ final class LibraryStore {
   }
 
   Parsed<Row> _parseAt(String area, StoreName name, Admission stored) {
-    final strategy = switch (strategyAreaNamed(area)) {
+    final strategy = switch (strategyAreaNamed(area) ?? draftAreaNamed(area)) {
       StrategyArea(:final digest) => _named(digest),
       null => RowSpot(names: (_) => false),
     };
@@ -639,6 +644,8 @@ final class LibraryStore {
         return Done(Put(area, const WrittenName().name, '$version'));
       case _DeleteName(:final area, :final name):
         return Done(Delete(area, name));
+      case _PutText(:final area, :final name, :final text):
+        return Done(Put(area, name, text));
       case _ClearArea(:final area):
         return Done(ClearArea(area));
       case _PutEntry() ||
@@ -777,6 +784,9 @@ final class LibraryStore {
       await _repair(digest);
     }
     _summariesRebuiltAtOpen = toRebuild.length;
+    if (await _findDrafts() case StorageFailed(:final failure)) {
+      return StorageFailed(failure);
+    }
     return Done(origin);
   }
 
@@ -887,6 +897,7 @@ final class LibraryStore {
   void _refresh(LoadedStrategy strategy) {
     final current = _summaries[strategy.digest];
     if (current == null || strategy.keeping == Keeping.cloud) return;
+    if (strategy.draft) return;
     if (strategy.header case HeaderPlaced(row: final ReadableStrategy header)) {
       _keepInMemory(
         strategy.digest,
@@ -944,9 +955,13 @@ final class LibraryStore {
     return _RebuiltSummary(_summaryOf(strategy, header, const {}));
   }
 
-  Future<Reading<LoadedStrategy>> _strategyAt(String digest) async {
-    if (_strategies[digest] case final loaded?) return Found(loaded);
-    final area = StrategyArea(digest);
+  Future<Reading<LoadedStrategy>> _strategyAt(
+    String digest, {
+    bool draft = false,
+  }) async {
+    final held = draft ? _drafts : _strategies;
+    if (held[digest] case final loaded?) return Found(loaded);
+    final area = draft ? DraftArea(digest) : StrategyArea(digest);
     final known = _summaries[digest]?.publicId;
     final StrategyHeader header;
     switch (await _lease.read(area.name, const HeaderName().name)) {
@@ -1042,6 +1057,7 @@ final class LibraryStore {
             settings: settings,
             unplaced: unplaced,
             names: names,
+            draft: draft,
           )
           ..entering = ((page) => pageEnteringMemory?.call(digest, page))
           ..written = written;
@@ -1051,7 +1067,7 @@ final class LibraryStore {
         return NotRead(failure);
       }
     }
-    _strategies[digest] = loaded;
+    held[digest] = loaded;
     _refresh(loaded);
     return Found(loaded);
   }
@@ -1095,13 +1111,18 @@ final class LibraryStore {
     };
   }
 
-  Future<Reading<LoadedStrategy>> _strategy(String strategyPublicId) async {
-    switch (await _strategyAt(digestOf(strategyPublicId))) {
+  Future<Reading<LoadedStrategy>> _strategy(
+    String strategyPublicId, {
+    bool draft = false,
+  }) async {
+    switch (await _strategyAt(digestOf(strategyPublicId), draft: draft)) {
       case Found(value: final loaded):
         switch (loaded.header) {
           case HeaderPlaced(:final row) when row.publicId == strategyPublicId:
             return Found(loaded);
           case HeaderPlaced():
+            return const NotFound();
+          case HeaderUnplaced() || HeaderAbsent() when draft:
             return const NotFound();
           case HeaderUnplaced() || HeaderAbsent():
             _listUnreadable(loaded.digest, loaded.header);
@@ -1150,7 +1171,7 @@ final class LibraryStore {
     LoadedStrategy strategy,
     String pageDigest,
   ) async {
-    final area = StrategyArea(strategy.digest);
+    final area = strategy.place;
     final page = LoadedPage();
     final pageSpot = _named(pageDigest, known: strategy.pageIdOf(pageDigest));
     final strategySpot = _named(strategy.digest, known: strategy.strategyId);
@@ -1208,38 +1229,40 @@ final class LibraryStore {
     return Done(page);
   }
 
-  Future<Reading<StrategyContent>> readStrategy(String strategyPublicId) =>
-      _inTurn(() async {
-        if (_settle() case StorageFailed(:final failure)) {
-          return NotRead(failure);
-        }
-        final found = await _strategy(strategyPublicId);
-        if (found case Found(
-          value: final loaded,
-        ) when loaded.keeping == Keeping.cloud) {
-          return _cloudReading(loaded, strategyPublicId, _readCloudStrategy);
-        }
-        return switch (found) {
-          Found(value: final strategy) => Found(
-            StrategyContent(
-              strategy: switch (strategy.header) {
-                HeaderPlaced(:final row) => row,
-                HeaderUnplaced() || HeaderAbsent() => throw StateError(
-                  'a strategy found by id has its own row',
-                ),
-              },
-              pages: _ordered(strategy.pages),
-              settings: strategy.settingsByPage,
-              unplaced: strategy.allUnplaced,
-              foreignNames: strategy.foreignNames,
-              written: strategy.written,
+  Future<Reading<StrategyContent>> readStrategy(
+    String strategyPublicId, {
+    bool draft = false,
+  }) => _inTurn(() async {
+    if (_settle() case StorageFailed(:final failure)) {
+      return NotRead(failure);
+    }
+    final found = await _strategy(strategyPublicId, draft: draft);
+    if (found case Found(
+      value: final loaded,
+    ) when loaded.keeping == Keeping.cloud) {
+      return _cloudReading(loaded, strategyPublicId, _readCloudStrategy);
+    }
+    return switch (found) {
+      Found(value: final strategy) => Found(
+        StrategyContent(
+          strategy: switch (strategy.header) {
+            HeaderPlaced(:final row) => row,
+            HeaderUnplaced() || HeaderAbsent() => throw StateError(
+              'a strategy found by id has its own row',
             ),
-          ),
-          NotFound() => const NotFound(),
-          NotRead(:final failure) => NotRead(failure),
-          InUnreadableStrategy(:final listing) => InUnreadableStrategy(listing),
-        };
-      });
+          },
+          pages: _ordered(strategy.pages),
+          settings: strategy.settingsByPage,
+          unplaced: strategy.allUnplaced,
+          foreignNames: strategy.foreignNames,
+          written: strategy.written,
+        ),
+      ),
+      NotFound() => const NotFound(),
+      NotRead(:final failure) => NotRead(failure),
+      InUnreadableStrategy(:final listing) => InUnreadableStrategy(listing),
+    };
+  });
 
   Future<Stored<bool>> storesAnythingOnPage(
     String strategyPublicId,
@@ -1283,11 +1306,12 @@ final class LibraryStore {
 
   Future<Reading<PageContent>> readPage(
     String strategyPublicId,
-    String pagePublicId,
-  ) => _inTurn(() async {
+    String pagePublicId, {
+    bool draft = false,
+  }) => _inTurn(() async {
     if (_settle() case StorageFailed(:final failure)) return NotRead(failure);
     final LoadedStrategy strategy;
-    switch (await _strategy(strategyPublicId)) {
+    switch (await _strategy(strategyPublicId, draft: draft)) {
       case Found(:final value):
         strategy = value;
       case NotFound():
@@ -1330,66 +1354,7 @@ final class LibraryStore {
     );
   });
 
-  Future<StrategySearch> findStrategies() => _inTurn(() async {
-    if (_settle() case StorageFailed(:final failure)) {
-      return StrategiesNotSearched(failure);
-    }
-    final List<String> areas;
-    switch (await _lease.areas(strategyAreaPrefix)) {
-      case StorageFailed(:final failure):
-        return StrategiesNotSearched(failure);
-      case Done(:final value):
-        areas = value;
-    }
-    final listed = <String>{};
-    final rebuilt = <String, StrategySummary>{};
-    final unreadable = <String, LoadedStrategy>{};
-    final refused = <String>[];
-    for (final area in areas) {
-      final digest = switch (strategyAreaNamed(area)) {
-        StrategyArea(:final digest) => digest,
-        null => null,
-      };
-      if (digest == null) continue;
-      listed.add(digest);
-      if (_summaries.containsKey(digest) || _unreadable.containsKey(digest)) {
-        continue;
-      }
-      switch (await _rebuilt(digest)) {
-        case _RebuiltSummary(:final summary):
-          rebuilt[digest] = summary;
-        case _RebuildNotRead(:final failure):
-          return StrategiesNotSearched(failure);
-        case _HeaderUnreadable() || _HeaderMissing():
-          if (_strategies[digest] case final strategy?) {
-            unreadable[digest] = strategy;
-          }
-        case _RebuildRefused(:final refusal, :final header):
-          _listRefused(digest, header, refusal);
-          refused.add(digest);
-        case _NoStrategyThere():
-          break;
-      }
-    }
-    final gone = [
-      for (final digest in {..._summaries.keys, ..._refusedThisSession.keys})
-        if (!listed.contains(digest)) digest,
-    ];
-    for (final MapEntry(key: digest, value: summary) in rebuilt.entries) {
-      _keepInMemory(digest, summary);
-    }
-    for (final strategy in unreadable.values) {
-      _listUnreadable(strategy.digest, strategy.header);
-    }
-    gone.forEach(_listGone);
-    return StrategiesFound(
-      rebuilt: rebuilt.values.toList(),
-      unreadable: [
-        for (final digest in [...unreadable.keys, ...refused, ...gone])
-          _unreadable[digest]!,
-      ],
-    );
-  });
+  Future<StrategySearch> findStrategies() => _inTurn(_findStrategies);
 
   Future<Stored<Map<String, StrategyWritten>>> writtenOf(
     Iterable<String> strategyPublicIds,
@@ -1431,6 +1396,7 @@ final class LibraryStore {
       return NotUnloaded(failure);
     }
     _strategies.remove(digestOf(strategyPublicId));
+    _drafts.remove(digestOf(strategyPublicId));
     _queues.remove(digestOf(strategyPublicId));
     return const Unloaded();
   });
@@ -1547,8 +1513,11 @@ final class LibraryStore {
     return stamped;
   }
 
-  Future<CommitResult> commit(String strategyPublicId, StrategyOp op) =>
-      _single(commitAll(strategyPublicId, [op]));
+  Future<CommitResult> commit(
+    String strategyPublicId,
+    StrategyOp op, {
+    bool draft = false,
+  }) => _single(commitAll(strategyPublicId, [op], draft: draft));
 
   Future<CommitResult> commitAs(
     Account account,
@@ -1598,8 +1567,10 @@ final class LibraryStore {
 
   Future<BatchResult> commitAll(
     String strategyPublicId,
-    List<StrategyOp> ops,
-  ) => _commitAll(null, strategyPublicId, ops).then(_writtenOnly);
+    List<StrategyOp> ops, {
+    bool draft = false,
+  }) =>
+      _commitAll(null, strategyPublicId, ops, draft: draft).then(_writtenOnly);
 
   Future<BatchResult> commitAllAs(
     Account account,
@@ -1651,6 +1622,7 @@ final class LibraryStore {
     List<StrategyOp> ops, {
     int? madeOn,
     HowMade? made,
+    bool draft = false,
   }) {
     final asked = List<StrategyOp>.of(ops);
     return _inTurn(() async {
@@ -1658,9 +1630,11 @@ final class LibraryStore {
         return NotSaved(failure);
       }
       final LoadedStrategy strategy;
-      switch (await _strategy(strategyPublicId)) {
+      switch (await _strategy(strategyPublicId, draft: draft)) {
         case Found(:final value):
           strategy = value;
+        case NotFound() when draft:
+          return Refused(NoDraft(strategyPublicId));
         case NotFound():
           return Refused(NoSuchStrategy(strategyPublicId));
         case NotRead(:final failure):
@@ -1704,6 +1678,21 @@ final class LibraryStore {
   }
 
   Future<TrashPurged> purgeExpiredTrash() => _purgeTrash();
+
+  bool hasDraft(String strategyPublicId) =>
+      _drafted.contains(digestOf(strategyPublicId));
+
+  Future<DraftCopied> makeDraft(String strategyPublicId) =>
+      _inTurn(() => _makeDraft(strategyPublicId));
+
+  Future<LibraryEditResult> saveDraft(String strategyPublicId) =>
+      _inTurn(() => _saveDraft(strategyPublicId));
+
+  Future<DraftCopied> discardDraft(String strategyPublicId) =>
+      _inTurn(() => _discardDraft(strategyPublicId));
+
+  Future<Stored<DraftStanding>> draftStanding(String strategyPublicId) =>
+      _inTurn(() => _draftStanding(strategyPublicId));
 
   Future<LibraryEditResult> putStrategy(
     StrategyRowSet rows, {
@@ -1882,9 +1871,19 @@ final class LibraryStore {
         if (await edit.add(change) case _Stop(:final result)) return result;
       }
       if (edit.isEmpty) return const NothingToSave();
+      final List<ReadableStrategy> drafts;
+      switch (await _draftsFollowing(edit)) {
+        case StorageFailed(:final failure):
+          return NotSaved(failure);
+        case Done(:final value):
+          drafts = value;
+      }
       final result = await _commit<LibraryEdited, LibraryRefusal>(
         edit.writes,
-        edit.take,
+        () {
+          _draftsFollowed(edit, drafts);
+          return edit.take();
+        },
       );
       if (result case Saved(:final value)) _emit(value);
       return result;
@@ -1994,6 +1993,7 @@ final class _LibraryEdit {
   void _removeArea(String digest) {
     writes
       ..add(_ClearArea(StrategyArea(digest).name))
+      ..add(_ClearArea(DraftArea(digest).name))
       ..add(_DeleteName(libraryArea, SummaryName(digest).name));
     _summaries.remove(digest);
     _putSummaries.remove(digest);

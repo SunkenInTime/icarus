@@ -20,6 +20,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/local_library.dart';
+import 'package:icarus/strategy/local_unused_images.dart';
 import 'package:icarus/strategy/open_attempt.dart';
 import 'package:icarus/strategy/autosave_before_exit.dart';
 import 'package:icarus/strategy/open_seen.dart';
@@ -1934,18 +1935,10 @@ class StrategyProvider extends Notifier<StrategyState> {
         return false;
       }
       if (!kIsWeb) {
-        List<String> allImageIds = [];
-        for (final page in newStrat.pages) {
-          allImageIds.addAll(page.imageData.map((image) => image.pictureId));
-          for (final link in page.lineUpLinks) {
-            allImageIds.addAll(link.images.map((image) => image.id));
-          }
-        }
-        await opening.wait(
-          ref
-              .read(placedImageProvider.notifier)
-              .deleteUnusedImages(newStrat.id, allImageIds),
-        );
+        await opening.wait(deleteImagesNothingUses(
+          newStrat,
+          ref.read(placedImageProvider.notifier).deleteUnusedImages,
+        ));
       }
 
       final migratedStrategy =

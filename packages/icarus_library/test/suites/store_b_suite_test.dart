@@ -13,6 +13,7 @@ import '../whole_read_cost_cases.dart' as c_10;
 import '../store_put_pages_cases.dart' as c_11;
 import '../local_ops_cases.dart' as c_12;
 import '../local_model_cases.dart' as c_13;
+import '../draft_cases.dart' as c_14;
 
 void main() {
   group('store_migration', c_0.main);
@@ -28,4 +29,5 @@ void main() {
   group('store_put_pages', c_11.main);
   group('local_ops', c_12.main);
   group('local_model', c_13.main);
+  group('draft', c_14.main);
 }

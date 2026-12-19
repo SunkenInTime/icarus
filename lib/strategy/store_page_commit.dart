@@ -480,6 +480,7 @@ StoreCommitFace faceOfRefusal(CommitRefusal refusal) => switch (refusal) {
       NumbersUnreadable() ||
       RestoreNotTaken() ||
       WrittenAtAnotherVersion() ||
+      NoDraft() ||
       SettingsNeedContent() ||
       CopyStopped() ||
       CopyLeavesRowsBehind() =>

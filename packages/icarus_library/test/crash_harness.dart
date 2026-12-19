@@ -184,78 +184,137 @@ void _storeCrashContract(CrashHarness Function() makeHarness) {
   tearDown(() => harness.finish());
 
   for (final MapEntry(key: name, value: op) in everyOpType().entries) {
-    test('$name: a crash at any step leaves the rows before or after, an '
-        'acknowledged edit is never lost, and reopening can itself be cut '
-        'short', () async {
-      final clean = MemoryStorage(seeded);
-      final cleanStore = await openStore(MemoryEngine(clean));
-      savedValue(await cleanStore.commit(strategyId, op));
-      await cleanStore.close();
-      final areas = {...seeded.keys, ...clean.contents.keys};
-      final before = seeded;
-      final after = clean.contents;
+    test(
+      '$name: a crash at any step leaves the rows before or after, an '
+      'acknowledged edit is never lost, and reopening can itself be cut '
+      'short',
+      () => _crashAtEveryStep(
+        harness,
+        seeded,
+        (store) => store.commit(strategyId, op),
+      ),
+    );
+  }
 
-      await harness.start(seeded);
-      final counting = await openStore(await harness.open());
-      harness.disarm();
-      savedValue(await counting.commit(strategyId, op));
-      final steps = harness.stepsSinceArmed;
-      expect(steps, greaterThan(0));
-      final random = Random(steps);
+  for (final MapEntry(key: name, value: (:edited, :act))
+      in _draftActs.entries) {
+    test(
+      '$name: a crash at any step leaves the strategy and its draft as '
+      'they were or as asked, and an acknowledged one is never lost',
+      () async {
+        await _crashAtEveryStep(
+          harness,
+          edited == null ? seeded : await _withDraft(seeded, edited: edited),
+          act,
+        );
+      },
+    );
+  }
+}
 
-      for (var step = 1; step <= steps; step++) {
-        await harness.start(seeded);
-        final store = await openStore(await harness.open());
-        harness.arm(step);
-        final result = await store.commit(strategyId, op);
-        expect(harness.crashed, isTrue, reason: 'no crash at step $step');
-        await harness.crash();
+typedef _Act = Future<Saving<Object?, Object?>> Function(LibraryStore store);
 
-        var interruptions = 0;
-        while (true) {
-          if (interruptions < 20) {
-            harness.arm(1 + random.nextInt(steps));
-          } else {
-            harness.disarm();
-          }
-          final engine = await harness.open();
-          final opening = await LibraryStore.open(
-            engine,
-            canRead: readsKnownKinds,
-            clock: fixedClock,
-          );
-          if (!harness.crashed) {
-            if (opening case StoreOpened(:final store)) await store.close();
-            break;
-          }
-          interruptions++;
-          await harness.crash();
-        }
+final _draftEdits = [
+  everyOpType()['element.patch']!,
+  everyOpType()['page.delete']!,
+];
+
+final Map<String, ({bool? edited, _Act act})> _draftActs = {
+  'a draft made': (edited: null, act: (store) => store.makeDraft(strategyId)),
+  'a draft edited': (
+    edited: false,
+    act: (store) => store.commitAll(strategyId, _draftEdits, draft: true),
+  ),
+  'a draft saved': (edited: true, act: (store) => store.saveDraft(strategyId)),
+  'a draft discarded': (
+    edited: true,
+    act: (store) => store.discardDraft(strategyId),
+  ),
+};
+
+Future<Contents> _withDraft(Contents seeded, {required bool edited}) async {
+  final storage = MemoryStorage(seeded);
+  final store = await openStore(MemoryEngine(storage));
+  savedValue(await store.makeDraft(strategyId));
+  if (edited) {
+    savedValue(await store.commitAll(strategyId, _draftEdits, draft: true));
+  }
+  await store.close();
+  return storage.contents;
+}
+
+Future<void> _crashAtEveryStep(
+  CrashHarness harness,
+  Contents seeded,
+  _Act act,
+) async {
+  final clean = MemoryStorage(seeded);
+  final cleanStore = await openStore(MemoryEngine(clean));
+  savedValue(await act(cleanStore));
+  await cleanStore.close();
+  final areas = {...seeded.keys, ...clean.contents.keys};
+  final before = seeded;
+  final after = clean.contents;
+
+  await harness.start(seeded);
+  final counting = await openStore(await harness.open());
+  harness.disarm();
+  savedValue(await act(counting));
+  final steps = harness.stepsSinceArmed;
+  expect(steps, greaterThan(0));
+  final random = Random(steps);
+
+  for (var step = 1; step <= steps; step++) {
+    await harness.start(seeded);
+    final store = await openStore(await harness.open());
+    harness.arm(step);
+    final result = await act(store);
+    expect(harness.crashed, isTrue, reason: 'no crash at step $step');
+    await harness.crash();
+
+    var interruptions = 0;
+    while (true) {
+      if (interruptions < 20) {
+        harness.arm(1 + random.nextInt(steps));
+      } else {
         harness.disarm();
-        final engine = await harness.open();
-        await (await openStore(engine)).close();
-        final lease = await leaseOf(engine);
-        final rows = await contentsOf(lease, areas);
-        await lease.release();
-        final isBefore = sameContents(rows, before);
-        final isAfter = sameContents(rows, after);
-        final where =
-            'crash at step $step of $steps, then $interruptions '
-            'interrupted reopenings';
-        expect(isBefore || isAfter, isTrue, reason: 'neither, $where');
-        switch (result) {
-          case Saved():
-            expect(isAfter, isTrue, reason: 'saved, then lost: $where');
-          case NotSaved():
-            expect(isBefore, isTrue, reason: 'not saved, yet kept: $where');
-          case SaveInDoubt():
-            break;
-          case NothingToSave() || Refused():
-            fail('unexpected ${describeSaving(result)}');
-        }
-        await harness.crash();
       }
-    });
+      final engine = await harness.open();
+      final opening = await LibraryStore.open(
+        engine,
+        canRead: readsKnownKinds,
+        clock: fixedClock,
+      );
+      if (!harness.crashed) {
+        if (opening case StoreOpened(:final store)) await store.close();
+        break;
+      }
+      interruptions++;
+      await harness.crash();
+    }
+    harness.disarm();
+    final engine = await harness.open();
+    await (await openStore(engine)).close();
+    final lease = await leaseOf(engine);
+    final rows = await contentsOf(lease, areas);
+    await lease.release();
+    final isBefore = sameContents(rows, before);
+    final isAfter = sameContents(rows, after);
+    final where =
+        'crash at step $step of $steps, then $interruptions '
+        'interrupted reopenings';
+    expect(isBefore || isAfter, isTrue, reason: 'neither, $where');
+    switch (result) {
+      case Saved():
+        expect(isAfter, isTrue, reason: 'saved, then lost: $where');
+      case NotSaved():
+        expect(isBefore, isTrue, reason: 'not saved, yet kept: $where');
+      case SaveInDoubt():
+        break;
+      case NothingToSave() || Refused():
+        fail('unexpected ${describeSaving(result)}');
+    }
+    await harness.crash();
   }
 }
 

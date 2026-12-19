@@ -25,6 +25,17 @@ StrategyArea? strategyAreaNamed(String area) =>
 String strategyArea(String strategyPublicId) =>
     '$strategyAreaPrefix${digestOf(strategyPublicId)}';
 
+const draftAreaPrefix = 'd/';
+
+DraftArea? draftAreaNamed(String area) =>
+    area.startsWith(draftAreaPrefix) &&
+        _isDigest(area.substring(draftAreaPrefix.length))
+    ? DraftArea(area.substring(draftAreaPrefix.length))
+    : null;
+
+String draftArea(String strategyPublicId) =>
+    '$draftAreaPrefix${digestOf(strategyPublicId)}';
+
 const longestName =
     'content/'.length + digestLength + '/e/'.length + digestLength;
 
@@ -48,6 +59,13 @@ final class StrategyArea extends StoreArea {
 
   @override
   String get name => '$strategyAreaPrefix$digest';
+}
+
+final class DraftArea extends StrategyArea {
+  const DraftArea(super.digest);
+
+  @override
+  String get name => '$draftAreaPrefix$digest';
 }
 
 sealed class StoreName {

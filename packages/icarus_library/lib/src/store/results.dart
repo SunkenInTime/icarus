@@ -13,6 +13,8 @@ import 'engine.dart';
 import 'layout.dart';
 import 'summary.dart';
 
+export 'open_results.dart';
+
 sealed class Saving<S, R> {
   const Saving();
 }
@@ -301,7 +303,7 @@ final class RestoreNotTaken implements CommitRefusal {
   String toString() => 'RestoreNotTaken($pagePublicId)';
 }
 
-final class WrittenAtAnotherVersion implements CommitRefusal {
+final class WrittenAtAnotherVersion implements CommitRefusal, LibraryRefusal {
   const WrittenAtAnotherVersion(this.strategyPublicId, this.written);
 
   final String strategyPublicId;
@@ -317,6 +319,28 @@ final class WrittenAtAnotherVersion implements CommitRefusal {
       'WrittenAtAnotherVersion($strategyPublicId: unreadable $stored)',
   };
 }
+
+final class NoDraft implements CommitRefusal, LibraryRefusal {
+  const NoDraft(this.strategyPublicId);
+
+  final String strategyPublicId;
+
+  @override
+  String toString() => 'NoDraft($strategyPublicId)';
+}
+
+final class DraftDamaged implements LibraryRefusal {
+  const DraftDamaged(this.strategyPublicId);
+
+  final String strategyPublicId;
+
+  @override
+  String toString() => 'DraftDamaged($strategyPublicId)';
+}
+
+enum DraftStanding { none, same, differs }
+
+typedef DraftCopied = Saving<int, LibraryRefusal>;
 
 final class SettingsNeedContent implements CommitRefusal {
   const SettingsNeedContent(this.pagePublicId);
@@ -624,6 +648,21 @@ final class StrategyEdited extends StoreChange {
   final List<RowWrite> writes;
   final List<RowKey> removed;
   final StrategySummary summary;
+}
+
+final class DraftEdited extends StoreChange {
+  DraftEdited({
+    required this.strategyPublicId,
+    required this.opId,
+    required List<RowWrite> writes,
+    required List<RowKey> removed,
+  }) : writes = List.unmodifiable(writes),
+       removed = List.unmodifiable(removed);
+
+  final String strategyPublicId;
+  final String opId;
+  final List<RowWrite> writes;
+  final List<RowKey> removed;
 }
 
 final class StrategyRefreshed extends StoreChange {
@@ -1079,49 +1118,6 @@ final class RemoveFolder extends LibraryChange {
   const RemoveFolder(this.folderPublicId);
 
   final String folderPublicId;
-}
-
-sealed class StorageOrigin {
-  const StorageOrigin();
-}
-
-final class StorageExisted extends StorageOrigin {
-  const StorageExisted();
-}
-
-final class StorageCreated extends StorageOrigin {
-  const StorageCreated();
-}
-
-sealed class OpenProblem {
-  const OpenProblem();
-}
-
-final class OpenStorageFailed extends OpenProblem {
-  const OpenStorageFailed(this.failure);
-
-  final StorageFailure failure;
-
-  @override
-  String toString() => 'OpenStorageFailed($failure)';
-}
-
-final class StoreAlreadyOpen extends OpenProblem {
-  const StoreAlreadyOpen();
-
-  @override
-  String toString() => 'StoreAlreadyOpen()';
-}
-
-final class EngineTooSmall extends OpenProblem {
-  const EngineTooSmall(this.limit);
-
-  final int limit;
-
-  int get needed => longestName;
-
-  @override
-  String toString() => 'EngineTooSmall($limit < $needed)';
 }
 
 sealed class StrategySearch {

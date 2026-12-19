@@ -194,6 +194,11 @@ final class LocalLibrary {
         LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
       };
 
+  Future<Set<String>?> picturesKeptAside(String id) => switch (source) {
+        LibraryInStore(:final library) => library.picturesKeptAside(id),
+        LibraryNotOpened() || NoLocalLibrary() => SynchronousFuture(null),
+      };
+
   Future<StrategyData?> readStrategy(String id) => switch (source) {
         LibraryInStore(:final library) => library.readStrategy(id),
         LibraryNotOpened() || NoLocalLibrary() => SynchronousFuture(null),

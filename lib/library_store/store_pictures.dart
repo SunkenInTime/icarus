@@ -37,8 +37,24 @@ PagePictures picturesOf(PageContent page) {
   if (page.unknownKinds.isNotEmpty || page.unplaced.isNotEmpty) {
     return const PicturesNotKnown(PicturesNotListed.unreadableRows);
   }
+  final referenced = picturesOfRows(
+    page.page.publicId,
+    page.elements,
+    page.lineupGroups,
+  );
+  if (referenced == null) {
+    return const PicturesNotKnown(PicturesNotListed.unreadableRows);
+  }
+  return PicturesOnPage(referenced, shown.pictures);
+}
+
+Set<String>? picturesOfRows(
+  String pagePublicId,
+  Iterable<ElementRow> elements,
+  Iterable<LineupGroupRow> lineupGroups,
+) {
   final referenced = <String>{};
-  for (final element in page.elements) {
+  for (final element in elements) {
     switch (element) {
       case LiveElement(:final publicId, :final payload)
           when payload.kind == ElementKind.image:
@@ -47,32 +63,30 @@ PagePictures picturesOf(PageContent page) {
           _ => publicId,
         });
       case UnreadableElement():
-        return const PicturesNotKnown(PicturesNotListed.unreadableRows);
+        return null;
       case _:
         break;
     }
   }
   final groups = <LiveLineupGroup>[];
-  for (final group in page.lineupGroups) {
+  for (final group in lineupGroups) {
     switch (group) {
       case final LiveLineupGroup live:
         groups.add(live);
       case UnreadableLineupGroup():
-        return const PicturesNotKnown(PicturesNotListed.unreadableRows);
+        return null;
       case _:
         break;
     }
   }
-  final graph = lineupGraphOfGroups(page.page.publicId, groups);
-  if (graph == null) {
-    return const PicturesNotKnown(PicturesNotListed.unreadableRows);
-  }
+  final graph = lineupGraphOfGroups(pagePublicId, groups);
+  if (graph == null) return null;
   for (final link in graph.links) {
     for (final image in link.images) {
       referenced.add(image.id);
     }
   }
-  return PicturesOnPage(referenced, shown.pictures);
+  return referenced;
 }
 
 final class PicturesHeld {
@@ -121,6 +135,7 @@ bool _concerns(StoreChange change, String strategyPublicId) => switch (change) {
         summaries.any((summary) => summary.publicId == strategyPublicId) ||
             removedStrategies.contains(strategyPublicId) ||
             removedUnreadableStrategies.isNotEmpty,
+      DraftEdited() => false,
     };
 
 Future<PicturesHeld> _scan(
@@ -212,3 +227,36 @@ bool _mentions(Object? json, String id) => switch (json) {
       final List<Object?> list => list.any((v) => _mentions(v, id)),
       _ => false,
     };
+
+Future<Set<String>?> picturesInDraft(
+  LibraryStore store,
+  String strategyPublicId,
+) async {
+  final StrategyContent draft;
+  switch (await store.readStrategy(strategyPublicId, draft: true)) {
+    case Found(:final value):
+      draft = value;
+    case NotFound() || NotRead() || InUnreadableStrategy():
+      return null;
+  }
+  if (draft.unplaced.isNotEmpty) return null;
+  final referenced = <String>{};
+  for (final page in draft.pages) {
+    switch (await store.readPage(
+      strategyPublicId,
+      page.publicId,
+      draft: true,
+    )) {
+      case Found(:final value):
+        switch (picturesOf(value)) {
+          case PicturesOnPage(referenced: final onPage):
+            referenced.addAll(onPage);
+          case PicturesNotKnown():
+            return null;
+        }
+      case NotFound() || NotRead() || InUnreadableStrategy():
+        return null;
+    }
+  }
+  return referenced;
+}
