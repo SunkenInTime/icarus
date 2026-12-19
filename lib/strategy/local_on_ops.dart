@@ -4,11 +4,11 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/library_rows/strategy_as_rows.dart' show pageItemsOf;
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
+import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus/strategy/open_attempt.dart';
-import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:icarus_library/icarus_library.dart'
@@ -58,6 +58,7 @@ Future<void> openOnOps(
   if (!writtenNow) {
     (await opening.wait(library.replaceAfterMigration(strategy))).orThrow();
   }
+  if (!ref.read(appPreferencesProvider).autosaveEnabled) return;
   final owned =
       ref.read(storeOwnedProvider.notifier).ownOnThisDevice(strategy.id, store);
   await opening.wait(
@@ -96,12 +97,19 @@ Future<void> leaveOps(Ref ref, StoreOwnership ownership) async {
     ref.read(strategySaveStateProvider.notifier)
       ..reset()
       ..markPersisted();
-    await session.initializeForStrategy(
-      strategyId: owned.strategyId,
-      source: StrategySource.local,
-      selectFirstPageIfNeeded: true,
-      preferredPageId: session.activePageId,
-    );
+    try {
+      await session.initializeForStrategy(
+        strategyId: owned.strategyId,
+        source: StrategySource.local,
+        selectFirstPageIfNeeded: true,
+        preferredPageId: session.activePageId,
+        attempt: OpenAttempt(
+          () => ref.read(strategyProvider).strategyId == owned.strategyId,
+        ),
+      );
+    } on OpenGaveWay {
+      return;
+    }
     return;
   }
 }

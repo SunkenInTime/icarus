@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/config/local_ops.dart';
 import 'package:icarus/const/app_provider_container.dart';
+import 'package:icarus/const/page_copy_id.dart';
+import 'package:icarus/const/transition_data.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
@@ -366,5 +368,30 @@ void main() {
     await expectLater(opening, throwsA(isA<OpenGaveWay>()));
     expect(container.read(storeOwnedProvider), isNull);
     expect(container.read(remoteEditorSnapshotProvider).valueOrNull, isNull);
+  });
+
+  test(
+      'copying an item to the next page puts a copy with an id of its own on '
+      'that page, with no server asked', () async {
+    final h = await opened();
+    final sample = _sample();
+    final agent = container.read(agentProvider).first;
+
+    final result = await strategies().copyPlacedWidgetToAdjacentPage(
+      widgetId: agent.id,
+      direction: PageTransitionDirection.forward,
+    );
+    await settled(h);
+
+    expect(result, PageCopyResult.copied);
+    final copies = switch (await _store.readPage(_id, sample.pages[1].id)) {
+      Found(:final value) => [
+          for (final row in value.elements)
+            if (pageCopyRoot(row.publicId) == agent.id) row.publicId,
+        ],
+      final other => fail('$other'),
+    };
+    expect(copies, hasLength(1));
+    expect(copies.single, isNot(agent.id));
   });
 }

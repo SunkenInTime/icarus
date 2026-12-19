@@ -231,7 +231,8 @@ class StorePageStructure {
                 entry.op is PageAddOp &&
                 (entry.op as PageAddOp).pagePublicId == pageId,
           ),
-        _ => false,
+        LocalStrategy() => true,
+        CloudHeld() => false,
       };
 
   static int lastElementSortIndex(PageContent page) => page.elements

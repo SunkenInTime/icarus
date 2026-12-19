@@ -17,6 +17,7 @@ import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/share_link_provider.dart';
 import 'package:icarus/providers/strategy_image_source.dart';
 import 'package:icarus/providers/strategy_page.dart';
+import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/screenshot/capture_images.dart';
 import 'package:icarus/services/cloud_work_sent.dart';
@@ -193,6 +194,9 @@ Future<SavedStrategyRead> readSavedStrategy(
       if (saveFirst) {
         await ref.read(strategyProvider.notifier).forceSaveNow(strategyId);
         checkCancelled();
+        if (ref.read(strategySaveStateProvider).leavingLosesEdits) {
+          throw StateError('The canvas of $strategyId was not saved.');
+        }
       }
       final saved = await localLibrary.readStrategy(strategyId);
       if (saved == null) {

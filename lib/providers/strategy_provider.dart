@@ -610,9 +610,8 @@ class StrategyProvider extends Notifier<StrategyState> {
     _cloudMutationSyncScheduled = false;
   }
 
-  void consumeScheduledCloudStrategySync() {
-    _cloudStrategyMutationSyncScheduled = false;
-  }
+  void consumeScheduledCloudStrategySync() =>
+      _cloudStrategyMutationSyncScheduled = false;
 
   void _scheduleCloudStrategySync() {
     if (_cloudStrategyMutationSyncScheduled) {
@@ -1830,7 +1829,8 @@ class StrategyProvider extends Notifier<StrategyState> {
 
   bool _cloudCannotAnswer() {
     try {
-      return ref.read(cloudOfflineProvider) ||
+      return state.source != StrategySource.cloud ||
+          ref.read(cloudOfflineProvider) ||
           !ref.read(convexConnectionSnapshotProvider);
     } catch (_) {
       return false;
