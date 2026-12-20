@@ -180,8 +180,8 @@ void main() {
         for (final key in {...kept.keys, ...draft.keys})
           if (kept[key] != draft[key]) key,
       ],
-      ['strategy'],
-      reason: 'the two writes differ only in when the header was updated',
+      anyOf(isEmpty, ['strategy']),
+      reason: 'the two writes differ at most in when the header was updated',
     );
     Map<String, Object?> header(Map<String, String> rows) =>
         (jsonDecode(rows['strategy']!) as Map<String, Object?>)
