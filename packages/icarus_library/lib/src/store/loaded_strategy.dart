@@ -562,6 +562,7 @@ final class PendingRows implements StrategyRows {
   final _elements = <String, ElementRow>{};
   final _groups = <String, LineupGroupRow>{};
   final _gone = <RowKey>{};
+  final _tallies = <String, PageTallyIndex>{};
 
   @override
   ReadableStrategy strategy;
@@ -571,8 +572,14 @@ final class PendingRows implements StrategyRows {
       switch (row) {
         case ElementRow(:final publicId):
           _elements.remove(publicId);
+          for (final tally in _tallies.values) {
+            tally.setElement(row.key, null);
+          }
         case LineupGroupRow(:final publicId):
           _groups.remove(publicId);
+          for (final tally in _tallies.values) {
+            tally.setLineupGroup(row.key, null);
+          }
         case StrategyRow() || FolderRow() || PageRow() || PageSettingsRow():
           throw StateError('$row is not removed by an op');
       }
@@ -592,8 +599,17 @@ final class PendingRows implements StrategyRows {
           _settings[row.pagePublicId] = row;
         case final ElementRow row:
           _elements[row.publicId] = row;
+          for (final MapEntry(key: page, value: tally) in _tallies.entries) {
+            tally.setElement(row.key, row.pagePublicId == page ? row : null);
+          }
         case final LineupGroupRow row:
           _groups[row.publicId] = row;
+          for (final MapEntry(key: page, value: tally) in _tallies.entries) {
+            tally.setLineupGroup(
+              row.key,
+              row.pagePublicId == page ? row : null,
+            );
+          }
         case UnreadableStrategy() || FolderRow():
           throw StateError('${write.after} is not written by an op');
       }
@@ -647,9 +663,11 @@ final class PendingRows implements StrategyRows {
 
   PageTally tallyOn(String pagePublicId) {
     final loaded = _loaded.loadedPage(digestOf(pagePublicId));
-    return PageTally.count(
-      elements: elementsOn(pagePublicId),
-      lineupGroups: lineupGroupsOn(pagePublicId),
+    final counted = _tallies[pagePublicId] ??= PageTallyIndex(
+      elementsOn(pagePublicId),
+      lineupGroupsOn(pagePublicId),
+    );
+    return counted.tally(
       damaged: loaded?.unplaced.length ?? 0,
       newer: loaded?.unknownKinds.length ?? 0,
     );

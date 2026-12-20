@@ -196,9 +196,26 @@ final class StoreDrawSource implements EditorDrawSource {
   void _listenToStore(String strategyPublicId) {
     unawaited(_changes?.cancel());
     _changes = _store.changes.listen((change) {
-      if (!_closed && _isOf(change, strategyPublicId)) _drawSoon();
+      if (_closed || !_isOf(change, strategyPublicId)) return;
+      _changesHeard++;
+      if (_changesWait) return;
+      _changesWait = true;
+      _drawAfterChanges(_changesHeard, quiet: false);
     });
   }
+
+  var _changesHeard = 0;
+  var _changesWait = false;
+
+  void _drawAfterChanges(int heard, {required bool quiet}) =>
+      scheduleMicrotask(() {
+        if (_changesHeard != heard) {
+          return _drawAfterChanges(_changesHeard, quiet: false);
+        }
+        if (!quiet) return _drawAfterChanges(heard, quiet: true);
+        _changesWait = false;
+        _drawSoon();
+      });
 
   @override
   Future<RemotePageSnapshot> fetchPage(String pagePublicId) async {
@@ -206,7 +223,7 @@ final class StoreDrawSource implements EditorDrawSource {
     if (strategyPublicId == null) {
       throw StateError('No cloud strategy is open.');
     }
-    if (reader == null && !_listed(pagePublicId)) await _draw();
+    if (!_listed(pagePublicId)) await _draw();
     return switch (await _storePage(strategyPublicId, pagePublicId)) {
       _PageFound(:final page) => page,
       _PageNotThere() => throw StateError(

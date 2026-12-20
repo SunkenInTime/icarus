@@ -109,6 +109,70 @@ void main() {
     await store.close();
   });
 
+  test('each op of a batch carries the summary a store given the ops one at '
+      'a time has after that op, and the batch leaves the summary the rows '
+      'give', () async {
+    ElementAddOp add(String id, String type, String page, int at) =>
+        ElementAddOp(
+          opId: 'add-$id',
+          elementPublicId: id,
+          pagePublicId: page,
+          payload: agentPayload(id, {'type': type}),
+          sortIndex: at,
+        );
+    final ops = <StrategyOp>[
+      add('viper', 'viper', 'page-a', 5),
+      add('sage', 'sage', 'page-a', 6),
+      add('raze', 'raze', 'page-b', 5),
+      ElementPatchOp(
+        opId: 'move-viper',
+        elementPublicId: 'viper',
+        expectedElementRevision: 1,
+        pagePublicId: 'page-b',
+        payload: agentPayload('viper', {'type': 'viper'}),
+        sortIndex: 0,
+      ),
+      const ElementDeleteOp(
+        opId: 'delete-sage',
+        elementPublicId: 'sage',
+        pagePublicId: 'page-a',
+        expectedElementRevision: 1,
+      ),
+      deleteSova,
+      deleteG1,
+      add('sage', 'sage', 'page-b', 9),
+    ];
+    Future<List<String>> summariesOf(
+      Future<void> Function(LibraryStore store) commit,
+    ) async {
+      final storage = await seededAt(version);
+      final store = await openLocal(MemoryEngine(storage));
+      final seen = <String>[];
+      final heard = store.changes.listen((change) {
+        if (change case StrategyEdited(:final opId, :final summary)) {
+          seen.add('$opId ${jsonEncode(summary.toJson())}');
+        }
+      });
+      await commit(store);
+      await pumpEventQueue();
+      await heard.cancel();
+      await store.close();
+      await expectSummaryIsWhatTheRowsGive(storage);
+      return seen;
+    }
+
+    final oneAtATime = await summariesOf((store) async {
+      for (final op in ops) {
+        savedValue(await store.commit(strategyId, op));
+      }
+    });
+    final batched = await summariesOf(
+      (store) async => savedValue(await store.commitEach(strategyId, ops)),
+    );
+    expect(oneAtATime, hasLength(ops.length));
+    expect(batched, oneAtATime);
+  });
+
   group('a delete on a local strategy removes the row', () {
     test('an element', () async {
       final storage = await seededAt(version);

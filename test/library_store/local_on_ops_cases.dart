@@ -1,6 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'dart:ui';
+
 import 'package:icarus/config/local_ops.dart';
+import 'package:icarus/const/agents.dart';
+import 'package:icarus/const/placed_classes.dart';
+import 'package:icarus/providers/action_provider.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/page_copy_id.dart';
 import 'package:icarus/const/transition_data.dart';
@@ -393,5 +398,43 @@ void main() {
     };
     expect(copies, hasLength(1));
     expect(copies.single, isNot(agent.id));
+  });
+
+  test(
+      'sixty items added in one go are stored by one hand-over and drawn '
+      'from the store no more than three times', () async {
+    final h = await opened();
+    final page = container.read(strategyPageSessionProvider).activePageId!;
+    await settled(h);
+    var drawn = 0;
+    final drawing = container.listen(
+      remoteEditorSnapshotProvider,
+      (_, __) => drawn++,
+    );
+    addTearDown(drawing.close);
+    final agents = container.read(agentProvider.notifier);
+    container.read(actionProvider.notifier).performTransaction(
+      groups: const [],
+      mutation: () {
+        for (var n = 0; n < 60; n++) {
+          agents.addAgent(PlacedAgent(
+            id: 'many-$n',
+            type: AgentType.jett,
+            position: Offset(60.0 + n, 60),
+          ));
+        }
+      },
+    );
+    await settled(h);
+
+    final stored = switch (await _store.readPage(_id, page)) {
+      Found(:final value) => [
+          for (final row in value.elements.whereType<LiveElement>())
+            if (row.publicId.startsWith('many-')) row.revision,
+        ],
+      final other => fail('$other'),
+    };
+    expect(stored, List.filled(60, 1));
+    expect(drawn, inInclusiveRange(1, 3));
   });
 }
