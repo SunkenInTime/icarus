@@ -191,9 +191,11 @@ void main() {
       'equal draft goes when the strategy closes', () async {
     final h = await opened();
     await moveSpike(h);
+    expect(await holdsUnsavedDraft(_id), isTrue);
     await strategies().forceSaveNow(_id);
     await settled(h);
     expect(_store.hasDraft(_id), isTrue);
+    expect(await holdsUnsavedDraft(_id), isFalse);
 
     expect(await draftDiffersNow(read, read(storeOwnedProvider)), isFalse);
     expect(
@@ -225,11 +227,13 @@ void main() {
     final to = await moveSpike(h);
     final saved = _rows();
 
+    expect(await holdsUnsavedDraft(_id), isTrue);
     h = await reopenedAfterAKill();
 
     expect(read(draftFoundProvider), _id);
     expect(spikeAt(), from);
     expect(saveState().unsaved, isFalse);
+    expect(await holdsUnsavedDraft(_id), isTrue);
 
     expect(await recoverFoundDraft(read), isTrue);
     await settled(h);

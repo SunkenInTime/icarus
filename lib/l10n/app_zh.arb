@@ -1132,6 +1132,7 @@
   "moveToCloudMoved": "已将“{name}”移至云端。",
   "moveToCloudMovedToMyLibrary": "已将“{name}”移至云端。它现在位于“我的资料库”。",
   "moveToCloudNotMoved": "无法将“{name}”移至云端。它仍在此设备上。",
+  "moveToCloudUnsavedChanges": "“{name}”有上次未保存的更改。请先打开它恢复或放弃这些更改，然后再移动。",
   "moveToCloudChangedMeanwhile": "“{name}”在移动过程中被修改，因此仍保留在此设备上。请再次移动，以将最新版本放到云端。",
   "moveToCloudLocalCopyKept": "已将“{name}”移至云端，但无法移除它在此设备上的副本。",
   "moveToCloudChangedHere": "已将“{name}”移至云端。它在移动过程中被修改，因此此设备也保留了最新版本。",

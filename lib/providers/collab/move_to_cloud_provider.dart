@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/strategy/local_draft.dart';
 import 'package:icarus/strategy/open_seen.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
@@ -28,7 +29,6 @@ import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/pinned_items_provider.dart';
 import 'package:icarus/providers/strategy_page.dart';
-import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
@@ -80,6 +80,8 @@ enum _Outcome {
 
   /// Still on this device, as it was. Nothing of it is in the cloud.
   notMoved,
+
+  unsavedHeld,
 
   /// Changed on this device while it moved, so it stays here as changed.
   changedMeanwhile,
@@ -186,7 +188,7 @@ class MoveToCloudNotifier extends Notifier<void> {
             _Outcome.movedLocalKept ||
             _Outcome.movedChangedHere =>
               'moved',
-            _Outcome.notMoved => 'not_moved',
+            _Outcome.notMoved || _Outcome.unsavedHeld => 'not_moved',
             _Outcome.changedMeanwhile => 'changed_meanwhile',
           },
         );
@@ -201,6 +203,8 @@ class MoveToCloudNotifier extends Notifier<void> {
             }
           case _Outcome.notMoved:
             _showFailure(_l10n.moveToCloudNotMoved(name));
+          case _Outcome.unsavedHeld:
+            _showFailure(_l10n.moveToCloudUnsavedChanges(name));
           case _Outcome.changedMeanwhile:
             _showFailure(_l10n.moveToCloudChangedMeanwhile(name));
           case _Outcome.movedLocalKept:
@@ -497,9 +501,6 @@ class MoveToCloudNotifier extends Notifier<void> {
         final strategies = ref.read(strategyProvider.notifier);
         final moving = strategies.askedByTheUserNow();
         await strategies.forceSaveNow(localId);
-        if (ref.read(strategySaveStateProvider).unsaved) {
-          return _Outcome.notMoved;
-        }
         final open = ref.read(strategyProvider);
         if (open.strategyId == localId &&
             open.source == StrategySource.local) {
@@ -511,6 +512,7 @@ class MoveToCloudNotifier extends Notifier<void> {
           }
         }
       }
+      if (await holdsUnsavedDraft(localId)) return _Outcome.unsavedHeld;
       final found = await const LocalLibrary().readStrategy(localId);
       if (found == null) return _Outcome.notMoved;
       stored = found;

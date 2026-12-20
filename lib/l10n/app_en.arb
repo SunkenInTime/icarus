@@ -5210,6 +5210,16 @@
       }
     }
   },
+  "moveToCloudUnsavedChanges": "\"{name}\" has unsaved changes from last time. Open it to recover or discard them, then move it.",
+  "@moveToCloudUnsavedChanges": {
+    "description": "Toast when a strategy stays on this device because it holds changes that were never saved, left by Icarus closing before a save. Moving it would delete them.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "B split retake"
+      }
+    }
+  },
   "moveToCloudChangedMeanwhile": "\"{name}\" changed while it was moving, so it stays on this device. Move it again to put the latest version in the cloud.",
   "@moveToCloudChangedMeanwhile": {
     "description": "Toast when a strategy was edited during its move to the cloud.",

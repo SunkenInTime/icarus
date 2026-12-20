@@ -170,6 +170,15 @@ Future<bool> keepDraftNow(Reads read, StoreOwned? owned) =>
           await discardDraftOf(read, owned);
     });
 
+Future<bool> holdsUnsavedDraft(String strategyId) async {
+  final store = const LocalLibrary().store;
+  if (store == null || !store.hasDraft(strategyId)) return false;
+  return switch (await store.draftStanding(strategyId)) {
+    Done(value: DraftStanding.same || DraftStanding.none) => false,
+    Done(value: DraftStanding.differs) || StorageFailed() => true,
+  };
+}
+
 Future<void> dropDraftIfSame(
   Ref ref,
   LibraryStore store,

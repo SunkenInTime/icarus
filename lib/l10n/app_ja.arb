@@ -1132,6 +1132,7 @@
   "moveToCloudMoved": "「{name}」をクラウドに移動しました。",
   "moveToCloudMovedToMyLibrary": "「{name}」をクラウドに移動しました。マイライブラリにあります。",
   "moveToCloudNotMoved": "「{name}」をクラウドに移動できませんでした。このデバイスに残っています。",
+  "moveToCloudUnsavedChanges": "「{name}」には前回保存されなかった変更があります。開いて復元するか破棄してから移動してください。",
   "moveToCloudChangedMeanwhile": "「{name}」は移動中に変更されたため、このデバイスに残しています。最新版をクラウドに置くには、もう一度移動してください。",
   "moveToCloudLocalCopyKept": "「{name}」をクラウドに移動しましたが、このデバイスのコピーを削除できませんでした。",
   "moveToCloudChangedHere": "「{name}」をクラウドに移動しました。移動中に変更されたため、このデバイスにも最新版を残しています。",
