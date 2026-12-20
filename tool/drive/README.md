@@ -65,9 +65,9 @@ with `ICARUS_LOCAL_OPS=1` until the switch is on for everyone:
   Autosave off, adds a second agent and is killed.
 - `linux.dart run --script scripts/recover-unsaved-2-recover-local.json
   --hive-store A/store-main --out B` opens it, expects the question with only
-  the saved agent on the canvas, recovers, and saves.
-- The same with `recover-unsaved-2-discard-local.json` and `--out C` discards
-  instead, and with `recover-unsaved-2-cancel-local.json` and `--out D`
+  the saved agent on the canvas, keeps the changes, and saves.
+- The same with `recover-unsaved-2-discard-local.json` and `--out C` does not
+  keep them, and with `recover-unsaved-2-cancel-local.json` and `--out D`
   cancels, opens the strategy again, and expects to be asked again.
 
 ## Network cuts

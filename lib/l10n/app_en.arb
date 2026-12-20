@@ -5210,7 +5210,7 @@
       }
     }
   },
-  "moveToCloudUnsavedChanges": "\"{name}\" has unsaved changes from last time. Open it to recover or discard them, then move it.",
+  "moveToCloudUnsavedChanges": "\"{name}\" has unsaved changes from last time. Open it and choose whether to keep them, then move it.",
   "@moveToCloudUnsavedChanges": {
     "description": "Toast when a strategy stays on this device because it holds changes that were never saved, left by Icarus closing before a save. Moving it would delete them.",
     "placeholders": {
@@ -5412,17 +5412,21 @@
   "@unsavedGuardDontSave": {
     "description": "Button that leaves the strategy and throws its unsaved changes away."
   },
-  "draftFoundTitle": "Recover unsaved changes?",
+  "draftFoundTitle": "Keep unsaved changes?",
   "@draftFoundTitle": {
     "description": "Title of the dialog shown when a local strategy is opened and holds changes that were never saved, because Icarus closed or crashed before they were."
   },
-  "draftFoundDescription": "Icarus closed before this strategy was saved. Your unsaved changes are still here.",
+  "draftFoundDescription": "This strategy has changes that were never saved. Do you want to keep them?",
   "@draftFoundDescription": {
     "description": "Body of the dialog that offers to recover a local strategy's unsaved changes after Icarus closed without saving them."
   },
-  "draftFoundRecover": "Recover",
-  "@draftFoundRecover": {
-    "description": "Button that opens the strategy with the unsaved changes found on this device."
+  "draftFoundKeep": "Keep",
+  "@draftFoundKeep": {
+    "description": "Button that opens the strategy with the unsaved changes found on this device. They stay unsaved until the player saves."
+  },
+  "draftFoundDontKeep": "Don't keep",
+  "@draftFoundDontKeep": {
+    "description": "Button that deletes the unsaved changes found on this device and opens the strategy as last saved."
   },
   "unsavedGuardCloudPendingTitle": "Cloud sync pending",
   "@unsavedGuardCloudPendingTitle": {

@@ -22,11 +22,11 @@ Future<FoundDraftAnswer> askAboutFoundDraft(BuildContext context) async =>
             ),
             ShadButton.destructive(
               onPressed: () => answer(FoundDraftAnswer.discard),
-              child: Text(l10n.commonDiscard),
+              child: Text(l10n.draftFoundDontKeep),
             ),
             ShadButton(
               onPressed: () => answer(FoundDraftAnswer.recover),
-              child: Text(l10n.draftFoundRecover),
+              child: Text(l10n.draftFoundKeep),
             ),
           ],
         );

@@ -114,9 +114,10 @@ stay the canonical JSON the server and .ica files already hold.
   differ as soon as the strategy changed outside the editor and be offered
   for recovery. A draft that differs, found when a strategy opens, is what a
   crash or a kill left: the saved strategy is shown, nothing is written, and
-  the editor asks. Recover goes on from the draft, still unsaved. A draft an
-  older build wrote cannot be edited by this one, so Recover saves it and
-  brings the strategy to this build instead. Turning Autosave on saves the
+  the editor asks "Keep unsaved changes?". Keep goes on from the draft, still
+  unsaved; Don't keep deletes it. A draft an older build wrote cannot be
+  edited by this one, so Keep saves it and brings the strategy to this build
+  instead. Turning Autosave on saves the
   draft and deletes it, since with Autosave on there is no unsaved copy.
   Whether a draft "differs" is a comparison of stored rows, so an edit undone
   again still counts as a change.
