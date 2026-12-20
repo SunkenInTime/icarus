@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/settings.dart';
+import 'package:icarus/strategy/local_draft.dart';
 import 'package:icarus/strategy/store_page_commit.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:icarus/services/app_error_reporter.dart';
@@ -188,7 +189,7 @@ class StorePageStructure {
           return null;
         }
         final PageContent target;
-        switch (await owned.store.readPage(owned.strategyId, pageId)) {
+        switch (await owned.readPage(pageId)) {
           case Found(:final value):
             target = value;
           case NotFound():
@@ -258,7 +259,7 @@ class StorePageStructure {
           return null;
         }
         final seen =
-            switch (await owned.store.readPage(owned.strategyId, pageId)) {
+            switch (await owned.readPage(pageId)) {
           Found(:final value) => switch (asDrawn(value)) {
               final content? => seenPageOf(value.page, content),
               null => null,
@@ -335,7 +336,7 @@ class StorePageStructure {
     final owned = _ref.read(storeOwnedProvider);
     if (owned == null) return null;
     final now = DateTime.now();
-    return switch (await owned.store.readStrategy(owned.strategyId)) {
+    return switch (await owned.readStrategy()) {
       Found(
         value: StrategyContent(:final pages, sync: final CloudStrategy cloud),
       ) =>
@@ -434,7 +435,7 @@ class StorePageStructure {
               ),
         ]),
         lacking: (owned) async =>
-            switch (await owned.store.readStrategy(owned.strategyId)) {
+            switch (await owned.readStrategy()) {
           Found(:final value) => [
               for (final page in livePagesOf(value))
                 if (page.publicId != except && page.isAttack != isAttack)
@@ -484,7 +485,7 @@ class StorePageStructure {
     required String? except,
   }) {
     Future<SettingsOnPage?> storedOn(StoreOwned owned, String pageId) async =>
-        switch (await owned.store.readPage(owned.strategyId, pageId)) {
+        switch (await owned.readPage(pageId)) {
           Found(value: PageContent(:final settings)) => settings,
           NotFound() || NotRead() || InUnreadableStrategy() => null,
         };
@@ -528,7 +529,7 @@ class StorePageStructure {
         return _Commit(ops);
       },
       lacking: (owned) async =>
-          switch (await owned.store.readStrategy(owned.strategyId)) {
+          switch (await owned.readStrategy()) {
         Found(:final value) => [
             for (final page in livePagesOf(value))
               if (page.publicId != except &&
@@ -625,7 +626,7 @@ class StorePageStructure {
         if (owned == null || ownership.session != session) {
           return const _Stopped(PageChangeNotOwned());
         }
-        final read = await owned.store.readStrategy(owned.strategyId);
+        final read = await owned.readStrategy();
         if (ownership.session != session) {
           return const _Stopped(PageChangeNotOwned());
         }

@@ -29,7 +29,12 @@ class StrategySaveState {
 
   final StoreOwnedSave? storeOwned;
 
-  bool get leavingLosesEdits => storeOwned?.canvasAheadOfStore ?? false;
+  bool get leavingLosesEdits =>
+      (storeOwned?.canvasAheadOfStore ?? false) || draftAheadOfSaved;
+
+  bool get draftAheadOfSaved => storeOwned?.draftAheadOfSaved ?? false;
+
+  bool get unsaved => isDirty || draftAheadOfSaved;
 
   bool get canLeaveSafely =>
       !isDirty &&
@@ -187,6 +192,14 @@ class StrategySaveStateNotifier extends Notifier<StrategySaveState> {
         canvasAheadOfStore: state.isDirty,
         storeAheadOfServer: const StoreUnverified(),
       ),
+    );
+  }
+
+  void noteDraftAhead(bool ahead) {
+    final owned = state.storeOwned;
+    if (owned == null || owned.draftAheadOfSaved == ahead) return;
+    state = state.copyWith(
+      storeOwned: owned.copyWith(draftAheadOfSaved: ahead),
     );
   }
 

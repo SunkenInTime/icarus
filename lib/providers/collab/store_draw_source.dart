@@ -21,6 +21,7 @@ import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
 import 'package:icarus/providers/collab/held_page_watch.dart';
 import 'package:icarus/providers/collab/strategy_copy_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
+import 'package:icarus/strategy/local_draft.dart';
 import 'package:icarus/services/cloud_usage_meter.dart';
 import 'package:icarus_library/icarus_library.dart'
     show
@@ -97,6 +98,7 @@ final class StoreDrawSource implements EditorDrawSource {
     required this.reader,
     required String strategyPublicId,
     required String? activePagePublicId,
+    this.draft,
   })  : _store = store,
         _strategyPublicId = strategyPublicId,
         _pagePublicId = activePagePublicId;
@@ -106,6 +108,7 @@ final class StoreDrawSource implements EditorDrawSource {
   final EditorDrawHost _host;
   LibraryStore _store;
   final Account? reader;
+  final LocalDraft? draft;
   final _rows = StoreRowsConverted();
   final Expando<bool> _notRead = Expando('notRead');
   final Expando<StrategyRead> _readOf = Expando('readOf');
@@ -196,7 +199,7 @@ final class StoreDrawSource implements EditorDrawSource {
   void _listenToStore(String strategyPublicId) {
     unawaited(_changes?.cancel());
     _changes = _store.changes.listen((change) {
-      if (_closed || !_isOf(change, strategyPublicId)) return;
+      if (_closed || !_isOf(change, strategyPublicId, draft != null)) return;
       _changesHeard++;
       if (_changesWait) return;
       _changesWait = true;
@@ -443,7 +446,11 @@ final class StoreDrawSource implements EditorDrawSource {
     }
   }
 
-  static bool _isOf(StoreChange change, String strategyPublicId) =>
+  static bool _isOf(
+    StoreChange change,
+    String strategyPublicId,
+    bool drafts,
+  ) =>
       switch (change) {
         StrategyEdited(strategyPublicId: final id) ||
         StrategyRefreshed(strategyPublicId: final id) ||
@@ -453,7 +460,8 @@ final class StoreDrawSource implements EditorDrawSource {
           id == strategyPublicId,
         LibraryEdited(:final summaries) =>
           summaries.any((summary) => summary.publicId == strategyPublicId),
-        DraftEdited() => false,
+        DraftEdited(strategyPublicId: final id) =>
+          drafts && id == strategyPublicId,
       };
 
   void _drawSoon() {
@@ -555,7 +563,8 @@ final class StoreDrawSource implements EditorDrawSource {
 
   Future<_StoreShell> _storeShell(String strategyPublicId) async {
     final readFrom = _store;
-    final read = await readFrom.readStrategy(strategyPublicId);
+    final read = await (draft?.readStrategy() ??
+        readFrom.readStrategy(strategyPublicId));
     if (!_stillOpen(readFrom)) return const _ShellFromAStoppedStore();
     return switch (read) {
       Found(value: StrategyContent(sync: final CloudStrategy cloud))
@@ -628,7 +637,8 @@ final class StoreDrawSource implements EditorDrawSource {
     if (_closed) return const _PageNotThere();
     final readFrom = _store;
     if (readFrom.isClosing) return const _PageFromAStoppedStore();
-    final read = await readFrom.readPage(strategyPublicId, pagePublicId);
+    final read = await (draft?.readPage(pagePublicId) ??
+        readFrom.readPage(strategyPublicId, pagePublicId));
     if (!_stillOpen(readFrom)) return const _PageFromAStoppedStore();
     final content = switch (read) {
       Found(:final value) => value,

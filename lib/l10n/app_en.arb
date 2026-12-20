@@ -5402,6 +5402,18 @@
   "@unsavedGuardDontSave": {
     "description": "Button that leaves the strategy and throws its unsaved changes away."
   },
+  "draftFoundTitle": "Recover unsaved changes?",
+  "@draftFoundTitle": {
+    "description": "Title of the dialog shown when a local strategy is opened and holds changes that were never saved, because Icarus closed or crashed before they were."
+  },
+  "draftFoundDescription": "Icarus closed before this strategy was saved. Your unsaved changes are still here.",
+  "@draftFoundDescription": {
+    "description": "Body of the dialog that offers to recover a local strategy's unsaved changes after Icarus closed without saving them."
+  },
+  "draftFoundRecover": "Recover",
+  "@draftFoundRecover": {
+    "description": "Button that opens the strategy with the unsaved changes found on this device."
+  },
   "unsavedGuardCloudPendingTitle": "Cloud sync pending",
   "@unsavedGuardCloudPendingTitle": {
     "description": "Title of the dialog shown when leaving a cloud strategy whose changes have not all reached the cloud."

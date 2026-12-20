@@ -189,7 +189,7 @@ class _AutoSaveButtonState extends ConsumerState<AutoSaveButton> {
     );
     final unsaved = ref.watch(
       strategySaveStateProvider.select(
-        (saveState) => saveState.isDirty || saveState.isSaving,
+        (saveState) => saveState.unsaved || saveState.isSaving,
       ),
     );
 

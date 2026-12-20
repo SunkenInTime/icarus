@@ -16,11 +16,15 @@ import 'package:icarus/library_store/store_library.dart';
 import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus_library/icarus_library.dart'
     show LibraryStore, MemoryEngine, MemoryStorage;
+import 'package:icarus_library/src/store/layout.dart'
+    show draftArea, strategyArea;
 import '../opens_now_support.dart';
 import 'hive_scratch.dart' show openStoreOn;
 
 final class UnitHarness {
   UnitHarness._(this.container);
+
+  UnitHarness.of(this.container);
 
   final ProviderContainer container;
 
@@ -39,6 +43,28 @@ final _unitHives = <Directory>[];
 final _unitStores = <LibraryStore>[];
 
 MemoryStorage? _unitStorage;
+
+Map<String, String> storedText(String strategyId, {bool draft = false}) =>
+    Map.of(
+      _unitStorage!.contents[
+              draft ? draftArea(strategyId) : strategyArea(strategyId)] ??
+          const {},
+    );
+
+void writeStoredText(
+  String strategyId,
+  String name,
+  String text, {
+  bool draft = false,
+}) {
+  final contents = {
+    for (final MapEntry(:key, :value) in _unitStorage!.contents.entries)
+      key: Map.of(value),
+  };
+  contents[draft ? draftArea(strategyId) : strategyArea(strategyId)]![name] =
+      text;
+  _unitStorage = MemoryStorage(contents);
+}
 
 Future<StoreLibrary> useStoreLibrary() async {
   final storage = _unitStorage = MemoryStorage();

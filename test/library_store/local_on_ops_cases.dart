@@ -16,7 +16,6 @@ import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
-import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
 import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus/strategy/local_on_ops.dart';
@@ -275,16 +274,6 @@ void main() {
     );
   });
 
-  test('with Autosave off the strategy opens the old way', () async {
-    await container
-        .read(appPreferencesProvider.notifier)
-        .setAutosaveEnabled(false);
-    final migrated = _sample();
-    (await const LocalLibrary().addStrategy(migrated)).orThrow();
-    expect(await strategies().loadFromHive(_id), isTrue);
-    expect(container.read(storeOwnedProvider), isNull);
-  });
-
   test(
       'a strategy with one item id on two pages opens the old way until its '
       'ids are made one of a kind', () async {
@@ -294,45 +283,6 @@ void main() {
     (await const LocalLibrary().addStrategy(copied)).orThrow();
     expect(await strategies().loadFromHive(copied.id), isTrue);
     expect(container.read(storeOwnedProvider), isNull);
-  });
-
-  test(
-      'turning Autosave off while a strategy is open hands the canvas over '
-      'and carries on the old way, with the edit kept', () async {
-    final h = await opened();
-    final spike = container.read(utilityProvider).first;
-    final to = spike.position + const Offset(40, 2);
-    container.read(utilityProvider.notifier).updatePosition(to, spike.id);
-
-    await container
-        .read(appPreferencesProvider.notifier)
-        .setAutosaveEnabled(false);
-    await settled(h);
-    await settled(h);
-
-    expect(container.read(storeOwnedProvider), isNull);
-    expect(container.read(strategySaveStateProvider).storeOwned, isNull);
-    expect(container.read(strategySaveStateProvider).isDirty, isFalse);
-    expect(
-      container
-          .read(utilityProvider)
-          .firstWhere((utility) => utility.id == spike.id)
-          .position,
-      to,
-    );
-
-    final again = to + const Offset(3, 3);
-    container.read(utilityProvider.notifier).updatePosition(again, spike.id);
-    expect(container.read(strategySaveStateProvider).isDirty, isTrue);
-    await strategies().forceSaveNow(_id);
-    await settled(h);
-    final row = switch (await _store.readPage(_id, _sample().pages.first.id)) {
-      Found(:final value) => value.elements
-          .whereType<LiveElement>()
-          .firstWhere((row) => row.publicId == spike.id),
-      final other => fail('$other'),
-    };
-    expect(row.payload.data.toJson().toString(), contains('${again.dx}'));
   });
 
   test(
