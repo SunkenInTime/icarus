@@ -115,6 +115,16 @@ stay the canonical JSON the server and .ica files already hold.
   It runs on what the strategy holds and not on its version number, so a
   strategy already one of a kind is left alone and running it twice changes
   nothing. With the switch off nothing is renamed.
+- A root is on a page once. The page transition pairs two items with
+  different ids only when their root is on each page exactly once, so an item
+  and a copy of it pasted beside it, sharing a root, stopped moving between a
+  page and its copy and faded instead
+  ([#1189](https://github.com/SunkenInTime/icarus/issues/1189)). A paste now
+  keeps the root only on a page that does not hold it, and otherwise takes a
+  plain new id; this is for cloud strategies too. The migration above gives
+  such a pasted copy a plain new id wherever an old local strategy has one
+  beside its original, and the copies of it on later pages copy ids of that.
+  A cloud strategy that already has such a pair keeps it, and the pair fades.
 - With that switch on and Autosave off, the editor works on a draft
   (`lib/strategy/local_draft.dart`). The first edit makes it, and the editor
   reads and writes it from then on; Save writes it over the strategy and keeps

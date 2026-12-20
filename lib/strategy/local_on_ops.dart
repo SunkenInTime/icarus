@@ -41,11 +41,10 @@ Future<void> openOnOps(
   const library = LocalLibrary();
   final store = library.store;
   if (!LocalOps.on || store == null) return;
-  final renamed = repeatsAnItemId(strategy);
-  if (renamed) {
-    strategy = ItemIdsOnceMigration.migrate(strategy);
-    if (repeatsAnItemId(strategy)) return;
-  }
+  final once = ItemIdsOnceMigration.migrate(strategy);
+  if (repeatsAnItemId(once)) return;
+  final renamed = !identical(once, strategy);
+  strategy = once;
   var found = false;
   if (store.hasDraft(strategy.id)) {
     switch (await opening.wait(store.draftStanding(strategy.id))) {

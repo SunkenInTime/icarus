@@ -27,10 +27,20 @@ Map<String, PlacedWidget> _placedOn(StrategyPage page) => {
 List<String> _transition(StrategyPage from, StrategyPage to) => [
       for (final entry
           in TransitionPlanner.diff(_placedOn(from), _placedOn(to)))
-        '${entry.kind.name} '
-            '${entry.from == null ? '-' : pageCopyRoot(entry.from!.id)} > '
-            '${entry.to == null ? '-' : pageCopyRoot(entry.to!.id)}',
+        '${entry.kind.name} ${entry.from?.runtimeType} '
+            '${entry.from?.position} > ${entry.to?.position}',
     ]..sort();
+
+List<String> _shapes(StrategyPage page) => [
+      for (final item in _placedOn(page).values)
+        '${item.runtimeType} ${item.position}',
+      for (final drawing in page.drawingData) '${drawing.runtimeType}',
+    ];
+
+int _rootsHeldTwice(StrategyPage page) {
+  final roots = <String>{};
+  return _ids(page).where((id) => !roots.add(pageCopyRoot(id))).length;
+}
 
 List<String> _ids(StrategyPage page) =>
     [for (final item in pageItemsOf(page)) item.id];
@@ -50,10 +60,10 @@ List<String> _problems(StrategyData before, StrategyData after) {
     final now = after.pages[index];
     final page = 'page ${index + 1}';
     if (now.id != was.id) problems.add('$page changed places');
-    if (_ids(now).map(pageCopyRoot).join('|') !=
-        _ids(was).map(pageCopyRoot).join('|')) {
+    if (_shapes(now).join('|') != _shapes(was).join('|')) {
       problems.add('$page holds other items');
     }
+    if (_rootsHeldTwice(now) > 0) problems.add('$page holds a root twice');
     if (_lineupIds(now).map(pageCopyRoot).join('|') !=
         _lineupIds(was).map(pageCopyRoot).join('|')) {
       problems.add('$page holds other lineups');
@@ -112,6 +122,7 @@ void idsOnceInTheCorpus(String corpusVariable, String? corpus) {
       if (files.isNotEmpty) strategies.addAll(await importIcaFiles(files));
 
       var repeated = 0;
+      var besideTheirRoot = 0;
       var renamed = 0;
       var items = 0;
       final problems = <String>[];
@@ -133,10 +144,8 @@ void idsOnceInTheCorpus(String corpusVariable, String? corpus) {
             if (was[at] != now[at]) renamed++;
           }
         }
-        if (!had &&
-            renamed > 0 &&
-            _ids(after.pages.first).join() != _ids(before.pages.first).join()) {
-          problems.add('strategy $ordinal: renamed with nothing repeated');
+        if (before.pages.any((page) => _rootsHeldTwice(page) > 0)) {
+          besideTheirRoot++;
         }
         for (final problem in _problems(before, after)) {
           problems.add(
@@ -145,6 +154,7 @@ void idsOnceInTheCorpus(String corpusVariable, String? corpus) {
       }
       // ignore: avoid_print
       print('strategies: ${strategies.length}, with a repeated id: $repeated, '
+          'with a copy beside its original: $besideTheirRoot, '
           'items and lineup parts: $items, renamed: $renamed, '
           'problems: ${problems.isEmpty ? 'none' : problems.take(12).toList()}');
       expect(strategies, isNotEmpty);

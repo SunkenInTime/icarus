@@ -225,8 +225,8 @@ void main() {
     expect(agents, hasLength(2));
     final pasted = agents.last;
     expect(pasted.id, isNot('a'));
-    // Its root is the original, so a page transition still pairs them.
-    expect(pageCopyRoot(pasted.id), 'a');
+    // The original is on this page, so the copy is no copy of it across pages.
+    expect(pageCopyRoot(pasted.id), pasted.id);
     expect(pasted.position, const Offset(40, 50));
     final drawings = container.read(drawingProvider).elements;
     expect(drawings, hasLength(4));
@@ -247,6 +247,65 @@ void main() {
     expect(container.read(agentProvider).map((agent) => agent.id), ['a']);
     expect(container.read(drawingProvider).elements, hasLength(2));
     expect(container.read(placedImageProvider).images, hasLength(1));
+  });
+
+  test(
+      'pasted on a page the original is not on, a copy keeps its root, so the '
+      'page transition pairs them; a second paste there gets a root of its own',
+      () async {
+    final container = _container();
+    container.read(agentProvider.notifier).fromHive([
+      PlacedAgent(
+          id: 'a', type: AgentType.jett, position: const Offset(40, 50)),
+    ]);
+    container.read(drawingProvider.notifier).fromHive([_line('d')]);
+    container.read(canvasSelectionProvider.notifier).selectAll();
+    container.read(canvasClipboardProvider.notifier).copySelection(_noPictures);
+    container.read(agentProvider.notifier).fromHive([]);
+    container.read(drawingProvider.notifier).fromHive([]);
+
+    await container.read(canvasClipboardProvider.notifier).paste();
+
+    final first = container.read(agentProvider).single.id;
+    expect(first, isNot('a'));
+    expect(pageCopyRoot(first), 'a');
+    final line = container.read(drawingProvider).elements.single.id;
+    expect(line, isNot('d'));
+    expect(pageCopyRoot(line), 'd');
+
+    await container.read(canvasClipboardProvider.notifier).paste();
+
+    final second = container.read(agentProvider).last.id;
+    expect(second, isNot(first));
+    expect(pageCopyRoot(second), second);
+    final again = container.read(drawingProvider).elements.last.id;
+    expect(pageCopyRoot(again), again);
+  });
+
+  test(
+      'an item and an older copy of it, pasted together on another page: '
+      'one keeps the root and the other gets a root of its own', () async {
+    final container = _container();
+    container.read(agentProvider.notifier).fromHive([
+      PlacedAgent(
+          id: 'a', type: AgentType.jett, position: const Offset(40, 50)),
+      PlacedAgent(
+        id: 'a~cp1~0b5f8d3a-1c2e-4f6a-8b9c-0d1e2f3a4b5c',
+        type: AgentType.jett,
+        position: const Offset(90, 50),
+      ),
+    ]);
+    container.read(canvasSelectionProvider.notifier).selectAll();
+    container.read(canvasClipboardProvider.notifier).copySelection(_noPictures);
+    container.read(agentProvider.notifier).fromHive([]);
+
+    await container.read(canvasClipboardProvider.notifier).paste();
+
+    final roots = [
+      for (final agent in container.read(agentProvider)) pageCopyRoot(agent.id),
+    ];
+    expect(roots, hasLength(2));
+    expect(roots.where((root) => root == 'a'), hasLength(1));
   });
 
   test('a paste on another map puts nothing down', () async {
