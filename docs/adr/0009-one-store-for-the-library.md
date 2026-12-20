@@ -130,8 +130,9 @@ stay the canonical JSON the server and .ica files already hold.
   than once, so that together they move the least (closest first, then any
   two swapped while that shortens the squared distances). That is a guess,
   and it replaced "pair nothing". It is right for a page just copied, where
-  each copy is where its original was, and for a group moved together; two
-  moved different ways can pair the other way round.
+  each copy is where its original was, and for two moved together. Two moved
+  different ways can pair the other way round, and so can three or more
+  moved together: swapping two at a time can stop short of the best pairing.
 - With that switch on and Autosave off, the editor works on a draft
   (`lib/strategy/local_draft.dart`). The first edit makes it, and the editor
   reads and writes it from then on; Save writes it over the strategy and keeps
