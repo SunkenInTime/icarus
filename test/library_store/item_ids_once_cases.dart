@@ -216,6 +216,39 @@ void main() {
     }
   });
 
+  test(
+      'limit, #1189: an item and its pasted copy on a copied page moved '
+      'between the pages before, and appear and disappear after', () {
+    final strategy = _copiedPages();
+    final page = strategy.pages.first;
+    final agent = page.agentData.whereType<PlacedAgent>().first;
+    final pasted = agent.copyWith(id: newStorableCopyId(agent.id));
+    final first = page.copyWith(agentData: [agent, pasted]);
+    final second = first.copyWith(
+      id: 'page-again',
+      sortIndex: 1,
+      agentData: [
+        for (final each in [agent, pasted])
+          each.copyWith()..updatePosition(each.position + const Offset(0, 80)),
+      ],
+    );
+    final before = strategy.copyWith(pages: [first, second]);
+    List<String> kinds(StrategyData strategy) => [
+          for (final entry in TransitionPlanner.diff(
+            _placedOn(strategy.pages[0]),
+            _placedOn(strategy.pages[1]),
+          ))
+            if (pageCopyRoot((entry.to ?? entry.from)!.id) == agent.id)
+              entry.kind.name,
+        ]..sort();
+
+    expect(kinds(before), ['move', 'move']);
+    expect(
+      kinds(ItemIdsOnceMigration.migrate(before)),
+      ['appear', 'appear', 'disappear', 'disappear'],
+    );
+  });
+
   group('with the flag on', () {
     TestWidgetsFlutterBinding.ensureInitialized();
     late ProviderContainer container;
