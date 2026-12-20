@@ -66,10 +66,10 @@ void main() {
       expect(move.to, copy);
     });
 
-    test('the same id still pairs first', () {
+    test('the same id still pairs first, with a copy closer than it', () {
       final original = _agent('agent-1', const Offset(10, 10));
       final moved = _agent('agent-1', const Offset(50, 50));
-      final copy = _agent('agent-1~cp1~$_occurrence', const Offset(90, 90));
+      final copy = _agent('agent-1~cp1~$_occurrence', original.position);
 
       final entries = TransitionPlanner.diff(
         _page([original]),
@@ -85,26 +85,90 @@ void main() {
       );
     });
 
-    test('a root on a page twice pairs nothing: that would be a guess', () {
+    const other = '1b4e28ba-2fa1-41d2-883f-0016d3cca427';
+    List<(TransitionKind, Offset?, Offset?)> shown(
+      List<PlacedWidget> prev,
+      List<PlacedWidget> next,
+    ) =>
+        [
+          for (final entry in TransitionPlanner.diff(_page(prev), _page(next)))
+            (entry.kind, entry.from?.position, entry.to?.position),
+        ];
+
+    test(
+        'an item and a copy pasted beside it, as a paste made them before '
+        '#1190, each move to their own copy on a copied page', () {
+      const down = Offset(0, 80);
       final original = _agent('agent-1', const Offset(10, 10));
-      final copyA = _agent('agent-1~cp1~$_occurrence', const Offset(50, 50));
-      final copyB = _agent(
-        'agent-1~cp1~1b4e28ba-2fa1-41d2-883f-0016d3cca427',
-        const Offset(90, 90),
+      final pasted = _agent('agent-1~cp1~$_occurrence', const Offset(60, 10));
+      final copies = [
+        _agent('agent-1~cp1~$other', pasted.position + down),
+        _agent(
+          'agent-1~cp1~6f1c0a52-9d3e-4b7a-8c15-2e4f6a8b0c1d',
+          original.position + down,
+        ),
+      ];
+
+      final there = shown([original, pasted], copies);
+      final back = shown(copies, [pasted, original]);
+
+      expect(
+        there,
+        unorderedEquals([
+          (TransitionKind.move, original.position, original.position + down),
+          (TransitionKind.move, pasted.position, pasted.position + down),
+        ]),
+      );
+      expect(
+        back,
+        unorderedEquals([
+          (TransitionKind.move, original.position + down, original.position),
+          (TransitionKind.move, pasted.position + down, pasted.position),
+        ]),
+      );
+    });
+
+    test(
+        'a root on one page once and on the next twice: the closer copy is '
+        'paired, a guess, and the other appears', () {
+      final original = _agent('agent-1', const Offset(10, 10));
+      final far = _agent('agent-1~cp1~$_occurrence', const Offset(90, 90));
+      final near = _agent('agent-1~cp1~$other', const Offset(50, 50));
+
+      expect(
+        shown([original], [far, near]),
+        unorderedEquals([
+          (TransitionKind.move, original.position, near.position),
+          (TransitionKind.appear, null, far.position),
+        ]),
+      );
+      expect(
+        shown([far, near], [original]),
+        unorderedEquals([
+          (TransitionKind.move, near.position, original.position),
+          (TransitionKind.disappear, far.position, null),
+        ]),
+      );
+    });
+
+    test('two on one spot and their copies on it: nothing appears or goes', () {
+      const spot = Offset(10, 10);
+      final first = _agent('agent-1', spot);
+      final second = _agent('agent-1~cp1~$_occurrence', spot);
+      final firstCopy = _agent('agent-1~cp1~$other', spot);
+      final secondCopy = _agent(
+        'agent-1~cp1~6f1c0a52-9d3e-4b7a-8c15-2e4f6a8b0c1d',
+        spot,
       );
 
       final entries = TransitionPlanner.diff(
-        _page([original]),
-        _page([copyA, copyB]),
+        _page([first, second]),
+        _page([firstCopy, secondCopy]),
       );
 
       expect(
-        entries.map((e) => e.kind),
-        unorderedEquals([
-          TransitionKind.appear,
-          TransitionKind.appear,
-          TransitionKind.disappear,
-        ]),
+        [for (final entry in entries) entry.kind],
+        [TransitionKind.none, TransitionKind.none],
       );
     });
 

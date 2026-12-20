@@ -93,36 +93,50 @@ class TransitionPlanner {
 
   /// Items of [next] paired with an item of [prev] by the id they were
   /// copied from (see page_copy_id.dart), next id to prev id. Items with
-  /// the same id pair first. Then a root pairs two items only when it is on
-  /// each page exactly once and both are the same kind of item (see
-  /// [_kind]); anything else would be a guess, so those items appear and
-  /// disappear instead.
+  /// the same id pair first. Then items of one root and one kind of item
+  /// (see [_kind]) pair. When a root is on a page more than once, which a
+  /// paste beside its original made until #1190, the closest two pair first;
+  /// that is a guess, and what is left over appears or disappears.
   static Map<String, String> _pairedCopies(
     Map<String, PlacedWidget> prev,
     Map<String, PlacedWidget> next,
   ) {
-    Map<String, List<String>> byRoot(Map<String, PlacedWidget> page) {
-      final roots = <String, List<String>>{};
-      for (final id in page.keys) {
-        (roots[pageCopyRoot(id)] ??= []).add(id);
-      }
+    Map<(String, Object), List<String>> byRoot(
+      Map<String, PlacedWidget> page,
+      Map<String, PlacedWidget> other,
+    ) {
+      final roots = <(String, Object), List<String>>{};
+      page.forEach((id, widget) {
+        if (other.containsKey(id)) return;
+        (roots[(pageCopyRoot(id), _kind(widget))] ??= []).add(id);
+      });
       return roots;
     }
 
-    final prevByRoot = byRoot(prev);
-    final nextByRoot = byRoot(next);
+    final prevByRoot = byRoot(prev, next);
     final pairs = <String, String>{};
-    nextByRoot.forEach((root, nextIds) {
+    byRoot(next, prev).forEach((root, nextIds) {
       final prevIds = prevByRoot[root];
-      if (nextIds.length != 1 || prevIds == null || prevIds.length != 1) {
-        return;
+      if (prevIds == null) return;
+      final closestFirst = [
+        for (final (nextAt, nextId) in nextIds.indexed)
+          for (final (prevAt, prevId) in prevIds.indexed)
+            (
+              apart: (next[nextId]!.position - prev[prevId]!.position)
+                  .distanceSquared,
+              nextAt: nextAt,
+              prevAt: prevAt,
+            ),
+      ]..sort((a, b) {
+          if (a.apart != b.apart) return a.apart.compareTo(b.apart);
+          if (a.nextAt != b.nextAt) return a.nextAt.compareTo(b.nextAt);
+          return a.prevAt.compareTo(b.prevAt);
+        });
+      final taken = <int>{};
+      for (final (:nextAt, :prevAt, apart: _) in closestFirst) {
+        if (pairs.containsKey(nextIds[nextAt]) || !taken.add(prevAt)) continue;
+        pairs[nextIds[nextAt]] = prevIds[prevAt];
       }
-      final nextId = nextIds.single;
-      final prevId = prevIds.single;
-      if (nextId == prevId) return;
-      if (next.containsKey(prevId) || prev.containsKey(nextId)) return;
-      if (_kind(next[nextId]!) != _kind(prev[prevId]!)) return;
-      pairs[nextId] = prevId;
     });
     return pairs;
   }
