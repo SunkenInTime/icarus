@@ -325,3 +325,17 @@ extension _DraftStore on LibraryStore {
     }
   }
 }
+
+extension DraftVersions on LibraryStore {
+  Future<Stored<StrategyWritten?>> draftWrittenOf(String strategyPublicId) =>
+      _inTurn(() async {
+        if (_settle() case StorageFailed(:final failure)) {
+          return StorageFailed(failure);
+        }
+        return switch (await _strategy(strategyPublicId, draft: true)) {
+          Found(:final value) => Done(value.written),
+          NotRead(:final failure) => StorageFailed(failure),
+          NotFound() || InUnreadableStrategy() => const Done(null),
+        };
+      });
+}

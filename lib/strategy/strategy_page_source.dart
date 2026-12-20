@@ -5,7 +5,6 @@ import 'package:icarus/collab/store_reads.dart' show StoreReadRole;
 import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/share_link_provider.dart';
-import 'package:icarus/strategy/local_on_ops.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/store_strategy_parts.dart';
 import 'package:icarus/strategy/strategy_part_marks.dart';
@@ -28,7 +27,6 @@ import 'package:icarus_library/icarus_library.dart'
         CommitRefusal,
         HowMade,
         LibraryStore,
-        LocalCommits,
         NotSaved,
         NothingToSave,
         Refused,
@@ -70,6 +68,7 @@ import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/cloud_element_decoding.dart';
 import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus/strategy/strategy_migrator.dart';
+import 'package:icarus/strategy/local_draft.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 
 sealed class PageHandover {
@@ -133,11 +132,12 @@ sealed class OpenOwnership {
 }
 
 final class StoreOwned extends OpenOwnership {
-  const StoreOwned(this.strategyId, this.store, this.account);
+  const StoreOwned(this.strategyId, this.store, this.account, [this.draft]);
 
   final String strategyId;
   final LibraryStore store;
   final Account? account;
+  final LocalDraft? draft;
 
   Account get reader =>
       account ??
@@ -156,7 +156,7 @@ final class StoreOwned extends OpenOwnership {
             seen: seen,
             made: made,
           ),
-        null => store.commitEach(strategyId, ops),
+        null => draft!.commitEach(ops),
       };
 }
 
@@ -267,17 +267,6 @@ class StoreOwnership extends Notifier<StoreOwned?> {
   void storeHoldsCanvas() {
     _told = null;
     _retried.clear();
-    _leaveOpsWhileAutosaveIsOff();
-  }
-
-  var _leavingOps = false;
-
-  void _leaveOpsWhileAutosaveIsOff() {
-    if (_leavingOps || ref.read(appPreferencesProvider).autosaveEnabled) return;
-    if (state case StoreOwned(account: null)) {
-      _leavingOps = true;
-      unawaited(leaveOps(ref, this).whenComplete(() => _leavingOps = false));
-    }
   }
 
   bool firstRefusal(EntitySyncKey change) => _retried.add(change);
@@ -297,7 +286,8 @@ class StoreOwnership extends Notifier<StoreOwned?> {
     ref.onDispose(() => _aheadOfServer?.cancel());
     ref.listen(
       appPreferencesProvider.select((preferences) => preferences.autosaveEnabled),
-      (_, __) => _leaveOpsWhileAutosaveIsOff(),
+      (_, on) =>
+          on ? unawaited(keepDraftNow(ref.container.read, state)) : null,
     );
     return null;
   }
@@ -356,7 +346,7 @@ class StoreOwnership extends Notifier<StoreOwned?> {
     release();
     const LocalLibrary().editedThroughOps(strategyId);
     ref.read(strategySaveStateProvider.notifier).beginStoreOwned();
-    return state = StoreOwned(strategyId, store, null);
+    return state = StoreOwned(strategyId, store, null, localDraftOf(ref, strategyId, store));
   }
 
   NotStoreOwned _notOwned(String strategyId, NotOwnedReason reason) =>
@@ -413,8 +403,10 @@ class StoreOwnership extends Notifier<StoreOwned?> {
   int _session = 0;
 
   void release() {
-    if (state case StoreOwned(account: null)) {
+    if (state case StoreOwned(account: null, :final store, :final strategyId)) {
       const LocalLibrary().editedThroughOps(null);
+      unawaited(dropDraftIfSame(ref, store, strategyId));
+      ref.read(draftFoundProvider.notifier).state = null;
     }
     _session++;
     unawaited(_aheadOfServer?.cancel());

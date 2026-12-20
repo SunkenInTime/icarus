@@ -24,6 +24,8 @@ import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/providers/share_link_provider.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/strategy/local_draft.dart';
+import 'package:icarus/widgets/dialogs/recover_draft_dialog.dart';
 import 'package:icarus/strategy/local_open_failed.dart';
 import 'package:icarus/widgets/editor_pictures.dart';
 import 'package:icarus/services/open_cloud_strategy_store.dart';
@@ -441,6 +443,23 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
   /// Another screen may have been pushed over it meanwhile (a share link
   /// opening its own editor), and a plain pop would close that one and
   /// leave this one behind it, showing its loading screen for good.
+  Future<void> _askAboutFoundDraft(String strategyId) async {
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || ref.read(draftFoundProvider) != strategyId) return;
+    final answer = await askAboutFoundDraft(context);
+    if (!mounted || ref.read(draftFoundProvider) != strategyId) return;
+    if (answer == FoundDraftAnswer.later) return _leaveToLibrary();
+    final done = answer == FoundDraftAnswer.recover
+        ? await recoverFoundDraft(ref.read)
+        : await discardFoundDraft(ref.read);
+    if (done || !mounted) return;
+    Settings.showToast(
+      message: context.l10n.saveButtonFailed,
+      backgroundColor: Settings.tacticalVioletTheme.destructive,
+    );
+    unawaited(_askAboutFoundDraft(strategyId));
+  }
+
   void _leaveAfterFailedLoad() {
     if (!_ownsItsRoute) return;
     final route = ModalRoute.of(context);
@@ -505,6 +524,9 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
     ref.watch(openCloudStrategyRecorderProvider);
     // A reader who is here only through a share link loses the strategy the
     // moment its owner disables the link.
+    ref.listen(draftFoundProvider, (_, found) {
+      if (found != null) unawaited(_askAboutFoundDraft(found));
+    });
     ref.listen(remoteEditorSnapshotProvider, (_, next) {
       final error = next.error;
       if (error == null ||

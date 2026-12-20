@@ -234,7 +234,7 @@ String _probe() {
         '${job.assetPublicId}:${_jobPhase(job)}',
     ],
     'syncStatus': c.read(cloudSyncStatusProvider).name,
-    'unsaved': c.read(strategySaveStateProvider).isDirty,
+    'unsaved': c.read(strategySaveStateProvider).unsaved,
     'canLeave': c.read(strategySaveStateProvider).canLeaveSafely,
     'deletedPage': c.read(strategyPageSessionProvider).deletedPage?.name,
     'page': c.read(strategyPageSessionProvider).activePageId,

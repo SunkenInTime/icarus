@@ -90,18 +90,23 @@ final class StoreOwnedSave {
   const StoreOwnedSave({
     required this.canvasAheadOfStore,
     required this.storeAheadOfServer,
+    this.draftAheadOfSaved = false,
   });
 
   final bool canvasAheadOfStore;
   final StoreAheadOfServer storeAheadOfServer;
 
+  final bool draftAheadOfSaved;
+
   StoreOwnedSave copyWith({
     bool? canvasAheadOfStore,
     StoreAheadOfServer? storeAheadOfServer,
+    bool? draftAheadOfSaved,
   }) =>
       StoreOwnedSave(
         canvasAheadOfStore: canvasAheadOfStore ?? this.canvasAheadOfStore,
         storeAheadOfServer: storeAheadOfServer ?? this.storeAheadOfServer,
+        draftAheadOfSaved: draftAheadOfSaved ?? this.draftAheadOfSaved,
       );
 }
 

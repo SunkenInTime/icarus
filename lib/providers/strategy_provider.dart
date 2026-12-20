@@ -20,6 +20,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/local_library.dart';
+import 'package:icarus/strategy/local_draft.dart';
 import 'package:icarus/strategy/local_on_ops.dart';
 import 'package:icarus/strategy/local_unused_images.dart';
 import 'package:icarus/strategy/open_attempt.dart';
@@ -142,7 +143,6 @@ typedef NewPageGaps = ({
   bool waitingForCloud,
   bool notSaved,
 });
-
 
 class StrategyProvider extends Notifier<StrategyState> {
   /// Runs one attempt to open a strategy. Every wait in [steps] goes through
@@ -417,11 +417,11 @@ class StrategyProvider extends Notifier<StrategyState> {
 
     final hasTextDrafts = ref.read(textDraftProvider).isNotEmpty;
     final saveState = ref.read(strategySaveStateProvider);
-    if (!saveState.isDirty && !hasTextDrafts) {
+    if (!saveState.unsaved && !hasTextDrafts) {
       return const NothingLeftUnsaved();
     }
 
-    if (!_currentStrategyIsCloud() &&
+    if (state.source != StrategySource.cloud &&
         !ref.read(appPreferencesProvider).autosaveEnabled) {
       return const NotAutosaved(NotAutosavedBecause.autosaveIsOff);
     }
@@ -429,7 +429,7 @@ class StrategyProvider extends Notifier<StrategyState> {
     final edits = ref.read(strategySaveStateProvider.notifier);
     final marks = edits.dirtyMarks;
     await forceSaveNow(strategyId);
-    if (!ref.read(strategySaveStateProvider).isDirty) {
+    if (!ref.read(strategySaveStateProvider).unsaved) {
       return const NothingLeftUnsaved();
     }
     return edits.dirtyMarks != marks
@@ -457,9 +457,8 @@ class StrategyProvider extends Notifier<StrategyState> {
     );
   }
 
-  bool _selectedWorkspaceIsCloud() {
-    return ref.read(libraryWorkspaceProvider) == LibraryWorkspace.cloud;
-  }
+  bool _selectedWorkspaceIsCloud() =>
+      ref.read(libraryWorkspaceProvider) == LibraryWorkspace.cloud;
 
   StrategySource _resolveLibraryMutationSource() {
     final currentSource = state.source;
@@ -744,6 +743,7 @@ class StrategyProvider extends Notifier<StrategyState> {
               true,
           };
           cloudSaved = id;
+          if (handedOver) await saveOpenDraft(ref.read);
         } else {
           cloudSaved = null;
           await saveToHive(id);

@@ -89,9 +89,11 @@ Future<void> saveStrategyNow(BuildContext context, WidgetRef ref) async {
   WidgetRef ref,
   DateTime pressedAt,
 ) {
-  final lastPersistedAt = ref.read(strategySaveStateProvider).lastPersistedAt;
-  final persisted =
-      lastPersistedAt != null && !lastPersistedAt.isBefore(pressedAt);
+  final saved = ref.read(strategySaveStateProvider);
+  final lastPersistedAt = saved.lastPersistedAt;
+  final persisted = !saved.draftAheadOfSaved &&
+      lastPersistedAt != null &&
+      !lastPersistedAt.isBefore(pressedAt);
   final l10n = ref.read(l10nProvider);
   return persisted
       ? (message: l10n.saveButtonSaved, failed: false)
@@ -189,7 +191,7 @@ class _AutoSaveButtonState extends ConsumerState<AutoSaveButton> {
     );
     final unsaved = ref.watch(
       strategySaveStateProvider.select(
-        (saveState) => saveState.isDirty || saveState.isSaving,
+        (saveState) => saveState.unsaved || saveState.isSaving,
       ),
     );
 

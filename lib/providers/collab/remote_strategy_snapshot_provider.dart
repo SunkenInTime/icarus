@@ -216,6 +216,7 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
       reader: null,
       strategyPublicId: owned.strategyId,
       activePagePublicId: activePagePublicId,
+      draft: owned.draft,
     );
     _source = source;
     await source.watch();

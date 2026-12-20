@@ -5,6 +5,7 @@ import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
+import 'package:icarus/strategy/local_draft.dart';
 import 'package:icarus/strategy/store_page_commit.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:icarus/strategy/strategy_part_marks.dart';
@@ -58,7 +59,7 @@ final class StoreStrategyParts {
 
   Future<HeldReason?> _handOver(StoreOwned owned) async {
     for (var tries = 0;; tries++) {
-      final read = await owned.store.readStrategy(strategyId);
+      final read = await owned.readStrategy();
       if (!stillOwned()) return HeldReason.strategyMissing;
       final ReadableStrategy row;
       final StrategyContent seen;
@@ -211,7 +212,7 @@ final class StoreStrategyParts {
     StoreOwned owned,
     Iterable<StrategyPart> parts,
   ) async {
-    final read = await owned.store.readStrategy(strategyId);
+    final read = await owned.readStrategy();
     if (!stillOwned()) return;
     if (read
         case Found(

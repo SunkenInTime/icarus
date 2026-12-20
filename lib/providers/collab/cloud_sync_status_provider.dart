@@ -17,6 +17,7 @@ import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/text_draft_provider.dart';
 import 'package:icarus/strategy/store_choices.dart';
+import 'package:icarus/strategy/local_draft.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
     show StoreOwned, storeOwnedProvider;
@@ -287,9 +288,13 @@ StoreFact<T> storeFactOf<T>(
   Future<T> Function() read, {
   required bool Function(T before, T now) same,
 }) {
+  ref.watch(draftSwitchedProvider);
   final fact = StoreFact<T>(
-    changes: owned.store.changes
-        .where((change) => storeChangeTouches(change, owned.strategyId)),
+    changes: owned.store.changes.where(
+      (change) =>
+          storeChangeTouches(change, owned.strategyId) ||
+          draftChangeTouches(change, owned),
+    ),
     read: read,
     same: same,
   );

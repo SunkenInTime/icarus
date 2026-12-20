@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart'
     show storeFactOf;
+import 'package:icarus/strategy/local_draft.dart';
 import 'package:icarus/strategy/store_page_structure.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
@@ -42,9 +43,10 @@ Iterable<MarkerSizes> localPageSizes({
 
 Future<Map<String, MarkerSizes>> storedPageSizes(
   LibraryStore store,
-  String strategyId,
-) async =>
-    switch (await store.readStrategy(strategyId)) {
+  String strategyId, {
+  bool draft = false,
+}) async =>
+    switch (await store.readStrategy(strategyId, draft: draft)) {
       Found(:final value) => {
           for (final page in StorePageStructure.livePagesOf(value))
             if (value.settings[page.publicId]
@@ -63,7 +65,11 @@ final storePageSizesProvider = StreamProvider<Map<String, MarkerSizes>>((ref) {
   return storeFactOf(
     ref,
     owned,
-    () => storedPageSizes(owned.store, owned.strategyId),
+    () => storedPageSizes(
+      owned.store,
+      owned.strategyId,
+      draft: owned.onDraft,
+    ),
     same: mapEquals,
   ).values;
 });

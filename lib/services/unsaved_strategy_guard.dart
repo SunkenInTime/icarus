@@ -22,6 +22,7 @@ import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/text_draft_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
+import 'package:icarus/strategy/local_draft.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart' show storeOwnedProvider;
 import 'package:icarus/strategy_view.dart';
@@ -816,9 +817,16 @@ Future<LeaveAnswer> _askAbout({
 
   final hasTextDrafts = ref.read(textDraftProvider).isNotEmpty;
   if (strategyState.strategyName == null ||
-      (!saveState.isDirty && !hasTextDrafts)) {
+      (!saveState.unsaved && !hasTextDrafts)) {
     return Leave(asked);
   }
+  final owned = ref.read(storeOwnedProvider);
+  if (!saveState.isDirty &&
+      !hasTextDrafts &&
+      !await draftDiffersNow(ref.read, owned)) {
+    return Leave(asked);
+  }
+  if (!context.mounted) return const Stay();
 
   try {
     switch (await _autosaveUntilItHoldsEditsMadeMeanwhile(
@@ -862,13 +870,18 @@ Future<LeaveAnswer> _askAbout({
       if (!ref.context.mounted) return const Stay();
       if (asked
               .isNow(ref.read(strategyProvider.notifier).askedByTheUserNow()) &&
-          ref.read(strategySaveStateProvider).isDirty) {
+          ref.read(strategySaveStateProvider).unsaved) {
         AppErrorReporter.reportError(l10n.unsavedGuardSaveFailed,
             source: source);
         return const Stay();
       }
       return Leave(asked);
     case UnsavedStrategyDecision.dontSave:
+      if (!await discardDraftOf(ref.read, owned, leaving: true)) {
+        AppErrorReporter.reportError(l10n.unsavedGuardSaveFailed,
+            source: source);
+        return const Stay();
+      }
       return Leave(asked);
     case UnsavedStrategyDecision.cancel:
       return const Stay();

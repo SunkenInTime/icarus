@@ -207,6 +207,32 @@ void main() {
     },
   );
 
+  test('a draft says which version wrote it, to a store that writes at '
+      'another one too, and no draft says nothing', () async {
+    final storage = await seededAt(version);
+    var store = await openLocal(MemoryEngine(storage));
+    expect(savedValue(await store.makeDraft(strategyId)), greaterThan(0));
+    Future<StrategyWritten?> written() async =>
+        switch (await store.draftWrittenOf(strategyId)) {
+          Done(:final value) => value,
+          final other => fail('$other'),
+        };
+    expect(
+      await written(),
+      isA<WrittenAt>().having((at) => at.version, 'version', version),
+    );
+    await store.close();
+
+    store = await openLocal(MemoryEngine(storage), writesAt: version + 1);
+    expect(
+      await written(),
+      isA<WrittenAt>().having((at) => at.version, 'version', version),
+    );
+    savedValue(await store.discardDraft(strategyId));
+    expect(await written(), isNull);
+    await store.close();
+  });
+
   group('a draft is not made', () {
     test('of a strategy that is not there', () async {
       final store = await openLocal(MemoryEngine(MemoryStorage()));
