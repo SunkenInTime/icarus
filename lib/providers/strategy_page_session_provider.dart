@@ -1676,11 +1676,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
     final pageId =
         snapshot == null ? null : _resolveHydrationTargetPage(snapshot);
-    if (pageId != null &&
-        !_reapplyThoughSame &&
-        _lastHydratedRemotePageKey == remotePagePrintOf(snapshot!, pageId)) {
-      return;
-    }
     if (pageId != null) {
       unawaited(
         _reapplyRemotePage(pageId),
