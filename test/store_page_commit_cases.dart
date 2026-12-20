@@ -259,4 +259,76 @@ void main() {
 
     expect(local[text]!.sortIndex, greaterThan(900));
   });
+
+  group('an item on the canvas against the row it was drawn from', () {
+    final key = EntitySyncKey.element(_page, 'item');
+    NormalizedEntity item(Object payload) => NormalizedEntity(
+          key: key,
+          overlayEntityType: ActivePageOverlayEntityType.element,
+          payload: payload,
+          sortIndex: 3,
+          revision: 1,
+          deleted: false,
+        );
+    Map<String, dynamic> drawn() => {
+          'elementType': 'drawing',
+          'data': {
+            'id': 'item',
+            'caption': 'hold here',
+            'size': 2,
+            'points': [
+              {'dx': 10, 'dy': 20.5},
+              {'dx': 30, 'dy': 40},
+            ],
+          },
+        };
+    void same(Object shown, {required bool expected}) {
+      expect(unchangedOnCanvas(item(shown), item(drawn())), expected);
+      expect(unchangedOnCanvas(item(drawn()), item(shown)), expected);
+    }
+
+    test('is unchanged when only the order of its fields differs', () {
+      final data = drawn()['data'] as Map<String, dynamic>;
+      same(
+        {
+          'data': {
+            for (final name in data.keys.toList().reversed) name: data[name],
+          },
+          'elementType': 'drawing',
+        },
+        expected: true,
+      );
+    });
+
+    test('is unchanged when a whole number is written as a decimal', () {
+      final shown = drawn();
+      (shown['data'] as Map<String, dynamic>)['size'] = 2.0;
+      same(shown, expected: true);
+    });
+
+    test('is changed when a value inside a list differs', () {
+      final shown = drawn();
+      (((shown['data'] as Map)['points'] as List)[1] as Map)['dy'] = 41;
+      same(shown, expected: false);
+    });
+
+    test('is changed when a list is shorter', () {
+      final shown = drawn();
+      ((shown['data'] as Map)['points'] as List).removeLast();
+      same(shown, expected: false);
+    });
+
+    test('is changed when a field goes by another name', () {
+      final shown = drawn();
+      final data = shown['data'] as Map<String, dynamic>;
+      data['label'] = data.remove('caption');
+      same(shown, expected: false);
+    });
+
+    test('is changed when a field that is not at its default is missing', () {
+      final shown = drawn();
+      (shown['data'] as Map).remove('caption');
+      same(shown, expected: false);
+    });
+  });
 }
