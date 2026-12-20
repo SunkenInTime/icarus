@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/config/local_ops.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/library_rows/strategy_as_rows.dart' show pageItemsOf;
+import 'package:icarus/migrations/item_ids_once_migration.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/strategy/local_draft.dart';
@@ -43,7 +44,12 @@ Future<void> openOnOps(
 ) async {
   const library = LocalLibrary();
   final store = library.store;
-  if (!LocalOps.on || store == null || repeatsAnItemId(strategy)) return;
+  if (!LocalOps.on || store == null) return;
+  final renamed = repeatsAnItemId(strategy);
+  if (renamed) {
+    strategy = ItemIdsOnceMigration.migrate(strategy);
+    if (repeatsAnItemId(strategy)) return;
+  }
   var found = false;
   if (store.hasDraft(strategy.id)) {
     switch (await opening.wait(store.draftStanding(strategy.id))) {
@@ -65,7 +71,7 @@ Future<void> openOnOps(
       },
     StorageFailed() => false,
   };
-  if (!writtenNow) {
+  if (!writtenNow || renamed) {
     (await opening.wait(library.replaceAfterMigration(strategy))).orThrow();
   }
   final owned =

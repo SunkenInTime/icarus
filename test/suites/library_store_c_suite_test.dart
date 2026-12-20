@@ -24,6 +24,7 @@ import '../library_store/store_read_on_open_cases.dart' as c_20;
 import '../library_store/store_trashed_page_cases.dart' as c_21;
 import '../library_store/store_pictures_aside_cases.dart' as c_22;
 import '../library_store/local_on_ops_cases.dart' as c_23;
+import '../library_store/item_ids_once_cases.dart' as c_25;
 import '../library_store/local_draft_cases.dart' as c_24;
 
 void main() {
@@ -51,5 +52,6 @@ void main() {
   suiteGroup('store_trashed_page', c_21.main);
   suiteGroup('store_pictures_aside', c_22.main);
   suiteGroup('local_on_ops', c_23.main);
+  suiteGroup('item_ids_once', c_25.main);
   suiteGroup('local_draft', c_24.main);
 }
