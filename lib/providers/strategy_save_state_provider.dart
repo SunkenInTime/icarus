@@ -152,6 +152,8 @@ class StrategySaveStateNotifier extends Notifier<StrategySaveState> {
     );
   }
 
+  bool get leavingLosesEdits => state.leavingLosesEdits;
+
   void reset() {
     _canvasHeld = false;
     state = const StrategySaveState(

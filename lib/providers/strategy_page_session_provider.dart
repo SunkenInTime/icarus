@@ -210,7 +210,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       remoteEditorSnapshotProvider,
       (previous, next) {
         final strategyState = ref.read(strategyProvider);
-        if (strategyState.source != StrategySource.cloud ||
+        if (editPathOf(ref, strategyState) != StrategySource.cloud ||
             !strategyState.isOpen) {
           return;
         }
@@ -486,7 +486,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
             strategyPublicId: strategyState.strategyId,
             activePageId: previousPageId,
           );
-      if (strategyState.source == StrategySource.cloud) {
+      if (editPathOf(ref, strategyState) == StrategySource.cloud) {
         try {
           await ref
               .read(remoteEditorSnapshotProvider.notifier)
@@ -628,7 +628,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       strategyState.strategyId!,
       strategyState.source ?? StrategySource.local,
     );
-    if (strategyState.source == StrategySource.cloud) {
+    if (editPathOf(ref, strategyState) == StrategySource.cloud) {
       ref.read(strategyProvider.notifier).consumeScheduledCloudPageSync();
     }
     return source.flushCurrentPage();
@@ -864,7 +864,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     final generation = ++_pageSessionGeneration;
     final strategyState = ref.read(strategyProvider);
     final strategyId = strategyState.strategyId;
-    final source = strategyState.source;
+    final source = editPathOf(ref, strategyState);
     if (strategyId == null || source == null) {
       return _PageSwitch.switched;
     }
@@ -1053,7 +1053,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     final opening = attempt;
     final strategyState = ref.read(strategyProvider);
     final strategyId = strategyState.strategyId;
-    final source = strategyState.source;
+    final source = editPathOf(ref, strategyState);
     if (strategyId == null || source == null) {
       return;
     }
@@ -1180,15 +1180,14 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     StrategySource source,
   ) {
     switch (source) {
-      case StrategySource.local:
-        return LocalStrategyPageSource(
+      case _ when ref.read(storeOwnedProvider)?.strategyId == strategyId:
+        return StorePageSource(
           ref,
           strategyId: strategyId,
           activePageId: () => state.activePageId,
         );
-      case StrategySource.cloud
-          when ref.read(storeOwnedProvider)?.strategyId == strategyId:
-        return StorePageSource(
+      case StrategySource.local:
+        return LocalStrategyPageSource(
           ref,
           strategyId: strategyId,
           activePageId: () => state.activePageId,
@@ -1314,7 +1313,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
     if (pageId == null ||
         !strategy.isOpen ||
-        strategy.source != StrategySource.cloud ||
+        editPathOf(ref, strategy) != StrategySource.cloud ||
         snapshot == null ||
         snapshot.header.publicId != strategy.strategyId ||
         snapshot.pages.any((page) => page.publicId == pageId) ||
@@ -1506,7 +1505,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     final strategy = ref.read(strategyProvider);
     final strategyId = strategy.strategyId;
     if (!strategy.isOpen ||
-        strategy.source != StrategySource.cloud ||
+        editPathOf(ref, strategy) != StrategySource.cloud ||
         strategyId == null) return;
     final generation = _pageSessionGeneration;
     final startingPageId = state.activePageId;
@@ -1529,7 +1528,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         final current = ref.read(strategyProvider);
         if (!current.isOpen ||
             current.strategyId != strategyId ||
-            current.source != StrategySource.cloud ||
+            editPathOf(ref, current) != StrategySource.cloud ||
             state.activePageId != startingPageId) return false;
         // Loading yields. A new gesture, local commit, or newer remote
         // snapshot may have arrived since the request started.

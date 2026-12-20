@@ -96,6 +96,7 @@ RemoteStrategyShell? storeShellOf(StrategyContent content, Account? reader) {
           RoleKnown(:final role) => role.name,
           RoleUnknown() => null,
         },
+      (LocalStrategy(), null) => 'owner',
       _ => null,
     },
   );

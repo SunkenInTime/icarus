@@ -9,6 +9,7 @@ import 'package:icarus/domain/folder.dart';
 import 'package:icarus/library_store/store_library.dart';
 import 'package:icarus/strategy/library_records.dart';
 import 'package:icarus/strategy/strategy_models.dart';
+import 'package:icarus_library/icarus_library.dart' show LibraryStore;
 
 sealed class LibraryWrite {
   const LibraryWrite();
@@ -192,6 +193,17 @@ final class LocalLibrary {
   Future<LibraryWrite> _put(StrategyData strategy) => switch (source) {
         LibraryInStore(:final library) => library.putStrategy(strategy),
         LibraryNotOpened() || NoLocalLibrary() => _notOpened(),
+      };
+
+  void editedThroughOps(String? id) {
+    if (source case LibraryInStore(:final library)) {
+      library.editedThroughOps(id);
+    }
+  }
+
+  LibraryStore? get store => switch (source) {
+        LibraryInStore(:final library) => library.store,
+        LibraryNotOpened() || NoLocalLibrary() => null,
       };
 
   Future<Set<String>?> picturesKeptAside(String id) => switch (source) {

@@ -60,6 +60,7 @@ export 'src/store/store.dart'
     show
         CanRead,
         LibraryStore,
+        LocalCommits,
         StoreNotOpened,
         StoreOpened,
         StoreOpening,

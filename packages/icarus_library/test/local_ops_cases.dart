@@ -94,6 +94,21 @@ Matcher refusedWith(Matcher reason) => isA<Refused<Object?, Object?>>().having(
 );
 
 void main() {
+  test('commitEach answers each op of a local strategy as written', () async {
+    final storage = await seededAt(version);
+    final store = await openLocal(MemoryEngine(storage));
+    final answers = savedValue(
+      await store.commitEach(strategyId, [deleteSova, deleteG1]),
+    );
+    expect(answers.map((answer) => answer.opId), ['delete-sova', 'delete-g1']);
+    expect(answers, everyElement(isA<ChangeWritten>()));
+    expect(
+      storage.contents[sampleArea]!.keys,
+      isNot(contains(elementName('page-a', 'sova'))),
+    );
+    await store.close();
+  });
+
   group('a delete on a local strategy removes the row', () {
     test('an element', () async {
       final storage = await seededAt(version);

@@ -217,8 +217,15 @@ Offset _itemCenter(String id) {
     node.visitChildren((child) => walk(child, depth + 1));
   }
 
+  var copies = false;
+  bool named(Key? key) => switch (key) {
+        ValueKey<String>(:final value) when value.startsWith('entity-') =>
+          value == 'entity-$id' ||
+              (copies && pageCopyRoot(value.substring(7)) == id),
+        _ => false,
+      };
   void visit(Element element) {
-    if (element.widget.key == ValueKey('entity-$id')) {
+    if (named(element.widget.key)) {
       final box = element.findRenderObject();
       if (box != null) walk(box, 0);
       return;
@@ -227,6 +234,10 @@ Offset _itemCenter(String id) {
   }
 
   WidgetsBinding.instance.rootElement?.visitChildElements(visit);
+  if (best == null) {
+    copies = true;
+    WidgetsBinding.instance.rootElement?.visitChildElements(visit);
+  }
   final outline = best;
   if (outline == null) throw StateError('no outline for $id');
   return outline.localToGlobal(outline.size.center(Offset.zero));

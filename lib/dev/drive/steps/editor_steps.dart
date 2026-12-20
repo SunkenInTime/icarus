@@ -246,16 +246,16 @@ final Map<String, _StepHandler> _editorSteps = {
     await _frames();
   },
   'setCaption': (c, step, value, nth) {
-    setCaption(c, value as String, step['text'] as String);
+    setCaption(c, _shownId(value as String), step['text'] as String);
   },
   'setWeapon': (c, step, value, nth) {
     c.read(agentProvider.notifier).setWeapon(
-          value as String,
+          _shownId(value as String),
           WeaponType.values.byName(step['weapon'] as String),
         );
   },
   'setWallPath': (c, step, value, nth) {
-    c.read(abilityProvider.notifier).setWallPath(value as String, [
+    c.read(abilityProvider.notifier).setWallPath(_shownId(value as String), [
       for (final point in step['path'] as List)
         Offset(
           ((point as List)[0] as num).toDouble(),
@@ -301,8 +301,8 @@ final Map<String, _StepHandler> _editorSteps = {
         'was staged'));
   },
   'dropOpenPage': (c, step, value, nth) async {
-    final strategy = const LocalLibrary()
-        .storedStrategy(c.read(strategyProvider).strategyId!)!;
+    final strategy = (await const LocalLibrary()
+        .readStrategy(c.read(strategyProvider).strategyId!))!;
     final pageId = c.read(strategyPageSessionProvider).activePageId;
     (await const LocalLibrary().changePages(
       strategy.copyWith(

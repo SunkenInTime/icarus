@@ -97,12 +97,7 @@ final class StoreStrategyParts {
       final op = _patchOf(sent, revision: row.revision);
       final AnsweredBatch result;
       try {
-        result = await owned.store.commitEachAs(
-          owned.reader,
-          strategyId,
-          [op],
-          seen: seen,
-        );
+        result = await owned.commitEach([op], seen: seen);
       } catch (error) {
         if (!stillOwned()) return HeldReason.strategyMissing;
         report('Committing the map or theme of $strategyId threw: $error.');
