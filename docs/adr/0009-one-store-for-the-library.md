@@ -133,6 +133,16 @@ stay the canonical JSON the server and .ica files already hold.
   each copy is where its original was, and for two moved together. Two moved
   different ways can pair the other way round, and so can three or more
   moved together: swapping two at a time can stop short of the best pairing.
+- With that switch on, a replay capture after the first is written to a local
+  strategy as ops (`lib/replay/local_capture_ops.dart`): one page after the
+  last, its players and utility under copy ids of their replay ids, in one
+  batch that lands whole or not at all. An editor that has the strategy open
+  hears the change and lists the page. When the strategy has a draft the
+  same page goes into the draft as well, so neither keeping nor dropping the
+  draft loses it; the two writes then differ only in the header's
+  `updatedAt`, which is enough for the store to call the draft different.
+  The first capture still makes the strategy with a whole save: nothing has
+  it open yet.
 - With that switch on and Autosave off, the editor works on a draft
   (`lib/strategy/local_draft.dart`). The first edit makes it, and the editor
   reads and writes it from then on; Save writes it over the strategy and keeps
