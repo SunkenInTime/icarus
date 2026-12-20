@@ -129,6 +129,37 @@ void main() {
     });
 
     test(
+        'two close together, both moved the same way by more than the gap '
+        'between them: each moves to its own, not the nearer to the nearer',
+        () {
+      const along = Offset(200, 0);
+      final left = _agent('agent-1', const Offset(0, 10));
+      final right = _agent('agent-1~cp1~$_occurrence', const Offset(100, 10));
+      final copies = [
+        _agent('agent-1~cp1~$other', left.position + along),
+        _agent(
+          'agent-1~cp1~6f1c0a52-9d3e-4b7a-8c15-2e4f6a8b0c1d',
+          right.position + along,
+        ),
+      ];
+
+      expect(
+        shown([left, right], copies),
+        unorderedEquals([
+          (TransitionKind.move, left.position, left.position + along),
+          (TransitionKind.move, right.position, right.position + along),
+        ]),
+      );
+      expect(
+        shown(copies, [right, left]),
+        unorderedEquals([
+          (TransitionKind.move, left.position + along, left.position),
+          (TransitionKind.move, right.position + along, right.position),
+        ]),
+      );
+    });
+
+    test(
         'a root on one page once and on the next twice: the closer copy is '
         'paired, a guess, and the other appears', () {
       final original = _agent('agent-1', const Offset(10, 10));

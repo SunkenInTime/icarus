@@ -126,10 +126,12 @@ stay the canonical JSON the server and .ica files already hold.
   beside its original, and the copies of it on later pages copy ids of that.
   A cloud strategy that already has such a pair keeps its ids: renaming an
   item other people may be editing is not worth a glide. For those, the
-  transition pairs items of one root and kind closest first when a root is
-  on a page more than once. That is a guess, and it replaced "pair nothing";
-  a copy made of a page holds each item where its original was, so the guess
-  is right until the two are moved across each other.
+  transition pairs items of one root and kind, when a root is on a page more
+  than once, so that together they move the least (closest first, then any
+  two swapped while that shortens the squared distances). That is a guess,
+  and it replaced "pair nothing". It is right for a page just copied, where
+  each copy is where its original was, and for a group moved together; two
+  moved different ways can pair the other way round.
 - With that switch on and Autosave off, the editor works on a draft
   (`lib/strategy/local_draft.dart`). The first edit makes it, and the editor
   reads and writes it from then on; Save writes it over the strategy and keeps

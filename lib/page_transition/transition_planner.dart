@@ -95,8 +95,8 @@ class TransitionPlanner {
   /// copied from (see page_copy_id.dart), next id to prev id. Items with
   /// the same id pair first. Then items of one root and one kind of item
   /// (see [_kind]) pair. When a root is on a page more than once, which a
-  /// paste beside its original made until #1190, the closest two pair first;
-  /// that is a guess, and what is left over appears or disappears.
+  /// paste beside its original made until #1190, they pair so that together
+  /// they move least; a guess, and what is left over appears or disappears.
   static Map<String, String> _pairedCopies(
     Map<String, PlacedWidget> prev,
     Map<String, PlacedWidget> next,
@@ -118,25 +118,40 @@ class TransitionPlanner {
     byRoot(next, prev).forEach((root, nextIds) {
       final prevIds = prevByRoot[root];
       if (prevIds == null) return;
+      double apart(int nextAt, int prevAt) =>
+          (next[nextIds[nextAt]]!.position - prev[prevIds[prevAt]]!.position)
+              .distanceSquared;
       final closestFirst = [
-        for (final (nextAt, nextId) in nextIds.indexed)
-          for (final (prevAt, prevId) in prevIds.indexed)
-            (
-              apart: (next[nextId]!.position - prev[prevId]!.position)
-                  .distanceSquared,
-              nextAt: nextAt,
-              prevAt: prevAt,
-            ),
+        for (var nextAt = 0; nextAt < nextIds.length; nextAt++)
+          for (var prevAt = 0; prevAt < prevIds.length; prevAt++)
+            (apart: apart(nextAt, prevAt), nextAt: nextAt, prevAt: prevAt),
       ]..sort((a, b) {
           if (a.apart != b.apart) return a.apart.compareTo(b.apart);
           if (a.nextAt != b.nextAt) return a.nextAt.compareTo(b.nextAt);
           return a.prevAt.compareTo(b.prevAt);
         });
-      final taken = <int>{};
+      final from = <int, int>{};
       for (final (:nextAt, :prevAt, apart: _) in closestFirst) {
-        if (pairs.containsKey(nextIds[nextAt]) || !taken.add(prevAt)) continue;
-        pairs[nextIds[nextAt]] = prevIds[prevAt];
+        if (from.containsKey(nextAt) || from.containsValue(prevAt)) continue;
+        from[nextAt] = prevAt;
       }
+      for (var swapped = true; swapped;) {
+        swapped = false;
+        for (final a in from.keys) {
+          for (final b in from.keys) {
+            final (fromA, fromB) = (from[a]!, from[b]!);
+            if (apart(a, fromB) + apart(b, fromA) <
+                apart(a, fromA) + apart(b, fromB)) {
+              from[a] = fromB;
+              from[b] = fromA;
+              swapped = true;
+            }
+          }
+        }
+      }
+      from.forEach((nextAt, prevAt) {
+        pairs[nextIds[nextAt]] = prevIds[prevAt];
+      });
     });
     return pairs;
   }
