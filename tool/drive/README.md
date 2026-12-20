@@ -53,6 +53,22 @@ script exercises.
 - The `clipboard` step and scripts that use it are Windows only. MP4 export
   needs `ffmpeg` on PATH.
 
+## Recovery after a kill
+
+With Autosave off a local strategy's unsaved changes live in a draft, and a
+draft a kill leaves behind is offered for recovery when the strategy next
+opens. The acceptance set cannot kill a run, so this is three runs by hand,
+with `ICARUS_LOCAL_OPS=1` until the switch is on for everyone:
+
+- `linux.dart run --script scripts/recover-unsaved-1-killed-local.json
+  --kill-after-seconds 60 --out A` makes a strategy, saves one agent, turns
+  Autosave off, adds a second agent and is killed.
+- `linux.dart run --script scripts/recover-unsaved-2-recover-local.json
+  --hive-store A/store-main --out B` opens it, expects the question with only
+  the saved agent on the canvas, recovers, and saves.
+- The same with `recover-unsaved-2-discard-local.json` and `--out C` discards
+  instead.
+
 ## Network cuts
 
 `web.dart --cut-network` and `linux-cut-network.sh` drop one run's traffic

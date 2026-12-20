@@ -104,9 +104,22 @@ stay the canonical JSON the server and .ica files already hold.
   edits, page adds, deletes, renames and reorders, the map and the theme are
   written as ops, a deleted page is listed for restore, and a copy onto
   another page gets a copy id. Shipped builds cannot turn it on. With it on,
-  two kinds of strategy still open the old way: one with an item id on more
-  than one page, until those ids are made one of a kind, and any strategy
-  while Autosave is off, until Save and Don't save work on the draft.
+  one kind of strategy still opens the old way: one with an item id on more
+  than one page, until those ids are made one of a kind.
+- With that switch on and Autosave off, the editor works on a draft
+  (`lib/strategy/local_draft.dart`). The first edit makes it, and the editor
+  reads and writes it from then on; Save writes it over the strategy and keeps
+  it; Don't save deletes it and writes nothing else. A draft equal to the
+  strategy is deleted when the editor closes, because left behind it would
+  differ as soon as the strategy changed outside the editor and be offered
+  for recovery. A draft that differs, found when a strategy opens, is what a
+  crash or a kill left: the saved strategy is shown, nothing is written, and
+  the editor asks. Recover goes on from the draft, still unsaved. A draft an
+  older build wrote cannot be edited by this one, so Recover saves it and
+  brings the strategy to this build instead. Turning Autosave on saves the
+  draft and deletes it, since with Autosave on there is no unsaved copy.
+  Whether a draft "differs" is a comparison of stored rows, so an edit undone
+  again still counts as a change.
 - The Hive boxes shipped builds wrote are copied into the store once and then
   never written or read again. An older build installed over this one sees
   the library as it was at the copy, and its edits do not come back.
