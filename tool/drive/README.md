@@ -70,6 +70,22 @@ with `ICARUS_LOCAL_OPS=1` until the switch is on for everyone:
   keep them, and with `recover-unsaved-2-cancel-local.json` and `--out D`
   cancels, opens the strategy again, and expects to be asked again.
 
+## Ids made one of a kind
+
+A strategy the old editor made keeps an item's id on a copied page, and the
+store editor renames the later holders when it opens one. Three runs by hand,
+until the switch is on for everyone:
+
+- `scripts/ids-once-1-old-editor-local.json`, switch off, `--out A`: an
+  agent and a smoke, Add page, the agent moved on page 2, saved.
+- `scripts/ids-once-2-store-editor-local.json` with `ICARUS_LOCAL_OPS=1`
+  and `--hive-store A/store-main --out B`: both pages show both items, the
+  agent on page 2 is moved again, and each page keeps its own place for it.
+- `scripts/ids-once-3-reopened-local.json`, switch on, `--hive-store
+  B/store-main`: the same after a restart.
+
+The `ITEM` lines give the places; page 1's must not change from run to run.
+
 ## Network cuts
 
 `web.dart --cut-network` and `linux-cut-network.sh` drop one run's traffic
