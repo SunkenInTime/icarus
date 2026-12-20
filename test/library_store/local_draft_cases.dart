@@ -280,6 +280,12 @@ void main() {
     );
     await h.settle();
     expect(_rows(draft: true), drafted);
+    expect(read(draftFoundProvider), isNull);
+
+    expect(await strategies().loadFromHive(_id), isTrue);
+    await settled(h);
+    expect(read(draftFoundProvider), _id);
+    expect(read(storeOwnedProvider)?.draft?.heldBack, isTrue);
   });
 
   test('with Autosave on, Recover saves what was found', () async {

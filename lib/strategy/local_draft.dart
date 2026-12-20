@@ -130,6 +130,7 @@ Future<bool> discardDraftOf(
     final dropped = await owned.store.discardDraft(owned.strategyId);
     if (dropped is! Saved && dropped is! NothingToSave) {
       _notSaved('Discarding', owned.strategyId, dropped);
+      if (leaving) owned.draft!.leftUnsaved = false;
       return false;
     }
   }
@@ -157,10 +158,12 @@ Future<bool> draftDiffersNow(Reads read, StoreOwned? owned) async {
   return differs;
 }
 
-Future<void> keepDraftNow(Reads read, StoreOwned? owned) async {
-  if (owned == null || !owned.onDraft) return;
-  if (await saveDraftOf(read, owned)) await discardDraftOf(read, owned);
-}
+Future<bool> keepDraftNow(Reads read, StoreOwned? owned) =>
+    read(storeOwnedProvider.notifier).inTurn(() async {
+      if (owned == null || !owned.onDraft) return true;
+      return await saveDraftOf(read, owned) &&
+          await discardDraftOf(read, owned);
+    });
 
 Future<void> dropDraftIfSame(
   Ref ref,
@@ -187,13 +190,14 @@ Future<bool> recoverFoundDraft(Reads read) async {
         _ => false,
       };
   draft.heldBack = false;
-  read(draftFoundProvider.notifier).state = null;
-  if (!editable) {
-    if (!await saveDraftOf(read, owned)) {
+  if (!editable || read(appPreferencesProvider).autosaveEnabled) {
+    if (!await keepDraftNow(read, owned)) {
       draft.heldBack = true;
       return false;
     }
-    await discardDraftOf(read, owned);
+  }
+  read(draftFoundProvider.notifier).state = null;
+  if (!editable) {
     const library = LocalLibrary();
     final saved = await library.readStrategy(id);
     if (saved != null) {
@@ -202,9 +206,7 @@ Future<bool> recoverFoundDraft(Reads read) async {
       ))
           .orThrow();
     }
-  } else if (read(appPreferencesProvider).autosaveEnabled) {
-    await keepDraftNow(read, owned);
-  } else {
+  } else if (!read(appPreferencesProvider).autosaveEnabled) {
     read(strategySaveStateProvider.notifier).noteDraftAhead(true);
   }
   await read(remoteEditorSnapshotProvider.notifier).refresh();

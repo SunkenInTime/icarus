@@ -448,14 +448,19 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
     if (!mounted || ref.read(draftFoundProvider) != strategyId) return;
     final answer = await askAboutFoundDraft(context);
     if (!mounted || ref.read(draftFoundProvider) != strategyId) return;
-    switch (answer) {
-      case FoundDraftAnswer.recover:
-        await recoverFoundDraft(ref.read);
-      case FoundDraftAnswer.discard:
-        await discardFoundDraft(ref.read);
-      case FoundDraftAnswer.later:
-        await Navigator.maybePop(context);
+    if (answer == FoundDraftAnswer.later) {
+      await Navigator.maybePop(context);
+      return;
     }
+    final done = answer == FoundDraftAnswer.recover
+        ? await recoverFoundDraft(ref.read)
+        : await discardFoundDraft(ref.read);
+    if (done || !mounted) return;
+    Settings.showToast(
+      message: context.l10n.saveButtonFailed,
+      backgroundColor: Settings.tacticalVioletTheme.destructive,
+    );
+    unawaited(_askAboutFoundDraft(strategyId));
   }
 
   void _leaveAfterFailedLoad() {

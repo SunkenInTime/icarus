@@ -67,7 +67,8 @@ with `ICARUS_LOCAL_OPS=1` until the switch is on for everyone:
   --hive-store A/store-main --out B` opens it, expects the question with only
   the saved agent on the canvas, recovers, and saves.
 - The same with `recover-unsaved-2-discard-local.json` and `--out C` discards
-  instead.
+  instead, and with `recover-unsaved-2-cancel-local.json` and `--out D`
+  cancels, opens the strategy again, and expects to be asked again.
 
 ## Network cuts
 

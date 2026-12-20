@@ -406,6 +406,7 @@ class StoreOwnership extends Notifier<StoreOwned?> {
     if (state case StoreOwned(account: null, :final store, :final strategyId)) {
       const LocalLibrary().editedThroughOps(null);
       unawaited(dropDraftIfSame(ref, store, strategyId));
+      ref.read(draftFoundProvider.notifier).state = null;
     }
     _session++;
     unawaited(_aheadOfServer?.cancel());
