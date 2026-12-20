@@ -218,6 +218,21 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
   /// [keepBaseFor] names entities the canvas did not take from [snapshot]
   /// (the user is holding them). They keep the base they were drawn from, so
   /// an edit the user commits to one is checked against the version they saw.
+  bool drawnFromSame(
+    String strategyPublicId,
+    String pageId,
+    RemoteEditorSnapshot snapshot,
+  ) {
+    if (state.hydratedPageId != pageId ||
+        sentInDoubtOn(pageId) ||
+        snapshot.header.publicId != strategyPublicId ||
+        snapshot.activePage?.page.publicId != pageId) {
+      return false;
+    }
+    _drawnFrom[pageId] = snapshot;
+    return true;
+  }
+
   void markPageHydrated({
     required String strategyPublicId,
     required String pageId,
@@ -288,6 +303,7 @@ class ActivePageLiveSyncNotifier extends Notifier<ActivePageLiveSyncState> {
         storedPlaces: _placesThisPageKnows(pageId, _knownSortIndex),
         heldDeletedKeys: _heldDeletedKeys,
         lineupGroupMemories: _lineupGroupMemories,
+        elementPayloads: false,
       ).keys.toSet(),
       remoteBaseRevisionByEntity: remoteRevisions,
     );

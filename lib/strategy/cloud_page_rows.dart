@@ -236,6 +236,7 @@ Map<EntitySyncKey, NormalizedEntity> normalizedLocalEntities(
   required Map<EntitySyncKey, StoredPlace> Function() storedPlaces,
   required Set<EntitySyncKey> heldDeletedKeys,
   required LineupGroupMemories lineupGroupMemories,
+  bool elementPayloads = true,
 }) {
   final entities = <EntitySyncKey, NormalizedEntity>{};
 
@@ -320,14 +321,19 @@ Map<EntitySyncKey, NormalizedEntity> normalizedLocalEntities(
     return place;
   }
 
-  for (final envelope in collectLocalElementEnvelopes(canvas)) {
-    final key = EntitySyncKey.element(pageId, envelope.publicId);
+  for (final item in _elementsOn(canvas)) {
+    final (id, kind) = _idAndKindOf(item);
+    final key = EntitySyncKey.element(pageId, id);
     entities[key] = NormalizedEntity(
       key: key,
       overlayEntityType: ActivePageOverlayEntityType.element,
-      payload: cloudElementPayload(
-          kind: envelope.kind.name, data: envelope.payload),
-      sortIndex: stackedSortIndex(key, envelope.kind),
+      payload: elementPayloads
+          ? cloudElementPayload(
+              kind: kind.name,
+              data: localEnvelopeOf(item).payload,
+            )
+          : const <String, dynamic>{},
+      sortIndex: stackedSortIndex(key, kind),
       revision: 0,
       deleted: false,
     );
@@ -375,17 +381,27 @@ Map<EntitySyncKey, NormalizedEntity> normalizedLocalEntities(
   return entities;
 }
 
-List<CollabElementEnvelope> collectLocalElementEnvelopes(CanvasOf canvas) => [
-      for (final item in <Object>[
-        ...canvas.agents,
-        ...canvas.abilities,
-        ...canvas.drawings,
-        ...canvas.texts,
-        ...canvas.images,
-        ...canvas.utilities,
-      ])
-        localEnvelopeOf(item),
+List<Object> _elementsOn(CanvasOf canvas) => [
+      ...canvas.agents,
+      ...canvas.abilities,
+      ...canvas.drawings,
+      ...canvas.texts,
+      ...canvas.images,
+      ...canvas.utilities,
     ];
+
+(String, CollabElementKind) _idAndKindOf(Object item) => switch (item) {
+      PlacedAgentNode() => (item.id, CollabElementKind.agent),
+      PlacedAbility() => (item.id, CollabElementKind.ability),
+      DrawingElement() => (item.id, CollabElementKind.drawing),
+      PlacedText() => (item.id, CollabElementKind.text),
+      PlacedImage() => (item.id, CollabElementKind.image),
+      PlacedUtility() => (item.id, CollabElementKind.utility),
+      _ => throw ArgumentError.value(item, 'item', 'not a canvas element'),
+    };
+
+List<CollabElementEnvelope> collectLocalElementEnvelopes(CanvasOf canvas) =>
+    [for (final item in _elementsOn(canvas)) localEnvelopeOf(item)];
 
 CollabElementEnvelope localEnvelopeOf(Object item) {
   final (id, kind, data) = switch (item) {
@@ -684,9 +700,30 @@ bool unchangedOnCanvas(
       shown,
       drawnFrom,
       (a, b) =>
+          _sameJson(a, b) ||
           _writtenByTheCanvas(shown!.overlayEntityType, shown.key, a) ==
           _writtenByTheCanvas(shown.overlayEntityType, shown.key, b),
     );
+
+bool _sameJson(Object? a, Object? b) {
+  if (identical(a, b)) return true;
+  if (a is Map) {
+    if (b is! Map || a.length != b.length) return false;
+    for (final MapEntry(:key, :value) in a.entries) {
+      if (!b.containsKey(key) || !_sameJson(value, b[key])) return false;
+    }
+    return true;
+  }
+  if (a is List) {
+    if (b is! List || a.length != b.length) return false;
+    for (var index = 0; index < a.length; index++) {
+      if (!_sameJson(a[index], b[index])) return false;
+    }
+    return true;
+  }
+  if (a is num) return b is num && a == b;
+  return (a is String || a is bool) && a == b;
+}
 
 final _canvasWritten = Expando<
     ({ActivePageOverlayEntityType type, EntitySyncKey key, String json})>();
@@ -727,8 +764,9 @@ bool _sameEntity(
   }
   return local.deleted == remote.deleted &&
       local.overlayEntityType == remote.overlayEntityType &&
-      samePayload(local.payload, remote.payload) &&
-      local.sortIndex == remote.sortIndex;
+      local.sortIndex == remote.sortIndex &&
+      (identical(local.payload, remote.payload) ||
+          samePayload(local.payload, remote.payload));
 }
 
 Object _asTheCanvasWritesIt(

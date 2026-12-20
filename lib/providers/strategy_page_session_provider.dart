@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:meta/meta.dart';
@@ -7,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart'
     show storeWorkPagesProvider;
+import 'package:icarus/strategy/remote_page_print.dart';
 import 'package:icarus/strategy/store_choices.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/local_library_view.dart';
@@ -156,40 +156,13 @@ class StrategyPageSessionState {
 /// started while it waited.
 enum _PageSwitch { switched, stayed, superseded }
 
-class _RemotePageHydrationKey {
-  const _RemotePageHydrationKey({
-    required this.strategyPublicId,
-    required this.pageId,
-    required this.fingerprint,
-  });
-
-  final String strategyPublicId;
-  final String pageId;
-  final String fingerprint;
-
-  @override
-  bool operator ==(Object other) {
-    return other is _RemotePageHydrationKey &&
-        strategyPublicId == other.strategyPublicId &&
-        pageId == other.pageId &&
-        fingerprint == other.fingerprint;
-  }
-
-  @override
-  int get hashCode => Object.hash(
-        strategyPublicId,
-        pageId,
-        fingerprint,
-      );
-}
-
 final strategyPageSessionProvider =
     NotifierProvider<StrategyPageSessionNotifier, StrategyPageSessionState>(
   StrategyPageSessionNotifier.new,
 );
 
 class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
-  _RemotePageHydrationKey? _lastHydratedRemotePageKey;
+  RemotePagePrint? _lastHydratedRemotePageKey;
   RemoteEditorSnapshot? _lastAppliedRemoteSnapshot;
   bool _pendingRemoteReapply = false;
   bool _remoteReapplyInFlight = false;
@@ -249,7 +222,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         }
 
         final hydrationKey =
-            _buildRemotePageHydrationKey(snapshot, targetPageId);
+            remotePagePrintOf(snapshot, targetPageId);
         if (hydrationKey == null) {
           return;
         }
@@ -282,6 +255,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       if (_remoteChangeWaitsForEditor) {
         _remoteChangeWaitsForEditor = false;
         _pendingRemoteReapply = true;
+        _reapplyThoughSame = true;
       }
       // Draft completion publishes its saved value and history in the same
       // call stack. Let those writes finish before inspecting save state.
@@ -1047,7 +1021,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   Future<void> _rehydrateActivePageFromSource(
     String pageId, {
     required OpenAttempt attempt,
-    _RemotePageHydrationKey? hydrationKey,
+    RemotePagePrint? hydrationKey,
     bool preserveTextDrafts = false,
   }) async {
     final opening = attempt;
@@ -1087,7 +1061,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     StrategyEditorPageData pageData, {
     required String strategyId,
     required StrategySource source,
-    _RemotePageHydrationKey? hydrationKey,
+    RemotePagePrint? hydrationKey,
     bool preserveTextDrafts = false,
     RemoteEditorSnapshot? loadedRemoteSnapshot,
     ({MapValue? map, StrategyThemeState? theme})? preservedMetadata,
@@ -1156,7 +1130,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       _updateHydrationBookkeeping(
         shownPageId,
         hydrationKey: source == StrategySource.cloud
-            ? _buildRemotePageHydrationKey(
+            ? remotePagePrintOf(
                 loadedRemoteSnapshot!,
                 shownPageId,
               )
@@ -1518,6 +1492,16 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       if (ref.read(storeOwnedProvider)?.strategyId == strategyId) {
         await ref.read(remoteEditorSnapshotProvider.notifier).refresh();
         if (_disposed || generation != _pageSessionGeneration) return;
+        final drawn = ref.read(remoteEditorSnapshotProvider).valueOrNull;
+        if (drawn != null &&
+            !_reapplyThoughSame &&
+            _lastHydratedRemotePageKey != null &&
+            _lastHydratedRemotePageKey == remotePagePrintOf(drawn, pageId) &&
+            ref
+                .read(activePageLiveSyncProvider.notifier)
+                .drawnFromSame(strategyId, pageId, drawn)) {
+          return;
+        }
       }
       final source = _resolvePageSource(strategyId, StrategySource.cloud);
       final pageData = await source.loadPage(pageId);
@@ -1532,7 +1516,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
             state.activePageId != startingPageId) return false;
         // Loading yields. A new gesture, local commit, or newer remote
         // snapshot may have arrived since the request started.
-        final loadedKey = _buildRemotePageHydrationKey(
+        final loadedKey = remotePagePrintOf(
           source.loadedRemoteSnapshot!,
           pageId,
         );
@@ -1624,7 +1608,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     _lastAppliedRemoteSnapshot = snapshot;
     _updateHydrationBookkeeping(
       pageId,
-      hydrationKey: _buildRemotePageHydrationKey(snapshot, pageId),
+      hydrationKey: remotePagePrintOf(snapshot, pageId),
     );
     if (heldBack.isNotEmpty) _remoteChangeWaitsForEditor = true;
   }
@@ -1654,129 +1638,31 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
 
   void _updateHydrationBookkeeping(
     String pageId, {
-    _RemotePageHydrationKey? hydrationKey,
+    RemotePagePrint? hydrationKey,
   }) {
     final key = hydrationKey ?? _currentRemotePageHydrationKey(pageId);
     if (key == null) {
       return;
     }
     _lastHydratedRemotePageKey = key;
+    _reapplyThoughSame = false;
   }
 
-  _RemotePageHydrationKey? _currentRemotePageHydrationKey(String pageId) {
+  RemotePagePrint? _currentRemotePageHydrationKey(String pageId) {
     final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
     if (snapshot == null) {
       return null;
     }
-    return _buildRemotePageHydrationKey(snapshot, pageId);
-  }
-
-  _RemotePageHydrationKey? _buildRemotePageHydrationKey(
-    RemoteEditorSnapshot snapshot,
-    String pageId,
-  ) {
-    RemotePage? page;
-    for (final candidate in snapshot.pages) {
-      if (candidate.publicId == pageId) {
-        page = candidate;
-        break;
-      }
-    }
-    if (page == null) {
-      return null;
-    }
-    final pageSnapshot = snapshot.activePage;
-    if (pageSnapshot == null || pageSnapshot.page.publicId != pageId) {
-      return null;
-    }
-
-    final elements = [
-      ...snapshot.elementsByPage[pageId] ?? const <RemoteElement>[]
-    ]..sort(_compareRemoteElements);
-    final lineups = [
-      ...snapshot.lineupsByPage[pageId] ?? const <RemoteLineup>[]
-    ]..sort(_compareRemoteLineups);
-    final assets = snapshot.assetsById.values.toList()
-      ..sort((a, b) => a.publicId.compareTo(b.publicId));
-
-    final header = snapshot.header;
-    final fingerprint = jsonEncode({
-      'strategy': {
-        'mapData': header.mapData,
-        'themeProfileId': header.themeProfileId,
-        'themeOverridePalette': header.themeOverridePalette,
-      },
-      'page': {
-        'publicId': page.publicId,
-        'name': page.name,
-        'sortIndex': page.sortIndex,
-        'isAttack': page.isAttack,
-        'revision': page.revision,
-        'contentRevision': pageSnapshot.content.revision,
-        'settings': pageSnapshot.content.settings,
-      },
-      'elements': [
-        for (final element in elements)
-          {
-            'publicId': element.publicId,
-            'elementType': element.elementType,
-            'payload': element.payload,
-            'sortIndex': element.sortIndex,
-            'revision': element.revision,
-            'deleted': element.deleted,
-          },
-      ],
-      'lineups': [
-        for (final lineup in lineups)
-          {
-            'publicId': lineup.publicId,
-            'payload': lineup.payload,
-            'sortIndex': lineup.sortIndex,
-            'revision': lineup.revision,
-            'deleted': lineup.deleted,
-          },
-      ],
-      'assets': [
-        for (final asset in assets)
-          {
-            'publicId': asset.publicId,
-            'fileExtension': asset.fileExtension,
-            'mimeType': asset.mimeType,
-            'width': asset.width,
-            'height': asset.height,
-            'url': asset.url,
-            'legacyStoragePath': asset.legacyStoragePath,
-          },
-      ],
-    });
-
-    return _RemotePageHydrationKey(
-      strategyPublicId: snapshot.header.publicId,
-      pageId: pageId,
-      fingerprint: fingerprint,
-    );
-  }
-
-  int _compareRemoteElements(RemoteElement a, RemoteElement b) {
-    final sortCompare = a.sortIndex.compareTo(b.sortIndex);
-    if (sortCompare != 0) {
-      return sortCompare;
-    }
-    return a.publicId.compareTo(b.publicId);
-  }
-
-  int _compareRemoteLineups(RemoteLineup a, RemoteLineup b) {
-    final sortCompare = a.sortIndex.compareTo(b.sortIndex);
-    if (sortCompare != 0) {
-      return sortCompare;
-    }
-    return a.publicId.compareTo(b.publicId);
+    return remotePagePrintOf(snapshot, pageId);
   }
 
   void redrawFromStore() {
     _pendingRemoteReapply = true;
+    _reapplyThoughSame = true;
     _resumePendingRemoteReapplyIfPossible();
   }
+
+  var _reapplyThoughSame = false;
 
   void _resumePendingRemoteReapplyIfPossible() {
     if (_disposed || _remoteReapplyInFlight || !_pendingRemoteReapply) {
@@ -1790,6 +1676,11 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     final snapshot = ref.read(remoteEditorSnapshotProvider).valueOrNull;
     final pageId =
         snapshot == null ? null : _resolveHydrationTargetPage(snapshot);
+    if (pageId != null &&
+        !_reapplyThoughSame &&
+        _lastHydratedRemotePageKey == remotePagePrintOf(snapshot!, pageId)) {
+      return;
+    }
     if (pageId != null) {
       unawaited(
         _reapplyRemotePage(pageId),

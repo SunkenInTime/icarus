@@ -9,6 +9,9 @@ import 'package:icarus/const/page_copy_id.dart';
 import 'package:icarus/const/transition_data.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
+import 'package:icarus/strategy/canvas_shows.dart';
+import 'package:icarus/strategy/store_page_commit.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
@@ -434,5 +437,93 @@ void main() {
     };
     expect(stored, List.filled(60, 1));
     expect(drawn, inInclusiveRange(1, 3));
+  });
+
+  ({StoreBatch batch, PlacedAgent moved}) movedNotHandedOver(String page) {
+    final agents = container.read(agentProvider);
+    final moved = (agents.first.deepCopy<PlacedAgentNode>() as PlacedAgent)
+      ..updatePosition(agents.first.position + const Offset(40, 25));
+    container.read(agentProvider.notifier).fromHive([moved, ...agents.skip(1)]);
+    final canvas = readCanvas(
+      container.read(Provider((ref) => ref)),
+      _id,
+      page,
+    ) as CanvasOf;
+    final batch =
+        container.read(activePageLiveSyncProvider.notifier).storeBatch(
+              strategyPublicId: _id,
+              pageId: page,
+              canvas: canvas,
+              storeRead: container.read(remoteEditorSnapshotProvider).value!,
+            )!;
+    expect(batch.edits, hasLength(1));
+    return (batch: batch, moved: moved);
+  }
+
+  test(
+      'a change the store did not write is drawn back from the store, though '
+      'the store holds the page it held before', () async {
+    final h = await opened();
+    await settled(h);
+    final page = container.read(strategyPageSessionProvider).activePageId!;
+    final stored = container.read(agentProvider).first.position;
+    final (:batch, :moved) = movedNotHandedOver(page);
+    container.read(activePageLiveSyncProvider.notifier).storeAnswered(batch, [
+      ChangeLeftToServer(
+        batch.edits.single.op.opId,
+        const Rejected(RejectionReason.notFound),
+      ),
+    ]);
+
+    container.read(strategyPageSessionProvider.notifier).redrawFromStore();
+    await settled(h);
+
+    expect(
+      container
+          .read(agentProvider)
+          .firstWhere((agent) => agent.id == moved.id)
+          .position,
+      stored,
+    );
+  });
+
+  test(
+      'a newer drawing of the same page is not taken as what the canvas was '
+      'drawn from while a change on it may or may not have landed', () async {
+    final h = await opened();
+    await settled(h);
+    final page = container.read(strategyPageSessionProvider).activePageId!;
+    final liveSync = container.read(activePageLiveSyncProvider.notifier);
+    final drawn = container.read(remoteEditorSnapshotProvider).value!;
+    expect(liveSync.drawnFromSame(_id, page, drawn), isTrue);
+
+    liveSync.storeInDoubt(movedNotHandedOver(page).batch, _store);
+
+    expect(liveSync.drawnFromSame(_id, page, drawn), isFalse);
+    await settled(h);
+  });
+
+  test(
+      'one saved edit brings the canvas up to the store once, and a page '
+      'switch that finds nothing new not again', () async {
+    final h = await opened();
+    await settled(h);
+    var hydrated = 0;
+    final watching = container.listen(
+      activePageLiveSyncProvider.select((state) => state.hydratedEntityKeys),
+      (_, keys) => hydrated += keys.isEmpty ? 0 : 1,
+    );
+    addTearDown(watching.close);
+
+    final spike = container.read(utilityProvider).first;
+    container
+        .read(utilityProvider.notifier)
+        .updatePosition(spike.position + const Offset(12, 9), spike.id);
+    await settled(h);
+    expect(hydrated, 1);
+
+    await strategies().setActivePage(_sample().pages[1].id);
+    await settled(h);
+    expect(hydrated, 2);
   });
 }
