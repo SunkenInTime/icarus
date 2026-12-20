@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/replay_capture_record.dart';
+import 'package:icarus/config/local_ops.dart';
 import 'package:icarus/const/drawing_element.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
@@ -13,6 +14,7 @@ import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
+import 'package:icarus/replay/local_capture_ops.dart';
 import 'package:icarus/replay/replay_frame.dart';
 import 'package:icarus/strategy/strategy_cloud_migration.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
@@ -243,7 +245,20 @@ class LocalReplayCaptureStore implements ReplayCaptureStore {
     if (stored == null) return null;
     final pages = [...stored.pages]
       ..sort((a, b) => a.sortIndex.compareTo(b.sortIndex));
-    return _put(stored, pages, page);
+    final store = const LocalLibrary().store;
+    if (!LocalOps.on || store == null) return _put(stored, pages, page);
+    final added = _page(stored, pages.length, page);
+    final count = await appendCapturedPage(store, stored.id, added);
+    if (count == null) return null;
+    return (
+      id: stored.id,
+      name: stored.name,
+      map: stored.mapData,
+      source: StrategySource.local,
+      pageCount: count,
+      lastPageId: added.id,
+      lastPageIsAttack: added.isAttack,
+    );
   }
 
   @override
@@ -269,8 +284,22 @@ class LocalReplayCaptureStore implements ReplayCaptureStore {
     List<StrategyPage> pages,
     CapturedPage captured,
   ) async {
+    final page = _page(target, pages.length, captured);
+    final updated = target.copyWith(
+      pages: [...pages, page],
+      lastEdited: DateTime.now(),
+    );
+    (await const LocalLibrary().changePages(updated)).orThrow();
+    return _captured(updated, page);
+  }
+
+  static StrategyPage _page(
+    StrategyData target,
+    int sortIndex,
+    CapturedPage captured,
+  ) {
     final frame = captured.frame;
-    final page = StrategyPage(
+    return StrategyPage(
       id: const Uuid().v4(),
       name: captured.name,
       isAutoNamed: false,
@@ -280,16 +309,10 @@ class LocalReplayCaptureStore implements ReplayCaptureStore {
       textData: const [],
       imageData: const [],
       utilityData: [...frame.utilities, ...frame.doorRows],
-      sortIndex: pages.length,
+      sortIndex: sortIndex,
       isAttack: frame.isAttack,
       settings: target.pages.first.settings,
     );
-    final updated = target.copyWith(
-      pages: [...pages, page],
-      lastEdited: DateTime.now(),
-    );
-    (await const LocalLibrary().changePages(updated)).orThrow();
-    return _captured(updated, page);
   }
 
   static CapturedStrategy _captured(StrategyData strategy, StrategyPage last) {

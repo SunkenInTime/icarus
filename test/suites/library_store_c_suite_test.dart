@@ -26,6 +26,7 @@ import '../library_store/store_pictures_aside_cases.dart' as c_22;
 import '../library_store/local_on_ops_cases.dart' as c_23;
 import '../library_store/item_ids_once_cases.dart' as c_25;
 import '../library_store/local_draft_cases.dart' as c_24;
+import '../library_store/capture_through_ops_cases.dart' as c_26;
 
 void main() {
   suiteGroup('call_governor', c_0.main);
@@ -54,4 +55,5 @@ void main() {
   suiteGroup('local_on_ops', c_23.main);
   suiteGroup('item_ids_once', c_25.main);
   suiteGroup('local_draft', c_24.main);
+  suiteGroup('capture_through_ops', c_26.main);
 }
