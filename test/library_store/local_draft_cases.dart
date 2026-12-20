@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/config/local_ops.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/settings.dart';
+import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
@@ -264,8 +265,14 @@ void main() {
     final drafted = _rows(draft: true);
 
     h = await reopenedAfterAKill();
-    await moveSpike(h, const Offset(3, 3));
+    final saved = _rows();
+    final agent = container.read(agentProvider).first;
+    container
+        .read(agentProvider.notifier)
+        .updatePosition(agent.position + const Offset(3, 3), agent.id);
+    await settled(h);
     expect(_rows(draft: true), drafted);
+    expect(_rows(), saved);
 
     expect(
       strategies().closeStrategy(asked: strategies().askedByTheUserNow()),
