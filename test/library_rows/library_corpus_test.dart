@@ -17,6 +17,7 @@ import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus_library/icarus_library.dart';
 import 'package:icarus_library/sqlite_storage.dart';
 
+import 'item_ids_once_corpus.dart';
 import 'library_sources.dart';
 
 const corpusVariable = 'ICARUS_LIBRARY_CORPUS';
@@ -280,6 +281,7 @@ void main() {
   tearDownAll(() => appProviderContainer.dispose());
 
   final corpus = Platform.environment[corpusVariable];
+  idsOnceInTheCorpus(corpusVariable, corpus);
   test(
     'every strategy and folder in the corpus comes back the same',
     skip: corpus == null

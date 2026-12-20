@@ -11,7 +11,7 @@ import 'package:icarus/strategy/strategy_models.dart';
 class ItemIdsOnceMigration {
   static StrategyData migrate(StrategyData strategy) {
     final items = <String>{};
-    final lineups = <String>{};
+    final lineups = LineupIdsSeen();
     final inOrder = [...strategy.pages]
       ..sort((a, b) => a.sortIndex.compareTo(b.sortIndex));
     final migrated = {
@@ -32,7 +32,7 @@ class ItemIdsOnceMigration {
   static StrategyPage _page(
     StrategyPage page,
     Set<String> items,
-    Set<String> lineups,
+    LineupIdsSeen lineups,
   ) {
     var changed = false;
     T once<T>(T item, String id, T Function(String id) withId) {
@@ -80,14 +80,7 @@ class ItemIdsOnceMigration {
     ];
 
     final graph = page.lineUpGraph;
-    final lineupIds = <String, String>{};
-    for (final id in [
-      for (final origin in graph.origins) origin.id,
-      for (final landing in graph.landings) landing.id,
-      for (final link in graph.links) link.id,
-    ]) {
-      if (_renamed(lineups, id) case final renamed?) lineupIds[id] = renamed;
-    }
+    final lineupIds = lineups.renamedOn(graph);
     if (!changed && lineupIds.isEmpty) return page;
     String now(String id) => lineupIds[id] ?? id;
     return page.copyWith(
@@ -142,4 +135,34 @@ class ItemIdsOnceMigration {
             as Map<String, dynamic>,
         'id': id,
       });
+}
+
+final class LineupIdsSeen {
+  final _origins = <String>{};
+  final _landings = <String>{};
+  final _links = <String>{};
+
+  bool holdsOneOf(LineUpGraph graph) =>
+      graph.origins.any((origin) => _origins.contains(origin.id)) ||
+      graph.landings.any((landing) => _landings.contains(landing.id)) ||
+      graph.links.any((link) => _links.contains(link.id));
+
+  Map<String, String> renamedOn(LineUpGraph graph) {
+    final renamed = {
+      for (final id in {
+        for (final origin in graph.origins)
+          if (_origins.contains(origin.id)) origin.id,
+        for (final landing in graph.landings)
+          if (_landings.contains(landing.id)) landing.id,
+        for (final link in graph.links)
+          if (_links.contains(link.id)) link.id,
+      })
+        id: newStorableCopyId(id),
+    };
+    String now(String id) => renamed[id] ?? id;
+    _origins.addAll([for (final origin in graph.origins) now(origin.id)]);
+    _landings.addAll([for (final landing in graph.landings) now(landing.id)]);
+    _links.addAll([for (final link in graph.links) now(link.id)]);
+    return renamed;
+  }
 }

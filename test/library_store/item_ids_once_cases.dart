@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/config/local_ops.dart';
 import 'package:icarus/const/app_provider_container.dart';
+import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/page_copy_id.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/library_rows/strategy_as_rows.dart' show pageItemsOf;
@@ -148,13 +149,59 @@ void main() {
         expect(landing.ability.lineUpID, anyOf(isNull, landing.id));
       }
       for (final id in [
-        ...origins,
-        ...landings,
-        for (final link in graph.links) link.id,
+        for (final origin in origins) 'origin $origin',
+        for (final landing in landings) 'landing $landing',
+        for (final link in graph.links) 'link ${link.id}',
       ]) {
-        expect(ids.add(id), isTrue, reason: '$id is on two places');
+        expect(ids.add(id), isTrue, reason: '$id is on two pages');
       }
     }
+  });
+
+  test(
+      'a spot and a lineup that share an id, as older builds wrote them, are '
+      'not a repeat, and on a copied page they are renamed together', () {
+    final page = _copiedPages().pages.first;
+    final graph = page.lineUpGraph;
+    final link = graph.links.first;
+    final shared = LineUpGraph(
+      origins: graph.origins,
+      landings: [
+        for (final landing in graph.landings)
+          landing.id == link.landingId
+              ? landing.copyWith(id: link.id)
+              : landing,
+      ],
+      links: [
+        for (final each in graph.links)
+          each.landingId == link.landingId
+              ? each.copyWith(landingId: link.id)
+              : each,
+      ],
+    );
+    final first = page.copyWith(lineUpGraph: shared);
+    final alone = _copiedPages().copyWith(pages: [first]);
+    expect(repeatsAnItemId(alone), isFalse);
+    expect(
+      ItemIdsOnceMigration.migrate(alone).pages.single.lineUpLinks.first.id,
+      link.id,
+    );
+
+    final copied = alone.copyWith(
+      pages: [first, first.copyWith(id: 'page-again', sortIndex: 1)],
+    );
+    expect(repeatsAnItemId(copied), isTrue);
+    final after = ItemIdsOnceMigration.migrate(copied);
+    expect(repeatsAnItemId(after), isFalse);
+    expect(after.pages.first.lineUpLinks.first.id, link.id);
+    final renamed = after.pages.last.lineUpLinks.first;
+    expect(renamed.id, isNot(link.id));
+    expect(pageCopyRoot(renamed.id), link.id);
+    expect(renamed.landingId, renamed.id);
+    expect(
+      after.pages.last.lineUpLandings.map((landing) => landing.id),
+      contains(renamed.id),
+    );
   });
 
   test('the same items move between two pages before and after', () {
@@ -227,6 +274,17 @@ void main() {
       expect(
         container.read(strategyPageSessionProvider).activePageId,
         second,
+      );
+      final after = (await const LocalLibrary().readStrategy(copied.id))!;
+      expect(
+        after.pages[1].utilityData
+            .firstWhere((utility) => utility.id == spike.id)
+            .position,
+        to,
+      );
+      expect(
+        [for (final utility in after.pages[0].utilityData) utility.position],
+        [for (final utility in saved.pages[0].utilityData) utility.position],
       );
     });
 

@@ -20,18 +20,14 @@ import 'package:icarus_library/icarus_library.dart'
 
 bool repeatsAnItemId(StrategyData strategy) {
   final items = <String>{};
-  final lineups = <String>{};
+  final lineups = LineupIdsSeen();
   for (final page in strategy.pages) {
     for (final item in pageItemsOf(page)) {
       if (!items.add(item.id)) return true;
     }
-    for (final id in [
-      for (final origin in page.lineUpOrigins) origin.id,
-      for (final landing in page.lineUpLandings) landing.id,
-      for (final link in page.lineUpLinks) link.id,
-    ]) {
-      if (!lineups.add(id)) return true;
-    }
+    final graph = page.lineUpGraph;
+    if (lineups.holdsOneOf(graph)) return true;
+    lineups.renamedOn(graph);
   }
   return false;
 }
