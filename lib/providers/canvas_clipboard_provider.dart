@@ -357,9 +357,9 @@ class CanvasClipboardNotifier extends Notifier<CanvasClipboard?> {
     }
   }
 
-  /// Copies of everything on [clipboard] under ids of their own (see
-  /// newStorableCopyId: a pasted item keeps its root, so a page transition
-  /// still pairs it with the item it was copied from). Pictures are renamed by
+  /// Copies of everything on [clipboard] under ids of their own. A pasted
+  /// item keeps its root, so a page transition pairs it with the item it was
+  /// copied from, unless this page holds that root. Pictures are renamed by
   /// [newPictureIds]: the first image showing a picture takes the picture's
   /// id, as an image placed fresh does, and the rest point at it.
   ({
@@ -371,19 +371,33 @@ class CanvasClipboardNotifier extends Notifier<CanvasClipboard?> {
     List<DrawingElement> drawings,
     LineUpGraph lineups,
   }) _copies(CanvasClipboard clipboard, Map<String, String> newPictureIds) {
+    final rootsHere = {
+      for (final List<PlacedWidget> items in [
+        ref.read(agentProvider),
+        ref.read(abilityProvider),
+        ref.read(textProvider),
+        ref.read(utilityProvider),
+        ref.read(placedImageProvider).images,
+      ])
+        for (final item in items) pageCopyRoot(item.id),
+      for (final drawing in ref.read(drawingProvider).elements)
+        pageCopyRoot(drawing.id),
+    };
+    String copyId(String id) =>
+        rootsHere.add(pageCopyRoot(id)) ? newStorableCopyId(id) : _uuid.v4();
     final placedPictures = <String>{};
     PlacedImage imageCopy(PlacedImage image) {
       final picture = newPictureIds[image.pictureId];
       if (picture == null) {
         return image.copyWith(
-          id: newStorableCopyId(image.id),
+          id: copyId(image.id),
           assetId: image.pictureId,
         );
       }
       final first = placedPictures.add(picture);
       return PlacedImage(
         position: image.position,
-        id: first ? picture : newStorableCopyId(image.id),
+        id: first ? picture : copyId(image.id),
         aspectRatio: image.aspectRatio,
         scale: image.scale,
         fileExtension: image.fileExtension,
@@ -402,28 +416,27 @@ class CanvasClipboardNotifier extends Notifier<CanvasClipboard?> {
       agents: [
         for (final agent in clipboard.agents)
           switch (agent) {
-            PlacedAgent() => agent.copyWith(id: newStorableCopyId(agent.id)),
-            PlacedViewConeAgent() =>
-              agent.copyWith(id: newStorableCopyId(agent.id)),
-            PlacedCircleAgent() =>
-              agent.copyWith(id: newStorableCopyId(agent.id)),
+            PlacedAgent() => agent.copyWith(id: copyId(agent.id)),
+            PlacedViewConeAgent() => agent.copyWith(id: copyId(agent.id)),
+            PlacedCircleAgent() => agent.copyWith(id: copyId(agent.id)),
           },
       ],
       abilities: [
         for (final ability in clipboard.abilities)
-          ability.copyWith(id: newStorableCopyId(ability.id)),
+          ability.copyWith(id: copyId(ability.id)),
       ],
       texts: [
         for (final text in clipboard.texts)
-          text.copyWith(id: newStorableCopyId(text.id), text: text.text),
+          text.copyWith(id: copyId(text.id), text: text.text),
       ],
       images: [for (final image in clipboard.images) imageCopy(image)],
       utilities: [
         for (final utility in clipboard.utilities)
-          utility.copyWith(id: newStorableCopyId(utility.id)),
+          utility.copyWith(id: copyId(utility.id)),
       ],
       drawings: [
-        for (final drawing in clipboard.drawings) _drawingCopy(drawing),
+        for (final drawing in clipboard.drawings)
+          _drawingCopy(drawing, copyId(drawing.id)),
       ],
       lineups: newPictureIds.isEmpty
           ? lineups
@@ -444,12 +457,12 @@ class CanvasClipboardNotifier extends Notifier<CanvasClipboard?> {
   }
 }
 
-DrawingElement _drawingCopy(DrawingElement drawing) {
+DrawingElement _drawingCopy(DrawingElement drawing, String id) {
   final json = jsonDecode(jsonEncode(DrawingProvider.elementToJson(drawing)))
       as Map<String, dynamic>;
   final copy = DrawingProvider.elementFromJson({
     ...json,
-    'id': newStorableCopyId(drawing.id),
+    'id': id,
   });
   if (copy is FreeDrawing) copy.rebuildPath(CoordinateSystem.instance);
   return copy;

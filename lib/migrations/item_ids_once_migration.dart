@@ -7,36 +7,54 @@ import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/providers/drawing_provider.dart';
 import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/strategy/strategy_models.dart';
+import 'package:uuid/uuid.dart';
 
 class ItemIdsOnceMigration {
   static StrategyData migrate(StrategyData strategy) {
-    final items = <String>{};
+    final items = _ItemIds(_copiesBesideTheirRoot(strategy.pages));
     final lineups = LineupIdsSeen();
     final inOrder = [...strategy.pages]
       ..sort((a, b) => a.sortIndex.compareTo(b.sortIndex));
     final migrated = {
       for (final page in inOrder) page.id: _page(page, items, lineups),
     };
+    if (strategy.pages.every((page) => identical(migrated[page.id], page))) {
+      return strategy;
+    }
     return strategy.copyWith(
       pages: [for (final page in strategy.pages) migrated[page.id]!],
     );
   }
 
-  static String? _renamed(Set<String> seen, String id) {
-    if (seen.add(id)) return null;
-    final copy = newStorableCopyId(id);
-    seen.add(copy);
-    return copy;
+  static Set<String> _copiesBesideTheirRoot(List<StrategyPage> pages) {
+    final beside = <String>{};
+    for (final page in pages) {
+      final byRoot = <String, Set<String>>{};
+      for (final id in [
+        for (final agent in page.agentData) agent.id,
+        for (final ability in page.abilityData) ability.id,
+        for (final drawing in page.drawingData) drawing.id,
+        for (final text in page.textData) text.id,
+        for (final image in page.imageData) image.id,
+        for (final utility in page.utilityData) utility.id,
+      ]) {
+        (byRoot[pageCopyRoot(id)] ??= {}).add(id);
+      }
+      for (final MapEntry(key: root, value: ids) in byRoot.entries) {
+        if (ids.length > 1) beside.addAll(ids.where((id) => id != root));
+      }
+    }
+    return beside;
   }
 
   static StrategyPage _page(
     StrategyPage page,
-    Set<String> items,
+    _ItemIds items,
     LineupIdsSeen lineups,
   ) {
     var changed = false;
     T once<T>(T item, String id, T Function(String id) withId) {
-      final renamed = _renamed(items, id);
+      final renamed = items.renamed(id);
       if (renamed == null) return item;
       changed = true;
       return withId(renamed);
@@ -135,6 +153,24 @@ class ItemIdsOnceMigration {
             as Map<String, dynamic>,
         'id': id,
       });
+}
+
+final class _ItemIds {
+  _ItemIds(this._besideTheirRoot);
+
+  final Set<String> _besideTheirRoot;
+  final _seen = <String>{};
+  final _rootOfItsOwn = <String, String>{};
+
+  String? renamed(String id) {
+    final first = _seen.add(id);
+    if (first && !_besideTheirRoot.contains(id)) return null;
+    final now = first
+        ? (_rootOfItsOwn[id] = const Uuid().v4())
+        : newStorableCopyId(_rootOfItsOwn[id] ?? id);
+    _seen.add(now);
+    return now;
+  }
 }
 
 final class LineupIdsSeen {

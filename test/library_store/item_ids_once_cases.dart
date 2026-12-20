@@ -216,37 +216,93 @@ void main() {
     }
   });
 
-  test(
-      'limit, #1189: an item and its pasted copy on a copied page moved '
-      'between the pages before, and appear and disappear after', () {
-    final strategy = _copiedPages();
-    final page = strategy.pages.first;
-    final agent = page.agentData.whereType<PlacedAgent>().first;
-    final pasted = agent.copyWith(id: newStorableCopyId(agent.id));
-    final first = page.copyWith(agentData: [agent, pasted]);
-    final second = first.copyWith(
-      id: 'page-again',
-      sortIndex: 1,
-      agentData: [
-        for (final each in [agent, pasted])
-          each.copyWith()..updatePosition(each.position + const Offset(0, 80)),
-      ],
-    );
-    final before = strategy.copyWith(pages: [first, second]);
-    List<String> kinds(StrategyData strategy) => [
-          for (final entry in TransitionPlanner.diff(
-            _placedOn(strategy.pages[0]),
-            _placedOn(strategy.pages[1]),
-          ))
-            if (pageCopyRoot((entry.to ?? entry.from)!.id) == agent.id)
-              entry.kind.name,
-        ]..sort();
+  group('a pasted copy beside the item it was copied from (#1189)', () {
+    late StrategyData base;
+    late PlacedAgent agent;
+    late PlacedAgent pasted;
+    late StrategyPage first;
+    setUp(() {
+      base = _copiedPages();
+      final page = base.pages.first;
+      agent = page.agentData.whereType<PlacedAgent>().first;
+      pasted = agent.copyWith(id: newStorableCopyId(agent.id))
+        ..updatePosition(agent.position + const Offset(50, 0));
+      first = page.copyWith(agentData: [pasted, agent]);
+    });
 
-    expect(kinds(before), ['move', 'move']);
-    expect(
-      kinds(ItemIdsOnceMigration.migrate(before)),
-      ['appear', 'appear', 'disappear', 'disappear'],
-    );
+    test('gets a root of its own, and each still moves to its copy', () {
+      const down = Offset(0, 80);
+      final second = first.copyWith(
+        id: 'page-again',
+        sortIndex: 1,
+        agentData: [
+          for (final each in [pasted, agent])
+            each.copyWith()..updatePosition(each.position + down),
+        ],
+      );
+      final before = base.copyWith(pages: [first, second]);
+      List<String> moves(StrategyData strategy) => [
+            for (final entry in TransitionPlanner.diff(
+              _placedOn(strategy.pages[0]),
+              _placedOn(strategy.pages[1]),
+            ))
+              if (entry.from is PlacedAgent || entry.to is PlacedAgent)
+                '${entry.kind.name} ${entry.from?.position} > '
+                    '${entry.to?.position}',
+          ]..sort();
+
+      final after = ItemIdsOnceMigration.migrate(before);
+
+      expect(
+          moves(before),
+          [
+            'move ${agent.position} > ${agent.position + down}',
+            'move ${pasted.position} > ${pasted.position + down}',
+          ]..sort());
+      expect(moves(after), moves(before));
+      final [pastedNow, agentNow] = after.pages[0].agentData;
+      expect(agentNow.id, agent.id);
+      expect(pastedNow.id, isNot(pasted.id));
+      expect(pageCopyRoot(pastedNow.id), pastedNow.id);
+      final [pastedCopy, agentCopy] = after.pages[1].agentData;
+      expect(pageCopyRoot(agentCopy.id), agent.id);
+      expect(pageCopyRoot(pastedCopy.id), pastedNow.id);
+      expect(repeatsAnItemId(after), isFalse);
+      expect(ItemIdsOnceMigration.migrate(after), same(after));
+    });
+
+    test('gets one on a page that was never copied', () {
+      final alone = base.copyWith(pages: [first]);
+      expect(repeatsAnItemId(alone), isFalse);
+
+      final after = ItemIdsOnceMigration.migrate(alone);
+
+      final [pastedNow, agentNow] = after.pages.single.agentData;
+      expect(agentNow.id, agent.id);
+      expect(pageCopyRoot(pastedNow.id), pastedNow.id);
+      expect(pastedNow.position, pasted.position);
+      expect(ItemIdsOnceMigration.migrate(after), same(after));
+    });
+
+    test('keeps its root on a page the original is not on', () {
+      final other = base.pages.first.copyWith(
+        id: 'page-again',
+        sortIndex: 1,
+        agentData: [pasted],
+        abilityData: const [],
+        drawingData: const [],
+        textData: const [],
+        imageData: const [],
+        utilityData: const [],
+        lineUpGraph: const LineUpGraph(),
+      );
+      final onlyAgents = base.copyWith(pages: [
+        base.pages.first.copyWith(agentData: [agent]),
+        other,
+      ]);
+
+      expect(ItemIdsOnceMigration.migrate(onlyAgents), same(onlyAgents));
+    });
   });
 
   group('with the flag on', () {
