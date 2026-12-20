@@ -288,6 +288,7 @@ StoreFact<T> storeFactOf<T>(
   Future<T> Function() read, {
   required bool Function(T before, T now) same,
 }) {
+  ref.watch(draftSwitchedProvider);
   final fact = StoreFact<T>(
     changes: owned.store.changes.where(
       (change) =>

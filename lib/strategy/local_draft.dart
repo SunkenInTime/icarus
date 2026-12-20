@@ -97,6 +97,8 @@ LocalDraft localDraftOf(Ref ref, String strategyId, LibraryStore store) =>
 
 final draftFoundProvider = StateProvider<String?>((ref) => null);
 
+final draftSwitchedProvider = StateProvider<int>((ref) => 0);
+
 void _notSaved(String what, String strategyId, Object result) =>
     AppErrorReporter.reportWarning(
       '$what the unsaved changes of $strategyId did not work: $result',
@@ -125,7 +127,10 @@ Future<bool> discardDraftOf(
   bool leaving = false,
 }) async {
   if (owned == null || owned.draft == null) return true;
-  if (leaving) owned.draft!.leftUnsaved = true;
+  if (leaving) {
+    owned.draft!.leftUnsaved = true;
+    await read(storeOwnedProvider.notifier).turnsDone();
+  }
   if (owned.store.hasDraft(owned.strategyId)) {
     final dropped = await owned.store.discardDraft(owned.strategyId);
     if (dropped is! Saved && dropped is! NothingToSave) {
@@ -184,11 +189,11 @@ Future<bool> recoverFoundDraft(Reads read) async {
   final store = owned.store;
   final id = owned.strategyId;
   final written = await store.draftWrittenOf(id);
-  final editable = written is Done<StrategyWritten?> &&
-      switch (written.value) {
-        WrittenAt(:final version) => version == Settings.versionNumber,
-        _ => false,
-      };
+  if (written is! Done<StrategyWritten?>) return false;
+  final editable = switch (written.value) {
+    WrittenAt(:final version) => version == Settings.versionNumber,
+    _ => false,
+  };
   draft.heldBack = false;
   if (!editable || read(appPreferencesProvider).autosaveEnabled) {
     if (!await keepDraftNow(read, owned)) {
@@ -210,5 +215,6 @@ Future<bool> recoverFoundDraft(Reads read) async {
     read(strategySaveStateProvider.notifier).noteDraftAhead(true);
   }
   await read(remoteEditorSnapshotProvider.notifier).refresh();
+  read(draftSwitchedProvider.notifier).state++;
   return true;
 }

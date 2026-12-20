@@ -5,9 +5,11 @@ import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/providers/marker_sizes_sync.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
+import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
 import 'package:icarus/strategy/local_draft.dart';
@@ -372,5 +374,30 @@ void main() {
     final again = await moveSpike(h, const Offset(6, 6));
     expect(spikeAt(), again);
     expect(_store.hasDraft(_id), isTrue);
+  });
+
+  test(
+      'what the editor has read about the stored pages is read again from '
+      'the draft when it is recovered', () async {
+    var h = await opened();
+    final page = container.read(strategyPageSessionProvider).activePageId!;
+    final before = container.read(strategySettingsProvider).agentSize;
+    container.read(strategySettingsProvider.notifier).updateAgentSize(
+          before + 7,
+        );
+    await settled(h);
+    expect(_store.hasDraft(_id), isTrue);
+
+    h = await reopenedAfterAKill();
+    final watching = container.listen(storePageSizesProvider, (_, __) {});
+    addTearDown(watching.close);
+    await settled(h);
+    expect(watching.read().valueOrNull?[page]?.agentSize, before);
+
+    expect(await recoverFoundDraft(read), isTrue);
+    await settled(h);
+    await settled(h);
+
+    expect(watching.read().valueOrNull?[page]?.agentSize, before + 7);
   });
 }

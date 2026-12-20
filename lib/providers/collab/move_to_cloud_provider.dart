@@ -28,6 +28,7 @@ import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/pinned_items_provider.dart';
 import 'package:icarus/providers/strategy_page.dart';
+import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
@@ -496,6 +497,9 @@ class MoveToCloudNotifier extends Notifier<void> {
         final strategies = ref.read(strategyProvider.notifier);
         final moving = strategies.askedByTheUserNow();
         await strategies.forceSaveNow(localId);
+        if (ref.read(strategySaveStateProvider).unsaved) {
+          return _Outcome.notMoved;
+        }
         final open = ref.read(strategyProvider);
         if (open.strategyId == localId &&
             open.source == StrategySource.local) {

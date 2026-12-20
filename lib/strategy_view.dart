@@ -448,10 +448,7 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
     if (!mounted || ref.read(draftFoundProvider) != strategyId) return;
     final answer = await askAboutFoundDraft(context);
     if (!mounted || ref.read(draftFoundProvider) != strategyId) return;
-    if (answer == FoundDraftAnswer.later) {
-      await Navigator.maybePop(context);
-      return;
-    }
+    if (answer == FoundDraftAnswer.later) return _leaveToLibrary();
     final done = answer == FoundDraftAnswer.recover
         ? await recoverFoundDraft(ref.read)
         : await discardFoundDraft(ref.read);

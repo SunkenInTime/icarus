@@ -9,7 +9,13 @@ import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus/strategy/open_attempt.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:icarus_library/icarus_library.dart'
-    show Done, DraftStanding, StorageFailed, WrittenAt;
+    show
+        Done,
+        DraftStanding,
+        NothingToSave,
+        Saved,
+        StorageFailed,
+        WrittenAt;
 
 bool repeatsAnItemId(StrategyData strategy) {
   final items = <String>{};
@@ -42,7 +48,8 @@ Future<void> openOnOps(
   if (store.hasDraft(strategy.id)) {
     switch (await opening.wait(store.draftStanding(strategy.id))) {
       case Done(value: DraftStanding.same):
-        await opening.wait(store.discardDraft(strategy.id));
+        final dropped = await opening.wait(store.discardDraft(strategy.id));
+        found = dropped is! Saved && dropped is! NothingToSave;
       case Done(value: DraftStanding.none):
         break;
       case Done(value: DraftStanding.differs) || StorageFailed():
