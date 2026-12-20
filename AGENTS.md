@@ -31,7 +31,6 @@ Edits hit the canvas immediately and the queue catches up behind them. The netwo
 
 - Never edit `*.g.dart` or `convex/_generated/`. Regenerate with `fvm dart run build_runner build --delete-conflicting-outputs` or `npx convex dev`.
 - Prove Convex changes with `npx tsc --noEmit && npm run test:convex`.
-- Every PR description has a `ci:` line naming the lanes it can break (lanes are listed above the `changes` job in `.github/workflows/ci.yml`), or `ci: skip`.
 - See changes in a running build: `tool/drive/README.md`.
 - Test accounts live outside the repo, in `~/.agents/secrets/icarus/test-accounts.md` on Dara's Windows PC. Never copy a password into the repo, a PR or a report.
 - A PR that turns a code path off deletes it, or links the issue that will. Remove a sealed union case when its last branch goes.
