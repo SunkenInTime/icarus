@@ -21,7 +21,10 @@
     "recover-unsaved-1-killed-local": "the runner has to kill it mid-edit (linux.dart --kill-after-seconds), which the set cannot do; run by hand with the switch on (README, Recovery after a kill)",
     "recover-unsaved-2-recover-local": "it follows a run the runner has to kill, which the set cannot do; run by hand with the switch on (README, Recovery after a kill)",
     "recover-unsaved-2-discard-local": "it follows a run the runner has to kill, which the set cannot do; run by hand with the switch on (README, Recovery after a kill)",
-    "recover-unsaved-2-cancel-local": "it follows a run the runner has to kill, which the set cannot do; run by hand with the switch on (README, Recovery after a kill)"
+    "recover-unsaved-2-cancel-local": "it follows a run the runner has to kill, which the set cannot do; run by hand with the switch on (README, Recovery after a kill)",
+    "ids-once-1-old-editor-local": "one of three runs that change the switch between them (off, then on), which the set cannot do; run by hand (README, Ids made one of a kind)",
+    "ids-once-2-store-editor-local": "one of three runs that change the switch between them (off, then on), which the set cannot do; run by hand (README, Ids made one of a kind)",
+    "ids-once-3-reopened-local": "one of three runs that change the switch between them (off, then on), which the set cannot do; run by hand (README, Ids made one of a kind)"
   },
   "starts": {
     "store-start-summaries-local": {
@@ -112,7 +115,10 @@
     "recover-unsaved-1-killed-local": "the runner has to kill it mid-edit (linux.dart --kill-after-seconds), which the set cannot do; run by hand with the switch on (README, Recovery after a kill)",
     "recover-unsaved-2-recover-local": "it follows a run the runner has to kill, which the set cannot do; run by hand with the switch on (README, Recovery after a kill)",
     "recover-unsaved-2-discard-local": "it follows a run the runner has to kill, which the set cannot do; run by hand with the switch on (README, Recovery after a kill)",
-    "recover-unsaved-2-cancel-local": "it follows a run the runner has to kill, which the set cannot do; run by hand with the switch on (README, Recovery after a kill)"
+    "recover-unsaved-2-cancel-local": "it follows a run the runner has to kill, which the set cannot do; run by hand with the switch on (README, Recovery after a kill)",
+    "ids-once-1-old-editor-local": "one of three runs that change the switch between them (off, then on), which the set cannot do; run by hand (README, Ids made one of a kind)",
+    "ids-once-2-store-editor-local": "one of three runs that change the switch between them (off, then on), which the set cannot do; run by hand (README, Ids made one of a kind)",
+    "ids-once-3-reopened-local": "one of three runs that change the switch between them (off, then on), which the set cannot do; run by hand (README, Ids made one of a kind)"
   },
   "closesTheApp": [
     "close-with-unsaved-local",

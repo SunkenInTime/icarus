@@ -1,0 +1,17 @@
+[
+  {"waitAppReady": 60},
+  {"tapIcon": "x", "optional": true},
+  {"resize": [1600, 900]},
+  {"tapText": "Old copies"},
+  {"waitEditor": "Old copies"},
+  {"tapIcon": "x", "optional": true},
+  {"waitStill": 30},
+  {"expectItem": "a1"},
+  {"tapAt": [206, 857]},
+  {"waitStill": 30},
+  {"tapText": "Page 2"},
+  {"wait": 2},
+  {"expectItem": "a1"},
+  {"expectItem": "s1"},
+  {"exit": 0}
+]

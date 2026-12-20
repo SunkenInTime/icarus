@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/config/local_ops.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/library_rows/strategy_as_rows.dart' show pageItemsOf;
+import 'package:icarus/migrations/item_ids_once_migration.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/strategy/local_draft.dart';
@@ -19,18 +20,14 @@ import 'package:icarus_library/icarus_library.dart'
 
 bool repeatsAnItemId(StrategyData strategy) {
   final items = <String>{};
-  final lineups = <String>{};
+  final lineups = LineupIdsSeen();
   for (final page in strategy.pages) {
     for (final item in pageItemsOf(page)) {
       if (!items.add(item.id)) return true;
     }
-    for (final id in [
-      for (final origin in page.lineUpOrigins) origin.id,
-      for (final landing in page.lineUpLandings) landing.id,
-      for (final link in page.lineUpLinks) link.id,
-    ]) {
-      if (!lineups.add(id)) return true;
-    }
+    final graph = page.lineUpGraph;
+    if (lineups.holdsOneOf(graph)) return true;
+    lineups.renamedOn(graph);
   }
   return false;
 }
@@ -43,7 +40,12 @@ Future<void> openOnOps(
 ) async {
   const library = LocalLibrary();
   final store = library.store;
-  if (!LocalOps.on || store == null || repeatsAnItemId(strategy)) return;
+  if (!LocalOps.on || store == null) return;
+  final renamed = repeatsAnItemId(strategy);
+  if (renamed) {
+    strategy = ItemIdsOnceMigration.migrate(strategy);
+    if (repeatsAnItemId(strategy)) return;
+  }
   var found = false;
   if (store.hasDraft(strategy.id)) {
     switch (await opening.wait(store.draftStanding(strategy.id))) {
@@ -65,7 +67,7 @@ Future<void> openOnOps(
       },
     StorageFailed() => false,
   };
-  if (!writtenNow) {
+  if (!writtenNow || renamed) {
     (await opening.wait(library.replaceAfterMigration(strategy))).orThrow();
   }
   final owned =

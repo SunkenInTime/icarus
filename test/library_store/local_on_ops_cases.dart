@@ -52,9 +52,6 @@ StrategyData _sample() {
   );
 }
 
-StrategyData _withACopiedPage() =>
-    generatedStrategy(Optionals.set)..folderID = null;
-
 LibraryStore get _store => const LocalLibrary().store!;
 
 Future<List<String>> _elementsOn(String page) async =>
@@ -272,17 +269,6 @@ void main() {
           .position,
       to,
     );
-  });
-
-  test(
-      'a strategy with one item id on two pages opens the old way until its '
-      'ids are made one of a kind', () async {
-    final copied = _withACopiedPage();
-    expect(repeatsAnItemId(copied), isTrue);
-    expect(repeatsAnItemId(_sample()), isFalse);
-    (await const LocalLibrary().addStrategy(copied)).orThrow();
-    expect(await strategies().loadFromHive(copied.id), isTrue);
-    expect(container.read(storeOwnedProvider), isNull);
   });
 
   test(

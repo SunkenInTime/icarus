@@ -103,9 +103,18 @@ stay the canonical JSON the server and .ica files already hold.
   ([#1177](https://github.com/SunkenInTime/icarus/issues/1177)). Canvas
   edits, page adds, deletes, renames and reorders, the map and the theme are
   written as ops, a deleted page is listed for restore, and a copy onto
-  another page gets a copy id. Shipped builds cannot turn it on. With it on,
-  one kind of strategy still opens the old way: one with an item id on more
-  than one page, until those ids are made one of a kind.
+  another page gets a copy id. Shipped builds cannot turn it on.
+- With that switch on, a strategy that has an item id on more than one place
+  (the old Add page and "copy to next page" kept the id) has its ids made one
+  of a kind when it opens (`lib/migrations/item_ids_once_migration.dart`), and
+  is saved that way before the store editor takes it. Pages are taken in
+  order; the first holder keeps its id, each later one gets the copy id a
+  store copy gets, `<id>~cp1~<uuid>`, so the page transition still pairs them
+  by the id they came from. A renamed picture keeps showing the file it
+  showed; a renamed lineup spot renames the ends of its links on that page.
+  It runs on what the strategy holds and not on its version number, so a
+  strategy already one of a kind is left alone and running it twice changes
+  nothing. With the switch off nothing is renamed.
 - With that switch on and Autosave off, the editor works on a draft
   (`lib/strategy/local_draft.dart`). The first edit makes it, and the editor
   reads and writes it from then on; Save writes it over the strategy and keeps
