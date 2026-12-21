@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,7 +18,6 @@ import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
-import 'package:icarus/hive/hive_registration.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
@@ -31,7 +29,6 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/text_draft_provider.dart';
-import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
@@ -41,10 +38,8 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:toastification/toastification.dart';
 import 'opens_now_support.dart';
 
-import 'library_store/unit_harness.dart'
-    show closeStoreLibraries, storedStrategies, useStoreLibrary;
+import 'library_store/unit_harness.dart';
 
-bool _adaptersRegistered = false;
 
 class _JoinedStrategies extends StrategyProvider {
   _JoinedStrategies({
@@ -283,33 +278,30 @@ void main() {
   });
 
   group('StrategyProvider.flushPendingAutosaveBeforeExit', () {
-    late Directory tempDir;
     late ProviderContainer container;
+    late ProviderContainer before;
 
     setUp(() async {
-      tempDir = await Directory.systemTemp.createTemp(
-        'icarus-unsaved-guard-provider-',
-      );
-      Hive.init(tempDir.path);
-      if (!_adaptersRegistered) {
-        registerIcarusAdapters(Hive);
-        _adaptersRegistered = true;
-      }
-      await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
-      await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
-      await Hive.openBox<bool>(HiveBoxNames.favoriteAgentsBox);
-      await useStoreLibrary();
-      container = ProviderContainer();
+      await openUnitHive();
+      before = appProviderContainer;
+      container = appProviderContainer =
+          ProviderContainer(overrides: [signedOut]);
     });
 
     tearDown(() async {
       container.dispose();
-      await closeStoreLibraries();
-      await Hive.close();
-      if (await tempDir.exists()) {
-        await tempDir.delete(recursive: true);
-      }
+      appProviderContainer = before;
+      await closeUnitHive();
     });
+
+    Future<StrategyProvider> opened(StrategyData strategy) async {
+      final notifier = container.read(strategyProvider.notifier);
+      expect(await notifier.loadFromHive(strategy.id), isTrue);
+      return notifier;
+    }
+
+    Future<StrategyPage> savedPage(StrategyData strategy) async =>
+        (await savedStrategy(strategy.id)).pages.single;
 
     test('autosave enabled saves dirty strategy and returns true', () async {
       await _setAutosaveEnabled(true);
@@ -319,32 +311,20 @@ void main() {
         text: 'before',
       );
 
-      container
-          .read(textProvider.notifier)
-          .fromHive(strategy.pages.single.textData);
+      final notifier = await opened(strategy);
       container
           .read(textDraftProvider.notifier)
           .setDraft('text-1', 'autosaved draft');
-
-      final notifier = container.read(strategyProvider.notifier);
-      notifier.setFromState(
-        StrategyState(
-          strategyId: strategy.id,
-          strategyName: strategy.name,
-          source: StrategySource.local,
-          storageDirectory: null,
-          isOpen: true,
-        ),
-      );
       container.read(strategySaveStateProvider.notifier).markDirty();
 
       final result = await notifier.flushPendingAutosaveBeforeExit();
 
       expect(result, isA<NothingLeftUnsaved>());
-      expect(container.read(strategySaveStateProvider).isDirty, isFalse);
-      final saved = storedStrategies.get(strategy.id);
-      expect(saved, isNotNull);
-      expect(saved!.pages.single.textData.single.text, 'autosaved draft');
+      expect(container.read(strategySaveStateProvider).unsaved, isFalse);
+      expect(
+        (await savedPage(strategy)).textData.single.text,
+        'autosaved draft',
+      );
     });
 
     test('autosave disabled returns false without saving', () async {
@@ -355,32 +335,17 @@ void main() {
         text: 'before',
       );
 
-      container
-          .read(textProvider.notifier)
-          .fromHive(strategy.pages.single.textData);
+      final notifier = await opened(strategy);
       container
           .read(textDraftProvider.notifier)
           .setDraft('text-1', 'unsaved draft');
-
-      final notifier = container.read(strategyProvider.notifier);
-      notifier.setFromState(
-        StrategyState(
-          strategyId: strategy.id,
-          strategyName: strategy.name,
-          source: StrategySource.local,
-          storageDirectory: null,
-          isOpen: true,
-        ),
-      );
       container.read(strategySaveStateProvider.notifier).markDirty();
 
       final result = await notifier.flushPendingAutosaveBeforeExit();
 
       expect(result, isA<NotAutosaved>());
-      expect(container.read(strategySaveStateProvider).isDirty, isTrue);
-      final saved = storedStrategies.get(strategy.id);
-      expect(saved, isNotNull);
-      expect(saved!.pages.single.textData.single.text, 'before');
+      expect(container.read(strategySaveStateProvider).unsaved, isTrue);
+      expect((await savedPage(strategy)).textData.single.text, 'before');
     });
 
     test('an active draft is saved even when committed state was clean',
@@ -392,30 +357,18 @@ void main() {
         text: 'before',
       );
 
-      container
-          .read(textProvider.notifier)
-          .fromHive(strategy.pages.single.textData);
+      final notifier = await opened(strategy);
       container
           .read(textDraftProvider.notifier)
           .setDraft('text-1', 'active draft');
 
-      final notifier = container.read(strategyProvider.notifier);
-      notifier.setFromState(
-        StrategyState(
-          strategyId: strategy.id,
-          strategyName: strategy.name,
-          source: StrategySource.local,
-          storageDirectory: null,
-          isOpen: true,
-        ),
-      );
-
       final result = await notifier.flushPendingAutosaveBeforeExit();
 
       expect(result, isA<NothingLeftUnsaved>());
-      final saved = storedStrategies.get(strategy.id);
-      expect(saved, isNotNull);
-      expect(saved!.pages.single.textData.single.text, 'active draft');
+      expect(
+        (await savedPage(strategy)).textData.single.text,
+        'active draft',
+      );
     });
 
     test('no loaded strategy returns true', () async {
@@ -466,20 +419,13 @@ void main() {
           name: 'Edited during',
           text: 'before',
         );
+        await opened(strategy);
+        container.read(agentProvider.notifier).addAgent(PlacedAgent(
+              id: 'placed-before-the-autosave',
+              type: AgentType.sova,
+              position: const Offset(200, 200),
+            ));
       });
-      container
-          .read(textProvider.notifier)
-          .fromHive(strategy.pages.single.textData);
-      container.read(strategyProvider.notifier).setFromState(
-            StrategyState(
-              strategyId: strategy.id,
-              strategyName: strategy.name,
-              source: StrategySource.local,
-              storageDirectory: null,
-              isOpen: true,
-            ),
-          );
-      container.read(strategySaveStateProvider.notifier).markDirty();
       late BuildContext context;
       late WidgetRef ref;
       await tester.pumpWidget(UncontrolledProviderScope(
@@ -506,7 +452,6 @@ void main() {
               type: AgentType.jett,
               position: const Offset(300, 300),
             ));
-        container.read(strategySaveStateProvider.notifier).markDirty();
         return leaving.timeout(
           const Duration(seconds: 5),
           onTimeout: () => const Stay(),
@@ -514,15 +459,13 @@ void main() {
       });
 
       expect(answer, isA<Leave>());
-      expect(container.read(strategySaveStateProvider).isDirty, isFalse);
+      expect(container.read(strategySaveStateProvider).unsaved, isFalse);
+      final saved = await tester.runAsync(() => savedPage(strategy));
       expect(
-        storedStrategies
-            .get(strategy.id)!
-            .pages
-            .single
-            .agentData
-            .map((agent) => agent.id),
-        contains('placed-during-the-autosave'),
+        saved!.agentData.map((agent) => agent.id),
+        containsAll(
+          ['placed-before-the-autosave', 'placed-during-the-autosave'],
+        ),
       );
     });
   });

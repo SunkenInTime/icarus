@@ -103,13 +103,12 @@ stay the canonical JSON the server and .ica files already hold.
   edits, page adds, deletes, renames and reorders, the map and the theme are
   written as ops, a deleted page is listed for restore, and a copy onto
   another page gets a copy id. This was behind a switch (`LocalOps`) through
-  steps 3 to 7 and is on for everyone since step 8. The old local editor is
-  still in the code until step 9 deletes it: a driver build started with
-  `ICARUS_LOCAL_OPS=0` runs it, and so does a test that calls
-  `oldLocalEditorOnly()`. Those are the tests of the old editor's own saving
-  and the on-screen editor tests, whose pumping is tuned to it; every other
-  test runs the store editor. "With that switch on" below means always, in a
-  shipped build.
+  steps 3 to 7, on for everyone since step 8, and the only local editor
+  since step 9 deleted the old one, which wrote the whole strategy from the
+  canvas on a timer and on each page switch. "With that switch on" below
+  means always. A local strategy that cannot be opened this way (the library
+  is not open, or an id is still held twice after the rename below) is not
+  opened, and the reader is told it could not be loaded.
 - With that switch on, a strategy that has an item id on more than one place
   (the old Add page and "copy to next page" kept the id) has its ids made one
   of a kind when it opens (`lib/migrations/item_ids_once_migration.dart`), and
@@ -120,7 +119,7 @@ stay the canonical JSON the server and .ica files already hold.
   showed; a renamed lineup spot renames the ends of its links on that page.
   It runs on what the strategy holds and not on its version number, so a
   strategy already one of a kind is left alone and running it twice changes
-  nothing. With the switch off nothing is renamed.
+  nothing.
 - A root is on a page once. The page transition pairs two items with
   different ids only when their root is on each page exactly once, so an item
   and a copy of it pasted beside it, sharing a root, stopped moving between a
