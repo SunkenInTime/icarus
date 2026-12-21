@@ -650,18 +650,8 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
     // The export saves the open canvas first, so it must be this
     // strategy's: not one the reader opened while this one loaded.
     final asked = ref.read(strategyProvider.notifier).askedByTheUserNow();
-    switch (await ref
-        .read(strategyProvider.notifier)
-        .openLocal(_strategyId, asked: asked)) {
-      case GaveWay():
-        return;
-      case Missing():
-        if (mounted) {
-          Settings.showToast(
-            message: localOpenFailedMessage(context.l10n, ref, _strategyId),
-            backgroundColor: Settings.tacticalVioletTheme.destructive,
-          );
-        }
+    switch (await openLocalOrSay(context, ref, _strategyId, asked: asked)) {
+      case GaveWay() || Missing():
         return;
       case Changed():
         break;

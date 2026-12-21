@@ -544,20 +544,16 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
           );
           if (claimed == null) return false;
           final opened = switch (source) {
-            StrategySource.local => await ref
-                .read(strategyProvider.notifier)
-                .openLocal(strategyId, asked: claimed),
+            StrategySource.local => await openLocalOrSay(
+                context,
+                ref,
+                strategyId,
+                asked: claimed,
+                editor: editor,
+              ),
             StrategySource.cloud =>
               await _openCloudInPlace(strategyId, navigator, claimed),
           };
-          if (opened is Missing && mounted) {
-            Settings.showToast(
-              message: source == StrategySource.local
-                  ? localOpenFailedMessage(context.l10n, ref, strategyId)
-                  : context.l10n.strategyViewLoadFailed,
-              backgroundColor: Settings.tacticalVioletTheme.destructive,
-            );
-          }
           if (opened is! Changed || !mounted) return false;
           _resetStrategyUiState();
           return true;
