@@ -49,7 +49,7 @@ final desktopUpdateControllerProvider =
   if (!isDirectWindowsInstall) return null;
 
   debugPrint(
-    'Desktop updater channel: $kResolvedUpdateChannel | Manifest: ${Settings.desktopUpdaterArchiveUrl}',
+    'Desktop updater manifest: ${Settings.desktopUpdaterArchiveUrl}',
   );
   final controller = WindowsDesktopUpdateController(
     appArchiveUrl: Settings.desktopUpdaterArchiveUrl,

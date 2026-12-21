@@ -331,10 +331,6 @@ class AppErrorReporter {
     _sessionLines().forEach(buffer.writeln);
     buffer
       ..writeln(
-        'Update channel: '
-        '${updateChannelLabel(kResolvedUpdateChannel)} ($kResolvedUpdateChannel)',
-      )
-      ..writeln(
           'Desktop updater manifest: ${Settings.desktopUpdaterArchiveUrl}')
       ..writeln(
         'Application support directory: '

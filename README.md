@@ -100,22 +100,6 @@ Run this helper script to bump versions across `pubspec.yaml` and `lib/const/set
 powershell -ExecutionPolicy Bypass -File scripts/bump_version.ps1 -Bump patch
 ```
 
-## Local prerelease publish
-
-To test the desktop auto-updater without waiting for the full GitHub Actions build, build and publish the prerelease updater payload locally:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/publish_prerelease_local.ps1
-```
-
-This command does the following:
-
-- Bumps the app version by `patch` by default.
-- Builds the desktop prerelease package locally.
-- Stages the same GitHub Pages content under `release/out/gh-pages`.
-- Force-pushes that staged content to the `gh-pages` branch.
-- Relies on GitHub Pages serving the `gh-pages` branch directly.
-
 ## Contributing
 
 Fork the repository and open a pull request with your changes. Read [AGENTS.md](AGENTS.md) and [CONTEXT.md](CONTEXT.md) first so your work matches the domain terms and data safety rules.

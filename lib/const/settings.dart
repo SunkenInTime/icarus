@@ -5,38 +5,6 @@ import 'package:icarus/const/inset_shadow_decoration.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:toastification/toastification.dart';
 
-const String kUpdateChannel = String.fromEnvironment(
-  'ICARUS_UPDATE_CHANNEL',
-  defaultValue: 'stable',
-);
-final String kResolvedUpdateChannel = normalizeUpdateChannel(kUpdateChannel);
-
-String normalizeUpdateChannel(String channel) {
-  switch (channel.trim().toLowerCase()) {
-    case 'prerelease':
-    case 'pre-release':
-    case 'pre_release':
-      return 'prerelease';
-    case 'stable':
-    default:
-      return 'stable';
-  }
-}
-
-String updateChannelLabel(String channel) {
-  return switch (normalizeUpdateChannel(channel)) {
-    'prerelease' => 'Pre-release',
-    _ => 'Stable',
-  };
-}
-
-Uri buildDesktopUpdaterArchiveUrl(String channel) {
-  final resolvedChannel = normalizeUpdateChannel(channel);
-  return Uri.parse(
-    "https://sunkenintime.github.io/icarus/updates/windows/$resolvedChannel/app-archive.json",
-  );
-}
-
 class Settings {
   static const double agentSize = 35;
   static const double agentSizeMin = 15;
@@ -154,8 +122,9 @@ class Settings {
 
   static const int versionNumber = 113;
   static const String versionName = "6.0.0";
-  static final Uri desktopUpdaterArchiveUrl =
-      buildDesktopUpdaterArchiveUrl(kResolvedUpdateChannel);
+  static final Uri desktopUpdaterArchiveUrl = Uri.parse(
+    'https://sunkenintime.github.io/icarus/updates/windows/stable/app-archive.json',
+  );
 
   static const double sideBarContentWidth = 325;
   static const double sideBarPanelWidth = sideBarContentWidth + 20;

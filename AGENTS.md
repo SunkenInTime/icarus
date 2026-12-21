@@ -11,7 +11,7 @@ Read first: [CONTEXT.md](CONTEXT.md) for domain words, [DESIGN.md](DESIGN.md) be
 - Keep removed fields' indices reserved in `lib/hive/hive_adapters.g.yaml` so persisted Hive indices are never reused.
 - When a write path is uncertain, fail loudly without saving rather than save something wrong.
 - A change to what a strategy contains changes `.ica` export and import in the same commit. Every file any shipped version exported must import.
-- Library format, migrations and the sync protocol are one-way doors: staged rollout, and Dara looks first.
+- Library format, migrations and the sync protocol are one-way doors: staged rollout, and Dara looks first. Staged means in the code: there are no prereleases.
 
 ## Sync status is a promise
 

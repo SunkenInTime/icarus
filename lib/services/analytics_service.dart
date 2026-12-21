@@ -79,7 +79,7 @@ class AnalyticsService {
         r'$geoip_disable': true,
         'app_version': Settings.versionName,
         'build_number': Settings.versionNumber,
-        'release_channel': kResolvedUpdateChannel,
+        'release_channel': 'stable',
         'analytics_environment': _environment,
         'platform': _platformName,
         ...?properties,

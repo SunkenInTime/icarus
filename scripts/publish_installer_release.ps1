@@ -1,5 +1,4 @@
 param(
-    [ValidateSet('stable', 'prerelease')][string]$Channel = 'stable',
     [string]$MetadataDir = 'release/metadata',
     [string]$Repository = 'SunkenInTime/icarus'
 )
@@ -16,14 +15,14 @@ if (-not [string]::IsNullOrWhiteSpace(($pendingMetadata | Out-String))) {
     throw 'Commit the release version and metadata before publishing, so the release tag identifies the built source.'
 }
 $metadata = Get-Content (Join-Path $repoRoot "$MetadataDir/$($version.FullVersion).json") -Raw | ConvertFrom-Json
-$tag = "desktop-$Channel-v$($version.FullVersion)"
+$tag = "desktop-stable-v$($version.FullVersion)"
 $releaseList = & gh release list --repo $Repository --limit 100 --json tagName,isDraft
 if ($LASTEXITCODE -ne 0) { throw 'Could not inspect existing GitHub releases.' }
 $releases = $releaseList | ConvertFrom-Json
 # Re-running an old failed release must not take the update feed backwards.
 $newer = @($releases | Where-Object {
     -not $_.isDraft -and
-    $_.tagName -cmatch "^desktop-$Channel-v\d+\.\d+\.\d+\+(\d+)$" -and
+    $_.tagName -cmatch "^desktop-stable-v\d+\.\d+\.\d+\+(\d+)$" -and
     [int]$Matches[1] -gt $version.BuildNumber
 })
 if ($newer.Count -gt 0) {
@@ -66,10 +65,9 @@ try {
     Invoke-RepoCommand -WorkingDirectory $repoRoot -Command 'gh' -Arguments @(
         'release', 'upload', $tag, $installer, '--repo', $Repository, '--clobber'
     )
-    $publishArgs = @('release', 'edit', $tag, '--repo', $Repository, '--draft=false')
-    if ($Channel -eq 'prerelease') { $publishArgs += @('--prerelease', '--latest=false') }
-    else { $publishArgs += '--latest=true' }
-    Invoke-RepoCommand -WorkingDirectory $repoRoot -Command 'gh' -Arguments $publishArgs
+    Invoke-RepoCommand -WorkingDirectory $repoRoot -Command 'gh' -Arguments @(
+        'release', 'edit', $tag, '--repo', $Repository, '--draft=false', '--latest=true'
+    )
 }
 finally {
     Remove-Item -LiteralPath $notesFile -Force -ErrorAction SilentlyContinue

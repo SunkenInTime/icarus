@@ -46,7 +46,7 @@ class CloudBuildConfig {
       if (isReleaseMode) {
         throw StateError(
           'Release builds require an explicit ICARUS_CLOUD_ENVIRONMENT. '
-          "Use 'development' for CI or prerelease, or 'production' with "
+          "Use 'development' for CI, or 'production' with "
           'production Convex values.',
         );
       }

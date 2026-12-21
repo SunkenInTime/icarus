@@ -107,13 +107,13 @@ function Assert-ReleaseBranch {
         [Parameter(Mandatory = $true)]
         [string]$RepoRoot,
         [Parameter(Mandatory = $true)]
-        [ValidateSet("stable-desktop", "prerelease-desktop", "store", "production-backend")]
+        [ValidateSet("stable-desktop", "store", "production-backend")]
         [string]$ReleaseTarget,
         [string]$BranchName = ""
     )
 
     $resolvedBranch = Get-ReleaseBranchName -RepoRoot $RepoRoot -BranchName $BranchName
-    if ($ReleaseTarget -ne "prerelease-desktop" -and $resolvedBranch -ne "main") {
+    if ($resolvedBranch -ne "main") {
         throw "Release target '$ReleaseTarget' is public and can only run from branch 'main'. Current branch: '$resolvedBranch'."
     }
 
@@ -124,19 +124,11 @@ function Assert-ReleaseBranch {
 function Resolve-CloudBuildConfiguration {
     param(
         [Parameter(Mandatory = $true)]
-        [ValidateSet("stable", "prerelease", "store")]
+        [ValidateSet("stable", "store")]
         [string]$ReleaseTarget,
         [string]$ProductionConvexDeploymentUrl = "",
         [string]$ProductionConvexClientId = ""
     )
-
-    if ($ReleaseTarget -eq "prerelease") {
-        return [ordered]@{
-            Environment = "development"
-            DeploymentUrl = ""
-            ClientId = ""
-        }
-    }
 
     $deploymentUrl = $ProductionConvexDeploymentUrl.Trim()
     $clientId = $ProductionConvexClientId.Trim()
