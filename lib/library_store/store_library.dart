@@ -538,6 +538,20 @@ final class StoreLibrary {
     }
   }
 
+  Future<BatchResult> commitFromOutsideAnEditor(
+    String id,
+    List<StrategyOp> ops, {
+    required bool draft,
+  }) async {
+    final result = await _store.commitAll(id, ops, draft: draft);
+    if (result case Saved(:final value) when !draft) {
+      for (final committed in value) {
+        _editedInStore(committed.change);
+      }
+    }
+    return result;
+  }
+
   static Future<StoreLibraryLoad> load(
     LibraryStore store, {
     required void Function(String why) lost,

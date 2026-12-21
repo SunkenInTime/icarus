@@ -9,7 +9,8 @@ import 'package:icarus/domain/folder.dart';
 import 'package:icarus/library_store/store_library.dart';
 import 'package:icarus/strategy/library_records.dart';
 import 'package:icarus/strategy/strategy_models.dart';
-import 'package:icarus_library/icarus_library.dart' show LibraryStore;
+import 'package:icarus_library/icarus_library.dart'
+    show BatchResult, LibraryStore, StrategyOp;
 
 sealed class LibraryWrite {
   const LibraryWrite();
@@ -200,6 +201,17 @@ final class LocalLibrary {
       library.editedThroughOps(id);
     }
   }
+
+  Future<BatchResult>? commitFromOutsideAnEditor(
+    String id,
+    List<StrategyOp> ops, {
+    required bool draft,
+  }) =>
+      switch (source) {
+        LibraryInStore(:final library) =>
+          library.commitFromOutsideAnEditor(id, ops, draft: draft),
+        LibraryNotOpened() || NoLocalLibrary() => null,
+      };
 
   LibraryStore? get store => switch (source) {
         LibraryInStore(:final library) => library.store,
