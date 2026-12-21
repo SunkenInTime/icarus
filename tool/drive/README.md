@@ -57,8 +57,7 @@ script exercises.
 
 With Autosave off a local strategy's unsaved changes live in a draft, and a
 draft a kill leaves behind is offered for recovery when the strategy next
-opens. The acceptance set cannot kill a run, so this is three runs by hand,
-with `ICARUS_LOCAL_OPS=1` until the switch is on for everyone:
+opens. The acceptance set cannot kill a run, so this is three runs by hand:
 
 - `linux.dart run --script scripts/recover-unsaved-1-killed-local.json
   --kill-after-seconds 60 --out A` makes a strategy, saves one agent, turns
@@ -74,15 +73,16 @@ with `ICARUS_LOCAL_OPS=1` until the switch is on for everyone:
 
 A strategy the old editor made keeps an item's id on a copied page, and the
 store editor renames the later holders when it opens one. Three runs by hand,
-until the switch is on for everyone:
+while the old editor is still in the code (`ICARUS_LOCAL_OPS=0` runs it in a
+driver build):
 
-- `scripts/ids-once-1-old-editor-local.json`, switch off, `--out A`: an
-  agent and a smoke, Add page, the agent moved on page 2, saved.
-- `scripts/ids-once-2-store-editor-local.json` with `ICARUS_LOCAL_OPS=1`
-  and `--hive-store A/store-main --out B`: both pages show both items, the
-  agent on page 2 is moved again, and each page keeps its own place for it.
-- `scripts/ids-once-3-reopened-local.json`, switch on, `--hive-store
-  B/store-main`: the same after a restart.
+- `scripts/ids-once-1-old-editor-local.json` with `ICARUS_LOCAL_OPS=0`,
+  `--out A`: an agent and a smoke, Add page, the agent moved on page 2, saved.
+- `scripts/ids-once-2-store-editor-local.json` with `--hive-store
+  A/store-main --out B`: both pages show both items, the agent on page 2 is
+  moved again, and each page keeps its own place for it.
+- `scripts/ids-once-3-reopened-local.json` with `--hive-store B/store-main`:
+  the same after a restart.
 
 The `ITEM` lines give the places; page 1's must not change from run to run.
 
