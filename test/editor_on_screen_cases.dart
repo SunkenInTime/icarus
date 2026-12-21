@@ -1045,6 +1045,130 @@ void mainForShard(int shard, int shards) {
     await leaveEditors(tester, container);
   });
 
+  Future<void> quickSwitchTo(WidgetTester tester, String id) async {
+    await tester.tap(find.descendant(
+      of: find.byKey(const ValueKey('strategy-quick-switcher-control')),
+      matching: find.byType(ShadIconButton),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text(id));
+    await settleWithDisk(tester);
+  }
+
+  Future<void> openClean(WidgetTester tester, String id) async {
+    expect(
+      StrategyView.open(
+        appNavigatorKey.currentState!,
+        asked: strategies.askedByTheUserNow(),
+        initialStrategyId: id,
+        initialStrategyName: id,
+      ),
+      isA<Pushed>(),
+    );
+    await settleUntilOpen(tester, container, id);
+    expect(container.read(strategyProvider).strategyId, id);
+  }
+
+  void expectSaidAndInTheLibrary() {
+    expect(find.text('Could not load strategy.'), findsOneWidget);
+    expect(container.read(strategyProvider).isOpen, isFalse);
+    expect(find.byType(StrategyView, skipOffstage: false), findsNothing);
+  }
+
+  testOnScreen(
+      'a quick switch whose strategy fails to load after it became the open '
+      'one says so and goes back to the library', (tester) async {
+    await tester.runAsync(() async {
+      await _stored('switched-from');
+      await _stored('fails', lastEdited: DateTime(2100));
+    });
+    await pumpLibraryWithEditors(tester, container);
+    await openClean(tester, 'switched-from');
+    pages.fails.add('fails');
+
+    await quickSwitchTo(tester, 'fails');
+
+    expectSaidAndInTheLibrary();
+    await leaveEditors(tester, container);
+  });
+
+  testOnScreen(
+      'a quick switch that fails before the strategy on screen is let go says '
+      'so and stays on it', (tester) async {
+    await tester.runAsync(() async {
+      await _stored('stays-open');
+      await _stored('fails', lastEdited: DateTime(2100));
+    });
+    await pumpLibraryWithEditors(tester, container);
+    await openClean(tester, 'stays-open');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_pathProvider,
+            (call) async => throw PlatformException(code: 'no-folder'));
+    addTearDown(() => TestDefaultBinaryMessengerBinding
+        .instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_pathProvider, (call) async => disk.path));
+
+    await quickSwitchTo(tester, 'fails');
+
+    expect(find.text('Could not load strategy.'), findsOneWidget);
+    expect(find.byType(StrategyView, skipOffstage: false), findsOneWidget);
+    container.read(agentProvider.notifier).addAgent(PlacedAgent(
+          id: 'placed-on-stays-open',
+          type: AgentType.jett,
+          position: const Offset(500, 500),
+        ));
+    await expectItsEditSaves(tester, 'stays-open');
+    await leaveEditors(tester, container);
+  });
+
+  testOnScreen(
+      'the back button to a strategy that fails to load says so and goes back '
+      'to the library', (tester) async {
+    await tester.runAsync(() async {
+      await _stored('fails');
+      await _stored('went-to', lastEdited: DateTime(2100));
+    });
+    await pumpLibraryWithEditors(tester, container);
+    await openClean(tester, 'fails');
+    await quickSwitchTo(tester, 'went-to');
+    expect(container.read(strategyProvider).strategyId, 'went-to');
+    pages.fails.add('fails');
+
+    await tester.tapAt(const Offset(1200, 700),
+        buttons: kBackMouseButton, kind: PointerDeviceKind.mouse);
+    await settleWithDisk(tester);
+
+    expectSaidAndInTheLibrary();
+    await leaveEditors(tester, container);
+  });
+
+  testOnScreen(
+      "a tile's Export whose strategy fails to load says so and leaves "
+      'nothing open', (tester) async {
+    await tester.runAsync(() => _stored('fails'));
+    final summary =
+        container.read(localLibraryViewProvider).strategy('fails')!;
+    await pumpLibraryWithEditors(
+      tester,
+      container,
+      library: SizedBox(
+        width: 400,
+        height: 300,
+        child: StrategyTile.local(localStrategy: summary),
+      ),
+    );
+    pages.fails.add('fails');
+
+    await tester.tap(find.byType(StrategyTile), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Export'));
+    await settleWithDisk(tester);
+
+    expectSaidAndInTheLibrary();
+    await leaveEditors(tester, container);
+  });
+
   void viewThroughALink(String strategyId) {
     container.read(shareLinkViewProvider.notifier).state =
         (strategyPublicId: strategyId, token: '$strategyId-token');

@@ -107,19 +107,18 @@ class _StrategyQuickSwitcherState extends ConsumerState<StrategyQuickSwitcher> {
       if (answer case Leave(:final seen) when editor != null) {
         final claimed = StrategyView.claimInPlace(editor, strategies, seen);
         if (claimed == null) return;
-        switch (await strategies.openLocal(strategyId, asked: claimed)) {
+        switch (await openLocalOrSay(
+          context,
+          ref,
+          strategyId,
+          asked: claimed,
+          editor: editor,
+        )) {
           case Changed():
             interaction.update(InteractionState.navigation);
             agentFilter.updateFilterState(FilterState.all);
-          case GaveWay():
+          case GaveWay() || Missing():
             break;
-          case Missing():
-            if (mounted) {
-              Settings.showToast(
-                message: localOpenFailedMessage(context.l10n, ref, strategyId),
-                backgroundColor: Settings.tacticalVioletTheme.destructive,
-              );
-            }
         }
       }
     } finally {
