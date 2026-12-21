@@ -895,7 +895,6 @@
   "canvasItemNextPageAlreadyHasIt": "下一页已有此项。",
   "canvasItemPreviousPageAlreadyHasIt": "上一页已有此项。",
   "canvasItemCopyUnreachable": "无法连接云端，未复制任何内容。",
-  "canvasItemCopyNotSaved": "无法在此设备上保存副本，未复制任何内容。",
   "canvasItemImageSyncing": "正在同步图片",
   "canvasItemImageUnavailable": "图片不可用",
   "canvasItemBoldTooltip": "加粗（{shortcut}）",

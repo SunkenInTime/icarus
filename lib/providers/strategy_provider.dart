@@ -119,9 +119,6 @@ enum PageCopyResult {
   /// The page already has the item, or a copy of it.
   alreadyThere,
 
-  /// This device could not store the copy to send, so nothing was copied.
-  notSaved,
-
   /// There was nothing to copy, or no page to copy it to.
   unavailable,
 

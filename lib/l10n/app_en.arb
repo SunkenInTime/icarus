@@ -3966,10 +3966,6 @@
   "@canvasItemCopyUnreachable": {
     "description": "Error toast when copying an item to another page fails because the server can't be reached."
   },
-  "canvasItemCopyNotSaved": "Couldn't save the copy on this device, so nothing was copied.",
-  "@canvasItemCopyNotSaved": {
-    "description": "Error toast when copying an item to another page fails to save locally."
-  },
   "canvasItemImageSyncing": "Syncing image",
   "@canvasItemImageSyncing": {
     "description": "Shown inside a placed image while it downloads from the cloud."

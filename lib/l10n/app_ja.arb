@@ -895,7 +895,6 @@
   "canvasItemNextPageAlreadyHasIt": "次のページにはすでにあります。",
   "canvasItemPreviousPageAlreadyHasIt": "前のページにはすでにあります。",
   "canvasItemCopyUnreachable": "クラウドに接続できなかったため、コピーされませんでした。",
-  "canvasItemCopyNotSaved": "このデバイスにコピーを保存できなかったため、コピーされませんでした。",
   "canvasItemImageSyncing": "画像を同期中",
   "canvasItemImageUnavailable": "画像を表示できません",
   "canvasItemBoldTooltip": "太字（{shortcut}）",
