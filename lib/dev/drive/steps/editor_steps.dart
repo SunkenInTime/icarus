@@ -300,20 +300,6 @@ final Map<String, _StepHandler> _editorSteps = {
         'after a placement interrupted once its upload '
         'was staged'));
   },
-  'dropOpenPage': (c, step, value, nth) async {
-    final strategy = (await const LocalLibrary()
-        .readStrategy(c.read(strategyProvider).strategyId!))!;
-    final pageId = c.read(strategyPageSessionProvider).activePageId;
-    (await const LocalLibrary().changePages(
-      strategy.copyWith(
-        pages: [
-          for (final page in strategy.pages)
-            if (page.id != pageId) page,
-        ],
-      ),
-    ))
-        .orThrow();
-  },
   'exportIca': (c, step, value, nth) async {
     final id = c.read(strategyProvider).strategyId!;
     await c.read(strategyProvider.notifier).forceSaveNow(id);

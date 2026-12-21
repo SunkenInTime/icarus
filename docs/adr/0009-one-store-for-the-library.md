@@ -97,13 +97,19 @@ stay the canonical JSON the server and .ica files already hold.
     cannot be read no file is deleted.
   - A build from before the draft never lists `d/` areas, so it neither reads
     nor writes one.
-- Behind a switch only a debug or a driver build can turn on
-  (`ICARUS_LOCAL_OPS`), a local strategy opens through the store editor the
-  cloud ones use, owned by this device with no account
+- A local strategy opens through the store editor the cloud ones use, owned
+  by this device with no account
   ([#1177](https://github.com/SunkenInTime/icarus/issues/1177)). Canvas
   edits, page adds, deletes, renames and reorders, the map and the theme are
   written as ops, a deleted page is listed for restore, and a copy onto
-  another page gets a copy id. Shipped builds cannot turn it on.
+  another page gets a copy id. This was behind a switch (`LocalOps`) through
+  steps 3 to 7 and is on for everyone since step 8. The old local editor is
+  still in the code until step 9 deletes it: a driver build started with
+  `ICARUS_LOCAL_OPS=0` runs it, and the app's tests run it unless a test
+  turns the switch on (`test/flutter_test_config.dart`), because most of them
+  read the saved strategy from the copy the library no longer holds for a
+  strategy that is open. "With that switch on" below means always, in a
+  shipped build.
 - With that switch on, a strategy that has an item id on more than one place
   (the old Add page and "copy to next page" kept the id) has its ids made one
   of a kind when it opens (`lib/migrations/item_ids_once_migration.dart`), and
