@@ -98,6 +98,19 @@ describe("closeSocket", () => {
   });
 });
 
+describe("client close", () => {
+  it("is answered, so the client's close completes", async () => {
+    const ana = await connect(await signPass(claims(), SECRET));
+    await ana.next("welcome");
+    ana.ws.close(1000);
+    const closed = await Promise.race([
+      ana.closed,
+      sleep(2000).then(() => null),
+    ]);
+    expect(closed?.code).toBe(1000);
+  });
+});
+
 describe("room pass", () => {
   it("round-trips valid claims", async () => {
     const c = claims();
