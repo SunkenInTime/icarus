@@ -616,8 +616,8 @@ class StrategyProvider extends Notifier<StrategyState> {
       return;
     }
 
-    if (!_currentStrategyIsCloud()) return;
     state = state.copyWith(isSaved: false);
+    if (!_currentStrategyIsCloud()) return;
     ref.read(strategySaveStateProvider.notifier)
       ..markDirty()
       ..setPendingCloudSync(true)
