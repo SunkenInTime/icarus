@@ -544,6 +544,7 @@ String _canvas(ProviderContainer c) => jsonEncode([
     ]);
 
 void main() {
+  setUp(oldLocalEditorOnly);
   TestWidgetsFlutterBinding.ensureInitialized();
   late ProviderContainer container;
   setUpAll(() {
@@ -574,7 +575,6 @@ void main() {
           '${path.split('/').last} $name, then undo and redo, leaves the '
           'record the library holds for the strategy byte for byte as it was',
           () async {
-        if (path.endsWith('image_provider.dart')) oldLocalEditorOnly();
         opened += 1;
         final id = 'untouched-$opened';
         final strategy = generatedStrategy(Optionals.set).copyWith(
