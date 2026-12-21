@@ -5,6 +5,14 @@ in-app through `desktop_updater`) and the Microsoft Store. A stable direct
 release also ships the web beta. Run only the workflow for the channel you
 mean to publish.
 
+There is no prerelease, so never suggest one as a safety step. A finished
+change ships in the next stable release. The prerelease channel existed only to
+test the updater while it was new, and it is gone. Every `Release Desktop` run
+installs 5.2.1, upgrades it with the new installer, rolls back, and checks the
+Strategy library at each step. Nothing is published if that fails. The starting
+build is pinned in `scripts/test_online_beta_windows_upgrade.ps1`: it is not the
+newest public one, and the in-app updater is not what does the upgrade.
+
 ## Before any release
 
 - Stable desktop and every Store build run from `main`. The scripts refuse a
@@ -97,15 +105,15 @@ PostHog personal API key there. The production PostHog project must keep
 
 ## Releasing web and desktop together
 
-`Release Desktop` with `channel=stable` and `publish_pages=true` runs, in
+`Release Desktop` with `publish_pages=true` runs, in
 order: `build` (build, sign, upgrade and rollback test, push the version
 commit), `web / server` (Deploy Server from the tip of `main`), `web / web`
 (Pages deploy from the version commit), then `publish` (GitHub Release,
 installer, then the updater manifest). Nothing is public until `build` passes.
 Web goes first because it is easier to roll back.
 
-`channel=prerelease` and `publish_pages=false` never touch web. A
-`publish_pages=false` run stops after `build` with no version commit.
+A `publish_pages=false` run stops after `build`: web is untouched and there is
+no version commit.
 
 ### When a release fails
 
@@ -139,13 +147,8 @@ Stable:
 - `https://github.com/SunkenInTime/icarus/releases/latest/download/icarus-setup.exe`
   downloads the new installer.
 - `https://beta.icarusstrats.com/version.json` reports the same version.
-- An installed older build offers the update, downloads it and restarts.
-
-Prerelease (validate the updater before stable): the manifest is under
-`updates/windows/prerelease/`, the installer under the
-`desktop-prerelease-v<VERSION+BUILD>` release. From an older prerelease
-install, confirm the prompt, a full download, restart, and that a second cold
-launch still shows the new version.
+- An installed older build offers the update, downloads all of it and restarts,
+  and a second cold launch still shows the new version.
 
 Store: run `Release Store` with `publish_to_store=false` for a dry run. After
 a real publish, check the update path through a Partner Center private
@@ -160,8 +163,8 @@ offering it after relaunch. Store installs update only through the Store.
   limit. Desktop users still update through the Pages manifest; the signed
   installer is published before the manifest, and old payload folders are
   kept for downloads in progress.
-- `scripts/publish_prerelease_local.ps1` cannot publish an unsigned build.
-  Signing happens only in `Release Desktop` on `main`.
+- Signing happens only in `Release Desktop` on `main`, and the publish scripts
+  refuse an unsigned build.
 - A green PR check does not prove Azure login, signing permissions or an
   end-to-end signed release.
 

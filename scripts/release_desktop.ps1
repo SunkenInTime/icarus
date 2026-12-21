@@ -3,8 +3,6 @@ param(
     [string]$Phase = "all",
     [ValidateSet("none", "patch", "minor", "major")]
     [string]$VersionBump = "none",
-    [ValidateSet("stable", "prerelease")]
-    [string]$Channel = "stable",
     [switch]$Mandatory,
     [switch]$PublishPages,
     [ValidateSet("none", "git-branch")]
@@ -27,15 +25,14 @@ Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot "common_release.ps1")
 
 $repoRoot = Get-RepoRoot -ScriptDirectory $PSScriptRoot
-$releaseTarget = if ($Channel -eq "stable") { "stable-desktop" } else { "prerelease-desktop" }
-Assert-ReleaseBranch -RepoRoot $repoRoot -ReleaseTarget $releaseTarget | Out-Null
+Assert-ReleaseBranch -RepoRoot $repoRoot -ReleaseTarget "stable-desktop" | Out-Null
 Resolve-CloudBuildConfiguration `
-    -ReleaseTarget $Channel `
+    -ReleaseTarget "stable" `
     -ProductionConvexDeploymentUrl $ProductionConvexDeploymentUrl `
     -ProductionConvexClientId $ProductionConvexClientId | Out-Null
 
 if ([string]::IsNullOrWhiteSpace($AppArchiveBaseUrl)) {
-    $AppArchiveBaseUrl = "https://sunkenintime.github.io/icarus/updates/windows/$Channel"
+    $AppArchiveBaseUrl = "https://sunkenintime.github.io/icarus/updates/windows/stable"
 }
 
 if ($PublishPages -and (@("all", "stage", "publish") -notcontains $Phase)) {
@@ -64,8 +61,6 @@ $buildArgs = @(
     "scripts/build_desktop_release.ps1",
     "-Phase",
     $Phase,
-    "-Channel",
-    $Channel,
     "-PagesStageRoot",
     $PagesStageRoot,
     "-MetadataDir",
@@ -106,10 +101,10 @@ switch ($PagesPublishMode) {
     }
     "git-branch" {
         $versionInfo = Get-VersionInfo -RepoRoot $repoRoot
-        $channelPath = "updates/windows/$Channel"
+        $channelPath = "updates/windows/stable"
         Assert-PagesFileSizes -Path (Resolve-RepoPath -RepoRoot $repoRoot -RelativePath "$PagesStageRoot/$channelPath")
         # The installer must be available before clients see the new update.
-        & (Join-Path $PSScriptRoot "publish_installer_release.ps1") -Channel $Channel -MetadataDir $MetadataDir
+        & (Join-Path $PSScriptRoot "publish_installer_release.ps1") -MetadataDir $MetadataDir
         # Keep prior version folders available for downloads already in progress.
         & (Join-Path $PSScriptRoot "publish_pages_branch.ps1") `
             -SourceDir $PagesStageRoot -Branch $PagesBranch -Remote $PagesRemote -SyncPaths @(

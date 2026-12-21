@@ -16,6 +16,17 @@ function Assert-Rejected {
 
 $testRoot = Join-Path ([IO.Path]::GetTempPath()) ('icarus-signing-test-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testRoot | Out-Null
+$releaseEnvironment = @{
+    GITHUB_REF_TYPE = 'branch'
+    GITHUB_REF_NAME = 'main'
+    ICARUS_PRODUCTION_CONVEX_DEPLOYMENT_URL = 'https://production-example.convex.cloud'
+    ICARUS_PRODUCTION_CONVEX_CLIENT_ID = 'icarus-production'
+}
+$previousEnvironment = @{}
+foreach ($name in $releaseEnvironment.Keys) {
+    $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
+    [Environment]::SetEnvironmentVariable($name, $releaseEnvironment[$name])
+}
 try {
     $signedSource = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
     Assert-AuthenticodeSignatures -Path $signedSource
@@ -48,11 +59,11 @@ try {
     if (Test-Path (Join-Path $testRoot 'release')) { throw 'Stage wrote output before checking installer.' }
 
     $pages = Join-Path $testRoot 'pages'
-    $downloads = Join-Path $pages 'downloads/windows/prerelease'
+    $downloads = Join-Path $pages 'downloads/windows/stable'
     New-Item -ItemType Directory -Path $downloads -Force | Out-Null
     Copy-Item -LiteralPath $installerExe -Destination $downloads
     Assert-Rejected {
-        & (Join-Path $scripts 'publish_pages_branch.ps1') -SourceDir 'pages' -Remote 'must-not-contact-remote' -SyncPaths 'downloads/windows/prerelease'
+        & (Join-Path $scripts 'publish_pages_branch.ps1') -SourceDir 'pages' -Remote 'must-not-contact-remote' -SyncPaths 'downloads/windows/stable'
     } 'Invalid Authenticode signature'
     $largeFile = Join-Path $downloads 'oversized.bin'
     $stream = [IO.File]::Create($largeFile)
@@ -62,12 +73,12 @@ try {
     try { $stream.SetLength(100MB + 1) } finally { $stream.Dispose() }
     Assert-Rejected { Assert-PagesFileSizes -Path $pages } '100 MiB blob limit'
     Assert-Rejected {
-        & (Join-Path $scripts 'publish_pages_branch.ps1') -SourceDir 'pages' -Remote 'must-not-contact-remote' -SyncPaths 'updates/windows/prerelease'
+        & (Join-Path $scripts 'publish_pages_branch.ps1') -SourceDir 'pages' -Remote 'must-not-contact-remote' -SyncPaths 'updates/windows/stable'
     } '100 MiB blob limit'
     Write-Host 'Pages size tests passed: 100 MiB accepted; oversized installer-stage file rejected before remote access.'
     Remove-Item -LiteralPath $largeFile
     Copy-Item -LiteralPath $signedSource -Destination (Join-Path $downloads 'icarus-setup-1.2.3.exe') -Force
-    $updates = Join-Path $pages 'updates/windows/prerelease/1.2.3+4-windows'
+    $updates = Join-Path $pages 'updates/windows/stable/1.2.3+4-windows'
     New-Item -ItemType Directory -Path $updates -Force | Out-Null
     Copy-Item -LiteralPath $signedSource -Destination (Join-Path $updates 'icarus.exe')
     Set-Content -LiteralPath (Join-Path (Split-Path $updates -Parent) 'app-archive.json') -Value '{"items":[]}'
@@ -90,16 +101,16 @@ try {
     Invoke-RepoCommand -WorkingDirectory $testRoot -Command 'git' -Arguments @('config', 'user.email', 'release-test@example.invalid')
     Invoke-RepoCommand -WorkingDirectory $testRoot -Command 'git' -Arguments @('remote', 'add', 'origin', $remote)
     Set-Content -LiteralPath (Join-Path $testRoot 'keep.txt') -Value 'Unrelated Pages content'
-    $priorVersion = Join-Path $testRoot 'updates/windows/prerelease/0.9.0+3-windows'
+    $priorVersion = Join-Path $testRoot 'updates/windows/stable/0.9.0+3-windows'
     New-Item -ItemType Directory -Path $priorVersion -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $priorVersion 'keep.txt') -Value 'An older update still downloading'
     Invoke-RepoCommand -WorkingDirectory $testRoot -Command 'git' -Arguments @('add', 'keep.txt', 'updates')
     Invoke-RepoCommand -WorkingDirectory $testRoot -Command 'git' -Arguments @('commit', '-m', 'Initial Pages content')
     Invoke-RepoCommand -WorkingDirectory $testRoot -Command 'git' -Arguments @('push', 'origin', 'HEAD:gh-pages')
-    & (Join-Path $scripts 'release_desktop.ps1') -Phase stage -Channel prerelease -PublishPages -PagesPublishMode git-branch -PagesStageRoot pages
+    & (Join-Path $scripts 'release_desktop.ps1') -Phase stage -PublishPages -PagesPublishMode git-branch -PagesStageRoot pages
     $commits = & git --git-dir=$remote rev-list --count gh-pages
     if ($LASTEXITCODE -ne 0 -or $commits -ne '2') { throw 'Release did not publish in exactly one commit.' }
-    foreach ($file in @('keep.txt', 'updates/windows/prerelease/0.9.0+3-windows/keep.txt', 'updates/windows/prerelease/1.2.3+4-windows/icarus.exe', 'updates/windows/prerelease/app-archive.json')) {
+    foreach ($file in @('keep.txt', 'updates/windows/stable/0.9.0+3-windows/keep.txt', 'updates/windows/stable/1.2.3+4-windows/icarus.exe', 'updates/windows/stable/app-archive.json')) {
         & git --git-dir=$remote cat-file -e "gh-pages:$file"
         if ($LASTEXITCODE -ne 0) { throw "Missing published file: $file" }
     }
@@ -138,6 +149,9 @@ try {
     Write-Host 'Release signing tests passed: signed file accepted; missing, empty, nested unsigned DLL, unsigned installer, and direct unsigned publication rejected.'
 }
 finally {
+    foreach ($name in $previousEnvironment.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name])
+    }
     $resolvedTestRoot = [IO.Path]::GetFullPath($testRoot)
     $tempParent = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
     if (-not $resolvedTestRoot.StartsWith($tempParent, [StringComparison]::OrdinalIgnoreCase) -or

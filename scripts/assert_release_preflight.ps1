@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet("stable-desktop", "prerelease-desktop", "store", "production-backend")]
+    [ValidateSet("stable-desktop", "store", "production-backend")]
     [string]$ReleaseTarget,
     [string]$ProductionConvexDeploymentUrl = $env:ICARUS_PRODUCTION_CONVEX_DEPLOYMENT_URL,
     [string]$ProductionConvexClientId = $env:ICARUS_PRODUCTION_CONVEX_CLIENT_ID,
@@ -17,7 +17,6 @@ Assert-ReleaseBranch -RepoRoot $repoRoot -ReleaseTarget $ReleaseTarget -BranchNa
 
 $cloudReleaseTarget = switch ($ReleaseTarget) {
     "stable-desktop" { "stable" }
-    "prerelease-desktop" { "prerelease" }
     "store" { "store" }
     default { $null }
 }

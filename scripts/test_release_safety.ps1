@@ -46,7 +46,6 @@ function Assert-TextAppearsBefore {
 Assert-ReleaseBranch -RepoRoot $repoRoot -ReleaseTarget "stable-desktop" -BranchName "main" | Out-Null
 Assert-ReleaseBranch -RepoRoot $repoRoot -ReleaseTarget "store" -BranchName "main" | Out-Null
 Assert-ReleaseBranch -RepoRoot $repoRoot -ReleaseTarget "production-backend" -BranchName "main" | Out-Null
-Assert-ReleaseBranch -RepoRoot $repoRoot -ReleaseTarget "prerelease-desktop" -BranchName "icarus-cloud" | Out-Null
 Assert-ThrowsContaining -ExpectedMessage "only run from branch 'main'" -Action {
     Assert-ReleaseBranch -RepoRoot $repoRoot -ReleaseTarget "stable-desktop" -BranchName "icarus-cloud"
 }
@@ -62,19 +61,14 @@ foreach ($stableSelection in @(
     "updates/windows",
     "downloads/windows",
     "updates/windows/stable/4.6.1+97",
-    "updates/windows/prerelease/../stable"
+    "updates/windows/other/../stable"
 )) {
     if (-not (Test-PublishesStablePages -SourceDirectory $repoRoot -SyncPaths $stableSelection)) {
         throw "Pages selection '$stableSelection' must require the stable branch guard."
     }
 }
-foreach ($prereleaseSelection in @(
-    "updates/windows/prerelease",
-    "downloads/windows/prerelease"
-)) {
-    if (Test-PublishesStablePages -SourceDirectory $repoRoot -SyncPaths $prereleaseSelection) {
-        throw "Prerelease-only Pages selection '$prereleaseSelection' must remain available on feature branches."
-    }
+if (Test-PublishesStablePages -SourceDirectory $repoRoot -SyncPaths "updates/windows/other") {
+    throw "A Pages selection outside the stable folders must not be taken for a stable publish."
 }
 Assert-ThrowsContaining -ExpectedMessage "must stay within the Pages source directory" -Action {
     Test-PublishesStablePages -SourceDirectory $repoRoot -SyncPaths ".."
@@ -94,15 +88,6 @@ finally {
     if (Test-Path -LiteralPath $pagesFixtureRoot) {
         Remove-Item -LiteralPath $pagesFixtureRoot -Recurse -Force
     }
-}
-
-$prereleaseConfig = Resolve-CloudBuildConfiguration -ReleaseTarget "prerelease"
-if ($prereleaseConfig.Environment -ne "development") {
-    throw "Prerelease builds must select the development cloud environment."
-}
-if (-not [string]::IsNullOrWhiteSpace($prereleaseConfig.DeploymentUrl) -or
-    -not [string]::IsNullOrWhiteSpace($prereleaseConfig.ClientId)) {
-    throw "Prerelease builds must use the app's named development defaults."
 }
 
 Assert-ThrowsContaining -ExpectedMessage "Production cloud configuration is missing" -Action {
@@ -167,7 +152,7 @@ if ($desktopWorkflow -notmatch '(?m)^  publish:\s*\r?\n\s+needs:\s*\[build, web\
     throw "Desktop must publish after the web deploy."
 }
 if ($desktopWorkflow -notmatch "needs\.web\.result == 'success'") {
-    throw "Desktop must only publish on stable after the web deploy succeeded."
+    throw "Desktop must only publish after the web deploy succeeded."
 }
 Assert-TextAppearsBefore -Text $desktopWorkflow -First "Upload Files To Publish" -Second "Commit Version And Metadata Changes"
 if ($desktopWorkflow -notmatch 'production-approval:[\s\S]*environment:\s*Production' -or
@@ -193,13 +178,5 @@ if ($productionWorkflow -match 'if \[\[ "\$\{\{\s*inputs\.confirmation') {
 }
 Assert-TextAppearsBefore -Text $productionWorkflow -First "Check Convex Types" -Second "Deploy Convex Production Backend"
 Assert-TextAppearsBefore -Text $productionWorkflow -First "Run Convex Tests" -Second "Deploy Convex Production Backend"
-
-$currentMetadata = Get-Content (Join-Path $repoRoot "release\metadata\4.6.1+97.json") -Raw | ConvertFrom-Json
-if (@($currentMetadata.channels) -contains "stable") {
-    throw "The current online-beta metadata must not claim the stable channel."
-}
-if (@($currentMetadata.channels) -notcontains "prerelease") {
-    throw "The current online-beta metadata must include the prerelease channel."
-}
 
 Write-Host "Release safety checks passed." -ForegroundColor Green

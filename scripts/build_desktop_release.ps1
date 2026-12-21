@@ -1,8 +1,6 @@
 param(
     [ValidateSet("all", "build", "package", "stage")]
     [string]$Phase = "all",
-    [ValidateSet("stable", "prerelease")]
-    [string]$Channel = "stable",
     [switch]$Mandatory,
     [string]$ReleaseDate = (Get-Date -Format "yyyy-MM-dd"),
     [string]$MetadataDir = "release\metadata",
@@ -33,12 +31,11 @@ if ($runBuild -or $runPackage) {
 
 if ($runBuild) {
     # Only the build phase compiles the cloud configuration into the binaries,
-    # so it is where a stable build must prove it runs from main with production
+    # so it is where a build must prove it runs from main with production
     # Convex settings. Package and stage only handle artifacts built here.
-    $releaseTarget = if ($Channel -eq "stable") { "stable-desktop" } else { "prerelease-desktop" }
-    Assert-ReleaseBranch -RepoRoot $repoRoot -ReleaseTarget $releaseTarget | Out-Null
+    Assert-ReleaseBranch -RepoRoot $repoRoot -ReleaseTarget "stable-desktop" | Out-Null
     $cloudBuildConfiguration = Resolve-CloudBuildConfiguration `
-        -ReleaseTarget $Channel `
+        -ReleaseTarget "stable" `
         -ProductionConvexDeploymentUrl $ProductionConvexDeploymentUrl `
         -ProductionConvexClientId $ProductionConvexClientId
 
@@ -60,15 +57,12 @@ if ($runBuild) {
             "run",
             "desktop_updater:release",
             "windows",
-            "--release",
-            "--dart-define=ICARUS_UPDATE_CHANNEL=$Channel"
+            "--release"
         )
         $dartDefines = [ordered]@{
             ICARUS_CLOUD_ENVIRONMENT = $cloudBuildConfiguration.Environment
-        }
-        if ($cloudBuildConfiguration.Environment -eq "production") {
-            $dartDefines.ICARUS_CONVEX_DEPLOYMENT_URL = $cloudBuildConfiguration.DeploymentUrl
-            $dartDefines.ICARUS_CONVEX_CLIENT_ID = $cloudBuildConfiguration.ClientId
+            ICARUS_CONVEX_DEPLOYMENT_URL = $cloudBuildConfiguration.DeploymentUrl
+            ICARUS_CONVEX_CLIENT_ID = $cloudBuildConfiguration.ClientId
         }
         if (-not [string]::IsNullOrWhiteSpace($PostHogProjectToken)) {
             $dartDefines.POSTHOG_PROJECT_TOKEN = $PostHogProjectToken
@@ -198,7 +192,7 @@ if (-not (Test-Path $metadataPath)) {
         description = "Desktop release metadata for Icarus."
         date = $ReleaseDate
         mandatory = [bool]$Mandatory
-        channels = @("desktop", $Channel)
+        channels = @("desktop", "stable")
         platforms = @("windows")
         changes = @(
             @{
@@ -214,7 +208,7 @@ if (-not (Test-Path $metadataPath)) {
 else {
     $metadata = Get-Content $metadataPath -Raw | ConvertFrom-Json
     $channels = @($metadata.channels)
-    $requiredChannels = @("desktop", $Channel)
+    $requiredChannels = @("desktop", "stable")
     $missingChannels = @($requiredChannels | Where-Object { $channels -notcontains $_ })
 
     if ($missingChannels.Count -gt 0) {
@@ -222,7 +216,7 @@ else {
     }
 }
 
-$channelRoot = Resolve-RepoPath -RepoRoot $repoRoot -RelativePath ("{0}\updates\windows\{1}" -f $PagesStageRoot, $Channel)
+$channelRoot = Resolve-RepoPath -RepoRoot $repoRoot -RelativePath ("{0}\updates\windows\stable" -f $PagesStageRoot)
 if (Test-Path $channelRoot) {
     Remove-Item -Path $channelRoot -Recurse -Force
 }
@@ -239,7 +233,7 @@ Invoke-RepoCommand -WorkingDirectory $repoRoot -Command "powershell" -Arguments 
     "-OutputPath", $manifestOutputPath,
     "-BaseUrl", $AppArchiveBaseUrl,
     "-Platform", "windows",
-    "-Channel", $Channel
+    "-Channel", "stable"
 )
 
 $desktopArtifactDir = Resolve-RepoPath -RepoRoot $repoRoot -RelativePath ("release\out\desktop\{0}" -f $versionInfo.FullVersion)

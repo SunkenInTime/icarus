@@ -28,7 +28,7 @@ import '../rotate_hovered_item_cases.dart' as c_23;
 import '../rotated_rectangle_drag_anchor_cases.dart' as c_24;
 import '../search_field_rebuild_cases.dart' as c_25;
 import '../settings_platform_toggles_cases.dart' as c_26;
-import '../settings_update_channel_cases.dart' as c_27;
+import '../desktop_update_feed_cases.dart' as c_27;
 import '../shortcut_info_cases.dart' as c_28;
 import '../side_switch_media_cases.dart' as c_29;
 import '../sightline_report_cases.dart' as c_30;
@@ -70,7 +70,7 @@ void main() {
   suiteGroup('rotated_rectangle_drag_anchor', c_24.main);
   suiteGroup('search_field_rebuild', c_25.main);
   suiteGroup('settings_platform_toggles', c_26.main);
-  suiteGroup('settings_update_channel', c_27.main);
+  suiteGroup('desktop_update_feed', c_27.main);
   suiteGroup('shortcut_info', c_28.main);
   suiteGroup('side_switch_media', c_29.main);
   suiteGroup('sightline_report', c_30.main);
