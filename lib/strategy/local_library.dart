@@ -178,12 +178,6 @@ final class LocalLibrary {
   List<Stream<String>> boxEvents() =>
       [strategyRecords.changes(), folderRecords.changes()];
 
-  Future<LibraryWrite> savePageOnScreen(StrategyData strategy) =>
-      _put(strategy);
-
-  Future<LibraryWrite> saveStrategyFields(StrategyData strategy) =>
-      _put(strategy);
-
   Future<LibraryWrite> changePages(StrategyData strategy) => _put(strategy);
 
   Future<LibraryWrite> replaceAfterMigration(StrategyData strategy) =>

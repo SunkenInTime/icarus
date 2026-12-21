@@ -597,12 +597,8 @@ void main() {
       );
 
       final migrated = StrategyProvider.migrateToCurrentVersion(oldStrategy);
-      final reindexed = StrategyProvider.reindexPagesAfterStructuralChange(
-        migrated.pages,
-      );
 
       expect(migrated.pages.single.isAutoNamed, isNull);
-      expect(reindexed.single.name, 'Page 2');
     });
 
     test('page-name provenance rejects non-boolean export values', () async {

@@ -43,8 +43,6 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/strategy/store_page_commit.dart';
 import 'package:icarus/strategy/cloud_page_rows.dart' show StoreEdit;
-import 'package:meta/meta.dart';
-import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/collab/cloud_lineup_rows.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/const/drawing_element.dart';
@@ -67,18 +65,11 @@ import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/cloud_element_decoding.dart';
 import 'package:icarus/strategy/local_library.dart';
-import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:icarus/strategy/local_draft.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 
 sealed class PageHandover {
   const PageHandover();
-}
-
-final class SavedToLibrary extends PageHandover {
-  const SavedToLibrary(this.canvas);
-
-  final CanvasOf canvas;
 }
 
 final class QueuedForServer extends PageHandover {
@@ -420,145 +411,7 @@ class StoreOwnership extends Notifier<StoreOwned?> {
   }
 }
 
-abstract class StrategyPageSource {
-  RemoteEditorSnapshot? get loadedRemoteSnapshot;
-  Future<List<String>> listPageIds();
-  Future<StrategyEditorPageData> loadPage(String pageId);
-
-  /// Hands the page on screen to its store: the library, or the op queue.
-  /// [HeldOnCanvas] when it could not and the canvas has unsaved edits:
-  /// they may be held nowhere else.
-  @useResult
-  Future<PageHandover> flushCurrentPage();
-}
-
-class LocalStrategyPageSource implements StrategyPageSource {
-  LocalStrategyPageSource(
-    this.ref, {
-    required this.strategyId,
-    required this.activePageId,
-  });
-
-  final Ref ref;
-  final String strategyId;
-  final String? Function() activePageId;
-
-  @override
-  RemoteEditorSnapshot? get loadedRemoteSnapshot => null;
-
-  @override
-  Future<List<String>> listPageIds() async {
-    final strategy =
-        await ref.read(localLibraryViewProvider).readStrategy(strategyId);
-    if (strategy == null) {
-      return const [];
-    }
-    final pages = [...strategy.pages]
-      ..sortBySortIndex((item) => item.sortIndex);
-    return pages.map((page) => page.id).toList(growable: false);
-  }
-
-  @override
-  Future<StrategyEditorPageData> loadPage(String pageId) async {
-    final current = const LocalLibrary().storedStrategy(strategyId);
-    if (current == null) {
-      throw StateError('Strategy $strategyId not found.');
-    }
-
-    final migrated = StrategyMigrator.migrateToCurrentVersion(current);
-    if (!identical(current, migrated)) {
-      (await const LocalLibrary().replaceAfterMigration(migrated)).orThrow();
-    }
-    return _pageOf(migrated, pageId);
-  }
-
-  static StrategyEditorPageData _pageOf(StrategyData migrated, String pageId) {
-    final orderedPages = [...migrated.pages]
-      ..sortBySortIndex((item) => item.sortIndex);
-    final page = orderedPages.firstWhere(
-      (entry) => entry.id == pageId,
-      orElse: () => orderedPages.first,
-    );
-
-    return StrategyEditorPageData(
-      pageId: page.id,
-      pageName: page.name,
-      isAttack: page.isAttack,
-      map: migrated.mapData,
-      settings: page.settings,
-      agents: page.agentData,
-      abilities: page.abilityData,
-      drawings: page.drawingData,
-      texts: page.textData,
-      images: page.imageData,
-      utilities: page.utilityData,
-      lineUpGraph: page.lineUpGraph,
-      unshown: UnshownCloudContent.none,
-    );
-  }
-
-  @override
-  Future<PageHandover> flushCurrentPage() async {
-    final stored = const LocalLibrary().storedStrategy(strategyId);
-    final written = activePageId() ?? stored?.pages.firstOrNull?.id;
-    return switch (readCanvas(ref, strategyId, written)) {
-      CanvasNotShown() => const NothingShown(),
-      final CanvasOf canvas => _settled(
-          await _writeCurrentPage(canvas),
-          anythingUnsaved: _anythingUnsaved(ref),
-        ),
-    };
-  }
-
-  Future<PageHandover> _writeCurrentPage(CanvasOf canvas) async {
-    final strategy = const LocalLibrary().storedStrategy(strategyId);
-    if (strategy == null) {
-      return const HeldOnCanvas(HeldReason.strategyMissing);
-    }
-
-    final index = strategy.pages.indexWhere((page) => page.id == canvas.pageId);
-    if (index < 0) {
-      return const HeldOnCanvas(HeldReason.pageMissing);
-    }
-
-    final updatedPage = strategy.pages[index].copyWith(
-      drawingData: canvas.drawings,
-      agentData: canvas.agents,
-      abilityData: canvas.abilities,
-      textData: canvas.texts,
-      imageData: canvas.images,
-      utilityData: canvas.utilities,
-      isAttack: canvas.isAttack,
-      settings: canvas.settings,
-      lineUpGraph: canvas.lineUpGraph,
-    );
-
-    final updatedPages = [...strategy.pages]..[index] = updatedPage;
-    final updated = strategy.copyWith(
-      pages: updatedPages,
-      mapData: canvas.map,
-      themeProfileId: canvas.themeProfileId,
-      clearThemeProfileId: canvas.themeProfileId == null,
-      themeOverridePalette: canvas.themeOverridePalette,
-      clearThemeOverridePalette: canvas.themeOverridePalette == null,
-      lastEdited: DateTime.now(),
-    );
-    try {
-      (await const LocalLibrary().savePageOnScreen(updated)).orThrow();
-    } on Object catch (error, stackTrace) {
-      AppErrorReporter.reportWarning(
-        'The page on screen could not be written to the library.',
-        source: 'strategy_page_source',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return const HeldOnCanvas(HeldReason.libraryWriteFailed);
-    }
-    return SavedToLibrary(canvas);
-  }
-}
-
-class CloudStrategyPageSource implements StrategyPageSource {
+class CloudStrategyPageSource {
   CloudStrategyPageSource(
     this.ref, {
     required this.strategyId,
@@ -570,7 +423,6 @@ class CloudStrategyPageSource implements StrategyPageSource {
   final String? Function() activePageId;
   RemoteEditorSnapshot? _loadedRemoteSnapshot;
 
-  @override
   RemoteEditorSnapshot? get loadedRemoteSnapshot => _loadedRemoteSnapshot;
 
   RemoteEditorSnapshot get _snapshot {
@@ -581,14 +433,12 @@ class CloudStrategyPageSource implements StrategyPageSource {
     return snapshot;
   }
 
-  @override
   Future<List<String>> listPageIds() async {
     final pages = [..._snapshot.pages]
       ..sortBySortIndex((item) => item.sortIndex);
     return pages.map((page) => page.publicId).toList(growable: false);
   }
 
-  @override
   Future<StrategyEditorPageData> loadPage(String pageId) => _loadPage(pageId);
 
   Future<StrategyEditorPageData> _loadPage(String pageId) async {
@@ -667,7 +517,6 @@ class CloudStrategyPageSource implements StrategyPageSource {
     );
   }
 
-  @override
   Future<PageHandover> flushCurrentPage() async {
     final saveState = ref.read(strategySaveStateProvider.notifier);
     final marksBefore = saveState.dirtyMarks;

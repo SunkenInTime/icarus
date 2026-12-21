@@ -9,7 +9,6 @@ import 'package:icarus/providers/collab/cloud_sync_status_provider.dart'
 import 'package:icarus/strategy/remote_page_print.dart';
 import 'package:icarus/strategy/store_choices.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
-import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/strategy/open_attempt.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/const/line_provider.dart';
@@ -331,7 +330,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     // As in reset: a switch this supersedes leaves its transition here.
     ref.read(transitionProvider.notifier).complete();
     state = state.copyWith(transitionState: PageTransitionState.idle);
-    final pageSource = _resolvePageSource(strategyId, source);
+    final pageSource = _resolvePageSource(strategyId);
     final pageIds = await opening.wait(pageSource.listPageIds());
     // Drawn from this computer's copy, the page the copy could show is the
     // only one there is to open (see RemoteEditorSnapshotNotifier).
@@ -598,10 +597,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       return const NothingToHandOver();
     }
 
-    final source = _resolvePageSource(
-      strategyState.strategyId!,
-      strategyState.source ?? StrategySource.local,
-    );
+    final source = _resolvePageSource(strategyState.strategyId!);
     if (editPathOf(ref, strategyState) == StrategySource.cloud) {
       ref.read(strategyProvider.notifier).consumeScheduledCloudPageSync();
     }
@@ -621,7 +617,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
           'edits were not handed over.',
           source: 'strategy_page_session',
         );
-      case SavedToLibrary() || QueuedForServer() || NothingToHandOver():
+      case QueuedForServer() || NothingToHandOver():
     }
   }
 
@@ -665,8 +661,8 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       final CanvasOf shown => shown,
       CanvasNotShown() => null,
     };
-    final source = _resolvePageSource(strategyId, StrategySource.cloud);
-    if (canvas == null || source is! CloudStrategyPageSource) return false;
+    final source = _resolvePageSource(strategyId);
+    if (canvas == null) return false;
     final StrategyEditorPageData stored;
     try {
       stored = source.shownPageData(pageId);
@@ -770,10 +766,10 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         changed: {change},
         holding: ref.read(editorHeldEntitiesProvider) ?? const {},
         themeProfileId: mapOrTheme
-            ? _resolveThemeProfileId(StrategySource.cloud, strategyId)
+            ? _resolveThemeProfileId()
             : canvas.themeProfileId,
         themeOverridePalette: mapOrTheme
-            ? _resolveThemeOverridePalette(StrategySource.cloud, strategyId)
+            ? _resolveThemeOverridePalette()
             : canvas.themeOverridePalette,
         mapOverride: mapOrTheme ? null : canvas.map,
       );
@@ -842,20 +838,16 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     if (strategyId == null || source == null) {
       return _PageSwitch.switched;
     }
+    if (source != StrategySource.cloud) return _PageSwitch.stayed;
 
-    final pageSource = _resolvePageSource(strategyId, source);
-    if (source == StrategySource.cloud) {
-      ref.read(strategyProvider.notifier).consumeScheduledCloudPageSync();
-    }
+    final pageSource = _resolvePageSource(strategyId);
+    ref.read(strategyProvider.notifier).consumeScheduledCloudPageSync();
     bool superseded() =>
         generation != _pageSessionGeneration ||
         ref.read(strategyProvider).strategyId != strategyId;
     final leftPageId = state.activePageId;
     bool staysFor(PageHandover handover) {
       switch (handover) {
-        case HeldOnCanvas(reason: HeldReason.pageMissing)
-            when source == StrategySource.local:
-          break;
         case HeldOnCanvas(:final reason):
           AppErrorReporter.reportInfo(
             'The edits on page $leftPageId could not be saved '
@@ -874,7 +866,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
           );
           _showToast(ref.read(l10nProvider).strategyMsgPageEditsNotSaved);
           return true;
-        case SavedToLibrary() || QueuedForServer() || NothingToHandOver():
+        case QueuedForServer() || NothingToHandOver():
           break;
       }
       return false;
@@ -894,97 +886,69 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     final handover = await pageSource.flushCurrentPage();
     if (superseded()) return _PageSwitch.superseded;
     if (staysFor(handover)) return _PageSwitch.stayed;
-    if (source == StrategySource.cloud) {
-      if (_deletedPageHoldsWork()) return _PageSwitch.stayed;
-      // Read the page before leaving this one. Leaving first dropped this
-      // page's server copy, and with it every later edit's way into the
-      // queue, whenever the read then failed (offline, say).
-      final remote = ref.read(remoteEditorSnapshotProvider.notifier);
-      final RemotePageSnapshot target;
-      try {
-        target = await remote.fetchPage(pageId);
-      } catch (error) {
-        if (superseded()) return _PageSwitch.superseded;
-        AppErrorReporter.reportInfo(
-          'Page $pageId could not be read; staying on this page: $error',
-          source: 'strategy_page_session',
-        );
-        _showPageUnreachable(pageId);
-        return _PageSwitch.stayed;
-      }
+    if (_deletedPageHoldsWork()) return _PageSwitch.stayed;
+    // Read the page before leaving this one. Leaving first dropped this
+    // page's server copy, and with it every later edit's way into the
+    // queue, whenever the read then failed (offline, say).
+    final remote = ref.read(remoteEditorSnapshotProvider.notifier);
+    final RemotePageSnapshot target;
+    try {
+      target = await remote.fetchPage(pageId);
+    } catch (error) {
       if (superseded()) return _PageSwitch.superseded;
-      // Or deleted while the page was read.
-      if (_deletedPageHoldsWork()) return _PageSwitch.stayed;
-      while (editedSinceWritten()) {
-        written = edits();
-        writtenDrafts = drafts();
-        final again = await pageSource.flushCurrentPage();
-        if (superseded()) return _PageSwitch.superseded;
-        if (staysFor(again)) return _PageSwitch.stayed;
-      }
-      if (_deletedPageHoldsWork()) return _PageSwitch.stayed;
-      final cloudSource = pageSource as CloudStrategyPageSource;
-      if (!target.madeHere && !cloudSource.pageIdsNow().contains(pageId)) {
-        AppErrorReporter.reportInfo(
-          'Page $pageId was deleted while the switch to it handed over this '
-          'page; staying on this page.',
-          source: 'strategy_page_session',
-        );
-        _showPageUnreachable(pageId);
-        return _PageSwitch.stayed;
-      }
-      final checked = edits();
-      state = state.copyWith(activePageId: pageId);
-      ref.read(activePageLiveSyncProvider.notifier).setContext(
-            strategyPublicId: strategyId,
-            activePageId: pageId,
-          );
-      remote.showFetchedPage(target);
-      final pageData = cloudSource.shownPageData(pageId);
-      onTargetRead?.call(pageData);
-      final shownPageId = await _applyLoadedPageData(
-        pageData,
-        strategyId: strategyId,
-        source: source,
-        loadedRemoteSnapshot: cloudSource.loadedRemoteSnapshot,
-        pageIds: cloudSource.pageIdsNow(),
-        canApply: () {
-          if (edits() != checked) _reportEditAfterTheLastCheck(leftPageId);
-          return true;
-        },
+      AppErrorReporter.reportInfo(
+        'Page $pageId could not be read; staying on this page: $error',
+        source: 'strategy_page_session',
       );
-      if (shownPageId == null) return _PageSwitch.superseded;
-      unawaited(remote.watchShownPage());
-      if (superseded()) return _PageSwitch.superseded;
-      if (animated && direction != null) {
-        _updateHydrationBookkeeping(shownPageId);
-      }
-      return _PageSwitch.switched;
+      _showPageUnreachable(pageId);
+      return _PageSwitch.stayed;
     }
-
-    while (true) {
-      final pageData = await pageSource.loadPage(pageId);
-      onTargetRead?.call(pageData);
-      final shownPageId = await _applyLoadedPageData(
-        pageData,
-        strategyId: strategyId,
-        source: source,
-        loadedRemoteSnapshot: pageSource.loadedRemoteSnapshot,
-        canApply: () => !superseded() && !editedSinceWritten(),
-      );
-      if (shownPageId != null) {
-        if (animated && direction != null) {
-          _updateHydrationBookkeeping(shownPageId);
-        }
-        return _PageSwitch.switched;
-      }
-      if (superseded()) return _PageSwitch.superseded;
+    if (superseded()) return _PageSwitch.superseded;
+    // Or deleted while the page was read.
+    if (_deletedPageHoldsWork()) return _PageSwitch.stayed;
+    while (editedSinceWritten()) {
       written = edits();
       writtenDrafts = drafts();
       final again = await pageSource.flushCurrentPage();
       if (superseded()) return _PageSwitch.superseded;
       if (staysFor(again)) return _PageSwitch.stayed;
     }
+    if (_deletedPageHoldsWork()) return _PageSwitch.stayed;
+    if (!target.madeHere && !pageSource.pageIdsNow().contains(pageId)) {
+      AppErrorReporter.reportInfo(
+        'Page $pageId was deleted while the switch to it handed over this '
+        'page; staying on this page.',
+        source: 'strategy_page_session',
+      );
+      _showPageUnreachable(pageId);
+      return _PageSwitch.stayed;
+    }
+    final checked = edits();
+    state = state.copyWith(activePageId: pageId);
+    ref.read(activePageLiveSyncProvider.notifier).setContext(
+          strategyPublicId: strategyId,
+          activePageId: pageId,
+        );
+    remote.showFetchedPage(target);
+    final pageData = pageSource.shownPageData(pageId);
+    onTargetRead?.call(pageData);
+    final shownPageId = await _applyLoadedPageData(
+      pageData,
+      strategyId: strategyId,
+      loadedRemoteSnapshot: pageSource.loadedRemoteSnapshot,
+      pageIds: pageSource.pageIdsNow(),
+      canApply: () {
+        if (edits() != checked) _reportEditAfterTheLastCheck(leftPageId);
+        return true;
+      },
+    );
+    if (shownPageId == null) return _PageSwitch.superseded;
+    unawaited(remote.watchShownPage());
+    if (superseded()) return _PageSwitch.superseded;
+    if (animated && direction != null) {
+      _updateHydrationBookkeeping(shownPageId);
+    }
+    return _PageSwitch.switched;
   }
 
   void _reportEditAfterTheLastCheck(String? leftPageId) {
@@ -1021,14 +985,12 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   Future<void> _rehydrateActivePageFromSource(
     String pageId, {
     required OpenAttempt attempt,
-    RemotePagePrint? hydrationKey,
-    bool preserveTextDrafts = false,
   }) async {
     final opening = attempt;
     final strategyState = ref.read(strategyProvider);
     final strategyId = strategyState.strategyId;
-    final source = editPathOf(ref, strategyState);
-    if (strategyId == null || source == null) {
+    if (strategyId == null ||
+        editPathOf(ref, strategyState) != StrategySource.cloud) {
       return;
     }
 
@@ -1036,21 +998,16 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
           strategyPublicId: strategyId,
           activePageId: pageId,
         );
-    if (source == StrategySource.cloud) {
-      ref.read(activePageLiveSyncProvider.notifier).markPageUnhydrated(
-            strategyPublicId: strategyId,
-            pageId: pageId,
-          );
-    }
-    final pageSource = _resolvePageSource(strategyId, source);
+    ref.read(activePageLiveSyncProvider.notifier).markPageUnhydrated(
+          strategyPublicId: strategyId,
+          pageId: pageId,
+        );
+    final pageSource = _resolvePageSource(strategyId);
     final pageData = await opening.wait(pageSource.loadPage(pageId));
     await opening.wait(
       _applyLoadedPageData(
         pageData,
         strategyId: strategyId,
-        source: source,
-        hydrationKey: hydrationKey,
-        preserveTextDrafts: preserveTextDrafts,
         loadedRemoteSnapshot: pageSource.loadedRemoteSnapshot,
         attempt: opening,
       ),
@@ -1060,8 +1017,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   Future<String?> _applyLoadedPageData(
     StrategyEditorPageData pageData, {
     required String strategyId,
-    required StrategySource source,
-    RemotePagePrint? hydrationKey,
     bool preserveTextDrafts = false,
     RemoteEditorSnapshot? loadedRemoteSnapshot,
     ({MapValue? map, StrategyThemeState? theme})? preservedMetadata,
@@ -1074,20 +1029,20 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     final opening = attempt ?? OpenAttempt.unchallenged;
     final availablePageIds = pageIds ??
         await opening.wait(
-          _resolvePageSource(strategyId, source).listPageIds(),
+          _resolvePageSource(strategyId).listPageIds(),
         );
     if (canApply != null && !canApply()) return null;
-    final preserveHistory = source == StrategySource.cloud &&
+    final preserveHistory =
         _lastHydratedRemotePageKey?.strategyPublicId == strategyId &&
         _lastHydratedRemotePageKey?.pageId == pageData.pageId;
     final kept = preservedMetadata ?? _pickedOnCanvas();
     final preservedTheme = kept?.theme;
     final themeProfileId = preservedTheme != null
         ? preservedTheme.profileId
-        : _resolveThemeProfileId(source, strategyId);
+        : _resolveThemeProfileId();
     final themeOverridePalette = preservedTheme != null
         ? preservedTheme.overridePalette
-        : _resolveThemeOverridePalette(source, strategyId);
+        : _resolveThemeOverridePalette();
 
     final shownPageId = pageData.pageId;
     try {
@@ -1114,27 +1069,20 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       for (final entry in retainedTextDrafts.entries) {
         ref.read(textDraftProvider.notifier).setDraft(entry.key, entry.value);
       }
-      if (source == StrategySource.cloud) {
-        if (loadedRemoteSnapshot == null) {
-          throw StateError(
-            'Cloud page loaded without its source snapshot.',
-          );
-        }
-        ref.read(activePageLiveSyncProvider.notifier).markPageHydrated(
-              strategyPublicId: strategyId,
-              pageId: shownPageId,
-              snapshot: loadedRemoteSnapshot,
-            );
-        _lastAppliedRemoteSnapshot = loadedRemoteSnapshot;
+      if (loadedRemoteSnapshot == null) {
+        throw StateError(
+          'Cloud page loaded without its source snapshot.',
+        );
       }
+      ref.read(activePageLiveSyncProvider.notifier).markPageHydrated(
+            strategyPublicId: strategyId,
+            pageId: shownPageId,
+            snapshot: loadedRemoteSnapshot,
+          );
+      _lastAppliedRemoteSnapshot = loadedRemoteSnapshot;
       _updateHydrationBookkeeping(
         shownPageId,
-        hydrationKey: source == StrategySource.cloud
-            ? remotePagePrintOf(
-                loadedRemoteSnapshot!,
-                shownPageId,
-              )
-            : hydrationKey,
+        hydrationKey: remotePagePrintOf(loadedRemoteSnapshot, shownPageId),
       );
     } finally {
       // After an open gave way the session belongs to what replaced it.
@@ -1149,31 +1097,18 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     return shownPageId;
   }
 
-  StrategyPageSource _resolvePageSource(
-    String strategyId,
-    StrategySource source,
-  ) {
-    switch (source) {
-      case _ when ref.read(storeOwnedProvider)?.strategyId == strategyId:
-        return StorePageSource(
-          ref,
-          strategyId: strategyId,
-          activePageId: () => state.activePageId,
-        );
-      case StrategySource.local:
-        return LocalStrategyPageSource(
-          ref,
-          strategyId: strategyId,
-          activePageId: () => state.activePageId,
-        );
-      case StrategySource.cloud:
-        return CloudStrategyPageSource(
-          ref,
-          strategyId: strategyId,
-          activePageId: () => state.activePageId,
-        );
-    }
-  }
+  CloudStrategyPageSource _resolvePageSource(String strategyId) =>
+      ref.read(storeOwnedProvider)?.strategyId == strategyId
+          ? StorePageSource(
+              ref,
+              strategyId: strategyId,
+              activePageId: () => state.activePageId,
+            )
+          : CloudStrategyPageSource(
+              ref,
+              strategyId: strategyId,
+              activePageId: () => state.activePageId,
+            );
 
   /// The theme profile the strategy names. A cloud strategy may name none
   /// (a custom palette alone, say): the canvas keeps none too, so it
@@ -1193,33 +1128,12 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     );
   }
 
-  String? _resolveThemeProfileId(StrategySource source, String strategyId) {
-    if (source == StrategySource.cloud) {
-      final header = ref.read(remoteEditorSnapshotProvider).valueOrNull?.header;
-      return header?.themeProfileId;
-    }
+  String? _resolveThemeProfileId() =>
+      ref.read(remoteEditorSnapshotProvider).valueOrNull?.header.themeProfileId;
 
-    final strategy = ref.read(localLibraryViewProvider).strategyImage(
-      strategyId,
-    );
-    return strategy?.themeProfileId ??
-        MapThemeProfilesProvider.immutableDefaultProfileId;
-  }
-
-  MapThemePalette? _resolveThemeOverridePalette(
-    StrategySource source,
-    String strategyId,
-  ) {
-    if (source == StrategySource.cloud) {
-      final header = ref.read(remoteEditorSnapshotProvider).valueOrNull?.header;
-      return _cloudThemeOverridePalette(header);
-    }
-
-    return ref
-        .read(localLibraryViewProvider)
-        .strategyImage(strategyId)
-        ?.themeOverridePalette;
-  }
+  MapThemePalette? _resolveThemeOverridePalette() => _cloudThemeOverridePalette(
+        ref.read(remoteEditorSnapshotProvider).valueOrNull?.header,
+      );
 
   static MapThemePalette? _cloudThemeOverridePalette(
     RemoteStrategyHeader? header,
@@ -1364,13 +1278,12 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     // discarded work.
     try {
       await remote.setActivePage(target);
-      final source = _resolvePageSource(strategyId, StrategySource.cloud);
+      final source = _resolvePageSource(strategyId);
       final pageData = await source.loadPage(target);
       if (state.deletedPage != deleted) return false;
       await _applyLoadedPageData(
         pageData,
         strategyId: strategyId,
-        source: StrategySource.cloud,
         loadedRemoteSnapshot: source.loadedRemoteSnapshot,
       );
     } catch (error, stackTrace) {
@@ -1503,7 +1416,7 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
           return;
         }
       }
-      final source = _resolvePageSource(strategyId, StrategySource.cloud);
+      final source = _resolvePageSource(strategyId);
       final pageData = await source.loadPage(pageId);
       if (_disposed || generation != _pageSessionGeneration) return;
       if (source.loadedRemoteSnapshot?.header.publicId != strategyId) return;
@@ -1546,7 +1459,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       await _applyLoadedPageData(
         pageData,
         strategyId: strategyId,
-        source: StrategySource.cloud,
         loadedRemoteSnapshot: loadedSnapshot,
         // Replacing the page (say a teammate deleted the one on screen)
         // clears everything, so it waits until nothing is mid-way.
@@ -1590,10 +1502,10 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         holding: holding ?? ref.read(editorHeldEntitiesProvider)!,
         themeProfileId: kept?.theme != null
             ? kept!.theme!.profileId
-            : _resolveThemeProfileId(StrategySource.cloud, strategyId),
+            : _resolveThemeProfileId(),
         themeOverridePalette: kept?.theme != null
             ? kept!.theme!.overridePalette
-            : _resolveThemeOverridePalette(StrategySource.cloud, strategyId),
+            : _resolveThemeOverridePalette(),
         mapOverride: kept?.map,
       );
     } finally {

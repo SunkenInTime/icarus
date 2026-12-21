@@ -42,7 +42,6 @@ void main() {
   });
   setUp(() async => openUnitHive());
   tearDown(() async {
-    container.read(strategyProvider.notifier).cancelPendingSave();
     await closeUnitHive();
   });
 

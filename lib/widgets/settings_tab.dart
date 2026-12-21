@@ -567,13 +567,9 @@ class _GlobalSettingsSections extends ConsumerWidget {
                     title: l10n.settingsAutosaveTitle,
                     description: l10n.settingsAutosaveDescription,
                     value: appPreferences.autosaveEnabled,
-                    onChanged: (value) async {
-                      final strategies = ref.read(strategyProvider.notifier);
-                      await ref
-                          .read(appPreferencesProvider.notifier)
-                          .setAutosaveEnabled(value);
-                      strategies.refreshAutosaveScheduling();
-                    },
+                    onChanged: (value) => ref
+                        .read(appPreferencesProvider.notifier)
+                        .setAutosaveEnabled(value),
                   ),
                 if (discordPresenceSupported)
                   _SettingsToggleTile(

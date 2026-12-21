@@ -50,22 +50,7 @@ enum _When {
   afterTheSwitch,
 }
 
-final class _WritesOfTheStrategy {
-  _WritesOfTheStrategy(this.library, this.gate, String strategyId)
-      : _commitsBefore = gate.commits;
-
-  final _Library library;
-  final CommitGate gate;
-  final int _commitsBefore;
-
-  Future<int> stop() async {
-    await Future<void>.delayed(Duration.zero);
-    return gate.commits - _commitsBefore;
-  }
-}
-
 void main() {
-  setUp(oldLocalEditorOnly);
   TestWidgetsFlutterBinding.ensureInitialized();
   late ProviderContainer container;
   setUpAll(() {
@@ -114,9 +99,9 @@ void main() {
   final left = strategy.pages[0].id;
   final target = strategy.pages[1].id;
 
-  StrategyData stored() => const LocalLibrary().storedStrategy(strategy.id)!;
-  StrategyPage storedPage(String id) =>
-      stored().pages.firstWhere((page) => page.id == id);
+  Future<StrategyData> stored() => savedStrategy(strategy.id);
+  Future<StrategyPage> storedPage(String id) async =>
+      (await stored()).pages.firstWhere((page) => page.id == id);
 
   Future<CommitGate> open(_Library library) async {
     await openUnitHive();
@@ -163,8 +148,8 @@ void main() {
         ),
       );
 
-  List<String> pagesHoldingTheEdit() => [
-        for (final page in stored().pages)
+  Future<List<String>> pagesHoldingTheEdit() async => [
+        for (final page in (await stored()).pages)
           if (page.agentData.any((agent) => agent.id == 'the-edit')) page.id,
       ];
 
@@ -178,7 +163,6 @@ void main() {
           'and only there', () async {
         final gate = await open(library);
         if (when == _When.beforeTheSwitch) addEdit();
-        final writes = _WritesOfTheStrategy(library, gate, strategy.id);
 
         switch (when) {
           case _When.whileTheLeftPageIsWritten:
@@ -199,20 +183,11 @@ void main() {
             await session().setActivePage(target);
         }
 
-        final inTheWindow = when == _When.whileTheLeftPageIsWritten ||
-            when == _When.afterTheTargetIsRead;
-        expect(
-          await writes.stop(),
-          inTheWindow ? 2 : 1,
-          reason: 'the page left is written once, and once more for an edit '
-              'made while it was written',
-        );
-
         if (when == _When.afterTheSwitch) addEdit();
-        await editor().saveToHive(strategy.id);
+        await editor().forceSaveNow(strategy.id);
 
         expect(
-          pagesHoldingTheEdit(),
+          await pagesHoldingTheEdit(),
           [when == _When.afterTheSwitch ? target : left],
         );
       });
@@ -225,8 +200,8 @@ void main() {
       final gate = await open(library);
       final coordinates = CoordinateSystem.instance;
       final drawings = container.read(drawingProvider.notifier);
-      final leftBefore = storedPage(left).drawingData.length;
-      final targetBefore = storedPage(target).drawingData.length;
+      final leftBefore = (await storedPage(left)).drawingData.length;
+      final targetBefore = (await storedPage(target)).drawingData.length;
       drawings.startFreeDrawing(
         const Offset(400, 400),
         coordinates,
@@ -238,7 +213,6 @@ void main() {
         TraversalSpeedProfile.running,
       );
       drawings.updateFreeDrawing(const Offset(420, 410), coordinates);
-      final writes = _WritesOfTheStrategy(library, gate, strategy.id);
       List<Offset>? finishedAtTheLastCheck;
       final finishing = container.listen(
         drawingProvider.select((drawing) => drawing.elements),
@@ -261,20 +235,20 @@ void main() {
         () => drawings.updateFreeDrawing(const Offset(440, 420), coordinates),
       );
 
-      expect(await writes.stop(), 2);
       expect(finishedAtTheLastCheck, isNotNull);
       expect(container.read(drawingProvider).currentElement, isNull);
       drawings.updateFreeDrawing(const Offset(460, 430), coordinates);
       expect(container.read(drawingProvider).currentElement, isNull);
       drawings.finishFreeDrawing(const Offset(480, 440), coordinates);
-      await editor().saveToHive(strategy.id);
+      await editor().forceSaveNow(strategy.id);
 
-      expect(storedPage(left).drawingData, hasLength(leftBefore + 1));
+      final leftAfter = (await storedPage(left)).drawingData;
+      expect(leftAfter, hasLength(leftBefore + 1));
       expect(
-        (storedPage(left).drawingData.last as FreeDrawing).listOfPoints,
+        (leftAfter.last as FreeDrawing).listOfPoints,
         finishedAtTheLastCheck,
       );
-      expect(storedPage(target).drawingData, hasLength(targetBefore));
+      expect((await storedPage(target)).drawingData, hasLength(targetBefore));
       expect(container.read(drawingProvider).elements, hasLength(targetBefore));
     });
 
@@ -282,7 +256,7 @@ void main() {
         'on ${library.name}, switching sides on every page after the page '
         'switched to was read shows the new side on it', () async {
       await open(library);
-      final wasAttack = storedPage(target).isAttack;
+      final wasAttack = (await storedPage(target)).isAttack;
       var preparing = 0;
       final reading = container.listen(transitionProvider, (_, now) {
         if (now.phase != PageTransitionPhase.preparing) return;
@@ -296,29 +270,26 @@ void main() {
         direction: PageTransitionDirection.forward,
       );
       reading.close();
-      await editor().saveToHive(strategy.id);
+      await editor().forceSaveNow(strategy.id);
 
       expect(container.read(mapProvider).isAttack, !wasAttack);
-      expect(storedPage(target).isAttack, !wasAttack);
-      expect(storedPage(left).isAttack, !wasAttack);
+      expect((await storedPage(target)).isAttack, !wasAttack);
+      expect((await storedPage(left)).isAttack, !wasAttack);
     });
 
     test(
-        'on ${library.name}, a save writes the strategy once, with the page '
-        'on screen and the map it is drawn on', () async {
-      final gate = await open(library);
-      final mapBefore = stored().mapData;
+        'on ${library.name}, a save writes the page on screen and the map it '
+        'is drawn on', () async {
+      await open(library);
+      final mapBefore = (await stored()).mapData;
       final map = MapValue.values.firstWhere((map) => map != mapBefore);
       addEdit();
       container.read(mapProvider.notifier).updateMap(map);
-      final writes = _WritesOfTheStrategy(library, gate, strategy.id);
 
-      await editor().saveToHive(strategy.id);
+      await editor().forceSaveNow(strategy.id);
 
-      expect(await writes.stop(), 1);
-      expect(pagesHoldingTheEdit(), [left]);
-      expect(stored().mapData, map);
-      expect(container.read(strategyProvider).isSaved, isTrue);
+      expect(await pagesHoldingTheEdit(), [left]);
+      expect((await stored()).mapData, map);
     });
 
     for (final leaving in _Leaving.values) {
@@ -329,7 +300,7 @@ void main() {
         addEdit();
         final commitsBefore = gate.commits;
         gate.hold();
-        final saving = editor().saveToHive(strategy.id);
+        final saving = editor().forceSaveNow(strategy.id);
         while (gate.commits == commitsBefore) {
           await Future<void>.delayed(Duration.zero);
         }
@@ -347,7 +318,7 @@ void main() {
         gate.release();
         await saving;
 
-        expect(pagesHoldingTheEdit(), [left]);
+        expect(await pagesHoldingTheEdit(), [left]);
         final after = container.read(strategySaveStateProvider);
         expect(after.hasPendingCloudSync, before.hasPendingCloudSync);
         expect(after.cloudSyncError, before.cloudSyncError);

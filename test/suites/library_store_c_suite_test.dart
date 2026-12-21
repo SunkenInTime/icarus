@@ -7,7 +7,6 @@ import '../library_store/cloud_sender_landed_gone_cases.dart' as c_3;
 import '../library_store/cloud_sender_shown_pages_cases.dart' as c_4;
 import '../library_store/library_export_corpus_cases.dart' as c_5;
 import '../library_store/library_migration_cases.dart' as c_6;
-import '../library_store/library_record_untouched_by_edits_cases.dart' as c_7;
 import '../library_store/live_held_rows_cases.dart' as c_8;
 import '../library_store/live_take_behind_send_cases.dart' as c_9;
 import '../library_store/load_keeps_stored_items_cases.dart' as c_10;
@@ -36,7 +35,6 @@ void main() {
   suiteGroup('cloud_sender_shown_pages', c_4.main);
   suiteGroup('library_export_corpus', c_5.main);
   suiteGroup('library_migration', c_6.main);
-  suiteGroup('library_record_untouched_by_edits', c_7.main);
   suiteGroup('live_held_rows', c_8.main);
   suiteGroup('live_take_behind_send', c_9.main);
   suiteGroup('load_keeps_stored_items', c_10.main);

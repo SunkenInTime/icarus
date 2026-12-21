@@ -60,7 +60,6 @@ class _JoinedStrategies extends StrategyProvider {
   final _autosave = Completer<void>();
   var flushes = 0;
   var saves = 0;
-  var cancelled = 0;
 
   void finishTheAutosave() => _autosave.complete();
 
@@ -100,8 +99,6 @@ class _JoinedStrategies extends StrategyProvider {
     saveState.markPersisted(dirtyMarksSaved: snapshot);
   }
 
-  @override
-  void cancelPendingSave() => cancelled++;
 }
 
 class _FakeGuardStrategyProvider extends StrategyProvider {
@@ -119,7 +116,6 @@ class _FakeGuardStrategyProvider extends StrategyProvider {
 
   int flushCalls = 0;
   int forceSaveCalls = 0;
-  int cancelPendingSaveCalls = 0;
 
   @override
   StrategyState build() => initialState;
@@ -149,10 +145,6 @@ class _FakeGuardStrategyProvider extends StrategyProvider {
     saveState.markPersisted();
   }
 
-  @override
-  void cancelPendingSave() {
-    cancelPendingSaveCalls++;
-  }
 }
 
 class _SavesWhatItSnapshots extends StrategyProvider {
@@ -843,7 +835,6 @@ void main() {
       expect(find.text('Save changes?'), findsNothing);
       expect(await guardFuture, isFalse);
       expect(notifier.forceSaveCalls, 0);
-      expect(notifier.cancelPendingSaveCalls, 0);
       expect(continueCalls, 0);
     });
 
@@ -994,7 +985,6 @@ void main() {
       final result = await guardFuture;
       expect(result, isTrue);
       expect(continueCalls, 1);
-      expect(notifier.cancelPendingSaveCalls, 0);
       expect(notifier.forceSaveCalls, 0);
     });
 
@@ -1421,7 +1411,6 @@ void main() {
       final answers = await answer(tester, 'Cancel', [first, second]);
 
       expect(answers, everyElement(isA<Stay>()));
-      expect(strategies.cancelled, 0);
     });
 
     testWidgets('two closes answered Don\'t save close the window once',
@@ -1476,7 +1465,6 @@ void main() {
 
       expect(answers.first, isA<Stay>());
       expect(answers.last, isA<Leave>());
-      expect(strategies.cancelled, 0);
     });
 
     testWidgets(

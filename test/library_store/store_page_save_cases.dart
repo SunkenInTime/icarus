@@ -121,7 +121,7 @@ void main() {
     );
 
     expect(
-      await library.savePageOnScreen(saved),
+      await library.changePages(saved),
       isA<LibraryWritten>(),
     );
 
@@ -157,7 +157,7 @@ void main() {
     );
 
     expect(
-      await library.savePageOnScreen(saved),
+      await library.changePages(saved),
       isA<LibraryWritten>(),
     );
 
@@ -172,7 +172,7 @@ void main() {
     final [first, second, ...] = held().pages;
     final taken = _stroke('only-on-the-first', from: 4);
     expect(
-      await library.savePageOnScreen(
+      await library.changePages(
         _withPage(
           held(),
           first.id,
@@ -191,7 +191,7 @@ void main() {
     );
 
     expect(
-      await library.savePageOnScreen(saved),
+      await library.changePages(saved),
       isA<LibraryWritten>(),
     );
 
@@ -221,7 +221,7 @@ void main() {
     );
 
     expect(
-      await library.savePageOnScreen(saved),
+      await library.changePages(saved),
       isA<LibraryWritten>(),
     );
 
@@ -243,7 +243,7 @@ void main() {
     );
 
     expect(
-      await library.savePageOnScreen(saved),
+      await library.changePages(saved),
       isA<LibraryWritten>(),
     );
 
@@ -268,7 +268,7 @@ void main() {
     );
 
     expect(
-      await library.savePageOnScreen(saved),
+      await library.changePages(saved),
       isA<LibraryWritten>(),
     );
 
@@ -281,7 +281,7 @@ void main() {
     await serve(_sample());
     final [first, second, ...] = held().pages;
     gate.hold();
-    final failing = library.savePageOnScreen(
+    final failing = library.changePages(
       _withPage(
         held(),
         first.id,
@@ -297,7 +297,7 @@ void main() {
         drawingData: [...page.drawingData, _stroke('in-the-save-behind')],
       ),
     );
-    final waiting = library.savePageOnScreen(behind);
+    final waiting = library.changePages(behind);
     gate.failNext = true;
     gate.release();
 
@@ -344,7 +344,7 @@ void main() {
         drawingData: [...page.drawingData, _stroke('during-the-read')],
       ),
     );
-    final asked = library.savePageOnScreen(during);
+    final asked = library.changePages(during);
     gate.releaseReads();
 
     expect(await failing, isA<LibraryWriteFailed>());
@@ -382,7 +382,7 @@ void main() {
     );
 
     expect(
-      await library.savePageOnScreen(saved),
+      await library.changePages(saved),
       isA<LibraryWritten>(),
     );
 
@@ -623,7 +623,7 @@ void main() {
       };
       final written = random.nextInt(5) == 0
           ? await library.changePages(saved)
-          : await library.savePageOnScreen(saved);
+          : await library.changePages(saved);
       expect(written, isA<LibraryWritten>(), reason: 'step $step');
       expect(
         strategyDifferences(saved, await _readBack(store)),

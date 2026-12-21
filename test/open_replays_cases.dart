@@ -43,9 +43,6 @@ class _OpenStrategy extends StrategyProvider {
       const NotAutosaved(NotAutosavedBecause.autosaveIsOff);
 
   @override
-  void cancelPendingSave() {}
-
-  @override
   CloseChange closeStrategy({required OpenSeen asked}) {
     if (!asked.isNow(askedByTheUserNow())) return const GaveWay();
     ref.read(strategyOpeningProvider.notifier).endAll();

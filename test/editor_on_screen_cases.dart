@@ -61,14 +61,7 @@ final class _SignedOut extends AuthProvider {
 
 final class _HeldSaves extends StrategyProvider {
   Completer<void>? held;
-  var cancels = 0;
   final saved = <String>[];
-
-  @override
-  void cancelPendingSave() {
-    cancels += 1;
-    super.cancelPendingSave();
-  }
 
   @override
   Future<AutosaveBeforeExit> flushPendingAutosaveBeforeExit() async =>
@@ -255,7 +248,6 @@ Finder _leaveButton() => find.byWidgetPredicate(
     (widget) => widget.runtimeType.toString() == '_LeaveButton');
 
 void mainForShard(int shard, int shards) {
-  setUp(oldLocalEditorOnly);
   var index = 0;
   void testOnScreen(String description, WidgetTesterCallback body) {
     if (index++ % shards != shard) return;
@@ -610,12 +602,10 @@ void mainForShard(int shard, int shards) {
     await tester.pump(const Duration(seconds: 1));
 
     await openWithAnEdit(tester, 'opened-next');
-    final cancels = strategies.cancels;
     held.complete();
     strategies.held = null;
     await settleWithDisk(tester);
 
-    expect(strategies.cancels, cancels);
     await expectItsEditSaves(tester, 'opened-next');
     await leaveEditors(tester, container);
   });
@@ -632,14 +622,12 @@ void mainForShard(int shard, int shards) {
     expect(posts.asked, ['card-post']);
     await openWithAnEdit(tester, 'opened-meanwhile');
     final editorRoute = mouseNavigationRouteObserver.topRoute;
-    final cancels = strategies.cancels;
 
     posts.release();
     await settleWithDisk(tester);
 
     expect(mouseNavigationRouteObserver.topRoute, same(editorRoute));
     expect(container.read(communityPostViewProvider), isNull);
-    expect(strategies.cancels, cancels);
     await expectItsEditSaves(tester, 'opened-meanwhile');
     await leaveEditors(tester, container);
   });
@@ -689,12 +677,10 @@ void mainForShard(int shard, int shards) {
     expect(reached.isCompleted, isTrue);
 
     await openWithAnEdit(tester, 'opened-meanwhile');
-    final cancels = strategies.cancels;
     held.complete();
     await settleWithDisk(tester);
 
     expect(strategies.saved, isNot(contains('tile-strategy')));
-    expect(strategies.cancels, cancels);
     await expectItsEditSaves(tester, 'opened-meanwhile');
     await leaveEditors(tester, container);
   });
@@ -894,12 +880,10 @@ void mainForShard(int shard, int shards) {
 
     playback.play();
     await openWithAnEdit(tester, 'opened-meanwhile');
-    final cancels = strategies.cancels;
     captures.land();
     await settleWithDisk(tester);
 
     expect(playback.playing, isTrue);
-    expect(strategies.cancels, cancels);
     expect(find.byType(StrategyView, skipOffstage: false), findsOneWidget);
     await expectItsEditSaves(tester, 'opened-meanwhile');
     playback.pause();

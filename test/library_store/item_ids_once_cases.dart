@@ -315,7 +315,6 @@ void main() {
       );
     });
     tearDown(() async {
-      container.read(strategyProvider.notifier).cancelPendingSave();
       container.dispose();
       await closeUnitHive();
     });

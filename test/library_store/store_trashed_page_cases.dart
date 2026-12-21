@@ -180,7 +180,7 @@ void main() {
       ],
       lastEdited: _deletedAt.add(const Duration(minutes: 5)),
     );
-    expect(await library.savePageOnScreen(saved), isA<LibraryWritten>());
+    expect(await library.changePages(saved), isA<LibraryWritten>());
 
     expect(_rowsOn(storage, _trashed), inTrash);
     expect(strategyDifferences(saved, await _readBack(store)), isEmpty);

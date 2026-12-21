@@ -152,7 +152,6 @@ class Settings {
 
   static const Duration pressDuration = Duration(milliseconds: 100);
 
-  static const Duration autoSaveOffset = Duration(seconds: 15);
   static const int versionNumber = 113;
   static const String versionName = "6.0.0";
   static final Uri desktopUpdaterArchiveUrl =

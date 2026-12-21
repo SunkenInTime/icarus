@@ -72,7 +72,6 @@ StrategyPage _first(String id) {
 }
 
 void main() {
-  setUp(oldLocalEditorOnly);
   TestWidgetsFlutterBinding.ensureInitialized();
   late ProviderContainer container;
   setUpAll(() {
@@ -124,7 +123,6 @@ void main() {
         {true, false});
 
     final h = await openInEditor(container, stored);
-    addTearDown(h.dispose);
 
     expect(_bytes(box.get(id)), record, reason: 'the record after the load');
     final onCanvas = <PlacedWidget>[

@@ -237,7 +237,6 @@ void main() {
       'it, and still saves its own edits', () async {
     final sample = generatedStrategy(Optionals.set)..folderID = null;
     final h = await openInEditor(container, sample);
-    addTearDown(h.dispose);
     expect(container.read(storeOwnedProvider)?.strategyId, sample.id);
     Future<void> settled() async {
       await h.settle();

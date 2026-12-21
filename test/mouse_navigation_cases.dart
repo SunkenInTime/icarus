@@ -834,9 +834,6 @@ class _UnsavedStrategies extends _RecordingStrategies {
   @override
   Future<AutosaveBeforeExit> flushPendingAutosaveBeforeExit() async =>
       const NotAutosaved(NotAutosavedBecause.autosaveIsOff);
-
-  @override
-  void cancelPendingSave() {}
 }
 
 class _HeldSave extends _UnsavedStrategies {
