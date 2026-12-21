@@ -227,7 +227,7 @@ jobs:
           Assert-AuthenticodeSignatures -Path "build/windows/x64/runner/Release"
           Assert-AuthenticodeSignatures -Path "build/installer"
 
-      # The gate for players' libraries: install the last public build, import
+      # The gate for players' libraries: install the pinned public build, import
       # a historical .ica, upgrade to this signed installer, then roll back,
       # checking the Strategy library survives each step. Nothing is staged or
       # published if it fails.
@@ -338,7 +338,7 @@ jobs:
     # One at a time, so that the script's refusal of a superseded release sees
     # everything published before it.
     concurrency:
-      group: publish-desktop
+      group: publish-desktop-stable
       cancel-in-progress: false
       queue: max
     env:

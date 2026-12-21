@@ -8,9 +8,10 @@ mean to publish.
 There is no prerelease, so never suggest one as a safety step. A finished
 change ships in the next stable release. The prerelease channel existed only to
 test the updater while it was new, and it is gone. Every `Release Desktop` run
-installs the last public build, upgrades it with the new installer, rolls back,
-and checks the Strategy library at each step. Nothing is published if that
-fails.
+installs 5.2.1, upgrades it with the new installer, rolls back, and checks the
+Strategy library at each step. Nothing is published if that fails. The starting
+build is pinned in `scripts/test_online_beta_windows_upgrade.ps1`: it is not the
+newest public one, and the in-app updater is not what does the upgrade.
 
 ## Before any release
 
