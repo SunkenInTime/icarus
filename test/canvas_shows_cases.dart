@@ -443,6 +443,7 @@ void main() {
   test(
       'a Save that a map change overtakes, and a page click after it, do not '
       'put the old map back', () async {
+    oldLocalEditorOnly();
     final a = stored('overtaken-save');
     await storedStrategies.put(a.id, a.copyWith(mapData: MapValue.haven));
     expect(await editor().loadFromHive(a.id), isTrue);
@@ -497,6 +498,7 @@ void main() {
   test(
       'a Save asked for a strategy that is no longer open writes nothing to '
       'it, and fails loudly when there is unsaved work', () async {
+    oldLocalEditorOnly();
     final a = stored('stale-a', optionals: Optionals.unset);
     final b = stored('stale-b');
     expect(a.mapData, isNot(b.mapData));
@@ -528,6 +530,7 @@ void main() {
   test(
       'a Save of one strategy that resumes after another has opened writes '
       'nothing of the other into it', () async {
+    oldLocalEditorOnly();
     const box = storedStrategies;
     final a = stored('resumed-a');
     final b = stored('resumed-b', optionals: Optionals.unset);
@@ -560,6 +563,7 @@ void main() {
   test(
       'a strategy closed while its Save writes the page keeps its saved '
       'theme', () async {
+    oldLocalEditorOnly();
     const box = storedStrategies;
     final a = stored('closed-while-saving');
     expect((await saved(a.id)).themeProfileId, 'profile-custom');
@@ -596,7 +600,7 @@ void main() {
 
     final writers = <String, Future<Object?> Function(StrategyProvider)>{
       'a page click': (editor) => editor.selectPage('writer-p1'),
-      'a Save': (editor) => editor.saveToHive('writer'),
+      'a Save': (editor) => editor.forceSaveNow('writer'),
       'copying an item to the next page': (editor) =>
           editor.copyPlacedWidgetToAdjacentPage(
             widgetId: 'edited-here',

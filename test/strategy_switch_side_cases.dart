@@ -95,6 +95,12 @@ void main() {
     await container.read(strategyProvider.notifier).switchSide(allPages: true);
 
     expect(container.read(mapProvider).isAttack, isTrue);
+    await editsLanded(container);
+    expect(
+      (await storedPages()).map((p) => p.isAttack),
+      everyElement(isTrue),
+      reason: 'a side switch is saved as it is made',
+    );
 
     final notifier = container.read(strategyProvider.notifier);
     await notifier.forceSaveNow(_strategyId);
@@ -108,7 +114,7 @@ void main() {
 
     await notifier.switchSide(allPages: true);
     expect(container.read(mapProvider).isAttack, isFalse);
-    await notifier.forceSaveNow(_strategyId);
+    await editsLanded(container);
     pages = (await storedPages());
     expect(pages.map((p) => p.isAttack), everyElement(isFalse));
   });
@@ -117,9 +123,7 @@ void main() {
     await container.read(strategyProvider.notifier).switchSide(allPages: false);
 
     expect(container.read(mapProvider).isAttack, isTrue);
-    await container
-        .read(strategyProvider.notifier)
-        .forceSaveNow(_strategyId);
+    await editsLanded(container);
     expect(
       (await storedPages()).map((p) => p.isAttack).toList(),
       [false, true, true],
