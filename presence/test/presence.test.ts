@@ -1,7 +1,7 @@
 import { env, runDurableObjectAlarm, SELF } from "cloudflare:test";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signPass, verifyPass, type PassClaims } from "../src/pass";
-import { CLOSE_PASS_EXPIRED } from "../src/room";
+import { CLOSE_PASS_EXPIRED, closeSocket } from "../src/room";
 
 const SECRET = "test-secret";
 // A fresh room per test, so sockets closing after one test never reach the next.
@@ -72,11 +72,43 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 afterEach(() => {
   for (const ws of open.splice(0)) {
-    try {
-      ws.close(1000);
-    } catch {
-    }
+    closeSocket(ws, 1000);
   }
+});
+
+describe("closeSocket", () => {
+  it.each([WebSocket.READY_STATE_CLOSING, WebSocket.READY_STATE_CLOSED])(
+    "skips a socket already shutting down (readyState %i)",
+    (readyState) => {
+      const close = vi.fn();
+      closeSocket({ readyState, close }, 1000);
+      expect(close).not.toHaveBeenCalled();
+    },
+  );
+
+  it("surfaces unexpected close failures", () => {
+    const failure = new Error("close failed");
+    const ws = {
+      readyState: WebSocket.READY_STATE_OPEN,
+      close() {
+        throw failure;
+      },
+    };
+    expect(() => closeSocket(ws, 1000)).toThrow(failure);
+  });
+});
+
+describe("client close", () => {
+  it("is answered, so the client's close completes", async () => {
+    const ana = await connect(await signPass(claims(), SECRET));
+    await ana.next("welcome");
+    ana.ws.close(1000);
+    const closed = await Promise.race([
+      ana.closed,
+      sleep(2000).then(() => null),
+    ]);
+    expect(closed?.code).toBe(1000);
+  });
 });
 
 describe("room pass", () => {
