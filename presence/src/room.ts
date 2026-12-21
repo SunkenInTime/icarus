@@ -224,10 +224,7 @@ export class PresenceRoom extends DurableObject<Env> {
       this.broadcast({ t: "leave", sid: self.sid }, ws);
     }
     // 1005 and 1006 are reserved codes that can't be sent back.
-    try {
-      ws.close(code === 1005 || code === 1006 ? 1000 : code, "Closed");
-    } catch {
-    }
+    closeSocket(ws, code === 1005 || code === 1006 ? 1000 : code, "Closed");
   }
 
   override async webSocketError(ws: WebSocket): Promise<void> {
@@ -313,10 +310,10 @@ export class PresenceRoom extends DurableObject<Env> {
     // before the runtime finishes closing it.
     ws.serializeAttachment(null);
     try {
-      ws.close(code, reason);
-    } catch {
+      closeSocket(ws, code, reason);
+    } finally {
+      this.broadcast({ t: "leave", sid: self.sid }, ws);
     }
-    this.broadcast({ t: "leave", sid: self.sid }, ws);
   }
 
   /** Sends to everyone else whose pass is still good. */
@@ -332,6 +329,21 @@ export class PresenceRoom extends DurableObject<Env> {
       }
     }
   }
+}
+
+export function closeSocket(
+  ws: Pick<WebSocket, "readyState" | "close">,
+  code: number,
+  reason?: string,
+): void {
+  const { readyState } = ws;
+  if (
+    readyState === WebSocket.READY_STATE_CLOSING ||
+    readyState === WebSocket.READY_STATE_CLOSED
+  ) {
+    return;
+  }
+  ws.close(code, reason);
 }
 
 function attachmentOf(ws: WebSocket): Attachment | null {
