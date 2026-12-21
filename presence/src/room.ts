@@ -223,9 +223,8 @@ export class PresenceRoom extends DurableObject<Env> {
       ws.serializeAttachment(null);
       this.broadcast({ t: "leave", sid: self.sid }, ws);
     }
-    // A client's close arrives here as CLOSING, and this close is the reply
-    // that completes it. Only a socket the room closed itself is CLOSED.
-    if (ws.readyState === WebSocket.READY_STATE_CLOSED) return;
+    const clientAwaitsReply = ws.readyState !== WebSocket.READY_STATE_CLOSED;
+    if (!clientAwaitsReply) return;
     // 1005 and 1006 are reserved codes that can't be sent back.
     ws.close(code === 1005 || code === 1006 ? 1000 : code, "Closed");
   }
