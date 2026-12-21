@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icarus/config/local_ops.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/providers/agent_provider.dart';
@@ -61,14 +60,12 @@ void main() {
 
   setUp(() async {
     await openUnitHive();
-    LocalOps.asked = true;
     container = fresh();
     await container
         .read(appPreferencesProvider.notifier)
         .setAutosaveEnabled(false);
   });
   tearDown(() async {
-    LocalOps.asked = false;
     container.read(strategyProvider.notifier).cancelPendingSave();
     container.dispose();
     await closeUnitHive();

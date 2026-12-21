@@ -75,9 +75,11 @@ void main() {
 
   ActionProvider actions() => container.read(actionProvider.notifier);
   int history() => container.read(actionProvider).length;
-  StrategyData stored(String id) => const LocalLibrary().storedStrategy(id)!;
-  StrategyPage storedPage(String id) => stored(id).pages.singleWhere((page) =>
-      page.id == container.read(strategyPageSessionProvider).activePageId);
+  Future<StrategyData> stored(String id) async =>
+      (await const LocalLibrary().readStrategy(id))!;
+  Future<StrategyPage> storedPage(String id) async =>
+      (await stored(id)).pages.singleWhere((page) =>
+          page.id == container.read(strategyPageSessionProvider).activePageId);
   Future<void> save(String id) =>
       container.read(strategyProvider.notifier).forceSaveNow(id);
 
@@ -102,7 +104,7 @@ void main() {
       expect(history(), steps);
       expect(container.read(textProvider).first.tagColorValue, 0xFF22C55E);
       await save(id);
-      expect(storedPage(id).textData.first.tagColorValue, 0xFF22C55E);
+      expect((await storedPage(id)).textData.first.tagColorValue, 0xFF22C55E);
       actions().undoAction();
       expectEarlierCaptionUndone();
       expect(container.read(textProvider).first.tagColorValue, 0xFF22C55E);
@@ -121,7 +123,7 @@ void main() {
 
       expect(history(), steps);
       await save(id);
-      expect(storedPage(id).imageData.first.tagColorValue, 0xFF22C55E);
+      expect((await storedPage(id)).imageData.first.tagColorValue, 0xFF22C55E);
       actions().undoAction();
       expectEarlierCaptionUndone();
       expect(container.read(placedImageProvider).images.first.tagColorValue,
@@ -141,8 +143,8 @@ void main() {
 
       expect(history(), steps);
       await save(id);
-      expect(storedPage(id).textData.first.size, 300);
-      expect(storedPage(id).textData.first.position, const Offset(250, 150));
+      expect((await storedPage(id)).textData.first.size, 300);
+      expect((await storedPage(id)).textData.first.position, const Offset(250, 150));
       actions().undoAction();
       expectEarlierCaptionUndone();
       expect(container.read(textProvider).first.size, 300);
@@ -162,8 +164,8 @@ void main() {
 
       expect(history(), steps);
       await save(id);
-      expect(storedPage(id).imageData.first.scale, scale);
-      expect(storedPage(id).imageData.first.position, const Offset(330, 270));
+      expect((await storedPage(id)).imageData.first.scale, scale);
+      expect((await storedPage(id)).imageData.first.position, const Offset(330, 270));
       actions().undoAction();
       expectEarlierCaptionUndone();
       expect(container.read(placedImageProvider).images.first.scale, scale);
@@ -183,11 +185,12 @@ void main() {
       expect(history(), steps);
       expect(container.read(mapProvider).isAttack, !before);
       await save(id);
-      expect(storedPage(id).isAttack, !before);
+      expect((await storedPage(id)).isAttack, !before);
+      final shown = (await storedPage(id)).id;
       expect(
-        stored(id)
+        (await stored(id))
             .pages
-            .where((page) => page.id != storedPage(id).id)
+            .where((page) => page.id != shown)
             .single
             .isAttack,
         before,
@@ -211,7 +214,7 @@ void main() {
 
       expect(history(), steps);
       await save(id);
-      expect(storedPage(id).settings.useNeutralTeamColors, !before);
+      expect((await storedPage(id)).settings.useNeutralTeamColors, !before);
       actions().undoAction();
       expectEarlierCaptionUndone();
       expect(container.read(strategySettingsProvider).useNeutralTeamColors,
@@ -226,7 +229,7 @@ void main() {
 
       expect(history(), steps);
       await save(id);
-      expect(stored(id).mapData, MapValue.bind);
+      expect((await stored(id)).mapData, MapValue.bind);
       actions().undoAction();
       expectEarlierCaptionUndone();
       expect(container.read(mapProvider).currentMap, MapValue.bind);
@@ -243,7 +246,7 @@ void main() {
       expect(container.read(mapProvider).currentMap, MapValue.bind);
       expect(history(), steps);
       await save(id);
-      expect(stored(id).mapData, MapValue.bind);
+      expect((await stored(id)).mapData, MapValue.bind);
     });
 
     test(
@@ -256,7 +259,7 @@ void main() {
       strategies.setThemeProfileForCurrentStrategy(
           MapThemeProfilesProvider.immutableValorantProfileId);
       await save(id);
-      expect(stored(id).themeProfileId,
+      expect((await stored(id)).themeProfileId,
           MapThemeProfilesProvider.immutableValorantProfileId);
 
       final palette = MapThemePalette(
@@ -266,18 +269,18 @@ void main() {
       );
       strategies.setThemeOverrideForCurrentStrategy(palette);
       await save(id);
-      expect(stored(id).themeOverridePalette?.baseColorValue, 0xFF101010);
-      expect(stored(id).themeProfileId, isNull);
+      expect((await stored(id)).themeOverridePalette?.baseColorValue, 0xFF101010);
+      expect((await stored(id)).themeProfileId, isNull);
 
       strategies.clearThemeOverrideForCurrentStrategy();
       await save(id);
-      expect(stored(id).themeOverridePalette, isNull);
+      expect((await stored(id)).themeOverridePalette, isNull);
 
       expect(history(), steps);
       actions().undoAction();
       expectEarlierCaptionUndone();
-      expect(stored(id).themeProfileId, isNull);
-      expect(stored(id).themeOverridePalette, isNull);
+      expect((await stored(id)).themeProfileId, isNull);
+      expect((await stored(id)).themeOverridePalette, isNull);
     });
 
     test(
@@ -291,12 +294,12 @@ void main() {
           .renameStrategy(id, 'Renamed in the title');
 
       expect(history(), steps);
-      expect(stored(id).name, 'Renamed in the title');
+      expect((await stored(id)).name, 'Renamed in the title');
       expect(container.read(strategyProvider).strategyName,
           'Renamed in the title');
       actions().undoAction();
       expectEarlierCaptionUndone();
-      expect(stored(id).name, 'Renamed in the title');
+      expect((await stored(id)).name, 'Renamed in the title');
     });
   });
 

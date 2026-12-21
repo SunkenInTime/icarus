@@ -1,21 +1,13 @@
-import 'dart:io';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hive_ce/hive.dart';
 import 'package:icarus/const/agents.dart';
-import 'package:icarus/const/coordinate_system.dart';
-import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/settings.dart';
-import 'package:icarus/hive/hive_registration.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
-import 'package:icarus/providers/user_preferences_provider.dart';
 import 'opens_now_support.dart';
 import 'library_store/unit_harness.dart';
 
@@ -55,29 +47,10 @@ StrategyPage _page(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late Directory tempDir;
   late ProviderContainer container;
 
-  setUpAll(() async {
-    CoordinateSystem(playAreaSize: const Size(1920, 1080));
-    tempDir = await Directory.systemTemp.createTemp('icarus-switch-side');
-    // Opening a local strategy resolves its image storage directory.
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-      const MethodChannel('plugins.flutter.io/path_provider'),
-      (call) async => tempDir.path,
-    );
-    Hive.init(tempDir.path);
-    if (!Hive.isAdapterRegistered(20)) {
-      registerIcarusAdapters(Hive);
-    }
-    await useStoreLibrary();
-    await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
-    await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
-    await Hive.openBox<bool>(HiveBoxNames.favoriteAgentsBox);
-  });
-
   setUp(() async {
+    await openUnitHive();
     const box = storedStrategies;
     await box.put(
       _strategyId,
@@ -91,14 +64,14 @@ void main() {
         pages: [
           // Activating a page first flushes the (empty) editor state into the
           // page that was active before, which defaults to the first page.
-          _page('p1', 0, isAttack: true, withAgent: false),
+          _page('p1', 0, isAttack: false, withAgent: false),
           _page('p2', 1, isAttack: false),
           _page('p3', 2, isAttack: true),
         ],
       ),
     );
 
-    container = ProviderContainer();
+    container = ProviderContainer(overrides: [signedOut]);
     final notifier = container.read(strategyProvider.notifier);
     await notifier.loadFromHive(_strategyId);
     await notifier.setActivePage('p2');
@@ -106,18 +79,12 @@ void main() {
 
   tearDown(() async {
     container.dispose();
-    await storedStrategies.delete(_strategyId);
+    await closeUnitHive();
   });
 
-  tearDownAll(() async {
-    await closeStoreLibraries();
-    await Hive.close();
-    await tempDir.delete(recursive: true);
-  });
-
-  List<StrategyPage> storedPages() {
+  Future<List<StrategyPage>> storedPages() async {
     final pages = [
-      ...storedStrategies.get(_strategyId)!.pages,
+      ...(await savedStrategy(_strategyId)).pages,
     ]..sort((a, b) => a.sortIndex.compareTo(b.sortIndex));
     return pages;
   }
@@ -128,16 +95,16 @@ void main() {
     await container.read(strategyProvider.notifier).switchSide(allPages: true);
 
     expect(container.read(mapProvider).isAttack, isTrue);
-    expect(container.read(strategyProvider).isSaved, isFalse);
+    await editsLanded(container);
     expect(
-      storedPages().map((p) => p.isAttack).toList(),
-      [true, false, true],
-      reason: 'the active page is written on the next save, not here',
+      (await storedPages()).map((p) => p.isAttack),
+      everyElement(isTrue),
+      reason: 'a side switch is saved as it is made',
     );
 
     final notifier = container.read(strategyProvider.notifier);
     await notifier.forceSaveNow(_strategyId);
-    var pages = storedPages();
+    var pages = (await storedPages());
     expect(pages.map((p) => p.isAttack), everyElement(isTrue));
     expect(
       pages.skip(1).map((p) => p.agentData.single.position).toList(),
@@ -145,23 +112,21 @@ void main() {
       reason: 'side is a view choice; canonical placements must not move',
     );
 
-    // Back the other way: the other pages flip in place, the active page
-    // again waits for the save.
     await notifier.switchSide(allPages: true);
     expect(container.read(mapProvider).isAttack, isFalse);
-    pages = storedPages();
-    expect(pages.map((p) => p.isAttack).toList(), [false, true, false]);
+    await editsLanded(container);
+    pages = (await storedPages());
+    expect(pages.map((p) => p.isAttack), everyElement(isFalse));
   });
 
   test('switching side on this page leaves the other pages alone', () async {
     await container.read(strategyProvider.notifier).switchSide(allPages: false);
 
     expect(container.read(mapProvider).isAttack, isTrue);
-    expect(container.read(strategyProvider).isSaved, isFalse);
+    await editsLanded(container);
     expect(
-      storedPages().map((p) => p.isAttack).toList(),
-      [true, false, true],
-      reason: 'the active page is written on the next save, not here',
+      (await storedPages()).map((p) => p.isAttack).toList(),
+      [false, true, true],
     );
   });
 }

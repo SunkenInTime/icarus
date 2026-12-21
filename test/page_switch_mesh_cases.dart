@@ -83,6 +83,7 @@ final class _HeldMesh extends CachingAssetBundle {
 }
 
 void main() {
+  setUp(oldLocalEditorOnly);
   late ProviderContainer container;
   final mesh = _HeldMesh();
 

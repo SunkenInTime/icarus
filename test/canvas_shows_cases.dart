@@ -121,10 +121,13 @@ void main() {
     return strategy;
   }
 
-  StrategyData saved(String id) => const LocalLibrary().storedStrategy(id)!;
+  Future<StrategyData> saved(String id) => savedStrategy(id);
 
-  List<String> agentsSaved(String strategyId, String pageId) => [
-        for (final agent in saved(strategyId)
+  Future<int> editedAt(String id) async =>
+      (await saved(id)).lastEdited.millisecondsSinceEpoch;
+
+  Future<List<String>> agentsSaved(String strategyId, String pageId) async => [
+        for (final agent in (await saved(strategyId))
             .pages
             .firstWhere((page) => page.id == pageId)
             .agentData)
@@ -169,17 +172,17 @@ void main() {
         ));
     await editor().setActivePage(a.pages[1].id);
     expectShowsActivePage('a page switch');
-    expect(agentsSaved(a.id, a.pages[0].id), contains('added-on-p0'));
+    expect(await agentsSaved(a.id, a.pages[0].id), contains('added-on-p0'));
     await editor().setActivePageAnimated(a.pages[2].id);
     expectShowsActivePage('an animated page switch');
-    expect(agentsSaved(a.id, a.pages[1].id),
+    expect(await agentsSaved(a.id, a.pages[1].id),
         [for (final agent in a.pages[1].agentData) agent.id]);
     await editor().addPage();
     expectShowsActivePage('adding a page');
     final onScreenBeforeMove = activePage();
     final orderBeforeMove = [
       for (final page
-          in saved(a.id).pages.toList()
+          in (await saved(a.id)).pages.toList()
             ..sort((x, y) => x.sortIndex.compareTo(y.sortIndex)))
         page.id,
     ];
@@ -187,7 +190,7 @@ void main() {
     expect(
       [
         for (final page
-            in saved(a.id).pages.toList()
+            in (await saved(a.id)).pages.toList()
               ..sort((x, y) => x.sortIndex.compareTo(y.sortIndex)))
           page.id,
       ],
@@ -195,20 +198,20 @@ void main() {
     );
     expect(activePage(), onScreenBeforeMove);
     expectShowsActivePage('moving a page');
-    expect(agentsOnCanvas(), agentsSaved(a.id, activePage()!));
+    expect(agentsOnCanvas(), await agentsSaved(a.id, activePage()!));
     final active = activePage()!;
     final onScreen = agentsOnCanvas();
     expect(await editor().deletePage(active), isA<PageDeleted>());
     expectShowsActivePage('deleting the page on screen');
-    expect(saved(a.id).pages.any((page) => page.id == active), isFalse);
-    expect(agentsOnCanvas(), agentsSaved(a.id, activePage()!));
+    expect((await saved(a.id)).pages.any((page) => page.id == active), isFalse);
+    expect(agentsOnCanvas(), await agentsSaved(a.id, activePage()!));
     expect(onScreen, isNotEmpty);
     await editor().saveToHive(a.id);
     expectShowsActivePage('a save');
-    expect(agentsSaved(a.id, a.pages[0].id), contains('added-on-p0'));
+    expect(await agentsSaved(a.id, a.pages[0].id), contains('added-on-p0'));
     expect(await editor().loadFromHive(b.id), isTrue);
     expectShowsActivePage('opening another strategy');
-    expect(agentsOnCanvas(), agentsSaved(b.id, b.pages[0].id));
+    expect(agentsOnCanvas(), await agentsSaved(b.id, b.pages[0].id));
   });
 
   test(
@@ -218,7 +221,7 @@ void main() {
     final a = stored('whole-a');
     final b = stored('whole-b');
     expect(await editor().loadFromHive(a.id), isTrue);
-    final before = agentsSaved(a.id, a.pages[0].id);
+    final before = await agentsSaved(a.id, a.pages[0].id);
 
     final hold = gate.holdNext();
     final opening = editor().loadFromHive(b.id);
@@ -227,12 +230,12 @@ void main() {
     expect(agentsOnCanvas(), before);
     expectShows(a.id, a.pages[0].id, 'the open began');
     await editor().saveToHive(a.id);
-    expect(agentsSaved(a.id, a.pages[0].id), before);
+    expect(await agentsSaved(a.id, a.pages[0].id), before);
     hold.released.complete();
     expect(await opening, isTrue);
 
     expectShowsActivePage('the open');
-    expect(agentsOnCanvas(), agentsSaved(b.id, b.pages[0].id));
+    expect(agentsOnCanvas(), await agentsSaved(b.id, b.pages[0].id));
   });
 
   test(
@@ -241,7 +244,7 @@ void main() {
     final a = stored('click-a');
     final b = stored('click-b');
     expect(await editor().loadFromHive(a.id), isTrue);
-    final before = saved(a.id).lastEdited;
+    final before = await editedAt(a.id);
 
     final hold = gate.holdNext();
     final opening = editor().loadFromHive(b.id);
@@ -251,7 +254,7 @@ void main() {
     hold.released.complete();
     expect(await opening, isTrue);
 
-    expect(saved(a.id).lastEdited, before);
+    expect(await editedAt(a.id), before);
     expect(activePage(), b.pages[0].id);
     await editor().selectPage(b.pages[1].id);
     expect(activePage(), b.pages[1].id, reason: 'clicks work once it opened');
@@ -263,7 +266,7 @@ void main() {
     final a = stored('failed-a');
     final b = stored('failed-b');
     expect(await editor().loadFromHive(a.id), isTrue);
-    final before = agentsSaved(a.id, a.pages[0].id);
+    final before = await agentsSaved(a.id, a.pages[0].id);
 
     final hold = gate.holdNext(fails: true);
     final opening = editor().loadFromHive(b.id);
@@ -277,7 +280,7 @@ void main() {
     expect(editor().isOpening, isFalse);
     await editor().selectPage(a.pages[1].id);
     expect(activePage(), a.pages[1].id);
-    expect(agentsSaved(a.id, a.pages[0].id), before);
+    expect(await agentsSaved(a.id, a.pages[0].id), before);
   });
 
   test(
@@ -335,10 +338,10 @@ void main() {
     await holdC.reached.future;
 
     expect(editor().isOpening, isTrue);
-    final before = saved(a.id).lastEdited;
+    final before = await editedAt(a.id);
     await editor().selectPage(a.pages[1].id);
     expect(activePage(), a.pages[0].id);
-    expect(saved(a.id).lastEdited, before);
+    expect(await editedAt(a.id), before);
     holdC.released.complete();
     expect(await openingC, isTrue);
 
@@ -380,7 +383,7 @@ void main() {
     final a = stored('close-a');
     final b = stored('close-b');
     expect(await editor().loadFromHive(a.id), isTrue);
-    final before = agentsSaved(a.id, a.pages[0].id);
+    final before = await agentsSaved(a.id, a.pages[0].id);
 
     final hold = gate.holdNext();
     final opening = editor().loadFromHive(b.id);
@@ -391,16 +394,17 @@ void main() {
     expect(await opening, isFalse);
     expect(container.read(strategyProvider).strategyId, isNull);
     expect(editor().isOpening, isFalse);
-    expect(agentsSaved(a.id, a.pages[0].id), before);
+    expect(await agentsSaved(a.id, a.pages[0].id), before);
   });
 
   test(
       'a strategy whose record is gone by the time it becomes open is left '
       'open over an empty canvas that nothing can be saved from', () async {
+    oldLocalEditorOnly();
     final a = stored('gone-a');
     final b = stored('gone-b');
     expect(await editor().loadFromHive(a.id), isTrue);
-    final before = saved(a.id).lastEdited;
+    final before = await editedAt(a.id);
 
     final hold = gate.holdNext();
     final opening = editor().loadFromHive(b.id);
@@ -414,7 +418,7 @@ void main() {
     expect(agentsOnCanvas(), isEmpty);
     await editor().saveToHive(b.id);
     expect(const LocalLibrary().storedStrategy(b.id), isNull);
-    expect(saved(a.id).lastEdited, before);
+    expect(await editedAt(a.id), before);
   });
 
   test(
@@ -422,8 +426,8 @@ void main() {
       'what it held', () async {
     final a = stored('fast-a', pages: 3);
     expect(await editor().loadFromHive(a.id), isTrue);
-    final p0 = agentsSaved(a.id, a.pages[0].id);
-    final p1 = agentsSaved(a.id, a.pages[1].id);
+    final p0 = await agentsSaved(a.id, a.pages[0].id);
+    final p1 = await agentsSaved(a.id, a.pages[1].id);
 
     final first = editor().selectPage(a.pages[1].id);
     final second = editor().selectPage(a.pages[2].id);
@@ -432,13 +436,14 @@ void main() {
 
     expect(activePage(), a.pages[2].id);
     expectShowsActivePage('two quick clicks');
-    expect(agentsSaved(a.id, a.pages[0].id), p0);
-    expect(agentsSaved(a.id, a.pages[1].id), p1);
+    expect(await agentsSaved(a.id, a.pages[0].id), p0);
+    expect(await agentsSaved(a.id, a.pages[1].id), p1);
   });
 
   test(
       'a Save that a map change and a page click overtake does not put the '
       'old map back', () async {
+    oldLocalEditorOnly();
     final a = stored('overtaken-save');
     await storedStrategies.put(a.id, a.copyWith(mapData: MapValue.haven));
     expect(await editor().loadFromHive(a.id), isTrue);
@@ -452,7 +457,7 @@ void main() {
     await switching;
 
     expect(container.read(mapProvider).currentMap, MapValue.lotus);
-    expect(saved(a.id).mapData, MapValue.lotus);
+    expect((await saved(a.id)).mapData, MapValue.lotus);
   });
 
   test(
@@ -464,7 +469,7 @@ void main() {
     await box.put(a.id, a.copyWith(mapData: MapValue.haven));
     await box.put(b.id, b.copyWith(mapData: MapValue.lotus));
     expect(await editor().loadFromHive(a.id), isTrue);
-    final before = saved(b.id);
+    final before = (await saved(b.id));
 
     final hold = gate.holdNext(passFirst: 1);
     final opening = editor().loadFromHive(b.id);
@@ -478,7 +483,7 @@ void main() {
     expect(await opening, isTrue);
     await applying;
 
-    final after = saved(b.id);
+    final after = (await saved(b.id));
     expect(container.read(strategyProvider).strategyId, b.id);
     expect(after.mapData, MapValue.lotus);
     expect(after.themeProfileId, before.themeProfileId);
@@ -491,22 +496,26 @@ void main() {
   test(
       'a Save asked for a strategy that is no longer open writes nothing to '
       'it, and fails loudly when there is unsaved work', () async {
+    oldLocalEditorOnly();
     final a = stored('stale-a', optionals: Optionals.unset);
     final b = stored('stale-b');
     expect(a.mapData, isNot(b.mapData));
     expect(await editor().loadFromHive(a.id), isTrue);
     expect(await editor().loadFromHive(b.id), isTrue);
-    final before = saved(a.id);
+    final before = (await saved(a.id));
 
     await editor().saveToHive(a.id);
     container.read(mapProvider.notifier).fromHive(MapValue.haven, true);
     editor().setUnsaved();
     await expectLater(editor().saveToHive(a.id), throwsStateError);
 
-    final after = saved(a.id);
+    final after = (await saved(a.id));
     expect(after.mapData, before.mapData);
     expect(after.themeProfileId, before.themeProfileId);
-    expect(after.lastEdited, before.lastEdited);
+    expect(
+      after.lastEdited.millisecondsSinceEpoch,
+      before.lastEdited.millisecondsSinceEpoch,
+    );
     expect(
       [for (final page in after.pages) page.agentData.length],
       [for (final page in before.pages) page.agentData.length],
@@ -516,13 +525,14 @@ void main() {
   test(
       'a Save of one strategy that resumes after another has opened writes '
       'nothing of the other into it', () async {
+    oldLocalEditorOnly();
     const box = storedStrategies;
     final a = stored('resumed-a');
     final b = stored('resumed-b', optionals: Optionals.unset);
     await box.put(a.id, a.copyWith(mapData: MapValue.haven));
     await box.put(b.id, b.copyWith(mapData: MapValue.lotus));
-    expect(saved(a.id).themeProfileId, isNotNull);
-    expect(saved(b.id).themeProfileId, isNull);
+    expect((await saved(a.id)).themeProfileId, isNotNull);
+    expect((await saved(b.id)).themeProfileId, isNull);
     expect(await editor().loadFromHive(a.id), isTrue);
     container.read(agentProvider.notifier).addAgent(PlacedAgent(
           type: AgentType.jett,
@@ -538,8 +548,8 @@ void main() {
     await ahead;
     await saving;
 
-    expect(saved(a.id).mapData, MapValue.haven);
-    expect(saved(a.id).themeProfileId, isNotNull);
+    expect((await saved(a.id)).mapData, MapValue.haven);
+    expect((await saved(a.id)).themeProfileId, isNotNull);
     expect(await editor().loadFromHive(a.id), isTrue);
     expect(agentsOnCanvas(), onA);
     expect(container.read(mapProvider).currentMap, MapValue.haven);
@@ -548,9 +558,10 @@ void main() {
   test(
       'a strategy closed while its Save writes the page keeps its saved '
       'theme', () async {
+    oldLocalEditorOnly();
     const box = storedStrategies;
     final a = stored('closed-while-saving');
-    expect(saved(a.id).themeProfileId, 'profile-custom');
+    expect((await saved(a.id)).themeProfileId, 'profile-custom');
     expect(await editor().loadFromHive(a.id), isTrue);
     editor().setUnsaved();
 
@@ -560,18 +571,17 @@ void main() {
     await ahead;
     await saving.then((_) {}, onError: (Object _) {});
 
-    expect(saved(a.id).themeProfileId, 'profile-custom');
-    expect(saved(a.id).themeOverridePalette, isNotNull);
+    expect((await saved(a.id)).themeProfileId, 'profile-custom');
+    expect((await saved(a.id)).themeOverridePalette, isNotNull);
     expect(canvas(), isA<ShowsNothing>());
   });
 
   group('with the canvas not showing the page on screen', () {
-    String fingerprint(String id) {
-      final strategy = saved(id);
+    Future<List<String>> fingerprint(String id) async {
+      final strategy = await saved(id);
       return [
-        strategy.mapData,
-        strategy.themeProfileId,
-        strategy.lastEdited,
+        '${strategy.mapData} ${strategy.themeProfileId} '
+            '${strategy.lastEdited.millisecondsSinceEpoch}',
         for (final page in strategy.pages)
           [
             page.id,
@@ -579,13 +589,13 @@ void main() {
             page.settings.toJson(),
             [for (final agent in page.agentData) agent.id],
             [for (final link in page.lineUpGraph.links) link.id],
-          ],
-      ].toString();
+          ].toString(),
+      ];
     }
 
     final writers = <String, Future<Object?> Function(StrategyProvider)>{
       'a page click': (editor) => editor.selectPage('writer-p1'),
-      'a Save': (editor) => editor.saveToHive('writer'),
+      'a Save': (editor) => editor.forceSaveNow('writer'),
       'copying an item to the next page': (editor) =>
           editor.copyPlacedWidgetToAdjacentPage(
             widgetId: 'edited-here',
@@ -631,7 +641,8 @@ void main() {
               id: 'edited-here',
             ));
         editor().setUnsaved();
-        final before = fingerprint('writer');
+        await editsLanded(container);
+        final before = await fingerprint('writer');
 
         container.read(canvasShowsProvider.notifier).emptied();
         await write(editor()).then<Object?>(
@@ -639,8 +650,18 @@ void main() {
           onError: (Object error) => error is StateError ? error : throw error,
         );
 
-        expect(fingerprint('writer'), before);
-        expect(activePage(), 'writer-p0');
+        final after = await fingerprint('writer');
+        if (step == 'adding a page') {
+          expect(
+            after.where((page) => page.startsWith('[writer-p')),
+            before.skip(1),
+          );
+        } else {
+          expect(after, before);
+        }
+        if (step != 'a page click' && step != 'adding a page') {
+          expect(activePage(), 'writer-p0');
+        }
       });
     }
   });

@@ -72,6 +72,7 @@ StrategyPage _first(String id) {
 }
 
 void main() {
+  setUp(oldLocalEditorOnly);
   TestWidgetsFlutterBinding.ensureInitialized();
   late ProviderContainer container;
   setUpAll(() {

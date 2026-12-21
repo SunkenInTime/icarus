@@ -29,7 +29,7 @@ import 'package:icarus/strategy/strategy_page_models.dart';
 
 import 'replay_test_support.dart';
 import 'library_store/unit_harness.dart'
-    show closeStoreLibraries, storedStrategies, useStoreLibrary;
+    show closeStoreLibraries, savedStrategy, storedStrategies, useStoreLibrary;
 
 ReplayFrame frame({Offset position = const Offset(500, 500)}) => ReplayFrame(
       timeMs: 1000,
@@ -80,7 +80,7 @@ void main() {
       await session.capture(frame(), pageName: 'Round 1 · 0:10');
       await session.capture(frame(), pageName: 'Round 1 · 0:20');
 
-      final strategy = box.values.single;
+      final strategy = await savedStrategy(box.keys.single);
       expect(strategy.name, 'Sunset replay');
       expect(strategy.mapData, MapValue.sunset);
       expect(strategy.pages.map((page) => page.name),
@@ -112,7 +112,11 @@ void main() {
       );
 
       expect(
-        box.values.single.pages.single.utilityData.map((row) => row.mapDoor),
+        (await savedStrategy(box.keys.single))
+            .pages
+            .single
+            .utilityData
+            .map((row) => row.mapDoor),
         ['lotus-c'],
       );
     });
@@ -196,7 +200,8 @@ void main() {
 
       await capture().capture(playback.freshFrame(), pageName: 'watching');
 
-      final agents = box.values.single.pages.single.agentData;
+      final agents =
+          (await savedStrategy(box.keys.single)).pages.single.agentData;
       expect(agents, hasLength(2));
       expect(
         agents.whereType<PlacedViewConeAgent>().map((agent) => agent.id),

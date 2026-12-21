@@ -255,6 +255,7 @@ Finder _leaveButton() => find.byWidgetPredicate(
     (widget) => widget.runtimeType.toString() == '_LeaveButton');
 
 void mainForShard(int shard, int shards) {
+  setUp(oldLocalEditorOnly);
   var index = 0;
   void testOnScreen(String description, WidgetTesterCallback body) {
     if (index++ % shards != shard) return;

@@ -105,10 +105,10 @@ stay the canonical JSON the server and .ica files already hold.
   another page gets a copy id. This was behind a switch (`LocalOps`) through
   steps 3 to 7 and is on for everyone since step 8. The old local editor is
   still in the code until step 9 deletes it: a driver build started with
-  `ICARUS_LOCAL_OPS=0` runs it, and the app's tests run it unless a test
-  turns the switch on (`test/flutter_test_config.dart`), because most of them
-  read the saved strategy from the copy the library no longer holds for a
-  strategy that is open. "With that switch on" below means always, in a
+  `ICARUS_LOCAL_OPS=0` runs it, and so does a test that calls
+  `oldLocalEditorOnly()`. Those are the tests of the old editor's own saving
+  and the on-screen editor tests, whose pumping is tuned to it; every other
+  test runs the store editor. "With that switch on" below means always, in a
   shipped build.
 - With that switch on, a strategy that has an item id on more than one place
   (the old Add page and "copy to next page" kept the id) has its ids made one
