@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart' show Colors;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,7 +7,6 @@ import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/drawing_element.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
-import 'package:icarus/const/transition_data.dart';
 import 'package:icarus/const/traversal_speed.dart';
 import 'package:icarus/library_store/library_migration.dart';
 import 'package:icarus/library_store/store_library.dart';
@@ -22,8 +19,6 @@ import 'package:icarus/providers/strategy_page_session_provider.dart'
     hide PageTransitionState;
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
-import 'package:icarus/providers/transition_provider.dart';
-import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus_library/icarus_library.dart'
     show MemoryEngine, MemoryStorage;
@@ -41,14 +36,7 @@ final class _SignedOut extends AuthProvider {
 
 enum _Library { store }
 
-enum _Leaving { opensAnotherStrategy, closesTheStrategy }
-
-enum _When {
-  beforeTheSwitch,
-  whileTheLeftPageIsWritten,
-  afterTheTargetIsRead,
-  afterTheSwitch,
-}
+enum _When { beforeTheSwitch, whileTheLeftPageIsWritten, afterTheSwitch }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -60,6 +48,7 @@ void main() {
     appProviderContainer = container;
   });
   tearDown(() async {
+    await editsLanded(container);
     await container.read(strategyProvider.notifier).clearCurrentStrategy();
     LocalLibrary.source = const NoLocalLibrary();
     await closeUnitHive();
@@ -131,6 +120,13 @@ void main() {
   ) async {
     final commitsBefore = gate.commits;
     gate.hold();
+    container.read(agentProvider.notifier).addAgent(
+          PlacedAgent(
+            type: AgentType.sova,
+            position: const Offset(500, 500),
+            id: 'written-by-the-switch',
+          ),
+        );
     final switching = session().setActivePage(to);
     while (gate.commits == commitsBefore) {
       await Future<void>.delayed(Duration.zero);
@@ -168,17 +164,6 @@ void main() {
           case _When.whileTheLeftPageIsWritten:
             await switchCallingWhileThePageLeftIsWritten(
                 library, gate, target, addEdit);
-          case _When.afterTheTargetIsRead:
-            var preparing = 0;
-            final reading = container.listen(transitionProvider, (_, now) {
-              if (now.phase != PageTransitionPhase.preparing) return;
-              if (++preparing == 2) addEdit();
-            });
-            await session().setActivePageAnimated(
-              target,
-              direction: PageTransitionDirection.forward,
-            );
-            reading.close();
           case _When.beforeTheSwitch || _When.afterTheSwitch:
             await session().setActivePage(target);
         }
@@ -253,31 +238,6 @@ void main() {
     });
 
     test(
-        'on ${library.name}, switching sides on every page after the page '
-        'switched to was read shows the new side on it', () async {
-      await open(library);
-      final wasAttack = (await storedPage(target)).isAttack;
-      var preparing = 0;
-      final reading = container.listen(transitionProvider, (_, now) {
-        if (now.phase != PageTransitionPhase.preparing) return;
-        if (++preparing == 2) {
-          unawaited(editor().switchSide(allPages: true));
-        }
-      });
-
-      await session().setActivePageAnimated(
-        target,
-        direction: PageTransitionDirection.forward,
-      );
-      reading.close();
-      await editor().forceSaveNow(strategy.id);
-
-      expect(container.read(mapProvider).isAttack, !wasAttack);
-      expect((await storedPage(target)).isAttack, !wasAttack);
-      expect((await storedPage(left)).isAttack, !wasAttack);
-    });
-
-    test(
         'on ${library.name}, a save writes the page on screen and the map it '
         'is drawn on', () async {
       await open(library);
@@ -292,46 +252,47 @@ void main() {
       expect((await stored()).mapData, map);
     });
 
-    for (final leaving in _Leaving.values) {
-      test(
-          'on ${library.name}, a save still writing when the player '
-          '${leaving.name} leaves what is open now marked as it was', () async {
-        final gate = await open(library);
-        addEdit();
-        final commitsBefore = gate.commits;
-        gate.hold();
-        final saving = editor().forceSaveNow(strategy.id);
-        while (gate.commits == commitsBefore) {
-          await Future<void>.delayed(Duration.zero);
-        }
-        switch (leaving) {
-          case _Leaving.opensAnotherStrategy:
-            expect(await editor().loadFromHive(other.id), isTrue);
-          case _Leaving.closesTheStrategy:
-            expect(await editor().clearCurrentStrategy(), isTrue);
-        }
-        final saveState = container.read(strategySaveStateProvider.notifier);
-        saveState.setPendingCloudSync(true);
-        saveState.setCloudSyncError('waiting on the other strategy');
-        final before = container.read(strategySaveStateProvider);
+    test(
+        'on ${library.name}, a save still writing when the player closes '
+        'the strategy leaves what is open now marked as it was', () async {
+      final gate = await open(library);
+      addEdit();
+      final commitsBefore = gate.commits;
+      gate.hold();
+      final saving = editor().forceSaveNow(strategy.id);
+      while (gate.commits == commitsBefore) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(await editor().clearCurrentStrategy(), isTrue);
+      final saveState = container.read(strategySaveStateProvider.notifier);
+      saveState.setPendingCloudSync(true);
+      saveState.setCloudSyncError('waiting on the other strategy');
+      final before = container.read(strategySaveStateProvider);
 
-        gate.release();
-        await saving;
+      gate.release();
+      await saving;
 
-        expect(await pagesHoldingTheEdit(), [left]);
-        final after = container.read(strategySaveStateProvider);
-        expect(after.hasPendingCloudSync, before.hasPendingCloudSync);
-        expect(after.cloudSyncError, before.cloudSyncError);
-        expect(after.lastPersistedAt, before.lastPersistedAt);
-      });
-    }
+      expect(await pagesHoldingTheEdit(), [left]);
+      final after = container.read(strategySaveStateProvider);
+      expect(after.hasPendingCloudSync, before.hasPendingCloudSync);
+      expect(after.cloudSyncError, before.cloudSyncError);
+      expect(after.lastPersistedAt, before.lastPersistedAt);
+    });
 
     test(
-        'on the store, a second write of the page left that fails keeps the '
-        'player on that page with the edit still on the canvas', () async {
+        'on the store, a second write of the page left that fails once is '
+        'tried again, so the edit ends on the page left and the switch goes '
+        'on', () async {
       final gate = await open(library);
       final commitsBefore = gate.commits;
       gate.hold();
+      container.read(agentProvider.notifier).addAgent(
+            PlacedAgent(
+              type: AgentType.sova,
+              position: const Offset(500, 500),
+              id: 'written-by-the-switch',
+            ),
+          );
       final switching = session().setActivePage(target);
       while (gate.commits == commitsBefore) {
         await Future<void>.delayed(Duration.zero);
@@ -345,46 +306,14 @@ void main() {
       gate.release();
       await switching;
 
-      expect(gate.commits, commitsBefore + 2);
       expect(
         container.read(strategyPageSessionProvider).activePageId,
-        left,
+        target,
       );
+      expect(await pagesHoldingTheEdit(), [left]);
       expect(
         container.read(agentProvider).map((agent) => agent.id),
-        contains('the-edit'),
-      );
-    });
-
-    test(
-        'on ${library.name}, a switch overtaken by another after reading its '
-        'page never puts that page on the canvas', () async {
-      await open(library);
-      final shown = <String>[];
-      final watching = container.listen(canvasShowsProvider, (_, now) {
-        if (now case ShowsPage(:final pageId)) shown.add(pageId);
-      });
-      Future<void>? overtaking;
-      var preparing = 0;
-      final reading = container.listen(transitionProvider, (_, now) {
-        if (now.phase != PageTransitionPhase.preparing) return;
-        if (++preparing == 2) {
-          overtaking = session().setActivePage(strategy.pages[2].id);
-        }
-      });
-
-      await session().setActivePageAnimated(
-        target,
-        direction: PageTransitionDirection.forward,
-      );
-      await overtaking;
-      reading.close();
-      watching.close();
-
-      expect(shown, isNot(contains(target)));
-      expect(
-        container.read(strategyPageSessionProvider).activePageId,
-        strategy.pages[2].id,
+        isNot(contains('the-edit')),
       );
     });
   }

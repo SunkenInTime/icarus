@@ -1,17 +1,13 @@
 import 'package:uuid/uuid.dart';
 
-/// Ids of placed items copied to another page of a cloud strategy.
+/// Ids of placed items copied to another page.
 ///
-/// A local strategy keeps a copied item's id: each page holds its own list,
-/// and the page transition pairs the two by id, so the item glides from one
-/// page to the next. The server keeps one row per item id, so a cloud copy
-/// needs an id of its own. It gets `<root>~cp1~<uuid>`: the root is the id
-/// of the item first copied, and a copy of a copy keeps that root, so ids
-/// never nest. The transition pairs items by root when their ids differ.
-///
-/// A copied lineup and its spots get these ids on local strategies too: a
-/// cloud lineup group needs an id no other group in the strategy has, and
-/// one rule for both keeps a copied lineup the same wherever it lives.
+/// The store and the server keep one row per item id, so a copy needs an id
+/// of its own. It gets `<root>~cp1~<uuid>`: the root is the id of the item
+/// first copied, and a copy of a copy keeps that root, so ids never nest.
+/// The page transition pairs items by root when their ids differ, so the
+/// item still glides from one page to the next. A copied lineup and its
+/// spots get these ids too.
 ///
 /// Storage, ops, edits, deletes and undo use the full id. The root is only
 /// read to pair items across pages and to see whether a page already has one.

@@ -172,7 +172,7 @@ void main() {
     await tester.pump();
     expect(phase(), PageTransitionPhase.animating);
     expect(
-      container.read(transitionProvider).agentPaths['the-agent']?.points,
+      container.read(transitionProvider).agentPaths.values.single.points,
       hasLength(2),
     );
     await tester.pump(const Duration(seconds: 1));
@@ -230,7 +230,7 @@ void main() {
       await tester.pump();
       expect(phase(), PageTransitionPhase.animating);
       expect(
-        container.read(transitionProvider).agentPaths['the-agent']?.points,
+        container.read(transitionProvider).agentPaths.values.single.points,
         hasLength(2),
       );
       expect(mesh.meshReads, hasLength(2), reason: 'the switch loads it again');
