@@ -65,6 +65,7 @@ final class _WritesOfTheStrategy {
 }
 
 void main() {
+  setUp(oldLocalEditorOnly);
   TestWidgetsFlutterBinding.ensureInitialized();
   late ProviderContainer container;
   setUpAll(() {

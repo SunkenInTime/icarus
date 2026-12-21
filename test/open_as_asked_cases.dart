@@ -208,8 +208,7 @@ void main() {
       expect(container.read(strategySaveStateProvider).isDirty, isTrue);
       await strategies.forceSaveNow('opened-since');
       expect(
-        storedStrategies
-            .get('opened-since')!
+        (await savedStrategy('opened-since'))
             .pages
             .expand((page) => page.agentData)
             .map((agent) => agent.id),

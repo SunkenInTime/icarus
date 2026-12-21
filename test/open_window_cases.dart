@@ -9,7 +9,6 @@ import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
-import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus/strategy/open_seen.dart';
 
 import 'library_rows/generated_strategies.dart';
@@ -87,9 +86,8 @@ void main() {
     return strategy;
   }
 
-  List<String> agentsSaved(String strategyId, String pageId) => [
-        for (final agent in const LocalLibrary()
-            .storedStrategy(strategyId)!
+  Future<List<String>> agentsSaved(String strategyId, String pageId) async => [
+        for (final agent in (await savedStrategy(strategyId))
             .pages
             .firstWhere((page) => page.id == pageId)
             .agentData)
@@ -103,7 +101,7 @@ void main() {
     final b = stored('window-b');
     final editor = container.read(strategyProvider.notifier);
     expect(await editor.loadFromHive(a.id), isTrue);
-    final before = agentsSaved(a.id, a.pages[0].id);
+    final before = await agentsSaved(a.id, a.pages[0].id);
     expect(before, isNotEmpty);
 
     final held = gate.holdNext();
@@ -115,7 +113,7 @@ void main() {
     await opening;
     await switching;
 
-    expect(agentsSaved(a.id, a.pages[0].id), before);
+    expect(await agentsSaved(a.id, a.pages[0].id), before);
     expect(container.read(strategyProvider).strategyId, b.id);
     expect(container.read(strategyPageSessionProvider).activePageId,
         b.pages[0].id);

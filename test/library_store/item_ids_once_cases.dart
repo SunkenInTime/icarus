@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icarus/config/local_ops.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/page_copy_id.dart';
@@ -311,13 +310,11 @@ void main() {
 
     setUp(() async {
       await openUnitHive();
-      LocalOps.asked = true;
       container = appProviderContainer = ProviderContainer(
         overrides: [authProvider.overrideWith(_SignedOut.new)],
       );
     });
     tearDown(() async {
-      LocalOps.asked = false;
       container.read(strategyProvider.notifier).cancelPendingSave();
       container.dispose();
       await closeUnitHive();

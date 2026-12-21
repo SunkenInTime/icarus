@@ -8,6 +8,9 @@ import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/domain/folder.dart';
 import 'package:icarus/hive/hive_registration.dart';
+import 'package:icarus/config/local_ops.dart';
+import 'package:icarus/strategy/strategy_page_source.dart';
+import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/strategy/strategy_migrator.dart';
@@ -130,6 +133,29 @@ Future<Directory> openUnitHive() async {
   return directory;
 }
 
+final class SignedOut extends AuthProvider {
+  @override
+  AppAuthState build() => AppAuthState.fromSession(null);
+}
+
+final signedOut = authProvider.overrideWith(SignedOut.new);
+
+void oldLocalEditorOnly() {
+  final was = LocalOps.asked;
+  LocalOps.asked = false;
+  addTearDown(() => LocalOps.asked = was);
+}
+
+Future<void> editsLanded(ProviderContainer container) async {
+  final harness = UnitHarness.of(container);
+  await harness.settle();
+  await container.read(storeOwnedProvider.notifier).turnsDone();
+  await harness.settle();
+}
+
+Future<StrategyData> savedStrategy(String id) async =>
+    (await const LocalLibrary().readStrategy(id))!;
+
 const storedStrategies = StoredStrategies();
 const storedFolders = StoredFolders();
 
@@ -144,7 +170,13 @@ final class StoredStrategies {
 
   Iterable<StrategyData> get values => _library.storedStrategies;
 
-  Iterable<String> get keys => values.map((strategy) => strategy.id);
+  Iterable<String> get keys => {
+        ...values.map((strategy) => strategy.id),
+        ...switch (LocalLibrary.source) {
+          LibraryInStore(:final library) => library.summaries.ids,
+          LibraryNotOpened() || NoLocalLibrary() => const <String>[],
+        },
+      };
 
   int get length => values.length;
 

@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icarus/config/local_ops.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/maps.dart';
@@ -76,14 +75,12 @@ void main() {
 
   setUp(() async {
     await openUnitHive();
-    LocalOps.asked = true;
     container = ProviderContainer(
       overrides: [authProvider.overrideWith(_SignedOut.new)],
     );
     appProviderContainer = container;
   });
   tearDown(() async {
-    LocalOps.asked = false;
     container.dispose();
     await closeUnitHive();
   });
