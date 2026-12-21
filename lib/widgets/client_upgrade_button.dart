@@ -101,7 +101,6 @@ class _ReloadButtonState extends ConsumerState<_ReloadButton> {
       );
       if (answer is! Leave) break;
       if (answer.seen.isNow(strategies.askedByTheUserNow())) {
-        strategies.cancelPendingSave();
         widget.onReload();
         break;
       }

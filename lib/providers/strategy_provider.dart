@@ -1,19 +1,15 @@
 import 'dart:async';
-import 'dart:developer';
 import 'dart:io';
 import 'dart:math' show max;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:icarus/strategy/cloud_page_rows.dart' show restackedIds;
-import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/providers/collab/move_to_cloud_provider.dart';
 import 'package:icarus/config/platform_policy.dart';
 import 'package:icarus/const/page_copy_id.dart';
-import 'package:icarus/const/sort_index_order.dart';
 import 'package:icarus/const/transition_data.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/line_provider.dart';
-import 'package:icarus/const/lineup_group_order.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/providers/image_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,7 +22,6 @@ import 'package:icarus/strategy/local_unused_images.dart';
 import 'package:icarus/strategy/open_attempt.dart';
 import 'package:icarus/strategy/autosave_before_exit.dart';
 import 'package:icarus/strategy/open_seen.dart';
-import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/l10n/page_names.dart';
 import 'package:icarus/providers/ability_provider.dart';
@@ -37,7 +32,6 @@ import 'package:icarus/providers/drawing_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
-import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/providers/text_draft_provider.dart';
@@ -125,9 +119,6 @@ enum PageCopyResult {
   /// The page already has the item, or a copy of it.
   alreadyThere,
 
-  /// This device could not store the copy to send, so nothing was copied.
-  notSaved,
-
   /// There was nothing to copy, or no page to copy it to.
   unavailable,
 
@@ -200,7 +191,6 @@ class StrategyProvider extends Notifier<StrategyState> {
 
   @override
   StrategyState build() {
-    ref.onDispose(cancelPendingSave);
     _registerPersistenceTrackingListeners();
     ref.listen(
       remoteEditorSnapshotProvider.select(
@@ -243,8 +233,6 @@ class StrategyProvider extends Notifier<StrategyState> {
       isOpen: false,
     );
   }
-
-  Timer? _saveTimer;
 
   Future<void>? _activeSave;
   String? _pendingSaveId;
@@ -383,32 +371,6 @@ class StrategyProvider extends Notifier<StrategyState> {
         );
   }
 
-  void cancelPendingSave() {
-    _saveTimer?.cancel();
-    _saveTimer = null;
-  }
-
-  void refreshAutosaveScheduling() {
-    cancelPendingSave();
-    if (!state.isOpen || !ref.read(strategySaveStateProvider).isDirty) {
-      return;
-    }
-    if (_currentStrategyIsCloud()) {
-      return;
-    }
-    if (!ref.read(appPreferencesProvider).autosaveEnabled) {
-      return;
-    }
-
-    _saveTimer = Timer(Settings.autoSaveOffset, () async {
-      final strategyId = state.strategyId;
-      if (strategyId == null) {
-        return;
-      }
-      await _performSave(strategyId);
-    });
-  }
-
   Future<AutosaveBeforeExit> flushPendingAutosaveBeforeExit() async {
     final strategyId = state.strategyId;
     if (strategyId == null || state.strategyName == null) {
@@ -487,7 +449,6 @@ class StrategyProvider extends Notifier<StrategyState> {
     if (ref.read(movingToCloudProvider).contains(strategyID)) {
       throw StateError('This strategy is moving to the cloud.');
     }
-    cancelPendingSave();
     ref.read(strategySaveStateProvider.notifier).reset();
     ref.read(storeOwnedProvider.notifier).release();
 
@@ -636,17 +597,12 @@ class StrategyProvider extends Notifier<StrategyState> {
       return;
     }
 
-    if (_currentStrategyIsCloud()) {
-      ref.read(strategySaveStateProvider.notifier)
-        ..markDirty()
-        ..setPendingCloudSync(true)
-        ..setCloudSyncError(null);
-      _scheduleCloudStrategySync();
-      return;
-    }
-
-    ref.read(strategySaveStateProvider.notifier).markDirty();
-    refreshAutosaveScheduling();
+    if (!_currentStrategyIsCloud()) return;
+    ref.read(strategySaveStateProvider.notifier)
+      ..markDirty()
+      ..setPendingCloudSync(true)
+      ..setCloudSyncError(null);
+    _scheduleCloudStrategySync();
   }
 
   void setUnsaved() {
@@ -661,51 +617,21 @@ class StrategyProvider extends Notifier<StrategyState> {
     }
 
     state = state.copyWith(isSaved: false);
-
-    if (_currentStrategyIsCloud()) {
-      ref.read(strategySaveStateProvider.notifier)
-        ..markDirty()
-        ..setPendingCloudSync(true)
-        ..setCloudSyncError(null);
-      _scheduleCloudMutationSync();
-      return;
-    }
-
-    ref.read(strategySaveStateProvider.notifier).markDirty();
-    refreshAutosaveScheduling();
-  }
-
-  /// The open local strategy's text box has changed, and the change is only
-  /// a draft until the box loses focus. Marked unsaved so autosave covers it;
-  /// a timer already running stays, or steady typing would keep pushing the
-  /// save back. A cloud strategy shows drafts on its sync button instead, and
-  /// sends them when the box loses focus.
-  void noteTextDraftChanged() {
-    if (!state.isOpen || state.strategyId == null || state.source == null) {
-      return;
-    }
-    if (_currentStrategyIsCloud() ||
-        ref.read(strategyPageSessionProvider).isApplyingPage ||
-        !_currentStrategyCanEditPages()) {
-      return;
-    }
-
-    state = state.copyWith(isSaved: false);
-    ref.read(strategySaveStateProvider.notifier).markDirty();
-    if (_saveTimer?.isActive ?? false) return;
-    refreshAutosaveScheduling();
+    if (!_currentStrategyIsCloud()) return;
+    ref.read(strategySaveStateProvider.notifier)
+      ..markDirty()
+      ..setPendingCloudSync(true)
+      ..setCloudSyncError(null);
+    _scheduleCloudMutationSync();
   }
 
   Future<void> forceSaveNow(String id) async {
-    if (!_currentStrategyCanEditPages()) {
+    if (!_currentStrategyCanEditPages() || !_currentStrategyIsCloud()) {
       return;
     }
-    cancelPendingSave();
-    if (_currentStrategyIsCloud()) {
-      ref.read(strategySaveStateProvider.notifier)
-        ..markDirty()
-        ..setPendingCloudSync(true);
-    }
+    ref.read(strategySaveStateProvider.notifier)
+      ..markDirty()
+      ..setPendingCloudSync(true);
     await _performSave(id);
   }
 
@@ -726,28 +652,24 @@ class StrategyProvider extends Notifier<StrategyState> {
         final id = _pendingSaveId!;
         _pendingSaveId = null;
         ref.read(autoSaveProvider.notifier).ping();
-        if (_currentStrategyIsCloud()) {
-          // Marks the strategy unsaved before its first await, so the count
-          // read next includes the save's own mark and no later edit's.
-          final strategySync = notifyCloudStrategyMutation();
-          marksSaved = saveState.dirtyMarks;
-          await strategySync;
-          final handover = await ref
-              .read(strategyPageSessionProvider.notifier)
-              .flushCurrentPage();
-          handedOver = switch (handover) {
-            HeldOnCanvas() || NothingShown() => false,
-            SavedToLibrary() ||
-            QueuedForServer() ||
-            NothingToHandOver() =>
-              true,
-          };
-          cloudSaved = id;
-          if (handedOver) await saveOpenDraft(ref.read);
-        } else {
+        if (!_currentStrategyIsCloud()) {
           cloudSaved = null;
-          await saveToHive(id);
+          continue;
         }
+        // Marks the strategy unsaved before its first await, so the count
+        // read next includes the save's own mark and no later edit's.
+        final strategySync = notifyCloudStrategyMutation();
+        marksSaved = saveState.dirtyMarks;
+        await strategySync;
+        final handover = await ref
+            .read(strategyPageSessionProvider.notifier)
+            .flushCurrentPage();
+        handedOver = switch (handover) {
+          HeldOnCanvas() || NothingShown() => false,
+          QueuedForServer() || NothingToHandOver() => true,
+        };
+        cloudSaved = id;
+        if (handedOver) await saveOpenDraft(ref.read);
       }
       // The save marked the strategy unsaved before it knew whether anything
       // had changed. When nothing had, no op stands behind the mark and no
@@ -793,7 +715,6 @@ class StrategyProvider extends Notifier<StrategyState> {
   CloseChange closeStrategy({required OpenSeen asked}) {
     if (!asked.isNow(_seen)) return const GaveWay();
     ref.read(strategyOpeningProvider.notifier).endAll();
-    cancelPendingSave();
     ref.read(canvasShowsProvider.notifier).emptied();
     ref.read(strategyThemeProvider.notifier).fromStrategy();
     ref.read(strategySaveStateProvider.notifier).reset();
@@ -853,51 +774,6 @@ class StrategyProvider extends Notifier<StrategyState> {
         .switchRelativePage(PageSwitchDirection.next);
   }
 
-  static List<StrategyPage> reindexPagesAfterStructuralChange(
-    List<StrategyPage> orderedPages,
-  ) {
-    return [
-      for (var i = 0; i < orderedPages.length; i++)
-        orderedPages[i].placed(
-          sortIndex: i,
-          name: orderedPages[i].isAutoNamed == true
-              ? 'Page ${i + 1}'
-              : orderedPages[i].name,
-        ),
-    ];
-  }
-
-  Future<void> reorderPage(int oldIndex, int newIndex) async {
-    if (_storeOwnsPages) return _reorderPageThroughStore(oldIndex, newIndex);
-    if (!_currentStrategyCanEditPages()) return;
-    if (oldIndex == newIndex) return;
-
-    const library = LocalLibrary();
-    final strategyId = state.strategyId;
-    if (strategyId == null) return;
-    final strat = library.storedStrategy(strategyId);
-    if (strat == null || strat.pages.isEmpty) return;
-
-    final ordered = [...strat.pages]..sortBySortIndex((item) => item.sortIndex);
-
-    if (oldIndex < 0 ||
-        oldIndex >= ordered.length ||
-        newIndex < 0 ||
-        newIndex > ordered.length) {
-      return;
-    }
-
-    final moved = ordered.removeAt(oldIndex);
-    final targetIndex = newIndex.clamp(0, ordered.length);
-    ordered.insert(targetIndex, moved);
-
-    final reindexed = reindexPagesAfterStructuralChange(ordered);
-
-    final updated =
-        strat.copyWith(pages: reindexed, lastEdited: DateTime.now());
-    (await const LocalLibrary().changePages(updated)).orThrow();
-  }
-
   Future<void> setActivePageAnimated(String pageID,
       {PageTransitionDirection? direction,
       Duration duration = kPageTransitionDuration}) async {
@@ -938,147 +814,11 @@ class StrategyProvider extends Notifier<StrategyState> {
     String widgetId,
   ) {
     if (widgetId.isEmpty) return const [];
-    if (_currentStrategyIsCloud()) return _cloudCopyDirections(widgetId);
-    final neighbours = _localNeighbours();
-    if (neighbours == null) return const [];
-    final root = pageCopyRoot(widgetId);
-    return [
-      if (neighbours.backward case final page?
-          when !page.placedRoots.contains(root))
-        PageTransitionDirection.backward,
-      if (neighbours.forward case final page?
-          when !page.placedRoots.contains(root))
-        PageTransitionDirection.forward,
-    ];
-  }
-
-  _LocalNeighbours? _cachedLocalNeighbours;
-
-  /// The pages next to the one on screen in a local strategy. Every item on
-  /// the page asks for its copy directions each time it builds, so this is
-  /// worked out once per saved strategy and page on screen: a save puts a
-  /// new strategy in the box.
-  _LocalNeighbours? _localNeighbours() {
-    final strategyId = state.strategyId;
-    final library = ref.read(localLibraryViewProvider);
-    if (strategyId == null || !library.isOpen) {
-      return null;
-    }
-    final strat = library.strategyImage(strategyId);
-    final pageId = ref.read(strategyPageSessionProvider).activePageId;
-    if (strat == null || pageId == null) return null;
-    final cached = _cachedLocalNeighbours;
-    if (cached != null &&
-        identical(cached.strategy, strat) &&
-        cached.pageId == pageId) {
-      return cached;
-    }
-
-    final pages = [...strat.pages]..sortBySortIndex((item) => item.sortIndex);
-    final index = pages.indexWhere((page) => page.id == pageId);
-    if (index < 0) return null;
-    return _cachedLocalNeighbours = _LocalNeighbours(
-      strategy: strat,
-      pageId: pageId,
-      backward: index > 0 ? _PageCopyRoots(pages[index - 1]) : null,
-      forward:
-          index < pages.length - 1 ? _PageCopyRoots(pages[index + 1]) : null,
-    );
-  }
-
-  Future<PageCopyResult> copyPlacedWidgetToAdjacentPage({
-    required String widgetId,
-    required PageTransitionDirection direction,
-  }) async {
-    if (widgetId.isEmpty) return PageCopyResult.unavailable;
-    if (_currentStrategyIsCloud()) {
-      return _copyPlacedWidgetToAdjacentCloudPage(
-        widgetId: widgetId,
-        direction: direction,
-      );
-    }
-    if (!LocalLibrary.isOpen) {
-      return PageCopyResult.unavailable;
-    }
-
-    final handover = await _syncCurrentPageToHive();
-    if (handover is HeldOnCanvas) return PageCopyResult.notSaved;
-    if (handover is NothingShown) return PageCopyResult.unavailable;
-
-    final strategyId = state.strategyId;
-    if (strategyId == null) return PageCopyResult.unavailable;
-    const library = LocalLibrary();
-    final strat = library.storedStrategy(strategyId);
-    if (strat == null || strat.pages.length < 2) {
-      return PageCopyResult.unavailable;
-    }
-
-    final orderedPages = [...strat.pages]
-      ..sortBySortIndex((item) => item.sortIndex);
-    final currentPageId = ref.read(strategyPageSessionProvider).activePageId;
-    final currentIndex = orderedPages.indexWhere(
-      (page) => page.id == currentPageId,
-    );
-    if (currentIndex < 0) return PageCopyResult.unavailable;
-
-    final targetIndex = switch (direction) {
-      PageTransitionDirection.backward => currentIndex - 1,
-      PageTransitionDirection.forward => currentIndex + 1,
-    };
-    if (targetIndex < 0 || targetIndex >= orderedPages.length) {
-      return PageCopyResult.unavailable;
-    }
-
-    final sourcePage = orderedPages[currentIndex];
-    final targetPage = orderedPages[targetIndex];
-    if (_pageContainsPlacedWidget(targetPage, widgetId)) {
-      return PageCopyResult.alreadyThere;
-    }
-
-    final updatedTarget = _copyPlacedWidgetBetweenPages(
-      widgetId: widgetId,
-      source: sourcePage,
-      target: targetPage,
-    );
-    if (updatedTarget == null) return PageCopyResult.unavailable;
-
-    final updatedPages = [
-      for (final page in strat.pages)
-        if (page.id == targetPage.id) updatedTarget else page,
-    ];
-    final updated = strat.copyWith(
-      pages: updatedPages,
-      lastEdited: DateTime.now(),
-    );
-    (await const LocalLibrary().changePages(updated)).orThrow();
-    return PageCopyResult.copied;
-  }
-
-  /// Whether [page] has [widgetId] or a copy of the same item (see
-  /// page_copy_id.dart).
-  static bool _pageContainsPlacedWidget(
-    StrategyPage page,
-    String widgetId,
-  ) {
-    final root = pageCopyRoot(widgetId);
-    bool same(PlacedWidget widget) => pageCopyRoot(widget.id) == root;
-    return page.agentData.any(same) ||
-        page.abilityData.any(same) ||
-        page.textData.any(same) ||
-        page.imageData.any(same) ||
-        page.utilityData.any(same);
-  }
-
-  /// The pages before and after the one on screen in a cloud strategy. Only
-  /// the page on screen is read, so whether a neighbour already has the item
-  /// is checked when the copy is made.
-  List<PageTransitionDirection> _cloudCopyDirections(String widgetId) {
-    if (_storeOwnsPages) {
-      return _currentStrategyCanEditPages() && _idsOnScreen().contains(widgetId)
-          ? _storeCopyDirections()
-          : const [];
-    }
-    return const [];
+    return _storeOwnsPages &&
+            _currentStrategyCanEditPages() &&
+            _idsOnScreen().contains(widgetId)
+        ? _storeCopyDirections()
+        : const [];
   }
 
   /// The page next to the one on screen, as the pages bar lists them. None
@@ -1248,49 +988,46 @@ class StrategyProvider extends Notifier<StrategyState> {
     return ids;
   }
 
-  /// Copies [widgetId] to the next or previous page of a cloud strategy, as
+  /// Copies [widgetId] to the next or previous page, as
   /// a new item whose id carries the original's (see page_copy_id.dart).
   /// The target page is read from the server first: a copy goes after the
   /// page's items, and never beside the item or another copy of it. If the
   /// page cannot be read, nothing is copied. The item is taken as it is when
   /// the user asks; copies then run one at a time, so a second one sees the
   /// first already queued.
-  Future<PageCopyResult> _copyPlacedWidgetToAdjacentCloudPage({
+  Future<PageCopyResult> copyPlacedWidgetToAdjacentPage({
     required String widgetId,
     required PageTransitionDirection direction,
-  }) {
-    if (_storeOwnsPages) {
-      final element = _cloudElementOnScreen(widgetId);
-      if (element == null) return Future.value(PageCopyResult.unavailable);
-      final root = pageCopyRoot(widgetId);
-      final copyId = newPageCopyId(widgetId);
-      return _copyThroughStore(
-        direction,
-        holdsIt: (page) => page.elements.any(
-          (row) =>
-              row is store.LiveElement && pageCopyRoot(row.publicId) == root,
-        ),
-        lastSortIndex: StorePageStructure.lastElementSortIndex,
-        onServer: (page) {
-          final live = [
-            for (final row in page.elements)
-              if (!row.deleted) row,
-          ];
-          return (
-            holds: live.any((row) => pageCopyRoot(row.publicId) == root),
-            last: live.map((row) => row.sortIndex).fold(-1, max),
-          );
-        },
-        op: (pageId, sortIndex) => _elementCopyOp(
-          widgetId: widgetId,
-          copyId: copyId,
-          pageId: pageId,
-          element: element,
-          sortIndex: sortIndex,
-        ),
-      );
-    }
-    return Future.value(PageCopyResult.unavailable);
+  }) async {
+    if (widgetId.isEmpty || !_storeOwnsPages) return PageCopyResult.unavailable;
+    final element = _cloudElementOnScreen(widgetId);
+    if (element == null) return PageCopyResult.unavailable;
+    final root = pageCopyRoot(widgetId);
+    final copyId = newPageCopyId(widgetId);
+    return _copyThroughStore(
+      direction,
+      holdsIt: (page) => page.elements.any(
+        (row) => row is store.LiveElement && pageCopyRoot(row.publicId) == root,
+      ),
+      lastSortIndex: StorePageStructure.lastElementSortIndex,
+      onServer: (page) {
+        final live = [
+          for (final row in page.elements)
+            if (!row.deleted) row,
+        ];
+        return (
+          holds: live.any((row) => pageCopyRoot(row.publicId) == root),
+          last: live.map((row) => row.sortIndex).fold(-1, max),
+        );
+      },
+      op: (pageId, sortIndex) => _elementCopyOp(
+        widgetId: widgetId,
+        copyId: copyId,
+        pageId: pageId,
+        element: element,
+        sortIndex: sortIndex,
+      ),
+    );
   }
 
   static ElementAddOp _elementCopyOp({
@@ -1322,37 +1059,15 @@ class StrategyProvider extends Notifier<StrategyState> {
       );
 
   /// The pages next to the one on screen that the lineups [linkIds] can be
-  /// copied to, as for a placed item: a local neighbour that already has
-  /// one of them, or a copy of it, is left out. Only the page on screen of
-  /// a cloud strategy is read, so there the check waits for the copy.
+  /// copied to, as for a placed item. Only the page on screen is read, so
+  /// whether a neighbour already has one of them waits for the copy.
   List<PageTransitionDirection> copyDirectionsForLineUps(
     Set<String> linkIds,
   ) {
     if (linkIds.isEmpty) return const [];
-    if (_storeOwnsPages) {
-      return _currentStrategyCanEditPages() ? _storeCopyDirections() : const [];
-    }
-    if (_currentStrategyIsCloud()) return const [];
-    final neighbours = _localNeighbours();
-    if (neighbours == null) return const [];
-    final roots = {for (final id in linkIds) pageCopyRoot(id)};
-    bool has(_PageCopyRoots page) => roots.any(page.lineUpRoots.contains);
-    return [
-      if (neighbours.backward case final page? when !has(page))
-        PageTransitionDirection.backward,
-      if (neighbours.forward case final page? when !has(page))
-        PageTransitionDirection.forward,
-    ];
-  }
-
-  List<StrategyPage> _orderedLocalPages() {
-    final strategyId = state.strategyId;
-    if (strategyId == null || !LocalLibrary.isOpen) {
-      return const [];
-    }
-    final strat = const LocalLibrary().storedStrategy(strategyId);
-    if (strat == null) return const [];
-    return [...strat.pages]..sortBySortIndex((item) => item.sortIndex);
+    return _storeOwnsPages && _currentStrategyCanEditPages()
+        ? _storeCopyDirections()
+        : const [];
   }
 
   /// Copies the lineups [linkIds] on screen, and the spots they aim at, to
@@ -1411,12 +1126,7 @@ class StrategyProvider extends Notifier<StrategyState> {
         ),
       );
     }
-    if (_currentStrategyIsCloud()) return PageCopyResult.unavailable;
-    return _copyLineUpsToLocalPage(
-      strategyId: strategyId,
-      direction: direction,
-      lineUps: copy,
-    );
+    return PageCopyResult.unavailable;
   }
 
   static Iterable<String> _linkIdsIn(Map<String, Object?> data) => [
@@ -1429,124 +1139,6 @@ class StrategyProvider extends Notifier<StrategyState> {
     return links.any((id) => roots.contains(pageCopyRoot(id)));
   }
 
-  Future<PageCopyResult> _copyLineUpsToLocalPage({
-    required String strategyId,
-    required PageTransitionDirection direction,
-    required LineUpGraph lineUps,
-  }) async {
-    final handover = await _syncCurrentPageToHive();
-    if (handover is HeldOnCanvas) return PageCopyResult.notSaved;
-    if (handover is NothingShown) return PageCopyResult.unavailable;
-    if (state.strategyId != strategyId) return PageCopyResult.unavailable;
-    final pages = _orderedLocalPages();
-    final currentIndex = pages.indexWhere(
-      (page) => page.id == ref.read(strategyPageSessionProvider).activePageId,
-    );
-    final targetIndex = switch (direction) {
-      PageTransitionDirection.backward => currentIndex - 1,
-      PageTransitionDirection.forward => currentIndex + 1,
-    };
-    if (currentIndex < 0 || targetIndex < 0 || targetIndex >= pages.length) {
-      return PageCopyResult.unavailable;
-    }
-    final target = pages[targetIndex];
-    if (_hasAnyOf(target.lineUpLinks.map((link) => link.id), lineUps)) {
-      return PageCopyResult.alreadyThere;
-    }
-
-    const library = LocalLibrary();
-    final strat = library.storedStrategy(strategyId);
-    if (strat == null) return PageCopyResult.unavailable;
-    final updated = strat.copyWith(
-      pages: [
-        for (final page in strat.pages)
-          if (page.id == target.id)
-            page.copyWith(
-              lineUpGraph: lineUpsInGroupOrder(
-                page.lineUpGraph.followedBy(lineUps),
-              ),
-            )
-          else
-            page,
-      ],
-      lastEdited: DateTime.now(),
-    );
-    try {
-      (await const LocalLibrary().changePages(updated)).orThrow();
-    } catch (error, stackTrace) {
-      AppErrorReporter.reportWarning(
-        'Writing lineups to another page failed.',
-        source: 'strategy.copyLineUps',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      // Hive can store a write and then fail tidying its file, so what the
-      // box holds decides whether the lineups are there.
-      final stored = library
-          .storedStrategy(strategyId)
-          ?.pages
-          .where((p) => p.id == target.id);
-      final landed = stored != null &&
-          stored.any((page) => page.lineUpLinks.any(
-              (link) => lineUps.links.any((copied) => copied.id == link.id)));
-      if (!landed) return PageCopyResult.notSaved;
-    }
-    return PageCopyResult.copied;
-  }
-
-  static StrategyPage? _copyPlacedWidgetBetweenPages({
-    required String widgetId,
-    required StrategyPage source,
-    required StrategyPage target,
-  }) {
-    final agentIndex = source.agentData.indexWhere(
-      (widget) => widget.id == widgetId,
-    );
-    if (agentIndex >= 0) {
-      return target.copyWith(
-        agentData: [...target.agentData, source.agentData[agentIndex]],
-      );
-    }
-
-    final abilityIndex = source.abilityData.indexWhere(
-      (widget) => widget.id == widgetId,
-    );
-    if (abilityIndex >= 0) {
-      return target.copyWith(
-        abilityData: [...target.abilityData, source.abilityData[abilityIndex]],
-      );
-    }
-
-    final textIndex = source.textData.indexWhere(
-      (widget) => widget.id == widgetId,
-    );
-    if (textIndex >= 0) {
-      return target.copyWith(
-        textData: [...target.textData, source.textData[textIndex]],
-      );
-    }
-
-    final imageIndex = source.imageData.indexWhere(
-      (widget) => widget.id == widgetId,
-    );
-    if (imageIndex >= 0) {
-      return target.copyWith(
-        imageData: [...target.imageData, source.imageData[imageIndex]],
-      );
-    }
-
-    final utilityIndex = source.utilityData.indexWhere(
-      (widget) => widget.id == widgetId,
-    );
-    if (utilityIndex >= 0) {
-      return target.copyWith(
-        utilityData: [...target.utilityData, source.utilityData[utilityIndex]],
-      );
-    }
-
-    return null;
-  }
-
   /// Adds a copy of the page on screen after it, and turns to it. In the
   /// cloud the server makes the copy (convex/lib/contentCopy.ts); what the
   /// copy may lack, or that it hasn't landed yet, is returned for the
@@ -1555,60 +1147,15 @@ class StrategyProvider extends Notifier<StrategyState> {
   /// an add that never left), this computer copies the page as drawn, and
   /// the new page opens and takes edits before its add lands (see
   /// page_made_here.dart).
-  Future<NewPageGaps> addPage([String? name]) async {
-    const none = (unsavedEdits: false, waitingForCloud: false, notSaved: false);
-    if (_storeOwnsPages) return _addPageThroughStore(name);
-    if (!_currentStrategyCanEditPages()) return none;
-    const library = LocalLibrary();
-
-    await _saveLocalPageOrThrow();
-
-    final strategyId = state.strategyId;
-    if (strategyId == null) return none;
-    final strat = library.storedStrategy(strategyId);
-    if (strat == null || strat.pages.isEmpty) return none;
-
-    final orderedPages = [...strat.pages]
-      ..sortBySortIndex((item) => item.sortIndex);
-    final currentPageId = ref.read(strategyPageSessionProvider).activePageId;
-    final currentIndex = orderedPages.indexWhere(
-      (page) => page.id == currentPageId,
-    );
-    final sourceIndex =
-        currentIndex >= 0 ? currentIndex : orderedPages.length - 1;
-    final insertionIndex = sourceIndex + 1;
-    final isAutoNamed = name == null;
-    name ??= 'Page ${insertionIndex + 1}';
-    final source = orderedPages[sourceIndex];
-    final newPage = source.copyWith(
-      id: const Uuid().v4(),
-      name: name,
-      isAutoNamed: isAutoNamed,
-      sortIndex: insertionIndex,
-      lineUpGraph: lineUpsInGroupOrder(source.lineUpGraph),
-    );
-
-    orderedPages.insert(insertionIndex, newPage);
-    final reindexed = reindexPagesAfterStructuralChange(orderedPages);
-
-    final updated = strat.copyWith(
-      pages: reindexed,
-      lastEdited: DateTime.now(),
-    );
-    (await const LocalLibrary().changePages(updated)).orThrow();
-
-    await setActivePageAnimated(newPage.id);
-    return none;
-  }
-
   bool get _storeOwnsPages => ref.container.read(storeOwnedOpenProvider);
 
   StrategyCapabilities get _storeCapabilities =>
       ref.container.read(currentStrategyCapabilitiesProvider);
 
-  Future<void> _reorderPageThroughStore(int oldIndex, int newIndex) async {
+  Future<void> reorderPage(int oldIndex, int newIndex) async {
     final drawn = ref.read(drawnCloudPagesProvider)?.pages;
-    if (!_storeCapabilities.canReorderPages ||
+    if (!_storeOwnsPages ||
+        !_storeCapabilities.canReorderPages ||
         oldIndex == newIndex ||
         drawn == null ||
         oldIndex < 0 ||
@@ -1628,10 +1175,16 @@ class StrategyProvider extends Notifier<StrategyState> {
     );
   }
 
-  Future<PageDeleteAnswer> _deletePageThroughStore(String pageId) async {
-    if (_editGate((can) => can.canDeletePage) case final EditRefused why) {
+  /// What this call did to the page. A cloud page it deleted sits in the
+  /// server's trash, restorable for 30 days. A page someone else deleted
+  /// first lands as a no-op, PageNotDeleted: this call did not delete it.
+  Future<PageDeleteAnswer> deletePage(String pageId) async {
+    final owned = _storeOwnsPages;
+    if (_editGate((can) => owned ? can.canDeletePage : can.canEditPages)
+        case final EditRefused why) {
       return PageDeleteRefused(why);
     }
+    if (!owned) return const PageNotDeleted();
     final strategyId = state.strategyId;
     final pages = ref.read(drawnCloudPagesProvider)?.pages;
     if (strategyId == null || pages == null || pages.length <= 1) {
@@ -1652,7 +1205,7 @@ class StrategyProvider extends Notifier<StrategyState> {
       final handover = await session.flushCurrentPage();
       if (state.strategyId != strategyId) return const PageNotDeleted();
       switch (handover) {
-        case SavedToLibrary() || QueuedForServer() || NothingToHandOver():
+        case QueuedForServer() || NothingToHandOver():
           break;
         case HeldOnCanvas(:final reason):
           ref.read(storeEditNoticeProvider)(faceOfHeldCanvas(reason));
@@ -1682,9 +1235,9 @@ class StrategyProvider extends Notifier<StrategyState> {
     return deleted ? const PageDeleted() : const PageNotDeleted();
   }
 
-  Future<NewPageGaps> _addPageThroughStore(String? name) async {
+  Future<NewPageGaps> addPage([String? name]) async {
     const none = (unsavedEdits: false, waitingForCloud: false, notSaved: false);
-    if (!_storeCapabilities.canAddPage) return none;
+    if (!_storeOwnsPages || !_storeCapabilities.canAddPage) return none;
     final strategyId = state.strategyId;
     final sourcePageId = ref.read(strategyPageSessionProvider).activePageId;
     if (strategyId == null || sourcePageId == null) return none;
@@ -1708,7 +1261,7 @@ class StrategyProvider extends Notifier<StrategyState> {
     return (
       unsavedEdits: switch (handover) {
         HeldOnCanvas() || NothingShown() => true,
-        SavedToLibrary() || QueuedForServer() || NothingToHandOver() => false,
+        QueuedForServer() || NothingToHandOver() => false,
       },
       waitingForCloud: false,
       notSaved: false,
@@ -1850,61 +1403,7 @@ class StrategyProvider extends Notifier<StrategyState> {
       );
       return const EditAllowed();
     }
-    final gate = _editGate((can) => can.canEditPages);
-    if (gate is EditRefused) return gate;
-
-    final strategyId = state.strategyId;
-    if (strategyId == null) return const EditAllowed();
-    const library = LocalLibrary();
-    final strat = library.storedStrategy(strategyId);
-    if (strat == null) return const EditAllowed();
-
-    final updatedPages = [
-      for (final page in strat.pages)
-        if (page.id == pageId)
-          page.placed(name: trimmed, isAutoNamed: false)
-        else
-          page,
-    ];
-    (await const LocalLibrary().changePages(
-      strat.copyWith(pages: updatedPages, lastEdited: DateTime.now()),
-    ))
-        .orThrow();
-    return const EditAllowed();
-  }
-
-  /// What this call did to the page. A cloud page it deleted sits in the
-  /// server's trash, restorable for 30 days. A page someone else deleted
-  /// first lands as a no-op, PageNotDeleted: this call did not delete it.
-  Future<PageDeleteAnswer> deletePage(String pageId) async {
-    if (_storeOwnsPages) return _deletePageThroughStore(pageId);
-    if (_editGate((can) => can.canEditPages) case final EditRefused why) {
-      return PageDeleteRefused(why);
-    }
-    final strategyId = state.strategyId;
-    if (strategyId == null) return const PageNotDeleted();
-    const library = LocalLibrary();
-    final strat = library.storedStrategy(strategyId);
-    if (strat == null || strat.pages.length <= 1) return const PageNotDeleted();
-
-    final remaining = [...strat.pages]
-      ..sortBySortIndex((item) => item.sortIndex)
-      ..removeWhere((page) => page.id == pageId);
-    final reindexed = reindexPagesAfterStructuralChange(remaining);
-    final activePageId = ref.read(strategyPageSessionProvider).activePageId;
-    final nextActivePageId =
-        activePageId == pageId ? reindexed.first.id : activePageId;
-
-    (await const LocalLibrary().changePages(
-      strat.copyWith(pages: reindexed, lastEdited: DateTime.now()),
-    ))
-        .orThrow();
-    if (nextActivePageId != null && nextActivePageId != activePageId) {
-      await ref.read(strategyProvider.notifier).setActivePageAnimated(
-            nextActivePageId,
-          );
-    }
-    return const PageDeleted();
+    return _editGate((can) => can.canEditPages);
   }
 
   /// Opens strategy [id] on its first page, or on [pageId] when given.
@@ -1923,7 +1422,6 @@ class StrategyProvider extends Notifier<StrategyState> {
       throw StateError('This strategy is moving to the cloud.');
     }
     if (!const LocalLibrary().holdsStrategy(id)) return const Missing();
-    cancelPendingSave();
 
     var missing = false;
     return _open(id, StrategySource.local, (opening) async {
@@ -2101,115 +1599,26 @@ class StrategyProvider extends Notifier<StrategyState> {
       .read(strategyLibraryActionsProvider)
       .forgetDeletedCloudStrategy(strategyID);
 
-  Future<void> saveToHive(String id) async {
-    if (_currentStrategyIsCloud()) {
-      return;
-    }
-    _requireLocalLibrary('save');
-    final savingFor = _seen;
-    final dirtyMarksSaved =
-        ref.read(strategySaveStateProvider.notifier).dirtyMarks;
-    final unsaved = ref.read(strategySaveStateProvider).isDirty ||
-        ref.read(textDraftProvider).isNotEmpty;
-    final pageId = ref.read(strategyPageSessionProvider).activePageId ??
-        const LocalLibrary().storedStrategy(id)?.pages.firstOrNull?.id;
-    if (_canvasOf(id, pageId) == null) {
-      if (unsaved) {
-        throw StateError(
-          'The canvas does not show this strategy, so the work on the canvas '
-          'was not saved to it.',
-        );
-      }
-      return;
-    }
-    switch (await _syncCurrentPageToHive()) {
-      case HeldOnCanvas(:final reason):
-        throw StateError(
-          'The page on screen could not be saved: ${reason.name}.',
-        );
-      case NothingShown():
-        throw StateError('The canvas stopped showing the page being saved.');
-      case SavedToLibrary(:final canvas) when canvas.strategyId == id:
-        break;
-      case SavedToLibrary() || QueuedForServer() || NothingToHandOver():
-        final canvas = _canvasOf(id, pageId);
-        final saved = const LocalLibrary().storedStrategy(id);
-        if (canvas == null || saved == null) return;
-        final fields = saved.copyWith(
-          mapData: canvas.map,
-          lastEdited: DateTime.now(),
-          themeProfileId: canvas.themeProfileId,
-          clearThemeProfileId: canvas.themeProfileId == null,
-          themeOverridePalette: canvas.themeOverridePalette,
-          clearThemeOverridePalette: canvas.themeOverridePalette == null,
-        );
-        (await const LocalLibrary().saveStrategyFields(fields)).orThrow();
-    }
-    if (!savingFor.isNow(_seen)) return;
-
-    ref
-        .read(strategySaveStateProvider.notifier)
-        .markPersisted(dirtyMarksSaved: dirtyMarksSaved);
-    state = state.copyWith(
-      isSaved: !ref.read(strategySaveStateProvider).isDirty,
-    );
-    log("Save to hive was called");
-  }
-
   CanvasOf? _canvasOf(String strategyId, String? pageId) =>
       switch (readCanvas(ref, strategyId, pageId)) {
         final CanvasOf shown => shown,
         CanvasNotShown() => null,
       };
 
-  Future<void> _saveLocalPageOrThrow() async {
-    switch (await _syncCurrentPageToHive()) {
-      case HeldOnCanvas(:final reason):
-        throw StateError(
-            'The page on screen could not be saved: ${reason.name}.');
-      case NothingShown():
-        throw StateError('No page of this strategy is on the canvas yet.');
-      case SavedToLibrary() || QueuedForServer() || NothingToHandOver():
-        break;
-    }
-  }
-
-  @useResult
-  Future<PageHandover> _syncCurrentPageToHive() async {
-    final strategyId = state.strategyId;
-    if (_currentStrategyIsCloud() || strategyId == null) {
-      return const NothingToHandOver();
-    }
-    return LocalStrategyPageSource(
-      ref,
-      strategyId: strategyId,
-      activePageId: () => ref.read(strategyPageSessionProvider).activePageId,
-    ).flushCurrentPage();
-  }
-
   /// Copies current [strategySettingsProvider] marker sizes to every page in
-  /// the open strategy (after flushing the active page to Hive).
+  /// the open strategy.
   Future<void> applyMarkerSizesToAllPages() async {
     if (state.strategyName == null) return;
 
     final target = _canvasOnScreen()?.settings;
     if (target == null) return;
-    if (_storeOwnsPages) {
-      if (!_storeCapabilities.canChangeEveryPage) return;
-      _toldOfEveryPage(
-        await ref.read(storePageStructureProvider).markerSizesOfEveryPage(
-              agentSize: target.agentSize,
-              abilitySize: target.abilitySize,
-              except: ref.read(strategyPageSessionProvider).activePageId,
-            ),
-      );
-      return;
-    }
-    await _applySettingsToAllPages(
-      (settings) => settings.copyWith(
-        agentSize: target.agentSize,
-        abilitySize: target.abilitySize,
-      ),
+    if (!_storeOwnsPages || !_storeCapabilities.canChangeEveryPage) return;
+    _toldOfEveryPage(
+      await ref.read(storePageStructureProvider).markerSizesOfEveryPage(
+            agentSize: target.agentSize,
+            abilitySize: target.abilitySize,
+            except: ref.read(strategyPageSessionProvider).activePageId,
+          ),
     );
   }
 
@@ -2219,11 +1628,8 @@ class StrategyProvider extends Notifier<StrategyState> {
   /// only the active page changes and the strategy may become mixed.
   /// Flips the side of the active page, or of every page when [allPages].
   ///
-  /// The active page's side lives in [mapProvider] and reaches Hive through
-  /// the normal save, so "Don't save" still reverts it and none of its other
-  /// pending edits are flushed here. The other pages are held in Hive
-  /// between visits (a page switch writes there the same way), so they are
-  /// flipped in place.
+  /// The active page's side lives in [mapProvider] and is saved with the
+  /// page's other edits. The other pages are flipped in the store.
   Future<void> switchSide({required bool allPages}) async {
     final shown = _canvasOnScreen();
     if (shown == null || !_currentStrategyCanEditPages()) return;
@@ -2234,82 +1640,23 @@ class StrategyProvider extends Notifier<StrategyState> {
     if (!allPages || strategyId == null) return;
     final activeId = ref.read(strategyPageSessionProvider).activePageId;
 
-    if (_storeOwnsPages) {
-      if (!_storeCapabilities.canChangeEveryPage) return;
-      _toldOfEveryPage(
-        await ref
-            .read(storePageStructureProvider)
-            .sideOfEveryPage(isAttack, except: activeId),
-      );
-      return;
-    }
-
-    const library = LocalLibrary();
-    final strat = library.storedStrategy(strategyId);
-    if (strat == null || strat.pages.isEmpty) return;
-
-    final resolvedActiveId = activeId ?? strat.pages.first.id;
-    final updated = strat.copyWith(
-      pages: [
-        for (final page in strat.pages)
-          page.id == resolvedActiveId
-              ? page
-              : page.placed(isAttack: isAttack),
-      ],
-      lastEdited: DateTime.now(),
+    if (!_storeOwnsPages || !_storeCapabilities.canChangeEveryPage) return;
+    _toldOfEveryPage(
+      await ref
+          .read(storePageStructureProvider)
+          .sideOfEveryPage(isAttack, except: activeId),
     );
-    (await const LocalLibrary().changePages(updated)).orThrow();
   }
 
   Future<void> applyNeutralTeamColorsToAllPages(bool value) async {
     if (state.strategyName == null) return;
-    if (_storeOwnsPages) {
-      if (!_storeCapabilities.canChangeEveryPage) return;
-      _toldOfEveryPage(
-        await ref.read(storePageStructureProvider).neutralColoursOfEveryPage(
-              value,
-              except: ref.read(strategyPageSessionProvider).activePageId,
-            ),
-      );
-      return;
-    }
-
-    await _applySettingsToAllPages(
-      (settings) => settings.copyWith(useNeutralTeamColors: value),
+    if (!_storeOwnsPages || !_storeCapabilities.canChangeEveryPage) return;
+    _toldOfEveryPage(
+      await ref.read(storePageStructureProvider).neutralColoursOfEveryPage(
+            value,
+            except: ref.read(strategyPageSessionProvider).activePageId,
+          ),
     );
-  }
-
-  Future<void> _applySettingsToAllPages(
-    StrategySettings Function(StrategySettings settings) transform,
-  ) async {
-    if (!_currentStrategyCanEditPages()) return;
-    final startedOn = state.strategyId;
-    await _saveLocalPageOrThrow();
-
-    const library = LocalLibrary();
-    final strategyId = state.strategyId;
-    if (strategyId == null || strategyId != startedOn) return;
-    final canvas = _canvasOnScreen();
-    if (canvas == null) return;
-    final strat = library.storedStrategy(strategyId);
-    if (strat == null || strat.pages.isEmpty) return;
-
-    final newPages = [
-      for (final page in strat.pages)
-        page.placed(settings: transform(page.settings)),
-    ];
-
-    final updated = strat.copyWith(
-      pages: newPages,
-      mapData: canvas.map,
-      themeProfileId: canvas.themeProfileId,
-      clearThemeProfileId: canvas.themeProfileId == null,
-      themeOverridePalette: canvas.themeOverridePalette,
-      clearThemeOverridePalette: canvas.themeOverridePalette == null,
-      lastEdited: DateTime.now(),
-    );
-    (await const LocalLibrary().changePages(updated)).orThrow();
-    setUnsaved();
   }
 
   Future<CloudLibraryActionResult> moveToFolder({
@@ -2322,44 +1669,6 @@ class StrategyProvider extends Notifier<StrategyState> {
             parentID: parentID,
             source: source ?? _resolveLibraryMutationSource(),
           );
-}
-
-/// The pages either side of [pageId] in [strategy] as saved, or null where
-/// there is none.
-class _LocalNeighbours {
-  const _LocalNeighbours({
-    required this.strategy,
-    required this.pageId,
-    required this.backward,
-    required this.forward,
-  });
-
-  final StrategyData strategy;
-  final String pageId;
-  final _PageCopyRoots? backward;
-  final _PageCopyRoots? forward;
-}
-
-/// What a page holds, by the id each item and lineup shares with its copies
-/// (see page_copy_id.dart).
-class _PageCopyRoots {
-  _PageCopyRoots(StrategyPage page)
-      : placedRoots = {
-          for (final PlacedWidget widget in [
-            ...page.agentData,
-            ...page.abilityData,
-            ...page.textData,
-            ...page.imageData,
-            ...page.utilityData,
-          ])
-            pageCopyRoot(widget.id),
-        },
-        lineUpRoots = {
-          for (final link in page.lineUpLinks) pageCopyRoot(link.id),
-        };
-
-  final Set<String> placedRoots;
-  final Set<String> lineUpRoots;
 }
 
 sealed class PageDeleteAnswer {

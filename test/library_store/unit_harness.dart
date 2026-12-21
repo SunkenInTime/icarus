@@ -8,7 +8,6 @@ import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/domain/folder.dart';
 import 'package:icarus/hive/hive_registration.dart';
-import 'package:icarus/config/local_ops.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
@@ -35,10 +34,6 @@ final class UnitHarness {
     for (var turn = 0; turn < 6; turn++) {
       await Future<void>.delayed(Duration.zero);
     }
-  }
-
-  Future<void> dispose() async {
-    container.read(strategyProvider.notifier).cancelPendingSave();
   }
 }
 
@@ -139,12 +134,6 @@ final class SignedOut extends AuthProvider {
 }
 
 final signedOut = authProvider.overrideWith(SignedOut.new);
-
-void oldLocalEditorOnly() {
-  final was = LocalOps.asked;
-  LocalOps.asked = false;
-  addTearDown(() => LocalOps.asked = was);
-}
 
 Future<void> editsLanded(ProviderContainer container) async {
   final harness = UnitHarness.of(container);

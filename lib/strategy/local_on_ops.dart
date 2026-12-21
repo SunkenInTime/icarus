@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:icarus/config/local_ops.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/library_rows/strategy_as_rows.dart' show pageItemsOf;
 import 'package:icarus/migrations/item_ids_once_migration.dart';
@@ -40,9 +39,13 @@ Future<void> openOnOps(
 ) async {
   const library = LocalLibrary();
   final store = library.store;
-  if (!LocalOps.on || store == null) return;
+  if (store == null) {
+    throw StateError('The library is not open, so ${strategy.id} cannot be.');
+  }
   final once = ItemIdsOnceMigration.migrate(strategy);
-  if (repeatsAnItemId(once)) return;
+  if (repeatsAnItemId(once)) {
+    throw StateError('${strategy.id} holds one id twice, so it was not opened.');
+  }
   final renamed = !identical(once, strategy);
   strategy = once;
   var found = false;

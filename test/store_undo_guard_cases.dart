@@ -18,9 +18,6 @@ import 'package:toastification/toastification.dart' show ToastificationWrapper;
 
 class _OpenStrategy extends StrategyProvider {
   @override
-  void refreshAutosaveScheduling() {}
-
-  @override
   StrategyState build() => const StrategyState(
         strategyId: 'test-strategy',
         strategyName: null,

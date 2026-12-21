@@ -81,7 +81,6 @@ void main() {
       'with the flag on, a local strategy opens owned by this device, shows '
       'its first page, and an edit is written to the store as an op', () async {
     final h = await openInEditor(container, _sample());
-    addTearDown(h.dispose);
 
     final owned = container.read(storeOwnedProvider);
     expect(owned?.strategyId, _id);
@@ -120,7 +119,6 @@ void main() {
 
   Future<UnitHarness> opened() async {
     final h = await openInEditor(container, _sample());
-    addTearDown(h.dispose);
     expect(container.read(storeOwnedProvider)?.strategyId, _id);
     return h;
   }

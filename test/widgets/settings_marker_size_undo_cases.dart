@@ -113,7 +113,6 @@ void main() {
       await tester.pump();
 
       expect(read(container.read(strategySettingsProvider)), start);
-      container.read(strategyProvider.notifier).cancelPendingSave();
     });
   }
 }

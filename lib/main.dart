@@ -635,8 +635,9 @@ List<String> _describeSession() {
     line('Open strategy', () {
       final strategy = container.read(strategyProvider);
       if (!strategy.isOpen) return 'none';
+      final unsaved = container.read(strategySaveStateProvider).unsaved;
       return '${strategy.source?.name ?? 'unknown'}, '
-          '${strategy.isSaved ? 'saved' : 'unsaved changes'}';
+          '${unsaved ? 'unsaved changes' : 'saved'}';
     }),
     for (final view in PlatformDispatcher.instance.views)
       'Window: ${(view.physicalSize.width / view.devicePixelRatio).round()}x'

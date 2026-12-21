@@ -228,7 +228,7 @@ void main() {
       final again = const LocalLibrary().storedStrategy('a');
       expect(again, isNotNull, reason: 'the strategy read before is held');
       expect(
-        await const LocalLibrary().savePageOnScreen(
+        await const LocalLibrary().changePages(
           again!.copyWith(lastEdited: opened.lastEdited),
         ),
         isA<LibraryWritten>(),

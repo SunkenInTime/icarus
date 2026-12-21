@@ -13,13 +13,11 @@ import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/transition_data.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
-import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/strategy/open_seen.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
-import 'package:icarus/strategy/local_library.dart';
 
 import 'library_rows/generated_strategies.dart';
 import 'library_store/unit_harness.dart';
@@ -206,7 +204,7 @@ void main() {
     expect((await saved(a.id)).pages.any((page) => page.id == active), isFalse);
     expect(agentsOnCanvas(), await agentsSaved(a.id, activePage()!));
     expect(onScreen, isNotEmpty);
-    await editor().saveToHive(a.id);
+    await editor().forceSaveNow(a.id);
     expectShowsActivePage('a save');
     expect(await agentsSaved(a.id, a.pages[0].id), contains('added-on-p0'));
     expect(await editor().loadFromHive(b.id), isTrue);
@@ -229,7 +227,7 @@ void main() {
     expect(container.read(strategyProvider).strategyId, a.id);
     expect(agentsOnCanvas(), before);
     expectShows(a.id, a.pages[0].id, 'the open began');
-    await editor().saveToHive(a.id);
+    await editor().forceSaveNow(a.id);
     expect(await agentsSaved(a.id, a.pages[0].id), before);
     hold.released.complete();
     expect(await opening, isTrue);
@@ -398,30 +396,6 @@ void main() {
   });
 
   test(
-      'a strategy whose record is gone by the time it becomes open is left '
-      'open over an empty canvas that nothing can be saved from', () async {
-    oldLocalEditorOnly();
-    final a = stored('gone-a');
-    final b = stored('gone-b');
-    expect(await editor().loadFromHive(a.id), isTrue);
-    final before = await editedAt(a.id);
-
-    final hold = gate.holdNext();
-    final opening = editor().loadFromHive(b.id);
-    await hold.reached.future;
-    await storedStrategies.delete(b.id);
-    hold.released.complete();
-    await opening;
-
-    expect(container.read(strategyProvider).strategyId, b.id);
-    expect(canvas(), isA<ShowsNothing>());
-    expect(agentsOnCanvas(), isEmpty);
-    await editor().saveToHive(b.id);
-    expect(const LocalLibrary().storedStrategy(b.id), isNull);
-    expect(await editedAt(a.id), before);
-  });
-
-  test(
       'two page clicks at once end on the second, and the page left keeps '
       'what it held', () async {
     final a = stored('fast-a', pages: 3);
@@ -438,26 +412,6 @@ void main() {
     expectShowsActivePage('two quick clicks');
     expect(await agentsSaved(a.id, a.pages[0].id), p0);
     expect(await agentsSaved(a.id, a.pages[1].id), p1);
-  });
-
-  test(
-      'a Save that a map change and a page click overtake does not put the '
-      'old map back', () async {
-    oldLocalEditorOnly();
-    final a = stored('overtaken-save');
-    await storedStrategies.put(a.id, a.copyWith(mapData: MapValue.haven));
-    expect(await editor().loadFromHive(a.id), isTrue);
-    expect(container.read(mapProvider).currentMap, MapValue.haven);
-
-    final saving = editor().saveToHive(a.id);
-    container.read(mapProvider.notifier).updateMap(MapValue.lotus);
-    editor().setUnsaved();
-    final switching = editor().selectPage(a.pages[1].id);
-    await saving;
-    await switching;
-
-    expect(container.read(mapProvider).currentMap, MapValue.lotus);
-    expect((await saved(a.id)).mapData, MapValue.lotus);
   });
 
   test(
@@ -491,89 +445,6 @@ void main() {
       [for (final page in after.pages) page.settings.useNeutralTeamColors],
       [for (final page in before.pages) page.settings.useNeutralTeamColors],
     );
-  });
-
-  test(
-      'a Save asked for a strategy that is no longer open writes nothing to '
-      'it, and fails loudly when there is unsaved work', () async {
-    oldLocalEditorOnly();
-    final a = stored('stale-a', optionals: Optionals.unset);
-    final b = stored('stale-b');
-    expect(a.mapData, isNot(b.mapData));
-    expect(await editor().loadFromHive(a.id), isTrue);
-    expect(await editor().loadFromHive(b.id), isTrue);
-    final before = (await saved(a.id));
-
-    await editor().saveToHive(a.id);
-    container.read(mapProvider.notifier).fromHive(MapValue.haven, true);
-    editor().setUnsaved();
-    await expectLater(editor().saveToHive(a.id), throwsStateError);
-
-    final after = (await saved(a.id));
-    expect(after.mapData, before.mapData);
-    expect(after.themeProfileId, before.themeProfileId);
-    expect(
-      after.lastEdited.millisecondsSinceEpoch,
-      before.lastEdited.millisecondsSinceEpoch,
-    );
-    expect(
-      [for (final page in after.pages) page.agentData.length],
-      [for (final page in before.pages) page.agentData.length],
-    );
-  });
-
-  test(
-      'a Save of one strategy that resumes after another has opened writes '
-      'nothing of the other into it', () async {
-    oldLocalEditorOnly();
-    const box = storedStrategies;
-    final a = stored('resumed-a');
-    final b = stored('resumed-b', optionals: Optionals.unset);
-    await box.put(a.id, a.copyWith(mapData: MapValue.haven));
-    await box.put(b.id, b.copyWith(mapData: MapValue.lotus));
-    expect((await saved(a.id)).themeProfileId, isNotNull);
-    expect((await saved(b.id)).themeProfileId, isNull);
-    expect(await editor().loadFromHive(a.id), isTrue);
-    container.read(agentProvider.notifier).addAgent(PlacedAgent(
-          type: AgentType.jett,
-          position: const Offset(300, 300),
-          id: 'saved-on-a',
-        ));
-    editor().setUnsaved();
-    final onA = agentsOnCanvas();
-
-    final ahead = box.put('written-ahead', stored('written-ahead', pages: 400));
-    final saving = editor().saveToHive(a.id);
-    expect(await editor().loadFromHive(b.id), isTrue);
-    await ahead;
-    await saving;
-
-    expect((await saved(a.id)).mapData, MapValue.haven);
-    expect((await saved(a.id)).themeProfileId, isNotNull);
-    expect(await editor().loadFromHive(a.id), isTrue);
-    expect(agentsOnCanvas(), onA);
-    expect(container.read(mapProvider).currentMap, MapValue.haven);
-  });
-
-  test(
-      'a strategy closed while its Save writes the page keeps its saved '
-      'theme', () async {
-    oldLocalEditorOnly();
-    const box = storedStrategies;
-    final a = stored('closed-while-saving');
-    expect((await saved(a.id)).themeProfileId, 'profile-custom');
-    expect(await editor().loadFromHive(a.id), isTrue);
-    editor().setUnsaved();
-
-    final ahead = box.put('written-ahead', stored('written-ahead', pages: 400));
-    final saving = editor().saveToHive(a.id);
-    await editor().clearCurrentStrategy();
-    await ahead;
-    await saving.then((_) {}, onError: (Object _) {});
-
-    expect((await saved(a.id)).themeProfileId, 'profile-custom');
-    expect((await saved(a.id)).themeOverridePalette, isNotNull);
-    expect(canvas(), isA<ShowsNothing>());
   });
 
   group('with the canvas not showing the page on screen', () {

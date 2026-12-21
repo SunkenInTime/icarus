@@ -69,23 +69,6 @@ opens. The acceptance set cannot kill a run, so this is three runs by hand:
   keep them, and with `recover-unsaved-2-cancel-local.json` and `--out D`
   cancels, opens the strategy again, and expects to be asked again.
 
-## Ids made one of a kind
-
-A strategy the old editor made keeps an item's id on a copied page, and the
-store editor renames the later holders when it opens one. Three runs by hand,
-while the old editor is still in the code (`ICARUS_LOCAL_OPS=0` runs it in a
-driver build):
-
-- `scripts/ids-once-1-old-editor-local.json` with `ICARUS_LOCAL_OPS=0`,
-  `--out A`: an agent and a smoke, Add page, the agent moved on page 2, saved.
-- `scripts/ids-once-2-store-editor-local.json` with `ICARUS_LOCAL_OPS` unset
-  and `--hive-store A/store-main --out B`: both pages show both items, the
-  agent on page 2 is moved again, and each page keeps its own place for it.
-- `scripts/ids-once-3-reopened-local.json`, also unset, with `--hive-store
-  B/store-main`: the same after a restart.
-
-The `ITEM` lines give the places; page 1's must not change from run to run.
-
 ## Network cuts
 
 `web.dart --cut-network` and `linux-cut-network.sh` drop one run's traffic

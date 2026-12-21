@@ -4,7 +4,6 @@ import '../action_history_hydration_cases.dart' as c_0;
 import '../action_provider_bulk_clear_cases.dart' as c_1;
 import '../auto_save_button_cases.dart' as c_2;
 import '../auto_strategy_name_cases.dart' as c_3;
-import '../autosave_timer_ends_with_provider_cases.dart' as c_4;
 import '../delete_menu_focus_cases.dart' as c_5;
 import '../edits_without_undo_cases.dart' as c_6;
 import '../folder_content_empty_states_cases.dart' as c_7;
@@ -28,7 +27,6 @@ void main() {
   suiteGroup('action_provider_bulk_clear', c_1.main);
   suiteGroup('auto_save_button', c_2.main);
   suiteGroup('auto_strategy_name', c_3.main);
-  suiteGroup('autosave_timer_ends_with_provider', c_4.main);
   suiteGroup('delete_menu_focus', c_5.main);
   suiteGroup('edits_without_undo', c_6.main);
   suiteGroup('folder_content_empty_states', c_7.main);

@@ -818,7 +818,7 @@ Future<void> _raceLeave(Map<String, dynamic> step) async {
         ? openedName
         : c.read(strategyProvider).strategyName;
     final session = c.read(strategyPageSessionProvider);
-    final unsaved = !c.read(strategyProvider).isSaved;
+    final unsaved = c.read(strategySaveStateProvider).unsaved;
     if (taken) editsTaken++;
     if (unsaved) openedUnsaved++;
     final during = openedAt != null && secondClick < openedAt!;

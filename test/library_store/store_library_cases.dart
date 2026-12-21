@@ -306,7 +306,7 @@ void main() {
     ]);
     gate.puts.clear();
 
-    expect(await library.savePageOnScreen(removed), isA<LibraryWritten>());
+    expect(await library.changePages(removed), isA<LibraryWritten>());
 
     expect(
       [
@@ -345,7 +345,7 @@ void main() {
     gate.puts.clear();
 
     expect(
-      await library.savePageOnScreen(withDrawings([...rest, first])),
+      await library.changePages(withDrawings([...rest, first])),
       isA<LibraryWritten>(),
     );
     expect(
@@ -358,7 +358,7 @@ void main() {
     final removed = withDrawings([...rest.take(rest.length - 1), first]);
     gate.puts.clear();
 
-    expect(await library.savePageOnScreen(removed), isA<LibraryWritten>());
+    expect(await library.changePages(removed), isA<LibraryWritten>());
 
     expect(
       [
@@ -389,7 +389,7 @@ void main() {
       page.copyWith(drawingData: [...rest, first]),
       ...stored.pages.skip(1),
     ]);
-    expect(await library.savePageOnScreen(raised), isA<LibraryWritten>());
+    expect(await library.changePages(raised), isA<LibraryWritten>());
     expect(await library.deleteStrategy('a'), isA<LibraryWritten>());
 
     expect(await library.addStrategy(raised), isA<LibraryWritten>());
@@ -436,7 +436,7 @@ void main() {
         'where it was, in memory and in the store', () async {
       const library = LocalLibrary();
       final moving = library.moveStrategy('b', 'no-folder');
-      final saving = library.saveStrategyFields(
+      final saving = library.changePages(
         library.storedStrategy('b')!.copyWith(name: 'Saved'),
       );
 
@@ -537,8 +537,8 @@ void main() {
       final base = library.storedStrategy('a')!;
       gate.hold();
 
-      final second = library.saveStrategyFields(base.copyWith(name: 'Two'));
-      final third = library.saveStrategyFields(base.copyWith(name: 'Three'));
+      final second = library.changePages(base.copyWith(name: 'Two'));
+      final third = library.changePages(base.copyWith(name: 'Three'));
       await gate.releaseOne();
 
       expect(await second, isA<LibraryWritten>());
@@ -560,8 +560,8 @@ void main() {
         ..hold()
         ..failNext = true;
 
-      final failing = library.saveStrategyFields(base.copyWith(name: 'Two'));
-      final later = library.saveStrategyFields(base.copyWith(name: 'Three'));
+      final failing = library.changePages(base.copyWith(name: 'Two'));
+      final later = library.changePages(base.copyWith(name: 'Three'));
       await gate.releaseOne();
 
       expect(await failing, isA<LibraryWriteFailed>());
@@ -632,7 +632,7 @@ void main() {
       const library = LocalLibrary();
       gate.doubtNext = true;
 
-      final saving = library.saveStrategyFields(
+      final saving = library.changePages(
         library.storedStrategy('b')!.copyWith(name: 'Saved'),
       );
       final deleting = library.deleteStrategy('a');

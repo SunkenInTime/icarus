@@ -70,17 +70,6 @@ void main() {
       expect(container.read(strategyProvider).strategyId, isNull);
       expect(await storedBytes(), before);
     });
-
-    test('refuses to save a local strategy', () async {
-      final before = await storedBytes();
-
-      await expectLater(
-        container.read(strategyProvider.notifier).saveToHive('old-plan'),
-        throwsStateError,
-      );
-
-      expect(await storedBytes(), before);
-    });
   });
 }
 

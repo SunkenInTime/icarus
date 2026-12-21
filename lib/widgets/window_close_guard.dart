@@ -77,7 +77,6 @@ class _WindowCloseGuardState extends ConsumerState<WindowCloseGuard>
             return;
           case Leave(:final seen)
               when seen.isNow(strategies.askedByTheUserNow()):
-            strategies.cancelPendingSave();
             _sendTheClose();
             return;
           case Leave() || Superseded() when StrategyView.onScreen.value == 0:

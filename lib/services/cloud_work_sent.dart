@@ -169,7 +169,7 @@ Future<SameAccountCheck> sendCloudWork(
           await read(strategyPageSessionProvider.notifier).flushCurrentPage();
       canvasQueued = switch (handover) {
         HeldOnCanvas() || NothingShown() => false,
-        SavedToLibrary() || QueuedForServer() || NothingToHandOver() => true,
+        QueuedForServer() || NothingToHandOver() => true,
       };
     }
     final ops = read(strategyOpQueueProvider);

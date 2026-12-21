@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/replay_capture_record.dart';
-import 'package:icarus/config/local_ops.dart';
 import 'package:icarus/const/drawing_element.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
@@ -246,7 +245,7 @@ class LocalReplayCaptureStore implements ReplayCaptureStore {
     final pages = [...stored.pages]
       ..sort((a, b) => a.sortIndex.compareTo(b.sortIndex));
     final store = const LocalLibrary().store;
-    if (!LocalOps.on || store == null) return _put(stored, pages, page);
+    if (store == null) return null;
     final added = _page(stored, pages.length, page);
     final count = await appendCapturedPage(store, stored.id, added);
     if (count == null) return null;

@@ -106,7 +106,7 @@ void main() {
       () async {
     gate.doubtNext = true;
 
-    final saving = const LocalLibrary().saveStrategyFields(
+    final saving = const LocalLibrary().changePages(
       const LocalLibrary().storedStrategy('b')!.copyWith(name: 'Saved'),
     );
     final deleting = container

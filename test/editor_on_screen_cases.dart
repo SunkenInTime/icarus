@@ -41,6 +41,7 @@ import 'package:icarus/collab/community_models.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/open_seen.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
@@ -61,14 +62,7 @@ final class _SignedOut extends AuthProvider {
 
 final class _HeldSaves extends StrategyProvider {
   Completer<void>? held;
-  var cancels = 0;
   final saved = <String>[];
-
-  @override
-  void cancelPendingSave() {
-    cancels += 1;
-    super.cancelPendingSave();
-  }
 
   @override
   Future<AutosaveBeforeExit> flushPendingAutosaveBeforeExit() async =>
@@ -254,8 +248,25 @@ final class _ReadsItsHeader extends RemoteEditorSnapshotNotifier {
 Finder _leaveButton() => find.byWidgetPredicate(
     (widget) => widget.runtimeType.toString() == '_LeaveButton');
 
+Future<T> _whilePumped<T>(
+  WidgetTester tester,
+  Future<T> Function() work,
+) async {
+  late T result;
+  var done = false;
+  unawaited(work().then((value) {
+    result = value;
+    done = true;
+  }));
+  for (var turn = 0; turn < 100 && !done; turn++) {
+    await settleWithDisk(tester);
+  }
+  expect(done, isTrue);
+  return result;
+}
+
 void mainForShard(int shard, int shards) {
-  setUp(oldLocalEditorOnly);
+  late ProviderContainer container;
   var index = 0;
   void testOnScreen(String description, WidgetTesterCallback body) {
     if (index++ % shards != shard) return;
@@ -265,6 +276,10 @@ void mainForShard(int shard, int shards) {
       } finally {
         appNavigatorKey.currentState?.popUntil((route) => route.isFirst);
         await tester.pumpWidget(const SizedBox());
+        await tester.runAsync(() async {
+          container.dispose();
+          await closeUnitHive();
+        });
       }
     });
   }
@@ -274,7 +289,6 @@ void mainForShard(int shard, int shards) {
   late _HeldPost posts;
   late _HeldPages pages;
   late _LandingCaptures captures;
-  late ProviderContainer container;
   late Directory disk;
   setUp(() async {
     disk = await openUnitHive();
@@ -294,12 +308,13 @@ void mainForShard(int shard, int shards) {
           .overrideWith((ref) => ref.watch(_cloudReady)),
     ]);
     container.read(strategyProvider);
+    await container
+        .read(appPreferencesProvider.notifier)
+        .setAutosaveEnabled(false);
   });
-  tearDown(() async {
-    container.dispose();
+  tearDown(() {
     _ReadsItsHeader.held.clear();
     _ReadsItsHeader.notKept.clear();
-    await closeUnitHive();
   });
 
   testOnScreen(
@@ -359,8 +374,10 @@ void mainForShard(int shard, int shards) {
     await tester.tap(find.text('Save'));
     await tester.pump();
     expect(
-      await tester.runAsync(() => strategies.openLocal('opened-since',
-          asked: strategies.askedByTheUserNow())),
+      await _whilePumped(
+          tester,
+          () => strategies.openLocal('opened-since',
+              asked: strategies.askedByTheUserNow())),
       isA<Changed>(),
     );
     container.read(strategySaveStateProvider.notifier).markDirty();
@@ -498,8 +515,10 @@ void mainForShard(int shard, int shards) {
     await tester.pump();
 
     expect(
-      await tester.runAsync(() => strategies.openLocal('opened-since',
-          asked: strategies.askedByTheUserNow())),
+      await _whilePumped(
+          tester,
+          () => strategies.openLocal('opened-since',
+              asked: strategies.askedByTheUserNow())),
       isA<Changed>(),
     );
     container
@@ -520,8 +539,9 @@ void mainForShard(int shard, int shards) {
       container.read(agentProvider).map((agent) => agent.id),
       contains('placed-on-opened-since'),
     );
-    await tester.runAsync(() => strategies.forceSaveNow('opened-since'));
-    final saved = storedStrategies.get('opened-since')!;
+    await _whilePumped(tester, () => strategies.forceSaveNow('opened-since'));
+    final saved =
+        await _whilePumped(tester, () => savedStrategy('opened-since'));
     expect(
       saved.pages.expand((page) => page.agentData).map((agent) => agent.id),
       contains('placed-on-opened-since'),
@@ -577,10 +597,9 @@ void mainForShard(int shard, int shards) {
     expect(container.read(strategyProvider).strategyId, id);
     expect(container.read(agentProvider).map((agent) => agent.id),
         contains('placed-on-$id'));
-    await tester.runAsync(() => strategies.forceSaveNow(id));
+    await _whilePumped(tester, () => strategies.forceSaveNow(id));
     expect(
-      storedStrategies
-          .get(id)!
+      (await _whilePumped(tester, () => savedStrategy(id)))
           .pages
           .expand((page) => page.agentData)
           .map((agent) => agent.id),
@@ -610,12 +629,10 @@ void mainForShard(int shard, int shards) {
     await tester.pump(const Duration(seconds: 1));
 
     await openWithAnEdit(tester, 'opened-next');
-    final cancels = strategies.cancels;
     held.complete();
     strategies.held = null;
     await settleWithDisk(tester);
 
-    expect(strategies.cancels, cancels);
     await expectItsEditSaves(tester, 'opened-next');
     await leaveEditors(tester, container);
   });
@@ -632,14 +649,12 @@ void mainForShard(int shard, int shards) {
     expect(posts.asked, ['card-post']);
     await openWithAnEdit(tester, 'opened-meanwhile');
     final editorRoute = mouseNavigationRouteObserver.topRoute;
-    final cancels = strategies.cancels;
 
     posts.release();
     await settleWithDisk(tester);
 
     expect(mouseNavigationRouteObserver.topRoute, same(editorRoute));
     expect(container.read(communityPostViewProvider), isNull);
-    expect(strategies.cancels, cancels);
     await expectItsEditSaves(tester, 'opened-meanwhile');
     await leaveEditors(tester, container);
   });
@@ -689,12 +704,10 @@ void mainForShard(int shard, int shards) {
     expect(reached.isCompleted, isTrue);
 
     await openWithAnEdit(tester, 'opened-meanwhile');
-    final cancels = strategies.cancels;
     held.complete();
     await settleWithDisk(tester);
 
     expect(strategies.saved, isNot(contains('tile-strategy')));
-    expect(strategies.cancels, cancels);
     await expectItsEditSaves(tester, 'opened-meanwhile');
     await leaveEditors(tester, container);
   });
@@ -894,12 +907,10 @@ void mainForShard(int shard, int shards) {
 
     playback.play();
     await openWithAnEdit(tester, 'opened-meanwhile');
-    final cancels = strategies.cancels;
     captures.land();
     await settleWithDisk(tester);
 
     expect(playback.playing, isTrue);
-    expect(strategies.cancels, cancels);
     expect(find.byType(StrategyView, skipOffstage: false), findsOneWidget);
     await expectItsEditSaves(tester, 'opened-meanwhile');
     playback.pause();
@@ -1269,79 +1280,9 @@ void mainForShard(int shard, int shards) {
     await leaveEditors(tester, container);
   });
 
-  Future<Completer<void>> holdTheNextStorageDirectory() async {
-    final held = Completer<void>();
-    var holding = true;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_pathProvider, (call) async {
-      if (holding) {
-        holding = false;
-        await held.future;
-      }
-      return disk.path;
-    });
-    addTearDown(() => TestDefaultBinaryMessengerBinding
-        .instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_pathProvider, (call) async => disk.path));
-    return held;
-  }
-
-  testOnScreen(
-      'a window close asked while a quick switch is still opening its '
-      'strategy, whose prompt is answered after that strategy opened, saves '
-      'nothing for the strategy left and asks about the one open now',
-      (tester) async {
-    await tester.runAsync(() async {
-      await _stored('switched-from');
-      await _stored('switched-to', lastEdited: DateTime(2100));
-    });
-    final windowCalls = await pumpLibraryWithEditors(tester, container);
-    await openWithAnEdit(tester, 'switched-from');
-    final opening = await holdTheNextStorageDirectory();
-
-    await tester.tap(find.descendant(
-      of: find.byKey(const ValueKey('strategy-quick-switcher-control')),
-      matching: find.byType(ShadIconButton),
-    ));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.tap(find.text('switched-to'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.tap(find.text("Don't save"));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(container.read(strategyProvider).strategyId, 'switched-from');
-    expect(container.read(strategySaveStateProvider).isDirty, isTrue);
-
-    closeTheWindow(tester);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('Save changes?'), findsOneWidget);
-    opening.complete();
-    for (var turn = 0;
-        turn < 40 &&
-            container.read(strategyProvider).strategyId != 'switched-to';
-        turn++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      for (var task = 0; task < 20; task++) {
-        await Future<void>.value();
-      }
-    }
-    expect(container.read(strategyProvider).strategyId, 'switched-to');
-    await tester.tap(find.text('Save'), warnIfMissed: false);
-    await settleWithDisk(tester);
-
-    expect(strategies.saved, isNot(contains('switched-from')));
-    expect(windowCalls.map((call) => call.method), contains('close'));
-    await leaveEditors(tester, container);
-  });
-
   testOnScreen(
       'a window close that joined a question another strategy then took over '
-      'is asked again once, about that strategy, and Cancel closes nothing',
+      'closes the window once, that strategy having nothing unsaved',
       (tester) async {
     await tester.runAsync(() async {
       await _stored('asked-first');
@@ -1360,74 +1301,15 @@ void mainForShard(int shard, int shards) {
     final claimed = StrategyView.claimInPlace(
         editor, strategies, strategies.askedByTheUserNow())!;
     expect(
-      await tester
-          .runAsync(() => strategies.openLocal('took-over', asked: claimed)),
+      await _whilePumped(
+          tester, () => strategies.openLocal('took-over', asked: claimed)),
       isA<Changed>(),
     );
-    container.read(agentProvider.notifier).addAgent(PlacedAgent(
-          id: 'placed-on-took-over',
-          type: AgentType.jett,
-          position: const Offset(500, 500),
-        ));
-    windowCalls.clear();
     await tester.pumpAndSettle();
 
-    expect(find.text('Save changes?'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
     expect(find.text('Save changes?'), findsNothing);
-    expect(windowCalls.map((call) => call.method), isNot(contains('close')));
-    expect(container.read(strategyProvider).strategyId, 'took-over');
-    expect(mouseNavigationRouteObserver.topRoute, same(editor));
-    await leaveEditors(tester, container);
-  });
-
-  testOnScreen(
-      'a window close whose Save ends after a quick switch opened another '
-      'strategy and the user went Home closes the window once, with no second '
-      'press', (tester) async {
-    await tester.runAsync(() async {
-      await _stored('saved-on-close');
-      await _stored('went-home-from', lastEdited: DateTime(2100));
-    });
-    final windowCalls = await pumpLibraryWithEditors(tester, container);
-    await openWithAnEdit(tester, 'saved-on-close');
-    final opening = await holdTheNextStorageDirectory();
-
-    await tester.tap(find.descendant(
-      of: find.byKey(const ValueKey('strategy-quick-switcher-control')),
-      matching: find.byType(ShadIconButton),
-    ));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.tap(find.text('went-home-from'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.tap(find.text("Don't save"));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-
-    final saving = strategies.held = Completer<void>();
-    closeTheWindow(tester);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.tap(find.text('Save'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    opening.complete();
-    await untilOpen(tester, 'went-home-from');
-    await settleWithDisk(tester);
-    await tester.tap(_leaveButton());
-    await settleWithDisk(tester);
-    expect(find.byType(StrategyView, skipOffstage: false), findsNothing);
-    expect(windowCalls.map((call) => call.method), isNot(contains('close')));
-
-    saving.complete();
-    strategies.held = null;
-    await settleWithDisk(tester);
-
-    expect(strategies.saved, contains('saved-on-close'));
     expect(windowCalls.where((call) => call.method == 'close'), hasLength(1));
+    expect(container.read(strategyProvider).strategyId, 'took-over');
     await leaveEditors(tester, container);
   });
 
@@ -1469,7 +1351,7 @@ void mainForShard(int shard, int shards) {
     final claimed = StrategyView.claimInPlace(
         editor, strategies, strategies.askedByTheUserNow())!;
     expect(
-      await tester.runAsync(
+      await _whilePumped(tester,
           () => strategies.openLocal('took-the-link-over', asked: claimed)),
       isA<Changed>(),
     );

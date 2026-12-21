@@ -23,16 +23,6 @@ final class _SignedOut extends AuthProvider {
   AppAuthState build() => AppAuthState.fromSession(null);
 }
 
-final class _CountingStrategies extends StrategyProvider {
-  var cancels = 0;
-
-  @override
-  void cancelPendingSave() {
-    cancels += 1;
-    super.cancelPendingSave();
-  }
-}
-
 final class _CountingRemote extends RemoteEditorSnapshotNotifier {
   var reads = 0;
 
@@ -59,10 +49,10 @@ Future<StrategyData> _stored(String id) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late ProviderContainer container;
-  late _CountingStrategies strategies;
+  late StrategyProvider strategies;
   final remote = _CountingRemote();
   setUpAll(() {
-    final counting = _CountingStrategies();
+    final counting = StrategyProvider();
     container = ProviderContainer(overrides: [
       authProvider.overrideWith(_SignedOut.new),
       strategyProvider.overrideWith(() => counting),
@@ -133,11 +123,10 @@ void main() {
 
     test(
         'an open gives way and leaves the strategy open now, its unsaved '
-        'work, its pending save and the count of opens as they were', () async {
+        'work and the count of opens as they were', () async {
       await _stored('asked-about');
       final askedEarlier = strategies.askedByTheUserNow();
       final now = await openedWithUnsavedWork('opened-since');
-      final cancels = strategies.cancels;
 
       expect(
         await strategies.openLocal('asked-about', asked: askedEarlier),
@@ -146,31 +135,27 @@ void main() {
 
       expect(container.read(strategyProvider).strategyId, 'opened-since');
       expect(container.read(strategySaveStateProvider).isDirty, isTrue);
-      expect(strategies.cancels, cancels);
       expect(now.isNow(strategies.askedByTheUserNow()), isTrue);
     });
 
     test(
         'a close gives way and leaves the strategy open now, its unsaved '
-        'work, its pending save and the count of opens as they were', () async {
+        'work and the count of opens as they were', () async {
       final askedEarlier = strategies.askedByTheUserNow();
       final now = await openedWithUnsavedWork('opened-since');
-      final cancels = strategies.cancels;
 
       expect(strategies.closeStrategy(asked: askedEarlier), isA<GaveWay>());
 
       expect(container.read(strategyProvider).strategyId, 'opened-since');
       expect(container.read(strategySaveStateProvider).isDirty, isTrue);
-      expect(strategies.cancels, cancels);
       expect(now.isNow(strategies.askedByTheUserNow()), isTrue);
     });
 
     test(
         'a local open of a strategy that is not stored is Missing, and leaves '
-        'the strategy open now, its unsaved work, its pending save and the '
+        'the strategy open now, its unsaved work and the '
         'count of opens as they were', () async {
       final now = await openedWithUnsavedWork('open-now');
-      final cancels = strategies.cancels;
 
       expect(
         await strategies.openLocal('never-stored', asked: now),
@@ -179,13 +164,12 @@ void main() {
 
       expect(container.read(strategyProvider).strategyId, 'open-now');
       expect(container.read(strategySaveStateProvider).isDirty, isTrue);
-      expect(strategies.cancels, cancels);
       expect(now.isNow(strategies.askedByTheUserNow()), isTrue);
     });
 
     test(
         'a cloud open gives way before it reads anything, and the strategy '
-        'open now keeps its edit, its pending save and the count of opens, '
+        'open now keeps its edit and the count of opens, '
         'and the edit saves', () async {
       final askedEarlier = strategies.askedByTheUserNow();
       await openedWithUnsavedWork('opened-since');
@@ -195,7 +179,6 @@ void main() {
             position: const Offset(500, 500),
           ));
       final now = strategies.askedByTheUserNow();
-      final cancels = strategies.cancels;
 
       expect(
         await strategies.openCloud('cloud-late', asked: askedEarlier),
@@ -203,7 +186,6 @@ void main() {
       );
 
       expect(remote.reads, 0);
-      expect(strategies.cancels, cancels);
       expect(now.isNow(strategies.askedByTheUserNow()), isTrue);
       expect(container.read(strategySaveStateProvider).isDirty, isTrue);
       await strategies.forceSaveNow('opened-since');
