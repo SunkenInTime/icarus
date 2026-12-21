@@ -114,6 +114,11 @@ void main() {
       pageName: 'two',
     );
 
+    expect(
+      const LocalLibrary().storedStrategy(first.id)?.pages,
+      anyOf(isNull, hasLength(2)),
+      reason: 'the library holds no copy from before the capture',
+    );
     expect(second.id, first.id);
     expect(second.pageCount, 2);
     expect(await _pageNames(first.id), ['one', 'two']);

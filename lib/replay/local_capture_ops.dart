@@ -1,6 +1,7 @@
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/const/page_copy_id.dart';
 import 'package:icarus/providers/strategy_page.dart';
+import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus/strategy/strategy_cloud_migration.dart';
 import 'package:icarus/strategy/store_page_structure.dart';
 import 'package:icarus_library/icarus_library.dart';
@@ -49,7 +50,7 @@ Future<int?> appendCapturedPage(
       throw CaptureNotWritten('the strategy cannot be read');
     }
     final live = StorePageStructure.livePagesOf(read);
-    final saved = await store.commitAll(
+    final saved = await const LocalLibrary().commitFromOutsideAnEditor(
       strategyId,
       [
         PageAddOp(
