@@ -583,7 +583,7 @@
   "settingsDefaultNeutralColorsDescription": "新しい作戦では味方と敵の色をグレーにします。",
   "settingsWorkspaceBehaviorTitle": "ワークスペースの動作",
   "settingsAutosaveTitle": "自動保存",
-  "settingsAutosaveDescription": "操作が15秒止まると、作戦をこのデバイスに保存します。オフのときは、未保存の作業を残して移動する前に確認します。クラウドの作戦はどちらでも同期されます。",
+  "settingsAutosaveDescription": "編集するたびに、作戦をこのデバイスに保存します。オフのときは、未保存の作業を残して移動する前に確認します。クラウドの作戦はどちらでも同期されます。",
   "settingsDiscordPresenceTitle": "Discord Rich Presence",
   "settingsDiscordPresenceDescription": "現在のマップと攻め・守りをDiscordのプロフィールに表示します。作戦名が共有されることはありません。",
   "settingsMapVisibilityTitle": "マップの表示",

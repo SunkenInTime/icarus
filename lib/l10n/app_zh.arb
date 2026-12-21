@@ -583,7 +583,7 @@
   "settingsDefaultNeutralColorsDescription": "新战术中友方和敌方使用灰色强调色。",
   "settingsWorkspaceBehaviorTitle": "工作区行为",
   "settingsAutosaveTitle": "自动保存",
-  "settingsAutosaveDescription": "闲置 15 秒后将战术保存到此设备。关闭后，离开未保存的内容前 Icarus 会先询问。云端战术始终会同步。",
+  "settingsAutosaveDescription": "编辑时即将战术保存到此设备。关闭后，离开未保存的内容前 Icarus 会先询问。云端战术始终会同步。",
   "settingsDiscordPresenceTitle": "Discord Rich Presence",
   "settingsDiscordPresenceDescription": "在你的 Discord 个人资料上显示当前地图及进攻或防守方。不会分享战术名称。",
   "settingsMapVisibilityTitle": "工作区地图显示",

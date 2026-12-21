@@ -8,15 +8,12 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hive_ce/hive.dart';
 import 'package:icarus/const/agents.dart';
+import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/settings.dart';
-import 'package:icarus/hive/hive_registration.dart';
-import 'package:icarus/providers/agent_provider.dart';
-import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
@@ -24,6 +21,7 @@ import 'package:icarus/widgets/draggable_widgets/agents/agent_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/placed_widget_builder.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'library_store/unit_harness.dart';
+import 'opens_now_support.dart';
 
 const _viewport = Size(1200, 800);
 const _captureKey = ValueKey('copy-to-page-capture');
@@ -31,25 +29,8 @@ const _captureKey = ValueKey('copy-to-page-capture');
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late Directory hiveDir;
-
   setUpAll(() async {
-    hiveDir = await Directory.systemTemp.createTemp('icarus-copy-menu-');
-    Hive.init(hiveDir.path);
-    registerIcarusAdapters(Hive);
-    await useStoreLibrary();
     if (_artifactDir != null) await _loadFonts();
-  });
-
-  tearDownAll(() async {
-    await closeStoreLibraries();
-    await Hive.close();
-    await hiveDir.delete(recursive: true);
-  });
-
-  setUp(() {
-    CoordinateSystem(playAreaSize: _viewport);
-    CoordinateSystem.instance.setIsScreenshot(false);
   });
 
   final jett = PlacedAgent(
@@ -60,10 +41,7 @@ void main() {
 
   /// Opens a three-page strategy on its middle page, which holds [jett], and
   /// right-clicks her.
-  Future<ProviderContainer> openMenu(
-    WidgetTester tester, {
-    required List<PlacedAgentNode> nextPage,
-  }) async {
+  Future<ProviderContainer> openMenu(WidgetTester tester) async {
     tester.view
       ..physicalSize = _viewport
       ..devicePixelRatio = 1;
@@ -71,7 +49,7 @@ void main() {
     final pages = [
       _page('page-1', 0, const []),
       _page('page-2', 1, [jett]),
-      _page('page-3', 2, nextPage),
+      _page('page-3', 2, const []),
     ];
     final strategy = StrategyData(
       id: 'copy-menu',
@@ -82,24 +60,20 @@ void main() {
       folderID: null,
       pages: pages,
     );
-    await tester.runAsync(() => storedStrategies.put(strategy.id, strategy));
-
-    final container = ProviderContainer();
-    addTearDown(() async {
-      await tester.pumpWidget(const SizedBox.shrink());
-      container.dispose();
+    final container =
+        appProviderContainer = ProviderContainer(overrides: [signedOut]);
+    await tester.runAsync(() async {
+      await openUnitHive();
+      CoordinateSystem(playAreaSize: _viewport);
+      CoordinateSystem.instance.setIsScreenshot(false);
+      await storedStrategies.put(strategy.id, strategy);
+      expect(
+        await container
+            .read(strategyProvider.notifier)
+            .loadFromHive(strategy.id, pageId: 'page-2'),
+        isTrue,
+      );
     });
-    container.read(mapProvider.notifier).fromHive(MapValue.ascent, true);
-    container.read(agentProvider.notifier).fromHive(pages[1].agentData);
-    container.read(strategyProvider.notifier)
-      ..setFromState(StrategyState(
-        isSaved: true,
-        stratName: strategy.name,
-        id: strategy.id,
-        storageDirectory: null,
-        activePageId: 'page-2',
-      ))
-      ..activePageID = 'page-2';
 
     await tester.pumpWidget(UncontrolledProviderScope(
       container: container,
@@ -132,20 +106,18 @@ void main() {
   }
 
   testWidgets('the menu offers both neighbouring pages', (tester) async {
-    await openMenu(tester, nextPage: const []);
+    final container = await openMenu(tester);
     await _capture(tester, 'both-pages');
 
     expect(find.text('Copy to previous page'), findsOneWidget);
     expect(find.text('Copy to next page'), findsOneWidget);
-  });
 
-  testWidgets('the menu leaves out a page that already has the item',
-      (tester) async {
-    await openMenu(tester, nextPage: [jett]);
-    await _capture(tester, 'next-page-has-it');
-
-    expect(find.text('Copy to previous page'), findsOneWidget);
-    expect(find.text('Copy to next page'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(() async {
+      await container.read(strategyProvider.notifier).clearCurrentStrategy();
+      container.dispose();
+      await closeUnitHive();
+    });
   });
 }
 

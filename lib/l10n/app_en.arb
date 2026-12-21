@@ -2803,7 +2803,7 @@
   "@settingsAutosaveTitle": {
     "description": "Checkbox title: autosave strategies on this device."
   },
-  "settingsAutosaveDescription": "Save strategies on this device after 15 seconds idle. When off, Icarus asks before you leave unsaved work. Cloud strategies sync either way.",
+  "settingsAutosaveDescription": "Save strategies on this device as you edit. When off, Icarus asks before you leave unsaved work. Cloud strategies sync either way.",
   "settingsDiscordPresenceTitle": "Discord Rich Presence",
   "@settingsDiscordPresenceTitle": {
     "description": "Checkbox title. Rich Presence is Discord's feature name."
