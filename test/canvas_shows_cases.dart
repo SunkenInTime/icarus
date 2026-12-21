@@ -441,8 +441,8 @@ void main() {
   });
 
   test(
-      'a Save that a map change overtakes, and a page click after it, do not '
-      'put the old map back', () async {
+      'a Save that a map change and a page click overtake does not put the '
+      'old map back', () async {
     oldLocalEditorOnly();
     final a = stored('overtaken-save');
     await storedStrategies.put(a.id, a.copyWith(mapData: MapValue.haven));
@@ -450,14 +450,12 @@ void main() {
     expect(container.read(mapProvider).currentMap, MapValue.haven);
 
     final saving = editor().saveToHive(a.id);
-    editor().pickMap(MapValue.lotus);
+    container.read(mapProvider.notifier).updateMap(MapValue.lotus);
     editor().setUnsaved();
+    final switching = editor().selectPage(a.pages[1].id);
     await saving;
-    await editsLanded(container);
-    await editor().selectPage(a.pages[1].id);
+    await switching;
 
-    expect(container.read(mapProvider).currentMap, MapValue.lotus);
-    await editor().forceSaveNow(a.id);
     expect(container.read(mapProvider).currentMap, MapValue.lotus);
     expect((await saved(a.id)).mapData, MapValue.lotus);
   });
@@ -509,10 +507,7 @@ void main() {
     await editor().saveToHive(a.id);
     container.read(mapProvider.notifier).fromHive(MapValue.haven, true);
     editor().setUnsaved();
-    await editor().saveToHive(a.id).then<void>(
-          (_) {},
-          onError: (Object error) => error is StateError ? null : throw error,
-        );
+    await expectLater(editor().saveToHive(a.id), throwsStateError);
 
     final after = (await saved(a.id));
     expect(after.mapData, before.mapData);
