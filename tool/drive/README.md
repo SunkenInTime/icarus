@@ -78,11 +78,11 @@ driver build):
 
 - `scripts/ids-once-1-old-editor-local.json` with `ICARUS_LOCAL_OPS=0`,
   `--out A`: an agent and a smoke, Add page, the agent moved on page 2, saved.
-- `scripts/ids-once-2-store-editor-local.json` with `--hive-store
-  A/store-main --out B`: both pages show both items, the agent on page 2 is
-  moved again, and each page keeps its own place for it.
-- `scripts/ids-once-3-reopened-local.json` with `--hive-store B/store-main`:
-  the same after a restart.
+- `scripts/ids-once-2-store-editor-local.json` with `ICARUS_LOCAL_OPS` unset
+  and `--hive-store A/store-main --out B`: both pages show both items, the
+  agent on page 2 is moved again, and each page keeps its own place for it.
+- `scripts/ids-once-3-reopened-local.json`, also unset, with `--hive-store
+  B/store-main`: the same after a restart.
 
 The `ITEM` lines give the places; page 1's must not change from run to run.
 
