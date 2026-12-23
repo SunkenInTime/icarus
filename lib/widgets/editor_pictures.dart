@@ -18,5 +18,5 @@ abstract final class EditorPictures {
         for (final asset in onFirstFrame)
           precacheImage(AssetImage(asset), context),
         AssetSvg.decode(context, 'assets/spike.svg'),
-      ]);
+      ]).then<void>((_) {});
 }
