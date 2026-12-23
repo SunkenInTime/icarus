@@ -231,6 +231,25 @@
     use that package's Rust transport.
   -->
   <script src="convex.browser.bundle.js"></script>
-  <script src="flutter_bootstrap.js" async></script>
+  <script>
+    (async function () {
+      // First-time visitors following an old link can skip downloading Flutter
+      // twice. Let the app check existing queues and handle sign-in callbacks.
+      if (location.origin === 'https://beta.icarusstrats.com' &&
+          !(location.pathname === '/' && (location.search || location.hash))) {
+        try {
+          if ((await indexedDB.databases()).length === 0) {
+            const next = new URL(location.href);
+            next.hostname = 'app.icarusstrats.com';
+            location.replace(next);
+            return;
+          }
+        } catch (_) { /* Storage inspection unavailable. Start normally. */ }
+      }
+      const bootstrap = document.createElement('script');
+      bootstrap.src = 'flutter_bootstrap.js';
+      document.body.appendChild(bootstrap);
+    })();
+  </script>
 </body>
 </html>

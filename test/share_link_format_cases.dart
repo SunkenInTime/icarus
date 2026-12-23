@@ -124,6 +124,17 @@ void main() {
       );
     });
 
+    test('the web app still accepts a pasted beta link', () {
+      const code = 'ICR-2345-6789-ABCD-EFGH';
+      expect(
+        extractIcarusShareCode(
+          'https://beta.icarusstrats.com/share/$code',
+          currentOrigin: Uri.parse('https://app.icarusstrats.com'),
+        ),
+        code,
+      );
+    });
+
     test('does not trust another origin just because the web app can', () {
       // A native build (production origin) must not accept beta links, and
       // a beta page must not accept a different preview's links.

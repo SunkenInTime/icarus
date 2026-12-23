@@ -70,10 +70,19 @@ deployments whose run is finished. Never delete `majestic-eel-413` or
 
 ## Web beta deploy
 
-The web beta is `https://beta.icarusstrats.com`, the Cloudflare Pages project
+The web beta is `https://app.icarusstrats.com`, the Cloudflare Pages project
 `icarus-web` (also `https://icarus-web-a50.pages.dev`), on the production
 Convex deployment. Try server changes by hand on development, never on
 production.
+
+Keep the Vercel DNS CNAMEs for both `app` and `beta` pointed at
+`icarus-web-a50.pages.dev` and both custom domains active in Pages. The
+browser redirects old links to `app`, keeping the path, query and fragment.
+A server redirect would strand unsent edits in the old origin's storage.
+Sign-in callbacks and browsers with outstanding work stay on `beta` so
+they can finish there. Reopen the old link after sync to move across.
+The new origin requires a fresh sign-in. Keep both origins in the
+[R2 CORS rule](cloudflare_r2_media_storage.md#cors).
 
 - A merge does not change the web beta. It ships with a stable
   `Release Desktop` run with `publish_pages` on, built from the version commit,
@@ -88,10 +97,11 @@ production.
   top-level `404.html`; share links and the auth callback depend on that, so
   never add one.
 - Sign-in redirects must be in Supabase's redirect allowlist (Authentication >
-  URL Configuration): `icarus://auth/callback`, `https://beta.icarusstrats.com/`,
-  `https://icarus-web-a50.pages.dev/` and `http://localhost:*/`. A redirect
-  outside it falls back silently to the Site URL, another origin without the
-  PKCE verifier, and the code exchange fails. Add any new web origin there.
+  URL Configuration): `icarus://auth/callback`, `https://app.icarusstrats.com/`,
+  `https://beta.icarusstrats.com/`, `https://icarus-web-a50.pages.dev/` and
+  `http://localhost:*/`. A redirect outside it falls back silently to the Site
+  URL. That origin lacks the PKCE verifier, so the code exchange fails. Add
+  any new web origin to the list.
 - On the web beta, Convex auth failures (`Convex auth setup failed [...]`) are
   printed to the browser console, because `developer.log` does not reach it in
   a release web build. Look there first.
@@ -130,7 +140,7 @@ progress.
 | --- | --- | --- |
 | `build`, before the version commit | Nothing changed | Fix it and start a new run. |
 | Version commit push (`main` moved) | Nothing changed | Start a new run. |
-| `web / server` or `web / web` | Usually nothing, but `main` has the version commit, and web may be new if the job failed after upload | Check `https://beta.icarusstrats.com/version.json`, then `Re-run failed jobs`. If web never went live you can abandon the run; the next release skips this version. If it did, treat it as the next row. |
+| `web / server` or `web / web` | Usually nothing, but `main` has the version commit, and web may be new if the job failed after upload | Check `https://app.icarusstrats.com/version.json`, then `Re-run failed jobs`. If web never went live you can abandon the run; the next release skips this version. If it did, treat it as the next row. |
 | `publish`, before the installer went public | New web, old desktop | `Re-run failed jobs`. Failing that, a new run with `version_bump=none` rebuilds from `main` and redeploys web. |
 | `publish`, after the installer went public | New web and installer, no update offered | `Re-run failed jobs` only. A `version_bump=none` run is refused, since a rebuild can't match public bytes. |
 | `version_bump=none` refused as "already public" | Nothing changed | Re-run the failed run, or bump the version. |
@@ -146,7 +156,7 @@ Stable:
   holds the expected version and notes.
 - `https://github.com/SunkenInTime/icarus/releases/latest/download/icarus-setup.exe`
   downloads the new installer.
-- `https://beta.icarusstrats.com/version.json` reports the same version.
+- `https://app.icarusstrats.com/version.json` reports the same version.
 - An installed older build offers the update, downloads all of it and restarts,
   and a second cold launch still shows the new version.
 

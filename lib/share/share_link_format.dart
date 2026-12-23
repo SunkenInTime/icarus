@@ -3,6 +3,8 @@ import 'dart:math';
 /// The production host. Native builds put it in every share link they make,
 /// and every build recognizes it.
 const icarusShareHost = 'icarusstrats.com';
+final Uri icarusWebOrigin = Uri.https('app.$icarusShareHost');
+final Uri icarusBetaOrigin = Uri.https('beta.$icarusShareHost');
 final Uri icarusProductionShareOrigin = Uri.https(icarusShareHost);
 
 const _shareCodePrefix = 'ICR';
@@ -16,8 +18,8 @@ String buildIcarusShareLink(String code, {required Uri origin}) {
 }
 
 /// Whether [uri] is a share link: the `icarus://share` scheme, or a `/share/`
-/// path on the production host or on [currentOrigin] (the web page's own
-/// origin, so links made in the beta open in the beta).
+/// path on the production host or on the web page's own origin. The web
+/// app also accepts old beta links pasted into Add shared item.
 bool isIcarusShareUri(Uri uri, {required Uri currentOrigin}) {
   final bool hasSharePath;
   try {
@@ -33,7 +35,10 @@ bool isIcarusShareUri(Uri uri, {required Uri currentOrigin}) {
   if (!hasSharePath) {
     return false;
   }
-  return _isProductionShareHost(uri) || _hasOrigin(uri, currentOrigin);
+  return _isProductionShareHost(uri) ||
+      _hasOrigin(uri, currentOrigin) ||
+      (_hasOrigin(currentOrigin, icarusWebOrigin) &&
+          _hasOrigin(uri, icarusBetaOrigin));
 }
 
 bool _isProductionShareHost(Uri uri) {

@@ -13,6 +13,7 @@ external _Location get _location;
 
 extension type _Location._(JSObject _) implements JSObject {
   external void reload();
+  external void replace(String url);
 }
 
 /// Replaces the address bar URL without navigating or adding a history entry.
@@ -23,3 +24,5 @@ void replaceBrowserUrl(Uri url) {
 
 /// Loads the page again, and with it the app build being served now.
 void reloadBrowserPage() => _location.reload();
+
+void navigateBrowser(Uri url) => _location.replace(url.toString());

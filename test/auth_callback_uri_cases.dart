@@ -5,9 +5,30 @@ import 'package:http/http.dart';
 import 'package:http/testing.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/services/auth_callback_uri.dart';
+import 'package:icarus/startup/web_app_redirect.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
+  test('old links keep their route, but sign-in finishes on its own origin',
+      () {
+    const old = 'https://beta.icarusstrats.com';
+    const app = 'https://app.icarusstrats.com';
+    for (final path in [
+      '/',
+      '/share/ICR-2345-6789-ABCD-EFGH?source=team#/board',
+      '/share?code=abc%2B123',
+      '/community/abcd1234',
+    ]) {
+      expect(webAppRedirect(Uri.parse('$old$path')).toString(), '$app$path');
+      expect(webAppRedirect(Uri.parse('$app$path')), isNull);
+    }
+    expect(webAppRedirect(Uri.parse('$old/?code=pkce')), isNull);
+    expect(webAppRedirect(Uri.parse('$old/#error=access_denied')), isNull);
+    expect(webAppRedirect(Uri.parse('$old/#access_token=secret')), isNull);
+    expect(
+        webAppRedirect(Uri.parse('https://icarus-web-a50.pages.dev/')), isNull);
+  });
+
   group('authLinkNoticeFor', () {
     final codeLink = Uri.parse('https://beta.icarusstrats.com/?code=abc');
 
