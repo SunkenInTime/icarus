@@ -180,6 +180,9 @@ class _TouchStrategyEditorState extends ConsumerState<TouchStrategyEditor> {
     final l = context.l10n;
     ref.listen(strategyPageSessionProvider.select((s) => s.activePageId),
         (_, __) {
+      for (final pointer in _fingers) {
+        WidgetsBinding.instance.cancelPointer(pointer);
+      }
       setState(() {
         _pending = null;
         _kit = null;
@@ -232,7 +235,14 @@ class _TouchStrategyEditorState extends ConsumerState<TouchStrategyEditor> {
       index: _panel.index,
       sizing: StackFit.expand,
       children: [
-        StrategyEditBoundary(child: _roster(selected, beside, stepper)),
+        StrategyEditBoundary(
+          child: Listener(
+            onPointerDown: (event) => _fingers.add(event.pointer),
+            onPointerUp: _release,
+            onPointerCancel: _release,
+            child: _roster(selected, beside, stepper),
+          ),
+        ),
         StrategyEditBoundary(
           child: _DrawPanel(
             tool: _tool,

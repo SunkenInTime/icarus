@@ -1532,8 +1532,7 @@ void mainForShard(int shard, int shards) {
     await leaveEditors(tester, container);
   });
 
-  testOnScreen('a phone places one item per tap and pinches without editing',
-      (tester) async {
+  Future<void> openPhoneEditor(WidgetTester tester) async {
     FormFactor.debugOverride = FormFactor.phone;
     addTearDown(() => FormFactor.debugOverride = null);
     await pumpLibraryWithEditors(tester, container);
@@ -1546,6 +1545,58 @@ void mainForShard(int shard, int shards) {
             initialStrategyId: strategy!.id),
         isA<Pushed>());
     await settleUntilOpen(tester, container, strategy.id);
+  }
+
+  testOnScreen('a held eraser or roster drag cannot edit the next page',
+      (tester) async {
+    await openPhoneEditor(tester);
+    final centre = tester.getCenter(find.byKey(const ValueKey('touch-canvas')));
+    await tester.tap(find.text('Pages'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('touch-page-add')));
+    await settleWithDisk(tester);
+    await tester.tap(find.text('Draw'));
+    await tester.pump();
+    await tester.dragFrom(centre - const Offset(55, 0), const Offset(110, 0));
+    await tester.pump();
+    expect(container.read(drawingProvider).elements, hasLength(1));
+
+    unawaited(strategies.backwardPage());
+    await settleWithDisk(tester);
+    expect(container.read(drawingProvider).elements, isEmpty);
+    await tester.tap(find.byIcon(LucideIcons.eraser));
+    await tester.pump();
+    final eraser = await tester.startGesture(centre);
+    unawaited(strategies.forwardPage());
+    await settleWithDisk(tester);
+    expect(container.read(drawingProvider).elements, hasLength(1));
+    await eraser.up();
+    await tester.pump();
+    expect(container.read(drawingProvider).elements, hasLength(1));
+
+    await tester.tap(find.text('Agents'));
+    await tester.pump();
+    final brim = find.byKey(const ValueKey('touch-agent-brimstone'));
+    final drag = await tester.startGesture(tester.getCenter(brim));
+    await drag.moveTo(centre);
+    await tester.pump();
+    unawaited(strategies.backwardPage());
+    await settleWithDisk(tester);
+    expect(container.read(drawingProvider).elements, isEmpty);
+    await drag.up();
+    await tester.pump();
+    expect(container.read(agentProvider), isEmpty);
+    await tester.tap(brim);
+    await tester.pump();
+    await tester.tapAt(centre);
+    await tester.pump();
+    expect(container.read(agentProvider).single.type, AgentType.brimstone);
+    await leaveEditors(tester, container);
+  });
+
+  testOnScreen('a phone places one item per tap and pinches without editing',
+      (tester) async {
+    await openPhoneEditor(tester);
     final canvas = find.byKey(const ValueKey('touch-canvas'));
     final centre = tester.getCenter(canvas);
     expect(tester.getSize(canvas).height, 340);
