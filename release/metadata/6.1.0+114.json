@@ -9,7 +9,7 @@
   "platforms": ["windows"],
   "changes": [
     {
-      "message": "New Ability look setting under Settings > Defaults: choose Full, Icons only, or Custom parts for newly placed abilities and lineups, plus per-ability exceptions.",
+      "message": "New Ability look page under Settings > Ability look: choose Full, Icons only, or Custom for newly placed abilities and lineups, plus per-ability exceptions.",
       "type": "feat"
     },
     {
