@@ -1,0 +1,32 @@
+{
+  "version": "6.1.0+114",
+  "shortVersion": 114,
+  "title": "6.1.0 Update",
+  "description": "Ability look defaults with per-ability exceptions, faster startup and local editing, smoother editing on busy pages, and replay and editor fixes.",
+  "date": "2026-12-23",
+  "mandatory": false,
+  "channels": ["desktop", "stable"],
+  "platforms": ["windows"],
+  "changes": [
+    {
+      "message": "New Ability look setting under Settings > Defaults: choose Full, Icons only, or Custom parts for newly placed abilities and lineups, plus per-ability exceptions.",
+      "type": "feat"
+    },
+    {
+      "message": "Faster startup and local editing: Icarus opens without reading every local strategy upfront, edits save right away without rewriting the whole strategy, and with Autosave off local edits keep a crash-safe draft with Save and Don't save.",
+      "type": "feat"
+    },
+    {
+      "message": "Smoother editing on busy pages: bulk edits redraw once and unchanged items stay cached across saves and page switches.",
+      "type": "fix"
+    },
+    {
+      "message": "Replays now draw utility through teleporters cleanly (such as Viper's wall splitting in two without icons sliding across the map), and Harbor's High Tide icon sits where the wall starts.",
+      "type": "fix"
+    },
+    {
+      "message": "Pasted copies now animate smoothly between a page and its duplicate, closing the last lineup only closes the lineup panel, and strategies that fail to open from the quick switcher, mouse back, or Export now show a clear message.",
+      "type": "fix"
+    }
+  ]
+}
