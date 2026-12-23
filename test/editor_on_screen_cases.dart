@@ -12,6 +12,13 @@ import 'package:icarus/providers/interaction_state_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/agents.dart';
+import 'package:icarus/const/form_factor.dart';
+import 'package:icarus/const/map_doors.dart';
+import 'package:icarus/providers/utility_provider.dart';
+import 'package:icarus/widgets/map_door_layer.dart';
+import 'package:icarus/providers/ability_provider.dart';
+import 'package:icarus/providers/drawing_provider.dart';
+import 'package:icarus/providers/screen_zoom_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1521,6 +1528,98 @@ void mainForShard(int shard, int shards) {
     expect(container.read(strategyProvider).strategyId, 'opened-next');
     expect(find.byType(StrategyView, skipOffstage: false), findsOneWidget);
     expect(mouseNavigationRouteObserver.editorRoute, same(editor));
+    await leaveEditors(tester, container);
+  });
+
+  testOnScreen('a phone places one item per tap and pinches without editing',
+      (tester) async {
+    FormFactor.debugOverride = FormFactor.phone;
+    addTearDown(() => FormFactor.debugOverride = null);
+    await pumpLibraryWithEditors(tester, container);
+    tester.view.physicalSize = const Size(390, 664);
+    final strategy = await tester.runAsync(
+        () => strategies.createNewStrategy(map: MapValue.ascent, local: true));
+    expect(
+        StrategyView.open(appNavigatorKey.currentState!,
+            asked: strategies.askedByTheUserNow(),
+            initialStrategyId: strategy!.id),
+        isA<Pushed>());
+    await settleUntilOpen(tester, container, strategy.id);
+    final canvas = find.byKey(const ValueKey('touch-canvas'));
+    final centre = tester.getCenter(canvas);
+    final door = mapDoorsOf(MapValue.ascent).first;
+    final onDoor = tester.getTopLeft(find.byType(MapDoorLayer)) +
+        mapDoorMiddleOnCanvas(door, isAttack: true);
+    await tester.tapAt(onDoor);
+    await tester.pump();
+    expect(changedMapDoors(container.read(utilityProvider), MapValue.ascent),
+        {door.id});
+    await tester.tap(find.byKey(const ValueKey('touch-agent-astra')));
+    await tester.pump();
+    await tester.tapAt(onDoor);
+    await tester.pump();
+    final before = container.read(agentProvider).single.position;
+    final wobble = await tester.startGesture(onDoor);
+    await wobble.moveBy(const Offset(6, 2));
+    await wobble.up();
+    await tester.pump();
+    expect(container.read(agentProvider).single.position, before);
+    expect(changedMapDoors(container.read(utilityProvider), MapValue.ascent),
+        {door.id});
+    await tester.tap(find.byIcon(LucideIcons.trash2));
+    await tester.pump();
+    expect(container.read(agentProvider), isEmpty);
+    await tester.tap(find.byKey(const ValueKey('touch-agent-brimstone')));
+    await tester.pump();
+    await tester.tapAt(centre);
+    await tester.pump();
+    expect(container.read(agentProvider).single.type, AgentType.brimstone);
+    for (final dx in [-64.0, 64.0]) {
+      await tester.tap(find.byKey(const ValueKey('touch-ability-2')));
+      await tester.pump();
+      await tester.tapAt(centre + Offset(dx, 0));
+      await tester.pump();
+    }
+    expect(container.read(abilityProvider), hasLength(2));
+    await tester.tapAt(centre);
+    await tester.pump();
+    final original = container.read(agentProvider).single.position;
+    final drag = await tester.startGesture(centre);
+    await drag.moveBy(const Offset(0, -40));
+    await tester.pump();
+    await drag.up();
+    await tester.pump();
+    expect(container.read(agentProvider).single.position.dy,
+        lessThan(original.dy));
+    await tester.tap(find.byIcon(LucideIcons.undo2));
+    await tester.pump();
+    expect(container.read(agentProvider).single.position, original);
+    await tester.tap(find.text('Draw'));
+    await tester.pump();
+    final first = await tester.startGesture(centre);
+    await first.moveBy(const Offset(-20, 0));
+    await tester.pump();
+    expect(container.read(drawingProvider).currentElement, isNotNull);
+    await tester.tapAt(tester.getCenter(find.text('Pages')));
+    await tester.pump();
+    expect(container.read(drawingProvider).currentElement, isNotNull);
+    final second = await tester.startGesture(centre + const Offset(20, 0));
+    await second.moveBy(const Offset(45, 0));
+    await first.up();
+    await second.up();
+    await tester.pump();
+    expect(container.read(screenZoomProvider), greaterThan(1));
+    expect(container.read(drawingProvider).elements, isEmpty);
+    expect(container.read(drawingProvider).currentElement, isNull);
+    await tester.dragFrom(centre, const Offset(0, 70));
+    await tester.pump();
+    expect(container.read(drawingProvider).elements, hasLength(1));
+    tester.view.physicalSize = const Size(750, 340);
+    await tester.pump();
+    await tester.tap(find.text('Pages'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('touch-page-add')), findsOneWidget);
+    expect(container.read(agentProvider).single.position, original);
     await leaveEditors(tester, container);
   });
 }

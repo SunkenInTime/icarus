@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/caption_links.dart';
@@ -33,8 +34,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 String captionItemName(AppLocalizations l10n, PlacedWidget item) =>
     switch (item) {
-      PlacedAgentNode() =>
-        switch (AgentData.agents[item.type]?.name) {
+      PlacedAgentNode() => switch (AgentData.agents[item.type]?.name) {
           final name? => l10n.gameName(name),
           null => l10n.captionCardAgentName,
         },
@@ -118,7 +118,14 @@ class _CaptionCardLayerState extends ConsumerState<CaptionCardLayer>
 
   void _onTransform() {
     if (!_writing) {
-      _notifier.closeNow();
+      if (SchedulerBinding.instance.schedulerPhase ==
+          SchedulerPhase.persistentCallbacks) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _notifier.closeNow();
+        });
+      } else {
+        _notifier.closeNow();
+      }
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {

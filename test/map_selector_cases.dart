@@ -16,7 +16,7 @@ class _Sides extends StrategyProvider {
   final allPages = <bool>[];
 
   @override
-  Future<void> switchSide({required bool allPages}) async =>
+  Future<void> switchSide({required bool allPages, bool? toAttack}) async =>
       this.allPages.add(allPages);
 }
 

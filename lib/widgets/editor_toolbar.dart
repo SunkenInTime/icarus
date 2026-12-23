@@ -113,19 +113,19 @@ class _EditorToolbarState extends ConsumerState<EditorToolbar> {
                 EditorToolbarButton(
                   style: style,
                   tooltip: l10n.editorToolbarExportIca,
-                  onPressed: _exportStrategy,
+                  onPressed: () => exportOpenStrategy(ref),
                   icon: const Icon(LucideIcons.upload200),
                 ),
                 EditorToolbarButton(
                   style: style,
                   tooltip: l10n.editorToolbarExportVideo,
-                  onPressed: _exportVideo,
+                  onPressed: () => openVideoExport(context, ref),
                   icon: const Icon(LucideIcons.clapperboard200),
                 ),
                 EditorToolbarButton(
                   style: style,
                   tooltip: l10n.editorToolbarScreenshot,
-                  onPressed: _openScreenshotDialog,
+                  onPressed: () => openScreenshotDialog(context, ref),
                   icon: const Icon(LucideIcons.camera200),
                 ),
                 const EditorToolbarDivider(),
@@ -142,41 +142,41 @@ class _EditorToolbarState extends ConsumerState<EditorToolbar> {
       ],
     );
   }
+}
 
-  Future<void> _exportStrategy() async {
-    if (!ensureFeatureAvailable(ref, PlatformFeature.exportFiles)) return;
+Future<void> exportOpenStrategy(WidgetRef ref) async {
+  if (!ensureFeatureAvailable(ref, PlatformFeature.exportFiles)) return;
 
-    final strategy = ref.read(strategyProvider);
-    final strategyId = strategy.strategyId;
-    if (strategyId == null || strategy.source == null) {
-      throw StateError('No strategy is open for export.');
-    }
-
-    final exporter = StrategyImportExportService(ref);
-    switch (strategy.source!) {
-      case StrategySource.cloud:
-        await runCloudStrategyExport(ref, strategyId);
-      case StrategySource.local:
-        await exporter.exportFile(strategyId);
-    }
+  final strategy = ref.read(strategyProvider);
+  final strategyId = strategy.strategyId;
+  if (strategyId == null || strategy.source == null) {
+    throw StateError('No strategy is open for export.');
   }
 
-  void _exportVideo() {
-    if (!ensureFeatureAvailable(ref, PlatformFeature.videoExport)) return;
-    showShadDialog(
-      context: context,
-      builder: (context) => const ExportVideoDialog(),
-    );
+  final exporter = StrategyImportExportService(ref);
+  switch (strategy.source!) {
+    case StrategySource.cloud:
+      await runCloudStrategyExport(ref, strategyId);
+    case StrategySource.local:
+      await exporter.exportFile(strategyId);
   }
+}
 
-  void _openScreenshotDialog() {
-    if (!ensureFeatureAvailable(ref, PlatformFeature.screenshot)) return;
-    if (ref.read(strategyProvider).strategyId == null) return;
-    showShadDialog<void>(
-      context: context,
-      builder: (context) => const ScreenshotDialog(),
-    );
-  }
+void openVideoExport(BuildContext context, WidgetRef ref) {
+  if (!ensureFeatureAvailable(ref, PlatformFeature.videoExport)) return;
+  showShadDialog(
+    context: context,
+    builder: (context) => const ExportVideoDialog(),
+  );
+}
+
+void openScreenshotDialog(BuildContext context, WidgetRef ref) {
+  if (!ensureFeatureAvailable(ref, PlatformFeature.screenshot)) return;
+  if (ref.read(strategyProvider).strategyId == null) return;
+  showShadDialog<void>(
+    context: context,
+    builder: (context) => const ScreenshotDialog(),
+  );
 }
 
 /// One control in the editor toolbar. Glyphs are the 200 stroke weight and

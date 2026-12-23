@@ -19,6 +19,77 @@ final visualPositionProvider = StateProvider<Offset?>((ref) {
   return null;
 });
 
+void startPenStroke(WidgetRef ref, Offset point) {
+  final penState = ref.read(penProvider);
+  final coordinateSystem = CoordinateSystem.instance;
+  switch (penState.penMode) {
+    case PenMode.freeDraw:
+      ref.read(drawingProvider.notifier).startFreeDrawing(
+            point,
+            coordinateSystem,
+            penState.color,
+            penState.thickness,
+            penState.isDotted,
+            penState.hasArrow,
+            penState.traversalTimeEnabled,
+            penState.activeTraversalSpeedProfile,
+          );
+    case PenMode.line:
+      ref.read(drawingProvider.notifier).startLine(
+            point,
+            coordinateSystem,
+            penState.color,
+            penState.thickness,
+            penState.isDotted,
+            penState.hasArrow,
+            penState.traversalTimeEnabled,
+            penState.activeTraversalSpeedProfile,
+          );
+    case PenMode.square:
+      ref.read(drawingProvider.notifier).startRectangle(
+            point,
+            coordinateSystem,
+            penState.color,
+            penState.thickness,
+            penState.isDotted,
+          );
+    case PenMode.ellipse:
+      ref.read(drawingProvider.notifier).startEllipse(
+            point,
+            coordinateSystem,
+            penState.color,
+            penState.thickness,
+            penState.isDotted,
+          );
+  }
+}
+
+void updatePenStroke(WidgetRef ref, Offset point) {
+  final penState = ref.read(penProvider);
+  final coordinateSystem = CoordinateSystem.instance;
+  switch (penState.penMode) {
+    case PenMode.freeDraw:
+      ref
+          .read(drawingProvider.notifier)
+          .updateFreeDrawing(point, coordinateSystem);
+    case PenMode.line:
+      ref.read(drawingProvider.notifier).updateCurrentLine(
+            point,
+            coordinateSystem,
+          );
+    case PenMode.square:
+      ref.read(drawingProvider.notifier).updateRectangle(
+            point,
+            coordinateSystem,
+          );
+    case PenMode.ellipse:
+      ref.read(drawingProvider.notifier).updateEllipse(
+            point,
+            coordinateSystem,
+          );
+  }
+}
+
 class InteractivePainter extends ConsumerStatefulWidget {
   const InteractivePainter({
     super.key,
@@ -48,7 +119,8 @@ class _InteractivePainterState extends ConsumerState<InteractivePainter> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // During screenshots we already rebuild paths explicitly; avoid racing with capture
-      if (!coordinateSystem.isScreenshot &&
+      if (mounted &&
+          !coordinateSystem.isScreenshot &&
           _previousSize != coordinateSystem.effectiveSize) {
         ref.read(drawingProvider.notifier).rebuildAllPaths(coordinateSystem);
         _previousSize = coordinateSystem.effectiveSize;
@@ -96,47 +168,7 @@ class _InteractivePainterState extends ConsumerState<InteractivePainter> {
             onPanStart: (details) {
               switch (currentInteractionState) {
                 case InteractionState.drawing:
-                  switch (penState.penMode) {
-                    case PenMode.freeDraw:
-                      ref.read(drawingProvider.notifier).startFreeDrawing(
-                            details.localPosition,
-                            coordinateSystem,
-                            penState.color,
-                            penState.thickness,
-                            penState.isDotted,
-                            penState.hasArrow,
-                            penState.traversalTimeEnabled,
-                            penState.activeTraversalSpeedProfile,
-                          );
-                    case PenMode.line:
-                      ref.read(drawingProvider.notifier).startLine(
-                            details.localPosition,
-                            coordinateSystem,
-                            penState.color,
-                            penState.thickness,
-                            penState.isDotted,
-                            penState.hasArrow,
-                            penState.traversalTimeEnabled,
-                            penState.activeTraversalSpeedProfile,
-                          );
-                    case PenMode.square:
-                      ref.read(drawingProvider.notifier).startRectangle(
-                            details.localPosition,
-                            coordinateSystem,
-                            penState.color,
-                            penState.thickness,
-                            penState.isDotted,
-                          );
-                    case PenMode.ellipse:
-                      ref.read(drawingProvider.notifier).startEllipse(
-                            details.localPosition,
-                            coordinateSystem,
-                            penState.color,
-                            penState.thickness,
-                            penState.isDotted,
-                          );
-                  }
-
+                  startPenStroke(ref, details.localPosition);
                 case InteractionState.erasing:
                   final normalizedPosition = CoordinateSystem.instance
                       .screenToCoordinate(details.localPosition);
@@ -152,26 +184,7 @@ class _InteractivePainterState extends ConsumerState<InteractivePainter> {
             onPanUpdate: (details) {
               switch (currentInteractionState) {
                 case InteractionState.drawing:
-                  switch (penState.penMode) {
-                    case PenMode.freeDraw:
-                      ref.read(drawingProvider.notifier).updateFreeDrawing(
-                          details.localPosition, coordinateSystem);
-                    case PenMode.line:
-                      ref.read(drawingProvider.notifier).updateCurrentLine(
-                            details.localPosition,
-                            coordinateSystem,
-                          );
-                    case PenMode.square:
-                      ref.read(drawingProvider.notifier).updateRectangle(
-                            details.localPosition,
-                            coordinateSystem,
-                          );
-                    case PenMode.ellipse:
-                      ref.read(drawingProvider.notifier).updateEllipse(
-                            details.localPosition,
-                            coordinateSystem,
-                          );
-                  }
+                  updatePenStroke(ref, details.localPosition);
                 case InteractionState.erasing:
                   final normalizedPosition = CoordinateSystem.instance
                       .screenToCoordinate(details.localPosition);
@@ -187,24 +200,9 @@ class _InteractivePainterState extends ConsumerState<InteractivePainter> {
             onPanEnd: (details) {
               switch (currentInteractionState) {
                 case InteractionState.drawing:
-                  switch (penState.penMode) {
-                    case PenMode.freeDraw:
-                      ref
-                          .read(drawingProvider.notifier)
-                          .finishFreeDrawing(null, coordinateSystem);
-                    case PenMode.line:
-                      ref
-                          .read(drawingProvider.notifier)
-                          .finishCurrentLine(null, coordinateSystem);
-                    case PenMode.square:
-                      ref
-                          .read(drawingProvider.notifier)
-                          .finishRectangle(null, coordinateSystem);
-                    case PenMode.ellipse:
-                      ref
-                          .read(drawingProvider.notifier)
-                          .finishEllipse(null, coordinateSystem);
-                  }
+                  ref
+                      .read(drawingProvider.notifier)
+                      .finishCurrentDrawing(coordinateSystem);
                 case InteractionState.erasing:
                   ref.read(visualPositionProvider.notifier).state = null;
                 default:

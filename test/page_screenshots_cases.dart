@@ -15,6 +15,7 @@ import 'package:icarus/const/bounding_box.dart';
 import 'package:icarus/const/drawing_element.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/coordinate_system.dart';
+import 'package:icarus/const/form_factor.dart';
 import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
@@ -886,6 +887,76 @@ void main() {
       isFalse,
     );
   });
+
+  for (final screen in const [Size(390, 664), Size(750, 340)]) {
+    testWidgets(
+        'on a ${screen.width.toInt()}x${screen.height.toInt()} phone every '
+        'page and option scrolls into reach with Save still showing',
+        (tester) async {
+      FormFactor.debugOverride = FormFactor.phone;
+      addTearDown(() => FormFactor.debugOverride = null);
+      tester.view.physicalSize = screen;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.runAsync(
+        () => storedStrategies.put(
+          _strategyId,
+          StrategyData(
+            id: _strategyId,
+            name: 'Retakes',
+            mapData: MapValue.ascent,
+            versionNumber: Settings.versionNumber,
+            lastEdited: DateTime(2026),
+            folderID: null,
+            pages: [
+              for (var i = 1; i <= 6; i++) _page('p$i', 'Plan $i', i - 1),
+            ],
+          ),
+        ),
+      );
+      final container = ProviderContainer(overrides: [
+        strategyProvider.overrideWith(_OpenLocalStrategy.new),
+        pageThumbnailerProvider.overrideWithValue(_noThumbnails),
+      ]);
+      addTearDown(container.dispose);
+      container.read(strategyPageSessionProvider.notifier).setStateForTest(
+            container
+                .read(strategyPageSessionProvider)
+                .copyWith(activePageId: 'p1'),
+          );
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: const ShadApp(home: Scaffold(body: EditorToolbar())),
+      ));
+      await tester.tap(find.byIcon(LucideIcons.camera200));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      ignoreTestFontOverflow(tester);
+
+      final save = find.widgetWithText(ShadButton, 'Save screenshot');
+      Future<void> reach(Finder target) async {
+        for (var i = 0; i < 12 && target.hitTestable().evaluate().isEmpty; i++) {
+          await tester.dragFrom(
+            Offset(screen.width / 2, screen.height * 0.6),
+            Offset(0, -screen.height * 0.3),
+          );
+          await tester.pump(const Duration(milliseconds: 300));
+        }
+        expect(target.hitTestable(), findsOneWidget);
+        expect(save.hitTestable(), findsOneWidget);
+      }
+
+      await reach(find.text('Plan 6'));
+      await reach(find.text('Transparent background'));
+      await reach(find.text('Include captions'));
+      expect(
+        tester.getSize(find.text('Transparent background')).height,
+        lessThan(30),
+        reason: 'one line, not a word per line',
+      );
+      ignoreTestFontOverflow(tester);
+    });
+  }
 
   /// Opens the screenshot dialog on a one-page local strategy with captions
   /// included, its check replaced by [check].

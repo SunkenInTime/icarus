@@ -448,9 +448,7 @@ class DrawingProvider extends Notifier<DrawingState> {
     );
   }
 
-  /// Ends the drawing in progress without putting it on the page: the
-  /// reader can no longer edit the strategy (see PageEditAccess).
-  void _dropCurrentElement() {
+  void cancelCurrentDrawing() {
     _set(elements: state.elements, current: null);
   }
 
@@ -599,7 +597,7 @@ class DrawingProvider extends Notifier<DrawingState> {
 
   void finishFreeDrawing(Offset? offset, CoordinateSystem coordinateSystem) {
     if (state.currentElement == null) return;
-    if (!ref.canEditPages) return _dropCurrentElement();
+    if (!ref.canEditPages) return cancelCurrentDrawing();
 
     final currentDrawing = state.currentElement as FreeDrawing;
     FreeDrawing finalDrawing = currentDrawing.copyWith(
@@ -686,7 +684,7 @@ class DrawingProvider extends Notifier<DrawingState> {
         state.currentElement is! RectangleDrawing) {
       return;
     }
-    if (!ref.canEditPages) return _dropCurrentElement();
+    if (!ref.canEditPages) return cancelCurrentDrawing();
 
     final rectangle = state.currentElement as RectangleDrawing;
 
@@ -766,7 +764,7 @@ class DrawingProvider extends Notifier<DrawingState> {
         state.currentElement is! EllipseDrawing) {
       return;
     }
-    if (!ref.canEditPages) return _dropCurrentElement();
+    if (!ref.canEditPages) return cancelCurrentDrawing();
 
     final ellipse = state.currentElement as EllipseDrawing;
 
@@ -841,7 +839,7 @@ class DrawingProvider extends Notifier<DrawingState> {
 
   void finishCurrentLine(Offset? endpoint, CoordinateSystem coordinateSystem) {
     if (state.currentElement == null || state.currentElement is! Line) return;
-    if (!ref.canEditPages) return _dropCurrentElement();
+    if (!ref.canEditPages) return cancelCurrentDrawing();
 
     final line = state.currentElement as Line;
     if (endpoint != null) {

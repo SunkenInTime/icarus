@@ -3472,11 +3472,20 @@
   "@touchViewerAddToLibrary": {
     "description": "Button: keep a strategy opened through a share link."
   },
-  "turnPhoneTitle": "Turn your phone sideways to edit",
-  "turnPhoneRotationLockHint": "If nothing happens, check that rotation lock is off.",
-  "turnPhoneBackToLibrary": "Back to My Library",
-  "@turnPhoneBackToLibrary": {
-    "description": "Button. My Library is the name of the library tab."
+  "touchSideEveryPage": "Change every page",
+  "touchPlace": "Tap map to place {item}",
+  "touchChoose": "Choose an agent",
+  "touchMove": "Drag to move",
+  "touchFit": "Fit map",
+  "touchDraw": "Draw with one finger · Pinch to zoom",
+  "touchSelect": "Tap to select · Pinch to zoom",
+  "touchPages": "Pages",
+  "@touchPlace": {
+    "description": "Instruction while a single item is ready to place on the map.",
+    "placeholders": {"item": {"type": "String"}}
+  },
+  "@touchSideEveryPage": {
+    "description": "Checkbox under Attack and Defense on a phone. If checked, choosing a side changes every page."
   },
   "webBetaTagSemantics": "About the Icarus web beta",
   "webBetaTag": "Beta",
