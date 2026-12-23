@@ -12,6 +12,7 @@ import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/providers/share_link_provider.dart';
 import 'package:icarus/share/pending_share_code_store.dart';
 import 'package:icarus/share/share_link_format.dart';
+import 'package:icarus/startup/web_app_redirect.dart';
 import 'package:toastification/toastification.dart';
 
 const _code = 'ICR-2345-6789-ABCD-EFGH';
@@ -172,6 +173,32 @@ void main() {
       await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();
     }
+
+    testWidgets('a beta reload resumes a pending share once sign-in finishes',
+        (tester) async {
+      final root = Uri.parse('https://beta.icarusstrats.com/');
+      final store = MemoryPendingShareCodeStore()..write(_code);
+      Uri? redirect() => webAppRedirect(root, pendingShareCode: store.read());
+      expect(redirect(), isNull);
+      final repository = _RedeemingRepository(const ShareRedemption(
+        targetType: 'strategy',
+        strategyPublicId: 'strategy-1',
+        role: 'editor',
+        alreadyHadAccess: true,
+      ));
+      final container = await pumpApp(
+        tester,
+        auth: _auth(session: true, cloudReady: true),
+        store: store,
+        repository: repository,
+      );
+      await container
+          .read(shareLinkControllerProvider.notifier)
+          .redeemPendingIfPossible();
+      expect(repository.redeemed, [_code]);
+      expect(container.read(sharedStrategyToOpenProvider), 'strategy-1');
+      expect(redirect(), Uri.parse('https://app.icarusstrats.com/'));
+    });
 
     testWidgets('while a saved session is still restoring, it waits quietly',
         (tester) async {

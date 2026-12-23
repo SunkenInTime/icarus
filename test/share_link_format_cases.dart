@@ -5,6 +5,7 @@ import 'package:icarus/share/share_link_format.dart';
 
 void main() {
   final production = icarusProductionShareOrigin;
+  final app = Uri.parse('https://app.icarusstrats.com');
   final beta = Uri.parse('https://beta.icarusstrats.com');
   final pagesPreview = Uri.parse('https://abc123.icarus-web-a50.pages.dev');
   final localDev = Uri.parse('http://localhost:5000');
@@ -33,7 +34,7 @@ void main() {
     });
 
     test('built links round-trip through the recognizer', () {
-      for (final origin in [production, beta, pagesPreview, localDev]) {
+      for (final origin in [production, app, beta, pagesPreview, localDev]) {
         final link = buildIcarusShareLink(
           'ICR-2345-6789-ABCD-EFGH',
           origin: origin,
@@ -122,6 +123,14 @@ void main() {
         ),
         'ICR-2345-6789-ABCD-EFGH',
       );
+    });
+
+    test('the web app and beta accept links pasted from each other', () {
+      const code = 'ICR-2345-6789-ABCD-EFGH';
+      expect(extractIcarusShareCode('$beta/share/$code', currentOrigin: app),
+          code);
+      expect(extractIcarusShareCode('$app/share/$code', currentOrigin: beta),
+          code);
     });
 
     test('does not trust another origin just because the web app can', () {

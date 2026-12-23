@@ -4,7 +4,7 @@
 
 Icarus is a free, open-source VALORANT strategy and lineup planner for Windows, macOS, and the web beta. You can draw plans, place agents and abilities, and build a tactical library on your own machine with no account. When you want to work with a team, optional cloud sync and live rooms let everyone edit together.
 
-[Website](https://icarusstrats.com) | [Web Beta](https://beta.icarusstrats.com) | [Microsoft Store](https://apps.microsoft.com/detail/9PBWHHZRQFW6) | [Latest Release](https://github.com/SunkenInTime/icarus/releases/latest) | [Discord](https://discord.gg/PN2uKwCqYB) | [X](https://x.com/icarusstrats) | [Dev log](https://youtu.be/dDn2rafvjMQ?si=mm1Sz-XrjvNQiRWE)
+[Website](https://icarusstrats.com) | [Open in browser](https://app.icarusstrats.com) | [Microsoft Store](https://apps.microsoft.com/detail/9PBWHHZRQFW6) | [Latest Release](https://github.com/SunkenInTime/icarus/releases/latest) | [Discord](https://discord.gg/PN2uKwCqYB) | [X](https://x.com/icarusstrats) | [Dev log](https://youtu.be/dDn2rafvjMQ?si=mm1Sz-XrjvNQiRWE)
 
 ## Features
 

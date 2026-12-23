@@ -31,6 +31,7 @@ CORS Policy:
 [
   {
     "AllowedOrigins": [
+      "https://app.icarusstrats.com",
       "https://beta.icarusstrats.com",
       "https://icarus-web-a50.pages.dev",
       "http://localhost:8765",
@@ -48,7 +49,7 @@ Or `npx wrangler r2 bucket cors set <bucket> --file <rules.json>`, which wants
 its own shape:
 
 ```json
-{"rules":[{"allowed":{"origins":["https://beta.icarusstrats.com","https://icarus-web-a50.pages.dev","http://localhost:8765","http://127.0.0.1:8765"],"methods":["PUT","GET","HEAD"],"headers":["Content-Type"]},"exposeHeaders":["ETag"],"maxAgeSeconds":3600}]}
+{"rules":[{"allowed":{"origins":["https://app.icarusstrats.com","https://beta.icarusstrats.com","https://icarus-web-a50.pages.dev","http://localhost:8765","http://127.0.0.1:8765"],"methods":["PUT","GET","HEAD"],"headers":["Content-Type"]},"exposeHeaders":["ETag"],"maxAgeSeconds":3600}]}
 ```
 
 R2 rejects a port wildcard such as `http://localhost:*`, so local web builds

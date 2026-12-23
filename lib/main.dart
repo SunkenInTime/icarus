@@ -89,7 +89,10 @@ import 'package:icarus/startup/app_instance.dart';
 import 'package:icarus/startup/hive_store_launch.dart';
 import 'package:icarus/startup/launch_clock.dart';
 import 'package:icarus/startup/startup_watch.dart';
+import 'package:icarus/library_store/library_store_open.dart'
+    show LibraryStoreReady;
 import 'package:icarus/library_store/store_startup.dart';
+import 'package:icarus/startup/web_app_redirect.dart';
 import 'package:icarus/strategy_view.dart';
 import 'package:icarus/widgets/folder_navigator.dart';
 import 'package:icarus/widgets/ica_drop_target.dart';
@@ -430,6 +433,22 @@ Future<void> main(List<String> args) async {
             .state = await openCloudOutboxes(hiveDirectory: hiveDirectoryPath),
         initializeClients: () => initializeCloudClients(cloudBuildConfig),
       );
+      if (kIsWeb &&
+          appProviderContainer.read(cloudStartupProvider).isAvailable) {
+        final redirect = webAppRedirect(
+          Uri.base,
+          pendingShareCode:
+              appProviderContainer.read(pendingShareCodeStoreProvider).read(),
+        );
+        if (redirect != null) {
+          final opened = await stores.opening;
+          if (opened is LibraryStoreReady &&
+              await betaWorkIsSynced(opened.store)) {
+            navigateBrowser(redirect);
+            return;
+          }
+        }
+      }
       // The cloud library kept for offline use. Desktop only: the web app
       // needs the network to load at all.
       if (!kIsWeb &&

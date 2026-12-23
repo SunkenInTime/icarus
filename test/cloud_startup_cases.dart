@@ -23,12 +23,16 @@ import 'package:icarus/providers/welcome_tour_provider.dart';
 import 'package:icarus/startup/cloud_bootstrap.dart';
 import 'package:icarus/startup/strategy_outbox_files_io.dart'
     show versionKeyOnlyBoxBytes;
+import 'package:icarus/startup/web_app_redirect.dart';
 import 'package:icarus/strategy/strategy_models.dart';
+import 'package:icarus_library/icarus_library.dart' show MemoryStorage;
 import 'package:icarus/widgets/dialogs/auth/auth_dialog.dart';
 import 'package:icarus/widgets/folder_navigator.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:toastification/toastification.dart';
 
+import 'library_store/sender_world.dart' show inWorld;
+import 'library_store/server_fixtures.dart' show openStore;
 import 'library_store/unit_harness.dart'
     show closeStoreLibraries, storedStrategies, useStoreLibrary;
 
@@ -86,6 +90,27 @@ void main() {
     tearDown(() async {
       await Hive.close();
       await tempDir.delete(recursive: true);
+    });
+
+    test('beta protects outstanding strategy edits and media across reloads',
+        () async {
+      await openCloudOutboxes();
+      final storage = MemoryStorage();
+      inWorld((world) {
+        world.connection = null;
+        world.commitMove(1);
+      }, storage: storage);
+      final pending = await openStore(storage);
+      expect(await betaWorkIsSynced(pending), isFalse);
+      await pending.close();
+
+      inWorld((world) => world.settle(), storage: storage, addStrategy: false);
+      final synced = await openStore(storage);
+      addTearDown(synced.close);
+      expect(await betaWorkIsSynced(synced), isTrue);
+      await Hive.box<dynamic>(HiveBoxNames.cloudMediaOutboxBox)
+          .put('pending-image', 'unreadable');
+      expect(await betaWorkIsSynced(synced), isFalse);
     });
 
     test('a write torn by a crash is trimmed and earlier ops survive',

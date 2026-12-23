@@ -2,7 +2,7 @@ name: Deploy Web
 
 # Publishes the web beta: the Flutter web build, built against the production
 # Convex deployment, to the Cloudflare Pages project `icarus-web`, served at
-# https://beta.icarusstrats.com. The server goes first (Deploy Server), so the
+# https://app.icarusstrats.com. The server goes first (Deploy Server), so the
 # site never runs ahead of the backend it talks to.
 #
 # A merge never runs this. Web ships with desktop: a stable Release Desktop run
@@ -194,7 +194,7 @@ jobs:
 
       # --branch=main: Cloudflare Pages treats a deploy to the project's
       # production branch (main) as the production deployment, and the custom
-      # domain beta.icarusstrats.com follows production. Any other branch name
+      # domain app.icarusstrats.com follows production. Any other branch name
       # would only create a preview URL. This Pages branch name is unrelated
       # to the git branch, though both are main.
       - name: Deploy to Cloudflare Pages
@@ -216,7 +216,7 @@ jobs:
           {
             echo "### Web beta deployed (production Convex)"
             echo ""
-            echo "- Live: https://beta.icarusstrats.com"
+            echo "- Live: https://app.icarusstrats.com"
             echo "- This deployment: ${DEPLOYMENT_URL:-see the Deploy to Cloudflare Pages log}"
             echo "- Pages environment: ${PAGES_ENVIRONMENT:-unknown} (production means the custom domain now serves it)"
             echo "- Version: $(sed -n 's/^version: *\([^ ]*\).*/\1/p' pubspec.yaml)"

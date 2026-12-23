@@ -4,3 +4,5 @@ void replaceBrowserUrl(Uri url) {}
 
 /// Loads the page again. Native builds have no page, so this does nothing.
 void reloadBrowserPage() {}
+
+void navigateBrowser(Uri url) {}
