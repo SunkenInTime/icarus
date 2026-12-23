@@ -30,6 +30,8 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:toastification/toastification.dart';
 import 'package:icarus/widgets/new_page_copy_toast.dart';
 
+part 'pages_panel.dart';
+
 const double _pagesBarCornerRadius = 12;
 const double _pagesBarFooterHeight = 48;
 const double _pagesBarControlInset = 8;
@@ -38,23 +40,10 @@ const double _pagesBarControlSize =
 const double _pagesBarInnerButtonRadius =
     _pagesBarCornerRadius - _pagesBarControlInset;
 
-class PageListItemViewModel {
-  const PageListItemViewModel({
-    required this.id,
-    required this.name,
-    this.isAutoNamed = false,
-  });
-
-  final String id;
-  final String name;
-  final bool isAutoNamed;
-
-  String shownName(AppLocalizations l10n) =>
-      shownPageName(l10n, name: name, isAutoNamed: isAutoNamed);
-}
-
 class PagesBar extends ConsumerStatefulWidget {
-  const PagesBar({super.key});
+  const PagesBar({super.key, this.builder});
+
+  final Widget Function(BuildContext context, PagesPanel panel)? builder;
 
   @override
   ConsumerState<PagesBar> createState() => _PagesBarState();
@@ -242,12 +231,19 @@ class _PagesBarState extends ConsumerState<PagesBar> {
     final caps = ref.read(currentStrategyCapabilitiesProvider);
     if (!caps.canRenamePage) return;
     final shownName = page.shownName(context.l10n);
-    final controller = TextEditingController(text: shownName);
+    final touch = widget.builder != null;
+    final controller = TextEditingController.fromValue(TextEditingValue(
+      text: shownName,
+      selection: touch
+          ? TextSelection(baseOffset: 0, extentOffset: shownName.length)
+          : const TextSelection.collapsed(offset: -1),
+    ));
     final newName = await showShadDialog<String>(
       context: context,
       builder: (ctx) => ShadDialog(
         title: Text(ctx.l10n.pagesBarRenameTitle),
         description: Text(ctx.l10n.pagesBarRenameDescription),
+        actionsPinned: !touch,
         actions: [
           ShadButton.secondary(
             onPressed: () => Navigator.of(ctx).pop(),
@@ -262,12 +258,14 @@ class _PagesBarState extends ConsumerState<PagesBar> {
         ],
         child: CustomTextField(
           controller: controller,
+          autofocus: touch,
           onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
         ),
       ),
     );
     controller.dispose();
-    if (!mounted || newName == null ||
+    if (!mounted ||
+        newName == null ||
         newName.isEmpty ||
         (newName == shownName && !page.isAutoNamed)) {
       return;
@@ -488,6 +486,33 @@ class _PagesBarState extends ConsumerState<PagesBar> {
     required double persistedExpandedHeight,
     required double persistedWidth,
   }) {
+    final onOpenRecentlyDeleted = (widget.builder != null || _expanded) &&
+            hasTrash &&
+            caps.canDeletePage &&
+            (ref.watch(hasTrashedPagesProvider).valueOrNull ?? false)
+        ? _openRecentlyDeleted
+        : null;
+    void reorder(int oldIndex, int newIndex) =>
+        ref.read(strategyProvider.notifier).reorderPage(oldIndex, newIndex);
+
+    if (widget.builder case final builder?) {
+      final pageCount = data.pages.length;
+      return builder(
+        context,
+        PagesPanel(
+          pages: data.pages,
+          activePageId: data.activePageId,
+          onSelect: _selectPage,
+          onAdd: caps.canAddPage ? _addPage : null,
+          onRename: caps.canRenamePage ? _renamePage : null,
+          onDelete: caps.canDeletePage && pageCount > 1
+              ? (page) => _deletePage(page, pageCount)
+              : null,
+          onReorder: caps.canReorderPages && pageCount > 1 ? reorder : null,
+          onOpenRecentlyDeleted: onOpenRecentlyDeleted,
+        ),
+      );
+    }
     final width = _effectiveWidth(persistedWidth);
 
     return Stack(
@@ -521,20 +546,9 @@ class _PagesBarState extends ConsumerState<PagesBar> {
                     onRename: caps.canRenamePage ? _renamePage : null,
                     onDelete: caps.canDeletePage ? _deletePage : null,
                     onAdd: _addPage,
-                    // Only when there is something in it: an empty trash
-                    // is clutter.
-                    onOpenRecentlyDeleted: hasTrash &&
-                            caps.canDeletePage &&
-                            (ref.watch(hasTrashedPagesProvider).valueOrNull ??
-                                false)
-                        ? _openRecentlyDeleted
-                        : null,
+                    onOpenRecentlyDeleted: onOpenRecentlyDeleted,
                     onCollapse: _collapsePanel,
-                    onReorder: caps.canReorderPages
-                        ? (oldIndex, newIndex) => ref
-                            .read(strategyProvider.notifier)
-                            .reorderPage(oldIndex, newIndex)
-                        : null,
+                    onReorder: caps.canReorderPages ? reorder : null,
                     onResizeStart: _startHeightResize,
                     onResizeUpdate: _updateHeightResize,
                     onResizeEnd: _endHeightResize,
@@ -582,7 +596,7 @@ class _PagesBarState extends ConsumerState<PagesBar> {
           ),
         )
         .toList(growable: false);
-    return _pageBarData(items, activePageId);
+    return _pageBarData(context.l10n, items, activePageId);
   }
 
   /// The pages as this device draws them: the server's, with this device's
@@ -601,38 +615,8 @@ class _PagesBarState extends ConsumerState<PagesBar> {
           ),
         )
         .toList(growable: false);
-    return _pageBarData(items, activePageId);
+    return _pageBarData(context.l10n, items, activePageId);
   }
-
-  _PageBarData _pageBarData(
-    List<PageListItemViewModel> pages,
-    String? activePageId,
-  ) {
-    final resolvedActiveId = activePageId ?? pages.first.id;
-    final activeName = pages
-        .firstWhere(
-          (page) => page.id == resolvedActiveId,
-          orElse: () => pages.first,
-        )
-        .shownName(context.l10n);
-    return _PageBarData(
-      pages: pages,
-      activePageId: resolvedActiveId,
-      activeName: activeName,
-    );
-  }
-}
-
-class _PageBarData {
-  const _PageBarData({
-    required this.pages,
-    required this.activePageId,
-    required this.activeName,
-  });
-
-  final List<PageListItemViewModel> pages;
-  final String activePageId;
-  final String activeName;
 }
 
 class _CollapsedPill extends StatelessWidget {

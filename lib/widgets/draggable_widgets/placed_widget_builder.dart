@@ -56,7 +56,8 @@ import 'package:icarus/widgets/text_link_read_region.dart';
 import 'package:uuid/uuid.dart';
 
 class PlacedWidgetBuilder extends ConsumerStatefulWidget {
-  const PlacedWidgetBuilder({super.key});
+  const PlacedWidgetBuilder({super.key, this.touch = false});
+  final bool touch;
   @override
   ConsumerState<ConsumerStatefulWidget> createState() =>
       _PlacedWidgetBuilderState();
@@ -151,7 +152,7 @@ class _PlacedWidgetBuilderState extends ConsumerState<PlacedWidgetBuilder> {
                     Positioned.fill(
                       child: IgnorePointer(
                         key: const ValueKey('strategy-canvas-object-editor'),
-                        ignoring: !canEditPages,
+                        ignoring: widget.touch || !canEditPages,
                         child: Stack(
                           key: _items,
                           clipBehavior: Clip.none,

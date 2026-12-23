@@ -40,7 +40,7 @@ import 'package:icarus/widgets/strategy_view_skeleton.dart';
 import 'package:icarus/widgets/strategy_edit_boundary.dart';
 import 'package:icarus/widgets/strategy_quick_switcher.dart';
 import 'package:icarus/widgets/touch_strategy_viewer.dart';
-import 'package:icarus/widgets/turn_phone_notice.dart';
+import 'package:icarus/widgets/touch/strategy_editor.dart';
 import 'package:icarus/widgets/map_selector.dart';
 import 'package:icarus/widgets/pages_bar.dart';
 import 'package:icarus/widgets/store_page_loading.dart';
@@ -639,6 +639,16 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
       );
     }
 
+    if (formFactor == FormFactor.phone) {
+      return StrategyAccessWatcher(
+        onLeave: _leaveToLibrary,
+        child: TouchStrategyEditor(
+          onLeave: _leaveToLibrary,
+          backTooltip: widget.backTooltip,
+        ),
+      );
+    }
+
     final editor = Scaffold(
       body: Column(
         children: [
@@ -730,20 +740,12 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
         ],
       ),
     );
-    final covered = formFactor.coversEditor(MediaQuery.sizeOf(context));
     return StrategyAccessWatcher(
       onLeave: _leaveToLibrary,
-      // The same tree either way up, so turning the phone keeps the editor.
       child: Stack(
         fit: StackFit.expand,
         children: [
-          ExcludeFocus(
-            excluding: covered,
-            child: ExcludeSemantics(
-              excluding: covered,
-              child: CanvasPaste(child: editor),
-            ),
-          ),
+          CanvasPaste(child: editor),
           Positioned.fill(
             child: EditorOpeningSkeleton(
               leading: _LeaveButton(
@@ -752,11 +754,6 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
               ),
             ),
           ),
-          if (covered)
-            TurnPhoneNotice(
-              onLeave: _leaveToLibrary,
-              backTooltip: widget.backTooltip,
-            ),
         ],
       ),
     );

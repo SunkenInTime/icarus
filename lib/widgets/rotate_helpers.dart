@@ -27,18 +27,19 @@ double steppedRotation(double rotation, {required bool clockwise}) {
   return next * rotationStep;
 }
 
-/// Turns the hovered item one step. Items whose rotation doesn't show on the
+/// Turns the item one step. Items whose rotation doesn't show on the
 /// map (agents, text, images, round abilities) are left alone.
-void rotateHoveredTarget(
+void rotateItem(
   WidgetRef ref,
-  HoveredDeleteTarget target, {
+  DeleteTargetType type,
+  String id, {
   required bool clockwise,
 }) {
-  switch (target.type) {
+  switch (type) {
     case DeleteTargetType.ability:
       final abilities = ref.read(abilityProvider);
-      final index = PlacedWidget.getIndexByID(target.id, abilities);
-      if (index < 0 || !_abilityShowsRotation(abilities[index])) return;
+      final index = PlacedWidget.getIndexByID(id, abilities);
+      if (index < 0 || !abilityShowsRotation(abilities[index])) return;
       final ability = abilities[index];
       // Step from the angle on screen, so an unturned icon on defense turns
       // from upright rather than from the half turn it is drawn under.
@@ -59,7 +60,7 @@ void rotateHoveredTarget(
       return;
     case DeleteTargetType.utility:
       final utilities = ref.read(utilityProvider);
-      final index = PlacedWidget.getIndexByID(target.id, utilities);
+      final index = PlacedWidget.getIndexByID(id, utilities);
       if (index < 0) return;
       final utility = utilities[index];
       if (!UtilityData.usesRotation(utility.type)) return;
@@ -71,7 +72,7 @@ void rotateHoveredTarget(
       return;
     case DeleteTargetType.agent:
       final agents = ref.read(agentProvider);
-      final index = PlacedWidget.getIndexByID(target.id, agents);
+      final index = PlacedWidget.getIndexByID(id, agents);
       if (index < 0) return;
       final agent = agents[index];
       if (agent is! PlacedViewConeAgent) return;
@@ -88,7 +89,7 @@ void rotateHoveredTarget(
   }
 }
 
-bool _abilityShowsRotation(PlacedAbility ability) {
+bool abilityShowsRotation(PlacedAbility ability) {
   final data = ability.data.abilityData;
   if (data == null) return false;
   if (AbilityVisionConeSpec.forAbility(ability.data) != null) {

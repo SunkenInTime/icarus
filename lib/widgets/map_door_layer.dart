@@ -57,6 +57,21 @@ Offset mapDoorMiddleOnCanvas(MapDoor door, {required bool isAttack}) {
   return (from + to) / 2;
 }
 
+MapDoor? mapDoorAt(WidgetRef ref, Offset point) {
+  final map = ref.read(mapProvider);
+  final doors = mapDoorsOf(map.currentMap);
+  if (doors.isEmpty) return null;
+  final changed = changedMapDoors(ref.read(utilityProvider), map.currentMap);
+  for (final door in doors) {
+    final (a, b) = _lineOnCanvas(door,
+        changed: changed.contains(door.id) ? 1 : 0, isAttack: map.isAttack);
+    if (_hitsBar(point, a, b,
+        _barThickness() / 2 + _hoverReach / ref.read(screenZoomProvider)))
+      return door;
+  }
+  return null;
+}
+
 /// One door on the canvas. Only the bar is hit, so what lies beside it stays
 /// reachable.
 class MapDoorPainter extends CustomPainter {
@@ -141,16 +156,8 @@ class MapDoorPainter extends CustomPainter {
   }
 
   @override
-  bool hitTest(Offset position) {
-    final (a, b) = line;
-    final along = b - a;
-    final span = along.distanceSquared;
-    final t = span == 0
-        ? 0.0
-        : (((position - a).dx * along.dx + (position - a).dy * along.dy) / span)
-            .clamp(0.0, 1.0);
-    return (a + along * t - position).distance <= reach + thickness / 2;
-  }
+  bool hitTest(Offset position) =>
+      _hitsBar(position, line.$1, line.$2, reach + thickness / 2);
 
   @override
   bool shouldRepaint(MapDoorPainter oldDelegate) =>
@@ -160,6 +167,16 @@ class MapDoorPainter extends CustomPainter {
       oldDelegate.wallColor != wallColor ||
       oldDelegate.thickness != thickness ||
       oldDelegate.hovered != hovered;
+}
+
+bool _hitsBar(Offset position, Offset a, Offset b, double radius) {
+  final along = b - a;
+  final span = along.distanceSquared;
+  final t = span == 0
+      ? 0.0
+      : (((position - a).dx * along.dx + (position - a).dy * along.dy) / span)
+          .clamp(0.0, 1.0);
+  return (a + along * t - position).distance <= radius;
 }
 
 double _unzoomedReach() => _hoverReach;

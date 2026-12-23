@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
@@ -6,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/coordinate_system.dart';
+import 'package:icarus/const/form_factor.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
@@ -401,9 +403,19 @@ class _ScreenshotDialogState extends ConsumerState<ScreenshotDialog> {
       _ => l10n.screenshotDialogSaveManyTitle,
     };
 
-    final columns = _pages.length <= 4 ? 2 : 3;
+    final phone = FormFactor.of(context) == FormFactor.phone;
+    final designWidth = _single ? _singleWidth : _gridWidth;
+    final width = phone
+        ? math.min(
+            designWidth,
+            MediaQuery.sizeOf(context).width -
+                MediaQuery.paddingOf(context).horizontal -
+                48,
+          )
+        : designWidth;
+    final columns = _pages.length <= 4 || width < 480 ? 2 : 3;
     final tileWidth =
-        _single ? _singleWidth : (_gridWidth - _gap * (columns - 1)) / columns;
+        _single ? width : (width - _gap * (columns - 1)) / columns;
     final tiles = [
       for (final (index, page) in _pages.indexed)
         SizedBox(
@@ -491,21 +503,24 @@ class _ScreenshotDialogState extends ConsumerState<ScreenshotDialog> {
           ],
         ],
       );
-    } else if (_single) {
-      footer = Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    } else if (phone || _single) {
+      final buttons = Row(
         children: [
-          toggles,
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              cancel,
-              const SizedBox(width: 8),
-              Expanded(child: save),
-            ],
-          ),
+          cancel,
+          const SizedBox(width: 8),
+          Expanded(child: save),
         ],
       );
+      footer = phone
+          ? buttons
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                toggles,
+                const SizedBox(height: 16),
+                buttons,
+              ],
+            );
     } else {
       footer = Row(
         children: [
@@ -520,12 +535,21 @@ class _ScreenshotDialogState extends ConsumerState<ScreenshotDialog> {
 
     // A tile row is its thumbnail, the gap, and its label.
     final rowHeight = tileWidth * 9 / 16 + 8 + 20;
+    final grid = Wrap(spacing: _gap, runSpacing: 16, children: tiles);
     return PopScope(
       canPop: !saving,
       child: ShadDialog(
         constraints: BoxConstraints(
-          maxWidth: (_single ? _singleWidth : _gridWidth) + 48,
+          maxWidth: designWidth + 48,
         ),
+        expandActionsWhenTiny: !phone,
+        actions: [
+          if (phone)
+            SizedBox(
+              width: width,
+              child: Material(color: Colors.transparent, child: footer),
+            ),
+        ],
         closeIcon: saving ? const SizedBox.shrink() : null,
         title: Row(
           children: [
@@ -551,23 +575,22 @@ class _ScreenshotDialogState extends ConsumerState<ScreenshotDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: rowHeight * 3 + 16 * 2,
-                  ),
-                  child: SingleChildScrollView(
-                    child: Wrap(
-                      spacing: _gap,
-                      runSpacing: 16,
-                      children: tiles,
+                if (phone)
+                  grid
+                else
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: rowHeight * 3 + 16 * 2,
                     ),
+                    child: SingleChildScrollView(child: grid),
                   ),
-                ),
-                const SizedBox(height: 24),
-                DefaultTextStyle.merge(
-                  style: TextStyle(color: theme.colorScheme.foreground),
-                  child: footer,
-                ),
+                if (!phone || !saving) ...[
+                  const SizedBox(height: 24),
+                  DefaultTextStyle.merge(
+                    style: TextStyle(color: theme.colorScheme.foreground),
+                    child: phone ? toggles : footer,
+                  ),
+                ],
               ],
             ),
           ),

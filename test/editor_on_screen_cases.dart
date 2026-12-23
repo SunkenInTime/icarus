@@ -12,6 +12,14 @@ import 'package:icarus/providers/interaction_state_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/agents.dart';
+import 'package:icarus/const/form_factor.dart';
+import 'package:icarus/const/shortcut_info.dart';
+import 'package:icarus/const/map_doors.dart';
+import 'package:icarus/providers/utility_provider.dart';
+import 'package:icarus/widgets/map_door_layer.dart';
+import 'package:icarus/providers/ability_provider.dart';
+import 'package:icarus/providers/drawing_provider.dart';
+import 'package:icarus/providers/screen_zoom_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1521,6 +1529,216 @@ void mainForShard(int shard, int shards) {
     expect(container.read(strategyProvider).strategyId, 'opened-next');
     expect(find.byType(StrategyView, skipOffstage: false), findsOneWidget);
     expect(mouseNavigationRouteObserver.editorRoute, same(editor));
+    await leaveEditors(tester, container);
+  });
+
+  Future<void> openPhoneEditor(WidgetTester tester) async {
+    FormFactor.debugOverride = FormFactor.phone;
+    addTearDown(() => FormFactor.debugOverride = null);
+    await pumpLibraryWithEditors(tester, container);
+    tester.view.physicalSize = const Size(750, 340);
+    final strategy = await tester.runAsync(
+        () => strategies.createNewStrategy(map: MapValue.ascent, local: true));
+    expect(
+        StrategyView.open(appNavigatorKey.currentState!,
+            asked: strategies.askedByTheUserNow(),
+            initialStrategyId: strategy!.id),
+        isA<Pushed>());
+    await settleUntilOpen(tester, container, strategy.id);
+  }
+
+  testOnScreen('a held eraser or roster drag cannot edit the next page',
+      (tester) async {
+    await openPhoneEditor(tester);
+    final centre = tester.getCenter(find.byKey(const ValueKey('touch-canvas')));
+    await tester.tap(find.text('Pages'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('touch-page-add')));
+    await settleWithDisk(tester);
+    await tester.tap(find.text('Draw'));
+    await tester.pump();
+    await tester.dragFrom(centre - const Offset(55, 0), const Offset(110, 0));
+    await tester.pump();
+    expect(container.read(drawingProvider).elements, hasLength(1));
+
+    unawaited(strategies.backwardPage());
+    await settleWithDisk(tester);
+    expect(container.read(drawingProvider).elements, isEmpty);
+    await tester.tap(find.byIcon(LucideIcons.eraser));
+    await tester.pump();
+    final eraser = await tester.startGesture(centre);
+    unawaited(strategies.forwardPage());
+    await settleWithDisk(tester);
+    expect(container.read(drawingProvider).elements, hasLength(1));
+    await eraser.up();
+    await tester.pump();
+    expect(container.read(drawingProvider).elements, hasLength(1));
+
+    await tester.tap(find.text('Agents'));
+    await tester.pump();
+    final brim = find.byKey(const ValueKey('touch-agent-brimstone'));
+    final drag = await tester.startGesture(tester.getCenter(brim));
+    await drag.moveTo(centre);
+    await tester.pump();
+    unawaited(strategies.backwardPage());
+    await settleWithDisk(tester);
+    expect(container.read(drawingProvider).elements, isEmpty);
+    await drag.up();
+    await tester.pump();
+    expect(container.read(agentProvider), isEmpty);
+    await tester.tap(brim);
+    await tester.pump();
+    await tester.tapAt(centre);
+    await tester.pump();
+    expect(container.read(agentProvider).single.type, AgentType.brimstone);
+    await leaveEditors(tester, container);
+  });
+
+  testOnScreen('a phone places one item per tap and pinches without editing',
+      (tester) async {
+    await openPhoneEditor(tester);
+    final canvas = find.byKey(const ValueKey('touch-canvas'));
+    final centre = tester.getCenter(canvas);
+    expect(tester.getSize(canvas).height, 340);
+    for (final size in [
+      const Size(800, 282),
+      const Size(667, 266),
+      const Size(640, 240)
+    ]) {
+      tester.view.physicalSize = size;
+      await tester.pump();
+      expect(tester.getSize(canvas).height, size.height);
+      expect(find.byKey(const ValueKey('touch-agent-yoru')).hitTestable(),
+          findsOneWidget);
+    }
+    tester.view.physicalSize = const Size(750, 340);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('touch-agent-yoru')).hitTestable(),
+        findsOneWidget);
+    final brim = find.byKey(const ValueKey('touch-agent-brimstone'));
+    final from = tester.getCenter(brim);
+    final cancelled = await tester.startGesture(from);
+    await cancelled.moveTo(centre);
+    await tester.pump();
+    await cancelled.moveTo(from);
+    await cancelled.up();
+    await tester.pump();
+    expect(container.read(agentProvider), isEmpty);
+    final door = mapDoorsOf(MapValue.ascent).first;
+    final onDoor = tester.getTopLeft(find.byType(MapDoorLayer)) +
+        mapDoorMiddleOnCanvas(door, isAttack: true);
+    await tester.tapAt(onDoor);
+    await tester.pump();
+    expect(changedMapDoors(container.read(utilityProvider), MapValue.ascent),
+        {door.id});
+    await tester.tap(find.byKey(const ValueKey('touch-agent-astra')));
+    await tester.pump();
+    await tester.tapAt(onDoor);
+    await tester.pump();
+    final before = container.read(agentProvider).single.position;
+    final wobble = await tester.startGesture(onDoor);
+    await wobble.moveBy(const Offset(6, 2));
+    await wobble.up();
+    await tester.pump();
+    expect(container.read(agentProvider).single.position, before);
+    expect(changedMapDoors(container.read(utilityProvider), MapValue.ascent),
+        {door.id});
+    await tester.tap(find.byIcon(LucideIcons.trash2));
+    await tester.pump();
+    expect(container.read(agentProvider), isEmpty);
+    await tester.dragFrom(from, centre - from);
+    await tester.pump();
+    expect(container.read(agentProvider).single.type, AgentType.brimstone);
+    for (final dx in [-64.0, 64.0]) {
+      final smoke = find.byKey(const ValueKey('touch-ability-2'));
+      final target = centre + Offset(dx, 0);
+      if (dx < 0) {
+        await tester.dragFrom(
+            tester.getCenter(smoke), target - tester.getCenter(smoke));
+      } else {
+        await tester.tap(smoke);
+        await tester.pump();
+        await tester.tapAt(target);
+      }
+      await tester.pump();
+    }
+    expect(container.read(abilityProvider), hasLength(2));
+    await tester.tapAt(centre);
+    await tester.pump();
+    final original = container.read(agentProvider).single.position;
+    final drag = await tester.startGesture(centre);
+    await drag.moveBy(const Offset(0, -40));
+    await tester.pump();
+    await drag.up();
+    await tester.pump();
+    expect(container.read(agentProvider).single.position.dy,
+        lessThan(original.dy));
+    await tester.tap(find.byIcon(LucideIcons.undo2));
+    await tester.pump();
+    expect(container.read(agentProvider).single.position, original);
+    await tester.tap(find.text('Draw'));
+    await tester.pump();
+    Actions.invoke(primaryFocus!.context!, const NavigationActionIntent());
+    await tester.pump();
+    await tester.dragFrom(centre, const Offset(0, 50));
+    await tester.pump();
+    expect(container.read(drawingProvider).elements, isEmpty);
+    await tester.tap(find.text('Draw'));
+    await tester.pump();
+    final interrupted = await tester.startGesture(centre);
+    await interrupted.moveBy(const Offset(30, 0));
+    await tester.pump();
+    expect(container.read(drawingProvider).currentElement, isNotNull);
+    await strategies.switchSide(allPages: false);
+    await tester.pump();
+    await interrupted.moveBy(const Offset(15, 0));
+    await interrupted.up();
+    await tester.pump();
+    expect(container.read(drawingProvider).currentElement, isNull);
+    expect(container.read(drawingProvider).elements, isEmpty);
+    await strategies.switchSide(allPages: false);
+    await tester.pump();
+    final first = await tester.startGesture(centre);
+    await first.moveBy(const Offset(-20, 0));
+    await tester.pump();
+    expect(container.read(drawingProvider).currentElement, isNotNull);
+    await tester.tapAt(tester.getCenter(find.text('Pages')));
+    await tester.pump();
+    expect(container.read(drawingProvider).currentElement, isNotNull);
+    final second = await tester.startGesture(centre + const Offset(20, 0));
+    await second.moveBy(const Offset(45, 0));
+    await first.up();
+    await second.up();
+    await tester.pump();
+    expect(container.read(screenZoomProvider), greaterThan(1));
+    expect(container.read(drawingProvider).elements, isEmpty);
+    expect(container.read(drawingProvider).currentElement, isNull);
+    await tester.dragFrom(centre, const Offset(0, 70));
+    await tester.pump();
+    expect(container.read(drawingProvider).elements, hasLength(1));
+    tester.view.physicalSize = const Size(844, 390);
+    await tester.pump();
+    final beforePages = tester.getRect(canvas);
+    await tester.tap(find.text('Pages'));
+    await tester.pump();
+    expect(tester.getRect(canvas), beforePages);
+    expect(find.byKey(const ValueKey('touch-page-add')), findsOneWidget);
+    expect(container.read(agentProvider).single.position, original);
+    await tester.tap(find.text('Draw'));
+    await tester.pump();
+    final unfinished = await tester.startGesture(tester.getCenter(canvas));
+    await unfinished.moveBy(const Offset(35, 0));
+    await tester.pump();
+    expect(container.read(drawingProvider).currentElement, isNotNull);
+    FormFactor.debugOverride = FormFactor.tablet;
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.element(find.byType(StrategyView)).markNeedsBuild();
+    await tester.pump();
+    expect(canvas, findsNothing);
+    expect(container.read(drawingProvider).currentElement, isNull);
+    await unfinished.up();
+    await tester.pump();
+    expect(container.read(drawingProvider).elements, hasLength(1));
     await leaveEditors(tester, container);
   });
 }

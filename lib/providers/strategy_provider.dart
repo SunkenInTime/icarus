@@ -1630,10 +1630,10 @@ class StrategyProvider extends Notifier<StrategyState> {
   ///
   /// The active page's side lives in [mapProvider] and is saved with the
   /// page's other edits. The other pages are flipped in the store.
-  Future<void> switchSide({required bool allPages}) async {
+  Future<void> switchSide({required bool allPages, bool? toAttack}) async {
     final shown = _canvasOnScreen();
     if (shown == null || !_currentStrategyCanEditPages()) return;
-    final isAttack = !shown.isAttack;
+    final isAttack = toAttack ?? !shown.isAttack;
     ref.read(mapProvider.notifier).setAttack(isAttack);
     setUnsaved();
     final strategyId = state.strategyId;

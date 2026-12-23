@@ -16,6 +16,7 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/widgets/pages_bar.dart';
+import 'package:icarus/widgets/touch/pages.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:toastification/toastification.dart';
 
@@ -68,6 +69,8 @@ class _Remote extends RemoteEditorSnapshotNotifier {
 class _CloudStrategy extends StrategyProvider {
   final List<String> deleted = [];
   final List<String> renamed = [];
+  final List<String> selected = [];
+  final List<(int, int)> reordered = [];
   Completer<void>? deleteGate;
 
   @override
@@ -90,6 +93,13 @@ class _CloudStrategy extends StrategyProvider {
     renamed.add('$pageId: $newName');
     return const EditAllowed();
   }
+
+  @override
+  Future<void> selectPage(String pageId) async => selected.add(pageId);
+
+  @override
+  Future<void> reorderPage(int oldIndex, int newIndex) async =>
+      reordered.add((oldIndex, newIndex));
 
   void switchTo(String strategyId) =>
       state = state.copyWith(strategyId: strategyId);
@@ -163,7 +173,10 @@ class _Harness {
   final showBar = ValueNotifier(true);
   StrategyCapabilities caps = _caps;
 
-  Future<void> pump(WidgetTester tester) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    Widget bar = const PagesBar(),
+  }) async {
     await tester.pumpWidget(ProviderScope(
       overrides: [
         remoteEditorSnapshotProvider.overrideWith(() => remote),
@@ -189,7 +202,7 @@ class _Harness {
               child: ValueListenableBuilder(
                 valueListenable: showBar,
                 builder: (_, show, __) =>
-                    show ? const PagesBar() : const SizedBox.shrink(),
+                    show ? bar : const SizedBox.shrink(),
               ),
             ),
           ),
@@ -197,6 +210,7 @@ class _Harness {
       ),
     ));
     await tester.pumpAndSettle();
+    if (bar is! PagesBar) return;
     await tester.tap(find.byIcon(LucideIcons.chevronDown));
     await tester.pumpAndSettle();
   }
@@ -382,6 +396,91 @@ void main() {
       findsOneWidget,
     );
     await _letToastsClose(tester);
+  });
+
+  group('the touch Pages tab', () {
+    const tab = SizedBox(width: 234, height: 114, child: TouchPages());
+
+    Future<void> swipe(WidgetTester tester, Finder from, Offset by) async {
+      final finger = await tester.startGesture(tester.getCenter(from));
+      for (var i = 0; i < 10; i++) {
+        await finger.moveBy(by / 10);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pump(const Duration(milliseconds: 300));
+      await finger.up();
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a swipe over a page scrolls; only its grip moves it',
+        (tester) async {
+      final harness = _Harness()
+        ..remote.pages = [for (var i = 0; i < 6; i++) _page('page-${i + 1}', i)];
+      await harness.pump(
+        tester,
+        bar: const SizedBox(width: 234, height: 232, child: TouchPages()),
+      );
+      final page1 = find.byKey(const ValueKey('touch-page-page-1'));
+      final top = tester.getTopLeft(page1).dy;
+
+      await swipe(tester, page1, const Offset(0, -40));
+      expect(harness.strategy.selected, isEmpty);
+      expect(harness.strategy.reordered, isEmpty);
+      expect(
+        page1.evaluate().isEmpty || tester.getTopLeft(page1).dy < top,
+        isTrue,
+      );
+
+      await swipe(
+        tester,
+        find.byKey(const ValueKey('touch-page-grip-page-2')),
+        const Offset(0, 50),
+      );
+      expect(harness.strategy.reordered, [(1, 2)]);
+    });
+
+    testWidgets('Delete asks first, then offers Undo', (tester) async {
+      final harness = _Harness();
+      await harness.pump(tester, bar: tab);
+
+      await tester
+          .tap(find.byKey(const ValueKey('touch-page-more-page-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(harness.strategy.deleted, isEmpty);
+
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
+      await tester.pumpAndSettle();
+      expect(harness.strategy.deleted, ['page-1']);
+
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(harness.session.restored, ['page-1']);
+    });
+
+    testWidgets('sideways, the name being typed shows above the keyboard',
+        (tester) async {
+      tester.view.physicalSize = const Size(750, 340);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final harness = _Harness();
+      await harness.pump(tester, bar: tab);
+
+      await tester
+          .tap(find.byKey(const ValueKey('touch-page-more-page-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rename'));
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 180);
+      await tester.pumpAndSettle();
+      expect(find.byType(EditableText).hitTestable(), findsOneWidget);
+
+      await tester.enterText(find.byType(EditableText), 'Lurk');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(harness.strategy.renamed, ['page-1: Lurk']);
+    });
   });
 
   group('right-clicking a page', () {

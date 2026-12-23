@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/widgets/asset_svg.dart';
+import 'package:icarus/widgets/touch/canvas.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/widgets/draggable_widgets/utilities/svg_height_view_cone.dart';
 import 'package:icarus/providers/svg_height_runtime_provider.dart';
@@ -47,6 +48,7 @@ class InteractiveMap extends ConsumerStatefulWidget {
   const InteractiveMap({
     super.key,
     this.dotsBeyondMap = false,
+    this.touch,
   });
 
   /// Draws the dot grid past the map's own box, across the whole view at any
@@ -54,6 +56,7 @@ class InteractiveMap extends ConsumerStatefulWidget {
   /// looks like a gap; the editor keeps the edge, which says where content
   /// can go.
   final bool dotsBeyondMap;
+  final TouchInput? touch;
 
   @override
   ConsumerState<ConsumerStatefulWidget> createState() => _InteractiveMapState();
@@ -187,7 +190,8 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
         ref.watch(
           appPreferencesProvider.select((p) => p.showCaptions),
         );
-    final double sideBarWidth = viewOnly ? 0 : Settings.sideBarReservedWidth;
+    final double sideBarWidth =
+        viewOnly || widget.touch != null ? 0 : Settings.sideBarReservedWidth;
     final effectivePalette = ref.watch(effectiveMapThemePaletteProvider);
     final mapColorMapper = MapSvgColorMapper.forPalette(effectivePalette);
 
@@ -222,7 +226,21 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
             ..scaleByDouble(safeScale, safeScale, safeScale, 1);
           matrix.translateByDouble(
               centeredOffsetX / safeScale, centeredOffsetY / safeScale, 0, 1);
-          controller.value = matrix;
+          final previous = _lastViewportSize;
+          if (widget.touch != null &&
+              previous != null &&
+              previous.height > 0 &&
+              safeScale > 1) {
+            final centre = controller.toScene(previous.center(Offset.zero));
+            controller.value = touchTransform(
+                viewportSize,
+                playAreaSize,
+                viewportSize.center(Offset.zero),
+                centre * (height / previous.height),
+                safeScale);
+          } else {
+            controller.value = matrix;
+          }
           _lastViewportSize = viewportSize;
           _lastPlayAreaSize = playAreaSize;
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -240,6 +258,40 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
         _lastIsAttack = isAttack;
         final double mapWidth = height * coordinateSystem.mapAspectRatio;
         final double mapLeft = (worldWidth - mapWidth) / 2;
+
+        void viewChanged() {
+          ref.read(screenZoomProvider.notifier).updateZoom(
+                controller.value.getMaxScaleOnAxis(),
+              );
+          _updatePlacementCenter(
+            viewportWidth: viewportWidth,
+            viewportHeight: height,
+            coordinateSystem: coordinateSystem,
+          );
+        }
+
+        Widget viewport({required Widget child}) {
+          if (widget.touch case final input?) {
+            return TouchCanvas(
+              input: input,
+              viewport: viewportSize,
+              enabled: canEditPages && !transitionPresentation.active,
+              controller: controller,
+              onViewChanged: viewChanged,
+              child: child,
+            );
+          }
+          return InteractiveViewer(
+            transformationController: controller,
+            constrained: false,
+            alignment: Alignment.topLeft,
+            minScale: 1.0,
+            maxScale: Settings.canvasMaxZoom,
+            onInteractionUpdate: (_) => viewChanged(),
+            onInteractionEnd: (_) => viewChanged(),
+            child: child,
+          );
+        }
 
         return Row(
           children: [
@@ -263,30 +315,7 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                   child: Stack(
                     children: [
                       Positioned.fill(
-                        child: InteractiveViewer(
-                          transformationController: controller,
-                          constrained: false,
-                          alignment: Alignment.topLeft,
-                          minScale: 1.0,
-                          maxScale: Settings.canvasMaxZoom,
-                          onInteractionUpdate: (_) {
-                            ref.read(screenZoomProvider.notifier).updateZoom(
-                                controller.value.getMaxScaleOnAxis());
-                            _updatePlacementCenter(
-                              viewportWidth: viewportWidth,
-                              viewportHeight: height,
-                              coordinateSystem: coordinateSystem,
-                            );
-                          },
-                          onInteractionEnd: (details) {
-                            ref.read(screenZoomProvider.notifier).updateZoom(
-                                controller.value.getMaxScaleOnAxis());
-                            _updatePlacementCenter(
-                              viewportWidth: viewportWidth,
-                              viewportHeight: height,
-                              coordinateSystem: coordinateSystem,
-                            );
-                          },
+                        child: viewport(
                           child: EditorCanvasRegion(
                             child: CanvasSelectionLayer(
                               view: () => Rect.fromPoints(
@@ -295,7 +324,8 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                   viewportSize.bottomRight(Offset.zero),
                                 ),
                               ),
-                              enabled: canEditPages &&
+                              enabled: widget.touch == null &&
+                                  canEditPages &&
                                   !transitionPresentation.active &&
                                   !ref
                                       .watch(interactionStateProvider)
@@ -368,7 +398,8 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                               child: AssetSvg(
                                                 assetName,
                                                 colorMapper: mapColorMapper,
-                                                semanticsLabel: context.l10n.strategyViewMapSemanticLabel,
+                                                semanticsLabel: context.l10n
+                                                    .strategyViewMapSemanticLabel,
                                                 fit: BoxFit.contain,
                                               ),
                                             ),
@@ -438,7 +469,8 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                             flipY: !isAttack,
                                             child: AssetSvg(
                                               barrierAssetName,
-                                              semanticsLabel: context.l10n.strategyViewBarrierSemanticLabel,
+                                              semanticsLabel: context.l10n
+                                                  .strategyViewBarrierSemanticLabel,
                                               fit: BoxFit.contain,
                                             ),
                                           ),
@@ -453,7 +485,8 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                           height: height,
                                           child: AssetSvg(
                                             calloutsAssetName,
-                                            semanticsLabel: context.l10n.strategyViewCalloutsSemanticLabel,
+                                            semanticsLabel: context.l10n
+                                                .strategyViewCalloutsSemanticLabel,
                                             fit: BoxFit.contain,
                                           ),
                                         ),
@@ -468,14 +501,17 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                             flipY: !isAttack,
                                             child: AssetSvg(
                                               ultOrbsAssetName,
-                                              semanticsLabel: context.l10n.strategyViewUltOrbsSemanticLabel,
+                                              semanticsLabel: context.l10n
+                                                  .strategyViewUltOrbsSemanticLabel,
                                               fit: BoxFit.contain,
                                             ),
                                           ),
                                         ),
-                                      const Positioned.fill(
-                                        child: RepaintBoundary(
-                                          child: MapDoorLayer(),
+                                      Positioned.fill(
+                                        child: IgnorePointer(
+                                          ignoring: widget.touch != null,
+                                          child: const RepaintBoundary(
+                                              child: MapDoorLayer()),
                                         ),
                                       ),
                                       Positioned.fill(
@@ -495,7 +531,10 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                                   child: ConeCoverageScope(
                                                       coverage: _cones,
                                                       child:
-                                                          PlacedWidgetBuilder()),
+                                                          PlacedWidgetBuilder(
+                                                        touch: widget.touch !=
+                                                            null,
+                                                      )),
                                                 ),
                                         ),
                                       ),
@@ -560,7 +599,8 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                               key: const ValueKey(
                                                 'strategy-canvas-drawing-editor',
                                               ),
-                                              ignoring: !canEditPages,
+                                              ignoring: widget.touch != null ||
+                                                  !canEditPages,
                                               child: Opacity(
                                                 opacity: transitionOpacity *
                                                     lineUpOpacity,
@@ -615,7 +655,7 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const HoveredMapItemNameCard(),
-                            if (!viewOnly)
+                            if (!viewOnly && widget.touch == null)
                               CanvasChrome(
                                 child: IgnorePointer(
                                   ignoring: !canEditPages,

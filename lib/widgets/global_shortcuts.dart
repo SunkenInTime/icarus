@@ -2,10 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/const/form_factor.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
-import 'package:icarus/const/form_factor.dart';
 import 'package:icarus/const/shortcut_info.dart';
 import 'package:icarus/providers/action_provider.dart';
 import 'package:icarus/providers/agent_filter_provider.dart';
@@ -99,18 +99,11 @@ class _GlobalShortcutsState extends ConsumerState<GlobalShortcuts>
   @override
   Widget build(BuildContext context) {
     final capabilities = ref.watch(currentStrategyCapabilitiesProvider);
-    // Nobody should delete what they can't see, with a keyboard attached to
-    // a phone and the editor under the turn-your-phone notice.
-    final editorCovered =
-        FormFactor.of(context).coversEditor(MediaQuery.sizeOf(context)) &&
-            ref.watch(strategyProvider.select((value) => value.isOpen)) &&
-            !ref.watch(isViewOnlyStrategyProvider);
-
     // The focus node sits inside Shortcuts, so shortcuts still fire when
     // the node itself holds focus. With the web semantics tree on, a click
     // on an empty part of the page focuses it.
     final writingCaption = ref.watch(writingCaptionProvider);
-    _shortcuts.shortcuts = editorCovered || writingCaption
+    _shortcuts.shortcuts = writingCaption
         ? const {}
         : ShortcutInfo.globalShortcutsFor(
             ref.watch(appPreferencesProvider).customShortcutBindings,
@@ -181,6 +174,7 @@ class _GlobalShortcutsState extends ConsumerState<GlobalShortcuts>
           ),
           ToggleLineupIntent: CallbackAction<ToggleLineupIntent>(
             onInvoke: (intent) {
+              if (FormFactor.of(context) == FormFactor.phone) return null;
               if (!capabilities.canEditPages) return null;
               if (!ensureFeatureAvailable(ref, PlatformFeature.addLineups)) {
                 return null;
@@ -240,9 +234,10 @@ class _GlobalShortcutsState extends ConsumerState<GlobalShortcuts>
               if (!capabilities.canEditPages || _pointersDown > 0) return null;
               final hoveredTarget = ref.read(hoveredDeleteTargetProvider);
               if (hoveredTarget == null) return null;
-              rotateHoveredTarget(
+              rotateItem(
                 ref,
-                hoveredTarget,
+                hoveredTarget.type,
+                hoveredTarget.id,
                 clockwise: intent.clockwise,
               );
               return null;
@@ -281,6 +276,7 @@ class _GlobalShortcutsState extends ConsumerState<GlobalShortcuts>
           ),
           ToggleDrawingIntent: CallbackAction<ToggleDrawingIntent>(
             onInvoke: (intent) {
+              if (FormFactor.of(context) == FormFactor.phone) return null;
               if (!capabilities.canEditPages) return null;
               _dismissDeleteMenu();
               if (ref.read(interactionStateProvider) ==
@@ -298,6 +294,7 @@ class _GlobalShortcutsState extends ConsumerState<GlobalShortcuts>
           ),
           ToggleErasingIntent: CallbackAction<ToggleErasingIntent>(
             onInvoke: (intent) async {
+              if (FormFactor.of(context) == FormFactor.phone) return null;
               if (!capabilities.canEditPages) return null;
               _dismissDeleteMenu();
               if (ref.read(interactionStateProvider) ==
