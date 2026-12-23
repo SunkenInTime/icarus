@@ -79,8 +79,9 @@ Keep the Vercel DNS CNAMEs for both `app` and `beta` pointed at
 `icarus-web-a50.pages.dev` and both custom domains active in Pages. The
 browser redirects old links to `app`, keeping the path, query and fragment.
 A server redirect would strand unsent edits in the old origin's storage.
-Sign-in callbacks and browsers with outstanding work stay on `beta` so
-they can finish there. Reopen the old link after sync to move across.
+Sign-in callbacks, tabs resuming a pending share and browsers with outstanding
+work stay on `beta` so they can finish there. Reopen the old link after sync
+to move across.
 The new origin requires a fresh sign-in. Keep both origins in the
 [R2 CORS rule](cloudflare_r2_media_storage.md#cors).
 

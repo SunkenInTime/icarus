@@ -6,8 +6,9 @@ import 'package:icarus/services/auth_callback_uri.dart';
 import 'package:icarus/share/share_link_format.dart';
 import 'package:icarus_library/icarus_library.dart';
 
-Uri? webAppRedirect(Uri page) {
+Uri? webAppRedirect(Uri page, {String? pendingShareCode}) {
   if (page.origin != icarusBetaOrigin.origin ||
+      ((page.path.isEmpty || page.path == '/') && pendingShareCode != null) ||
       classifyAuthCallbackUri(page, redirectUri: webAuthRedirectUri(page)) !=
           AuthCallback.none) {
     return null;

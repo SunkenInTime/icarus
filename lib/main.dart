@@ -435,7 +435,11 @@ Future<void> main(List<String> args) async {
       );
       if (kIsWeb &&
           appProviderContainer.read(cloudStartupProvider).isAvailable) {
-        final redirect = webAppRedirect(Uri.base);
+        final redirect = webAppRedirect(
+          Uri.base,
+          pendingShareCode:
+              appProviderContainer.read(pendingShareCodeStoreProvider).read(),
+        );
         if (redirect != null) {
           final opened = await stores.opening;
           if (opened is LibraryStoreReady &&

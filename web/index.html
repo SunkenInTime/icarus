@@ -238,7 +238,7 @@
       if (location.origin === 'https://beta.icarusstrats.com' &&
           !(location.pathname === '/' && (location.search || location.hash))) {
         try {
-          if ((await indexedDB.databases()).length === 0) {
+          if (sessionStorage.length === 0 && (await indexedDB.databases()).length === 0) {
             const next = new URL(location.href);
             next.hostname = 'app.icarusstrats.com';
             location.replace(next);
