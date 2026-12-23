@@ -129,6 +129,12 @@ class _DrawPanel extends ConsumerWidget {
       l.shapeToolsColorGreen
     ];
     final erasing = tool == TouchTool.erase;
+    final wide = MediaQuery.orientationOf(context) == Orientation.landscape;
+    Widget section(String text) => Padding(
+          padding: const EdgeInsets.only(left: 8, top: 4),
+          child: Text(text,
+              style: TextStyle(color: _theme.mutedForeground, fontSize: 12)),
+        );
     return ListView(
         padding: const EdgeInsets.symmetric(horizontal: 8),
         children: [
@@ -138,6 +144,7 @@ class _DrawPanel extends ConsumerWidget {
                 _icon(l.commonDone, LucideIcons.check,
                     () => onTool(TouchTool.select)),
               ]),
+          if (wide) section(l.drawingToolsShapeLabel),
           Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
             for (final (mode, icon, label) in [
               (
@@ -169,6 +176,7 @@ class _DrawPanel extends ConsumerWidget {
                 () => onTool(TouchTool.erase),
                 active: erasing),
           ]),
+          if (wide) section(l.drawingToolsColorLabel),
           Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
             for (final (i, option) in Settings.penColors.indexed)
               SizedBox.square(
@@ -195,40 +203,64 @@ class _DrawPanel extends ConsumerWidget {
                                   shape: BoxShape.circle,
                                   color: option.color))))),
           ]),
-          Wrap(
-              alignment: WrapAlignment.spaceEvenly,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                for (final thickness in Settings.strokeThicknessOptions)
-                  SizedBox.square(
-                      dimension: 44,
-                      child: _Button(
-                          label: '${l.drawingToolsThicknessLabel} $thickness',
-                          active: pen.thickness == thickness,
-                          onTap: () {
-                            onTool(TouchTool.draw);
-                            update(thickness: thickness);
-                          },
-                          child: Container(
-                              height: thickness,
-                              width: 24,
-                              decoration: BoxDecoration(
-                                  color: _theme.foreground,
-                                  borderRadius: BorderRadius.circular(8))))),
-                _icon(
-                    l.drawingToolsArrowTooltip,
-                    LucideIcons.arrowUpRight,
-                    pen.penMode == PenMode.freeDraw ||
-                            pen.penMode == PenMode.line
-                        ? () => update(hasArrow: !pen.hasArrow)
-                        : null,
-                    active: pen.hasArrow &&
-                        (pen.penMode == PenMode.freeDraw ||
-                            pen.penMode == PenMode.line)),
-                _icon(l.drawingToolsDottedLineTooltip, LucideIcons.ellipsis,
-                    () => update(isDotted: !pen.isDotted),
-                    active: pen.isDotted),
-              ]),
+          if (wide) section(l.drawingToolsThicknessLabel),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+            for (final thickness in Settings.strokeThicknessOptions)
+              SizedBox.square(
+                  dimension: 44,
+                  child: _Button(
+                      label: '${l.drawingToolsThicknessLabel} $thickness',
+                      active: pen.thickness == thickness,
+                      onTap: () {
+                        onTool(TouchTool.draw);
+                        update(thickness: thickness);
+                      },
+                      child: Container(
+                          height: thickness,
+                          width: 24,
+                          decoration: BoxDecoration(
+                              color: _theme.foreground,
+                              borderRadius: BorderRadius.circular(8))))),
+          ]),
+          Row(children: [
+            for (final (name, icon, active, toggle) in [
+              (
+                l.drawingToolsArrowTooltip,
+                LucideIcons.arrowUpRight,
+                pen.hasArrow,
+                pen.penMode == PenMode.freeDraw || pen.penMode == PenMode.line
+                    ? () => update(hasArrow: !pen.hasArrow)
+                    : null
+              ),
+              (
+                l.drawingToolsDottedLineTooltip,
+                LucideIcons.ellipsis,
+                pen.isDotted,
+                () => update(isDotted: !pen.isDotted)
+              ),
+            ])
+              Expanded(
+                  child: _Button(
+                      label: name,
+                      active: active && toggle != null,
+                      onTap: toggle == null
+                          ? null
+                          : () {
+                              onTool(TouchTool.draw);
+                              toggle();
+                            },
+                      child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(icon),
+                            const SizedBox(width: 6),
+                            Flexible(
+                                child: Text(name,
+                                    style: const TextStyle(fontSize: 12),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis)),
+                          ]))),
+          ]),
         ]);
   }
 }
@@ -337,10 +369,11 @@ Future<String?> _editText(BuildContext context, String initial) {
                   },
                   child: Text(ctx.l10n.commonDone)),
             ],
-            child: ShadInput(
-                initialValue: initial,
-                autofocus: true,
-                maxLines: 3,
-                onChanged: (s) => text = s),
+            child: TextEditingShortcutScope(
+                child: ShadInput(
+                    initialValue: initial,
+                    autofocus: true,
+                    maxLines: 3,
+                    onChanged: (s) => text = s)),
           ));
 }

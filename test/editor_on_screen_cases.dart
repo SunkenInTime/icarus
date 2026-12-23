@@ -1536,7 +1536,7 @@ void mainForShard(int shard, int shards) {
     FormFactor.debugOverride = FormFactor.phone;
     addTearDown(() => FormFactor.debugOverride = null);
     await pumpLibraryWithEditors(tester, container);
-    tester.view.physicalSize = const Size(390, 664);
+    tester.view.physicalSize = const Size(750, 340);
     final strategy = await tester.runAsync(
         () => strategies.createNewStrategy(map: MapValue.ascent, local: true));
     expect(
@@ -1547,6 +1547,31 @@ void mainForShard(int shard, int shards) {
     await settleUntilOpen(tester, container, strategy.id);
     final canvas = find.byKey(const ValueKey('touch-canvas'));
     final centre = tester.getCenter(canvas);
+    expect(tester.getSize(canvas).height, 340);
+    for (final size in [
+      const Size(800, 282),
+      const Size(667, 266),
+      const Size(640, 240)
+    ]) {
+      tester.view.physicalSize = size;
+      await tester.pump();
+      expect(tester.getSize(canvas).height, size.height);
+      expect(find.byKey(const ValueKey('touch-agent-yoru')).hitTestable(),
+          findsOneWidget);
+    }
+    tester.view.physicalSize = const Size(750, 340);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('touch-agent-yoru')).hitTestable(),
+        findsOneWidget);
+    final brim = find.byKey(const ValueKey('touch-agent-brimstone'));
+    final from = tester.getCenter(brim);
+    final cancelled = await tester.startGesture(from);
+    await cancelled.moveTo(centre);
+    await tester.pump();
+    await cancelled.moveTo(from);
+    await cancelled.up();
+    await tester.pump();
+    expect(container.read(agentProvider), isEmpty);
     final door = mapDoorsOf(MapValue.ascent).first;
     final onDoor = tester.getTopLeft(find.byType(MapDoorLayer)) +
         mapDoorMiddleOnCanvas(door, isAttack: true);
@@ -1569,15 +1594,20 @@ void mainForShard(int shard, int shards) {
     await tester.tap(find.byIcon(LucideIcons.trash2));
     await tester.pump();
     expect(container.read(agentProvider), isEmpty);
-    await tester.tap(find.byKey(const ValueKey('touch-agent-brimstone')));
-    await tester.pump();
-    await tester.tapAt(centre);
+    await tester.dragFrom(from, centre - from);
     await tester.pump();
     expect(container.read(agentProvider).single.type, AgentType.brimstone);
     for (final dx in [-64.0, 64.0]) {
-      await tester.tap(find.byKey(const ValueKey('touch-ability-2')));
-      await tester.pump();
-      await tester.tapAt(centre + Offset(dx, 0));
+      final smoke = find.byKey(const ValueKey('touch-ability-2'));
+      final target = centre + Offset(dx, 0);
+      if (dx < 0) {
+        await tester.dragFrom(
+            tester.getCenter(smoke), target - tester.getCenter(smoke));
+      } else {
+        await tester.tap(smoke);
+        await tester.pump();
+        await tester.tapAt(target);
+      }
       await tester.pump();
     }
     expect(container.read(abilityProvider), hasLength(2));
@@ -1614,12 +1644,29 @@ void mainForShard(int shard, int shards) {
     await tester.dragFrom(centre, const Offset(0, 70));
     await tester.pump();
     expect(container.read(drawingProvider).elements, hasLength(1));
-    tester.view.physicalSize = const Size(750, 340);
+    tester.view.physicalSize = const Size(844, 390);
     await tester.pump();
+    final beforePages = tester.getRect(canvas);
     await tester.tap(find.text('Pages'));
     await tester.pump();
+    expect(tester.getRect(canvas), beforePages);
     expect(find.byKey(const ValueKey('touch-page-add')), findsOneWidget);
     expect(container.read(agentProvider).single.position, original);
+    await tester.tap(find.text('Draw'));
+    await tester.pump();
+    final unfinished = await tester.startGesture(tester.getCenter(canvas));
+    await unfinished.moveBy(const Offset(35, 0));
+    await tester.pump();
+    expect(container.read(drawingProvider).currentElement, isNotNull);
+    FormFactor.debugOverride = FormFactor.tablet;
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.element(find.byType(StrategyView)).markNeedsBuild();
+    await tester.pump();
+    expect(canvas, findsNothing);
+    expect(container.read(drawingProvider).currentElement, isNull);
+    await unfinished.up();
+    await tester.pump();
+    expect(container.read(drawingProvider).elements, hasLength(1));
     await leaveEditors(tester, container);
   });
 }

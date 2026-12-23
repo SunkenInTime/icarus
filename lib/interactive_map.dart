@@ -599,7 +599,8 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                               key: const ValueKey(
                                                 'strategy-canvas-drawing-editor',
                                               ),
-                                              ignoring: !canEditPages,
+                                              ignoring: widget.touch != null ||
+                                                  !canEditPages,
                                               child: Opacity(
                                                 opacity: transitionOpacity *
                                                     lineUpOpacity,

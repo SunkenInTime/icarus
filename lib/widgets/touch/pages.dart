@@ -318,7 +318,8 @@ class _PageRow extends StatelessWidget {
 enum _DocumentAction { exportFile, exportVideo, screenshot, settings }
 
 class TouchStrategyTitle extends ConsumerWidget {
-  const TouchStrategyTitle({super.key});
+  const TouchStrategyTitle({super.key, this.compact = false});
+  final bool compact;
 
   static const double _sideWordWidth = 140;
 
@@ -356,6 +357,39 @@ class TouchStrategyTitle extends ConsumerWidget {
     );
     final mapName = l10n.mapName(map);
     final side = isAttack ? l10n.mapSelectorAttack : l10n.mapSelectorDefense;
+    if (compact) {
+      return Semantics(
+        label: '$name, $mapName, $side',
+        button: true,
+        onTap: () => _open(context, ref),
+        excludeSemantics: true,
+        child: SizedBox(
+            height: 56,
+            width: double.infinity,
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                key: const ValueKey('touch-strategy-title'),
+                onTap: () => _open(context, ref),
+                child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(isAttack ? CustomIcons.sword : LucideIcons.shield,
+                          size: 18,
+                          color:
+                              isAttack ? Colors.redAccent : Colors.blueAccent),
+                      FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(mapName,
+                              style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: theme.foreground))),
+                    ]),
+              ),
+            )),
+      );
+    }
     return Semantics(
       label: '$name, $mapName, $side',
       button: true,
@@ -523,7 +557,7 @@ class _DocumentSheetState extends ConsumerState<_DocumentSheet> {
             page.publicId != activePageId && page.isAttack != isAttack) ??
         false;
     final policy = ref.watch(platformPolicyProvider);
-    final wide = MediaQuery.sizeOf(context).width >= _TouchSheet.maxWidth;
+    final wide = _TouchSheet.widthFor(MediaQuery.sizeOf(context)) >= 368;
 
     return _TouchSheet(
       title: ref.watch(
@@ -684,7 +718,7 @@ class _DocumentSheetState extends ConsumerState<_DocumentSheet> {
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Divider(height: 1, color: theme.border),
             ),
-            ..._inRows(wide ? 3 : 1, [
+            ..._inRows(wide ? 2 : 1, [
               if (policy.supports(PlatformFeature.exportFiles))
                 _SheetAction(
                   icon: LucideIcons.upload,
@@ -722,7 +756,9 @@ Future<T?> _showTouchSheet<T>(
 }) =>
     showShadSheet<T>(
       context: context,
-      side: ShadSheetSide.bottom,
+      side: MediaQuery.orientationOf(context) == Orientation.landscape
+          ? ShadSheetSide.right
+          : ShadSheetSide.bottom,
       barrierColor: const Color(0x80000000),
       builder: builder,
     );
@@ -730,7 +766,9 @@ Future<T?> _showTouchSheet<T>(
 class _TouchSheet extends StatelessWidget {
   const _TouchSheet({required this.title, required this.child});
 
-  static const double maxWidth = 480;
+  static double widthFor(Size screen) => screen.width > screen.height
+      ? (screen.width * .46).clamp(292.0, 440.0)
+      : screen.width.clamp(0.0, 480.0);
 
   final String title;
   final Widget child;
@@ -739,16 +777,19 @@ class _TouchSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     const theme = Settings.tacticalVioletTheme;
     final screen = MediaQuery.sizeOf(context);
-    final width = screen.width < maxWidth ? screen.width : maxWidth;
+    final beside = screen.width > screen.height;
+    final width = widthFor(screen);
     return ShadSheet(
       expandCrossSide: false,
       constraints: BoxConstraints(
         minWidth: width,
         maxWidth: width,
-        maxHeight: screen.height * 0.9,
+        maxHeight: beside ? screen.height : screen.height * 0.9,
       ),
       backgroundColor: theme.card,
-      radius: const BorderRadius.vertical(top: Radius.circular(16)),
+      radius: beside
+          ? BorderRadius.zero
+          : const BorderRadius.vertical(top: Radius.circular(16)),
       removeBorderRadiusWhenTiny: false,
       padding: const EdgeInsets.all(16),
       gap: 12,

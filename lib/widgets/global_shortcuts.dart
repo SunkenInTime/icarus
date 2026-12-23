@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/const/form_factor.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
@@ -173,6 +174,7 @@ class _GlobalShortcutsState extends ConsumerState<GlobalShortcuts>
           ),
           ToggleLineupIntent: CallbackAction<ToggleLineupIntent>(
             onInvoke: (intent) {
+              if (FormFactor.of(context) == FormFactor.phone) return null;
               if (!capabilities.canEditPages) return null;
               if (!ensureFeatureAvailable(ref, PlatformFeature.addLineups)) {
                 return null;
@@ -274,6 +276,7 @@ class _GlobalShortcutsState extends ConsumerState<GlobalShortcuts>
           ),
           ToggleDrawingIntent: CallbackAction<ToggleDrawingIntent>(
             onInvoke: (intent) {
+              if (FormFactor.of(context) == FormFactor.phone) return null;
               if (!capabilities.canEditPages) return null;
               _dismissDeleteMenu();
               if (ref.read(interactionStateProvider) ==
@@ -291,6 +294,7 @@ class _GlobalShortcutsState extends ConsumerState<GlobalShortcuts>
           ),
           ToggleErasingIntent: CallbackAction<ToggleErasingIntent>(
             onInvoke: (intent) async {
+              if (FormFactor.of(context) == FormFactor.phone) return null;
               if (!capabilities.canEditPages) return null;
               _dismissDeleteMenu();
               if (ref.read(interactionStateProvider) ==

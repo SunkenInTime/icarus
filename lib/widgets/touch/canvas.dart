@@ -38,6 +38,7 @@ enum TouchTool { select, draw, erase }
 
 typedef TouchInput = ({
   TouchTool tool,
+  bool sliding,
   TouchPlacement? placement,
   ValueChanged<SelectedItem?> select,
 });
@@ -88,8 +89,39 @@ class _TouchCanvasState extends ConsumerState<TouchCanvas> {
       widget.enabled &&
       ref.read(currentStrategyCapabilitiesProvider).canEditPages;
 
+  late final ProviderContainer _container;
+
+  @override
+  void initState() {
+    super.initState();
+    _container = ProviderScope.containerOf(context, listen: false);
+  }
+
   @override
   void dispose() {
+    if (_points.isNotEmpty && _dragging && !_navigating) {
+      final draft = _tool == TouchTool.draw
+          ? _container.read(drawingProvider).currentElement
+          : null;
+      final drag = _moving ? _container.read(canvasGroupDragProvider) : null;
+      final erased =
+          _erased.isEmpty ? null : _container.read(canvasSelectionProvider);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (draft != null &&
+            identical(draft, _container.read(drawingProvider).currentElement)) {
+          _container.read(drawingProvider.notifier).cancelCurrentDrawing();
+        }
+        if (drag != null &&
+            identical(
+                drag.ids, _container.read(canvasGroupDragProvider)?.ids)) {
+          _container.read(canvasGroupDragProvider.notifier).set(null);
+        }
+        if (erased != null &&
+            identical(erased, _container.read(canvasSelectionProvider))) {
+          _container.read(canvasSelectionProvider.notifier).clear();
+        }
+      });
+    }
     _aim.dispose();
     super.dispose();
   }
@@ -218,6 +250,7 @@ class _TouchCanvasState extends ConsumerState<TouchCanvas> {
   }
 
   void _move(PointerMoveEvent e) {
+    if (!mounted) return;
     final old = _points[e.pointer];
     if (old == null) return;
     final now = e.localPosition;
@@ -290,6 +323,7 @@ class _TouchCanvasState extends ConsumerState<TouchCanvas> {
   }
 
   void _end(PointerEvent e) {
+    if (!mounted) return;
     if (_points.remove(e.pointer) == null || _points.isNotEmpty) return;
     _aim.value = null;
     if (_navigating || e is PointerCancelEvent || !_editable || _changed) {
@@ -300,9 +334,7 @@ class _TouchCanvasState extends ConsumerState<TouchCanvas> {
     final inside = (Offset.zero & _size).contains(point);
     final selection = ref.read(canvasSelectionProvider.notifier);
     if (widget.input.placement case final placement?) {
-      final world = _world(point);
-      if (inside && !_coordinates.isOutOfBounds(world))
-        widget.input.select(placement.place(ref, world));
+      _place(placement, point);
     } else if (widget.input.tool == TouchTool.draw) {
       ref.read(drawingProvider.notifier).finishCurrentDrawing(_coordinates);
     } else if (widget.input.tool == TouchTool.erase) {
@@ -326,87 +358,108 @@ class _TouchCanvasState extends ConsumerState<TouchCanvas> {
     }
   }
 
+  void _place(TouchPlacement placement, Offset point) {
+    if (!_editable || !(Offset.zero & _size).contains(point)) return;
+    final world = _world(point);
+    if (!_coordinates.isOutOfBounds(world)) {
+      widget.input.select(placement.place(ref, world));
+    }
+  }
+
+  Offset _local(DragTargetDetails<TouchPlacement> details) =>
+      (context.findRenderObject()! as RenderBox).globalToLocal(details.offset);
+
   @override
   Widget build(BuildContext context) {
     final size = _coordinates.playAreaSize;
     final controller = widget.controller;
-    return ClipRect(
-        child: Stack(fit: StackFit.expand, children: [
-      EditorCanvasRegion(
-          child: Listener(
-        key: const ValueKey('touch-canvas'),
-        behavior: HitTestBehavior.opaque,
-        onPointerDown: _start,
-        onPointerMove: _move,
-        onPointerUp: _end,
-        onPointerCancel: _end,
-        child: AnimatedBuilder(
-          animation: controller,
-          builder: (context, child) =>
-              Transform(transform: controller.value, child: child),
-          child: OverflowBox(
-            alignment: Alignment.topLeft,
-            minWidth: size.width,
-            maxWidth: size.width,
-            minHeight: size.height,
-            maxHeight: size.height,
-            child: IgnorePointer(
-              key: _scene,
-              ignoring: widget.input.placement != null ||
-                  widget.input.tool != TouchTool.select,
-              child: widget.child,
-            ),
-          ),
-        ),
-      )),
-      AnimatedBuilder(
-          animation: controller,
-          builder: (context, _) {
-            final centred = _size.width / 2;
-            if (_zoom <= 1.001 &&
-                (controller.toScene(Offset(centred, 0)).dx - size.width / 2)
-                        .abs() <
-                    1) return const SizedBox.shrink();
-            return Align(
-                alignment: Alignment.topRight,
-                child: Semantics(
-                    label: context.l10n.touchFit,
-                    child: ShadIconButton.secondary(
-                      width: 44,
-                      height: 44,
-                      onPressed: () => _view(_size.center(Offset.zero),
-                          size.center(Offset.zero), 1),
-                      icon: const Icon(LucideIcons.scan, size: 20),
-                    )));
-          }),
-      IgnorePointer(
-          child: ValueListenableBuilder(
-              valueListenable: _aim,
-              builder: (context, aim, _) {
-                if (aim == null || _size.shortestSide < 100)
-                  return const SizedBox.shrink();
-                const radius = 41.0;
-                final centre = Offset(
-                    aim.dx.clamp(radius, _size.width - radius),
-                    aim.dy < 98 ? aim.dy + 76 : aim.dy - 68);
-                return Stack(children: [
-                  Positioned(
-                      left: centre.dx - radius,
-                      top: centre.dy - radius,
-                      child: RawMagnifier(
-                        size: const Size.square(radius * 2),
-                        magnificationScale: 2,
-                        focalPointOffset: aim - centre,
-                        decoration: const MagnifierDecoration(
-                            shape: CircleBorder(
-                                side:
-                                    BorderSide(color: Colors.white, width: 2))),
-                        child: const Center(
-                            child: Icon(LucideIcons.plus,
-                                size: 18, color: Colors.white)),
-                      ))
-                ]);
-              })),
-    ]));
+    return DragTarget<TouchPlacement>(
+        onMove: (details) => _aim.value = _local(details),
+        onLeave: (_) => _aim.value = null,
+        onAcceptWithDetails: (details) {
+          _aim.value = null;
+          _place(details.data, _local(details));
+        },
+        builder: (context, candidates, rejected) => AbsorbPointer(
+            absorbing: widget.input.sliding,
+            child: ClipRect(
+                child: Stack(fit: StackFit.expand, children: [
+              EditorCanvasRegion(
+                  child: Listener(
+                key: const ValueKey('touch-canvas'),
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: _start,
+                onPointerMove: _move,
+                onPointerUp: _end,
+                onPointerCancel: _end,
+                child: AnimatedBuilder(
+                  animation: controller,
+                  builder: (context, child) =>
+                      Transform(transform: controller.value, child: child),
+                  child: OverflowBox(
+                    alignment: Alignment.topLeft,
+                    minWidth: size.width,
+                    maxWidth: size.width,
+                    minHeight: size.height,
+                    maxHeight: size.height,
+                    child: IgnorePointer(
+                      key: _scene,
+                      ignoring: widget.input.placement != null ||
+                          widget.input.tool != TouchTool.select,
+                      child: widget.child,
+                    ),
+                  ),
+                ),
+              )),
+              AnimatedBuilder(
+                  animation: controller,
+                  builder: (context, _) {
+                    final centred = _size.width / 2;
+                    if (_zoom <= 1.001 &&
+                        (controller.toScene(Offset(centred, 0)).dx -
+                                    size.width / 2)
+                                .abs() <
+                            1) return const SizedBox.shrink();
+                    return Align(
+                        alignment: Alignment.topRight,
+                        child: Semantics(
+                            label: context.l10n.touchFit,
+                            child: ShadIconButton.secondary(
+                              width: 44,
+                              height: 44,
+                              onPressed: () => _view(_size.center(Offset.zero),
+                                  size.center(Offset.zero), 1),
+                              icon: const Icon(LucideIcons.scan, size: 20),
+                            )));
+                  }),
+              IgnorePointer(
+                  child: ValueListenableBuilder(
+                      valueListenable: _aim,
+                      builder: (context, aim, _) {
+                        if (aim == null || _size.shortestSide < 100)
+                          return const SizedBox.shrink();
+                        const radius = 41.0;
+                        final centre = Offset(
+                            aim.dx.clamp(radius, _size.width - radius),
+                            aim.dy < 98 ? aim.dy + 76 : aim.dy - 68);
+                        return Stack(children: [
+                          Positioned(
+                              left: centre.dx - radius,
+                              top: centre.dy - radius,
+                              child: RawMagnifier(
+                                size: const Size.square(radius * 2),
+                                magnificationScale: 2,
+                                focalPointOffset: aim - centre,
+                                decoration: const MagnifierDecoration(
+                                    shape: CircleBorder(
+                                        side: BorderSide(
+                                            color: Colors.white, width: 2))),
+                                child: const Center(
+                                    child: Icon(LucideIcons.plus,
+                                        size: 18, color: Colors.white)),
+                              ))
+                        ]);
+                      })),
+            ]))));
   }
 }
