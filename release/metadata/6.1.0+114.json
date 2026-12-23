@@ -10,11 +10,11 @@
   "changes": [
     {
       "message": "New Ability look page under Settings > Ability look: choose Full, Icons only, or Custom for newly placed abilities and lineups, plus per-ability exceptions.",
-      "type": "feat"
+      "type": "feature"
     },
     {
       "message": "Faster startup and local editing: Icarus opens without reading every local strategy upfront, edits save right away without rewriting the whole strategy, and with Autosave off local edits keep a crash-safe draft with Save and Don't save.",
-      "type": "feat"
+      "type": "feature"
     },
     {
       "message": "Smoother editing on busy pages: bulk edits redraw once and unchanged items stay cached across saves and page switches.",
