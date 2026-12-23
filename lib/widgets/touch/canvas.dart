@@ -74,10 +74,13 @@ class _TouchCanvasState extends ConsumerState<TouchCanvas> {
   _Hit? _moveTarget;
   bool get _moving => _moveTarget != null;
   Offset _slop = Offset.zero;
+  late bool _startedOnAttack;
   late TouchTool _tool;
   TouchPlacement? _placement;
   bool get _changed =>
-      _tool != widget.input.tool || _placement != widget.input.placement;
+      _startedOnAttack != _attack ||
+      _tool != widget.input.tool ||
+      _placement != widget.input.placement;
   bool _navigating = false;
   bool _dragging = false;
   final _erased = <SelectedItem>{};
@@ -219,6 +222,7 @@ class _TouchCanvasState extends ConsumerState<TouchCanvas> {
     _navigating = !_editable;
     _hit = null;
     _moveTarget = null;
+    _startedOnAttack = _attack;
     _tool = widget.input.tool;
     _placement = widget.input.placement;
     if (_navigating ||

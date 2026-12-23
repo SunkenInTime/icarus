@@ -6,6 +6,7 @@ import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/settings.dart';
+import 'package:icarus/const/shortcut_info.dart';
 import 'package:icarus/const/utilities.dart';
 import 'package:icarus/interactive_map.dart';
 import 'package:icarus/l10n/l10n.dart';
@@ -354,7 +355,7 @@ class _TouchStrategyEditorState extends ConsumerState<TouchStrategyEditor> {
         const Positioned(left: 0, top: 6, child: StrategyPresenceAvatars()),
       const StorePageLoading(),
     ]);
-    return Scaffold(
+    final editor = Scaffold(
       resizeToAvoidBottomInset: false,
       body: SafeArea(child: CanvasPaste(child: EditorInputGate(
         child: LayoutBuilder(builder: (context, c) {
@@ -399,6 +400,19 @@ class _TouchStrategyEditorState extends ConsumerState<TouchStrategyEditor> {
           );
         }),
       ))),
+    );
+    return FocusableActionDetector(
+      autofocus: true,
+      includeFocusSemantics: false,
+      actions: {
+        NavigationActionIntent: CallbackAction<NavigationActionIntent>(
+          onInvoke: (_) {
+            _open(_Panel.agents);
+            return null;
+          },
+        ),
+      },
+      child: editor,
     );
   }
 
