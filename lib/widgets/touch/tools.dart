@@ -14,11 +14,12 @@ class _Button extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = ShadTheme.of(context).colorScheme;
     final color = active
-        ? _theme.primaryForeground
+        ? theme.primaryForeground
         : onTap == null
-            ? _theme.border
-            : _theme.mutedForeground;
+            ? theme.border
+            : theme.mutedForeground;
     return Semantics(
         label: label,
         button: true,
@@ -36,7 +37,8 @@ class _Button extends StatelessWidget {
                   child: Container(
                     height: 44,
                     alignment: Alignment.center,
-                    decoration: active ? Settings.raisedPrimary(8) : null,
+                    decoration:
+                        active ? Settings.raised(theme.primary, 8) : null,
                     child: IconTheme(
                         data: IconThemeData(size: 20, color: color),
                         child: DefaultTextStyle.merge(
@@ -102,7 +104,7 @@ class _TeamSwitch extends ConsumerWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                          color: _theme.foreground,
+                          color: ShadTheme.of(context).colorScheme.foreground,
                           fontSize: 13,
                           fontWeight: FontWeight.w600))),
               const SizedBox(width: 4),
@@ -118,6 +120,7 @@ class _DrawPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final theme = ShadTheme.of(context).colorScheme;
     final pen = ref.watch(penProvider);
     final update = ref.read(penProvider.notifier).updateValue;
     final l = context.l10n;
@@ -133,7 +136,7 @@ class _DrawPanel extends ConsumerWidget {
     Widget section(String text) => Padding(
           padding: const EdgeInsets.only(left: 8, top: 4),
           child: Text(text,
-              style: TextStyle(color: _theme.mutedForeground, fontSize: 12)),
+              style: TextStyle(color: theme.mutedForeground, fontSize: 12)),
         );
     return ListView(
         padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -195,7 +198,7 @@ class _DrawPanel extends ConsumerWidget {
                               shape: BoxShape.circle,
                               border: Border.all(
                                   color: pen.color == option.color
-                                      ? _theme.foreground
+                                      ? theme.foreground
                                       : Colors.transparent,
                                   width: 2)),
                           child: DecoratedBox(
@@ -219,7 +222,7 @@ class _DrawPanel extends ConsumerWidget {
                           height: thickness,
                           width: 24,
                           decoration: BoxDecoration(
-                              color: _theme.foreground,
+                              color: theme.foreground,
                               borderRadius: BorderRadius.circular(8))))),
           ]),
           Row(children: [

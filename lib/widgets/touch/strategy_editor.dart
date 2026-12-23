@@ -44,8 +44,6 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 
 part 'tools.dart';
 
-const _theme = Settings.tacticalVioletTheme;
-
 enum _Panel { agents, draw, tools, pages }
 
 class TouchStrategyEditor extends ConsumerStatefulWidget {
@@ -177,6 +175,7 @@ class _TouchStrategyEditorState extends ConsumerState<TouchStrategyEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = ShadTheme.of(context).colorScheme;
     final l = context.l10n;
     ref.listen(strategyPageSessionProvider.select((s) => s.activePageId),
         (_, __) {
@@ -271,7 +270,7 @@ class _TouchStrategyEditorState extends ConsumerState<TouchStrategyEditor> {
               if (mounted)
                 Settings.showToast(
                     message: l.touchFullscreenFailed,
-                    backgroundColor: _theme.destructive);
+                    backgroundColor: theme.destructive);
             }
           }),
         for (final (i, tab) in tabs.indexed)
@@ -384,7 +383,7 @@ class _TouchStrategyEditorState extends ConsumerState<TouchStrategyEditor> {
               SizedBox(
                 width: beside ? toolWidth : null,
                 height: beside ? null : math.max(0, dockHeight - 58),
-                child: _controls(ColoredBox(color: _theme.card, child: tools)),
+                child: _controls(ColoredBox(color: theme.card, child: tools)),
               ),
               SizedBox(
                 width: beside ? rail : null,
@@ -405,6 +404,7 @@ class _TouchStrategyEditorState extends ConsumerState<TouchStrategyEditor> {
 
   Widget _roster(SelectedItem? selected, bool beside, Widget? stepper) {
     final l = context.l10n;
+    final theme = ShadTheme.of(context).colorScheme;
     final kit = _kit;
     final pending = _pending;
     final team = ref.watch(teamProvider);
@@ -463,7 +463,7 @@ class _TouchStrategyEditorState extends ConsumerState<TouchStrategyEditor> {
               child: Center(
                   child: Text(l.touchSelect,
                       style: TextStyle(
-                          fontSize: 12, color: _theme.mutedForeground)))),
+                          fontSize: 12, color: theme.mutedForeground)))),
       ]),
     );
     return Column(children: [
@@ -504,13 +504,13 @@ class _TouchStrategyEditorState extends ConsumerState<TouchStrategyEditor> {
                         borderRadius: BorderRadius.circular(6),
                         child: ColoredBox(
                             color: armed
-                                ? _theme.primary
+                                ? theme.primary
                                 : team
-                                    ? _theme.secondary
+                                    ? theme.secondary
                                     : Color.alphaBlend(
                                         Settings.enemyOutlineColor
                                             .withAlpha(90),
-                                        _theme.secondary),
+                                        theme.secondary),
                             child: Image.asset(agent.iconPath,
                                 fit: BoxFit.cover,
                                 width: double.infinity,
@@ -520,14 +520,14 @@ class _TouchStrategyEditorState extends ConsumerState<TouchStrategyEditor> {
                           decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(6),
                               border:
-                                  Border.all(color: _theme.primary, width: 2))),
+                                  Border.all(color: theme.primary, width: 2))),
                     if (placed.contains(agent.type))
                       Positioned(
                           right: 0,
                           bottom: 0,
                           child: DecoratedBox(
                               decoration: BoxDecoration(
-                                  color: _theme.card, shape: BoxShape.circle),
+                                  color: theme.card, shape: BoxShape.circle),
                               child: Icon(LucideIcons.check,
                                   size: 14,
                                   color: (team

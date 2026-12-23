@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/widgets/press_scale.dart';
 import 'package:icarus/widgets/inset_shadow_decoration.dart';
+import 'package:shadcn_ui/shadcn_ui.dart' show ShadTheme;
 
 enum SegmentedIndicatorBehavior {
   slidingPill,
@@ -168,6 +169,7 @@ class _CustomSegmentedTabsState<T> extends State<CustomSegmentedTabs<T>> {
       return const SizedBox.shrink();
     }
 
+    final theme = ShadTheme.of(context).colorScheme;
     final clampedCompactness = widget.compactness.clamp(0.0, 1.0);
     final horizontalInset = lerpDouble(5, 2, clampedCompactness)!;
     final verticalInset = lerpDouble(5, 2, clampedCompactness)!;
@@ -189,10 +191,10 @@ class _CustomSegmentedTabsState<T> extends State<CustomSegmentedTabs<T>> {
     Widget content = Container(
       padding: widget.padding,
       decoration: BoxDecoration(
-        color: Settings.tacticalVioletTheme.secondary,
+        color: theme.secondary,
         borderRadius: BorderRadius.circular(containerRadius),
         border: Border.all(
-          color: Settings.tacticalVioletTheme.border,
+          color: theme.border,
           width: _borderWidth,
         ),
       ),
@@ -215,7 +217,7 @@ class _CustomSegmentedTabsState<T> extends State<CustomSegmentedTabs<T>> {
                 width: _segmentWidths[selectedIndex],
                 bottom: 0,
                 child: DecoratedBox(
-                  decoration: Settings.raisedPrimary(_segmentRadius),
+                  decoration: Settings.raised(theme.primary, _segmentRadius),
                 ),
               ),
             Row(
@@ -283,9 +285,9 @@ class _TabButton<T> extends StatelessWidget {
     final bool showStaticFill =
         behavior == SegmentedIndicatorBehavior.staticFill;
 
-    final Color textColor = isSelected
-        ? Settings.tacticalVioletTheme.primaryForeground
-        : Settings.tacticalVioletTheme.mutedForeground;
+    final theme = ShadTheme.of(context).colorScheme;
+    final Color textColor =
+        isSelected ? theme.primaryForeground : theme.mutedForeground;
 
     // Only a tab that isn't chosen presses: clicking the chosen one does
     // nothing, and its sliding pill is drawn outside the tab, so it would
@@ -307,7 +309,7 @@ class _TabButton<T> extends StatelessWidget {
               vertical: verticalPadding,
             ),
             decoration: showStaticFill && isSelected
-                ? Settings.raisedPrimary(borderRadius)
+                ? Settings.raised(theme.primary, borderRadius)
                 : InsetShadowDecoration(
                     borderRadius: BorderRadius.circular(borderRadius),
                   ),
@@ -317,7 +319,10 @@ class _TabButton<T> extends StatelessWidget {
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
               ),
-              child: item.child,
+              child: IconTheme.merge(
+                data: IconThemeData(color: textColor),
+                child: item.child,
+              ),
             ),
           ),
         ),

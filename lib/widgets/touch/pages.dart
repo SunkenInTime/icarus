@@ -157,7 +157,7 @@ class _PagesPanelState extends State<_PagesPanel> {
                       width: _touchSize,
                       height: _touchSize,
                       foregroundColor:
-                          Settings.tacticalVioletTheme.mutedForeground,
+                          ShadTheme.of(context).colorScheme.mutedForeground,
                       onPressed: onOpen,
                       icon: const Icon(LucideIcons.archiveRestore, size: 20),
                     ),
@@ -208,7 +208,7 @@ class _PageRow extends StatelessWidget {
             _SheetAction(
               icon: LucideIcons.trash2,
               label: l10n.commonDelete,
-              color: Settings.tacticalVioletTheme.destructive,
+              color: ShadTheme.of(context).colorScheme.destructive,
               onPressed: panel.onDelete == null
                   ? null
                   : () => Navigator.of(context).pop(_PageAction.delete),
@@ -230,14 +230,14 @@ class _PageRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const theme = Settings.tacticalVioletTheme;
+    final theme = ShadTheme.of(context).colorScheme;
     final name = page.shownName(context.l10n);
-    final glyph = active ? theme.primaryForeground : Settings.toolbarGlyph;
+    final glyph = active ? theme.primaryForeground : theme.mutedForeground;
     final canReorder = panel.onReorder != null;
     final hasActions = panel.onRename != null || panel.onDelete != null;
     return DecoratedBox(
       decoration: active
-          ? Settings.raisedPrimary(_radius)
+          ? Settings.raised(theme.primary, _radius)
           : BoxDecoration(
               color: theme.card,
               borderRadius: BorderRadius.circular(_radius),
@@ -270,24 +270,26 @@ class _PageRow extends StatelessWidget {
               child: Semantics(
                 button: true,
                 selected: active,
-                child: InkWell(
-                  key: ValueKey('touch-page-${page.id}'),
-                  borderRadius: BorderRadius.circular(_radius),
-                  onTap: () => panel.onSelect(page.id),
-                  child: Padding(
-                    padding: EdgeInsets.only(left: canReorder ? 0 : 12),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                          color: active
-                              ? theme.primaryForeground
-                              : theme.foreground,
+                child: PressScale(
+                  child: InkWell(
+                    key: ValueKey('touch-page-${page.id}'),
+                    borderRadius: BorderRadius.circular(_radius),
+                    onTap: () => panel.onSelect(page.id),
+                    child: Padding(
+                      padding: EdgeInsets.only(left: canReorder ? 0 : 12),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                            color: active
+                                ? theme.primaryForeground
+                                : theme.foreground,
+                          ),
                         ),
                       ),
                     ),
@@ -346,7 +348,7 @@ class TouchStrategyTitle extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    const theme = Settings.tacticalVioletTheme;
+    final theme = ShadTheme.of(context).colorScheme;
     final l10n = context.l10n;
     final name = ref.watch(
           strategyProvider.select((strategy) => strategy.strategyName),
@@ -357,46 +359,14 @@ class TouchStrategyTitle extends ConsumerWidget {
     );
     final mapName = l10n.mapName(map);
     final side = isAttack ? l10n.mapSelectorAttack : l10n.mapSelectorDefense;
-    if (compact) {
-      return Semantics(
-        label: '$name, $mapName, $side',
-        button: true,
-        onTap: () => _open(context, ref),
-        excludeSemantics: true,
-        child: SizedBox(
-            height: 56,
-            width: double.infinity,
-            child: Material(
-              type: MaterialType.transparency,
-              child: InkWell(
-                key: const ValueKey('touch-strategy-title'),
-                onTap: () => _open(context, ref),
-                child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(isAttack ? CustomIcons.sword : LucideIcons.shield,
-                          size: 18,
-                          color:
-                              isAttack ? Colors.redAccent : Colors.blueAccent),
-                      FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(mapName,
-                              style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: theme.foreground))),
-                    ]),
-              ),
-            )),
-      );
-    }
     return Semantics(
       label: '$name, $mapName, $side',
       button: true,
       onTap: () => _open(context, ref),
       excludeSemantics: true,
       child: SizedBox(
-        height: _touchSize,
+        height: compact ? 56 : _touchSize,
+        width: compact ? double.infinity : null,
         child: PressScale(
           child: Material(
             type: MaterialType.transparency,
@@ -404,65 +374,83 @@ class TouchStrategyTitle extends ConsumerWidget {
               key: const ValueKey('touch-strategy-title'),
               borderRadius: BorderRadius.circular(8),
               onTap: () => _open(context, ref),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: LayoutBuilder(
-                  builder: (context, constraints) => Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
+              child: compact
+                  ? Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                          Icon(
+                              isAttack ? CustomIcons.sword : LucideIcons.shield,
+                              size: 18,
+                              color: isAttack
+                                  ? Colors.redAccent
+                                  : Colors.blueAccent),
+                          FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(mapName,
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: theme.foreground))),
+                        ])
+                  : Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) => Row(
                           children: [
-                            Text(
-                              name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: theme.foreground,
-                              ),
-                            ),
-                            Row(
-                              children: [
-                                Icon(
-                                  isAttack
-                                      ? CustomIcons.sword
-                                      : LucideIcons.shield,
-                                  size: 12,
-                                  color: isAttack
-                                      ? Colors.redAccent
-                                      : Colors.blueAccent,
-                                ),
-                                const SizedBox(width: 4),
-                                Expanded(
-                                  child: Text(
-                                    constraints.maxWidth < _sideWordWidth
-                                        ? mapName
-                                        : '$mapName · $side',
+                            Expanded(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    name,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 12,
-                                      color: theme.mutedForeground,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: theme.foreground,
                                     ),
                                   ),
-                                ),
-                              ],
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        isAttack
+                                            ? CustomIcons.sword
+                                            : LucideIcons.shield,
+                                        size: 12,
+                                        color: isAttack
+                                            ? Colors.redAccent
+                                            : Colors.blueAccent,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Expanded(
+                                        child: Text(
+                                          constraints.maxWidth < _sideWordWidth
+                                              ? mapName
+                                              : '$mapName · $side',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: theme.mutedForeground,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Icon(
+                              LucideIcons.chevronDown,
+                              size: 16,
+                              color: theme.mutedForeground,
                             ),
                           ],
                         ),
                       ),
-                      Icon(
-                        LucideIcons.chevronDown,
-                        size: 16,
-                        color: theme.mutedForeground,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+                    ),
             ),
           ),
         ),
@@ -519,7 +507,7 @@ class _DocumentSheetState extends ConsumerState<_DocumentSheet> {
               ? BoxDecoration(
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                    color: Settings.tacticalVioletTheme.primary,
+                    color: ShadTheme.of(context).colorScheme.primary,
                     width: 2,
                   ),
                 )
@@ -534,7 +522,7 @@ class _DocumentSheetState extends ConsumerState<_DocumentSheet> {
 
   @override
   Widget build(BuildContext context) {
-    const theme = Settings.tacticalVioletTheme;
+    final theme = ShadTheme.of(context).colorScheme;
     final l10n = context.l10n;
     ref.listen(strategyOpeningProvider, (_, opening) {
       if (opening != null && (ModalRoute.of(context)?.isCurrent ?? false)) {
@@ -775,7 +763,7 @@ class _TouchSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const theme = Settings.tacticalVioletTheme;
+    final theme = ShadTheme.of(context).colorScheme;
     final screen = MediaQuery.sizeOf(context);
     final beside = screen.width > screen.height;
     final width = widthFor(screen);
@@ -831,7 +819,7 @@ class _SheetAction extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.start,
         gap: 12,
         enabled: onPressed != null,
-        foregroundColor: color ?? Settings.tacticalVioletTheme.foreground,
+        foregroundColor: color ?? ShadTheme.of(context).colorScheme.foreground,
         onPressed: onPressed,
         leading: Icon(icon, size: 18),
         child: Text(label),
