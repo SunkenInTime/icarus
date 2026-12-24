@@ -79,16 +79,14 @@ Future<List<MethodCall>> pumpLibraryWithEditors(
   return windowCalls;
 }
 
-Future<void> _aTurnWithDisk(WidgetTester tester) async {
-  await tester.runAsync(
-    () => Future<void>.delayed(const Duration(milliseconds: 20)),
-  );
+Future<void> _aTurnWithDisk(WidgetTester tester, Duration delay) async {
+  await tester.runAsync(() => Future<void>.delayed(delay));
   await tester.pump(const Duration(milliseconds: 50));
 }
 
 Future<void> settleWithDisk(WidgetTester tester) async {
   for (var turn = 0; turn < 20; turn++) {
-    await _aTurnWithDisk(tester);
+    await _aTurnWithDisk(tester, Duration.zero);
   }
 }
 
@@ -101,7 +99,7 @@ Future<void> settleUntilOpen(
   for (var turn = 0;
       turn < 1500 && container.read(strategyProvider).strategyId != strategyId;
       turn++) {
-    await _aTurnWithDisk(tester);
+    await _aTurnWithDisk(tester, const Duration(milliseconds: 20));
   }
 }
 
