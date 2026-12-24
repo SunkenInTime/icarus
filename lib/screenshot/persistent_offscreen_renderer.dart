@@ -12,8 +12,8 @@ import 'package:icarus/widgets/asset_svg.dart';
 ///
 /// Unlike one-shot screenshot helpers, this keeps elements, render objects,
 /// decoded images, and other widget state alive between frames. Call
-/// [prepare] when a frame introduces new asynchronous assets, then use
-/// [capture] for frames whose dependencies are already warm.
+/// [prepareUntilQuiet] when a frame introduces new asynchronous assets, then
+/// use [capture] for frames whose dependencies are already warm.
 class PersistentOffscreenRenderer {
   PersistentOffscreenRenderer({
     required this.targetSize,
@@ -95,22 +95,10 @@ class PersistentOffscreenRenderer {
   bool _visualUpdateScheduled = false;
   bool _disposed = false;
 
-  Future<void> prepare(
-    Widget widget, {
-    Duration settleDuration = Duration.zero,
-  }) async {
-    _checkNotDisposed();
-    _updateWidget(widget);
-    if (settleDuration > Duration.zero) {
-      await Future<void>.delayed(settleDuration);
-    }
-    await _flushPendingFrames();
-  }
-
   /// Updates the persistent tree and waits until it has stopped loading: no
   /// image anywhere still on its way, and no rebuild pending, for two frames
-  /// running. Faster than a fixed [prepare] delay when the frame's assets
-  /// are already warm, and as patient when they are not, up to [timeout].
+  /// running. It gives up at [timeout]; a capture still waits for its
+  /// pictures.
   Future<void> prepareUntilQuiet(
     Widget widget, {
     Duration timeout = const Duration(milliseconds: 800),
