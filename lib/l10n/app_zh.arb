@@ -521,8 +521,6 @@
   "mapArtworkLoadFailedRetrying": "正在重试。你的战术不受影响。",
   "imageDropOverlayLabel": "导入图片文件（.png、.jpg、.webp、.gif、.bmp）",
   "canvasSelectionHint": "现在在地图上拖动会进行框选。按住 Space 并拖动可移动地图。",
-  "globalShortcutsFileSaved": "文件已保存",
-  "globalShortcutsSaveFailed": "保存失败",
   "libraryBreadcrumbSharedWithMe": "与我共享",
   "lineupMediaNoImages": "没有可用的图片",
   "lineupEditorsOneOnLineup": "{name} 正在编辑这个点位。",

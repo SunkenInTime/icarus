@@ -521,8 +521,6 @@
   "mapArtworkLoadFailedRetrying": "再試行しています。作戦には影響ありません。",
   "imageDropOverlayLabel": "画像ファイルをインポート（.png、.jpg、.webp、.gif、.bmp）",
   "canvasSelectionHint": "マップ上でドラッグすると選択するようになりました。Spaceを押しながらドラッグするとマップを動かせます。",
-  "globalShortcutsFileSaved": "ファイルを保存しました",
-  "globalShortcutsSaveFailed": "保存に失敗しました",
   "libraryBreadcrumbSharedWithMe": "共有",
   "lineupMediaNoImages": "画像がありません",
   "lineupEditorsOneOnLineup": "{name}がこの定点を編集中です。",
