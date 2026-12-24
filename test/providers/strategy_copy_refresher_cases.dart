@@ -20,6 +20,7 @@ import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_cache_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
+import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/strategy_copy_provider.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -40,6 +41,7 @@ void main() {
   late _Repository repository;
   late MemoryCloudStrategyCopyStore store;
   late _RecordingMediaCache media;
+  String? openInEditor;
 
   ProviderContainer start() {
     final container = ProviderContainer(overrides: [
@@ -54,6 +56,7 @@ void main() {
         return accountId == null ? null : _beginSession(accountId);
       }),
       cloudMediaCacheProvider.overrideWith(() => media),
+      remoteEditorSnapshotProvider.overrideWith(() => _Editor(openInEditor)),
     ]);
     addTearDown(container.dispose);
     container.read(strategyCopyRefresherProvider);
@@ -65,6 +68,7 @@ void main() {
     repository = _Repository();
     store = MemoryCloudStrategyCopyStore();
     media = _RecordingMediaCache();
+    openInEditor = 'opened';
   });
 
   _testOnFakeClock(
@@ -483,6 +487,70 @@ void main() {
     expect(repository.fullReads.first, 'opened');
   });
 
+  for (final (still, reads) in [
+    ('still open', ['opened']),
+    ('closed', <String>[]),
+  ]) {
+    _testOnFakeClock(
+        'a strategy with an hour-old copy whose read was lost with the '
+        'connection, $still when it is back, is read ${reads.length} times',
+        () async {
+      repository.owned = {'opened'};
+      openInEditor = reads.firstOrNull;
+      final hourAgo = DateTime.now().subtract(const Duration(hours: 1));
+      await store.writeFullSnapshot(
+        _scope,
+        repository.answerFor('opened'),
+        askedAt: hourAgo,
+        arrivedAt: hourAgo,
+      );
+      await store.noteFullRefresh(_scope, 'opened', at: hourAgo);
+      repository.unanswered = true;
+      final container = start();
+      container
+          .read(strategyCopyRefresherProvider.notifier)
+          .keepOpenedStrategy('opened');
+      await _settle();
+
+      container.read(_connected.notifier).state = false;
+      await _settle();
+      repository.unanswered = false;
+      repository.fullReads.clear();
+      final gate = repository.fullReadGate = Completer<void>();
+      container.read(_connected.notifier).state = true;
+      await _settle();
+      gate.complete();
+      await _settle();
+      expect(repository.fullReads, reads);
+    });
+  }
+
+  _testOnFakeClock(
+      'an open strategy not read whole goes ahead of the library downloads '
+      'still waiting when the connection is back', () async {
+    repository.owned = {'one', 'two', 'three'};
+    repository.unansweredReads = 1;
+    final lists = repository.listGate = Completer<void>();
+    final container = start();
+    container
+        .read(strategyCopyRefresherProvider.notifier)
+        .keepOpenedStrategy('opened');
+    await _settle();
+    final gate = repository.fullReadGate = Completer<void>();
+    lists.complete();
+    await _settle();
+    expect(repository.fullReads, ['opened', 'one']);
+
+    container.read(_connected.notifier).state = false;
+    await _settle();
+    container.read(_connected.notifier).state = true;
+    await _settle();
+    gate.complete();
+    await _settle();
+    await _settle();
+    expect(repository.fullReads.take(4), ['opened', 'one', 'opened', 'two']);
+  });
+
   _testOnFakeClock('a full read made elsewhere is kept, and the walk does not repeat it',
       () async {
     repository.owned = {'moved'};
@@ -506,6 +574,16 @@ void main() {
       unorderedEquals(['picture', 'lineup-image']),
     );
   });
+}
+
+class _Editor extends RemoteEditorSnapshotNotifier {
+  _Editor(this.activeStrategyPublicId);
+
+  @override
+  final String? activeStrategyPublicId;
+
+  @override
+  Future<RemoteEditorSnapshot?> build() async => null;
 }
 
 void _testOnFakeClock(String name, Future<void> Function() body) {

@@ -608,7 +608,7 @@ final class CloudSender implements LiveResults {
         _ => strategy.hasWorkToSend ||
             strategy.needsReading ||
             _oldWorkWaits.contains(strategy.id) ||
-            _livePending(strategy.id) ||
+            liveWaits(strategy.id).isNotEmpty ||
             _unread.contains(strategy.id) ||
             retiring.mayRetire(strategy.id) ||
             _governor.keeping.contains(strategy.id) ||
@@ -895,19 +895,19 @@ final class CloudSender implements LiveResults {
     wake();
   }
 
-  bool _livePending(String id) => _live.entries
-      .any((entry) => entry.key.$1 == id && entry.value.pending != null);
+  List<ReadOf> liveWaits(String id) => [
+        for (final MapEntry(:key, :value) in _live.entries)
+          if (key.$1 == id && value.pending != null) key.$2,
+      ];
 
   ({ReadOf read, _LiveResult result})? _nextLive(
     String id,
     Account owner, {
     ReadOf? except,
   }) {
-    for (final MapEntry(key: (strategy, read), value: live)
-        in _live.entries.toList()) {
-      if (strategy != id || read == except) continue;
-      final pending = live.pending;
-      if (pending == null) continue;
+    for (final read in liveWaits(id)) {
+      final pending = _live[(id, read)]?.pending;
+      if (pending == null || read == except) continue;
       if (pending.account != owner) {
         _note(id, 'a live result of $read was read as another account');
         _owe(id, read);
@@ -1090,7 +1090,7 @@ final class CloudSender implements LiveResults {
           (a, b) => (lastServed[a.id] ?? -1).compareTo(lastServed[b.id] ?? -1),
         );
       for (final candidate in candidates) {
-        if (waiting[candidate.id] == wakes && !_livePending(candidate.id)) {
+        if (waiting[candidate.id] == wakes && liveWaits(candidate.id).isEmpty) {
           continue;
         }
         if (_inputs != snap || held != null || _answerReady) {
@@ -1465,7 +1465,7 @@ final class CloudSender implements LiveResults {
           reading = why;
       }
     }
-    if (!sends && planned == null && !_livePending(id)) {
+    if (!sends && planned == null && liveWaits(id).isEmpty) {
       DateTime? retryAt;
       if (pick(cloud, clientId)
           case NothingSendable(:final why, retryAt: final at)) {

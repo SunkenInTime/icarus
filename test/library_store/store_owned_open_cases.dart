@@ -40,6 +40,7 @@ import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
+import 'package:icarus/providers/collab/cloud_media_cache_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
@@ -119,21 +120,42 @@ final class _TwoStrategiesServer extends LivePageServer {
         _ => value,
       };
 
-  static String _subjectOf(String name, ConvexObject args) =>
-      name == 'strategy:getPageList'
-          ? theList
-          : args.value['pagePublicId']!.toDart()! as String;
+  static String _subjectOf(String name, ConvexObject args) => switch (name) {
+        'strategy:getPageList' => theList,
+        'strategy:getFullSnapshot' => _everything,
+        _ => args.value['pagePublicId']!.toDart()! as String,
+      };
+
+  static const _everything = 'the whole strategy';
+
+  Stamped<ConvexValue> _whole() {
+    final list = wireOf(theList).toDart()! as Map<String, Object?>;
+    final pages = list['pages']! as List<Object?>;
+    final read = [
+      for (final page in pages)
+        wireOf((page! as Map)['publicId'] as String).toDart()! as Map,
+    ];
+    return StampedValue(
+      ConvexValue.fromDart({
+        'header': list['header'],
+        'pages': pages,
+        for (final rows in ['elements', 'lineups', 'assets'])
+          rows: [for (final page in read) ...page[rows] as List],
+        'contentVersion': 1.0,
+      }),
+      stampOf(world.server.stamp()),
+    );
+  }
 
   Stamped<ConvexValue> _answerFor(String subject, ConvexObject args) {
     final strategy = args.value['strategyPublicId']!.toDart()! as String;
-    if (world.server.rows[strategyId]!.page(subject)
-        is store.TrashedPage) {
+    if (world.server.rows[strategyId]!.page(subject) is store.TrashedPage) {
       return StampedError(
         const ConvexTransportError(rawCode: 'NOT_FOUND', message: 'not found'),
         stampOf(world.server.stamp()),
       );
     }
-    return switch (answerOf(subject)) {
+    return switch (subject == _everything ? _whole() : answerOf(subject)) {
       StampedValue(:final value, :final stamp) when strategy != strategyId =>
         StampedValue(
           ConvexValue.fromDart(_renamed(value.toDart(), strategy)),
@@ -156,6 +178,7 @@ final class _TwoStrategiesServer extends LivePageServer {
   }
 
   Completer<void>? readsHeld;
+  Completer<void>? wholeHeld;
 
   @override
   Future<ConvexValue> query(String name, ConvexObject args) async {
@@ -180,7 +203,9 @@ final class _TwoStrategiesServer extends LivePageServer {
     if (refusing case final code?) {
       throw ConvexTransportError(rawCode: code, message: 'refused');
     }
-    return _answerFor(_subjectOf(name, args), args);
+    final answer = _answerFor(_subjectOf(name, args), args);
+    if (name == 'strategy:getFullSnapshot') await wholeHeld?.future;
+    return answer;
   }
 
   @override
@@ -310,6 +335,19 @@ class _IdleMediaQueue extends CloudMediaUploadQueueNotifier {
       const CloudMediaUploadQueueState(jobs: [], isProcessing: false);
 }
 
+class _SlowImages extends CloudMediaCacheNotifier {
+  final downloaded = Completer<bool>();
+
+  @override
+  Future<bool> ensureAssetIdsCached({
+    required String strategyId,
+    required String strategyPublicId,
+    required Map<String, RemoteImageAsset> assetsById,
+    required Iterable<String> assetIds,
+  }) =>
+      downloaded.future;
+}
+
 class _Strategies extends StrategyProvider {
   @override
   Future<Directory> setStorageDirectory(String strategyID) async =>
@@ -370,6 +408,7 @@ final class _Editor {
     MemoryDurableStrategyOutboxStore? outboxStore,
     StrategyOpQueueNotifier Function()? oldOutbox,
     StateProvider<bool>? offline,
+    CloudMediaCacheNotifier? images,
     List<String>? switchNotices,
   }) {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -386,12 +425,14 @@ final class _Editor {
       storeRepositoryProvider.overrideWithValue(
         ConvexStrategyRepository.stamped(server),
       ),
+      storeGenerationProvider.overrideWithValue(world.server.generation),
       durableStrategyOutboxStoreProvider.overrideWithValue(store),
       authProvider.overrideWith(_SignedIn.new),
       cloudSenderProvider
           .overrideWith(() => _Running(senderReady ? world.sender : null)),
       cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
       cloudMediaAccountIdProvider.overrideWithValue(null),
+      if (images != null) cloudMediaCacheProvider.overrideWith(() => images),
       if (offline == null)
         cloudCopyScopeProvider.overrideWithValue(null)
       else ...[
@@ -575,6 +616,25 @@ final class _RewrittenAsItMoves extends _HoldingOldQueue {
   }
 }
 
+void _teammateAddsOnSecondPage(World world, String id) {
+  final template = world.server.rows[strategyId]!.elements
+      .whereType<LiveElement>()
+      .firstWhere((element) => element.publicId == 'a1');
+  world.server.teammate(
+    strategyId,
+    store.ElementAddOp(
+      opId: 'teammate-adds-$id',
+      elementPublicId: id,
+      pagePublicId: secondPage().page.publicId,
+      payload: template.payload.withData({
+        ...template.payload.data.toJson(),
+        'id': id,
+      }),
+      sortIndex: 0,
+    ),
+  );
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() => appProviderContainer = ProviderContainer());
@@ -704,8 +764,335 @@ void main() {
     });
   });
 
-  test('the page on screen of a store-owned strategy is handed to nothing',
-      () {
+  test(
+      'a page never clicked opens after the connection drops, takes an edit '
+      'that survives a restart, and the edit lands once back online', () {
+    final storage = MemoryStorage();
+    final server = FakeServer();
+    final second = secondPage().page.publicId;
+    const added = 'agent-on-second-page';
+    inWorld((world) {
+      world.secondPageOnServer();
+      _teammateAddsOnSecondPage(world, added);
+      final offline = StateProvider<bool>((ref) => false);
+      final editor = _Editor.over(world, offline: offline);
+      expect(editor.open(), isTrue);
+      expect(editor.shownPage, pageId);
+      world.settle(const Duration(seconds: 15));
+      expect(
+        editor.server.calls.where((call) => call.contains('getFullSnapshot')),
+        hasLength(1),
+      );
+      expect(
+        [for (final call in server.readCalls) call.page],
+        isNot(contains(second)),
+        reason: 'the page came from the read the open already makes',
+      );
+
+      world.connection = null;
+      editor.server.silent.addAll([theList, pageId, second]);
+      editor.container.read(offline.notifier).state = true;
+      world.settle();
+      editor.switchTo(second);
+      expect(editor.shownPage, second);
+      expect(editor.notRead, isNull);
+      expect(editor.agents, [added]);
+
+      editor.container
+          .read(agentProvider.notifier)
+          .updatePosition(const Offset(310, 410), added);
+      unawaited(editor.container
+          .read(strategyPageSessionProvider.notifier)
+          .flushCurrentPage());
+      world.settle();
+      expect(world.queueLength(), 1);
+      editor.dispose();
+    }, storage: storage, server: server, addStrategy: false);
+
+    inWorld((world) {
+      world.connection = null;
+      final offline = StateProvider<bool>((ref) => true);
+      final editor = _Editor.over(world, offline: offline);
+      editor.server.silent.addAll([theList, pageId, second]);
+      expect(editor.open(), isTrue);
+      editor.switchTo(second);
+      expect(editor.agentAt(added), const Offset(310, 410));
+
+      editor.server.silent.clear();
+      editor.container.read(offline.notifier).state = false;
+      world.connection = 2;
+      world.settle(const Duration(seconds: 30));
+      expect(world.queueLength(), 0);
+      final landed =
+          world.server.rows[strategyId]!.element(added)! as LiveElement;
+      expect(
+        landed.payload.data.toJson()['position'],
+        {'dx': 310.0, 'dy': 410.0},
+      );
+      expect(editor.agentAt(added), const Offset(310, 410));
+      editor.dispose();
+    }, storage: storage, server: server, addStrategy: false);
+  });
+
+  for (final (why, leave, keepsCopy) in [
+    ('its strategy was closed', (_Editor editor) => editor.close(), true),
+    (
+      'access to its strategy was lost',
+      (_Editor editor) => editor.server.refuseEverything('FORBIDDEN'),
+      false,
+    ),
+  ]) {
+    test(
+        'a whole read answered after $why fills nothing, and '
+        '${keepsCopy ? 'is kept as' : 'does not bring back'} the offline copy',
+        () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(
+          world,
+          offline: StateProvider<bool>((ref) => false),
+        );
+        final held = editor.server.wholeHeld = Completer<void>();
+        expect(editor.open(), isTrue);
+        leave(editor);
+        world.settle();
+        editor.close();
+        held.complete();
+        world.settle(const Duration(seconds: 15));
+        expect(
+          world.cloud().queue.shown.content.keys,
+          isNot(contains(secondPage().page.publicId)),
+        );
+        expect(
+          editor.container.read(cloudStrategyCopyStoreProvider).keepsStrategy(
+                editor.container.read(cloudCopyScopeProvider)!,
+                strategyId,
+              ),
+          keepsCopy,
+        );
+        editor.dispose();
+      }, addStrategy: false);
+    });
+  }
+
+  test(
+      'a page added while the strategy was closed is filled when it is opened '
+      'again', () {
+    inWorld((world) {
+      final editor = _Editor.over(
+        world,
+        offline: StateProvider<bool>((ref) => false),
+      );
+      expect(editor.open(), isTrue);
+      world.settle(const Duration(seconds: 15));
+      editor.close();
+      world.secondPageOnServer();
+      expect(editor.open(), isTrue);
+      world.settle(const Duration(seconds: 15));
+      expect(
+        world.cloud().queue.shown.content.keys,
+        contains(secondPage().page.publicId),
+      );
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  for (final drawing in [false, true]) {
+    test(
+        'a connection that drops while pages are handed over'
+        '${drawing ? ' and the player is drawing' : ''} reads the strategy '
+        'whole once more when it is back, and at most one page by itself', () {
+      inWorld((world) {
+        final pages = [for (var n = 2; n < (drawing ? 7 : 32); n++) 'p$n'];
+        world.pagesOnServer(pages);
+        final offline = StateProvider<bool>((ref) => false);
+        final editor = _Editor.over(world, offline: offline);
+        final held = editor.server.wholeHeld = Completer<void>();
+        expect(editor.open(), isTrue);
+        if (drawing) world.commitMove(0);
+        held.complete();
+        for (var n = 1; n < 8; n++) {
+          world.settle(const Duration(milliseconds: 25));
+          if (drawing) world.commitMove(n);
+        }
+        expect(
+          world.cloud().queue.shown.content.length,
+          lessThan(pages.length),
+        );
+
+        world.connection = null;
+        editor.container.read(offline.notifier).state = true;
+        world.settle();
+        world.connection = 2;
+        editor.container.read(offline.notifier).state = false;
+        world.settle(const Duration(seconds: 30));
+        expect(
+          world.cloud().queue.shown.content.keys,
+          containsAll([pageId, ...pages]),
+        );
+        expect(
+          editor.server.calls.where((call) => call.contains('getFullSnapshot')),
+          hasLength(2),
+        );
+        expect(
+          [
+            for (final call in world.server.readCalls)
+              if (pages.contains(call.page)) call.page,
+          ],
+          hasLength(lessThanOrEqualTo(1)),
+          reason: 'one page can be on its way when the connection drops',
+        );
+        editor.dispose();
+      }, addStrategy: false);
+    });
+  }
+
+  test(
+      'a whole read answered after the connection dropped and came back is '
+      'made once more, and no page is read by itself', () {
+    inWorld((world) {
+      final pages = [for (var n = 2; n < 7; n++) 'p$n'];
+      world.pagesOnServer(pages);
+      final offline = StateProvider<bool>((ref) => false);
+      final editor = _Editor.over(world, offline: offline);
+      final held = editor.server.wholeHeld = Completer<void>();
+      expect(editor.open(), isTrue);
+      world.connection = null;
+      editor.container.read(offline.notifier).state = true;
+      world.settle();
+      world.connection = 2;
+      editor.container.read(offline.notifier).state = false;
+      world.settle();
+      held.complete();
+      world.settle(const Duration(seconds: 30));
+      expect(
+        world.cloud().queue.shown.content.keys,
+        containsAll([pageId, ...pages]),
+      );
+      expect(
+        editor.server.calls.where((call) => call.contains('getFullSnapshot')),
+        hasLength(2),
+      );
+      expect(
+        [
+          for (final call in world.server.readCalls)
+            if (pages.contains(call.page)) call.page,
+        ],
+        isEmpty,
+      );
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a page deleted while pages are handed over is skipped, and the ones '
+      'after it do not wait', () {
+    inWorld((world) {
+      final pages = [for (var n = 2; n < 12; n++) 'p$n'];
+      world.pagesOnServer(pages);
+      final editor = _Editor.over(
+        world,
+        offline: StateProvider<bool>((ref) => false),
+      );
+      final held = editor.server.wholeHeld = Completer<void>();
+      expect(editor.open(), isTrue);
+      held.complete();
+      world.settle(const Duration(milliseconds: 60));
+      Iterable<String> filled() => world.cloud().queue.shown.content.keys;
+      expect(filled(), isNot(contains('p8')));
+      world.teammateDeletesPage('p8');
+      editor.server.push(theList);
+      world.settle(const Duration(seconds: 1));
+      expect(filled(), containsAll([...pages]..remove('p8')));
+      expect(filled(), isNot(contains('p8')));
+      expect(
+        [for (final call in world.server.readCalls) call.page],
+        isNot(contains('p8')),
+      );
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a fill cut short by a send that waits for its answer is made again at '
+      'the next connection, and not before', () {
+    inWorld((world) {
+      final pages = [for (var n = 2; n < 7; n++) 'p$n'];
+      world.pagesOnServer(pages);
+      final offline = StateProvider<bool>((ref) => false);
+      final editor = _Editor.over(world, offline: offline);
+      final held = editor.server.wholeHeld = Completer<void>();
+      expect(editor.open(), isTrue);
+      final answer = Completer<void>();
+      world.server.answerNext(
+        strategyId,
+        (call) => answer.future.then((_) => world.server.applyAll(call)),
+      );
+      world.commitMove(1);
+      world.settle(const Duration(seconds: 1));
+      expect(world.server.calls, hasLength(1));
+      world.connection = null;
+      editor.container.read(offline.notifier).state = true;
+      world.settle();
+      world.connection = 2;
+      editor.container.read(offline.notifier).state = false;
+      held.complete();
+      world.settle(const Duration(seconds: 20));
+      Iterable<String> filled() => world.cloud().queue.shown.content.keys;
+      int downloads() => editor.server.calls
+          .where((call) => call.contains('getFullSnapshot'))
+          .length;
+      final before = downloads();
+      answer.complete();
+      world.settle(const Duration(seconds: 5));
+      expect(filled(), isNot(contains(pages.last)));
+      expect(downloads(), before);
+
+      world.connection = null;
+      editor.container.read(offline.notifier).state = true;
+      world.settle();
+      world.connection = 3;
+      editor.container.read(offline.notifier).state = false;
+      world.settle(const Duration(seconds: 5));
+      expect(filled(), containsAll(pages));
+      expect(downloads(), before + 1);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a connection that drops while the images still download, after every '
+      'page was filled, does not read the strategy whole again', () {
+    inWorld((world) {
+      final pages = [for (var n = 2; n < 7; n++) 'p$n'];
+      world.pagesOnServer(pages);
+      final offline = StateProvider<bool>((ref) => false);
+      final images = _SlowImages();
+      final editor = _Editor.over(world, offline: offline, images: images);
+      expect(editor.open(), isTrue);
+      world.settle(const Duration(seconds: 5));
+      expect(
+        world.cloud().queue.shown.content.keys,
+        containsAll([pageId, ...pages]),
+      );
+
+      world.connection = null;
+      editor.container.read(offline.notifier).state = true;
+      world.settle();
+      world.connection = 2;
+      editor.container.read(offline.notifier).state = false;
+      world.settle();
+      images.downloaded.complete(true);
+      world.settle(const Duration(seconds: 15));
+      expect(
+        editor.server.calls.where((call) => call.contains('getFullSnapshot')),
+        hasLength(1),
+      );
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test('the page on screen of a store-owned strategy is handed to nothing', () {
     inWorld((world) {
       final editor = _Editor.over(world);
       editor.open();
@@ -1766,7 +2153,8 @@ void main() {
     });
   });
 
-  group('a teammate deletes the page while a move on it waits for the store', () {
+  group('a teammate deletes the page while a move on it waits for the store',
+      () {
     void teammateDeletesShownPage(World world) {
       world.server.teammate(
         strategyId,
@@ -1876,13 +2264,13 @@ void main() {
         expect(editor.container.read(strategyPageSessionProvider).deletedPage,
             isNull);
         expect(editor.agentAt('a1'), const Offset(300, 400));
-        final onServer = world.server.rows[strategyId]!.element('a1')!
-            as LiveElement;
+        final onServer =
+            world.server.rows[strategyId]!.element('a1')! as LiveElement;
         expect(onServer.pagePublicId, pageId);
         expect(onServer.payload.data.toJson()['position'],
             {'dx': 300.0, 'dy': 400.0});
-        expect(editor.container.read(storeSyncFaceProvider),
-            const AllOnServer());
+        expect(
+            editor.container.read(storeSyncFaceProvider), const AllOnServer());
         editor.dispose();
       });
     });
@@ -1981,9 +2369,8 @@ void main() {
         final editor = _Editor.over(world);
         editor.server.failingListWatches = 2;
         expect(editor.open(), isTrue);
-        List<String> pages() => editor.container
-            .read(strategyPageSessionProvider)
-            .availablePageIds;
+        List<String> pages() =>
+            editor.container.read(strategyPageSessionProvider).availablePageIds;
         expect(pages(), [pageId]);
         world.settle(const Duration(seconds: 5));
         world.secondPageOnServer();
@@ -2743,7 +3130,9 @@ void main() {
 
         world.server.roles[strategyId] = StoreReadRole.editor;
         unawaited(
-          editor.container.read(remoteEditorSnapshotProvider.notifier).refresh(),
+          editor.container
+              .read(remoteEditorSnapshotProvider.notifier)
+              .refresh(),
         );
         world.settle(const Duration(seconds: 15));
         expectHandedOver(editor, world, opens);
