@@ -42,11 +42,9 @@ class _DeletedPageDialogState extends ConsumerState<DeletedPageDialog> {
 
   void _followOffer(RestoreOffer? offer) {
     switch (offer) {
-      case RestoreOffer.offered:
-        setState(() => _isGone = false);
-      case RestoreOffer.gone:
+      case RestoreOffer.offered || RestoreOffer.gone:
         setState(() {
-          _isGone = true;
+          _isGone = offer == RestoreOffer.gone;
           _error = null;
         });
       case RestoreOffer.notKnownYet || null:
