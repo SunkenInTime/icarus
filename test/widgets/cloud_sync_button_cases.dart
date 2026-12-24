@@ -9,12 +9,14 @@ import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/collab/cloud_sync_error_message.dart';
 import 'package:icarus/collab/cloud_media_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
+import 'package:icarus/collab/live_watch.dart';
 import 'package:icarus/const/update_checker.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
+import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/desktop_update_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
@@ -581,6 +583,49 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       container.dispose();
     }
+  });
+
+  testWidgets(
+      'while the strategy or the page shown is not heard live, the chip says '
+      'which may be out of date, the strategy first', (tester) async {
+    final container = _createContainer(sessionStatus: ConvexAuthStatus.ready);
+    addTearDown(container.dispose);
+    await container.read(convexConnectionProvider.future);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const ShadApp(
+          home:
+              Scaffold(body: CloudSyncButton(style: kEditorToolbarButtonStyle)),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(_syncTooltip(tester), 'Synced');
+
+    const unheard = NotListening(
+      'key',
+      because: UnheardBecause.ended,
+      failed: 2,
+      onChip: true,
+    );
+    container.read(shownPageListeningProvider.notifier).state = unheard;
+    await tester.pump();
+    expect(_syncTooltip(tester), 'Saved · this page may be out of date');
+
+    container.read(strategyListeningProvider.notifier).state = unheard;
+    await tester.pump();
+    expect(_syncTooltip(tester), 'Saved · this strategy may be out of date');
+
+    container.read(shownPageListeningProvider.notifier).state =
+        const Listening('key');
+    await tester.pump();
+    expect(_syncTooltip(tester), 'Saved · this strategy may be out of date');
+
+    container.read(strategyListeningProvider.notifier).state =
+        const Listening('key');
+    await tester.pump();
+    expect(_syncTooltip(tester), 'Synced');
   });
 
   testWidgets(

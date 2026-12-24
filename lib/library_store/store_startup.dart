@@ -26,8 +26,9 @@ StoreStartup openStores(
   return (
     opening: alreadyOpening ??
         switch (place) {
-          final StorePlace place =>
-            container.read(libraryStoreProvider.notifier).open(place, build: build),
+          final StorePlace place => container
+              .read(libraryStoreProvider.notifier)
+              .open(place, build: build),
           null => null,
         },
   );
@@ -79,11 +80,14 @@ void beginCloudSender(
 Future<void> storeClosesBeforeExit(ProviderContainer container) =>
     container.read(libraryStoreProvider.notifier).close();
 
-void closeLibraryStoreOnExit(ProviderContainer container) {
-  AppLifecycleListener(
-    onExitRequested: () async {
-      await storeClosesBeforeExit(container);
-      return ui.AppExitResponse.exit;
-    },
-  );
-}
+AppLifecycleListener closeLibraryStoreOnExit(
+  ProviderContainer container, {
+  required Future<bool> Function() mayExit,
+}) =>
+    AppLifecycleListener(
+      onExitRequested: () async {
+        if (!await mayExit()) return ui.AppExitResponse.cancel;
+        await storeClosesBeforeExit(container);
+        return ui.AppExitResponse.exit;
+      },
+    );

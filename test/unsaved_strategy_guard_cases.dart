@@ -1084,7 +1084,7 @@ void main() {
           ahead: StoreNeedsUser(1, const {HeldFor.conflict: 1}),
         );
         expect(find.text('Changes waiting for you'), findsOneWidget);
-        expect(find.textContaining('A teammate changed the same thing first'),
+        expect(find.textContaining('The same thing was changed first'),
             findsOneWidget);
         expect(find.textContaining('come back to this later'), findsOneWidget);
         expect(find.text('Retry sync'), findsNothing);

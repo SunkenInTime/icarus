@@ -373,7 +373,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(
       find.textContaining(
-        'Icarus can\'t read some changes saved on this computer',
+        'Icarus can\'t undo or redo right now',
         skipOffstage: false,
       ),
       findsWidgets,

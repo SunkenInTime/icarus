@@ -11,6 +11,7 @@ import 'package:icarus/const/shortcut_info.dart';
 import 'package:icarus/const/utilities.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/image_provider.dart';
+import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/interaction_state_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/pen_provider.dart';
@@ -197,18 +198,20 @@ class ToolGrid extends ConsumerWidget {
                     ref
                         .read(interactionStateProvider.notifier)
                         .update(InteractionState.navigation);
+                    final asked =
+                        ref.read(strategyProvider.notifier).pageAskedOnNow();
+                    final images = ref.read(placedImageProvider.notifier);
                     final UploadImageResult? imageResult =
                         await showShadDialog<UploadImageResult?>(
                       context: context,
                       builder: (context) => const UploadImageDialog(),
                     );
-                    if (imageResult == null || !context.mounted) return;
-                    final added = await ref
-                        .read(placedImageProvider.notifier)
-                        .addImageOnScreen(
-                          imageResult.bytes,
-                          tagColorValue: imageResult.tagColorValue,
-                        );
+                    if (imageResult == null) return;
+                    final added = await images.addImageOnScreen(
+                      imageResult.bytes,
+                      asked: asked,
+                      tagColorValue: imageResult.tagColorValue,
+                    );
                     if (!added) {
                       Settings.showToast(
                         message: l10n.sidebarImageUploadFailed,

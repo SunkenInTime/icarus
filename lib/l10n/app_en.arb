@@ -1649,6 +1649,10 @@
   "@syncButtonPageUnheardTooltip": {
     "description": "Tooltip of the cloud save button when the user's changes are on the server but the page on screen has not been getting live updates for a few seconds."
   },
+  "syncButtonStrategyUnheardTooltip": "Saved · this strategy may be out of date",
+  "@syncButtonStrategyUnheardTooltip": {
+    "description": "Tooltip of the cloud save button when the user's changes are on the server but the strategy's pages, page names, name, map and theme have not been getting live updates for a few seconds."
+  },
   "syncButtonEditingExplanation": "Finish editing or switch pages to send this change to the cloud.",
   "syncButtonSyncingOtherExplanation": "Saved changes from your cloud library are being sent in the background.",
   "@syncButtonSyncingOtherExplanation": {
@@ -1770,7 +1774,11 @@
   "@outboxBannerOfflineTitle": {
     "description": "Title of the library's floating cloud-work card while offline."
   },
-  "outboxBannerUnreadableDetail": "Icarus cannot read some saved cloud work on this device. Stay signed in and review it.",
+  "outboxBannerUnreadableTitle": "Some saved work can't be sent",
+  "@outboxBannerUnreadableTitle": {
+    "description": "Title of the library's floating cloud-work card when all it has to say is that this version can't read some work kept on this device."
+  },
+  "outboxBannerUnreadableDetail": "Icarus can't read some cloud work saved on this device, or can't tell if it was already sent. It stays here, and you don't need to do anything about it.",
   "outboxBannerReconnectDetail": "Reconnect this account before Icarus can send its saved work.",
   "outboxBannerDeletedStrategyDetail": "{count, plural, =1{1 unsent change to a strategy that was deleted cannot be saved. Discard it to clear this.} other{{count} unsent changes to a strategy that was deleted cannot be saved. Discard them to clear this.}}",
   "@outboxBannerDeletedStrategyDetail": {
@@ -2297,6 +2305,35 @@
   "@libraryExportFailed": {
     "description": "Error toast when exporting the library failed."
   },
+  "libraryExportProgress": "Exporting library...",
+  "@libraryExportProgress": {
+    "description": "Progress toast while a backup of the whole library is written. A count such as \"230 of 700\" stands beside it. Short."
+  },
+  "folderExportProgress": "Exporting folder...",
+  "@folderExportProgress": {
+    "description": "Progress toast while one folder is exported. A count such as \"230 of 700\" stands beside it. Short."
+  },
+  "exportProgressCount": "{written} of {total}",
+  "@exportProgressCount": {
+    "description": "Beside the library or folder export progress text: how many strategies are written so far. Short.",
+    "placeholders": {
+      "written": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "exportSaved": "Saved to {fileName}",
+  "@exportSaved": {
+    "description": "Toast when a library or folder export finished, with the name of the file the user chose.",
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
   "libraryCreateCloudStrategyFailed": "Couldn't create cloud strategy right now. Please try logging in again.",
   "@libraryCreateCloudStrategyFailed": {
     "description": "Error toast when a new cloud strategy could not be created."
@@ -2447,6 +2484,7 @@
   "canvasPastePicturesMissing": "A picture in what you copied couldn't be read when you copied it, so nothing was pasted. Check your connection and copy it again.",
   "canvasPastePictureTooLarge": "A picture in what you copied is over 15 MB, more than a cloud strategy takes, so nothing was pasted.",
   "canvasPastePageChanged": "The page changed before the paste finished, so nothing was pasted.",
+  "pictureNotAddedPageChanged": "The page changed, so pictures that weren't ready yet weren't added.",
   "editorToolbarViewOnlySignIn": "View only · Sign in to add it to your library",
   "@editorToolbarViewOnlySignIn": {
     "description": "Tooltip of the editor toolbar button on a strategy opened from a share link while signed out."
@@ -5067,7 +5105,7 @@
   "@syncErrorStrategyDeleted": {
     "description": "Sync explanation: the cloud strategy was deleted while changes were waiting to be sent."
   },
-  "syncErrorUnreadableSavedWork": "A saved cloud change could not be read. It remains on this device; keep this strategy open and recover the outbox before continuing.",
+  "syncErrorUnreadableSavedWork": "Icarus can't read a cloud change saved on this device, or can't tell if it was already sent. It stays on this device.",
   "@syncErrorUnreadableSavedWork": {
     "description": "Sync explanation: a change saved on this device for sending could not be read back."
   },
@@ -5399,7 +5437,7 @@
   "@importExportCloudNotSynced": {
     "description": "Error when a library or folder export stops because cloud changes made on this device have not reached the server."
   },
-  "importExportCloudWorkUnreadable": "Icarus can't read some cloud changes saved on this device, so nothing was exported. Review them, then try again.",
+  "importExportCloudWorkUnreadable": "Icarus can't tell whether every cloud change on this device was sent, so nothing was exported.",
   "@importExportCloudWorkUnreadable": {
     "description": "Error when a library or folder export stops because unsent cloud changes saved on this device could not be read."
   },
@@ -5701,7 +5739,7 @@
   "@cloudActionNeedsConnection": {
     "description": "Toast when the user tries to change the cloud library while it shows the offline copy."
   },
-  "cloudActionExportRefusedUnreadable": "Icarus can't read some cloud changes saved on this device, so nothing was exported. Review them, then try again.",
+  "cloudActionExportRefusedUnreadable": "Icarus can't tell whether every cloud change on this device was sent, so nothing was exported.",
   "@cloudActionExportRefusedUnreadable": {
     "description": "Toast when exporting one cloud strategy stops because unsent changes saved on this device could not be read."
   },
@@ -5709,7 +5747,7 @@
   "@cloudActionExportRefusedNotSynced": {
     "description": "Toast when exporting one cloud strategy stops because its changes have not reached the server."
   },
-  "cloudActionDuplicateRefusedUnreadable": "Icarus can't read some cloud changes saved on this device, so it wasn't duplicated. Review them, then try again.",
+  "cloudActionDuplicateRefusedUnreadable": "Icarus can't tell whether every cloud change on this device was sent, so it wasn't duplicated.",
   "@cloudActionDuplicateRefusedUnreadable": {
     "description": "Toast when duplicating a cloud strategy stops because unsent changes saved on this device could not be read."
   },
@@ -6637,7 +6675,7 @@
   "@communityPostNotSentUploadFailed": {
     "description": "Post or Update was refused because an image failed to upload. 'Retry sync' is the action in the editor's sync button menu."
   },
-  "communityPostNotSentUnreadable": "Icarus can't read some cloud changes saved on this device, so the post might miss them. Review them, then try again.",
+  "communityPostNotSentUnreadable": "Icarus can't tell whether every cloud change on this device was sent, so nothing was sent.",
   "@communityPostNotSentUnreadable": {
     "description": "Post or Update was refused because saved cloud work on this device could not be read."
   },
@@ -6924,7 +6962,7 @@
   "@storeNoRoomTitle": {
     "description": "Draft for Dara. Full-screen face on the web when the browser refuses to store the library (out of space or site data blocked)."
   },
-  "storeNoRoomBody": "Your work is safe in your account. Browser storage is full or blocked. Free up space or allow site data for Icarus, then try again, or use another browser or the desktop app.",
+  "storeNoRoomBody": "Browser storage is full or blocked. Free up space or allow site data for Icarus, then try again, or use another browser or the desktop app. Anything already saved to your account is safe.",
   "@storeNoRoomBody": {
     "description": "Draft for Dara. Body of the face shown when the browser can't store the library; the user's work is still in their cloud account."
   },
@@ -6964,13 +7002,13 @@
   "@storePageNeedsConnection": {
     "description": "Draft for Dara. Shown over the canvas of a cloud strategy page whose content has not arrived yet, while offline. It loads by itself once the connection is back."
   },
-  "storeEditItemGone": "A teammate removed something you just changed, so your latest changes aren't saved. They're still on your screen.",
+  "storeEditItemGone": "Something you just changed was removed or replaced, so your latest changes aren't saved. They're still on your screen.",
   "@storeEditItemGone": {
-    "description": "Draft for Dara. Toast when the editor could not save the canvas because an item the player changed was deleted or replaced by a teammate."
+    "description": "Draft for Dara. Toast when the editor could not save the canvas because an item the player changed was deleted or replaced meanwhile. Who did it isn't known."
   },
-  "storeEditChangedMeanwhile": "A teammate changed the same thing at the same time, so your latest changes aren't saved. They're still on your screen.",
+  "storeEditChangedMeanwhile": "The same thing was changed at the same time, so your latest changes aren't saved. They're still on your screen.",
   "@storeEditChangedMeanwhile": {
-    "description": "Draft for Dara. Toast when the editor could not save the canvas because an item the player changed was changed by a teammate in a way that cannot be combined."
+    "description": "Draft for Dara. Toast when the editor could not save the canvas because an item the player changed was changed meanwhile in a way that cannot be combined. Who did it isn't known."
   },
   "storeEditPageGone": "This page was deleted, so your latest changes on it aren't saved. They're still on your screen.",
   "@storeEditPageGone": {
@@ -7000,7 +7038,7 @@
   "@storeEditSaveInDoubt": {
     "description": "Draft for Dara. Toast when saving the canvas stopped without an answer, so it may or may not have been saved."
   },
-  "storePagesChangedMeanwhile": "A teammate changed the pages at the same time, so your change to them wasn't saved. The pages show theirs now.",
+  "storePagesChangedMeanwhile": "The pages were changed at the same time, so your change to them wasn't saved. They show the latest version now.",
   "@storePagesChangedMeanwhile": {
     "description": "Draft for Dara. Toast when adding, deleting, renaming, reordering or restoring a page was refused twice because the pages changed in between. The pages bar shows the stored pages again."
   },
@@ -7062,13 +7100,13 @@
       }
     }
   },
-  "storeEditHeldItemGone": "A teammate removed or replaced this first, so your change wasn't sent. The sync button holds it, and the page shows their version once your latest edits are saved.",
+  "storeEditHeldItemGone": "Something you changed was removed or replaced first, so your change didn't go through. The sync button is holding it.",
   "@storeEditHeldItemGone": {
-    "description": "Draft for Dara. Toast when the store kept the player's change aside because a teammate deleted or replaced the item first. The page shows the teammate's version once the player's latest edits are saved."
+    "description": "Draft for Dara. Toast when the store kept the player's change aside because the item was deleted or replaced first. The item may be on another page, and who did it isn't known."
   },
-  "storeEditHeldChangedMeanwhile": "A teammate changed the same thing first, so your change wasn't sent. The sync button holds it, and the page shows their version once your latest edits are saved.",
+  "storeEditHeldChangedMeanwhile": "The same thing was changed first, so your change didn't go through. The sync button is holding it.",
   "@storeEditHeldChangedMeanwhile": {
-    "description": "Draft for Dara. Toast when the store kept the player's change aside because a teammate changed the same thing first in a way that cannot be combined. The page shows the teammate's version once the player's latest edits are saved."
+    "description": "Draft for Dara. Toast when the store kept the player's change aside because the same thing was changed first in a way that cannot be combined. It may be on another page, and who changed it isn't known."
   },
   "storeEditUndone": "Your change to {what} wasn't saved because {why}. It was undone.",
   "@storeEditUndone": {
@@ -7098,11 +7136,11 @@
   "@storeEditUndoneSettings": {
     "description": "Draft for Dara. The {what} of storeEditUndone for the page's settings."
   },
-  "storeEditUndoneGone": "someone else deleted it",
+  "storeEditUndoneGone": "it had already been deleted",
   "@storeEditUndoneGone": {
     "description": "Draft for Dara. The {why} of storeEditUndone when the thing was deleted meanwhile."
   },
-  "storeEditUndoneChanged": "someone else changed it first",
+  "storeEditUndoneChanged": "it had already been changed",
   "@storeEditUndoneChanged": {
     "description": "Draft for Dara. The {why} of storeEditUndone when the thing was changed meanwhile."
   },
@@ -7166,9 +7204,9 @@
       }
     }
   },
-  "storeEveryPagePartlyHeld": "A teammate changed {names} first, so your change to them wasn't sent. The sync button holds it. The other pages have your change.",
+  "storeEveryPagePartlyHeld": "{names} had already been changed, so your change to them wasn't sent. The sync button holds it. The other pages have your change.",
   "@storeEveryPagePartlyHeld": {
-    "description": "Draft for Dara. Toast when a change to every page was saved on this computer for most pages, but the store kept it aside for the pages named because a teammate changed them first. {names} is a list of storeQuotedPageName joined by storePageNameSeparator.",
+    "description": "Draft for Dara. Toast when a change to every page was saved on this computer for most pages, but the store kept it aside for the pages named because they were changed first. {names} is a list of storeQuotedPageName joined by storePageNameSeparator.",
     "placeholders": {
       "names": {
         "type": "String"
@@ -7179,9 +7217,9 @@
   "@storeLeftBeforeSaved": {
     "description": "Draft for Dara. Toast when a change to the strategy's name or pages was still being saved on this computer when the player left the strategy, so it was not saved."
   },
-  "storeOtherPagesChangedMeanwhile": "A teammate changed the other pages at the same time, so they didn't take your change. They show theirs now.",
+  "storeOtherPagesChangedMeanwhile": "The other pages were changed at the same time, so they didn't take your change. They show the latest version now.",
   "@storeOtherPagesChangedMeanwhile": {
-    "description": "Draft for Dara. Toast when a change to every page (side, neutral team colours or marker sizes) was refused for the pages other than the one on screen because a teammate changed them at the same time. The page on screen is saved on its own."
+    "description": "Draft for Dara. Toast when a change to every page (side, neutral team colours or marker sizes) was refused for the pages other than the one on screen because they were changed at the same time. The page on screen is saved on its own."
   },
   "storeOtherPagesNotSaved": "Icarus couldn't save your change to the other pages on this computer. Try again.",
   "@storeOtherPagesNotSaved": {
@@ -7243,7 +7281,7 @@
       }
     }
   },
-  "storeHeldUnreadable": "some changes on this computer can't be read",
+  "storeHeldUnreadable": "some changes on this computer can't be sent",
   "@storeHeldUnreadable": {
     "description": "Draft for Dara. Why work is held: changes saved on this computer can't be read."
   },
@@ -7283,9 +7321,9 @@
   "@storeHeldPageDeleteWaits": {
     "description": "Draft for Dara. Why work is held: a page delete waits because the page changed since the player last saw it."
   },
-  "storeHeldConflict": "a teammate changed the same thing first",
+  "storeHeldConflict": "the same thing was changed first",
   "@storeHeldConflict": {
-    "description": "Draft for Dara. Why work is held: a teammate changed the same thing first."
+    "description": "Draft for Dara. Why work is held: the same thing was changed first. Who changed it isn't known."
   },
   "storeHeldRefused": "some changes couldn't be saved",
   "@storeHeldRefused": {
@@ -7307,7 +7345,7 @@
   "@storeHeldElsewhere": {
     "description": "Draft for Dara. Why work is held: work in another strategy needs the player."
   },
-  "storeHeldUnreadableBody": "Icarus can't read some changes saved on this computer, so it can't send them. They stay on this computer.",
+  "storeHeldUnreadableBody": "Icarus can't read some changes saved on this computer, or can't tell if they were already sent. They stay on this computer.",
   "@storeHeldUnreadableBody": {
     "description": "Draft for Dara. Sync popover body: changes saved on this computer can't be read."
   },
@@ -7402,9 +7440,9 @@
   "@storeHeldPageDeleteWaitsBody": {
     "description": "Draft for Dara. Sync popover body: a page delete waits because the page changed."
   },
-  "storeHeldConflictBody": "{count, plural, =1{A teammate changed the same thing first. The page shows their version; yours is kept here until you discard it.} other{A teammate changed the same things first. The page shows their versions; your {count} changes are kept here until you discard them.}}",
+  "storeHeldConflictBody": "{count, plural, =1{The same thing was changed first, so your change isn't in the strategy. It's kept here until you discard it.} other{The same things were changed first, so your {count} changes aren't in the strategy. They're kept here until you discard them.}}",
   "@storeHeldConflictBody": {
-    "description": "Draft for Dara. Sync popover body: a teammate changed the same thing first.",
+    "description": "Draft for Dara. Sync popover body: the same thing was changed first, on this page or another. Who changed it isn't known.",
     "placeholders": {
       "count": {
         "type": "int"
@@ -7494,7 +7532,7 @@
   "@storeHeldUnsentConflict": {
     "description": "Draft for Dara. Why work is held: a teammate changed the same thing before this change was sent; the page still shows the player's version."
   },
-  "storeHeldUnsentConflictBody": "{count, plural, =1{This changed before yours was sent. The page shows yours; it hasn't been sent. Don't send it and the page will show the saved version.} other{This changed before your {count} changes were sent. The page shows yours; they haven't been sent. Don't send them and the page will show the saved version.}}",
+  "storeHeldUnsentConflictBody": "{count, plural, =1{This changed before yours was sent. The strategy shows yours; it hasn't been sent. Don't send it and the strategy will show the saved version.} other{This changed before your {count} changes were sent. The strategy shows yours; they haven't been sent. Don't send them and the strategy will show the saved version.}}",
   "@storeHeldUnsentConflictBody": {
     "description": "Draft for Dara. Sync popover body for a change held before it was sent because a teammate changed the same thing; the page still shows the player's version.",
     "placeholders": {
@@ -7503,7 +7541,7 @@
       }
     }
   },
-  "storeEditUnsentConflict": "This changed before your change was sent. Yours is still on the page; the sync button asks whether to send it.",
+  "storeEditUnsentConflict": "This changed before your change was sent. Yours is still in the strategy; the sync button asks whether to send it.",
   "@storeEditUnsentConflict": {
     "description": "Draft for Dara. Toast when a change is held before it was sent because a teammate changed the same thing."
   },
@@ -7518,6 +7556,10 @@
   "storeUndoHeld": "This change is waiting in the sync button, so it can't be undone here. Discard it there.",
   "@storeUndoHeld": {
     "description": "Draft for Dara. Toast when undo or redo would act on a change held off the page as a conflict."
+  },
+  "storeUndoUnreadable": "Icarus can't undo or redo right now because it can't read some changes saved on this computer. Nothing on the page changed.",
+  "@storeUndoUnreadable": {
+    "description": "Toast when undo or redo does nothing because Icarus can't read the strategy's saved changes."
   },
   "storeSyncAwaitingReadTooltip": "Waiting for the latest version before sending",
   "@storeSyncAwaitingReadTooltip": {
@@ -7589,16 +7631,16 @@
   "@storeHeldSomeKeepable": {
     "description": "Draft for Dara. Sync popover sentence when only some of the held changes can be put back; Discard mine applies to all of them."
   },
-  "storeHeldConflictKeepBody": "{count, plural, =1{A teammate changed the same thing first. The page shows their version; yours is kept here. Put yours back to replace theirs, or discard it.} other{A teammate changed the same things first. The page shows their versions; your {count} changes are kept here. Put yours back to replace theirs, or discard them.}}",
+  "storeHeldConflictKeepBody": "{count, plural, =1{The same thing was changed first, so your change isn't in the strategy. It's kept here. Put it back to replace what's there, or discard it.} other{The same things were changed first, so your {count} changes aren't in the strategy. They're kept here. Put them back to replace what's there, or discard them.}}",
   "@storeHeldConflictKeepBody": {
-    "description": "Draft for Dara. Sync popover body for a change a teammate changed first, when Put mine back is offered for it.",
+    "description": "Draft for Dara. Sync popover body for something that was changed first, when Put mine back is offered for it.",
     "placeholders": {
       "count": {
         "type": "int"
       }
     }
   },
-  "storeHeldUnsentConflictSendBody": "{count, plural, =1{This changed before yours was sent. The page shows yours; it hasn't been sent. Send yours, or don't send it and the page will show the saved version.} other{This changed before your {count} changes were sent. The page shows yours; they haven't been sent. Send yours, or don't send them and the page will show the saved version.}}",
+  "storeHeldUnsentConflictSendBody": "{count, plural, =1{This changed before yours was sent. The strategy shows yours; it hasn't been sent. Send yours, or don't send it and the strategy will show the saved version.} other{This changed before your {count} changes were sent. The strategy shows yours; they haven't been sent. Send yours, or don't send them and the strategy will show the saved version.}}",
   "@storeHeldUnsentConflictSendBody": {
     "description": "Draft for Dara. Sync popover body, when Send mine is offered, for a change held before it was sent because a teammate changed the same thing; the page still shows the player's version.",
     "placeholders": {

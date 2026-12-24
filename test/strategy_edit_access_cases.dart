@@ -456,8 +456,7 @@ final _guardedEdits = <String, FutureOr<void> Function(ProviderContainer)>{
       .resize('text', size: 240, position: const Offset(310, 200)),
   'add an image': (c) => c.read(placedImageProvider.notifier).addImage(
         imageBytes: Uint8List(4),
-        strategyId: null,
-        strategySource: null,
+        asked: c.read(strategyProvider.notifier).pageAskedOnNow(),
         fileExtension: '.png',
         aspectRatio: 1,
       ),

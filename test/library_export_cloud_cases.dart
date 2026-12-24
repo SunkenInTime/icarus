@@ -574,6 +574,23 @@ void main() {
     );
   });
 
+  test('signing out while the save dialog is open stops the backup', () async {
+    final auth = _Switchable();
+    final container = ProviderContainer(overrides: [
+      authProvider.overrideWith(() => auth),
+      convexStrategyRepositoryProvider.overrideWithValue(repository),
+    ]);
+    addTearDown(container.dispose);
+    final chosen = path.join(tempDir.path, 'backup.zip');
+    FilePicker.platform = _SaveDialogWhile(auth.signOutNow, chosen);
+
+    await expectLater(
+      StrategyImportExportService(container).exportLibrary(),
+      throwsA(isA<LibraryExportIncomplete>()),
+    );
+    expect(File(chosen).existsSync(), isFalse);
+  });
+
   test('cloud changes held for review stop the backup', () async {
     queue.unsent = {'cloud-root': _unsent('cloud-root', paused: 1)};
     final container = signedIn();
@@ -607,7 +624,7 @@ void main() {
         isA<LibraryExportIncomplete>().having(
           (error) => error.userMessage,
           'userMessage',
-          contains("can't read some cloud changes"),
+          contains("can't tell whether every cloud change"),
         ),
       ),
     );
@@ -856,6 +873,27 @@ class _NoSaveDialog extends FilePicker {
       null;
 }
 
+class _SaveDialogWhile extends FilePicker {
+  _SaveDialogWhile(this.itIsOpen, this.answer);
+
+  final void Function() itIsOpen;
+  final String answer;
+
+  @override
+  Future<String?> saveFile({
+    String? dialogTitle,
+    String? fileName,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Uint8List? bytes,
+    bool lockParentWindow = false,
+  }) async {
+    itIsOpen();
+    return answer;
+  }
+}
+
 class _SignedIn extends AuthProvider {
   @override
   AppAuthState build() => const AppAuthState(
@@ -877,6 +915,8 @@ class _Switchable extends AuthProvider {
         isConvexUserReady: false,
         activeAuthIncidentId: 1,
       );
+
+  void signOutNow() => state = AppAuthState.fromSession(null);
 }
 
 AppAuthState _signedInAs(String accountId) => AppAuthState(
