@@ -1713,6 +1713,7 @@ extension _CloudStore on LibraryStore {
       }
       if (row case PageRow(:final publicId)) {
         final page = digestOf(publicId);
+        if (!strategy.hasPageRow(page)) pages.add(publicId);
         if (!strategy.hasPageRow(page) && !strategy.isLoaded(page)) {
           strategy.addLoadedPage(page, LoadedPage());
         }

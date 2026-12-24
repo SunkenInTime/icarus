@@ -45,7 +45,29 @@ Future<({int rows, int groups})> oneFieldEdit(int pages) async {
   return work;
 }
 
+Future<int> rowsTalliedWhenATeammateAddsAPage(int pages) async {
+  final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+  final rows = pagesOfThirty(pages);
+  await addCloud(store, rows);
+  await store.unload(strategyId);
+  await readServer(store, rows, pages: const []);
+  storeWork.reset();
+  await readServer(
+    store,
+    withOp(rows, pageAdd('theirs', 'page-new', expected: 1)),
+    pages: const [],
+  );
+  final tallied = storeWork.rowsTallied;
+  await store.close();
+  return tallied;
+}
+
 void main() {
+  test('a teammate adding a page counts no other page again', () async {
+    expect(await rowsTalliedWhenATeammateAddsAPage(10), 0);
+    expect(await rowsTalliedWhenATeammateAddsAPage(60), 0);
+  });
+
   test('one queued field edit does the same work at 10 pages and at 100, '
       'with every page loaded', () async {
     final small = await oneFieldEdit(10);
