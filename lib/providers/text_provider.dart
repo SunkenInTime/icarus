@@ -133,9 +133,21 @@ class TextProvider extends Notifier<List<PlacedText>> {
     if (!ref.canEditPages) return;
     final newState = [...state];
     final index = PlacedWidget.getIndexByID(id, newState);
-    if (index < 0) return;
-
-    newState[index].tagColorValue = colorValue;
+    if (index < 0 || newState[index].tagColorValue == colorValue) return;
+    final item = newState[index];
+    final before = ActionObjectState.text(item);
+    item.tagColorValue = colorValue;
+    ref.read(actionProvider.notifier).addAction(
+          UserAction(
+            type: ActionType.edit,
+            id: id,
+            group: ActionGroup.text,
+            objectDelta: ObjectHistoryDelta(
+              before: before,
+              after: ActionObjectState.text(item),
+            ),
+          ),
+        );
     state = newState;
   }
 
@@ -224,15 +236,36 @@ class TextProvider extends Notifier<List<PlacedText>> {
 
   /// Sets a text's width and position together: on defense a resize moves
   /// the stored position so the box's on-screen top-left stays put.
-  void resize(String id, {required double size, required Offset position}) {
+  void resize(
+    String id, {
+    required double size,
+    required Offset position,
+    bool amendsLastEdit = false,
+  }) {
     if (!ref.canEditPages) return;
     final index = PlacedWidget.getIndexByID(id, state);
     if (index < 0) return;
 
     final newState = [...state];
-    newState[index]
+    final item = newState[index];
+    final before = ActionObjectState.text(item);
+    item
       ..size = size
       ..position = position;
+    final after = ActionObjectState.text(item);
+    final history = ref.read(actionProvider.notifier);
+    if (amendsLastEdit) {
+      history.amendLastEdit(after);
+    } else {
+      history.addAction(
+        UserAction(
+          type: ActionType.edit,
+          id: id,
+          group: ActionGroup.text,
+          objectDelta: ObjectHistoryDelta(before: before, after: after),
+        ),
+      );
+    }
     state = newState;
   }
 

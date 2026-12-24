@@ -90,86 +90,65 @@ void main() {
   void expectEarlierCaptionUndone() => expect(
       container.read(agentProvider).first.caption, isNot('Earlier edit'));
 
+  group('a resize or a tag colour is one undo step', () {
+    final edits = <String,
+        (void Function(), Object? Function(PlacedText, PlacedImage))>{
+      "a text's tag colour": (
+        () => container.read(textProvider.notifier).updateTagColor(
+            container.read(textProvider).first.id, 0xFF22C55E),
+        (text, _) => text.tagColorValue,
+      ),
+      "an image's tag colour": (
+        () => container.read(placedImageProvider.notifier).updateTagColor(
+            container.read(placedImageProvider).images.first.id, 0xFF22C55E),
+        (_, image) => image.tagColorValue,
+      ),
+      "a text's size": (
+        () => container.read(textProvider.notifier).resize(
+            container.read(textProvider).first.id,
+            size: 300,
+            position: const Offset(250, 150)),
+        (text, _) => (text.size, text.position),
+      ),
+      "an image's size": (
+        () {
+          final image = container.read(placedImageProvider).images.first;
+          container.read(placedImageProvider.notifier).resize(image.id,
+              scale: image.scale * 1.5, position: const Offset(330, 270));
+        },
+        (_, image) => (image.scale, image.position),
+      ),
+    };
+    for (final MapEntry(key: name, value: (edit, read)) in edits.entries) {
+      test('$name is saved, undone and redone, and leaves the edit before it',
+          () async {
+        final id = await open();
+        await earlierCaption();
+        final steps = history();
+        final before = read(container.read(textProvider).first,
+            container.read(placedImageProvider).images.first);
+        Future<Object?> saved() async {
+          await save(id);
+          final page = await storedPage(id);
+          return read(page.textData.first, page.imageData.first);
+        }
+
+        edit();
+        expect(history(), steps + 1);
+        final after = await saved();
+        expect(after, isNot(before));
+
+        actions().undoAction();
+        expect(await saved(), before);
+        expect(container.read(agentProvider).first.caption, 'Earlier edit');
+
+        actions().redoAction();
+        expect(await saved(), after);
+      });
+    }
+  });
+
   group('edits that are not undo steps', () {
-    test(
-        'a text\'s tag colour changes the canvas and is saved, adds no undo '
-        'step, and an undo after it undoes the edit before it', () async {
-      final id = await open();
-      await earlierCaption();
-      final steps = history();
-      final text = container.read(textProvider).first.id;
-      container.read(textProvider.notifier).updateTagColor(text, 0xFF22C55E);
-
-      expect(history(), steps);
-      expect(container.read(textProvider).first.tagColorValue, 0xFF22C55E);
-      await save(id);
-      expect((await storedPage(id)).textData.first.tagColorValue, 0xFF22C55E);
-      actions().undoAction();
-      expectEarlierCaptionUndone();
-      expect(container.read(textProvider).first.tagColorValue, 0xFF22C55E);
-    });
-
-    test(
-        'an image\'s tag colour changes the canvas and is saved, adds no undo '
-        'step, and an undo after it undoes the edit before it', () async {
-      final id = await open();
-      await earlierCaption();
-      final steps = history();
-      final image = container.read(placedImageProvider).images.first.id;
-      container
-          .read(placedImageProvider.notifier)
-          .updateTagColor(image, 0xFF22C55E);
-
-      expect(history(), steps);
-      await save(id);
-      expect((await storedPage(id)).imageData.first.tagColorValue, 0xFF22C55E);
-      actions().undoAction();
-      expectEarlierCaptionUndone();
-      expect(container.read(placedImageProvider).images.first.tagColorValue,
-          0xFF22C55E);
-    });
-
-    test(
-        'resizing a text changes its size and position and is saved, adds no '
-        'undo step, and an undo after it undoes the edit before it', () async {
-      final id = await open();
-      await earlierCaption();
-      final steps = history();
-      final text = container.read(textProvider).first.id;
-      container
-          .read(textProvider.notifier)
-          .resize(text, size: 300, position: const Offset(250, 150));
-
-      expect(history(), steps);
-      await save(id);
-      expect((await storedPage(id)).textData.first.size, 300);
-      expect((await storedPage(id)).textData.first.position, const Offset(250, 150));
-      actions().undoAction();
-      expectEarlierCaptionUndone();
-      expect(container.read(textProvider).first.size, 300);
-    });
-
-    test(
-        'resizing an image changes its scale and position and is saved, adds '
-        'no undo step, and an undo after it undoes the edit before it',
-        () async {
-      final id = await open();
-      await earlierCaption();
-      final steps = history();
-      final image = container.read(placedImageProvider).images.first;
-      container.read(placedImageProvider.notifier).resize(image.id,
-          scale: image.scale * 1.5, position: const Offset(330, 270));
-      final scale = container.read(placedImageProvider).images.first.scale;
-
-      expect(history(), steps);
-      await save(id);
-      expect((await storedPage(id)).imageData.first.scale, scale);
-      expect((await storedPage(id)).imageData.first.position, const Offset(330, 270));
-      actions().undoAction();
-      expectEarlierCaptionUndone();
-      expect(container.read(placedImageProvider).images.first.scale, scale);
-    });
-
     test(
         'switching the side of the page on screen is saved, adds no undo '
         'step, and leaves the other page alone', () async {
