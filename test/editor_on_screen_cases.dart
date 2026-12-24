@@ -333,10 +333,7 @@ Future<T> _whilePumped<T>(
     result = value;
     done = true;
   }));
-  for (var turn = 0; turn < 100 && !done; turn++) {
-    await settleWithDisk(tester);
-  }
-  expect(done, isTrue);
+  await settleWithDisk(tester, until: () => done);
   return result;
 }
 
@@ -446,7 +443,7 @@ void mainForShard(int shard, int shards) {
       ),
       isA<Pushed>(),
     );
-    await settleWithDisk(tester);
+    await settleUntilOpen(tester, container, 'asked-about');
     container.read(strategySaveStateProvider.notifier).markDirty();
     final held = strategies.held = Completer<void>();
 
@@ -503,7 +500,7 @@ void mainForShard(int shard, int shards) {
       initialStrategyId: 'late',
       initialStrategyName: 'late',
     );
-    await settleWithDisk(tester);
+    await settleUntilOpen(tester, container, 'wanted');
 
     expect(beforeItsFirstFrame, isA<Refused>());
     expect(container.read(strategyProvider).strategyId, 'wanted');
