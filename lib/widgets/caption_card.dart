@@ -356,8 +356,11 @@ void _save(ProviderContainer container, _Draft draft) {
   // A teammate deleted the item, or its page went, while the note was being
   // written.
   unawaited(Clipboard.setData(ClipboardData(text: text)));
+  final l10n = container.read(l10nProvider);
   Settings.showToast(
-    message: container.read(l10nProvider).captionCardItemGone,
+    message: container.read(strategyStoppedHereProvider)
+        ? l10n.captionCardStoppedHere
+        : l10n.captionCardItemGone,
     backgroundColor: Settings.tacticalVioletTheme.destructive,
   );
 }

@@ -28,6 +28,7 @@ import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/library_store/old_work_move.dart';
 import 'package:icarus/providers/agent_provider.dart';
+import 'package:icarus/providers/caption_lookup.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
@@ -2700,6 +2701,15 @@ void main() {
         expectStopped(editor, HeldForYou(const {HeldFor.stoppedHere: 0}));
         drafts.commitDraft('typed');
         expect(drafts.draftFor('typed'), 'rotate B');
+        expect(
+          finishCaption(
+            editor.container,
+            'typed',
+            currentCaptionPlace(editor.container),
+            'hold until smoke',
+          ),
+          isFalse,
+        );
       });
     });
 

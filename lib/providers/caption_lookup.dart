@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/placed_classes.dart';
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
@@ -56,7 +57,8 @@ bool finishCaption(
   CaptionPlace place,
   String caption,
 ) {
-  if (currentCaptionPlace(container) != place ||
+  if (container.read(strategyStoppedHereProvider) ||
+      currentCaptionPlace(container) != place ||
       placedItemById(container, id) == null) {
     return false;
   }

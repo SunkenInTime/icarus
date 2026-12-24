@@ -7658,7 +7658,7 @@
   "@storeHeldStoppedHere": {
     "description": "Draft for Dara. Why the chip and the library card need attention: this computer's stored copy of the strategy doesn't add up, so Icarus neither sends, reads nor saves it here."
   },
-  "storeHeldStoppedHereBody": "This strategy stopped syncing on this computer, so you can't edit it here. Changes that haven't reached the cloud are kept on this computer, but can't be sent. You can open the cloud version on another computer, or duplicate it in your library if nothing is waiting to be sent.",
+  "storeHeldStoppedHereBody": "This strategy stopped syncing on this computer, so you can't edit it here. Saved changes that haven't reached the cloud are kept on this computer, but can't be sent. You can open the cloud version on another computer, or duplicate it in your library if nothing is waiting to be sent.",
   "@storeHeldStoppedHereBody": {
     "description": "Draft for Dara. Sync popover, and the toast when the strategy won't open: it stopped syncing here and may hold changes the cloud doesn't have."
   },
@@ -7681,5 +7681,9 @@
   "strategyBadgeStoppedSyncingTooltip": "Stopped syncing on this computer",
   "@strategyBadgeStoppedSyncingTooltip": {
     "description": "Draft for Dara. Tooltip of the Not syncing pill."
+  },
+  "captionCardStoppedHere": "This strategy stopped syncing on this computer, so your note wasn't saved. It's on your clipboard.",
+  "@captionCardStoppedHere": {
+    "description": "Draft for Dara. Toast when a note was being written as the strategy stopped syncing on this computer. The note is copied to the clipboard."
   }
 }

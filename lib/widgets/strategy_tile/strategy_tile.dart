@@ -31,6 +31,7 @@ import 'package:icarus/widgets/drag_tilt_feedback.dart';
 import 'package:icarus/widgets/drop_insertion_indicator.dart';
 import 'package:icarus/widgets/folder_navigator.dart';
 import 'package:icarus/widgets/role_badge.dart';
+import 'package:icarus/widgets/store_sync_words.dart';
 import 'package:icarus/widgets/strategy_tile/strategy_tile_sections.dart';
 import 'package:icarus/config/platform_policy.dart';
 import 'package:icarus/l10n/l10n.dart';
@@ -607,7 +608,12 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
         ref.read(cloudOfflineProvider) &&
         !ref.read(strategyKeptOfflineProvider(_strategyId))) {
       Settings.showToast(
-        message: context.l10n.syncStatusStrategyNeedsConnection,
+        message: stoppedHereWords(
+              context.l10n,
+              ref.read(storeAccountWorkProvider),
+              _strategyId,
+            ) ??
+            context.l10n.syncStatusStrategyNeedsConnection,
         // Not an error: the neutral surface, as for other offline refusals.
         backgroundColor: Settings.tacticalVioletTheme.secondary,
       );
