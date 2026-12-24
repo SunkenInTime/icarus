@@ -367,6 +367,20 @@ void main() {
         ['one', 'two']);
   });
 
+  test(
+      'a capture too large to send is offered back to the player, who can '
+      'discard it', () async {
+    cloud.itemsTooLargeToSend = true;
+    await session().capture(_frame(500), pageName: 'one');
+    await queue().sendNow();
+
+    final capture = queued().captures.single;
+    expect(capture.failure, CaptureFailureKind.refused);
+    expect(queued().needsUser(capture), isTrue);
+    await queue().discard([capture.id]);
+    expect(queued().captures, isEmpty);
+  });
+
   test('a refused capture waits; Retry sends it under new op ids', () async {
     final replay = session();
     await replay.capture(_frame(500), pageName: 'one');
@@ -665,6 +679,8 @@ class _FakeCloud extends Fake implements ConvexStrategyRepository {
   bool losePageAdds = false;
   bool loseItemBatches = false;
 
+  bool itemsTooLargeToSend = false;
+
   /// Refuses every call as from a build the server no longer accepts.
   bool upgradeRequired = false;
 
@@ -843,6 +859,7 @@ class _FakeCloud extends Fake implements ConvexStrategyRepository {
     if (strategy == null) throw _notFound;
     final acks = <OpAck>[];
     final isItemBatch = ops.every((op) => op is ElementAddOp);
+    if (isItemBatch && itemsTooLargeToSend) throw BatchNotSent('too large');
     if (isItemBatch) {
       itemBatches
           .add([for (final op in ops.cast<ElementAddOp>()) op.elementPublicId]);

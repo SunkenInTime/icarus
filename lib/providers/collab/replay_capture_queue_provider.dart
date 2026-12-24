@@ -565,8 +565,8 @@ class ReplayCaptureQueue extends Notifier<ReplayCaptureQueueState> {
         await _failStrategy(c, CaptureFailureKind.deleted);
         return false;
       }
-      if (isConvexFunctionError(error)) {
-        // The server ran it and refused: nothing of this call was written.
+      if (isConvexFunctionError(error) || error is BatchNotSent) {
+        // Refused there, or here before it was sent: nothing was written.
         AppErrorReporter.reportError(
           'A replay capture could not be saved to the cloud.',
           error: error,
@@ -596,8 +596,7 @@ class ReplayCaptureQueue extends Notifier<ReplayCaptureQueueState> {
     if (_wroteFor == c.id && !c.mayHaveLanded) {
       try {
         await _save(c.copyWith(uncertain: true));
-      } on _Discarded {
-      }
+      } on _Discarded {}
     }
     return false;
   }

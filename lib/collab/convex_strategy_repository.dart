@@ -886,7 +886,7 @@ class ConvexStrategyRepository {
     if (ops.isEmpty) return const [];
     for (final op in ops) {
       if (cloudOperationExceedsPolicy(op)) {
-        throw StateError(cloudOperationTooLargeMessage);
+        throw BatchNotSent(cloudOperationTooLargeMessage);
       }
     }
     if (serializedCloudBatchUtf8Bytes(
@@ -895,7 +895,7 @@ class ConvexStrategyRepository {
           ops: ops,
         ) >
         maxCloudBatchBytes) {
-      throw StateError('Cloud operation batch exceeds the payload policy.');
+      throw BatchNotSent('Cloud operation batch exceeds the payload policy.');
     }
 
     final result = await _batch(
@@ -1553,6 +1553,10 @@ bool isConvexReadUnanswered(Object error) =>
     !isConvexFunctionError(error) &&
     error is! FormatException &&
     error is! ConvexNormalizationError;
+
+final class BatchNotSent extends StateError {
+  BatchNotSent(super.message);
+}
 
 bool isTypedConvexUnauthenticatedError(Object error) {
   return (error is ConvexFunctionException &&
