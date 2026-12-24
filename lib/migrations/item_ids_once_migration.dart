@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:icarus/const/drawing_element.dart';
 import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/page_copy_id.dart';
@@ -149,8 +147,7 @@ class ItemIdsOnceMigration {
 
   static DrawingElement _drawingAs(DrawingElement drawing, String id) =>
       DrawingProvider.elementFromJson({
-        ...jsonDecode(jsonEncode(DrawingProvider.elementToJson(drawing)))
-            as Map<String, dynamic>,
+        ...DrawingProvider.elementToJson(drawing),
         'id': id,
       });
 }
