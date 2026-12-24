@@ -848,12 +848,13 @@ void main() {
     setUp(() => appProviderContainer = ProviderContainer());
     tearDown(() => appProviderContainer.dispose());
 
-    /// Puts a file where the strategy's image folder was, so the folder
-    /// can't be cleaned up.
-    void jam(String strategyId) {
-      final images = Directory(p.join(dir.path, strategyId, 'images'));
-      images.deleteSync(recursive: true);
-      File(images.path).writeAsStringSync('');
+    /// Makes the strategy's image folder read-only, so the picture in it
+    /// can't be deleted.
+    void lock(String strategyId) {
+      final images = p.join(dir.path, strategyId, 'images');
+      expect(Directory(images).listSync(), isNotEmpty);
+      expect(Process.runSync('chmod', ['555', images]).exitCode, 0);
+      addTearDown(() => Process.runSync('chmod', ['755', images]));
     }
 
     void expectOneWarning() => expect(
@@ -867,7 +868,7 @@ void main() {
     test('still succeeds', () async {
       await putStrategy('s1');
       open();
-      cloud.onFinish = () async => jam('s1');
+      cloud.onFinish = () async => lock('s1');
 
       await mover().moveStrategy('s1');
 
@@ -880,7 +881,7 @@ void main() {
       await putStrategy('s1');
       open();
       cloud.refuseBatchesOf = {'Strategy s1'};
-      cloud.onAbandon = jam;
+      cloud.onAbandon = lock;
 
       await mover().moveStrategy('s1');
 
@@ -889,7 +890,7 @@ void main() {
       expect(container.read(movingToCloudProvider), isEmpty);
       expect(strategies().containsKey('s1'), isTrue);
     });
-  });
+  }, skip: Platform.isWindows ? 'needs chmod' : false);
 
   test("a picture under a name the app can't use keeps the original here",
       () async {

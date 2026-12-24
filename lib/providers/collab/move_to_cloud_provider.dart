@@ -38,6 +38,7 @@ import 'package:icarus/strategy/strategy_migrator.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/services/product_metrics.dart';
 import 'package:icarus/services/image_file_name.dart';
+import 'package:icarus/services/strategy_folders.dart';
 import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:uuid/uuid.dart';
@@ -936,9 +937,9 @@ class MoveToCloudNotifier extends Notifier<void> {
   /// move carries on.
   Future<void> _deleteStrategyFiles(String strategyId) async {
     try {
-      // The strategy's folder, which holds its image folder.
-      final images = await PlacedImageProvider.getImageFolder(strategyId);
-      await images.parent.delete(recursive: true);
+      final root = await strategyFoldersRoot();
+      await Directory(strategyFolderPath(root.path, strategyId))
+          .delete(recursive: true);
     } on PathNotFoundException {
       // Already gone.
     } on FileSystemException catch (error, stackTrace) {
