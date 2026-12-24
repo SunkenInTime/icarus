@@ -99,7 +99,7 @@ class _PlacedImageBuilderState extends State<PlacedImageBuilder> {
   Future<void> _finishResize(WidgetRef ref) async {
     final resizedImage = widget.placedImage;
     final pinned = pinnedScreenPosition;
-    if (pinned != null) _storeResize(ref, resizedImage, pinned);
+    final stored = pinned != null && _storeResize(ref, resizedImage, pinned);
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
 
@@ -107,7 +107,9 @@ class _PlacedImageBuilderState extends State<PlacedImageBuilder> {
         .read(placedImageProvider)
         .images
         .any((image) => identical(image, resizedImage));
-    if (pinned != null && stillLoaded) _storeResize(ref, resizedImage, pinned);
+    if (pinned != null && stillLoaded) {
+      _storeResize(ref, resizedImage, pinned, amendsLastEdit: stored);
+    }
     setState(() {
       isPanning = false;
       pinnedScreenPosition = null;
@@ -116,24 +118,32 @@ class _PlacedImageBuilderState extends State<PlacedImageBuilder> {
   }
 
   /// Writes [image]'s new scale and the position that puts its top-left at
-  /// [pinned] as laid out now, unless both are already stored.
-  void _storeResize(WidgetRef ref, PlacedImage image, Offset pinned) {
+  /// [pinned] as laid out now. Returns false when both are already stored.
+  bool _storeResize(WidgetRef ref, PlacedImage image, Offset pinned,
+      {bool amendsLastEdit = false}) {
     final renderBox = _boxKey.currentContext?.findRenderObject() as RenderBox?;
-    if (renderBox == null) return;
+    if (renderBox == null) return false;
 
     final coordinateSystem = CoordinateSystem.instance;
-    final position = coordinateSystem.screenToCoordinate(
+    final placed = coordinateSystem.screenToCoordinate(
       coordinateSystem.screenPositionFromSide(
         sideScreenPosition: pinned,
         reflectionOffset: renderBox.size.bottomRight(Offset.zero),
         isAttack: widget.isAttack,
       ),
     );
-    if (image.scale == localScale && image.position == position) return;
-    ref
-        .read(placedImageProvider.notifier)
-        .resize(image.id, scale: localScale!, position: position);
+    const roundingError = 0.001;
+    final moved = (placed - image.position).distance > roundingError;
+    final position = moved ? placed : image.position;
+    if (image.scale == localScale && image.position == position) return false;
+    ref.read(placedImageProvider.notifier).resize(
+          image.id,
+          scale: localScale!,
+          position: position,
+          amendsLastEdit: amendsLastEdit,
+        );
     ref.read(strategyProvider.notifier).setUnsaved();
+    return true;
   }
 
   @override

@@ -101,7 +101,11 @@ class StoreWaitsGate extends ConsumerWidget {
           Positioned.fill(
             child: ShadButtonWrapper(
               wrap: pressScaleButton,
-              child: _StoreWaitFace(cover),
+              child: StoreWaitFace(
+                cover,
+                onTryAgain: () =>
+                    ref.read(libraryStoreProvider.notifier).tryAgain(),
+              ),
             ),
           ),
         if (stopped)
@@ -200,13 +204,14 @@ class _SavingStoppedBar extends ConsumerWidget {
   }
 }
 
-class _StoreWaitFace extends ConsumerWidget {
-  const _StoreWaitFace(this.cover);
+class StoreWaitFace extends StatelessWidget {
+  const StoreWaitFace(this.cover, {super.key, required this.onTryAgain});
 
   final StoreCover cover;
+  final VoidCallback onTryAgain;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final theme = ShadTheme.of(context);
     final l10n = context.l10n;
     final (:wait, :retrying) = cover;
@@ -235,8 +240,7 @@ class _StoreWaitFace extends ConsumerWidget {
                 ),
               StoreWait.noRoomInThisBrowser => ShadButton(
                   enabled: !retrying,
-                  onPressed: () =>
-                      ref.read(libraryStoreProvider.notifier).tryAgain(),
+                  onPressed: onTryAgain,
                   child: Text(l10n.storeNoRoomTryAgain),
                 ),
             },

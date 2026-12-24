@@ -194,6 +194,10 @@ class StrategyProvider extends Notifier<StrategyState> {
 
   @override
   StrategyState build() {
+    ref.onDispose(() {
+      consumeScheduledCloudPageSync();
+      consumeScheduledCloudStrategySync();
+    });
     _registerPersistenceTrackingListeners();
     ref.listen(
       remoteEditorSnapshotProvider.select(
@@ -1383,15 +1387,10 @@ class StrategyProvider extends Notifier<StrategyState> {
     return false;
   }
 
-  bool _cloudCannotAnswer() {
-    try {
-      return state.source != StrategySource.cloud ||
-          ref.read(cloudOfflineProvider) ||
-          !ref.read(convexConnectionSnapshotProvider);
-    } catch (_) {
-      return false;
-    }
-  }
+  bool _cloudCannotAnswer() =>
+      state.source != StrategySource.cloud ||
+      ref.read(cloudOfflineProvider) ||
+      !ref.read(convexConnectionSnapshotProvider);
 
   Future<EditGate> renamePage(String pageId, String newName) async {
     final trimmed = newName.trim();

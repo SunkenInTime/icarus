@@ -20,7 +20,7 @@ import 'package:icarus/services/product_metrics.dart';
 
 /// Whether [strategyId] can be opened from the copy on this computer. Read
 /// while offline, so the library can mark the strategies that need a
-/// connection the first time.
+/// connection.
 final strategyKeptOfflineProvider =
     Provider.autoDispose.family<bool, String>((ref, strategyId) {
   ref.watch(cloudOfflineProvider);
@@ -45,6 +45,10 @@ const strategyCopyFullReadMaxAge = Duration(days: 7);
 /// The pause between two background reads, so they stay out of the way of
 /// the editor's own.
 const _backgroundPause = Duration(milliseconds: 500);
+
+const _timeoutsInARowMeaningOffline = 3;
+
+enum _Keeping { doneWithStrategy, timedOutWhileConnected, cannotGoOn }
 
 final strategyCopyRefresherProvider =
     NotifierProvider<StrategyCopyRefresher, void>(StrategyCopyRefresher.new);
@@ -232,12 +236,16 @@ class StrategyCopyRefresher extends Notifier<void> {
     if (_running) return;
     _running = true;
     final generation = _generation;
+    var timeouts = 0;
     try {
       while (_queue.isNotEmpty && generation == _generation) {
         final strategyId = _queue.removeFirst();
         _queued.remove(strategyId);
-        final answered = await _keepStrategy(strategyId);
-        if (!answered) {
+        final keeping = await _keepStrategy(strategyId);
+        timeouts =
+            keeping == _Keeping.timedOutWhileConnected ? timeouts + 1 : 0;
+        if (keeping == _Keeping.cannotGoOn ||
+            timeouts == _timeoutsInARowMeaningOffline) {
           // Offline: the next connection walks the library again.
           _queue.clear();
           _queued.clear();
@@ -252,12 +260,14 @@ class StrategyCopyRefresher extends Notifier<void> {
   }
 
   /// Reads all of [strategyId] into the copy, with its images (see
-  /// [keepFullRead]). False when the server did not answer.
-  Future<bool> _keepStrategy(String strategyId) async {
+  /// [keepFullRead]).
+  Future<_Keeping> _keepStrategy(String strategyId) async {
     // Written with the scope this read is asked under, so it lands only if
     // that session is still signed in when the answer arrives.
     final scope = ref.read(cloudCopyScopeProvider);
-    if (scope == null || ref.read(cloudOfflineProvider)) return false;
+    if (scope == null || ref.read(cloudOfflineProvider)) {
+      return _Keeping.cannotGoOn;
+    }
     try {
       final askedAt = DateTime.now();
       final snapshot = await ref
@@ -276,7 +286,7 @@ class StrategyCopyRefresher extends Notifier<void> {
         askedAt: askedAt,
         arrivedAt: arrivedAt,
       );
-      return true;
+      return _Keeping.doneWithStrategy;
     } catch (error, stackTrace) {
       log('Keeping strategy $strategyId offline failed: $error',
           name: 'strategy_copy', error: error, stackTrace: stackTrace);
@@ -286,9 +296,14 @@ class StrategyCopyRefresher extends Notifier<void> {
         await ref
             .read(cloudStrategyCopyStoreProvider)
             .deleteStrategy(scope, strategyId);
-        return true;
+        return _Keeping.doneWithStrategy;
       }
-      return isConvexServerFailure(error) || !isConvexReadUnanswered(error);
+      if (isConvexServerFailure(error) || !isConvexReadUnanswered(error)) {
+        return _Keeping.doneWithStrategy;
+      }
+      return error is TimeoutException && ref.read(_cloudReadyProvider)
+          ? _Keeping.timedOutWhileConnected
+          : _Keeping.cannotGoOn;
     }
   }
 
@@ -358,13 +373,5 @@ class StrategyCopyRefresher extends Notifier<void> {
 final _cloudReadyProvider = Provider<bool>((ref) {
   return ref.watch(isCloudWorkspaceAvailableProvider) &&
       !ref.watch(cloudOfflineProvider) &&
-      ref.watch(_socketConnectedProvider);
-});
-
-final _socketConnectedProvider = Provider<bool>((ref) {
-  try {
-    return ref.watch(convexConnectionSnapshotProvider);
-  } catch (_) {
-    return true;
-  }
+      ref.watch(convexConnectionSnapshotProvider);
 });

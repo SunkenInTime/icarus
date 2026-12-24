@@ -106,8 +106,9 @@ final cloudMediaUploadQueueProvider =
 
 /// Which of the images asked about a strategy's content shows on the
 /// server, pages in its trash included (their images are wanted while the
-/// page can be restored), or null while the server cannot tell. Asked before
-/// a pending upload is dropped as no longer wanted.
+/// page can be restored), or null while the server cannot tell. An answer
+/// that none does never removes an upload whose bytes are still here: an
+/// undo, a paste or a queued change can bring the image back.
 typedef CloudMediaReferenceLoader = Future<Set<String>?> Function(
   String strategyPublicId,
   Iterable<String> assetPublicIds,
@@ -260,15 +261,6 @@ class CloudMediaUploadQueueNotifier
   final Set<String> _leftByAnEarlierRun = {};
   final Set<String> _discardOwed = {};
   final Map<String, _MediaOutboxMutation> _unverifiedByStorageKey = {};
-
-  /// Jobs that wait, not uploading, until a check finds whether anything
-  /// still references their image; if nothing does, they go with their
-  /// bytes. See [recheckAfterDiscardedWork] and [_settleReferenceChecks].
-  /// Held in memory only, so every job restored at launch with a durable
-  /// reference starts marked: the work that referenced it may have been
-  /// discarded before a restart. Restored staged jobs have their own check.
-  final Set<String> _referenceCheckDue = {};
-  Future<void>? _settling;
   Future<void> _writeTail = Future<void>.value();
   bool _disposed = false;
   late DurableCloudMediaOutboxStore _store;
@@ -288,11 +280,6 @@ class CloudMediaUploadQueueNotifier
     _leftByAnEarlierRun.addAll(
       loaded.jobs
           .where((job) => !job.referenceDurable)
-          .map(durableCloudMediaOutboxStorageKey),
-    );
-    _referenceCheckDue.addAll(
-      loaded.jobs
-          .where((job) => job.referenceDurable)
           .map(durableCloudMediaOutboxStorageKey),
     );
     // Unreadable records might name bytes, so only a clean load can prove
@@ -578,8 +565,6 @@ class CloudMediaUploadQueueNotifier
   Future<void> retryNow({bool ignoreBackoff = false}) async {
     if (_disposed) return;
     _retryTimer?.cancel();
-    await _settleReferenceChecks();
-    if (_disposed) return;
     await _reconcileStagedJobReferences();
     if (_disposed) return;
     _logMedia(
@@ -724,58 +709,6 @@ class CloudMediaUploadQueueNotifier
     }
   }
 
-  /// Unsaved work of [strategyPublicId] was discarded (a page the server
-  /// deleted), so an image only it placed has nothing left to show it. Every
-  /// upload of the strategy is checked before its next attempt, and goes if
-  /// no queued change and no page on the server references its image.
-  Future<void> recheckAfterDiscardedWork(String strategyPublicId) {
-    _referenceCheckDue.addAll([
-      for (final job in _readJobs())
-        if (job.strategyPublicId == strategyPublicId)
-          durableCloudMediaOutboxStorageKey(job),
-    ]);
-    return retryNow(ignoreBackoff: true);
-  }
-
-  /// Settles each pending reference check: a job whose image nothing
-  /// references any more goes, with its bytes. One still referenced may
-  /// upload. When it cannot be told, a job that could upload may (nothing
-  /// the user made is lost that way), and a staged one keeps its check,
-  /// which is its only way out. Needs the server, and waits while an upload
-  /// runs (it may be one of these jobs, marked since it started). A removal
-  /// that fails is reported and tried again later; the job keeps waiting
-  /// and other jobs go on. One pass at a time, and every retry waits for
-  /// it: two passes could decide the same job differently. A marked job
-  /// never uploads, so no upload runs on a job a pass may delete.
-  Future<void> _settleReferenceChecks() => _settling ??=
-      _settleReferenceChecksOnce().whenComplete(() => _settling = null);
-
-  Future<void> _settleReferenceChecksOnce() async {
-    if (_referenceCheckDue.isEmpty ||
-        state.isProcessing ||
-        !ref.read(authProvider).isConvexUserReady ||
-        !ref.read(convexConnectionSnapshotProvider)) {
-      return;
-    }
-    for (final key in _referenceCheckDue.toList(growable: false)) {
-      final job = _jobsByStorageKey[key];
-      if (job == null) {
-        _referenceCheckDue.remove(key);
-        continue;
-      }
-      if (!_belongsToActiveAccount(job)) continue;
-      final bool? deleted;
-      try {
-        deleted = await _deleteJobWhenReferenceIsGone(job);
-      } catch (_) {
-        continue;
-      }
-      if (deleted == false || (deleted == null && job.referenceDurable)) {
-        _referenceCheckDue.remove(key);
-      }
-    }
-  }
-
   /// Drops the staged upload of [assetPublicId], with its bytes: the image
   /// it was queued for was never placed. A job saved work already
   /// references, or another account's, is left alone.
@@ -900,11 +833,9 @@ class CloudMediaUploadQueueNotifier
     }
   }
 
-  bool _canUpload(CloudMediaUploadJob job) {
-    final key = durableCloudMediaOutboxStorageKey(job);
-    return (job.referenceDurable || _leftByAnEarlierRun.contains(key)) &&
-        !_referenceCheckDue.contains(key);
-  }
+  bool _canUpload(CloudMediaUploadJob job) =>
+      job.referenceDurable ||
+      _leftByAnEarlierRun.contains(durableCloudMediaOutboxStorageKey(job));
 
   CloudMediaUploadJob? _nextRunnableJob({required bool ignoreBackoff}) {
     // A copy: _readJobs() may be the shared `const []` (signed out).
@@ -1303,58 +1234,6 @@ class CloudMediaUploadQueueNotifier
       );
     }
     _scheduleRetryForNextEligibleJob();
-  }
-
-  /// Deletes [job] if nothing references its image any more. Returns true
-  /// when it went, false when something still references the image, and
-  /// null when that could not be told (offline, unreadable outbox, a failed
-  /// read, the job changed meanwhile).
-  Future<bool?> _deleteJobWhenReferenceIsGone(
-    CloudMediaUploadJob job,
-  ) async {
-    final pendingReference = _pendingOpsReference(job);
-    if (pendingReference != false)
-      return pendingReference == null ? null : false;
-    if (!ref.read(authProvider).isConvexUserReady ||
-        !ref.read(convexConnectionSnapshotProvider)) {
-      return null;
-    }
-
-    final Set<String>? serverReferences;
-    try {
-      serverReferences = await ref.read(cloudMediaReferenceLoaderProvider)(
-        job.strategyPublicId,
-        [job.assetPublicId],
-      );
-    } catch (error) {
-      _logMedia(
-        'missing_source.reference_check_deferred '
-        'strategy=${job.strategyPublicId} error=$error',
-      );
-      return null;
-    }
-    final current = _getJob(job.jobId);
-    if (serverReferences == null ||
-        !_belongsToActiveAccount(job) ||
-        current == null ||
-        current.updatedAt != job.updatedAt) {
-      return null;
-    }
-    if (serverReferences.contains(job.assetPublicId)) return false;
-
-    final deleted = await _deleteJob(
-      job,
-      when: (current) => identical(current, job) && _unreferenced(current),
-      unlessTheStoreHolds: true,
-      unlessTheCanvasNeeds: true,
-    );
-    if (!deleted) return null;
-    _refreshState();
-    _logMedia(
-      'missing_source.removed_unreferenced job=${job.jobId} '
-      'strategy=${job.strategyPublicId}',
-    );
-    return true;
   }
 
   bool? _pendingOpsReference(CloudMediaUploadJob job) {
@@ -1868,7 +1747,6 @@ class CloudMediaUploadQueueNotifier
           _jobsByStorageKey.remove(key);
           _leftByAnEarlierRun.remove(key);
           _discardOwed.remove(key);
-          _referenceCheckDue.remove(key);
           _unverifiedByStorageKey.remove(key);
           _stopAttemptWhoseJobChanged();
           _refreshState();

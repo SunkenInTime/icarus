@@ -194,7 +194,7 @@ class EllipseDrawing extends DrawingElement with HiveObjectMixin {
       );
 }
 
-@JsonSerializable()
+@JsonSerializable(explicitToJson: true)
 class FreeDrawing extends DrawingElement with HiveObjectMixin {
   FreeDrawing({
     List<Offset>? listOfPoints,

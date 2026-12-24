@@ -399,9 +399,21 @@ class PlacedImageProvider extends Notifier<ImageState> {
     if (!ref.canEditPages) return;
     final newImages = [...state.images];
     final index = PlacedWidget.getIndexByID(id, newImages);
-    if (index < 0) return;
-
-    newImages[index].updateTagColor(colorValue);
+    if (index < 0 || newImages[index].tagColorValue == colorValue) return;
+    final item = newImages[index];
+    final before = ActionObjectState.image(item);
+    item.updateTagColor(colorValue);
+    ref.read(actionProvider.notifier).addAction(
+          UserAction(
+            type: ActionType.edit,
+            id: id,
+            group: ActionGroup.image,
+            objectDelta: ObjectHistoryDelta(
+              before: before,
+              after: ActionObjectState.image(item),
+            ),
+          ),
+        );
     state = state.copyWith(images: newImages);
   }
 
@@ -621,15 +633,36 @@ class PlacedImageProvider extends Notifier<ImageState> {
 
   /// Sets an image's scale and position together: on defense a resize moves
   /// the stored position so the image's on-screen top-left stays put.
-  void resize(String id, {required double scale, required Offset position}) {
+  void resize(
+    String id, {
+    required double scale,
+    required Offset position,
+    bool amendsLastEdit = false,
+  }) {
     if (!ref.canEditPages) return;
     final newState = state.copyWith();
     final index = PlacedWidget.getIndexByID(id, newState.images);
     if (index < 0) return;
 
-    newState.images[index]
+    final item = newState.images[index];
+    final before = ActionObjectState.image(item);
+    item
       ..scale = ImageScalePolicy.clamp(scale)
       ..position = position;
+    final after = ActionObjectState.image(item);
+    final history = ref.read(actionProvider.notifier);
+    if (amendsLastEdit) {
+      history.amendLastEdit(after);
+    } else {
+      history.addAction(
+        UserAction(
+          type: ActionType.edit,
+          id: id,
+          group: ActionGroup.image,
+          objectDelta: ObjectHistoryDelta(before: before, after: after),
+        ),
+      );
+    }
     state = newState;
   }
 

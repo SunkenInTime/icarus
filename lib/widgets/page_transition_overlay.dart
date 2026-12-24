@@ -26,6 +26,7 @@ import 'package:icarus/widgets/draggable_widgets/canonical_positioned.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/ability_vision_cone_composite.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/placed_wall.dart';
 import 'package:icarus/widgets/draggable_widgets/image/image_widget.dart';
+import 'package:icarus/widgets/draggable_widgets/placed_widget_builder.dart';
 import 'package:icarus/widgets/draggable_widgets/text/text_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/utilities/view_cone_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/utilities/custom_rectangle_utility_widget.dart';
@@ -136,6 +137,9 @@ class TransitionEntriesLayer extends ConsumerWidget {
                 case final wall?)
               wall,
           for (final entry in orderedEntries) renderer.drawnEntry(entry),
+          LineUpOverlay(
+            transitionSizes: (agent: agentSize, ability: abilitySize),
+          ),
         ],
       ),
     );
@@ -1057,6 +1061,9 @@ class TemporaryWidgetBuilder extends ConsumerWidget {
                 agentSize: agentSize,
                 isAttack: isAttack,
               ),
+          LineUpOverlay(
+            transitionSizes: (agent: agentSize, ability: abilitySize),
+          ),
         ],
       ),
     );
