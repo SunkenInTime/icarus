@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/collab/collab_models.dart' show RemoteEditorSnapshot;
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/cloud_sync_error_text.dart';
 import 'package:icarus/l10n/l10n.dart';
@@ -38,6 +39,7 @@ import 'package:icarus/widgets/client_upgrade_button.dart';
 import 'package:icarus/widgets/dialogs/confirm_alert_dialog.dart';
 import 'package:icarus/widgets/dialogs/deleted_page_dialog.dart';
 import 'package:icarus/widgets/editor_toolbar.dart';
+import 'package:icarus/widgets/kept_uploads_notice.dart';
 import 'package:icarus/widgets/strategy_save_icon_button.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:icarus/widgets/loading_spinner.dart';
@@ -159,10 +161,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       Account reader,
       String strategyId,
     ) choose, {
-    Future<UploadsDiscarded> Function(
-      StoreOwned owned,
-      CloudMediaUploadQueueNotifier uploadQueue,
-    )? thenUploads,
+    bool dropsUploadsOfViewer = false,
     StoreOwned? shown,
   }) async {
     final owned = shown ?? ref.read(storeOwnedProvider);
@@ -174,6 +173,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     });
     final ownership = ref.read(storeOwnedProvider.notifier);
     final uploadQueue = ref.read(cloudMediaUploadQueueProvider.notifier);
+    final container = ProviderScope.containerOf(context, listen: false);
     HeldChoice chosen = const ChoiceInDoubt();
     var uploads = UploadsDiscarded.allRemoved;
     try {
@@ -185,9 +185,23 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
                     'the confirmed strategy or account changed'),
               ),
       );
-      if ((chosen, thenUploads) case (ChoiceSaved(), final discard?)) {
+      if (chosen is ChoiceSaved &&
+          dropsUploadsOfViewer &&
+          _isViewerOf(owned.strategyId, container)) {
         uploads = UploadsDiscarded.removalFailed;
-        uploads = await discard(owned, uploadQueue);
+        uploads = await uploadQueue.discardUnreferencedJobs(
+          owned.strategyId,
+          accountId: owned.reader.subject,
+        );
+        if (uploads == UploadsDiscarded.someKept) {
+          await tellUploadsKept(
+            container,
+            l10n,
+            owned.store,
+            strategyId: owned.strategyId,
+            accountId: owned.reader.subject,
+          );
+        }
       }
     } finally {
       if (mounted) {
@@ -225,10 +239,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       Account reader,
       String strategyId,
     ) discard,
-    Future<UploadsDiscarded> Function(
-      StoreOwned owned,
-      CloudMediaUploadQueueNotifier uploadQueue,
-    )? thenUploads,
+    bool dropsUploadsOfViewer = false,
   }) async {
     final shown = ref.read(storeOwnedProvider);
     if (shown == null) return;
@@ -257,7 +268,11 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       );
       return;
     }
-    await _storeChoice(discard, thenUploads: thenUploads, shown: shown);
+    await _storeChoice(
+      discard,
+      dropsUploadsOfViewer: dropsUploadsOfViewer,
+      shown: shown,
+    );
   }
 
   Future<void> _discardSetAside(int setAside) => _discardOnConfirm(
@@ -269,7 +284,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
           strategyId,
           confirmed: setAside,
         ),
-        thenUploads: _discardUnreferencedUploads,
+        dropsUploadsOfViewer: true,
       );
 
   Future<void> _discardPageBack(int pageBack) => _discardOnConfirm(
@@ -292,17 +307,15 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
           strategyId,
           confirmed: givesUp,
         ),
-        thenUploads: _discardUnreferencedUploads,
+        dropsUploadsOfViewer: true,
       );
 
-  static Future<UploadsDiscarded> _discardUnreferencedUploads(
-    StoreOwned owned,
-    CloudMediaUploadQueueNotifier uploadQueue,
-  ) =>
-      uploadQueue.discardUnreferencedJobs(
-        owned.strategyId,
-        accountId: owned.reader.subject,
-      );
+  static bool _isViewerOf(String strategyId, ProviderContainer container) =>
+      switch (container.read(remoteEditorSnapshotProvider)) {
+        AsyncData(value: RemoteEditorSnapshot(:final header)) =>
+          header.publicId == strategyId && header.role == 'viewer',
+        _ => false,
+      };
 
   void _askServerAgain() {
     _popoverController.hide();
@@ -485,6 +498,8 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         onDiscardPageBack: _discardPageBack,
         onDiscardSetAside: _discardSetAside,
         givesUp: givesUp,
+        canDuplicate: activeStrategyId != null &&
+            ref.watch(openedMayDuplicateProvider(activeStrategyId)),
         onDiscardViewOnly: _discardViewOnly,
         offer: keepOfferOf(
           _choice ?? KeepChoice(conflictRows),
@@ -681,6 +696,7 @@ class _SyncStatusPopover extends StatelessWidget {
     required this.onDiscardPageBack,
     required this.onDiscardSetAside,
     required this.givesUp,
+    required this.canDuplicate,
     required this.onDiscardViewOnly,
     required this.offer,
     required this.onKeep,
@@ -710,6 +726,7 @@ class _SyncStatusPopover extends StatelessWidget {
   final Future<void> Function(int pageBack) onDiscardPageBack;
   final Future<void> Function(int setAside) onDiscardSetAside;
   final int? givesUp;
+  final bool canDuplicate;
   final Future<void> Function(int givesUp) onDiscardViewOnly;
   final KeepOffer offer;
   final Future<void> Function(List<ConflictRow> rows) onKeep;
@@ -755,6 +772,7 @@ class _SyncStatusPopover extends StatelessWidget {
                 offered: offer.kinds,
                 givesUp: heldActionsOf(held, givesUp: givesUp)
                     .contains(HeldAction.discardViewOnly),
+                canDuplicate: canDuplicate,
               ),
               if (held.containsKey(HeldFor.conflict) &&
                   held.containsKey(HeldFor.unsentConflict))
@@ -898,7 +916,11 @@ class _SyncStatusPopover extends StatelessWidget {
   }) {
     final theme = ShadTheme.of(context);
     final l10n = context.l10n;
-    final lastSynced = saveState.lastPersistedAt;
+    final lastSynced = switch (storeFace) {
+      HeldForYou(:final held) when held.containsKey(HeldFor.stoppedHere) =>
+        null,
+      _ => saveState.lastPersistedAt,
+    };
 
     // Text alignment is inherited from the editor, which centers, so pin it
     // here; the column's own alignment does not reach inside the Texts.

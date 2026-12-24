@@ -1675,8 +1675,7 @@ final class CloudSender implements LiveResults {
     }
     for (final read in _governor.owedFresh(id)) {
       if (read case ReadOfPage(:final page)
-          when (cloud.queue.shown.pagesSeen[page]?.gone ?? false) &&
-              !cloud.queue.shown.pages.containsKey(page)) {
+          when pageKnownGone(cloud.queue.shown, page)) {
         _governor.written(id, read);
         continue;
       }

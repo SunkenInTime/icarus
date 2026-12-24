@@ -117,10 +117,8 @@ void main() {
         pixelRatio: 1,
       );
       final page = Image.asset('placed_ability.png', width: 8, height: 8);
-      await renderer.prepare(
-        page,
-        settleDuration: const Duration(milliseconds: 50),
-      );
+      await renderer.prepareUntilQuiet(page,
+          timeout: const Duration(milliseconds: 50));
 
       await expectLater(
         renderer.capture(page),

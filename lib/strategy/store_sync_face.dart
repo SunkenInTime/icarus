@@ -240,7 +240,8 @@ StoreSyncFace storeSyncFaceOf(StoreSyncFacts facts) {
   final held = <HeldFor, int>{};
   void hold(HeldFor why, int count) => held[why] = (held[why] ?? 0) + count;
   if (facts.writeUnconfirmed) hold(HeldFor.notConfirmedHere, 0);
-  if (facts.workUnreadable || facts.pageBack == null) {
+  if (facts.workUnreadable ||
+      (facts.pageBack == null && !isStoppedHere(open))) {
     hold(HeldFor.unreadable, 0);
   }
   if (facts.upgradeRequired) hold(HeldFor.upgradeRequired, openOps);

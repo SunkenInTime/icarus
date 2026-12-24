@@ -715,7 +715,7 @@ enum PageExistence {
 }
 
 bool replaces(ShownRow? held, Row incoming) =>
-    held == null || !_outranks(held.version, versionOfRow(incoming));
+    held == null || !outranks(held.version, versionOfRow(incoming));
 
 enum KeptBecause { heldIsNewer, leftByANewerResult }
 
@@ -1243,12 +1243,11 @@ final class Shown {
     required Arrival? arrival,
   }) => switch (result) {
     HeaderRead() => _withList(result, arrival),
-    PageRead(:final page, :final elements, :final lineupGroups) => _checkedTake(
-      page.publicId,
+    final PageRead read => _checkedTake(
+      read.page.publicId,
       (reuse) => _withPage(
-        page,
-        [...elements, ...lineupGroups],
-        paid: paidBy(pageRead(page.publicId), arrival, result),
+        read,
+        paid: paidBy(pageRead(read.page.publicId), arrival, read),
         arrival: arrival,
         reuse: reuse,
       ),
@@ -1838,16 +1837,20 @@ final class Shown {
   }
 
   Taken _withPage(
-    PageRow pageRow,
-    List<Row> found, {
+    PageRead read, {
     required bool paid,
     required Arrival? arrival,
     required bool reuse,
   }) {
+    final pageRow = read.page;
     final page = pageRow.publicId;
+    final found = <Row>[...read.elements, ...read.lineupGroups];
     final heldLive = pages[page];
     final heldPage = heldLive ?? trashed[page];
-    final pageTaken = !listIsNewerThan(arrival) && replaces(heldPage, pageRow);
+    final pageTaken =
+        !read.rowAwaitsList &&
+        !listIsNewerThan(arrival) &&
+        replaces(heldPage, pageRow);
     final decisions = <RowDecision>[
       pageTaken ? RowTaken(pageRow) : RowKept(pageRow, KeptBecause.heldIsNewer),
     ];
@@ -2002,9 +2005,3 @@ Version? _confirmedAfterList(Version? floor, Version? listed) =>
       (final floor?, final listed?) when listed > floor => listed,
       _ => floor,
     };
-
-bool _outranks(Version? a, Version? b) => switch ((a, b)) {
-  (final a?, final b?) => a > b,
-  (_?, null) => true,
-  (null, _) => false,
-};

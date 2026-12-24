@@ -592,7 +592,7 @@ const logs = <StallExit, List<String>>{
   ],
   StallExit.clockOnWatch: [
     '0 s send reorder',
-    '7 s list',
+    '5 s list',
   ],
   StallExit.liveNoFirstResult: [
     '0 s list',
