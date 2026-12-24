@@ -374,9 +374,11 @@ void main() {
         pageTwo.publicId: pageTwoSnapshot,
       },
     );
+    final notices = <String>[];
     final container = await _cloudContainer(
       remote: remote,
       queue: _FakeStrategyOpQueueNotifier(),
+      overrides: [pageSwitchNoticeProvider.overrideWithValue(notices.add)],
     );
     await container
         .read(strategyPageSessionProvider.notifier)
@@ -397,6 +399,7 @@ void main() {
     final session = container.read(strategyPageSessionProvider);
     expect(session.activePageId, pageOne.publicId);
     expect(session.transitionState, PageTransitionState.idle);
+    expect(notices, hasLength(1));
     expect(container.read(transitionProvider).active, isFalse);
     // The page that could not be read was never made the active one.
     expect(remote.selectedPageIds, isEmpty);

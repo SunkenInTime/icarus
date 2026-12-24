@@ -65,6 +65,10 @@ extension type _JsReadableUint8Array._(JSObject _) implements JSObject {
 abstract class ConvexClient implements StampedValueSource {
   static ConvexClient? _instance;
 
+  /// Null in a run where the client was never started: the cloud did not come
+  /// up, or a test has none.
+  static ConvexClient? get instanceOrNull => _instance;
+
   static ConvexClient get instance {
     final client = _instance;
     if (client == null) {
