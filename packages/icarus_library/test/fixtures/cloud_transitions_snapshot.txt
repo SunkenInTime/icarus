@@ -106,7 +106,7 @@ Starts as: waiting, awaiting a result for the page list, awaiting a result for p
 | result: page-a with the item at revision 2 | x: waiting, awaiting a result for the page list |
 | result: page-a with the item as this device wrote it at 2 | x: waiting, awaiting a result for the page list |
 | result: page-b gone | page-b not read this session |
-| result: strategy gone | standing deletedOnServer |
+| result: strategy gone | x: waiting, awaiting a result for page page-a; standing deletedOnServer |
 | result: page list the store would not keep | page list refused: ResultWithoutLife(page-a) |
 | result: page-a of another life | page list owed; defers page-a for the page list |
 | result: page list of a later strategy life | x: set aside; page-a not read this session; page-b not read this session; stops drawing first as landed; sets 1 aside |
