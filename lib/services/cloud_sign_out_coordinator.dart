@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:icarus/strategy/open_seen.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
@@ -8,6 +7,8 @@ import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/collab/remote_library_provider.dart';
 import 'package:icarus/providers/collab/replay_capture_queue_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
+import 'package:icarus/providers/signing_out_provider.dart';
+import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/text_draft_provider.dart';
@@ -40,20 +41,7 @@ final cloudSignOutPreparationProvider = Provider<CloudSignOutPreparation>(
 );
 
 final cloudEditorCloseProvider = Provider<CloudEditorClose>(
-  (ref) => () async {
-    if (ref.read(strategyProvider).source == StrategySource.cloud) {
-      final strategies = ref.read(strategyProvider.notifier);
-      final signingOut = strategies.askedByTheUserNow();
-      switch (strategies.closeStrategy(asked: signingOut)) {
-        case Changed():
-          break;
-        case GaveWay():
-          throw StateError(
-            'The open cloud strategy was not closed before signing out.',
-          );
-      }
-    }
-  },
+  (ref) => ref.read(strategyProvider.notifier).closeCloudForSignOut,
 );
 
 final rawSignOutProvider = Provider<RawSignOut>(
@@ -140,6 +128,8 @@ Future<bool> _requestCloudSafeSignOut(
             },
       );
   if (!context.mounted) return false;
+  // Closing the cloud editor can take the asking context (its Settings) along.
+  final navigator = Navigator.of(context);
   final confirmed = await _showSignOutConfirmation(
     context,
     workCount: workCount,
@@ -155,26 +145,44 @@ Future<bool> _requestCloudSafeSignOut(
   );
   if (!confirmed) return false;
 
+  final signingOut = ref.read(signingOutProvider.notifier)..begin();
+  final bool signedOut;
   try {
-    await ref.read(cloudEditorCloseProvider)();
-  } catch (_) {
-    if (context.mounted) await _showPersistenceBlocked(context);
-    return false;
-  }
-  final signedOut = await ref.read(rawSignOutProvider)();
-  if (!signedOut) {
-    if (context.mounted) {
-      await _showSignOutFailed(
-        context,
-        ref.read(authProvider).errorMessage,
-      );
+    final hadCloudEditor =
+        ref.read(strategyProvider).source == StrategySource.cloud ||
+            ref.read(strategyOpeningProvider)?.source == StrategySource.cloud;
+    try {
+      await ref.read(cloudEditorCloseProvider)();
+    } catch (_) {
+      signingOut.end();
+      if (navigator.mounted) await _showPersistenceBlocked(navigator.context);
+      return false;
     }
-    return false;
+    // Its editor goes now, so one the user opens during the wait isn't it.
+    if (hadCloudEditor) _toLibraryUnlessOpen(navigator, ref);
+    signedOut = await ref.read(rawSignOutProvider)();
+  } finally {
+    signingOut.end();
   }
-  if (context.mounted) {
-    Navigator.of(context).popUntil((route) => route.isFirst);
+  if (signedOut) {
+    _toLibraryUnlessOpen(navigator, ref);
+  } else if (navigator.mounted) {
+    await _showSignOutFailed(
+      navigator.context,
+      ref.read(authProvider).errorMessage,
+    );
   }
-  return true;
+  return signedOut;
+}
+
+/// Back to the library, unless a strategy is open: its editor is its own.
+void _toLibraryUnlessOpen(NavigatorState navigator, Ref ref) {
+  if (!navigator.mounted ||
+      ref.read(strategyProvider).source != null ||
+      ref.read(strategyOpeningProvider) != null) {
+    return;
+  }
+  navigator.popUntil((route) => route.isFirst);
 }
 
 Future<void> _showPersistenceBlocked(BuildContext context) {

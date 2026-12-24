@@ -51,6 +51,7 @@ import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/drawn_cloud_pages_provider.dart';
 import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
+import 'package:icarus/providers/signing_out_provider.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
@@ -439,7 +440,8 @@ class StrategyProvider extends Notifier<StrategyState> {
   /// Opens the cloud strategy [strategyID] in the editor, on [pageId] when
   /// it has that page. [GaveWay] when what is open is not what [asked] saw,
   /// or when it gave way to a newer open or a close before it finished (see
-  /// [_open]); throws when it could not be read.
+  /// [_open]), or while the account is signing out; throws when it could not
+  /// be read.
   @useResult
   Future<OpenChange> openCloud(
     String strategyID, {
@@ -448,6 +450,7 @@ class StrategyProvider extends Notifier<StrategyState> {
     void Function()? whenShown,
   }) async {
     if (!asked.isNow(_seen)) return const GaveWay();
+    if (ref.read(signingOutProvider)) return const GaveWay();
     // A cloud copy still being built by a move from this device is the
     // mover's: an edit made in it would be lost if the move fails.
     if (ref.read(movingToCloudProvider).contains(strategyID)) {
@@ -736,6 +739,41 @@ class StrategyProvider extends Notifier<StrategyState> {
       ref.read(cloudMediaUploadQueueProvider.notifier).setActiveStrategy(null),
     );
     return Changed(_seen);
+  }
+
+  /// Closes the cloud strategy that is open or being opened, for a sign-out.
+  /// A local strategy stays open.
+  Future<void> closeCloudForSignOut() async {
+    final openingCloud =
+        ref.read(strategyOpeningProvider)?.source == StrategySource.cloud;
+    if (state.source != StrategySource.cloud && !openingCloud) return;
+    if (state case StrategyState(source: StrategySource.local, :final id)) {
+      // The cloud open has already let go of the local strategy it was to
+      // replace (see [openCloud]), so ending it takes opening that one again.
+      try {
+        final reopened = await openLocal(
+          id,
+          pageId: ref.read(strategyPageSessionProvider).activePageId,
+          asked: _seen,
+        );
+        if (reopened is! Missing) return;
+      } catch (error, stackTrace) {
+        AppErrorReporter.reportWarning(
+          'Going back to the local strategy before signing out failed.',
+          source: 'StrategyProvider.closeCloudForSignOut',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    switch (closeStrategy(asked: _seen)) {
+      case Changed():
+        break;
+      case GaveWay():
+        throw StateError(
+          'The open cloud strategy was not closed before signing out.',
+        );
+    }
   }
 
   Future<void> setActivePage(String pageID) async {
