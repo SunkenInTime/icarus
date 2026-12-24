@@ -69,17 +69,15 @@ void main() {
   Widget image(String asset) =>
       Image.asset(asset, width: 8, height: 8, fit: BoxFit.fill);
 
-  /// Takes a frame through [capture] with the fixed waits long over, as a
-  /// page's are when its pictures are slower than them.
+  /// Takes a frame through [capture] with its warm-up long over, as a page's
+  /// is when its pictures are slower than that.
   Future<Uint8List> takenLate(
     PersistentOffscreenRenderer renderer,
     Widget frame,
     void Function() whileWaiting,
   ) async {
-    await renderer.prepare(
-      frame,
-      settleDuration: const Duration(milliseconds: 20),
-    );
+    await renderer.prepareUntilQuiet(frame,
+        timeout: const Duration(milliseconds: 20));
     final capture = renderer.captureRawRgba(frame);
     var taken = false;
     unawaited(capture.whenComplete(() => taken = true));

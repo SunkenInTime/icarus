@@ -188,10 +188,7 @@ void main() {
 
     try {
       final color = await tester.runAsync(() async {
-        await renderer.prepare(
-          const _DelayedColor(),
-          settleDuration: const Duration(milliseconds: 20),
-        );
+        await renderer.prepareUntilQuiet(const _DelayedColor());
         final bytes = await renderer.capture(const _DelayedColor());
         return _topLeftPixel(bytes);
       });
