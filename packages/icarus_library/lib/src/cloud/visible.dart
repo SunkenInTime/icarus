@@ -90,7 +90,8 @@ bool _putBackOnAnUnreadPage(CloudQueue queue, StrategyOp op) => switch (op) {
 
 typedef DrawnPages = (ReadableStrategy, Iterable<PageRow>, CloudQueue);
 
-Set<String> pagesHiddenOrBack({
+Set<String> pagesToRecount(
+  Set<String> changed, {
   required DrawnPages before,
   required DrawnPages now,
 }) {
@@ -110,7 +111,10 @@ Set<String> pagesHiddenOrBack({
   }
 
   final (was, are) = (live(before), live(now));
-  return {...was.difference(are), ...are.difference(was)};
+  final hiddenOrBack = {...was.difference(are), ...are.difference(was)};
+  return changed.containsAll(hiddenOrBack)
+      ? changed
+      : {...changed, ...was, ...are};
 }
 
 bool contentKnown(CloudQueue queue, String pagePublicId) =>

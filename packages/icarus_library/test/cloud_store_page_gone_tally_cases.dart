@@ -215,4 +215,47 @@ void main() {
     expect(page.elements.whereType<LiveElement>(), hasLength(1));
     expect(listed, 1);
   });
+
+  test('an item I moved from page A to page D is counted once, on the page '
+      'that draws it, as a teammate adding page C hides page A and deleting '
+      'page C brings it back', () async {
+    final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+    var rows = initialRows();
+    await addCloud(store, rows);
+    await commit(store, pageDelete('drop-a', 'page-a'));
+    rows = withOp(
+      rows,
+      const PagePatchOp(
+        opId: 'rename',
+        pagePublicId: 'page-a',
+        expectedPageRevision: 1,
+        name: 'Renamed',
+      ),
+    );
+    rows = withOp(rows, pageDelete('drop-b', 'page-b'));
+    await readServer(store, rows, pages: const []);
+    await commit(store, pageAdd('add-d', 'page-d', expected: 2));
+    await commit(
+      store,
+      moveTo('move', await drawnOn(store, 'page-a'), 'page-d'),
+    );
+    Future<void> countsAsDrawn() async {
+      final listed = listOf(store).strategies.single.tallies;
+      for (final id in ['page-a', 'page-d']) {
+        final page = pageOf(await store.readPage(strategyId, id));
+        expect(
+          listed[id]?.toJson()['items'] ?? 0,
+          page.elements.whereType<LiveElement>().length,
+          reason: id,
+        );
+      }
+    }
+
+    rows = withOp(rows, pageAdd('add-c', 'page-c', expected: 2));
+    await readServer(store, rows, pages: const []);
+    await countsAsDrawn();
+    rows = withOp(rows, pageDelete('drop-c', 'page-c', expected: 3));
+    await readServer(store, rows, pages: const []);
+    await countsAsDrawn();
+  });
 }

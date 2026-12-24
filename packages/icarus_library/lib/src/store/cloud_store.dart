@@ -1930,8 +1930,8 @@ extension _CloudStore on LibraryStore {
               },
           };
           final touched = {
-            ...changedPages,
-            ...pagesHiddenOrBack(
+            ...pagesToRecount(
+              changedPages,
               before: (cloud.header, pagesBefore, cloud.queue.current),
               now: (header, strategy.pages, next),
             ),
