@@ -1226,10 +1226,7 @@ extension _CloudStore on LibraryStore {
       for (final target in targets)
         ..._pagesShowingRow(strategy, queue, target),
     };
-    final digests = [
-      for (final page in pages)
-        if (strategy.hasPageRow(digestOf(page))) digestOf(page),
-    ];
+    final digests = strategy.digestsOfRowsAmong(pages);
     if (await _checkedPages(strategy, digests) case StorageFailed(
       :final failure,
     )) {
@@ -1878,10 +1875,7 @@ extension _CloudStore on LibraryStore {
         }
       } else {
         final changedPages = {...base.pages, ...queued.pages, ...edited};
-        final cachedOnChanged = [
-          for (final page in changedPages)
-            if (strategy.hasPageRow(digestOf(page))) digestOf(page),
-        ];
+        final cachedOnChanged = strategy.digestsOfRowsAmong(changedPages);
         if (await _checkedPages(strategy, cachedOnChanged) case StorageFailed(
           :final failure,
         )) {
@@ -1936,6 +1930,12 @@ extension _CloudStore on LibraryStore {
           };
           final touched = {
             ...changedPages,
+            ...pagesHiddenOrBack(
+              header,
+              strategy.pages,
+              cloud.queue.current,
+              next,
+            ),
             for (final MapEntry(key: target, value: pages)
                 in loadedRows.entries) ...{
               for (final digest in pages) ?strategy.pageIdOf(digest),

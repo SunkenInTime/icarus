@@ -225,6 +225,11 @@ final class LoadedStrategy {
 
   bool hasPageRow(String pageDigest) => _pages.containsKey(pageDigest);
 
+  List<String> digestsOfRowsAmong(Iterable<String> pages) => [
+    for (final page in pages)
+      if (hasPageRow(digestOf(page))) digestOf(page),
+  ];
+
   Iterable<String> get pagesWithoutRow =>
       _contentPages.where((page) => !_pages.containsKey(page));
 

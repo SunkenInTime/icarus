@@ -88,6 +88,27 @@ bool _putBackOnAnUnreadPage(CloudQueue queue, StrategyOp op) => switch (op) {
   _ => false,
 };
 
+Set<String> pagesHiddenOrBack(
+  ReadableStrategy strategy,
+  Iterable<PageRow> pages,
+  CloudQueue before,
+  CloudQueue now,
+) {
+  final base = StrategyRowSet(
+    strategy: strategy,
+    pages: pages,
+    settings: const [],
+    elements: const [],
+    lineupGroups: const [],
+  );
+  Set<String> live(CloudQueue queue) => {
+    for (final page in visibleOver(base, queue, SomePages(const {})).pages)
+      if (page is LivePage) page.publicId,
+  };
+  final (was, are) = (live(before), live(now));
+  return {...was.difference(are), ...are.difference(was)};
+}
+
 bool contentKnown(CloudQueue queue, String pagePublicId) =>
     queue.shown.content.containsKey(pagePublicId) ||
     [
