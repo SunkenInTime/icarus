@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/durable_strategy_outbox.dart';
@@ -6,11 +7,14 @@ import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+import 'package:icarus/widgets/global_shortcuts.dart';
 import 'package:icarus/widgets/strategy_save_icon_button.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -45,6 +49,49 @@ void main() {
 
     expect(find.textContaining('Saved on this device'), findsNothing);
     expect(find.text(saveFailedMessage), findsOneWidget);
+    await _finish(tester, container);
+  });
+
+  testWidgets('Ctrl+S offline says the changes wait on this computer',
+      (tester) async {
+    final container = ProviderContainer(overrides: [
+      strategyProvider.overrideWith(_StoreTakesCanvas.new),
+      currentStrategyCapabilitiesProvider
+          .overrideWithValue(StrategyCapabilities.fullAccess()),
+      durableStrategyOutboxStoreProvider
+          .overrideWithValue(MemoryDurableStrategyOutboxStore()),
+      authProvider.overrideWith(_ReadyAuth.new),
+      convexConnectionProvider.overrideWith((ref) => Stream.value(false)),
+      convexConnectionSnapshotProvider.overrideWith((ref) => false),
+      cloudMediaUploadQueueProvider.overrideWith(_EmptyMediaQueue.new),
+      activePageLiveSyncProvider.overrideWith(_IdleLiveSync.new),
+    ]);
+    container.read(strategySaveStateProvider.notifier)
+      ..beginStoreOwned()
+      ..noteStoreAheadOfServer(const StoreSending(2));
+    // The editor's sync button watches this.
+    container.listen(cloudSyncStatusProvider, (_, __) {});
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: ToastificationWrapper(
+          child: ShadApp(
+            builder: (context, child) => GlobalShortcuts(child: child!),
+            home: const Scaffold(),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Offline · 2 changes saved on this computer'),
+      findsOneWidget,
+    );
     await _finish(tester, container);
   });
 
@@ -145,6 +192,11 @@ class _StoreRefusesCanvas extends _CloudStrategy {
   Future<void> forceSaveNow(String id) async {
     ref.read(strategySaveStateProvider.notifier).markDirty();
   }
+}
+
+class _StoreTakesCanvas extends _CloudStrategy {
+  @override
+  Future<void> forceSaveNow(String id) async {}
 }
 
 class _LocalStrategy extends StrategyProvider {
