@@ -146,6 +146,9 @@ foreach ($name in $instances.Keys) {
       "${name}: did not close the app as its script means to: $($why -join '; ')"
       $clean = $false
     }
+  } elseif ($process.HasExited -and $process.ExitCode -ne 0) {
+    "${name}: the app quit with exit code $($process.ExitCode)"
+    $clean = $false
   } elseif (-not ($summary -match 'CLEAN$')) {
     $clean = $false
   }
