@@ -848,9 +848,7 @@ void main() {
     setUp(() => appProviderContainer = ProviderContainer());
     tearDown(() => appProviderContainer.dispose());
 
-    /// Makes the strategy's image folder read-only, so the picture in it
-    /// can't be deleted.
-    void lock(String strategyId) {
+    void makePicturesUndeletable(String strategyId) {
       final images = p.join(dir.path, strategyId, 'images');
       expect(Directory(images).listSync(), isNotEmpty);
       expect(Process.runSync('chmod', ['555', images]).exitCode, 0);
@@ -868,7 +866,7 @@ void main() {
     test('still succeeds', () async {
       await putStrategy('s1');
       open();
-      cloud.onFinish = () async => lock('s1');
+      cloud.onFinish = () async => makePicturesUndeletable('s1');
 
       await mover().moveStrategy('s1');
 
@@ -881,7 +879,7 @@ void main() {
       await putStrategy('s1');
       open();
       cloud.refuseBatchesOf = {'Strategy s1'};
-      cloud.onAbandon = lock;
+      cloud.onAbandon = makePicturesUndeletable;
 
       await mover().moveStrategy('s1');
 

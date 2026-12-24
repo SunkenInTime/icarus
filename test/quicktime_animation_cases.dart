@@ -198,8 +198,8 @@ void main() {
     final dir = await Directory.systemTemp.createTemp('icarus_qtrle_stuck');
     addTearDown(() => dir.delete(recursive: true));
     final path = '${dir.path}${Platform.pathSeparator}strategy.mov';
-    // A folder can be neither written nor deleted as a file.
-    await Directory('$path.icarus-partial.mov').create();
+    final undeletableAsFile = Directory('$path.icarus-partial.mov');
+    await undeletableAsFile.create();
 
     final sink = QuickTimeAnimationSink(
       fps: _fps,

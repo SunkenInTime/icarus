@@ -932,16 +932,13 @@ class MoveToCloudNotifier extends Notifier<void> {
     }
   }
 
-  /// Deletes the folder [strategyId] keeps its pictures in. One that can't be
-  /// deleted only wastes disk space, so it goes in the error report and the
-  /// move carries on.
   Future<void> _deleteStrategyFiles(String strategyId) async {
     try {
       final root = await strategyFoldersRoot();
       await Directory(strategyFolderPath(root.path, strategyId))
           .delete(recursive: true);
     } on PathNotFoundException {
-      // Already gone.
+      return;
     } on Object catch (error, stackTrace) {
       AppErrorReporter.reportWarning(
         'Failed to delete the image folder of a moved strategy.',

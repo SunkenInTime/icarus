@@ -173,8 +173,8 @@ void main() {
         encoder = FfmpegVideoEncoder(
           l10n: _english,
           processStarter: (executable, arguments, {workingDirectory}) async {
-            // A folder can't be deleted as a file.
-            if (stuck) await Directory(arguments.last).create();
+            final undeletableAsFile = Directory(arguments.last);
+            if (stuck) await undeletableAsFile.create();
             encoder.cancel();
             return _SuccessfulProcess();
           },
