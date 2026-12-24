@@ -61,7 +61,12 @@ void main() {
   final canvases = <String, (PointerDeviceKind, Widget)>{
     'the desktop': (
       PointerDeviceKind.mouse,
-      const InteractivePainter(mapScaleOverride: 1, isAttackOverride: true),
+      InteractiveViewer(
+        child: const InteractivePainter(
+          mapScaleOverride: 1,
+          isAttackOverride: true,
+        ),
+      ),
     ),
     'a phone': (
       PointerDeviceKind.touch,
@@ -81,10 +86,14 @@ void main() {
     ),
   };
 
-  for (final MapEntry(key: where, value: (kind, canvas)) in canvases.entries) {
+  for (final (MapEntry(key: where, value: (kind, canvas)), moved) in [
+    for (final canvas in canvases.entries)
+      for (final moved in [true, false]) (canvas, moved),
+  ]) {
     testWidgets(
-        'on $where, an eraser held while the page changes leaves the next '
-        'page alone until it is pressed again', (tester) async {
+        'on $where, an eraser held ${moved ? 'moving' : 'still'} while the '
+        'page changes and changes back erases nothing until it is pressed '
+        'again', (tester) async {
       tester.view
         ..physicalSize = _size
         ..devicePixelRatio = 1;
@@ -105,9 +114,12 @@ void main() {
       await tester.pump();
 
       final held = await tester.startGesture(const Offset(50, 200), kind: kind);
-      for (final x in [100.0, 150.0, 200.0, 250.0]) {
-        await held.moveTo(Offset(x, 200));
-        await tester.pump();
+      await tester.pump();
+      if (moved) {
+        for (final x in [100.0, 150.0, 200.0, 250.0]) {
+          await held.moveTo(Offset(x, 200));
+          await tester.pump();
+        }
       }
       showPage('two');
       await tester.pump();
@@ -115,9 +127,16 @@ void main() {
         await held.moveTo(Offset(x, 200));
         await tester.pump();
       }
+      expect(marks(), ['two-200.0', 'two-400.0', 'two-600.0']);
+      showPage('one');
+      await tester.pump();
+      for (final x in [450.0, 400.0, 350.0]) {
+        await held.moveTo(Offset(x, 200));
+        await tester.pump();
+      }
       await held.up();
       await tester.pump();
-      expect(marks(), ['two-200.0', 'two-400.0', 'two-600.0']);
+      expect(marks(), ['one-200.0', 'one-400.0', 'one-600.0']);
 
       final again =
           await tester.startGesture(const Offset(500, 200), kind: kind);
@@ -127,7 +146,7 @@ void main() {
       }
       await again.up();
       await tester.pump();
-      expect(marks(), ['two-200.0', 'two-400.0']);
+      expect(marks(), ['one-200.0', 'one-400.0']);
     });
   }
 }
