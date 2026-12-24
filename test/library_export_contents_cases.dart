@@ -407,7 +407,7 @@ void main() {
         child: ShadApp(home: Scaffold()),
       ),
     ));
-        final export = reading.read(libraryExportProvider);
+    final export = reading.read(libraryExportProvider);
     final running = export.exportLibrary();
     await export.exportLibrary();
     await tester.pumpAndSettle();

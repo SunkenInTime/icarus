@@ -62,7 +62,7 @@ class LibraryExport {
         progress: 1,
         isComplete: true,
       );
-      Timer(const Duration(seconds: 3), () => Settings.dismissToast(shown));
+      _dismissOnceDrawn(shown, after: const Duration(seconds: 3));
     } catch (_) {
       if (toast case final shown?) {
         _dismissOnceDrawn(shown);
@@ -73,9 +73,14 @@ class LibraryExport {
     }
   }
 
-  void _dismissOnceDrawn(ToastificationItem toast) {
+  void _dismissOnceDrawn(
+    ToastificationItem toast, {
+    Duration after = Duration.zero,
+  }) {
     WidgetsBinding.instance
-      ..addPostFrameCallback((_) => Settings.dismissToast(toast))
+      ..addPostFrameCallback(
+        (_) => Timer(after, () => Settings.dismissToast(toast)),
+      )
       ..scheduleFrame();
   }
 }

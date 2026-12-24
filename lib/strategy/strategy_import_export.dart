@@ -2302,12 +2302,24 @@ class StrategyImportExportService {
 
   /// Backs up the whole library as a .zip that Import Backup restores: the
   /// local library and, signed in, the user's own cloud library beside it.
-  Future<String?> exportLibrary({ExportProgress? onProgress}) =>
-      _askWhereThenExport(
-        buildLibraryBackupFileName(DateTime.now()),
-        () => buildLibraryExportDirectoryForTest(onProgress: onProgress),
-        onProgress,
-      );
+  Future<String?> exportLibrary({ExportProgress? onProgress}) {
+    final accountAtPress = _signedInAccount();
+    return _askWhereThenExport(
+      buildLibraryBackupFileName(DateTime.now()),
+      () {
+        if (accountAtPress != null && _signedInAccount() != accountAtPress) {
+          throw LibraryExportIncomplete.cloudChanged(ref.read(l10nProvider));
+        }
+        return buildLibraryExportDirectoryForTest(onProgress: onProgress);
+      },
+      onProgress,
+    );
+  }
+
+  String? _signedInAccount() {
+    final AppAuthState auth = ref.read(authProvider);
+    return auth.isAuthenticated ? auth.user?.id ?? '' : null;
+  }
 
   Future<String?> _askWhereThenExport(
     String fileName,

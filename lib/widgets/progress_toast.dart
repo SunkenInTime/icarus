@@ -22,7 +22,7 @@ class ProgressToastState {
 
 ToastificationItem showProgressToast(
     ValueListenable<ProgressToastState> state) {
-  return toastification.showCustom(
+  final toast = toastification.showCustom(
     autoCloseDuration: null,
     alignment: Alignment.bottomCenter,
     builder: (context, holder) {
@@ -107,6 +107,8 @@ ToastificationItem showProgressToast(
       );
     },
   );
+  WidgetsBinding.instance.scheduleFrame();
+  return toast;
 }
 
 class _Bar extends StatelessWidget {
