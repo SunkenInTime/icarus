@@ -562,6 +562,7 @@ final class ServerDrawSource implements EditorDrawSource {
     _pageWatch.show(null);
     final opening = _firstRead != null;
     if (!opening && state.error is! StrategyAccessLost) {
+      _dropRefreshStillOut();
       _shellWatch.show(_activeStrategyPublicId);
       _watchShownPage();
       if (state.valueOrNull != null) return;
@@ -930,6 +931,8 @@ final class ServerDrawSource implements EditorDrawSource {
   }
 
   void _dropPageReadStillOut() => _pageEpoch += 1;
+
+  void _dropRefreshStillOut() => _readEpoch += 1;
 
   void _watchSaid(String source, String what, Object? error) {
     if (error == null) {

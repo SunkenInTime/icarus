@@ -1196,6 +1196,34 @@ void main() {
             isA<Listening<String>>());
       });
 
+      test(
+          'after a sign-in incident clears, though a read from before it '
+          'fails late', () async {
+        final repository = _Repository()..pageIds = ['a', 'b'];
+        final container = await openOn(repository, 'a');
+        final auth =
+            container.read(authProvider.notifier) as _ReadyAuthProvider;
+        final readFromBefore = repository.staleShellGate = Completer<void>();
+        final refreshed =
+            container.read(remoteEditorSnapshotProvider.notifier).refresh();
+        await _settle();
+        auth.startIncident();
+        auth.clearIncident();
+        await _until(() => repository.pageStreams['a']?.hasListener ?? false);
+        teammateChanges(repository, 'a');
+        await _settle();
+        readFromBefore.completeError(const ConvexFunctionException(
+          code: ConvexErrorCode.forbidden,
+          rawCode: 'FORBIDDEN',
+          message: 'Forbidden',
+        ));
+        await refreshed;
+        await _settle();
+
+        expect(container.read(remoteEditorSnapshotProvider).hasError, isFalse);
+        expect(imagesOnCanvas(container), contains('added-by-a-teammate'));
+      });
+
       test('and a teammate\'s new name for the strategy the title', () async {
         final repository = _Repository()..pageIds = ['a', 'b'];
         final container = await openOn(repository, 'a');
