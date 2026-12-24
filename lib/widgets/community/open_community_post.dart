@@ -6,6 +6,7 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/community_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
+import 'package:icarus/providers/signing_out_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/strategy/open_seen.dart';
 import 'package:icarus/strategy_view.dart';
@@ -47,6 +48,9 @@ Future<void> openCommunityPostFromCard(
       backgroundColor: Settings.tacticalVioletTheme.secondary,
     );
     return;
+  }
+  if (ref.context.mounted && ref.read(signingOutProvider)) {
+    await ref.read(signingOutProvider.notifier).over;
   }
   // The card left the screen while its post was read: a filter changed.
   if (!ref.context.mounted) return;

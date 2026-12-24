@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/services/video_export/mp4_muxer.dart';
+import 'package:icarus/services/video_export/partial_video_file.dart';
 import 'package:icarus/services/video_export/quicktime_animation_encoder.dart';
 import 'package:icarus/services/video_export/video_export_errors.dart';
 import 'package:icarus/services/video_export/video_frame_sink.dart';
@@ -94,27 +95,20 @@ class QuickTimeAnimationSink implements VideoFrameSink {
       return video;
     }
     final partial = File('$path.icarus-partial.mov');
-    Future<void> removePartial() async {
-      try {
-        if (await partial.exists()) await partial.delete();
-      } on Object {
-      }
-    }
-
     try {
       await partial.writeAsBytes(video, flush: true);
     } on Object catch (error) {
-      await removePartial();
+      await deletePartialVideo(partial);
       throw VideoExportException(l10n.videoExportWriteFailed('$error'));
     }
     if (_cancelled) {
-      await removePartial();
+      await deletePartialVideo(partial);
       throw VideoExportCancelled();
     }
     try {
       await partial.rename(path);
     } on Object catch (error) {
-      await removePartial();
+      await deletePartialVideo(partial);
       throw VideoExportException(l10n.videoExportWriteFailed('$error'));
     }
     onProgress?.call(1);

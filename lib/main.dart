@@ -322,7 +322,7 @@ Future<void> main(List<String> args) async {
             HiveStoreLaunch.defaultWindowsSingleInstanceId,
         openedAgain: (args) {
           _startup.openedAgain();
-          publishSecondInstanceArgs(args);
+          secondInstanceArgs.publish(args);
         },
       );
 
@@ -476,8 +476,9 @@ Future<void> main(List<String> args) async {
         _startup.step('window');
         await initializeIcarusDesktopWindow(_windowTitle);
       }
-      final opensFileOrLink =
-          launch.fileOpenArgs.isNotEmpty || _bufferedDeepLinks.isNotEmpty;
+      final opensFileOrLink = launch.fileOpenArgs.isNotEmpty ||
+          _bufferedDeepLinks.isNotEmpty ||
+          secondInstanceArgs.areWaiting;
       appProviderContainer.read(launchOpensFileOrLinkProvider.notifier).state =
           opensFileOrLink;
       final intro = LaunchIntro.choose(
@@ -759,7 +760,6 @@ class MyApp extends ConsumerStatefulWidget {
 }
 
 class _MyAppState extends ConsumerState<MyApp> {
-  StreamSubscription<List<String>>? _secondInstanceSub;
   StreamSubscription<Uri>? _deepLinkSub;
   final Set<String> _processedDeepLinks = <String>{};
   late final DiscordPresenceWorker _discordPresence;
@@ -955,8 +955,6 @@ class _MyAppState extends ConsumerState<MyApp> {
         );
       }
 
-      if (widget.data.isEmpty) return;
-
       for (final argument in widget.data) {
         AppErrorReporter.reportInfo(
           'Startup argument: ${redactLaunchArgument(argument)}',
@@ -964,18 +962,16 @@ class _MyAppState extends ConsumerState<MyApp> {
         );
       }
       _handleIncomingArguments(widget.data, source: 'startup_args');
-    });
 
-    _secondInstanceSub = secondInstanceArgsController.stream.listen((args) {
-      if (args.isEmpty) return;
-
-      for (final argument in args) {
-        AppErrorReporter.reportInfo(
-          'Second-instance argument: ${redactLaunchArgument(argument)}',
-          source: 'main.secondInstanceArgs',
-        );
-      }
-      _handleIncomingArguments(args, source: 'second_instance');
+      secondInstanceArgs.openWith((args) {
+        for (final argument in args) {
+          AppErrorReporter.reportInfo(
+            'Second-instance argument: ${redactLaunchArgument(argument)}',
+            source: 'main.secondInstanceArgs',
+          );
+        }
+        _handleIncomingArguments(args, source: 'second_instance');
+      });
     });
 
     _deepLinkSub = _deepLinkUriController.stream.listen(
@@ -993,7 +989,7 @@ class _MyAppState extends ConsumerState<MyApp> {
 
   @override
   void dispose() {
-    _secondInstanceSub?.cancel();
+    secondInstanceArgs.stopOpening();
     _deepLinkSub?.cancel();
     _hasDeepLinkListener = false;
     _discordSyncDebounce?.cancel();

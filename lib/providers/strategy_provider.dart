@@ -51,6 +51,7 @@ import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/drawn_cloud_pages_provider.dart';
 import 'package:icarus/providers/collab/editor_subscriptions_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
+import 'package:icarus/providers/signing_out_provider.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
@@ -448,6 +449,7 @@ class StrategyProvider extends Notifier<StrategyState> {
     void Function()? whenShown,
   }) async {
     if (!asked.isNow(_seen)) return const GaveWay();
+    if (ref.read(signingOutProvider)) return const GaveWay();
     // A cloud copy still being built by a move from this device is the
     // mover's: an edit made in it would be lost if the move fails.
     if (ref.read(movingToCloudProvider).contains(strategyID)) {
@@ -736,6 +738,41 @@ class StrategyProvider extends Notifier<StrategyState> {
       ref.read(cloudMediaUploadQueueProvider.notifier).setActiveStrategy(null),
     );
     return Changed(_seen);
+  }
+
+  Future<void> closeCloudForSignOut() async {
+    final openingCloud =
+        ref.read(strategyOpeningProvider)?.source == StrategySource.cloud;
+    if (state.source != StrategySource.cloud && !openingCloud) return;
+    if (state
+        case StrategyState(
+          source: StrategySource.local,
+          id: final localTheCloudOpenLetGoOf,
+        )) {
+      try {
+        final reopened = await openLocal(
+          localTheCloudOpenLetGoOf,
+          pageId: ref.read(strategyPageSessionProvider).activePageId,
+          asked: _seen,
+        );
+        if (reopened is! Missing) return;
+      } catch (error, stackTrace) {
+        AppErrorReporter.reportWarning(
+          'Going back to the local strategy before signing out failed.',
+          source: 'StrategyProvider.closeCloudForSignOut',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    switch (closeStrategy(asked: _seen)) {
+      case Changed():
+        break;
+      case GaveWay():
+        throw StateError(
+          'The open cloud strategy was not closed before signing out.',
+        );
+    }
   }
 
   Future<void> setActivePage(String pageID) async {
@@ -1384,15 +1421,10 @@ class StrategyProvider extends Notifier<StrategyState> {
     return false;
   }
 
-  bool _cloudCannotAnswer() {
-    try {
-      return state.source != StrategySource.cloud ||
-          ref.read(cloudOfflineProvider) ||
-          !ref.read(convexConnectionSnapshotProvider);
-    } catch (_) {
-      return false;
-    }
-  }
+  bool _cloudCannotAnswer() =>
+      state.source != StrategySource.cloud ||
+      ref.read(cloudOfflineProvider) ||
+      !ref.read(convexConnectionSnapshotProvider);
 
   Future<EditGate> renamePage(String pageId, String newName) async {
     final trimmed = newName.trim();

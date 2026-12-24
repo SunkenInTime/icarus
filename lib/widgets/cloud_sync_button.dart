@@ -468,6 +468,8 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         onDiscardPageBack: _discardPageBack,
         onDiscardSetAside: _discardSetAside,
         givesUp: givesUp,
+        canDuplicate: activeStrategyId != null &&
+            ref.watch(openedMayDuplicateProvider(activeStrategyId)),
         onDiscardViewOnly: _discardViewOnly,
         offer: keepOfferOf(
           _choice ?? KeepChoice(conflictRows),
@@ -662,6 +664,7 @@ class _SyncStatusPopover extends StatelessWidget {
     required this.onDiscardPageBack,
     required this.onDiscardSetAside,
     required this.givesUp,
+    required this.canDuplicate,
     required this.onDiscardViewOnly,
     required this.offer,
     required this.onKeep,
@@ -690,6 +693,7 @@ class _SyncStatusPopover extends StatelessWidget {
   final Future<void> Function(int pageBack) onDiscardPageBack;
   final Future<void> Function(int setAside) onDiscardSetAside;
   final int? givesUp;
+  final bool canDuplicate;
   final Future<void> Function(int givesUp) onDiscardViewOnly;
   final KeepOffer offer;
   final Future<void> Function(List<ConflictRow> rows) onKeep;
@@ -735,6 +739,7 @@ class _SyncStatusPopover extends StatelessWidget {
                 offered: offer.kinds,
                 givesUp: heldActionsOf(held, givesUp: givesUp)
                     .contains(HeldAction.discardViewOnly),
+                canDuplicate: canDuplicate,
               ),
               if (held.containsKey(HeldFor.conflict) &&
                   held.containsKey(HeldFor.unsentConflict))

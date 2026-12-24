@@ -259,6 +259,7 @@ void main() {
           strategyCount: 0,
           mapPeeks: const [],
           agentTypes: const [],
+          newestEditAt: null,
         );
 
     Future<String?> folderOfCapture(String openFolder, String role) async {

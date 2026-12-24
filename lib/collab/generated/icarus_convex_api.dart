@@ -48,10 +48,9 @@ final class ConvexQuery<T> {
       () => transport.subscribeTogether([
         for (final query in watched) (query._name, query._args),
       ]),
-      (values) => [
-        for (final (index, value) in values.indexed)
-          watched[index]._decode(value),
-      ],
+      reusingUnchanged(
+        (ConvexValue value, index) => watched[index]._decode(value),
+      ),
     );
   }
 }
@@ -81,10 +80,9 @@ final class StampedConvexQuery<T> {
       transport.subscribeTogetherStamped([
         for (final query in watched) (query._name, query._args),
       ]),
-      (values) => [
-        for (final (index, value) in values.indexed)
-          watched[index]._decode(value),
-      ],
+      reusingUnchanged(
+        (ConvexValue value, index) => watched[index]._decode(value),
+      ),
     );
   }
 }
@@ -905,6 +903,7 @@ abstract interface class FoldersModule {
     ConvexOptional<String> withinFolderPublicId = const ConvexOptional.absent(),
   });
   ConvexQuery<List<FoldersListTreeResultItem>> listTree({
+    ConvexOptional<bool> includeNewestEditAt = const ConvexOptional.absent(),
     ConvexOptional<FoldersListTreeArgsScope> scope =
         const ConvexOptional.absent(),
   });
@@ -1039,10 +1038,14 @@ final class _FoldersModule implements FoldersModule {
 
   @override
   ConvexQuery<List<FoldersListTreeResultItem>> listTree({
+    ConvexOptional<bool> includeNewestEditAt = const ConvexOptional.absent(),
     ConvexOptional<FoldersListTreeArgsScope> scope =
         const ConvexOptional.absent(),
   }) {
-    final args = encodeFoldersListTreeArgs(scope: scope);
+    final args = encodeFoldersListTreeArgs(
+      includeNewestEditAt: includeNewestEditAt,
+      scope: scope,
+    );
     return ConvexQuery(
       transport: _transport,
       name: 'folders:listTree',

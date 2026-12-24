@@ -405,6 +405,7 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
               context.l10n,
               ref.read(storeAccountWorkProvider),
               strategyId,
+              canDuplicate: ref.read(openedMayDuplicateProvider(strategyId)),
             )
           : null;
       final strategies = ref.read(strategyProvider.notifier);

@@ -120,13 +120,24 @@ void main() {
     expect(store.keptStrategyIds(_scope), {'mine'});
   });
 
-  _testOnFakeClock('an unanswered read stops the walk until the next connection', () async {
-    repository.owned = {'one', 'two'};
+  _testOnFakeClock(
+      'a read that times out, while the cloud stays connected, does not stop '
+      'the strategies after it from being kept offline', () async {
+    repository.owned = {'one', 'two', 'three'};
+    repository.failingReads['two'] = TimeoutException('no answer');
+    start();
+    await _settle();
+    expect(repository.fullReads, ['one', 'two', 'three']);
+    expect(store.keptStrategyIds(_scope), {'one', 'three'});
+  });
+
+  _testOnFakeClock('three reads in a row that time out, still connected, stop the walk',
+      () async {
+    repository.owned = {'one', 'two', 'three', 'four', 'five'};
     repository.unanswered = true;
     start();
     await _settle();
-    expect(repository.fullReads, ['one']);
-    expect(store.keptStrategyIds(_scope), isEmpty);
+    expect(repository.fullReads, ['one', 'two', 'three']);
   });
 
   _testOnFakeClock(
@@ -399,13 +410,18 @@ void main() {
       () async {
     repository.owned = {'one', 'two'};
     repository.unanswered = true;
+    final gate = Completer<void>();
+    repository.fullReadGate = gate;
     final container = start();
+    await _settle(pause: false);
+    container.read(_connected.notifier).state = false;
+    gate.complete();
     await _settle();
     expect(repository.fullReads, ['one']);
+    expect(store.keptStrategyIds(_scope), isEmpty);
 
     repository.unanswered = false;
-    container.read(_connected.notifier).state = false;
-    await _settle(pause: false);
+    repository.fullReadGate = null;
     container.read(_connected.notifier).state = true;
     await _settle();
     await _settle();
@@ -708,6 +724,7 @@ CloudFolderEntry _folder() => (
       strategyCount: 1,
       mapPeeks: const [],
       agentTypes: const [],
+      newestEditAt: null,
     );
 
 class _RecordingMediaCache extends CloudMediaCacheNotifier {

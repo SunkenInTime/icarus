@@ -59,7 +59,9 @@ import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:icarus/widgets/store_sync_words.dart';
 import 'package:icarus_library/icarus_library.dart'
     show
+        BaseArrived,
         CommitRefusal,
+        ConfirmedTrashedPage,
         BatchRefusal,
         Committed,
         CouldNotRead,
@@ -68,6 +70,7 @@ import 'package:icarus_library/icarus_library.dart'
         LineupGroupPayload,
         LineupGroupRow,
         ElementRow,
+        HeaderRead,
         LibraryStore,
         LiveElement,
         MemoryStorage,
@@ -78,6 +81,7 @@ import 'package:icarus_library/icarus_library.dart'
         Standing,
         StorageExisted,
         StrategyRowSet,
+        TrashKnown,
         standingOf,
         strategyArea;
 import 'package:icarus_library/icarus_library.dart' as store
@@ -86,7 +90,10 @@ import 'package:icarus_library/icarus_library.dart' as store
         ElementAddOp,
         ElementPatchOp,
         LineupGroupPatchOp,
-        StrategyPatchOp;
+        PageDeleteOp,
+        PageRow,
+        StrategyPatchOp,
+        TrashedPage;
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 import '../opens_now_support.dart';
@@ -119,6 +126,13 @@ final class _TwoStrategiesServer extends LivePageServer {
 
   Stamped<ConvexValue> _answerFor(String subject, ConvexObject args) {
     final strategy = args.value['strategyPublicId']!.toDart()! as String;
+    if (world.server.rows[strategyId]!.page(subject)
+        is store.TrashedPage) {
+      return StampedError(
+        const ConvexTransportError(rawCode: 'NOT_FOUND', message: 'not found'),
+        stampOf(world.server.stamp()),
+      );
+    }
     return switch (answerOf(subject)) {
       StampedValue(:final value, :final stamp) when strategy != strategyId =>
         StampedValue(
@@ -351,6 +365,7 @@ final class _Editor {
     MemoryDurableStrategyOutboxStore? outboxStore,
     StrategyOpQueueNotifier Function()? oldOutbox,
     StateProvider<bool>? offline,
+    List<String>? switchNotices,
   }) {
     TestWidgetsFlutterBinding.ensureInitialized();
     final server = _TwoStrategiesServer(world);
@@ -392,6 +407,8 @@ final class _Editor {
       if (libraryReady)
         libraryStoreProvider.overrideWith(() => _WorldLibrary(world.store)),
       if (oldOutbox != null) strategyOpQueueProvider.overrideWith(oldOutbox),
+      if (switchNotices != null)
+        pageSwitchNoticeProvider.overrideWithValue(switchNotices.add),
     ]);
     container.read(storeLiveResultsProvider).attach(world.sender);
     final mover = container.read(oldWorkMoverProvider);
@@ -1744,6 +1761,128 @@ void main() {
     });
   });
 
+  group('a teammate deletes the page while a move on it waits for the store', () {
+    void teammateDeletesShownPage(World world) {
+      world.server.teammate(
+        strategyId,
+        store.PageDeleteOp(
+          opId: 'teammate-deletes-shown',
+          pagePublicId: pageId,
+          expectedStrategyRevision:
+              world.server.rows[strategyId]!.strategy.revision,
+        ),
+      );
+      final listed = world.server.headerOf(strategyId);
+      unawaited(world.store.record(servedAccount, strategyId, [
+        BaseArrived(
+          HeaderRead(
+            strategy: listed.strategy,
+            pages: listed.pages,
+            settings: listed.settings,
+            role: listed.role,
+            trash: TrashKnown([
+              switch (store.PageRow.decode({
+                ...world.server.rows[strategyId]!.page(pageId)!.toJson()!
+                    as Map<String, Object?>,
+                'deletedAt': DateTime.now().millisecondsSinceEpoch,
+                'deletedBy': {'name': 'Jules'},
+              })) {
+                Read(value: final ConfirmedTrashedPage page) => page,
+                final other => throw StateError('$other'),
+              },
+            ]),
+          ),
+          session: world.cloud().queue.session.number,
+          point: world.server.stamp(),
+        ),
+      ]));
+    }
+
+    _Editor moveAsThePageGoes(World world, {bool demoted = false}) {
+      world.secondPageOnServer();
+      final editor = _Editor.over(world, libraryReady: true);
+      expect(editor.open(), isTrue);
+      expect(editor.shownPage, pageId);
+      final busy = Completer<void>();
+      unawaited(editor.container
+          .read(storeOwnedProvider.notifier)
+          .inTurn(() => busy.future));
+      editor.container
+          .read(agentProvider.notifier)
+          .updatePosition(const Offset(300, 400), 'a1');
+      world.async.flushMicrotasks();
+      if (demoted) world.server.roles[strategyId] = StoreReadRole.viewer;
+      teammateDeletesShownPage(world);
+      world.async.flushMicrotasks();
+      busy.complete();
+      world.settle(const Duration(seconds: 30));
+      return editor;
+    }
+
+    for (final demoted in [false, true]) {
+      test(
+          'the player${demoted ? ', made a viewer too,' : ''} is told, and '
+          'discarding shows a page that is left with nothing unsaved', () {
+        inWorld((world) {
+          final editor = moveAsThePageGoes(world, demoted: demoted);
+          final session =
+              editor.container.read(strategyPageSessionProvider.notifier);
+          expect(
+            editor.container
+                .read(strategyPageSessionProvider)
+                .deletedPage
+                ?.pageId,
+            pageId,
+          );
+          expect(editor.agentAt('a1'), const Offset(300, 400));
+
+          bool? left;
+          session.leaveDeletedPage().then((value) => left = value);
+          world.settle(const Duration(seconds: 30));
+
+          expect(left, isTrue);
+          expect(editor.shownPage, 'p2');
+          expect(editor.container.read(strategyPageSessionProvider).deletedPage,
+              isNull);
+          expect(editor.container.read(storeSyncFaceProvider),
+              const AllOnServer());
+          expect(closingTabLosesEdits(editor.container), isFalse);
+          editor.dispose();
+        });
+      });
+    }
+
+    test('restoring the page saves the move', () {
+      inWorld((world) {
+        final editor = moveAsThePageGoes(world);
+        RestoreResult? restored;
+        editor.container
+            .read(strategyPageSessionProvider.notifier)
+            .restoreDeletedPage()
+            .then((value) => restored = value);
+        world.settle();
+        editor.server
+          ..push(theList)
+          ..push(pageId);
+        world.settle(const Duration(seconds: 30));
+
+        expect(restored, isA<RestoreQueued>());
+        expect(editor.shownPage, pageId);
+        expect(editor.container.read(strategyPageSessionProvider).deletedPage,
+            isNull);
+        expect(editor.agentAt('a1'), const Offset(300, 400));
+        final onServer = world.server.rows[strategyId]!.element('a1')!
+            as LiveElement;
+        expect(onServer.pagePublicId, pageId);
+        expect(onServer.payload.data.toJson()['position'],
+            {'dx': 300.0, 'dy': 400.0});
+        expect(editor.container.read(storeSyncFaceProvider),
+            const AllOnServer());
+        editor.dispose();
+      });
+    });
+  });
+
   group('the canvas of a store-owned strategy is the store\'s', () {
     test(
         'it draws the store\'s page, work only the store holds included, '
@@ -2604,6 +2743,9 @@ void main() {
   });
 
   group('a strategy whose stored rows disagree with its queue', () {
+    final switchNotices = <String>[];
+    setUp(switchNotices.clear);
+
     void withADamagedFirstPage(
         void Function(World world, _Editor editor, MemoryStorage disk) body) {
       final storage = MemoryStorage();
@@ -2625,7 +2767,11 @@ void main() {
           '{"broken":true}';
       final disk = MemoryStorage(contents);
       inWorld((world) {
-        final editor = _Editor.over(world, libraryReady: true);
+        final editor = _Editor.over(
+          world,
+          libraryReady: true,
+          switchNotices: switchNotices,
+        );
         world.openInEditor(strategyId);
         Object? opened;
         editor.strategies
@@ -2669,6 +2815,10 @@ void main() {
         'no more edits, and says so again when it won\'t reopen', () {
       withADamagedFirstPage((world, editor, disk) {
         editor.switchTo(pageId);
+        expect(
+          switchNotices.single,
+          contains('stopped syncing on this computer'),
+        );
         final face = HeldForYou(const {HeldFor.stoppedHere: 0});
         expectStopped(editor, face);
         editor.close();
@@ -2678,8 +2828,33 @@ void main() {
             lookupAppLocalizations(const Locale('en')),
             editor.container.read(storeAccountWorkProvider),
             strategyId,
+            canDuplicate:
+                editor.container.read(openedMayDuplicateProvider(strategyId)),
           ),
-          contains('stopped syncing on this computer'),
+          allOf(
+            contains('stopped syncing on this computer'),
+            contains('duplicate it in your library'),
+          ),
+        );
+      });
+    });
+
+    test(
+        'says so to a player who can only view it by now, and does not offer '
+        'them Duplicate', () {
+      withADamagedFirstPage((world, editor, disk) {
+        editor.switchTo(pageId);
+        editor.close();
+        world.server.roles[strategyId] = StoreReadRole.viewer;
+        expect(editor.open(), isTrue);
+        expect(editor.owned, isNull);
+        expect(
+          editor.container.read(storeSyncFaceProvider),
+          HeldForYou(const {HeldFor.stoppedHere: 0}),
+        );
+        expect(
+          editor.container.read(openedMayDuplicateProvider(strategyId)),
+          isFalse,
         );
       });
     });

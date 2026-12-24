@@ -31,8 +31,8 @@ enum ConvexAuthStatus {
   ready,
 
   /// Signed in, but the cloud can't be reached (no network, or the server
-  /// is down). The session itself is fine: setup retries by itself, and the
-  /// library shows what this computer kept of the cloud.
+  /// is down). The session itself is fine: setup retries by itself, and on
+  /// desktop the library shows what this computer kept of the cloud.
   offline,
   incident,
 }
@@ -865,8 +865,7 @@ class AuthProvider extends Notifier<AppAuthState> {
     // again by itself. Setting up is out of reach, so it is offline and
     // retries; a session already offline stays so; any other state is left
     // as it is. Only a real refusal is an incident.
-    if (!kIsWeb &&
-        _supabaseApi.currentSession?.user.id != null &&
+    if (_supabaseApi.currentSession?.user.id != null &&
         (error is AuthRetryableFetchException || error is TimeoutException)) {
       _supabaseUnreachable = true;
       if (state.convexAuthStatus == ConvexAuthStatus.configuring) {
@@ -1505,9 +1504,8 @@ class AuthProvider extends Notifier<AppAuthState> {
           } catch (error, stackTrace) {
             // The expiring token goes to Convex anyway, and Convex will
             // refuse it once it has expired.
-            if (!kIsWeb &&
-                (error is AuthRetryableFetchException ||
-                    error is TimeoutException)) {
+            if (error is AuthRetryableFetchException ||
+                error is TimeoutException) {
               _supabaseUnreachable = true;
             }
             AppErrorReporter.reportWarning(
@@ -1928,14 +1926,11 @@ class AuthProvider extends Notifier<AppAuthState> {
         return;
       }
 
-      // Desktop only: the web app needs the network to load at all, so a
-      // failed setup there stays the incident it always was.
       // Judged by where the session is now, not where it was when this
       // setup began: the session may have gone offline meanwhile (Supabase
       // unreachable), and then a timeout is more of the same.
       final offlineNow = state.convexAuthStatus == ConvexAuthStatus.offline;
-      final offlineFailure = !kIsWeb &&
-          _supabaseApi.currentSession?.user.id != null &&
+      final offlineFailure = _supabaseApi.currentSession?.user.id != null &&
           (_isOfflineFailure(error) ||
               (offlineNow &&
                   error is TimeoutException &&

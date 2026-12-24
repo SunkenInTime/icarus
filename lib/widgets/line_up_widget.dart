@@ -25,6 +25,7 @@ class LineUpOriginAgentWidget extends ConsumerWidget {
     Key? key,
     required this.origin,
     this.interactive = true,
+    this.forcedAgentSize,
     this.onMove,
     this.onMoveEnd,
   }) : super(key: key ?? ValueKey('lineup-agent-widget-${origin.id}'));
@@ -34,6 +35,8 @@ class LineUpOriginAgentWidget extends ConsumerWidget {
   /// False for the full-opacity copy the placer draws over the dimmed map
   /// while this origin is pinned; the real one underneath keeps the hitbox.
   final bool interactive;
+
+  final double? forcedAgentSize;
 
   /// Set only while placement editing moves this origin: the marker follows
   /// the pointer itself, with no drag image, and reports each move. Placed
@@ -45,7 +48,8 @@ class LineUpOriginAgentWidget extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final coordinateSystem = CoordinateSystem.instance;
-    final agentSize = ref.watch(strategySettingsProvider).agentSize;
+    final agentSize =
+        forcedAgentSize ?? ref.watch(strategySettingsProvider).agentSize;
     final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
     final agentScreen = screenPositionForWidget(
       widget: origin.agent,
@@ -68,6 +72,7 @@ class LineUpOriginAgentWidget extends ConsumerWidget {
         weapon: origin.agent.weapon,
         id: origin.agent.id,
         isInteractive: interactive,
+        forcedAgentSize: forcedAgentSize,
       ),
     );
     final canEdit = ref.watch(
@@ -104,6 +109,7 @@ class LineUpLandingAbilityWidget extends ConsumerWidget {
     Key? key,
     required this.landing,
     this.interactive = true,
+    this.forcedAbilitySize,
     this.onMove,
     this.onMoveEnd,
   }) : super(key: key ?? ValueKey('lineup-ability-widget-${landing.id}'));
@@ -113,6 +119,8 @@ class LineUpLandingAbilityWidget extends ConsumerWidget {
   /// False for the full-opacity copy the placer draws over the dimmed map
   /// while this landing is pinned; the real one underneath keeps the hitbox.
   final bool interactive;
+
+  final double? forcedAbilitySize;
 
   /// Set only while placement editing moves this landing: the marker follows
   /// the pointer itself, with no drag image, and reports each move. Placed
@@ -129,7 +137,8 @@ class LineUpLandingAbilityWidget extends ConsumerWidget {
     );
     final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
     final mapScale = Maps.mapScale[currentMap] ?? 1.0;
-    final abilitySize = ref.watch(strategySettingsProvider).abilitySize;
+    final abilitySize =
+        forcedAbilitySize ?? ref.watch(strategySettingsProvider).abilitySize;
     final ability = landing.ability;
     final abilityScreen = screenPositionForWidget(
       widget: ability,
@@ -172,6 +181,7 @@ class LineUpLandingAbilityWidget extends ConsumerWidget {
         visualState: ability.visualState,
         watchMouse: interactive && !isFeedback,
         contextMenuItems: isFeedback ? null : contextMenuItems,
+        forcedAbilitySize: forcedAbilitySize,
       );
       final outlined = EditorItemOutline(child: art);
       if (!shouldRotate) return outlined;

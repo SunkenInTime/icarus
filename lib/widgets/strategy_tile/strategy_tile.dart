@@ -612,6 +612,7 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
               context.l10n,
               ref.read(storeAccountWorkProvider),
               _strategyId,
+              canDuplicate: widget.canDuplicate,
             ) ??
             context.l10n.syncStatusStrategyNeedsConnection,
         // Not an error: the neutral surface, as for other offline refusals.

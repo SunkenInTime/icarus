@@ -78,20 +78,20 @@
           "budget": 7
         },
         "readBytes": {
-          "today": 142803,
-          "budget": 178504
+          "today": 142962,
+          "budget": 178703
         },
         "writeBytes": {
           "today": 0,
           "budget": 0
         },
         "sentBytes": {
-          "today": 87,
-          "budget": 109
+          "today": 114,
+          "budget": 143
         },
         "returnBytes": {
-          "today": 19801,
-          "budget": 24752
+          "today": 20452,
+          "budget": 25565
         },
         "queryReruns": {
           "today": 0,

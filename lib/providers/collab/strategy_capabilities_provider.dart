@@ -91,6 +91,14 @@ final currentStrategyCapabilitiesProvider = Provider<StrategyCapabilities>(
   },
 );
 
+final openedMayDuplicateProvider = Provider.autoDispose.family<bool, String>(
+  (ref, strategyId) {
+    final header = ref.watch(remoteEditorSnapshotProvider).valueOrNull?.header;
+    return header?.publicId == strategyId &&
+        StrategyCapabilities.fromCloudRole(header?.role).canDuplicateStrategy;
+  },
+);
+
 EditGate editGateOf(
   ProviderContainer container, {
   required bool Function(StrategyCapabilities capabilities) allows,

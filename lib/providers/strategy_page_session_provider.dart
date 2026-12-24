@@ -31,7 +31,6 @@ import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/unshown_cloud_content_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
-import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/drawn_cloud_pages_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
@@ -155,6 +154,13 @@ class StrategyPageSessionState {
 /// started while it waited.
 enum _PageSwitch { switched, stayed, superseded }
 
+final pageSwitchNoticeProvider = Provider<void Function(String message)>(
+  (ref) => (message) => Settings.showToast(
+        message: message,
+        backgroundColor: Settings.tacticalVioletTheme.destructive,
+      ),
+);
+
 final strategyPageSessionProvider =
     NotifierProvider<StrategyPageSessionNotifier, StrategyPageSessionState>(
   StrategyPageSessionNotifier.new,
@@ -232,19 +238,17 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       },
     );
 
-    if (meshDecodesOffTheMainThread) {
-      listenSelf((previous, next) {
-        if (next.availablePageIds.length >= 2 &&
-            (previous?.availablePageIds.length ?? 0) < 2) {
-          _loadMovementMeshAfterThisFrame();
-        }
-      });
-      ref.listen(mapProvider.select((map) => map.currentMap), (_, __) {
-        if (state.availablePageIds.length >= 2) {
-          _loadMovementMeshAfterThisFrame();
-        }
-      });
-    }
+    listenSelf((previous, next) {
+      if (next.availablePageIds.length >= 2 &&
+          (previous?.availablePageIds.length ?? 0) < 2) {
+        _loadMovementMeshAfterThisFrame();
+      }
+    });
+    ref.listen(mapProvider.select((map) => map.currentMap), (_, __) {
+      if (state.availablePageIds.length >= 2) {
+        _loadMovementMeshAfterThisFrame();
+      }
+    });
 
     ref.listen<StrategySaveState>(strategySaveStateProvider, (_, __) {
       _resumePendingRemoteReapplyIfPossible();
@@ -496,7 +500,11 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
 
       final entries = _diffToTransitions(previous, _snapshotAllPlaced());
       final doorsMove = !setEquals(previousDoors, _changedDoors());
-      if (entries.isEmpty && !fadeInDrawings && !doorsMove) {
+      final endSettings = ref.read(strategySettingsProvider);
+      final lineUpsResize = !ref.read(lineUpProvider).graph.isEmpty &&
+          (startSettings.agentSize != endSettings.agentSize ||
+              startSettings.abilitySize != endSettings.abilitySize);
+      if (entries.isEmpty && !fadeInDrawings && !doorsMove && !lineUpsResize) {
         transitionNotifier.complete();
         state = state.copyWith(transitionState: PageTransitionState.idle);
         _resumePendingRemoteReapplyIfPossible();
@@ -517,7 +525,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
               .valueOrNull
           : null;
 
-      final endSettings = ref.read(strategySettingsProvider);
       final agentPaths = AgentTransitionPathPlanner.plan(
         entries: entries,
         navigation: transitionNavigation,
@@ -975,14 +982,8 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         : ref.read(l10nProvider).strategyMsgPageUnreachable(name));
   }
 
-  void _showToast(String message) {
-    try {
-      Settings.showToast(
-        message: message,
-        backgroundColor: Settings.tacticalVioletTheme.destructive,
-      );
-    } catch (error) {}
-  }
+  void _showToast(String message) =>
+      ref.read(pageSwitchNoticeProvider)(message);
 
   /// Reads the page an open starts on and puts it on the canvas. A step of
   /// the open [attempt] belongs to, so it stops like one (see [OpenAttempt]).
@@ -1193,11 +1194,11 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   }
 
   /// Whether the canvas is on a page a teammate deleted, holding work the
-  /// server never got. That work can never be sent, so waiting for it would
-  /// wait forever and replacing the page would drop it unseen: the user is
-  /// told first ([StrategyPageSessionState.deletedPage]). Checked before the
-  /// canvas leaves the page, and while a replace of it waits. With nothing
-  /// unsent, the unsaved mark its edits left is stale and is dropped.
+  /// server never got, queued or only on the canvas. It can never be sent:
+  /// waiting for it would wait forever and replacing the page would drop it
+  /// unseen, so the user is told first ([StrategyPageSessionState.deletedPage]).
+  /// Checked before the canvas leaves the page, and while a replace of it
+  /// waits. With nothing unsent, the unsaved mark is stale and is dropped.
   bool _deletedPageHoldsWork() {
     if (state.deletedPage != null) return true;
     final pageId = state.activePageId;
@@ -1212,8 +1213,12 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         _lastHydratedRemotePageKey?.pageId != pageId) {
       return false;
     }
-    if (ref.read(strategySaveStateProvider).storeOwned != null) {
+    if (ref.read(strategySaveStateProvider).storeOwned case final owned?) {
+      final onlyOnCanvas = owned.canvasAheadOfStore &&
+          ref.read(storeOwnedProvider)?.account != null;
       switch (ref.read(storeWorkPagesProvider)) {
+        case _ when onlyOnCanvas:
+          break;
         case AsyncData(:final value)
             when value != null && !value.contains(pageId):
           return false;
@@ -1264,10 +1269,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       _ => true,
     };
     if (!withdrawn || state.deletedPage != deleted) return false;
-    // Images only that work placed have nothing left to show them.
-    unawaited(ref
-        .read(cloudMediaUploadQueueProvider.notifier)
-        .recheckAfterDiscardedWork(strategyId));
     // A read that failed earlier would otherwise fail every retry.
     final remote = ref.read(remoteEditorSnapshotProvider.notifier);
     await remote.refresh();
@@ -1280,6 +1281,8 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     // deleted page must not stay editable while it waits. If the page is
     // back (restored meanwhile), this is its server copy, without the
     // discarded work.
+    final saveState = ref.read(strategySaveStateProvider.notifier);
+    final marksBefore = saveState.dirtyMarks;
     try {
       await remote.setActivePage(target);
       final source = _resolvePageSource(strategyId);
@@ -1300,9 +1303,17 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       );
       return false;
     }
-    ref.read(strategySaveStateProvider.notifier).clearStaleCloudMark();
     _pageOffTheList = null;
     state = state.copyWith(clearDeletedPage: true);
+    final mapOrThemeUnsaved =
+        ref.read(storeOwnedProvider.notifier).partMarks.anyMarked;
+    if (mapOrThemeUnsaved) {
+      await handOverForSyncStatus();
+    } else {
+      saveState
+        ..clearStaleCloudMark()
+        ..noteStoreHoldsCanvas(marksBefore: marksBefore);
+    }
     return true;
   }
 

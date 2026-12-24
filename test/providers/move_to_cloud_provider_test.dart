@@ -36,6 +36,7 @@ import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
 import 'package:icarus/const/agents.dart';
+import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/page_copy_id.dart';
@@ -50,6 +51,7 @@ import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/move_to_cloud_provider.dart';
 import 'package:icarus/providers/collab/remote_library_provider.dart';
 import 'package:icarus/providers/folder_provider.dart';
+import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/providers/pinned_items_provider.dart';
 import 'package:icarus/providers/strategy_page.dart';
@@ -842,6 +844,52 @@ void main() {
     ]);
   });
 
+  group('files a move could not delete are logged, and the move', () {
+    setUp(() => appProviderContainer = ProviderContainer());
+    tearDown(() => appProviderContainer.dispose());
+
+    void makePicturesUndeletable(String strategyId) {
+      final images = p.join(dir.path, strategyId, 'images');
+      expect(Directory(images).listSync(), isNotEmpty);
+      expect(Process.runSync('chmod', ['555', images]).exitCode, 0);
+      addTearDown(() => Process.runSync('chmod', ['755', images]));
+    }
+
+    void expectOneWarning() => expect(
+          [
+            for (final entry in appProviderContainer.read(inAppDebugProvider))
+              if (entry.source == 'move_to_cloud:delete_files') entry.level,
+          ],
+          [DebugLogLevel.warning],
+        );
+
+    test('still succeeds', () async {
+      await putStrategy('s1');
+      open();
+      cloud.onFinish = () async => makePicturesUndeletable('s1');
+
+      await mover().moveStrategy('s1');
+
+      expectOneWarning();
+      expect(strategies().containsKey('s1'), isFalse);
+      expect(messages, [('Moved "Strategy s1" to the cloud.', false)]);
+    });
+
+    test('is still abandoned', () async {
+      await putStrategy('s1');
+      open();
+      cloud.refuseBatchesOf = {'Strategy s1'};
+      cloud.onAbandon = makePicturesUndeletable;
+
+      await mover().moveStrategy('s1');
+
+      expectOneWarning();
+      expect(moves().isEmpty, isTrue);
+      expect(container.read(movingToCloudProvider), isEmpty);
+      expect(strategies().containsKey('s1'), isTrue);
+    });
+  }, skip: Platform.isWindows ? 'needs chmod' : false);
+
   test("a picture under a name the app can't use keeps the original here",
       () async {
     await putStrategy('s1', imageExtension: '.txt');
@@ -1401,6 +1449,7 @@ class _FakeCloud extends ConvexStrategyRepository {
   bool loseFolderAnswer = false;
   bool refuseAbandon = false;
   Future<void> Function()? onFinish;
+  void Function(String strategyPublicId)? onAbandon;
 
   @override
   Future<void> createFolder({
@@ -1667,6 +1716,7 @@ class _FakeCloud extends ConvexStrategyRepository {
     if (!strategy.unfinished) return AbandonedMove.finished;
     strategies.remove(strategyPublicId);
     deletedStrategies.add(strategyPublicId);
+    onAbandon?.call(strategyPublicId);
     return AbandonedMove.deleted;
   }
 
@@ -1686,6 +1736,7 @@ class _FakeCloud extends ConvexStrategyRepository {
             strategyCount: 0,
             mapPeeks: const <MapValue>[],
             agentTypes: const [],
+            newestEditAt: null,
           ),
       ]);
 

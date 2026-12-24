@@ -5,7 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce_flutter/adapters.dart';
 import 'package:icarus/const/hive_boxes.dart';
+import 'package:icarus/collab/page_changes.dart';
 import 'package:icarus/hive/hive_registration.dart';
+import 'package:icarus/providers/collab/drawn_cloud_pages_provider.dart';
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
     show storeOwnedOpenProvider;
@@ -71,4 +74,44 @@ void main() {
     expect(sides.allPages, [true]);
     await tester.pumpWidget(const SizedBox());
   });
+
+  for (final (role, warned) in [('editor', true), ('viewer', false)]) {
+    testWidgets(
+        'a cloud strategy with pages on both sides '
+        '${warned ? 'warns' : 'does not warn'} its $role', (tester) async {
+      DrawnPage page(String id, {required bool isAttack}) => DrawnPage(
+            publicId: id,
+            name: id,
+            isAutoNamed: false,
+            isAttack: isAttack,
+            revision: 1,
+          );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            drawnCloudPagesProvider.overrideWithValue(DrawnPages([
+              page('p1', isAttack: true),
+              page('p2', isAttack: false),
+            ])),
+            currentStrategyCapabilitiesProvider.overrideWithValue(
+              StrategyCapabilities.fromCloudRole(role),
+            ),
+          ],
+          child: const ShadApp(home: Scaffold(body: MapSelector())),
+        ),
+      );
+
+      expect(
+        find.byWidgetPredicate((widget) =>
+            widget is DecoratedBox &&
+            widget.decoration ==
+                const BoxDecoration(
+                  color: Colors.orangeAccent,
+                  shape: BoxShape.circle,
+                )),
+        warned ? findsOneWidget : findsNothing,
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 }
