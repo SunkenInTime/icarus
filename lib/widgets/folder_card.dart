@@ -13,6 +13,7 @@ import 'package:icarus/widgets/context_menu_region.dart';
 import 'package:icarus/widgets/dialogs/share_links_dialog.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/providers/collab/remote_library_provider.dart';
+import 'package:icarus/providers/library_export_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/services/cloud_needs_connection.dart';
 import 'package:icarus/providers/pinned_items_provider.dart';
@@ -897,10 +898,9 @@ class _FolderCardState extends ConsumerState<FolderCard>
           // A cloud folder exports what the server holds.
           if (_refusedOffline()) return;
           try {
-            await StrategyImportExportService(ref).exportFolder(
-              _folder.id,
-              store: widget.store,
-            );
+            await ref
+                .read(libraryExportProvider)
+                .exportFolder(_folder, store: widget.store);
           } catch (error, stackTrace) {
             AppErrorReporter.reportError(
               error is LibraryExportIncomplete
