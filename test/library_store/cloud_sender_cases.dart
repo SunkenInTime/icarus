@@ -3178,7 +3178,10 @@ void main() {
               reason: 'after $second s',
             );
           }
-          expect(readsAfter(world, before), ['list', 'page p2', 'page p2']);
+          expect(
+            readsAfter(world, before),
+            ['list', 'page p2', 'page p2', 'list'],
+          );
           expect(
             [
               for (final event in world.written().skip(from))
@@ -3191,7 +3194,7 @@ void main() {
           expect(world.readsRecorded(), [
             'the page list',
             'page p2',
-            'page p2',
+            'the page list',
           ]);
           expect(world.sender.couldNotResolve(strategyId), isNull);
           expect(

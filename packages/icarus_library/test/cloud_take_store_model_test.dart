@@ -170,6 +170,7 @@ Future<Counts> runSeed(int seed, int steps) async {
         order: queue.session.orderOf(from[0]),
         point: from[0],
       ),
+      deletedHere: const {},
     );
     final kept = await takeInto(
       stores.first,

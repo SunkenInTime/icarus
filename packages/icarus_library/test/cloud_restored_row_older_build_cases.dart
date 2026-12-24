@@ -3,8 +3,18 @@ import 'dart:convert';
 import 'package:icarus_library/icarus_library.dart';
 import 'package:test/test.dart';
 
+import 'cloud_server.dart' show withoutPage;
 import 'cloud_store_restore_cases.dart'
-    show answer, applied, before, commit, dropOp, restoreOf, viewOf;
+    show
+        answer,
+        applied,
+        before,
+        commit,
+        dropOp,
+        listed,
+        restoreOf,
+        trashed,
+        viewOf;
 import 'cloud_store_support.dart';
 import 'cloud_support.dart';
 import 'support.dart' show strategyId;
@@ -33,13 +43,18 @@ Future<LibraryStore> reopened(LibraryStore store) async {
   return opened(storages[store]!);
 }
 
+Future<void> pageBShownGone(LibraryStore store) async {
+  await recordAll(store, [await arrivalIn(store, const PageGone('page-b'))]);
+  await listed(store, withoutPage(trashed, 'page-b'));
+}
+
 Future<LibraryStore> restoringAfterPageGone() async {
   final store = await opened(MemoryStorage());
   await addCloud(store, initialRows());
   await commit(store, dropOp);
   await answer(store, (op) => applied(op, before));
   await commit(store, restoreOf('page-b'));
-  await recordAll(store, [await arrivalIn(store, const PageGone('page-b'))]);
+  await pageBShownGone(store);
   return store;
 }
 
@@ -49,6 +64,7 @@ Future<LibraryStore> restoreLandedThenOlderPageGone() async {
   await commit(store, dropOp);
   await answer(store, (op) => applied(op, before));
   await commit(store, restoreOf('page-b'));
+  await listed(store, withoutPage(trashed, 'page-b'));
   final readAt = tick();
   await answer(store, (op) => applied(op, before + 1));
   await recordAll(store, [
