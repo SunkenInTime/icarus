@@ -958,7 +958,6 @@ class _MyAppState extends ConsumerState<MyApp> {
       }
       _handleIncomingArguments(widget.data, source: 'startup_args');
 
-      // After the files this launch was opened with, which came first.
       secondInstanceArgs.openWith((args) {
         for (final argument in args) {
           AppErrorReporter.reportInfo(
