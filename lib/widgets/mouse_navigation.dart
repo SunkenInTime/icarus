@@ -207,15 +207,18 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
   }
 
   Future<void> _openSharedStrategy() async {
-    var waited = false;
+    var wasSignedIn = false;
+    var waitedForSignOut = false;
     var toldWhy = false;
     while (true) {
       final Future<void> over;
       if (ref.read(signingOutProvider)) {
+        waitedForSignOut = true;
         over = ref.read(signingOutProvider.notifier).over;
       } else if (mouseNavigationRouteObserver.dialogOverEditor
           case final dialog?) {
         over = dialog.completed;
+        wasSignedIn |= ref.read(authProvider).isAuthenticated;
         if (!toldWhy) {
           toldWhy = true;
           Settings.showToast(
@@ -226,7 +229,6 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
       } else {
         break;
       }
-      waited = true;
       await over;
       if (!mounted) return;
     }
@@ -235,7 +237,9 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
     ref.read(sharedStrategyToOpenProvider.notifier).state = null;
     final readsThroughLink =
         ref.read(shareLinkViewProvider)?.strategyPublicId == strategyPublicId;
-    if (waited &&
+    final signedOutMeanwhile = waitedForSignOut ||
+        (wasSignedIn && !ref.read(authProvider).isAuthenticated);
+    if (signedOutMeanwhile &&
         !ref.read(isCloudWorkspaceAvailableProvider) &&
         !readsThroughLink) {
       return;

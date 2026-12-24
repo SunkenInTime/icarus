@@ -1282,8 +1282,9 @@ void mainForShard(int shard, int shards) {
     });
     addTearDown(openings.close);
 
+    (container.read(authProvider.notifier) as _SignedOut).signIn();
+    expect(container.read(isCloudWorkspaceAvailableProvider), isFalse);
     for (final id in ['older-link', 'newest-link']) {
-      viewThroughALink(id);
       container.read(sharedStrategyToOpenProvider.notifier).state = id;
       await settleWithDisk(tester);
     }
