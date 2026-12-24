@@ -111,23 +111,26 @@ foreach ($name in $names) {
 }
 
 $originalAppData = $env:LOCALAPPDATA
-$instances = [ordered]@{ main = Start-Instance 'main' $Script $Account $SecondAccount }
-if ($Companion) {
-  $email = if ($CompanionAccount) { $CompanionAccount } else { $Account }
-  try {
+$instances = [ordered]@{}
+try {
+  $instances.main = Start-Instance 'main' $Script $Account $SecondAccount
+  if ($Companion) {
+    $email = if ($CompanionAccount) { $CompanionAccount } else { $Account }
     $instances.companion = Start-Instance 'companion' $Companion $email
-  } catch {
-    Stop-Process -Id $instances.main.Id -ErrorAction SilentlyContinue
-    throw
   }
+} catch {
+  if ($instances.main) { Stop-Process -Id $instances.main.Id -ErrorAction SilentlyContinue }
+  throw
+} finally {
+  $env:LOCALAPPDATA = $originalAppData
 }
-$env:LOCALAPPDATA = $originalAppData
 
 $clean = $true
 foreach ($name in $instances.Keys) {
   $process = $instances[$name]
   Wait-Process -Id $process.Id -Timeout $TimeoutSeconds -ErrorAction SilentlyContinue
-  if (-not $process.HasExited) {
+  $timedOut = -not $process.HasExited
+  if ($timedOut) {
     Stop-Process -Id $process.Id
     "${name}: timed out after $TimeoutSeconds s"
     $clean = $false
@@ -142,7 +145,7 @@ foreach ($name in $instances.Keys) {
     if (-not ($lines | Where-Object { $_ -match ' WINDOW asked to close$' })) { $why += 'its window was never asked to close' }
     if ($summary) { $why += 'it was still open at the end of its script' }
     if ($lines | Where-Object { $_ -match ' (FAIL|FLUTTER-ERROR|MISPLACED) ' }) { $why += 'a step failed' }
-    if (-not $process.HasExited) { $why += 'it timed out' }
+    if ($timedOut) { $why += 'it timed out' }
     elseif ($process.ExitCode -ne 0 -and $ExitNotJudged) { "${name}: exit $($process.ExitCode) not judged: $ExitNotJudged" }
     elseif ($process.ExitCode -ne 0) { $why += "it exited with $($process.ExitCode)" }
     if ($why.Count -eq 0) {
@@ -151,7 +154,7 @@ foreach ($name in $instances.Keys) {
       "${name}: did not close the app as its script means to: $($why -join '; ')"
       $clean = $false
     }
-  } elseif ($process.HasExited -and $process.ExitCode -ne 0) {
+  } elseif (-not $timedOut -and $process.ExitCode -ne 0) {
     "${name}: the app quit with exit code $($process.ExitCode)"
     $clean = $false
   } elseif (-not ($summary -match 'CLEAN$')) {
