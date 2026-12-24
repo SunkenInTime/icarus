@@ -10,6 +10,9 @@ import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/convex_client.dart' show isConvexServerFailure;
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/copied_version.dart';
+import 'package:icarus/collab/store_reads.dart';
+import 'package:icarus/library_store/cloud_sender_provider.dart';
+import 'package:icarus/library_store/missing_pages.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_cache_provider.dart';
@@ -17,6 +20,8 @@ import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/services/cloud_usage_meter.dart';
 import 'package:icarus/services/product_metrics.dart';
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show storeOwnedProvider;
 
 /// Whether [strategyId] can be opened from the copy on this computer. Read
 /// while offline, so the library can mark the strategies that need a
@@ -64,6 +69,7 @@ class StrategyCopyRefresher extends Notifier<void> {
   /// A connection came (back) while a walk or a read was still running: walk
   /// again once it ends, however it ends.
   bool _walkWanted = false;
+  String? _openedNotRead;
 
   @override
   void build() {
@@ -82,6 +88,7 @@ class StrategyCopyRefresher extends Notifier<void> {
   /// anything else waiting.
   void keepOpenedStrategy(String strategyId) {
     if (!_keepsCopies) return;
+    _openedNotRead = strategyId;
     _queue.remove(strategyId);
     _queue.addFirst(strategyId);
     _queued.add(strategyId);
@@ -112,6 +119,7 @@ class StrategyCopyRefresher extends Notifier<void> {
       final toRead = <String>[];
       final toAsk = <String>[];
       for (final id in strategyIds) {
+        if (id == _openedNotRead) continue;
         final read = store.lastFullRefresh(scope, id);
         if (read == null ||
             now.difference(read) > strategyCopyFullReadMaxAge ||
@@ -201,6 +209,7 @@ class StrategyCopyRefresher extends Notifier<void> {
   void _walkIfWanted() {
     if (!_walkWanted || _walking || _running) return;
     _walkWanted = false;
+    if (_openedNotRead case final opened?) keepOpenedStrategy(opened);
     unawaited(refreshLibrary());
   }
 
@@ -243,6 +252,7 @@ class StrategyCopyRefresher extends Notifier<void> {
           _queued.clear();
           break;
         }
+        if (_openedNotRead == strategyId) _openedNotRead = null;
         if (_queue.isNotEmpty) await Future<void>.delayed(_backgroundPause);
       }
     } finally {
@@ -260,9 +270,7 @@ class StrategyCopyRefresher extends Notifier<void> {
     if (scope == null || ref.read(cloudOfflineProvider)) return false;
     try {
       final askedAt = DateTime.now();
-      final snapshot = await ref
-          .read(convexStrategyRepositoryProvider)
-          .fetchFullSnapshot(strategyId, forOfflineCopy: true);
+      final snapshot = await _readWhole(strategyId, scope);
       final arrivedAt = DateTime.now();
       CloudUsageMeter.instance.copyFullRead(
         [
@@ -290,6 +298,42 @@ class StrategyCopyRefresher extends Notifier<void> {
       }
       return isConvexServerFailure(error) || !isConvexReadUnanswered(error);
     }
+  }
+
+  Future<RemoteFullStrategySnapshot> _readWhole(
+    String strategyId,
+    CloudCopyScope scope,
+  ) async {
+    final owned = ref.read(storeOwnedProvider);
+    final account = owned?.account;
+    bool storeOwns() {
+      final now = ref.read(storeOwnedProvider);
+      return !scope.hasEnded &&
+          now?.strategyId == strategyId &&
+          now?.account == account;
+    }
+
+    if (owned == null || account?.subject != scope.accountId || !storeOwns()) {
+      return ref
+          .read(convexStrategyRepositoryProvider)
+          .fetchFullSnapshot(strategyId, forOfflineCopy: true);
+    }
+    final (:full, :point) = await readWholeStrategy(
+      ref.read(storeRepositoryProvider),
+      strategyId,
+    ).timeout(ref.read(cloudSenderTimingProvider).giveUpAfter);
+    unawaited(handMissingPagesToStore(
+      full,
+      point: point,
+      store: owned.store,
+      account: account!,
+      live: ref.read(storeLiveResultsProvider),
+      stillWanted: storeOwns,
+    ).catchError((Object error, StackTrace stackTrace) {
+      log('Filling the store with the pages of $strategyId failed: $error',
+          name: 'strategy_copy', error: error, stackTrace: stackTrace);
+    }));
+    return full;
   }
 
   /// Keeps [snapshot], all of one strategy as the server answered a full
@@ -347,6 +391,7 @@ class StrategyCopyRefresher extends Notifier<void> {
 
   void _reset() {
     _generation += 1;
+    _openedNotRead = null;
     _queue.clear();
     _queued.clear();
   }

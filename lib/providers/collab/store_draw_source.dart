@@ -127,6 +127,7 @@ final class StoreDrawSource implements EditorDrawSource {
   var _drew = false;
   var _lost = false;
   var _closed = false;
+  var _keptWhole = false;
 
   late final _pageWatch = LiveWatch<String, RemotePageSnapshot>(
     start: _watchPage,
@@ -169,11 +170,7 @@ final class StoreDrawSource implements EditorDrawSource {
     if (reader != null) {
       _watchShell(strategyPublicId);
       _watchShownPage();
-      if (opened != null && !opened.shell.fromCopy && _copyScope != null) {
-        _ref
-            .read(strategyCopyRefresherProvider.notifier)
-            .keepOpenedStrategy(strategyPublicId);
-      }
+      if (opened != null && !opened.shell.fromCopy) _keepWhole();
       _oldWorkMoved = !_ref
           .read(oldWorkMoverProvider)
           .holdsWorkFor(strategyPublicId, reader);
@@ -186,6 +183,15 @@ final class StoreDrawSource implements EditorDrawSource {
     bound.cancel();
     if (_closed || _drew || _lost) return;
     _host.tell(this, NotKeptOffline(strategyPublicId, StackTrace.current));
+  }
+
+  void _keepWhole() {
+    final strategyPublicId = _strategyPublicId;
+    if (_keptWhole || strategyPublicId == null || _copyScope == null) return;
+    _keptWhole = true;
+    _ref
+        .read(strategyCopyRefresherProvider.notifier)
+        .keepOpenedStrategy(strategyPublicId);
   }
 
   void rebind(LibraryStore store) {
@@ -298,6 +304,7 @@ final class StoreDrawSource implements EditorDrawSource {
   void offlineChanged({required bool? before, required bool now}) {
     if (before != now) _drawSoon();
     if (before != true || now) return;
+    if (reader != null) _keepWhole();
     _pageWatch.online();
   }
 

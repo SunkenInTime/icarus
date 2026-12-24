@@ -466,6 +466,31 @@ void main() {
     expect(repository.fullReads.first, 'opened');
   });
 
+  test(
+      'an opened strategy whose read was lost with the connection is read '
+      'once, not twice, when the connection is back', () async {
+    repository.owned = {'opened'};
+    repository.unanswered = true;
+    final container = start();
+    container
+        .read(strategyCopyRefresherProvider.notifier)
+        .keepOpenedStrategy('opened');
+    await _settle();
+    expect(store.keptStrategyIds(_scope), isEmpty);
+
+    container.read(_connected.notifier).state = false;
+    await _settle();
+    repository.unanswered = false;
+    repository.fullReads.clear();
+    final gate = repository.fullReadGate = Completer<void>();
+    container.read(_connected.notifier).state = true;
+    await _settle();
+    gate.complete();
+    await _settle();
+    expect(repository.fullReads, ['opened']);
+    expect(store.keptStrategyIds(_scope), {'opened'});
+  });
+
   test('a full read made elsewhere is kept, and the walk does not repeat it',
       () async {
     repository.owned = {'moved'};

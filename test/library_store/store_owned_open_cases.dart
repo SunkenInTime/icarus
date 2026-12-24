@@ -109,14 +109,36 @@ final class _TwoStrategiesServer extends LivePageServer {
         _ => value,
       };
 
-  static String _subjectOf(String name, ConvexObject args) =>
-      name == 'strategy:getPageList'
-          ? theList
-          : args.value['pagePublicId']!.toDart()! as String;
+  static String _subjectOf(String name, ConvexObject args) => switch (name) {
+        'strategy:getPageList' => theList,
+        'strategy:getFullSnapshot' => _everything,
+        _ => args.value['pagePublicId']!.toDart()! as String,
+      };
+
+  static const _everything = 'the whole strategy';
+
+  Stamped<ConvexValue> _whole() {
+    final list = wireOf(theList).toDart()! as Map<String, Object?>;
+    final pages = list['pages']! as List<Object?>;
+    final read = [
+      for (final page in pages)
+        wireOf((page! as Map)['publicId'] as String).toDart()! as Map,
+    ];
+    return StampedValue(
+      ConvexValue.fromDart({
+        'header': list['header'],
+        'pages': pages,
+        for (final rows in ['elements', 'lineups', 'assets'])
+          rows: [for (final page in read) ...page[rows] as List],
+        'contentVersion': 1.0,
+      }),
+      stampOf(world.server.stamp()),
+    );
+  }
 
   Stamped<ConvexValue> _answerFor(String subject, ConvexObject args) {
     final strategy = args.value['strategyPublicId']!.toDart()! as String;
-    return switch (answerOf(subject)) {
+    return switch (subject == _everything ? _whole() : answerOf(subject)) {
       StampedValue(:final value, :final stamp) when strategy != strategyId =>
         StampedValue(
           ConvexValue.fromDart(_renamed(value.toDart(), strategy)),
@@ -139,6 +161,7 @@ final class _TwoStrategiesServer extends LivePageServer {
   }
 
   Completer<void>? readsHeld;
+  Completer<void>? wholeHeld;
 
   @override
   Future<ConvexValue> query(String name, ConvexObject args) async {
@@ -163,7 +186,9 @@ final class _TwoStrategiesServer extends LivePageServer {
     if (refusing case final code?) {
       throw ConvexTransportError(rawCode: code, message: 'refused');
     }
-    return _answerFor(_subjectOf(name, args), args);
+    final answer = _answerFor(_subjectOf(name, args), args);
+    if (name == 'strategy:getFullSnapshot') await wholeHeld?.future;
+    return answer;
   }
 
   @override
@@ -550,6 +575,25 @@ final class _RewrittenAsItMoves extends _HoldingOldQueue {
   }
 }
 
+void _teammateAddsOnSecondPage(World world, String id) {
+  final template = world.server.rows[strategyId]!.elements
+      .whereType<LiveElement>()
+      .firstWhere((element) => element.publicId == 'a1');
+  world.server.teammate(
+    strategyId,
+    store.ElementAddOp(
+      opId: 'teammate-adds-$id',
+      elementPublicId: id,
+      pagePublicId: secondPage().page.publicId,
+      payload: template.payload.withData({
+        ...template.payload.data.toJson(),
+        'id': id,
+      }),
+      sortIndex: 0,
+    ),
+  );
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() => appProviderContainer = ProviderContainer());
@@ -679,8 +723,133 @@ void main() {
     });
   });
 
-  test('the page on screen of a store-owned strategy is handed to nothing',
-      () {
+  test(
+      'a page never clicked opens after the connection drops, takes an edit '
+      'that survives a restart, and the edit lands once back online', () {
+    final storage = MemoryStorage();
+    final server = FakeServer();
+    final second = secondPage().page.publicId;
+    const added = 'agent-on-second-page';
+    inWorld((world) {
+      world.secondPageOnServer();
+      _teammateAddsOnSecondPage(world, added);
+      final offline = StateProvider<bool>((ref) => false);
+      final editor = _Editor.over(world, offline: offline);
+      expect(editor.open(), isTrue);
+      expect(editor.shownPage, pageId);
+      world.settle(const Duration(seconds: 15));
+      expect(
+        editor.server.calls.where((call) => call.contains('getFullSnapshot')),
+        ['queryStamped strategy:getFullSnapshot'],
+      );
+      expect(
+        [for (final call in server.readCalls) call.page],
+        isNot(contains(second)),
+        reason: 'the page came from the read the open already makes',
+      );
+
+      world.connection = null;
+      editor.server.silent.addAll([theList, pageId, second]);
+      editor.container.read(offline.notifier).state = true;
+      world.settle();
+      editor.switchTo(second);
+      expect(editor.shownPage, second);
+      expect(editor.notRead, isNull);
+      expect(editor.agents, [added]);
+
+      editor.container
+          .read(agentProvider.notifier)
+          .updatePosition(const Offset(310, 410), added);
+      unawaited(editor.container
+          .read(strategyPageSessionProvider.notifier)
+          .flushCurrentPage());
+      world.settle();
+      expect(world.queueLength(), 1);
+      editor.dispose();
+    }, storage: storage, server: server, addStrategy: false);
+
+    inWorld((world) {
+      world.connection = null;
+      final offline = StateProvider<bool>((ref) => true);
+      final editor = _Editor.over(world, offline: offline);
+      editor.server.silent.addAll([theList, pageId, second]);
+      expect(editor.open(), isTrue);
+      editor.switchTo(second);
+      expect(editor.agentAt(added), const Offset(310, 410));
+
+      editor.server.silent.clear();
+      editor.container.read(offline.notifier).state = false;
+      world.connection = 2;
+      world.settle(const Duration(seconds: 30));
+      expect(world.queueLength(), 0);
+      final landed =
+          world.server.rows[strategyId]!.element(added)! as LiveElement;
+      expect(
+        landed.payload.data.toJson()['position'],
+        {'dx': 310.0, 'dy': 410.0},
+      );
+      expect(editor.agentAt(added), const Offset(310, 410));
+      editor.dispose();
+    }, storage: storage, server: server, addStrategy: false);
+  });
+
+  test(
+      'a whole read answered late replaces neither newer rows nor an unsent '
+      'edit on a page opened meanwhile', () {
+    inWorld((world) {
+      world.secondPageOnServer();
+      _teammateAddsOnSecondPage(world, 'early');
+      final second = secondPage().page.publicId;
+      final editor = _Editor.over(
+        world,
+        offline: StateProvider<bool>((ref) => false),
+      );
+      final held = editor.server.wholeHeld = Completer<void>();
+      expect(editor.open(), isTrue);
+      _teammateAddsOnSecondPage(world, 'later');
+      editor.switchTo(second);
+      world.sender.hold('the edit waits');
+      editor.container
+          .read(agentProvider.notifier)
+          .updatePosition(const Offset(310, 410), 'early');
+      unawaited(editor.container
+          .read(strategyPageSessionProvider.notifier)
+          .flushCurrentPage());
+      world.settle();
+      expect(world.queueLength(), 1);
+
+      held.complete();
+      world.settle();
+      world.sender.release();
+      world.settle(const Duration(seconds: 15));
+      expect(editor.agents, unorderedEquals(['early', 'later']));
+      expect(editor.agentAt('early'), const Offset(310, 410));
+      expect(world.queueLength(), 0);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test('a whole read answered after its strategy was closed fills nothing', () {
+    inWorld((world) {
+      world.secondPageOnServer();
+      final editor = _Editor.over(
+        world,
+        offline: StateProvider<bool>((ref) => false),
+      );
+      final held = editor.server.wholeHeld = Completer<void>();
+      expect(editor.open(), isTrue);
+      editor.close();
+      held.complete();
+      world.settle(const Duration(seconds: 15));
+      expect(
+        world.cloud().queue.shown.pagesToRead,
+        {secondPage().page.publicId},
+      );
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test('the page on screen of a store-owned strategy is handed to nothing', () {
     inWorld((world) {
       final editor = _Editor.over(world);
       editor.open();
@@ -2576,7 +2745,9 @@ void main() {
 
         world.server.roles[strategyId] = StoreReadRole.editor;
         unawaited(
-          editor.container.read(remoteEditorSnapshotProvider.notifier).refresh(),
+          editor.container
+              .read(remoteEditorSnapshotProvider.notifier)
+              .refresh(),
         );
         world.settle(const Duration(seconds: 15));
         expectHandedOver(editor, world, opens);
