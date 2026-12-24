@@ -16,7 +16,7 @@
   },
   {
     "seed": 49140,
-    "cause": "#847 (cause 6), as 73483: an add the server applied and has since forgotten is sent again after the device clock moved back two days, onto an item deleted since",
+    "cause": "#847 (cause 6), a neighbour of 73483: the server took a delete, never received its undo, and removed the item for good after 30 days; the device clock moved back two days, so the undo was still sent, and was refused as not_found",
     "failsWith": "refused with no teammate: op2 not_found"
   },
   {
