@@ -931,8 +931,12 @@ void main() {
           hasLength(2),
         );
         expect(
-          world.server.readCalls.where((call) => call.page != null).length,
-          lessThanOrEqualTo(1),
+          [
+            for (final call in world.server.readCalls)
+              if (pages.contains(call.page)) call.page,
+          ],
+          hasLength(lessThanOrEqualTo(1)),
+          reason: 'one page can be on its way when the connection drops',
         );
         editor.dispose();
       }, addStrategy: false);
