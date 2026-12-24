@@ -18,6 +18,7 @@ import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/collab/durable_cloud_media_outbox.dart';
 import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/collab/generated/convex_error_codes.dart';
+import 'package:icarus/collab/replay_capture_record.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/hive_boxes.dart';
@@ -31,6 +32,7 @@ import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_cache_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
+import 'package:icarus/providers/collab/replay_capture_queue_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
@@ -82,10 +84,11 @@ void main() {
 
   ProviderContainer signedIn({
     bool connected = true,
+    AuthProvider Function() auth = _SignedIn.new,
     List<Override> more = const [],
   }) {
     final container = ProviderContainer(overrides: [
-      authProvider.overrideWith(_SignedIn.new),
+      authProvider.overrideWith(auth),
       // Signed in, My Library's workspace is the cloud one.
       libraryWorkspaceProvider.overrideWith(_CloudWorkspace.new),
       convexStrategyRepositoryProvider.overrideWithValue(repository),
@@ -615,6 +618,9 @@ void main() {
     expect(repository.snapshotsRead, isEmpty);
   });
 
+  var replayPages = const ReplayCaptureQueueState();
+  tearDown(() => replayPages = const ReplayCaptureQueueState());
+
   for (final (what, addIssue) in <(String, void Function())>[
     (
       'change',
@@ -634,6 +640,10 @@ void main() {
             ),
           ],
     ),
+    (
+      'replay page',
+      () => replayPages = const ReplayCaptureQueueState(unreadable: 1),
+    ),
   ]) {
     test(
         'a saved $what that cannot be read is asked about once: the backup '
@@ -642,6 +652,8 @@ void main() {
       final asked = <CloudStrategyCopy>[];
       var answer = false;
       final container = signedIn(more: [
+        replayCaptureQueueProvider
+            .overrideWith(() => _ReplayPages(replayPages)),
         copyWithoutUnreadableWorkProvider.overrideWithValue((copy) async {
           asked.add(copy);
           return answer;
@@ -678,6 +690,62 @@ void main() {
           contains("can't tell whether every cloud change"),
         ),
       ),
+    );
+    expect(repository.snapshotsRead, isEmpty);
+  });
+
+  ReplayCaptureRecord replayPage() => ReplayCaptureRecord(
+        id: 'capture',
+        accountId: 'account-a',
+        strategyId: 'cloud-deep',
+        clientId: 'client',
+        strategyName: 'Lotus replay',
+        mapData: 'lotus',
+        folderId: null,
+        themeProfileId: null,
+        index: 1,
+        createsStrategy: false,
+        createdAt: DateTime(2026, 12, 24),
+        pageId: 'page',
+        pageName: 'Round 1',
+        isAttack: true,
+        settings: const {},
+        pageOpId: 'op',
+        items: const [],
+      );
+
+  test('the backup waits for a replay page still going to the cloud', () async {
+    final replayPages = _ReplayPages(
+      ReplayCaptureQueueState(captures: [replayPage()]),
+    );
+    final container = signedIn(auth: _Switchable.new, more: [
+      replayCaptureQueueProvider.overrideWith(() => replayPages),
+    ]);
+    final backup = StrategyImportExportService(container)
+        .buildLibraryExportDirectoryForTest();
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(repository.snapshotsRead, isEmpty);
+
+    replayPages.becomes(const ReplayCaptureQueueState());
+    final directory = await backup;
+    addTearDown(() => directory.delete(recursive: true));
+    expect(repository.snapshotsRead, isNotEmpty);
+  });
+
+  test('a replay page that waits for the player stops the backup', () async {
+    final container = signedIn(auth: _Switchable.new, more: [
+      replayCaptureQueueProvider.overrideWith(
+        () => _ReplayPages(ReplayCaptureQueueState(
+          captures: [replayPage()],
+          stuck: const {'capture': ReplayCaptureStuckCause.device},
+        )),
+      ),
+    ]);
+
+    await expectLater(
+      StrategyImportExportService(container)
+          .buildLibraryExportDirectoryForTest(),
+      throwsA(isA<LibraryExportIncomplete>()),
     );
     expect(repository.snapshotsRead, isEmpty);
   });
@@ -1011,6 +1079,17 @@ class _Queue extends StrategyOpQueueNotifier {
           deletedStrategies: deletedStrategies,
         ),
       );
+}
+
+class _ReplayPages extends ReplayCaptureQueue {
+  _ReplayPages(this._now);
+
+  ReplayCaptureQueueState _now;
+
+  void becomes(ReplayCaptureQueueState next) => state = _now = next;
+
+  @override
+  ReplayCaptureQueueState build() => _now;
 }
 
 class _Uploads extends CloudMediaUploadQueueNotifier {

@@ -6,6 +6,7 @@ import 'package:icarus/const/app_navigator.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
+import 'package:icarus/providers/collab/replay_capture_queue_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
@@ -221,8 +222,10 @@ Future<SameAccountCheck> sendCloudWork(
     }
     final ops = read(strategyOpQueueProvider);
     final media = read(cloudMediaUploadQueueProvider);
-    final anyUnreadable =
-        ops.loadIssues.isNotEmpty || media.loadIssues.isNotEmpty;
+    final replayPages = read(replayCaptureQueueProvider);
+    final anyUnreadable = ops.loadIssues.isNotEmpty ||
+        media.loadIssues.isNotEmpty ||
+        replayPages.unreadable > 0;
     if (!ops.savesConfirmed ||
         !media.savesConfirmed ||
         anyUnreadable && copy == null) {
@@ -253,6 +256,10 @@ Future<SameAccountCheck> sendCloudWork(
       for (final job in media.jobs)
         if (covers(job.strategyPublicId)) job,
     ];
+    final replayPagesAhead = [
+      for (final capture in replayPages.forAccount(accountId))
+        if (covers(capture.strategyId)) capture,
+    ];
     final inStore = switch (read(storeOwnedProvider)) {
       final owned? when covers(owned.strategyId) => storeAheadOfServerIn(
           owned.store,
@@ -265,6 +272,7 @@ Future<SameAccountCheck> sendCloudWork(
         inStore is StoreMatchesServer &&
         unsent.isEmpty &&
         !orphaned &&
+        replayPagesAhead.isEmpty &&
         uploads.isEmpty) {
       nothingAheadElsewhere();
       // The flush above was awaited: the account may have changed since.
@@ -273,6 +281,7 @@ Future<SameAccountCheck> sendCloudWork(
     }
     final needsReview = unsent.any((strategy) => strategy.needsAttention) ||
         orphaned ||
+        replayPagesAhead.any(replayPages.needsUser) ||
         inStore is StoreNeedsUser;
     if (needsReview) {
       throw const CloudWorkNotSent(CloudWorkNotSentReason.needsReview);
