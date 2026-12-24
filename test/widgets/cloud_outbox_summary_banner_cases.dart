@@ -301,7 +301,7 @@ void main() {
       addTearDown(container.dispose);
       await _pump(tester, container, const CloudOutboxSummaryBanner());
 
-      expect(find.text("Some saved work can't be read"), findsOneWidget);
+      expect(find.text("Some saved work can't be sent"), findsOneWidget);
       expect(find.textContaining('It stays here'), findsOneWidget);
       expect(find.text('Cloud work needs attention'), findsNothing);
       expect(find.textContaining('review'), findsNothing);

@@ -80,8 +80,6 @@ final libraryWorkspaceProvider =
   LibraryWorkspaceNotifier.new,
 );
 
-/// Whether a new strategy or folder can be saved where the library stands:
-/// not on this computer while its library could not be opened.
 final libraryTakesNewWorkProvider = Provider<bool>((ref) {
   return ref.watch(libraryWorkspaceProvider) == LibraryWorkspace.cloud ||
       ref.watch(libraryOnStoreProvider) is! LibraryNotServed;

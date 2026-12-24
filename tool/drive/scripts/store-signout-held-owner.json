@@ -42,7 +42,7 @@
   {"hoverAt": [800, 450]},
   {"tapIcon": "house300"},
   {"waitText": "Changes waiting for you", "seconds": 30},
-  {"waitText": "The same thing was changed first. The strategy shows that version; yours is kept here until you discard it. You can leave and come back to this later.", "seconds": 5},
+  {"waitText": "The same thing was changed first, so your change isn't in the strategy. It's kept here until you discard it. You can leave and come back to this later.", "seconds": 5},
   {"expectText": "Retry sync", "count": 0},
   {"shot": "{out}/owner-3-leave-prompt.png"},
   {"tapText": "Leave anyway"},

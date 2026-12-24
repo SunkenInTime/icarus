@@ -511,7 +511,7 @@ void main() {
         isA<LibraryExportIncomplete>().having(
           (error) => error.userMessage,
           'userMessage',
-          contains("can't read some cloud changes"),
+          contains("can't tell whether every cloud change"),
         ),
       ),
     );

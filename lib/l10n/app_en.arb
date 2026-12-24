@@ -1770,11 +1770,11 @@
   "@outboxBannerOfflineTitle": {
     "description": "Title of the library's floating cloud-work card while offline."
   },
-  "outboxBannerUnreadableTitle": "Some saved work can't be read",
+  "outboxBannerUnreadableTitle": "Some saved work can't be sent",
   "@outboxBannerUnreadableTitle": {
     "description": "Title of the library's floating cloud-work card when all it has to say is that this version can't read some work kept on this device."
   },
-  "outboxBannerUnreadableDetail": "This version of Icarus can't read or send some cloud work saved on this device. It stays here, and you don't need to do anything about it.",
+  "outboxBannerUnreadableDetail": "Icarus can't read some cloud work saved on this device, or can't tell if it was already sent. It stays here, and you don't need to do anything about it.",
   "outboxBannerReconnectDetail": "Reconnect this account before Icarus can send its saved work.",
   "outboxBannerDeletedStrategyDetail": "{count, plural, =1{1 unsent change to a strategy that was deleted cannot be saved. Discard it to clear this.} other{{count} unsent changes to a strategy that was deleted cannot be saved. Discard them to clear this.}}",
   "@outboxBannerDeletedStrategyDetail": {
@@ -5389,7 +5389,7 @@
   "@importExportCloudNotSynced": {
     "description": "Error when a library or folder export stops because cloud changes made on this device have not reached the server."
   },
-  "importExportCloudWorkUnreadable": "Icarus can't read some cloud changes saved on this device, so nothing was exported.",
+  "importExportCloudWorkUnreadable": "Icarus can't tell whether every cloud change on this device was sent, so nothing was exported.",
   "@importExportCloudWorkUnreadable": {
     "description": "Error when a library or folder export stops because unsent cloud changes saved on this device could not be read."
   },
@@ -5691,7 +5691,7 @@
   "@cloudActionNeedsConnection": {
     "description": "Toast when the user tries to change the cloud library while it shows the offline copy."
   },
-  "cloudActionExportRefusedUnreadable": "Icarus can't read some cloud changes saved on this device, so nothing was exported.",
+  "cloudActionExportRefusedUnreadable": "Icarus can't tell whether every cloud change on this device was sent, so nothing was exported.",
   "@cloudActionExportRefusedUnreadable": {
     "description": "Toast when exporting one cloud strategy stops because unsent changes saved on this device could not be read."
   },
@@ -5699,7 +5699,7 @@
   "@cloudActionExportRefusedNotSynced": {
     "description": "Toast when exporting one cloud strategy stops because its changes have not reached the server."
   },
-  "cloudActionDuplicateRefusedUnreadable": "Icarus can't read some cloud changes saved on this device, so it wasn't duplicated.",
+  "cloudActionDuplicateRefusedUnreadable": "Icarus can't tell whether every cloud change on this device was sent, so it wasn't duplicated.",
   "@cloudActionDuplicateRefusedUnreadable": {
     "description": "Toast when duplicating a cloud strategy stops because unsent changes saved on this device could not be read."
   },
@@ -6627,7 +6627,7 @@
   "@communityPostNotSentUploadFailed": {
     "description": "Post or Update was refused because an image failed to upload. 'Retry sync' is the action in the editor's sync button menu."
   },
-  "communityPostNotSentUnreadable": "Icarus can't read some cloud changes saved on this device, so nothing was posted.",
+  "communityPostNotSentUnreadable": "Icarus can't tell whether every cloud change on this device was sent, so nothing was sent.",
   "@communityPostNotSentUnreadable": {
     "description": "Post or Update was refused because saved cloud work on this device could not be read."
   },
@@ -7392,7 +7392,7 @@
   "@storeHeldPageDeleteWaitsBody": {
     "description": "Draft for Dara. Sync popover body: a page delete waits because the page changed."
   },
-  "storeHeldConflictBody": "{count, plural, =1{The same thing was changed first. The strategy shows that version; yours is kept here until you discard it.} other{The same things were changed first. The strategy shows those versions; your {count} changes are kept here until you discard them.}}",
+  "storeHeldConflictBody": "{count, plural, =1{The same thing was changed first, so your change isn't in the strategy. It's kept here until you discard it.} other{The same things were changed first, so your {count} changes aren't in the strategy. They're kept here until you discard them.}}",
   "@storeHeldConflictBody": {
     "description": "Draft for Dara. Sync popover body: the same thing was changed first, on this page or another. Who changed it isn't known.",
     "placeholders": {
@@ -7583,7 +7583,7 @@
   "@storeHeldSomeKeepable": {
     "description": "Draft for Dara. Sync popover sentence when only some of the held changes can be put back; Discard mine applies to all of them."
   },
-  "storeHeldConflictKeepBody": "{count, plural, =1{The same thing was changed first. The strategy shows that version; yours is kept here. Put yours back to replace it, or discard yours.} other{The same things were changed first. The strategy shows those versions; your {count} changes are kept here. Put yours back to replace them, or discard yours.}}",
+  "storeHeldConflictKeepBody": "{count, plural, =1{The same thing was changed first, so your change isn't in the strategy. It's kept here. Put it back to replace what's there, or discard it.} other{The same things were changed first, so your {count} changes aren't in the strategy. They're kept here. Put them back to replace what's there, or discard them.}}",
   "@storeHeldConflictKeepBody": {
     "description": "Draft for Dara. Sync popover body for something that was changed first, when Put mine back is offered for it.",
     "placeholders": {

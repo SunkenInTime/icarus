@@ -5,6 +5,7 @@ import 'package:icarus/providers/collab/move_to_cloud_provider.dart';
 import 'package:icarus/collab/replay_capture_record.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
@@ -63,7 +64,11 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
           capture.id,
     ];
     final storeWork = ref.watch(storeAccountWorkProvider);
-    final sendingStopped = ref.watch(storeSendingStoppedProvider);
+    final unreadable = opQueue.loadIssues.isNotEmpty ||
+        mediaQueueState.loadIssues.isNotEmpty ||
+        captureQueue.unreadable > 0;
+    final sendingStopped = ref.watch(storeSendingStoppedProvider) ||
+        (unreadable && ref.watch(senderRunProvider) is SenderStopped);
     final storeHeld = {
       for (final work in storeWork)
         if (work.ahead case final StoreNeedsUser held) work.strategyId: held,
@@ -110,11 +115,6 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
     final deletedStrategies = oldOutbox.deletedStrategies;
     final deletedChangeCount =
         deletedStrategies.values.fold<int>(0, (total, count) => total + count);
-    // Kept on this device as it is, for as long as this build can't read it.
-    final unreadable = opQueue.loadIssues.isNotEmpty ||
-        mediaQueueState.loadIssues.isNotEmpty ||
-        captureQueue.unreadable > 0;
-    // May be on this device only in memory.
     final unconfirmed = !opQueue.durableLoaded ||
         opQueue.hasDurabilityFailure ||
         !mediaQueueState.durableLoaded ||

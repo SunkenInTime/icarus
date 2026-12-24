@@ -114,8 +114,6 @@ class StrategyOpQueueState {
   final String? lastError;
   final AccountStrategyOutboxSummary accountOutbox;
 
-  /// [accountOutbox] without the records in [loadIssues]: those stay where
-  /// they are, so they are neither being sent nor waiting for the user.
   final AccountStrategyOutboxSummary stillMoving;
 
   bool get needsAttention => loadIssues.isNotEmpty || hasDurabilityFailure;

@@ -131,8 +131,6 @@ class FolderContent extends ConsumerWidget {
 
   /// The open folder, or null at a tab's root.
   final Folder? folder;
-
-  /// Null while a new strategy could not be saved.
   final VoidCallback? onCreateStrategy;
 
   @override
@@ -402,9 +400,8 @@ class FolderContent extends ConsumerWidget {
                       ? context.l10n.folderLibraryEmptyCloudSubtitle
                       : context.l10n.folderLibraryEmptyLocalSubtitle,
                 },
-                emptyStateAction: ShadButton(
+                emptyStateAction: onCreateStrategy == null ? null : ShadButton(
                   key: const ValueKey('library-empty-create-strategy'),
-                  enabled: onCreateStrategy != null,
                   onPressed: onCreateStrategy,
                   leading: const Icon(LucideIcons.plus),
                   child: Text(context.l10n.folderCreateStrategy),

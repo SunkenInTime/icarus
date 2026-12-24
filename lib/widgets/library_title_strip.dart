@@ -73,7 +73,6 @@ class LibraryTitleStrip extends ConsumerStatefulWidget {
     required this.onExportLibrary,
   });
 
-  /// Null while a new strategy or folder could not be saved.
   final VoidCallback? onCreateStrategy;
   final VoidCallback? onCreateFolder;
   final VoidCallback onImportIca;
