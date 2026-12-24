@@ -286,7 +286,7 @@ function fivePageEdit(store) {
 
 async function watchMyLibrary(device) {
   return [
-    await device.watch("folders:listTree", { scope: "all" }),
+    await device.watch("folders:listTree", { scope: "all", includeNewestEditAt: true }),
     await device.watch("strategies:listForFolder", { scope: "owned", includeAgentTypes: true }),
     await device.watch("community:listMine", {}),
   ];
@@ -294,7 +294,7 @@ async function watchMyLibrary(device) {
 
 async function watchSharedLibrary(device) {
   return [
-    await device.watch("folders:listTree", { scope: "all" }),
+    await device.watch("folders:listTree", { scope: "all", includeNewestEditAt: true }),
     await device.watch("strategies:listSharedWithMe", { includeAgentTypes: true }),
   ];
 }
@@ -596,7 +596,7 @@ async function metered(devices, env, work) {
 async function walkLibrary(device) {
   const inventory = await device.query("strategies:listInventory", {});
   const shared = await device.query("strategies:listSharedWithMe", { includeAgentTypes: true });
-  const sharedFolders = await device.query("folders:listTree", { scope: "shared" });
+  const sharedFolders = await device.query("folders:listTree", { scope: "shared", includeNewestEditAt: true });
   const ids = new Set([...inventory.strategies.map((row) => row.publicId), ...shared.map((row) => row.publicId)]);
   for (const folder of sharedFolders) {
     const inFolder = await device.query("strategies:listForFolder", {

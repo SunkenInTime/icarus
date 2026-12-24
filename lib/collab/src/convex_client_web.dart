@@ -5,7 +5,8 @@ import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
 import 'package:icarus/collab/src/convex_client_types.dart';
-import 'package:icarus/collab/transport/convex_transport.dart' show ResultStamp;
+import 'package:icarus/collab/transport/convex_transport.dart'
+    show ResultStamp, reusingUnchanged;
 
 @JS('convex.ConvexClient')
 extension type _JsConvexClient._(JSObject _) implements JSObject {
@@ -1065,11 +1066,12 @@ final class _StampingWebClient extends ConvexClient {
     if (queries.isEmpty) {
       throw ArgumentError.value(queries, 'queries', 'needs at least one query');
     }
+    final valuesOf = _valuesOfEach();
     late final ({void Function() cancel}) watch;
     watch = _watchGroup(queries, (results, stamp) {
       final StampedOutcome<List<Object?>> outcome;
       try {
-        outcome = _groupOutcome(results, stamp);
+        outcome = _groupOutcome(results, stamp, valuesOf);
       } catch (error, stackTrace) {
         watch.cancel();
         onBroken(error, stackTrace);
@@ -1095,19 +1097,18 @@ final class _StampingWebClient extends ConvexClient {
   StampedOutcome<List<Object?>> _groupOutcome(
     List<_JsFunctionResult> results,
     ResultStamp stamp,
+    List<Object?> Function(List<_JsFunctionResult> results) valuesOf,
   ) {
     for (final result in results) {
       if (!result.success) {
         return StampedFunctionError(_resultError(result), stamp);
       }
     }
-    return StampedAnswer(
-      List.unmodifiable([
-        for (final result in results) _fromJsConvex(result.value),
-      ]),
-      stamp,
-    );
+    return StampedAnswer(List.unmodifiable(valuesOf(results)), stamp);
   }
+
+  List<Object?> Function(List<_JsFunctionResult> results) _valuesOfEach() =>
+      reusingUnchanged((result, _) => _fromJsConvex(result.value));
 
   @override
   Future<Object?> queryValue(String name, Map<String, Object?> args) async {
@@ -1189,6 +1190,7 @@ final class _StampingWebClient extends ConvexClient {
     required void Function(List<Object?> values) onUpdate,
     required void Function(ConvexClientFunctionError error) onError,
   }) async {
+    final valuesOf = _valuesOfEach();
     final watch = _watchGroup(queries, (results, _) {
       for (final result in results) {
         if (!result.success) {
@@ -1196,9 +1198,7 @@ final class _StampingWebClient extends ConvexClient {
           return;
         }
       }
-      onUpdate(List.unmodifiable([
-        for (final result in results) _fromJsConvex(result.value),
-      ]));
+      onUpdate(List.unmodifiable(valuesOf(results)));
     });
     return _StampingHandle(watch.cancel);
   }

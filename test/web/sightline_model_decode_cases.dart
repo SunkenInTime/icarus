@@ -77,7 +77,7 @@ void main() {
     expect(_ground(model)['vertices'], isA<Float64List>());
   });
 
-  test('a second key with a ground array\'s name leaves that array in place',
+  test('a key elsewhere with a ground array\'s name keeps its own values',
       () async {
     final model = await _decodedAsOnTheUiThread(
       _model(extra: '"review": {"vertices": [7, 8, 9]}, '),
@@ -85,8 +85,20 @@ void main() {
     expect(model['review'], {
       'vertices': [7, 8, 9],
     });
-    expect(_ground(model)['vertices'], isNot(isA<Float64List>()));
+    expect(_ground(model)['vertices'], isA<Float64List>());
     expect(_ground(model)['triangles'], isA<Int32List>());
+  });
+
+  test('a movement mesh hands back its detailed floor, not the coarse arrays',
+      () async {
+    final gzip = _gzip('{"vertices": [1, 2, 3], "triangles": [0, 0, 1, 2], '
+        '"floorMesh": {"coordinateScale": 100, '
+        '"vertices": [4, 5, 6.5], "triangles": [0, 3, 4, 5]}, "map": "split"}');
+    final offThread = await decodeNavigationOffThread(gzip);
+    expect(offThread, await decodeSightlineModel(gzip));
+    expect(offThread['vertices'], isNot(isA<Float64List>()));
+    expect(offThread['floorMesh']['vertices'], isA<Float64List>());
+    expect(offThread['floorMesh']['triangles'], isA<Int32List>());
   });
 
   test('a model with no ground decodes', () async {

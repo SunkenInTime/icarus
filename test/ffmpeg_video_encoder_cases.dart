@@ -1,8 +1,11 @@
 import 'dart:io';
 import 'dart:ui' show Locale;
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/services/video_export/ffmpeg_video_encoder.dart';
 import 'package:icarus/services/video_export/video_export_quality.dart';
 
@@ -154,6 +157,46 @@ void main() {
       );
       expect(await File(outputPath).length(), 1024);
     });
+
+    for (final stuck in [true, false]) {
+      test(
+          stuck
+              ? 'a cancel that leaves its partial file behind is logged'
+              : 'a cancel with no partial file to delete logs nothing',
+          () async {
+        appProviderContainer = ProviderContainer();
+        addTearDown(appProviderContainer.dispose);
+        final dir = await Directory.systemTemp.createTemp('icarus_mp4_cancel');
+        addTearDown(() => dir.delete(recursive: true));
+
+        late final FfmpegVideoEncoder encoder;
+        encoder = FfmpegVideoEncoder(
+          l10n: _english,
+          processStarter: (executable, arguments, {workingDirectory}) async {
+            final undeletableAsFile = Directory(arguments.last);
+            if (stuck) await undeletableAsFile.create();
+            encoder.cancel();
+            return _SuccessfulProcess();
+          },
+        );
+
+        await expectLater(
+          encoder.encode(
+            binary: 'fake-ffmpeg',
+            workingDirectory: dir.path,
+            concatListFileName: 'frames.ffconcat',
+            outputPath: '${dir.path}${Platform.pathSeparator}result.mp4',
+            totalSeconds: 1,
+            quality: VideoExportQuality.max,
+          ),
+          throwsA(isA<VideoExportCancelled>()),
+        );
+        expect(
+          appProviderContainer.read(inAppDebugProvider).map((e) => e.level),
+          [if (stuck) DebugLogLevel.warning],
+        );
+      });
+    }
   });
 }
 

@@ -62,11 +62,17 @@ abstract base class NormalizedConvexTransport implements ConvexTransport {
           onUpdate: onUpdate,
           onError: onError,
         ),
-        (values) => [
-          for (final (index, value) in (values! as List<Object?>).indexed)
-            _normalize(value, '${queries[index].$1}.returns'),
-        ],
+        _normalizeEach(queries),
       );
+
+  List<ConvexValue> Function(Object? values) _normalizeEach(
+    List<(String name, ConvexObject args)> queries,
+  ) {
+    final normalizeEach = reusingUnchanged<Object?, ConvexValue>(
+      (value, index) => _normalize(value, '${queries[index].$1}.returns'),
+    );
+    return (values) => normalizeEach(values! as List<Object?>);
+  }
 
   /// A stream of what [subscribe] delivers, each value through [normalize].
   /// A value that can't be normalized ends the stream with that error.
@@ -204,25 +210,23 @@ abstract base class StampedNormalizedTransport extends NormalizedConvexTransport
   @override
   Stream<Stamped<List<ConvexValue>>> subscribeTogetherStamped(
     List<(String name, ConvexObject args)> queries,
-  ) =>
-      _watchStamped<List<Object?>, List<ConvexValue>>(
-        (onResult, onBroken) => stamped.subscribeValuesStamped(
-          queries: [
-            for (final (name, args) in queries)
-              (name: name, args: args.toDart()),
-          ],
-          onResult: onResult,
-          onBroken: onBroken,
-        ),
-        (outcome) => _stampedOf(
-          '',
-          outcome,
-          (values, _) => [
-            for (final (index, value) in values.indexed)
-              _normalize(value, '${queries[index].$1}.returns'),
-          ],
-        ),
-      );
+  ) {
+    final normalizeEach = _normalizeEach(queries);
+    return _watchStamped<List<Object?>, List<ConvexValue>>(
+      (onResult, onBroken) => stamped.subscribeValuesStamped(
+        queries: [
+          for (final (name, args) in queries) (name: name, args: args.toDart()),
+        ],
+        onResult: onResult,
+        onBroken: onBroken,
+      ),
+      (outcome) => _stampedOf(
+        '',
+        outcome,
+        (values, _) => normalizeEach(values),
+      ),
+    );
+  }
 
   @override
   Future<({int client, int connection})> generation() => stamped.generation();

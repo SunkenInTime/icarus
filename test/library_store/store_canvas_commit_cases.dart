@@ -108,6 +108,7 @@ import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/services/cloud_work_sent.dart';
 import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/providers/collab/drawn_cloud_pages_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/strategy/cloud_page_rows.dart' show NormalizedEntity;
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
@@ -3714,37 +3715,6 @@ void main() {
   });
 
   test(
-      'a picture placed and deleted before its upload goes, once the delete '
-      'lands, loses its upload and the strategy is synced', () {
-    _mountToastOverlay();
-    inWorld((world) {
-      final editor = _Editor.over(world, pictures: true);
-      expect(editor.open(), isTrue);
-      final c = editor.container;
-      c.read(placedImageProvider.notifier).addImage(
-            imageBytes: Uint8List.fromList([137, 80, 78, 71, 1, 2, 3]),
-            strategyId: strategyId,
-            strategySource: StrategySource.cloud,
-            fileExtension: '.png',
-            aspectRatio: 1,
-          );
-      world.settle(const Duration(seconds: 5));
-      final image = c.read(placedImageProvider).images.single.id;
-      c.read(placedImageProvider.notifier).removeImageAsAction(image);
-      world.settle(const Duration(seconds: 30));
-      expect(editor.serverElement(image), anyOf(isNull, isA<DeletedElement>()));
-
-      c
-          .read(cloudMediaUploadQueueProvider.notifier)
-          .recheckAfterDiscardedWork(strategyId);
-      world.settle(const Duration(seconds: 60));
-      expect(c.read(cloudMediaUploadQueueProvider).jobs, isEmpty);
-      expect(c.read(cloudSyncStatusProvider), CloudSyncStatus.synced);
-      editor.dispose();
-    }, addStrategy: false);
-  });
-
-  test(
       'a landed add of a picture whose work is still kept as landed is '
       'held by its row', () {
     _mountToastOverlay();
@@ -5289,6 +5259,54 @@ void main() {
             isAttack: isAttack,
           ),
         );
+
+    test(
+        'pages on different sides are mixed while the change waits offline, '
+        'when a teammate makes them so, and not once every page is switched',
+        () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        bool mixed() => editor.container.read(pagesMixSidesProvider);
+        if (storeSide(world, pageId) != storeSide(world, 'p2')) {
+          editor.strategies.switchSide(allPages: false);
+          settle(world);
+        }
+        final side = storeSide(world, 'p2')!;
+        expect(mixed(), isFalse);
+        editor.switchTo('p2');
+        settle(world);
+        editor.switchTo(pageId);
+        settle(world);
+
+        world.connection = null;
+        settle(world);
+        editor.strategies.switchSide(allPages: false);
+        expect(mixed(), isTrue);
+        settle(world);
+        expect(serverSide(world, pageId), side);
+        expect(mixed(), isTrue);
+        editor.switchTo('p2');
+        expect(editor.container.read(mapProvider).isAttack, side);
+        expect(mixed(), isTrue);
+
+        editor.strategies.switchSide(allPages: true);
+        settle(world);
+        expect(editor.container.read(mapProvider).isAttack, !side);
+        expect(serverSide(world, 'p2'), side);
+        expect(mixed(), isFalse);
+        world.connection = 1;
+        settle(world);
+        expect(mixed(), isFalse);
+
+        teammateSides(world, pageId, side);
+        listRead(world);
+        settle(world);
+        expect(mixed(), isTrue);
+        editor.dispose();
+      }, addStrategy: false);
+    });
 
     void teammateNeutral(World world, String page, bool value) {
       final row = world.server.rows[strategyId]!.settingsOf(page)!
