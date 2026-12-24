@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart' show setEquals;
 import 'package:icarus/collab/cloud_results.dart' show DecodedRows;
 import 'package:icarus/collab/store_batch.dart';
 import 'package:icarus/collab/store_reads.dart';
@@ -11,10 +10,13 @@ import 'package:icarus/library_store/library_store_open.dart' show appCanRead;
 import 'package:icarus/library_store/live_results.dart';
 import 'package:icarus/library_store/old_work_move.dart';
 import 'package:icarus/library_store/sender_store.dart';
+import 'package:icarus/library_store/sender_view.dart';
 import 'package:icarus/library_store/stall_exits.dart';
 import 'package:icarus/library_store/store_sessions.dart';
 import 'package:icarus_library/icarus_library.dart';
 import 'package:meta/meta.dart';
+
+export 'package:icarus/library_store/sender_view.dart' show SenderView;
 
 final class SenderTiming {
   const SenderTiming({
@@ -252,12 +254,6 @@ final class _Troubled extends _Session {
 
   final StoreTrouble trouble;
 }
-
-typedef SenderView = ({
-  String run,
-  Map<String, String> strategies,
-  Set<String> stuckOnClock,
-});
 
 final class CouldNotResolve {
   const CouldNotResolve(this.subjects, {required this.until});
@@ -533,8 +529,7 @@ final class CloudSender implements LiveResults {
   DateTime? _armedFor;
   final _last = <String, String>{};
   final _views = StreamController<SenderView>.broadcast();
-  SenderView _view =
-      (run: 'starting', strategies: const {}, stuckOnClock: const {});
+  SenderView _view = viewBeforeStart;
   Future<void>? _running;
 
   SenderStore get store => _store;
@@ -948,16 +943,6 @@ final class CloudSender implements LiveResults {
 
   DateTime _roundDue(String id, ReadOf read, DateTime now, Snapshot snap) =>
       _nextRoundOnWatch(id, read, now, snap) ?? now;
-
-  /// Whether a page or page list the editor watches has answered from before
-  /// an answer already taken for every round of the ladder. Nothing asks
-  /// again by itself then: a change to it does, or [retryNow].
-  bool _stuckOnClock(String id) {
-    final settle = readMemory(id).settle;
-    return (_clockHeldByLive[id] ?? const <ReadOf>{}).any(
-      (read) => (settle['$read']?.count ?? 0) >= _timing.unresolvedRounds,
-    );
-  }
 
   void _countClockHeldByLive(
     String id,
@@ -2976,13 +2961,12 @@ final class CloudSender implements LiveResults {
         _ => 'running',
       },
       strategies: Map<String, String>.unmodifiable(_last),
-      stuckOnClock: {..._clockHeldByLive.keys.where(_stuckOnClock)},
+      stuckOnClock: {
+        for (final MapEntry(key: id, value: reads) in _clockHeldByLive.entries)
+          if (stuckOn(reads, readMemory(id), _timing.unresolvedRounds)) id,
+      },
     );
-    final changed = next.run != _view.run ||
-        !setEquals(next.stuckOnClock, _view.stuckOnClock) ||
-        next.strategies.length != _view.strategies.length ||
-        next.strategies.entries
-            .any((entry) => _view.strategies[entry.key] != entry.value);
+    final changed = !sameView(next, _view);
     _view = next;
     if (changed && !_views.isClosed) _views.add(next);
   }

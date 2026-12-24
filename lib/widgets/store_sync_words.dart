@@ -79,7 +79,6 @@ String storeSyncExplanation(
       AnswerUnknown(:final changes) => l10n.storeSyncAnswerUnknownBody(changes),
       CannotTellYet() => l10n.storeSyncCheckingBody,
       AwaitingRead(:final changes) => l10n.storeSyncAwaitingReadBody(changes),
-      // The browser's client can't be told to reconnect; a reload does it.
       ServerBehind(:final changes) => kIsWeb
           ? l10n.storeSyncServerBehindWebBody(changes)
           : l10n.storeSyncServerBehindBody(changes),

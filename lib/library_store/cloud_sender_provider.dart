@@ -16,7 +16,6 @@ import 'package:icarus/library_store/live_results.dart';
 import 'package:icarus/library_store/held_reads.dart';
 import 'package:icarus/library_store/old_work_move.dart';
 import 'package:icarus/library_store/sender_store.dart';
-import 'package:icarus/library_store/stall_exits.dart';
 import 'package:icarus/library_store/store_sessions.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
@@ -338,14 +337,10 @@ class CloudSenderNotifier extends Notifier<CloudSender?> {
   }
 }
 
-/// The user's retry: the sender asks again for what the strategy waits on,
-/// reconnecting at most once.
 final askServerAgainProvider = Provider<void Function(String strategyId)>(
   (ref) => (strategyId) => ref.read(cloudSenderProvider)?.retryNow(strategyId),
 );
 
-/// The strategies whose watched page keeps answering from before work the
-/// server already took (see [StallExit.clockOnWatch]).
 final storeStuckOnClockProvider =
     NotifierProvider<StoreStuckOnClock, Set<String>>(StoreStuckOnClock.new);
 
