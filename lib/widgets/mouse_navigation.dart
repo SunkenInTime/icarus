@@ -211,9 +211,11 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
     );
   }
 
-  Future<_LinkWait> _waitToOpenLink() async {
-    final link = ++_newestLink;
+  String? get _accountId => ref.read(authProvider).user?.id;
+
+  Future<_LinkWait> _waitToOpenLink(int link) async {
     String? account;
+    var waited = false;
     var waitedForSignOut = false;
     var toldWhy = false;
     while (true) {
@@ -224,7 +226,6 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
       } else if (mouseNavigationRouteObserver.dialogOverEditor
           case final dialog?) {
         over = dialog.completed;
-        account ??= ref.read(authProvider).user?.id;
         if (!toldWhy) {
           toldWhy = true;
           Settings.showToast(
@@ -235,17 +236,20 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
       } else {
         break;
       }
+      if (!waited) account = _accountId;
+      waited = true;
       await over;
-      if (!mounted || link != _newestLink) return _LinkWait.givesWay;
+      if (!mounted) return _LinkWait.givesWay;
     }
-    final signedOutMeanwhile =
-        waitedForSignOut && !ref.read(isCloudWorkspaceAvailableProvider) ||
-            account != null && ref.read(authProvider).user?.id != account;
+    if (link != _newestLink) return _LinkWait.givesWay;
+    final signedOutMeanwhile = waitedForSignOut &&
+            (account == null || !ref.read(isCloudWorkspaceAvailableProvider)) ||
+        account != null && _accountId != account;
     return signedOutMeanwhile ? _LinkWait.goesSignedOut : _LinkWait.goes;
   }
 
   Future<void> _openSharedStrategy(String strategyPublicId) async {
-    final wait = await _waitToOpenLink();
+    final wait = await _waitToOpenLink(++_newestLink);
     if (!mounted || wait == _LinkWait.givesWay) return;
     final readsThroughLink =
         ref.read(shareLinkViewProvider)?.strategyPublicId == strategyPublicId;
@@ -270,8 +274,8 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
   /// Opens the post a link names over the Community tab. False when it
   /// didn't open: the user stayed where they were, or the post is gone.
   Future<bool> _openCommunityPostLink(PostToOpen request) async {
-    if (request is PostLinkArrived &&
-        await _waitToOpenLink() == _LinkWait.givesWay) {
+    final link = request is PostLinkArrived ? ++_newestLink : null;
+    if (link != null && await _waitToOpenLink(link) == _LinkWait.givesWay) {
       return false;
     }
     if (!mounted) return false;
@@ -319,10 +323,12 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
       );
       return false;
     }
-    if (ref.read(signingOutProvider)) {
+    if (link != null) {
+      if (await _waitToOpenLink(link) == _LinkWait.givesWay) return false;
+    } else if (ref.read(signingOutProvider)) {
       await ref.read(signingOutProvider.notifier).over;
-      if (!mounted) return false;
     }
+    if (!mounted) return false;
     // A strategy opened during the waits above: a tap gives way to it, and a
     // link from outside leaves it the same way, asking first about its work.
     final leftAgain = await _leaveOpenStrategy(

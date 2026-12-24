@@ -74,11 +74,13 @@ final class _SignedOut extends AuthProvider {
   @override
   AppAuthState build() => AppAuthState.fromSession(null);
 
-  void signIn([String id = 'account-a']) => state = AppAuthState(
+  void signIn([String id = 'account-a', bool ready = false]) =>
+      state = AppAuthState(
         isLoading: false,
         isAuthenticated: true,
-        isConvexUserReady: false,
-        convexAuthStatus: ConvexAuthStatus.offline,
+        isConvexUserReady: ready,
+        convexAuthStatus:
+            ready ? ConvexAuthStatus.ready : ConvexAuthStatus.offline,
         user: User(
           id: id,
           appMetadata: const <String, dynamic>{},
@@ -1320,6 +1322,18 @@ void mainForShard(int shard, int shards) {
       await settleWithDisk(tester);
       await settleWithDisk(tester);
       expect([...posts.asked, ...opening], [links.last]);
+      if (links.last == 'newest-post') {
+        posts.release();
+        await settleWithDisk(tester);
+        expect(
+          container.read(communityPostViewProvider)?.publicId,
+          'newest-post',
+        );
+        expect(
+          find.byType(StrategyView, skipOffstage: false),
+          findsOneWidget,
+        );
+      }
       expect(
         (await _whilePumped(tester, () => savedStrategy('local-a')))
             .pages
@@ -1332,26 +1346,6 @@ void mainForShard(int shard, int shards) {
   }
 
   _SignedOut auth() => container.read(authProvider.notifier) as _SignedOut;
-
-  testOnScreen(
-      'a link to one account\'s library that waits behind Settings while the '
-      'player switches account does not open', (tester) async {
-    await tester.runAsync(() => _stored('local-a'));
-    await pumpLibraryWithEditors(tester, container);
-    await openWithAnEdit(tester, 'local-a');
-    auth().signIn();
-    unawaited(showSettingsDialog(appNavigatorKey.currentContext!));
-    await settleWithDisk(tester);
-    followLink('link-of-account-a');
-    await settleWithDisk(tester);
-    auth().signIn('account-b');
-    appNavigatorKey.currentState!.pop();
-    await settleWithDisk(tester);
-
-    expect(find.text('Save changes?'), findsNothing);
-    await expectItsEditSaves(tester, 'local-a');
-    await leaveEditors(tester, container);
-  });
 
   void endSignOut({required bool signedOut}) {
     if (signedOut) auth().sessionEnded();
@@ -1369,6 +1363,65 @@ void mainForShard(int shard, int shards) {
     await tester.tap(find.byKey(const ValueKey('sign-out-confirm')));
     await settleWithDisk(tester);
   }
+
+  for (final signsOutFirst in [false, true]) {
+    testOnScreen(
+        'a link to one account\'s library that waits behind Settings while the '
+        'player ${signsOutFirst ? 'signs out and into' : 'switches to'} '
+        'another account does not open', (tester) async {
+      await tester.runAsync(() => _stored('local-a'));
+      await pumpLibraryWithEditors(tester, container);
+      await openWithAnEdit(tester, 'local-a');
+      if (signsOutFirst) {
+        await confirmSignOutInSettings(tester);
+      } else {
+        auth().signIn();
+        unawaited(showSettingsDialog(appNavigatorKey.currentContext!));
+        await settleWithDisk(tester);
+      }
+      followLink('link-of-account-a');
+      await settleWithDisk(tester);
+      if (signsOutFirst) endSignOut(signedOut: true);
+      auth().signIn('account-b', true);
+      await settleWithDisk(tester);
+      appNavigatorKey.currentState!.popUntil((route) =>
+          route == mouseNavigationRouteObserver.editorRoute);
+      await settleWithDisk(tester);
+
+      expect(find.text('Save changes?'), findsNothing);
+      await expectItsEditSaves(tester, 'local-a');
+      await leaveEditors(tester, container);
+    });
+  }
+
+  testOnScreen(
+      'a Community link whose post loads after the player opened a strategy '
+      'and a dialog waits for the dialog', (tester) async {
+    await tester.runAsync(() => _stored('local-a'));
+    await pumpLibraryWithEditors(tester, container);
+    followLink('slow-post');
+    await settleWithDisk(tester);
+    expect(posts.asked, ['slow-post']);
+    await openWithAnEdit(tester, 'local-a');
+    unawaited(showDialog<void>(
+      context: appNavigatorKey.currentContext!,
+      builder: (_) => const Dialog(child: Text('typed notes')),
+    ));
+    await settleWithDisk(tester);
+
+    posts.release();
+    await settleWithDisk(tester);
+    expect(find.text('typed notes'), findsOneWidget);
+    expect(find.text('Save changes?'), findsNothing);
+
+    appNavigatorKey.currentState!.pop();
+    await settleWithDisk(tester);
+    expect(find.text('Save changes?'), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await settleWithDisk(tester);
+    expect(container.read(communityPostViewProvider)?.publicId, 'slow-post');
+    await leaveEditors(tester, container);
+  });
 
   for (final signedOut in [true, false]) {
     testOnScreen(
