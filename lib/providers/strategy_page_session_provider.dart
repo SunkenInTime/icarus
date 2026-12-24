@@ -155,7 +155,6 @@ class StrategyPageSessionState {
 /// started while it waited.
 enum _PageSwitch { switched, stayed, superseded }
 
-/// Tells the user why a page switch left them on the page they were on.
 final pageSwitchNoticeProvider = Provider<void Function(String message)>(
   (ref) => (message) => Settings.showToast(
         message: message,
