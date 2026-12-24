@@ -1258,15 +1258,7 @@ class _CustomShapeUtilityList extends ConsumerWidget {
 typedef LineUpMarkerSizes = ({double agent, double ability});
 
 class LineUpOverlay extends StatelessWidget {
-  const LineUpOverlay({super.key}) : transitionSizes = null;
-
-  /// The page's lineups during a page transition, live and in exported
-  /// video: out of reach, and at the transition's marker sizes instead of
-  /// the page's own.
-  const LineUpOverlay.inTransition({
-    super.key,
-    required LineUpMarkerSizes this.transitionSizes,
-  });
+  const LineUpOverlay({super.key, this.transitionSizes});
 
   final LineUpMarkerSizes? transitionSizes;
 
@@ -1302,19 +1294,16 @@ class _LineUpAgents extends ConsumerWidget {
       children: [
         for (final origin in origins)
           if (!edited.contains(origin.id))
-            if (transitionSizes case final sizes?)
-              LineUpOriginAgentWidget(
+            EditorEntityLayer(
+              key: ValueKey('entity-${origin.id}'),
+              id: origin.id,
+              kind: SelectableKind.lineup,
+              child: LineUpOriginAgentWidget(
                 origin: origin,
-                interactive: false,
-                forcedAgentSize: sizes.agent,
-              )
-            else
-              EditorEntityLayer(
-                key: ValueKey('entity-${origin.id}'),
-                id: origin.id,
-                kind: SelectableKind.lineup,
-                child: LineUpOriginAgentWidget(origin: origin),
+                interactive: transitionSizes == null,
+                forcedAgentSize: transitionSizes?.agent,
               ),
+            ),
       ],
     );
   }
@@ -1340,19 +1329,16 @@ class _LineUpAbilities extends ConsumerWidget {
       children: [
         for (final landing in landings)
           if (!edited.contains(landing.id))
-            if (transitionSizes case final sizes?)
-              LineUpLandingAbilityWidget(
+            EditorEntityLayer(
+              key: ValueKey('entity-${landing.id}'),
+              id: landing.id,
+              kind: SelectableKind.lineup,
+              child: LineUpLandingAbilityWidget(
                 landing: landing,
-                interactive: false,
-                forcedAbilitySize: sizes.ability,
-              )
-            else
-              EditorEntityLayer(
-                key: ValueKey('entity-${landing.id}'),
-                id: landing.id,
-                kind: SelectableKind.lineup,
-                child: LineUpLandingAbilityWidget(landing: landing),
+                interactive: transitionSizes == null,
+                forcedAbilitySize: transitionSizes?.ability,
               ),
+            ),
       ],
     );
   }

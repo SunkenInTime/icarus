@@ -137,7 +137,7 @@ class TransitionEntriesLayer extends ConsumerWidget {
                 case final wall?)
               wall,
           for (final entry in orderedEntries) renderer.drawnEntry(entry),
-          LineUpOverlay.inTransition(
+          LineUpOverlay(
             transitionSizes: (agent: agentSize, ability: abilitySize),
           ),
         ],
@@ -1061,7 +1061,7 @@ class TemporaryWidgetBuilder extends ConsumerWidget {
                 agentSize: agentSize,
                 isAttack: isAttack,
               ),
-          LineUpOverlay.inTransition(
+          LineUpOverlay(
             transitionSizes: (agent: agentSize, ability: abilitySize),
           ),
         ],

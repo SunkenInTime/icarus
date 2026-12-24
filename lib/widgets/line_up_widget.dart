@@ -33,11 +33,9 @@ class LineUpOriginAgentWidget extends ConsumerWidget {
   final LineUpOrigin origin;
 
   /// False for the full-opacity copy the placer draws over the dimmed map
-  /// while this origin is pinned (the real one underneath keeps the hitbox),
-  /// and during a page transition.
+  /// while this origin is pinned; the real one underneath keeps the hitbox.
   final bool interactive;
 
-  /// Set during a page transition, between the two pages' marker sizes.
   final double? forcedAgentSize;
 
   /// Set only while placement editing moves this origin: the marker follows
@@ -119,11 +117,9 @@ class LineUpLandingAbilityWidget extends ConsumerWidget {
   final LineUpLanding landing;
 
   /// False for the full-opacity copy the placer draws over the dimmed map
-  /// while this landing is pinned (the real one underneath keeps the hitbox),
-  /// and during a page transition.
+  /// while this landing is pinned; the real one underneath keeps the hitbox.
   final bool interactive;
 
-  /// Set during a page transition, between the two pages' marker sizes.
   final double? forcedAbilitySize;
 
   /// Set only while placement editing moves this landing: the marker follows

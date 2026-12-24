@@ -552,7 +552,7 @@ void main() {
               id: 'landing-${page.publicId}',
               ability: PlacedAbility(
                 id: 'landing-${page.publicId}',
-                data: AgentData.agents[AgentType.brimstone]!.abilities[2],
+                data: AgentData.agents[AgentType.brimstone]!.abilities[1],
                 position: const Offset(320, 360),
               ),
             ),

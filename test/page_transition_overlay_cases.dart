@@ -374,7 +374,6 @@ void main() {
       ),
     );
     expect(find.byType(MouseWatch), findsNothing);
-    // Until the transition starts, the page it leaves gives the sizes.
     container.read(transitionProvider.notifier).prepare(
       const [],
       startAgentSize: sizes.agent,
