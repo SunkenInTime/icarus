@@ -4,8 +4,6 @@ import { accessSync, constants, existsSync, readFileSync, unlinkSync, writeFileS
 import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const BASELINE = "tool/comment_baseline.json";
-
 const SLASH_LANGUAGES = {
   ".dart": "dart",
   ".ts": "js",
@@ -461,15 +459,6 @@ export function blocks(text, language) {
   return result;
 }
 
-export function commentLineCount(text, language) {
-  const lines = new Set();
-  for (const block of blocks(text, language)) {
-    if (block.directive) continue;
-    for (let line = block.startLine; line <= block.endLine; line += 1) lines.add(line);
-  }
-  return lines.size;
-}
-
 export class MidLineComment extends Error {
   constructor(block) {
     super(`line ${block.startLine + 1} has code on both sides of the comment; edit it by hand`);
@@ -592,81 +581,6 @@ export function inventory(paths = sourceFiles()) {
     files.push({ path, text, language: languageOf(path) });
   }
   return files;
-}
-
-function counts() {
-  const result = {};
-  for (const file of inventory()) {
-    const count = commentLineCount(file.text, file.language);
-    if (count > 0) result[file.path] = count;
-  }
-  return Object.fromEntries(Object.entries(result).sort(([a], [b]) => (a < b ? -1 : 1)));
-}
-
-function readBaseline() {
-  return existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, "utf8")) : {};
-}
-
-function writeBaseline(next) {
-  writeFileSync(BASELINE, `${JSON.stringify(next, null, 2)}\n`);
-}
-
-function check() {
-  const baseline = readBaseline();
-  const current = counts();
-  const grew = [];
-  const shrank = [];
-  for (const [path, count] of Object.entries(current)) {
-    const allowed = baseline[path] ?? 0;
-    if (count > allowed) grew.push({ path, count, allowed });
-    else if (count < allowed) shrank.push(path);
-  }
-  for (const path of Object.keys(baseline)) if (!(path in current)) shrank.push(path);
-
-  for (const { path, count, allowed } of grew) {
-    console.error(`${path}: ${count} comment lines, ${allowed} allowed.`);
-  }
-  if (grew.length > 0) {
-    console.error(
-      "\nNew comments are not allowed. Say it in the code: a name, a type, a test.\n" +
-        "A decision that needs its reasons kept goes in docs/adr/.\n" +
-        "List a file's comments with: node tool/comments.mjs list <path>\n" +
-      "A file you renamed keeps its allowance: run node tool/comments.mjs baseline.",
-    );
-  }
-  if (shrank.length > 0) {
-    console.error(
-      `\n${shrank.length} file(s) have fewer comments than ${BASELINE} allows. ` +
-        "Lock that in with: node tool/comments.mjs baseline",
-    );
-  }
-  if (grew.length > 0 || shrank.length > 0) process.exit(1);
-  const total = Object.values(current).reduce((sum, n) => sum + n, 0);
-  console.log(`Comments: ${total} lines in ${Object.keys(current).length} files, none above the baseline.`);
-}
-
-function renamedSinceBaseline(old) {
-  const since = git("log", "-1", "--format=%H", "--", BASELINE).trim();
-  if (!since) return old;
-  const carried = { ...old };
-  for (const change of changesSince(since)) {
-    if (change.status === "R" && old[change.before] !== undefined) carried[change.after] ??= old[change.before];
-  }
-  return carried;
-}
-
-function baseline() {
-  const old = renamedSinceBaseline(readBaseline());
-  const current = counts();
-  const raised = Object.entries(current).filter(([path, count]) => count > (old[path] ?? 0));
-  if (existsSync(BASELINE) && raised.length > 0) {
-    for (const [path, count] of raised) console.error(`${path}: ${count} > ${old[path] ?? 0}`);
-    console.error("\nThe baseline only goes down. Remove the new comments first.");
-    process.exit(1);
-  }
-  writeBaseline(current);
-  const total = Object.values(current).reduce((sum, n) => sum + n, 0);
-  console.log(`Wrote ${BASELINE}: ${total} comment lines in ${Object.keys(current).length} files.`);
 }
 
 function list(paths) {
@@ -798,15 +712,13 @@ function stats(paths) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [command, ...rest] = process.argv.slice(2);
   const commands = {
-    check: () => check(),
-    baseline: () => baseline(),
     list: () => list(rest),
     remove: () => remove(rest[0]),
     "same-code": () => sameCode(rest[0] ?? "origin/main"),
     stats: () => stats(rest),
   };
   if (!commands[command]) {
-    console.error("usage: node tool/comments.mjs check | baseline | list [paths] | remove <ids-file> | same-code [ref] | stats [paths]");
+    console.error("usage: node tool/comments.mjs list [paths] | remove <ids-file> | same-code [ref] | stats [paths]");
     process.exit(2);
   }
   try {

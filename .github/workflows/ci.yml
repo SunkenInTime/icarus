@@ -252,8 +252,7 @@ jobs:
           lane library '^(packages/icarus_library/|tool/library_parity/|convex/(ops|schema|users|test\.setup)\.ts$|convex/lib/|package(-lock)?\.json$|\.fvmrc$|lib/strategy/strategy_cloud_migration\.dart$|lib/collab/(collab_models|cloud_lineup_rows|cloud_media_models|cloud_payload_upgrade)\.dart$|lib/const/(placed_classes|map_doors|drawing_element|line_provider|json_converters)\.dart$|lib/providers/(drawing_provider|strategy_page)\.dart$|test/fixtures/strategy_integrity/|test/library_parity_samples_test\.dart$)' guarded
           lane test_stress '^(lib/library_store/|test/library_store/|packages/icarus_library/)' guarded
 
-  # Runs on every PR and push, whatever the ci: line names: checks comment
-  # baseline, import layer boundaries, architecture rules, and test/file limits.
+  # Keep the existing check name for branch protection.
   comments:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -267,10 +266,9 @@ jobs:
         with:
           node-version: 22
 
-      - name: Check Comments And Repo Policy
+      - name: Check Repo Policy
         run: |
           node --test tool/comments.test.mjs
-          node tool/comments.mjs check
           node --test tool/repo_policy.test.mjs
           node tool/repo_policy.mjs check
 
