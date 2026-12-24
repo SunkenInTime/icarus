@@ -1,1 +1,8 @@
-[]
+[
+  {
+    "seed": 14297,
+    "issue": 1259,
+    "cause": "a page hidden by this user's queued delete comes back when another page's add is discarded, and the library's stored count for it is not worked out again until the page is opened. No cloud card shows the count, and correcting it means reading pages the update did not touch",
+    "failsWith": "the list counts {items: 2, agents: {}, damaged: 0, newer: 0, order: []} on copy-4, the page reports {items: 0"
+  }
+]

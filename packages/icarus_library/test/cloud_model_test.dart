@@ -965,6 +965,15 @@ final class Model {
             visible.lineupGroup(lineupPublicId)?.pagePublicId,
           _ => null,
         };
+        final movedByATeammate =
+            placedFresh(op) != null &&
+            heldOn != null &&
+            heldOn != pageId &&
+            queue.shown.rows[target]?.page == heldOn;
+        if (movedByATeammate) {
+          count('items added here and moved to another page by a teammate');
+          continue;
+        }
         final takenByAnEarlierDelete = queued
             .take(at)
             .any(
@@ -3293,6 +3302,7 @@ void main() {
       98563,
       98769,
       99139,
+      32125,
     ]) {
       runSeed(seed, 150, folding: true);
       runSeed(seed, 150, folding: false);
@@ -3300,6 +3310,7 @@ void main() {
     for (final what in const [
       'refusals of an attempt the queue had already ended',
       'items held on pages made here for a life since replaced',
+      'items added here and moved to another page by a teammate',
     ]) {
       expect(reached[what], greaterThanOrEqualTo(1), reason: what);
     }

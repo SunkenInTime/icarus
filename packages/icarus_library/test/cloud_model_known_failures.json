@@ -1,8 +1,23 @@
 [
   {
+    "seed": 15825,
+    "cause": "#847 (cause 6), as 73483: a change the server applied and has since forgotten is sent again after the device clock moved back, and is refused at the newer revision",
+    "failsWith": "op0 is needs user: RejectedByServer(revision_mismatch) against the server"
+  },
+  {
     "seed": 18285,
     "cause": "#847 (cause 6), as 73483: an add the server applied and has since forgotten is sent again after the device clock moved back two days",
     "failsWith": "op15 is needs user: RejectedByServer(already_exists) against the server"
+  },
+  {
+    "seed": 41385,
+    "cause": "#847 (cause 6), as 73483: a change the server applied and has since forgotten is sent again after the device clock moved back two days, and is refused against the newer fields",
+    "failsWith": "op7 is needs user: RejectedByServer(field_conflict) against the server"
+  },
+  {
+    "seed": 49140,
+    "cause": "#847 (cause 6), a neighbour of 73483: the server took a delete, never received its undo, and removed the item for good after 30 days; the device clock moved back two days, so the undo was still sent, and was refused as not_found",
+    "failsWith": "refused with no teammate: op2 not_found"
   },
   {
     "seed": 73483,
