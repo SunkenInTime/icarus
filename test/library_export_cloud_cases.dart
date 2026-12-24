@@ -540,6 +540,18 @@ void main() {
     );
   });
 
+  test('a session that expires while strategies are read is said so', () async {
+    repository.fullReadErrors['cloud-deep'] = const ConvexFunctionException(
+      code: ConvexErrorCode.unauthenticated,
+      rawCode: 'UNAUTHENTICATED',
+      message: 'Unauthenticated',
+    );
+    await expectBackupAndFolderExportStop(
+      signedIn(),
+      'Your cloud session expired. Reconnect to resume syncing, or sign out.',
+    );
+  });
+
   test('another account signing in during the backup stops it', () async {
     final auth = _Switchable();
     final container = ProviderContainer(overrides: [

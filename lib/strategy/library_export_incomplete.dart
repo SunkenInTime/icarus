@@ -7,9 +7,10 @@ class LibraryExportIncomplete implements Exception {
   LibraryExportIncomplete.cloudUnanswered(AppLocalizations l10n, {this.cause})
       : userMessage = l10n.importExportCloudUnreadable;
 
-  LibraryExportIncomplete.cloudSessionExpired(AppLocalizations l10n)
-      : userMessage = l10n.authMsgCloudSessionExpired,
-        cause = null;
+  LibraryExportIncomplete.cloudSessionExpired(
+    AppLocalizations l10n, {
+    this.cause,
+  }) : userMessage = l10n.authMsgCloudSessionExpired;
 
   LibraryExportIncomplete.cloudFailed(AppLocalizations l10n, {this.cause})
       : userMessage = l10n.importExportCloudFailed;
@@ -52,6 +53,9 @@ class LibraryExportIncomplete implements Exception {
   }) async {
     if (isTypedConvexNotFoundError(error)) {
       return LibraryExportIncomplete.cloudChanged(l10n, cause: error);
+    }
+    if (isTypedConvexUnauthenticatedError(error)) {
+      return LibraryExportIncomplete.cloudSessionExpired(l10n, cause: error);
     }
     if (_isUnanswered(error)) {
       return LibraryExportIncomplete.cloudUnanswered(l10n, cause: error);
