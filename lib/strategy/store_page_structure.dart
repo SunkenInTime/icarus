@@ -102,6 +102,8 @@ final class EveryPageNotChanged extends EveryPageChange {
 
 typedef LivePages = List<LivePage>;
 
+enum RestoreOffer { offered, notKnownYet, gone }
+
 final class OfferedPage {
   const OfferedPage(
     this.publicId,
@@ -332,6 +334,58 @@ class StorePageStructure {
         PageChangeInDoubt() => const RestoreInDoubt(),
       };
 
+  Future<RestoreOffer> restoreOfferOf(String pageId) async {
+    final owned = _ref.read(storeOwnedProvider);
+    if (owned == null) return RestoreOffer.notKnownYet;
+    return switch (await owned.readStrategy()) {
+      Found(
+        value: StrategyContent(:final pages, sync: final CloudStrategy cloud),
+      ) =>
+        _restoreOfferIn(cloud, pages, owned.reader, pageId),
+      _ => RestoreOffer.notKnownYet,
+    };
+  }
+
+  static RestoreOffer _restoreOfferIn(
+    CloudStrategy cloud,
+    List<PageRow> drawn,
+    Account reader,
+    String pageId,
+  ) {
+    if (drawn.any((page) => page is LivePage && page.publicId == pageId)) {
+      return RestoreOffer.notKnownYet;
+    }
+    if (offeredIn(cloud, drawn, DateTime.now())
+        .any((page) => page.publicId == pageId)) {
+      return RestoreOffer.offered;
+    }
+    final readerIsSentTheTrash = cloud.editsAs(reader);
+    return _restoreRefused(cloud).contains(pageId) ||
+            readerIsSentTheTrash &&
+                _trashReadSinceItLeft(cloud.queue.shown, pageId)
+        ? RestoreOffer.gone
+        : RestoreOffer.notKnownYet;
+  }
+
+  static bool _trashReadSinceItLeft(Shown shown, String pageId) {
+    final trashAt = shown.trashAt;
+    final leftAt = shown.leftAt[pageId];
+    return shown.trashListed is TrashKnown &&
+        trashAt != null &&
+        leftAt != null &&
+        !trashAt.isBefore(leftAt);
+  }
+
+  static Set<String> _restoreRefused(CloudStrategy cloud) => {
+        for (final entry in cloud.queue.entries)
+          if ((entry, cloud.views[entry.id]?.state)
+              case (
+                PendingOp(op: PageRestoreOp(:final pagePublicId)),
+                NeedsUser()
+              ))
+            pagePublicId,
+      };
+
   Future<List<OfferedPage>?> offeredForRestore() async {
     final owned = _ref.read(storeOwnedProvider);
     if (owned == null) return null;
@@ -362,15 +416,7 @@ class StorePageStructure {
     List<PageRow> drawn,
     DateTime now,
   ) {
-    final refused = {
-      for (final entry in cloud.queue.entries)
-        if ((entry, cloud.views[entry.id]?.state)
-            case (
-              PendingOp(op: PageRestoreOp(:final pagePublicId)),
-              NeedsUser()
-            ))
-          pagePublicId,
-    };
+    final refused = _restoreRefused(cloud);
     final listed = [
       for (final page in trashOffered(cloud.queue.shown, drawn, now))
         if (!refused.contains(page.publicId)) page,

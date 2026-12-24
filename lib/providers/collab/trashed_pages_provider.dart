@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart'
+    show storeFactOf;
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/strategy/store_page_structure.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
-    show storeOwnedOpenProvider;
+    show storeOwnedOpenProvider, storeOwnedProvider;
 
 /// How long after a failed read the trash is read again.
 const trashRecheckDelay = Duration(seconds: 15);
@@ -91,4 +93,17 @@ final storeOfferedPagesProvider =
     ref.onDispose(expire.cancel);
   }
   return offered;
+});
+
+final storeRestoreOfferProvider =
+    StreamProvider.autoDispose.family<RestoreOffer, String>((ref, pageId) {
+  final owned = ref.watch(storeOwnedProvider);
+  if (owned == null) return Stream.value(RestoreOffer.notKnownYet);
+  final structure = ref.read(storePageStructureProvider);
+  return storeFactOf(
+    ref,
+    owned,
+    () => structure.restoreOfferOf(pageId),
+    same: (before, now) => before == now,
+  ).values;
 });

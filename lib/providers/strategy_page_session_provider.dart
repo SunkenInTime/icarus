@@ -1326,7 +1326,14 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         }
         return const RestoreQueued();
       case PageNotRestorable():
-        return const RestoreGone();
+        return switch (await ref
+            .read(storePageStructureProvider)
+            .restoreOfferOf(deleted.pageId)) {
+          RestoreOffer.gone => const RestoreGone(),
+          RestoreOffer.offered ||
+          RestoreOffer.notKnownYet =>
+            const RestoreFailed(),
+        };
       case RestoreNotSaved(:final face):
         ref.read(storeEditNoticeProvider)(face);
         return const RestoreToldWhy();
