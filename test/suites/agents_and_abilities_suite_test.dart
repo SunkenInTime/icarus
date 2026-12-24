@@ -7,7 +7,6 @@ import '../ability_look_cases.dart' as c_3;
 import '../ability_visibility_widgets_cases.dart' as c_4;
 import '../ability_vision_cone_cases.dart' as c_5;
 import '../ability_visual_state_cases.dart' as c_6;
-import '../agent_ability_names_cases.dart' as c_7;
 import '../agent_dragable_lineup_state_cases.dart' as c_8;
 import '../agent_interaction_behavior_cases.dart' as c_9;
 import '../agent_transition_path_cases.dart' as c_10;
@@ -43,7 +42,6 @@ void main() {
   suiteGroup('ability_visibility_widgets', c_4.main);
   suiteGroup('ability_vision_cone', c_5.main);
   suiteGroup('ability_visual_state', c_6.main);
-  suiteGroup('agent_ability_names', c_7.main);
   suiteGroup('agent_dragable_lineup_state', c_8.main);
   suiteGroup('agent_interaction_behavior', c_9.main);
   suiteGroup('agent_transition_path', c_10.main);

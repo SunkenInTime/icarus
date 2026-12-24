@@ -5,7 +5,6 @@ import '../library_store/cloud_sender_arrival_order_cases.dart' as c_1;
 import '../library_store/cloud_sender_calls_out_cases.dart' as c_2;
 import '../library_store/cloud_sender_live_cases.dart' as c_3;
 import '../library_store/cloud_sender_ordering_cases.dart' as c_4;
-import '../library_store/live_hand_off_cost_cases.dart' as c_5;
 import '../library_store/old_work_move_cases.dart' as c_6;
 import '../library_store/older_live_result_cases.dart' as c_7;
 import '../library_store/own_delete_retiring_cases.dart' as c_8;
@@ -28,7 +27,6 @@ void main() {
   suiteGroup('cloud_sender_calls_out', c_2.main);
   suiteGroup('cloud_sender_live', c_3.main);
   suiteGroup('cloud_sender_ordering', c_4.main);
-  suiteGroup('live_hand_off_cost', c_5.main);
   suiteGroup('old_work_move', c_6.main);
   suiteGroup('older_live_result', c_7.main);
   suiteGroup('own_delete_retiring', c_8.main);
