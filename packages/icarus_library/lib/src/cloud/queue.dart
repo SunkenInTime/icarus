@@ -1334,6 +1334,7 @@ void _settleLanded(_Edit edit, Shown before) {
 void _retire(_Edit edit, Shown before, List<LandedWork> done) {
   for (final work in done) {
     edit.landed.remove(work);
+    if (renumbersPages(work.op)) edit.change.everything = true;
     edit.change.lives.addAll([
       ...pagesNeeded(work.op),
       ?before.rows[targetOf(work.op)]?.page,
