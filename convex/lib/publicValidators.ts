@@ -87,6 +87,7 @@ export const folderSummaryValidator = v.object({
   strategyCount: v.number(),
   mapPeeks: v.array(v.string()),
   agentTypes: v.array(v.string()),
+  newestEditAt: v.optional(v.number()),
 });
 
 /// A page in the trash, as Recently deleted lists it. [deletedByName] is null

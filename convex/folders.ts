@@ -265,6 +265,7 @@ export const update = mutation({
 export const listTree = query({
   args: {
     scope: libraryScopeValidator,
+    includeNewestEditAt: v.optional(v.boolean()),
   },
   returns: v.array(folderSummaryValidator),
   handler: async (ctx, args) => {
@@ -282,6 +283,11 @@ export const listTree = query({
       ctx,
       accessible.map(({ folder }) => folder),
     );
+
+    const summaryFor = ({ newestEditAt, ...summary }: FolderTreeSummary) =>
+      args.includeNewestEditAt === true && newestEditAt !== undefined
+        ? { ...summary, newestEditAt }
+        : summary;
 
     return accessible
       .sort((a, b) => a.folder.createdAt - b.folder.createdAt)
@@ -301,7 +307,7 @@ export const listTree = query({
         createdAt: folder.createdAt,
         updatedAt: folder.updatedAt,
         role,
-        ...summaries.get(folder._id)!,
+        ...summaryFor(summaries.get(folder._id)!),
       }));
   },
 });
@@ -310,6 +316,7 @@ type FolderTreeSummary = {
   strategyCount: number;
   mapPeeks: string[];
   agentTypes: string[];
+  newestEditAt?: number;
 };
 
 /// One pass over the strategies of every listed folder, then counts roll up
@@ -323,6 +330,7 @@ async function summariseFolderTrees(
   const strategyCounts = new Map<Id<"folders">, number>();
   const mapCounts = new Map<Id<"folders">, Map<string, number>>();
   const agentCounts = new Map<Id<"folders">, Map<string, number>>();
+  const newestEdits = new Map<Id<"folders">, number>();
   for (const folder of folders) {
     strategyCounts.set(folder._id, 0);
     mapCounts.set(folder._id, new Map());
@@ -345,6 +353,10 @@ async function summariseFolderTrees(
     const strategies = strategiesByFolder[index]!;
     const agentTypesSeen = new Map<string, number>();
     strategies.forEach((strategy) => {
+      newestEdits.set(
+        folder._id,
+        Math.max(newestEdits.get(folder._id) ?? 0, strategy.updatedAt),
+      );
       // A row written before maps were checked can hold any string, and
       // every folder above it would return it.
       if (isKnownMapName(strategy.mapData)) {
@@ -361,7 +373,12 @@ async function summariseFolderTrees(
   const merged = new Map<Id<"folders">, FolderTreeSummary>();
   const totals = new Map<
     Id<"folders">,
-    { strategies: number; maps: Map<string, number>; agents: Map<string, number> }
+    {
+      strategies: number;
+      maps: Map<string, number>;
+      agents: Map<string, number>;
+      newestEditAt?: number;
+    }
   >();
   for (const folder of folders) {
     totals.set(folder._id, { strategies: 0, maps: new Map(), agents: new Map() });
@@ -378,6 +395,10 @@ async function summariseFolderTrees(
       total.strategies += strategyCounts.get(folder._id)!;
       mergeCounts(total.maps, mapCounts.get(folder._id)!);
       mergeCounts(total.agents, agentCounts.get(folder._id)!);
+      const newestEdit = newestEdits.get(folder._id);
+      if (newestEdit !== undefined) {
+        total.newestEditAt = Math.max(total.newestEditAt ?? 0, newestEdit);
+      }
       const parentId: Id<"folders"> | undefined = current.parentFolderId;
       current = parentId === undefined ? undefined : listed.get(parentId);
     }
@@ -392,6 +413,7 @@ async function summariseFolderTrees(
       strategyCount: total.strategies,
       mapPeeks: ranked(total.maps).slice(0, 2),
       agentTypes: ranked(total.agents).slice(0, maxListedAgentTypes),
+      newestEditAt: total.newestEditAt,
     });
   }
   return merged;

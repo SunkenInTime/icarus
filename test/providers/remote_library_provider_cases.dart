@@ -43,13 +43,17 @@ void main() {
           'strategyCount': 2,
           'mapPeeks': ['haven', 'ascent'],
           'agentTypes': ['sova', 'jett', 'not-an-agent-yet'],
+          'newestEditAt': 1700000002000,
         },
       ]),
     );
 
     final folders = await firstTree;
     expect(transport.subscriptionCount['folders:listTree'], 1);
-    expect(transport.lastArgs['folders:listTree']?.toDart(), {'scope': 'all'});
+    expect(transport.lastArgs['folders:listTree']?.toDart(), {
+      'scope': 'all',
+      'includeNewestEditAt': true,
+    });
     expect(folders.single.folder.id, 'folder-1');
     expect(folders.single.folder.iconId, 7);
     expect(folders.single.folder.color, FolderColor.blue);
@@ -59,6 +63,10 @@ void main() {
     expect(folders.single.mapPeeks, [MapValue.haven, MapValue.ascent]);
     // Unknown agent names from a newer server are skipped, not fatal.
     expect(folders.single.agentTypes, [AgentType.sova, AgentType.jett]);
+    expect(
+      folders.single.newestEditAt,
+      DateTime.fromMillisecondsSinceEpoch(1700000002000),
+    );
   });
 
   test('repository maps typed strategy rows into Icarus strategies', () async {
@@ -188,6 +196,7 @@ void main() {
         strategyCount: 0,
         mapPeeks: const [],
         agentTypes: const [],
+        newestEditAt: null,
       ),
       (
         folder: Folder(
@@ -199,6 +208,7 @@ void main() {
         strategyCount: 0,
         mapPeeks: const [],
         agentTypes: const [],
+        newestEditAt: null,
       ),
     ]);
     for (var i = 0;

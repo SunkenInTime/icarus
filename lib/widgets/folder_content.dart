@@ -466,7 +466,7 @@ class FolderContent extends ConsumerWidget {
     return LibraryFolderRow(
       folder: entry.folder,
       store: LibraryWorkspace.cloud,
-      lastUpdated: entry.folder.dateCreated,
+      lastUpdated: cloudFolderLastUpdated(entry),
       cloudRole: entry.role,
       card: FolderCardViewData.summary(
         folder: entry.folder,

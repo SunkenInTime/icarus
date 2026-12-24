@@ -12,7 +12,14 @@ typedef CloudFolderEntry = ({
   int strategyCount,
   List<MapValue> mapPeeks,
   List<AgentType> agentTypes,
+  DateTime? newestEditAt,
 });
+
+DateTime cloudFolderLastUpdated(CloudFolderEntry entry) {
+  final created = entry.folder.dateCreated;
+  final newest = entry.newestEditAt;
+  return newest != null && newest.isAfter(created) ? newest : created;
+}
 
 /// The user's own cloud library as the server placed it in one moment:
 /// each folder's parent and each strategy's folder, by public id. Null is
