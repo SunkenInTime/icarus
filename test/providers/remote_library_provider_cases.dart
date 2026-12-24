@@ -12,6 +12,7 @@ import 'package:icarus/const/maps.dart';
 import 'package:icarus/domain/folder.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/remote_library_provider.dart';
+import 'package:icarus/providers/library_workspace_provider.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
@@ -43,13 +44,17 @@ void main() {
           'strategyCount': 2,
           'mapPeeks': ['haven', 'ascent'],
           'agentTypes': ['sova', 'jett', 'not-an-agent-yet'],
+          'newestEditAt': 1700000002000,
         },
       ]),
     );
 
     final folders = await firstTree;
     expect(transport.subscriptionCount['folders:listTree'], 1);
-    expect(transport.lastArgs['folders:listTree']?.toDart(), {'scope': 'all'});
+    expect(transport.lastArgs['folders:listTree']?.toDart(), {
+      'scope': 'all',
+      'includeNewestEditAt': true,
+    });
     expect(folders.single.folder.id, 'folder-1');
     expect(folders.single.folder.iconId, 7);
     expect(folders.single.folder.color, FolderColor.blue);
@@ -59,6 +64,10 @@ void main() {
     expect(folders.single.mapPeeks, [MapValue.haven, MapValue.ascent]);
     // Unknown agent names from a newer server are skipped, not fatal.
     expect(folders.single.agentTypes, [AgentType.sova, AgentType.jett]);
+    expect(
+      folders.single.newestEditAt,
+      DateTime.fromMillisecondsSinceEpoch(1700000002000),
+    );
   });
 
   test('repository maps typed strategy rows into Icarus strategies', () async {
@@ -188,6 +197,7 @@ void main() {
         strategyCount: 0,
         mapPeeks: const [],
         agentTypes: const [],
+        newestEditAt: null,
       ),
       (
         folder: Folder(
@@ -199,6 +209,7 @@ void main() {
         strategyCount: 0,
         mapPeeks: const [],
         agentTypes: const [],
+        newestEditAt: null,
       ),
     ]);
     for (var i = 0;
@@ -252,7 +263,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     expect(providerErrors.whereType<AssertionError>(), isEmpty);
-    expect(auth.unauthenticatedReports, 1);
+    expect(auth.unauthenticatedReports, 0);
     expect(container.read(cloudStrategiesProvider).valueOrNull, isEmpty);
   });
 
@@ -281,6 +292,43 @@ void main() {
         container.invalidate(provider);
         container.read(provider);
         container.invalidate(provider);
+        await Future<void>.delayed(Duration.zero);
+
+        subscription.close();
+        container.dispose();
+      }, (error, _) => errors.add(error));
+
+      expect(errors, isEmpty);
+    });
+
+    test('a refusal that arrives after the $name is rebuilt raises nothing',
+        () async {
+      final repository = _StrategyStreamRepository();
+      final errors = <Object>[];
+      await runZonedGuarded(() async {
+        final container = ProviderContainer(
+          overrides: [
+            authProvider.overrideWith(_ReadyAuthProvider.new),
+            convexStrategyRepositoryProvider.overrideWithValue(repository),
+          ],
+        );
+        container
+            .read(cloudLibrarySectionProvider.notifier)
+            .select(CloudLibrarySection.sharedWithMe);
+        final subscription = container.listen(provider, (_, __) {});
+        await Future<void>.delayed(Duration.zero);
+
+        container.invalidate(provider);
+        container.read(provider);
+        for (final list in [repository.folders, repository.strategies]) {
+          list.addError(
+            const ConvexFunctionException(
+              code: ConvexErrorCode.forbidden,
+              rawCode: 'FORBIDDEN',
+              message: 'Forbidden',
+            ),
+          );
+        }
         await Future<void>.delayed(Duration.zero);
 
         subscription.close();
@@ -340,6 +388,15 @@ class _StrategyStreamRepository extends ConvexStrategyRepository {
         super(IcarusConvexApi(_RecordingTransport()));
 
   final StreamController<List<CloudStrategyEntry>> strategies;
+  final folders =
+      StreamController<List<CloudFolderEntry>>.broadcast(sync: true);
+
+  @override
+  Stream<List<CloudFolderEntry>> watchAllFolders() => folders.stream;
+
+  @override
+  Stream<List<CloudStrategyEntry>> watchSharedStrategies() =>
+      strategies.stream;
 
   @override
   Stream<List<CloudStrategyEntry>> watchStrategiesForFolder(

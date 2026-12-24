@@ -15,7 +15,12 @@ const _scope = CloudCopyScope(
   accountId: 'user-a',
 );
 
-CloudFolderEntry _folder(String id, {String? parentId, String role = 'owner'}) {
+CloudFolderEntry _folder(
+  String id, {
+  String? parentId,
+  String role = 'owner',
+  DateTime? newestEditAt,
+}) {
   return (
     folder: Folder(
       id: id,
@@ -30,6 +35,7 @@ CloudFolderEntry _folder(String id, {String? parentId, String role = 'owner'}) {
     strategyCount: 4,
     mapPeeks: const [MapValue.haven, MapValue.ascent],
     agentTypes: const [AgentType.sova, AgentType.jett],
+    newestEditAt: newestEditAt,
   );
 }
 
@@ -66,7 +72,10 @@ void main() {
   test('folders read back in every field the list shows', () async {
     await store.writeFolders(
       _scope,
-      [_folder('f1'), _folder('f2', parentId: 'f1', role: 'viewer')],
+      [
+        _folder('f1', newestEditAt: DateTime(2026, 10, 9, 8)),
+        _folder('f2', parentId: 'f1', role: 'viewer'),
+      ],
       answerOrder: nextCloudLibraryAnswerOrder(),
       matchedAt: matchedAt,
     );
@@ -85,6 +94,8 @@ void main() {
     expect(first.strategyCount, 4);
     expect(first.mapPeeks, [MapValue.haven, MapValue.ascent]);
     expect(first.agentTypes, [AgentType.sova, AgentType.jett]);
+    expect(first.newestEditAt, DateTime(2026, 10, 9, 8));
+    expect(copy.entries.last.newestEditAt, isNull);
     expect(copy.entries.last.folder.parentID, 'f1');
     expect(copy.entries.last.role, 'viewer');
   });

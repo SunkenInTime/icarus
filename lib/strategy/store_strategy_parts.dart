@@ -129,6 +129,9 @@ final class StoreStrategyParts {
         case NothingToSave():
           _answered(sent);
           return null;
+        case Refused(reason: StoredRowsDisagree()):
+          tell(const StoppedHereFace());
+          return HeldReason.storeRefused;
         case Refused(:final reason):
           _answered(sent);
           report('The store refused the map or theme of $strategyId: '

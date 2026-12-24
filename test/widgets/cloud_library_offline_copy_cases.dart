@@ -53,6 +53,7 @@ CloudFolderEntry _folder(String id, {String role = 'owner'}) => (
       strategyCount: 1,
       mapPeeks: const [],
       agentTypes: const [],
+      newestEditAt: null,
     );
 
 CloudStrategyEntry _cloudStrategy(

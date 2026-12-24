@@ -13,6 +13,8 @@ import 'package:icarus/const/app_navigator.dart';
 import 'package:icarus/const/routes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/widgets/store_sync_words.dart';
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/agent_filter_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
@@ -23,6 +25,7 @@ import 'package:icarus/providers/interaction_state_provider.dart';
 import 'package:icarus/providers/library_navigation_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/providers/share_link_provider.dart';
+import 'package:icarus/providers/signing_out_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/services/unsaved_strategy_guard.dart';
@@ -49,6 +52,16 @@ class MouseNavigationRouteObserver extends NavigatorObserver {
   Route<dynamic>? get editorRoute => _stack
       .where((route) => route.settings.name == Routes.strategyView)
       .lastOrNull;
+
+  TransitionRoute<dynamic>? get dialogOverEditor {
+    final editor = editorRoute;
+    if (editor == null || !editor.isActive) return null;
+    return _stack
+        .skip(_stack.indexOf(editor) + 1)
+        .whereType<TransitionRoute<dynamic>>()
+        .where((route) => !asksAboutLeaving(route))
+        .lastOrNull;
+  }
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
@@ -133,6 +146,8 @@ class _PostLocation extends _NavLocation {
   int get hashCode => Object.hash(_PostLocation, postPublicId);
 }
 
+enum _LinkWait { goes, goesSignedOut, givesWay }
+
 /// Makes the mouse side buttons (back/forward) walk the user's browsing
 /// history, browser-style: folders visited in the library and strategies
 /// opened. Back from an open strategy returns to the library (respecting the
@@ -153,6 +168,7 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
   final List<_NavLocation> _forwardStack = [];
   _NavLocation _currentLocation = const _FolderLocation(null);
   bool _isNavigating = false;
+  int _newestLink = 0;
 
   ProviderSubscription<String?>? _folderSub;
   ProviderSubscription<StrategyState>? _strategySub;
@@ -177,9 +193,7 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
       (_, strategyPublicId) {
         if (strategyPublicId == null) return;
         ref.read(sharedStrategyToOpenProvider.notifier).state = null;
-        unawaited(_navigateTo(
-          _StrategyLocation(strategyPublicId, StrategySource.cloud),
-        ));
+        unawaited(_openSharedStrategy(strategyPublicId));
       },
     );
     _communityPostSub = ref.listenManual(
@@ -199,6 +213,54 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
     );
   }
 
+  String? get _accountId => ref.read(authProvider).user?.id;
+
+  Future<_LinkWait> _waitToOpenLink(int link) async {
+    String? account;
+    var waited = false;
+    var waitedForSignOut = false;
+    var toldWhy = false;
+    while (true) {
+      if (link != _newestLink) return _LinkWait.givesWay;
+      final Future<void> over;
+      if (ref.read(signingOutProvider)) {
+        waitedForSignOut = true;
+        over = ref.read(signingOutProvider.notifier).over;
+      } else if (mouseNavigationRouteObserver.dialogOverEditor
+          case final dialog?) {
+        over = dialog.completed;
+        if (!toldWhy) {
+          toldWhy = true;
+          Settings.showToast(
+            message: ref.read(l10nProvider).shareMsgOpensAfterDialog,
+            backgroundColor: Settings.tacticalVioletTheme.primary,
+          );
+        }
+      } else {
+        break;
+      }
+      if (!waited) account = _accountId;
+      waited = true;
+      await over;
+      if (!mounted) return _LinkWait.givesWay;
+    }
+    final signedOutMeanwhile = waitedForSignOut &&
+            (account == null || !ref.read(isCloudWorkspaceAvailableProvider)) ||
+        account != null && _accountId != account;
+    return signedOutMeanwhile ? _LinkWait.goesSignedOut : _LinkWait.goes;
+  }
+
+  Future<void> _openSharedStrategy(String strategyPublicId) async {
+    final wait = await _waitToOpenLink(++_newestLink);
+    if (!mounted || wait == _LinkWait.givesWay) return;
+    final readsThroughLink =
+        ref.read(shareLinkViewProvider)?.strategyPublicId == strategyPublicId;
+    if (wait == _LinkWait.goesSignedOut && !readsThroughLink) return;
+    await _navigateTo(
+      _StrategyLocation(strategyPublicId, StrategySource.cloud),
+    );
+  }
+
   Future<void> _authSettled() async {
     bool settled(AppAuthState auth) =>
         !auth.isLoading && (!auth.isAuthenticated || auth.isConvexUserReady);
@@ -214,6 +276,11 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
   /// Opens the post a link names over the Community tab. False when it
   /// didn't open: the user stayed where they were, or the post is gone.
   Future<bool> _openCommunityPostLink(PostToOpen request) async {
+    final link = request is PostLinkArrived ? ++_newestLink : null;
+    if (link != null && await _waitToOpenLink(link) == _LinkWait.givesWay) {
+      return false;
+    }
+    if (!mounted) return false;
     final postPublicId = request.postPublicId;
     final strategies = ref.read(strategyProvider.notifier);
     final navigator = appNavigatorKey.currentState;
@@ -258,6 +325,12 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
       );
       return false;
     }
+    if (link != null) {
+      if (await _waitToOpenLink(link) == _LinkWait.givesWay) return false;
+    } else if (ref.read(signingOutProvider)) {
+      await ref.read(signingOutProvider.notifier).over;
+    }
+    if (!mounted) return false;
     // A strategy opened during the waits above: a tap gives way to it, and a
     // link from outside leaves it the same way, asking first about its work.
     final leftAgain = await _leaveOpenStrategy(
@@ -617,9 +690,15 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
       }
       final notKept = failure is StrategyNotKeptOffline;
       Settings.showToast(
-        message: notKept
-            ? context.l10n.syncStatusStrategyNeedsConnection
-            : context.l10n.strategyViewLoadFailed,
+        message: stoppedHereWords(
+              context.l10n,
+              ref.read(storeAccountWorkProvider),
+              strategyId,
+              canDuplicate: ref.read(openedMayDuplicateProvider(strategyId)),
+            ) ??
+            (notKept
+                ? context.l10n.syncStatusStrategyNeedsConnection
+                : context.l10n.strategyViewLoadFailed),
         backgroundColor: notKept
             ? Settings.tacticalVioletTheme.secondary
             : Settings.tacticalVioletTheme.destructive,

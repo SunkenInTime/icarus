@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:icarus/collab/cloud_results.dart';
 import 'package:icarus/collab/cloud_sync_error_message.dart';
-import 'package:icarus/collab/collab_models.dart' show RemotePageSnapshot;
+import 'package:icarus/collab/collab_models.dart'
+    show RemoteFullStrategySnapshot, RemotePageSnapshot;
 import 'package:icarus/collab/convex_client.dart'
     show ConvexClientFunctionError;
 import 'package:icarus/collab/convex_strategy_repository.dart';
@@ -129,6 +130,24 @@ StoreReads storeReadsOver(
         }
       },
     );
+
+typedef WholeStrategyRead = ({
+  RemoteFullStrategySnapshot full,
+  store.ResultPoint point,
+});
+
+Future<WholeStrategyRead> readWholeStrategy(
+  ConvexStrategyRepository repository,
+  String strategyPublicId,
+) async =>
+    switch (await repository.readFullSnapshotStamped(strategyPublicId)) {
+      StampedValue(value: final full, :final stamp) => (
+          full: full,
+          point: pointOf(stamp)
+        ),
+      StampedError(:final error) =>
+        throw ConvexFunctionException.fromTransport(error),
+    };
 
 StoreReadOutcome pageListOutcomeOf(Stamped<RemotePageList> answer) =>
     switch (answer) {

@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:hive_ce/hive.dart';
+import 'package:icarus/strategy/archive_export_state.dart';
 import 'package:icarus/strategy/export_strategy_reads.dart';
 import 'package:icarus/strategy/export_zip.dart';
 import 'package:icarus/strategy/library_export_incomplete.dart';
@@ -212,16 +213,6 @@ class _ImportEntityListing {
   final List<ImportIssue> issues;
 }
 
-class _ArchiveExportState {
-  _ArchiveExportState({
-    required this.rootDirectory,
-  });
-
-  final Directory rootDirectory;
-  final List<ArchiveFolderEntry> folders = [];
-  final List<ArchiveStrategyEntry> strategies = [];
-}
-
 /// A strategy where an export places it. [name] is empty where the store
 /// names it only once the strategy itself is read.
 typedef _ExportStrategy = ({String id, String name, String? folderId});
@@ -257,6 +248,13 @@ class _ExportLibrary {
   /// The strategies directly in [folderId]; null is the top level.
   List<_ExportStrategy> strategiesIn(String? folderId) =>
       _strategies.where((s) => s.folderId == folderId).toList(growable: false);
+
+  int get strategyCount => _strategies.length;
+
+  int strategyCountUnder(String folderId) => foldersIn(folderId).fold(
+        strategiesIn(folderId).length,
+        (count, folder) => count + strategyCountUnder(folder.id),
+      );
 
   static int _byNameThenId(String aName, String aId, String bName, String bId) {
     final nameCompare = aName.compareTo(bName);
@@ -2263,51 +2261,58 @@ class StrategyImportExportService {
     await ref.read(strategyProvider.notifier).forceSaveNow(strategyId);
   }
 
-  /// Exports one folder of [store], with everything under it, as a .zip
-  /// that Import Backup restores.
-  Future<void> exportFolder(
-    String folderID, {
+  /// Exports [folder] of [store], with everything under it, as a .zip that
+  /// Import Backup restores. Returns where it was saved, null if cancelled.
+  Future<String?> exportFolder(
+    Folder folder, {
     LibraryWorkspace store = LibraryWorkspace.local,
-  }) async {
-    await _flushCurrentStrategyIfNeeded();
-    final stagingDirectory = await buildFolderExportDirectoryForTest(
-      folderID,
-      store: store,
-    );
-
-    try {
-      // The staging directory holds one directory, named for the folder.
-      final folderDirectory = stagingDirectory.listSync().single;
-      final outputFile = await chooseExportPath(
-        ref.read(l10nProvider),
-        '${path.basename(folderDirectory.path)}.zip',
+    ExportProgress? onProgress,
+  }) =>
+      _askWhereThenExport(
+        '${sanitizeStrategyFileName(folder.name)}.zip',
+        () => buildFolderExportDirectoryForTest(
+          folder.id,
+          store: store,
+          onProgress: onProgress,
+        ),
+        onProgress,
       );
-
-      if (outputFile == null) return;
-
-      await zipExportDirectory(outputFile, stagingDirectory.path);
-    } finally {
-      try {
-        await stagingDirectory.delete(recursive: true);
-      } catch (_) {}
-    }
-  }
 
   /// Backs up the whole library as a .zip that Import Backup restores: the
   /// local library and, signed in, the user's own cloud library beside it.
-  Future<void> exportLibrary() async {
+  Future<String?> exportLibrary({ExportProgress? onProgress}) {
+    final accountAtPress = _signedInAccount();
+    return _askWhereThenExport(
+      buildLibraryBackupFileName(DateTime.now()),
+      () {
+        if (accountAtPress != null && _signedInAccount() != accountAtPress) {
+          throw LibraryExportIncomplete.cloudChanged(ref.read(l10nProvider));
+        }
+        return buildLibraryExportDirectoryForTest(onProgress: onProgress);
+      },
+      onProgress,
+    );
+  }
+
+  String? _signedInAccount() {
+    final AppAuthState auth = ref.read(authProvider);
+    return auth.isAuthenticated ? auth.user?.id ?? '' : null;
+  }
+
+  Future<String?> _askWhereThenExport(
+    String fileName,
+    Future<Directory> Function() build,
+    ExportProgress? onProgress,
+  ) async {
+    final outputFile = await chooseExportPath(ref.read(l10nProvider), fileName);
+    if (outputFile == null) return null;
+
+    onProgress?.call(0, 0);
     await _flushCurrentStrategyIfNeeded();
-    final stagingDirectory = await buildLibraryExportDirectoryForTest();
-
+    final stagingDirectory = await build();
     try {
-      final outputFile = await chooseExportPath(
-        ref.read(l10nProvider),
-        buildLibraryBackupFileName(DateTime.now()),
-      );
-
-      if (outputFile == null) return;
-
       await zipExportDirectory(outputFile, stagingDirectory.path);
+      return outputFile;
     } finally {
       try {
         await stagingDirectory.delete(recursive: true);
@@ -2319,6 +2324,7 @@ class StrategyImportExportService {
   Future<Directory> buildFolderExportDirectoryForTest(
     String folderID, {
     LibraryWorkspace store = LibraryWorkspace.local,
+    ExportProgress? onProgress,
   }) async {
     final library = store == LibraryWorkspace.cloud
         ? await _cloudFolderForExport(folderID)
@@ -2333,7 +2339,11 @@ class StrategyImportExportService {
         parentDirectory: stagingDirectory,
         desiredName: folder.name,
       );
-      final exportState = _ArchiveExportState(rootDirectory: rootDirectory);
+      final exportState = ArchiveExportState(
+        rootDirectory: rootDirectory,
+        strategyCount: library.strategyCountUnder(folderID),
+        onProgress: onProgress,
+      );
       await _writeFolderArchive(
         library: library,
         folder: folder,
@@ -2350,11 +2360,16 @@ class StrategyImportExportService {
   }
 
   @visibleForTesting
-  Future<Directory> buildLibraryExportDirectoryForTest() async =>
-      _libraryExportDirectory([
-        _localLibraryForExport(),
-        if (await _cloudLibraryForExport() case final cloud?) cloud,
-      ]);
+  Future<Directory> buildLibraryExportDirectoryForTest({
+    ExportProgress? onProgress,
+  }) async =>
+      _libraryExportDirectory(
+        [
+          _localLibraryForExport(),
+          if (await _cloudLibraryForExport() case final cloud?) cloud,
+        ],
+        onProgress: onProgress,
+      );
 
   @visibleForTesting
   Future<Directory> buildLibraryExportDirectoryOfRecordsForTest({
@@ -2385,8 +2400,9 @@ class StrategyImportExportService {
   }
 
   Future<Directory> _libraryExportDirectory(
-    List<_ExportLibrary> libraries,
-  ) {
+    List<_ExportLibrary> libraries, {
+    ExportProgress? onProgress,
+  }) {
     return _stagingDirectory('icarus-library-export', (stagingDirectory) async {
       final rootDirectory = Directory(
         path.join(stagingDirectory.path, libraryBackupRootDirectoryName),
@@ -2399,7 +2415,14 @@ class StrategyImportExportService {
           Directory(path.join(rootDirectory.path, 'folders'))
             ..createSync(recursive: true);
 
-      final exportState = _ArchiveExportState(rootDirectory: rootDirectory);
+      final exportState = ArchiveExportState(
+        rootDirectory: rootDirectory,
+        strategyCount: libraries.fold(
+          0,
+          (count, library) => count + library.strategyCount,
+        ),
+        onProgress: onProgress,
+      );
 
       // Both stores share the top level, as My Library shows them.
       for (final library in libraries) {
@@ -2408,7 +2431,7 @@ class StrategyImportExportService {
             strategy,
             rootStrategiesDirectory,
           );
-          exportState.strategies.add(
+          exportState.addStrategy(
             ArchiveStrategyEntry(
               name: written.name,
               archivePath: normalizeArchivePath(path.posix.join(
@@ -2787,7 +2810,7 @@ class StrategyImportExportService {
     required _ExportLibrary library,
     required Folder folder,
     required Directory exportDirectory,
-    required _ArchiveExportState exportState,
+    required ArchiveExportState exportState,
     required String? parentManifestId,
     required String currentArchivePath,
   }) async {
@@ -2810,7 +2833,7 @@ class StrategyImportExportService {
         strategy,
         exportDirectory,
       );
-      exportState.strategies.add(
+      exportState.addStrategy(
         ArchiveStrategyEntry(
           name: written.name,
           archivePath: normalizeArchivePath(path.posix.join(
@@ -2878,7 +2901,7 @@ class StrategyImportExportService {
   }
 
   Future<void> _writeArchiveManifest({
-    required _ArchiveExportState exportState,
+    required ArchiveExportState exportState,
     required ArchiveType archiveType,
     ArchiveGlobals? globals,
   }) async {

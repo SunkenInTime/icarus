@@ -798,10 +798,11 @@ final class StoreModel {
           entry,
     ];
     if (held.isEmpty) return;
-    final between = random.nextBool();
+    final dragsBetween = random.nextBool();
     final shownAt = target.payload.data.toJson()['position'];
-    final written = between && shownAt != null && random.nextBool();
-    if (between) {
+    final written = dragsBetween && shownAt != null && random.nextBool();
+    var between = false;
+    if (dragsBetween) {
       final other = written
           ? dragTo((dx + 1 + random.nextInt(998)) % 1000, from: shownAt)
           : dragTo((dx + 1 + random.nextInt(998)) % 1000);
@@ -810,6 +811,11 @@ final class StoreModel {
       if (sent case Saved(value: [ChangeWritten()])) reference.add(other);
       if (!await settled(sent, 'drag ${other.opId}')) return;
       await diskEqualsMemory('drag ${other.opId}');
+      between = !const DeepCollectionEquality().equals(
+        other.payload!.data.toJson()['position'],
+        shownAt,
+      );
+      if (!between) count('drags in between that end where the item is shown');
     }
     final again = switch (StrategyOp.decode({
       ...held.single.op.toJson(),
@@ -1796,7 +1802,20 @@ void main() {
 
   test('the seeds past sweeps failed keep every edit, with the library list '
       'counting each page as it draws', () async {
-    for (final seed in const [245, 711, 24293, 24419, 24493, 24899]) {
+    for (final seed in const [
+      245,
+      711,
+      1061,
+      4615,
+      2089,
+      3385,
+      23432,
+      24293,
+      24419,
+      24493,
+      24899,
+      12785,
+    ]) {
       await runSeed(seed, 120);
     }
   }, timeout: const Timeout(Duration(minutes: 5)));

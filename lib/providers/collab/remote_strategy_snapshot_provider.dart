@@ -83,6 +83,10 @@ final shownPageListeningProvider = StateProvider<LiveWatchState<String>>(
   (ref) => const NothingToWatch(),
 );
 
+final strategyListeningProvider = StateProvider<LiveWatchState<String>>(
+  (ref) => const NothingToWatch(),
+);
+
 final storePageNotReadProvider = StateProvider<StorePageNotRead?>(
   (ref) => null,
 );
@@ -422,6 +426,15 @@ class RemoteEditorSnapshotNotifier extends AsyncNotifier<RemoteEditorSnapshot?>
   }
 
   @override
+  void listeningToStrategy(
+    EditorDrawSource from,
+    LiveWatchState<String> state,
+  ) {
+    if (_disposed || !identical(from, _source)) return;
+    ref.read(strategyListeningProvider.notifier).state = state;
+  }
+
+  @override
   void notRead(StorePageNotRead? notRead) {
     if (_disposed) return;
     ref.read(storePageNotReadProvider.notifier).state = notRead;
@@ -516,17 +529,20 @@ final class ServerDrawSource implements EditorDrawSource {
   /// The share link the open strategy is read through, when the reader has
   /// no access of their own (see [shareLinkViewProvider]).
   String? _shareToken;
-  StreamSubscription<RemoteStrategyShell>? _shellSubscription;
+  late final _shellWatch = LiveWatch<String, RemoteStrategyShell>(
+    start: _startShellWatch,
+    onValue: _heardShell,
+    onError: _shellWatchAnswered,
+    report: (what, error) => _watchSaid('shell_subscription', what, error),
+    onState: (watching) => _host.listeningToStrategy(this, watching),
+  );
   late final _pageWatch = LiveWatch<String, RemotePageSnapshot>(
     start: _watchPage,
     onValue: _heardPage,
     onError: _pageWatchAnswered,
-    isGoneOrRefused: (error) =>
-        isTypedConvexNotFoundError(error) ||
-        isTypedConvexForbiddenError(error) ||
-        isShareLinkRevokedError(error),
+    isGoneOrRefused: _goneOrRefused,
     onGoneOrRefused: (_, __) => _askTheShell(),
-    report: _pageWatchSaid,
+    report: (what, error) => _watchSaid('page_subscription', what, error),
     onState: (watching) => _host.listening(this, watching),
   );
   Timer? _refreshDebounce;
@@ -541,11 +557,23 @@ final class ServerDrawSource implements EditorDrawSource {
   void upgradeCleared() => unawaited(refresh());
 
   @override
-  void incidentCleared() => unawaited(refresh());
+  void incidentCleared() {
+    _shellWatch.show(null);
+    _pageWatch.show(null);
+    final opening = _firstRead != null;
+    if (!opening && state.error is! StrategyAccessLost) {
+      _dropRefreshStillOut();
+      _shellWatch.show(_activeStrategyPublicId);
+      _watchShownPage();
+      if (state.valueOrNull != null) return;
+    }
+    unawaited(refresh());
+  }
 
   @override
   void offlineChanged({required bool? before, required bool now}) {
     if (before != true || now) return;
+    _shellWatch.online();
     _pageWatch.online();
     if (_showsCopy) unawaited(refresh());
   }
@@ -578,7 +606,7 @@ final class ServerDrawSource implements EditorDrawSource {
   Future<void> watch() async {
     final strategyPublicId = _activeStrategyPublicId;
     if (strategyPublicId == null) return;
-    _startShellSubscription(strategyPublicId);
+    _shellWatch.show(strategyPublicId);
     _watchShownPage();
     final opened = state.valueOrNull;
     if (opened != null && !opened.shell.fromCopy && _copyScope != null) {
@@ -637,6 +665,7 @@ final class ServerDrawSource implements EditorDrawSource {
       _host.draw(this, current.copyWith(clearActivePage: true));
     }
     if (pagePublicId == null) return null;
+    _watchShownPage();
 
     try {
       final page = fetched != null && fetched.page.publicId == pagePublicId
@@ -679,7 +708,9 @@ final class ServerDrawSource implements EditorDrawSource {
     if (strategyPublicId == null) return;
     if (_firstRead case final reading?) return reading;
     await _refreshFromServer();
-    if (!_closed) _watchShownPage();
+    if (_closed || state.error is StrategyAccessLost) return;
+    _shellWatch.show(_activeStrategyPublicId);
+    _watchShownPage();
   }
 
   /// Shows [pagePublicId], which the server has just restored from its
@@ -810,39 +841,41 @@ final class ServerDrawSource implements EditorDrawSource {
         shell.header.revision < current.header.revision;
   }
 
-  void _startShellSubscription(String strategyPublicId) {
-    unawaited(_shellSubscription?.cancel());
+  Stream<RemoteStrategyShell> _startShellWatch(String strategyPublicId) {
     final scope = _copyScope;
-    _shellSubscription = ref
+    return ref
         .read(editorSubscriptionsProvider)
         .shell(strategyPublicId, shareToken: _shareToken)
-        .listen(
-      (shell) {
-        _keepShell(shell, askedAt: DateTime.now(), scope: scope);
-        if (_closed || ref.read(authProvider).hasActiveAuthIncident) return;
-        final current = state.valueOrNull;
-        if (_holdsNewerShell(shell)) return;
-        _host.draw(
-          this,
-          RemoteEditorSnapshot(shell: shell, activePage: current?.activePage),
-        );
-        final activePageId = _activePagePublicId;
-        if (activePageId != null && !_opens(shell, activePageId)) {
-          unawaited(setActivePage(_firstPageToOpen(shell)));
-        } else if ((current?.activePage?.madeHere ?? false) &&
-            shell.pages.any((page) => page.publicId == activePageId)) {
-          // The add of the page on screen landed: it is read, and watched,
-          // from the server from now on.
-          unawaited(refresh());
-        }
-      },
-      onError: (Object error, StackTrace stackTrace) =>
-          _handleSubscriptionError(
-        source: 'remote_editor:shell_subscription',
-        error: error,
-        stackTrace: stackTrace,
-      ),
+        .map((shell) {
+      _keepShell(shell, askedAt: DateTime.now(), scope: scope);
+      return shell;
+    });
+  }
+
+  bool _heardShell(String strategyPublicId, RemoteStrategyShell shell) {
+    if (ref.read(authProvider).hasActiveAuthIncident) return false;
+    if (_holdsNewerShell(shell)) return true;
+    final current = state.valueOrNull;
+    _host.draw(
+      this,
+      RemoteEditorSnapshot(shell: shell, activePage: current?.activePage),
     );
+    final activePageId = _activePagePublicId;
+    if (activePageId != null && !_opens(shell, activePageId)) {
+      unawaited(setActivePage(_firstPageToOpen(shell)));
+    } else if (current?.activePage?.madeHere ?? false) {
+      // The add of the page on screen landed: it is read, and watched,
+      // from the server from now on.
+      unawaited(refresh());
+    } else {
+      _watchShownPage();
+    }
+    return true;
+  }
+
+  void _shellWatchAnswered(String strategyPublicId, Object error) {
+    if (_needsUser(error, source: 'shell_subscription')) return;
+    if (_goneOrRefused(error)) _askTheShell();
   }
 
   void _showPage(String? pagePublicId) {
@@ -855,13 +888,11 @@ final class ServerDrawSource implements EditorDrawSource {
     final pageId = _activePagePublicId;
     final snapshot = state.valueOrNull;
     final shown = snapshot?.activePage;
-    final nothingToWatch = pageId == null ||
-        _closed ||
-        shown == null ||
-        shown.page.publicId != pageId ||
-        (shown.madeHere &&
-            !snapshot!.shell.pages.any((page) => page.publicId == pageId));
-    _pageWatch.show(nothingToWatch ? null : pageId);
+    final onServer = pageId != null &&
+        snapshot != null &&
+        (_opens(snapshot.shell, pageId) ||
+            (shown?.page.publicId == pageId && !shown!.madeHere));
+    _pageWatch.show(onServer && !_closed ? pageId : null);
   }
 
   Stream<RemotePageSnapshot> _watchPage(String pagePublicId) {
@@ -894,28 +925,39 @@ final class ServerDrawSource implements EditorDrawSource {
         ref.read(authProvider).hasActiveAuthIncident) {
       return false;
     }
+    _dropPageReadStillOut();
     _replacePage(page);
     return true;
   }
 
-  void _pageWatchSaid(String what, Object? error) {
+  void _dropPageReadStillOut() => _pageEpoch += 1;
+
+  void _dropRefreshStillOut() => _readEpoch += 1;
+
+  void _watchSaid(String source, String what, Object? error) {
     if (error == null) {
-      AppErrorReporter.reportWarning(what,
-          source: 'remote_editor:page_subscription');
+      AppErrorReporter.reportWarning(what, source: 'remote_editor:$source');
       return;
     }
-    _reportWarning(what,
-        source: 'remote_editor:page_subscription', error: error);
+    _reportWarning(what, source: 'remote_editor:$source', error: error);
   }
 
-  void _pageWatchAnswered(String pagePublicId, Object error) {
+  void _pageWatchAnswered(String pagePublicId, Object error) =>
+      _needsUser(error, source: 'page_subscription');
+
+  bool _needsUser(Object error, {required String source}) {
     if (_readsAsSignedIn && isConvexUnauthenticatedError(error)) {
       _host.signInNeeded(error, StackTrace.current,
-          source: 'remote_editor:page_subscription');
-      return;
+          source: 'remote_editor:$source');
+      return true;
     }
-    _host.updateRequired(error);
+    return _host.updateRequired(error);
   }
+
+  static bool _goneOrRefused(Object error) =>
+      isTypedConvexNotFoundError(error) ||
+      isTypedConvexForbiddenError(error) ||
+      isShareLinkRevokedError(error);
 
   /// Whether reads would go unanswered right now, so the copy is read
   /// rather than waiting for them to time out.
@@ -1036,6 +1078,9 @@ final class ServerDrawSource implements EditorDrawSource {
   void _forgetCopy(String strategyPublicId) {
     final scope = _copyScope;
     if (scope == null) return;
+    ref
+        .read(strategyCopyRefresherProvider.notifier)
+        .accessRevoked(strategyPublicId);
     _keep(() => _copy.deleteStrategy(scope, strategyPublicId));
   }
 
@@ -1112,30 +1157,6 @@ final class ServerDrawSource implements EditorDrawSource {
     );
   }
 
-  void _handleSubscriptionError({
-    required String source,
-    required Object error,
-    StackTrace? stackTrace,
-  }) {
-    if (_readsAsSignedIn && isConvexUnauthenticatedError(error)) {
-      _host.signInNeeded(error, stackTrace, source: source);
-      return;
-    }
-    _reportWarning(
-      'Watching the open cloud strategy for changes failed.',
-      source: 'remote_editor:$source',
-      error: error,
-      stackTrace: stackTrace,
-    );
-    // A read again would be refused again; the sync button says why.
-    if (_host.updateRequired(error)) {
-      return;
-    }
-    // Offline on the copy: coming back online reads again.
-    if (_serverCannotAnswer && _showsCopy) return;
-    _askTheShell();
-  }
-
   void _askTheShell() {
     _refreshDebounce?.cancel();
     _refreshDebounce = Timer(
@@ -1154,8 +1175,7 @@ final class ServerDrawSource implements EditorDrawSource {
     _refreshDebounce?.cancel();
     _refreshDebounce = null;
     _pageEpoch += 1;
-    unawaited(_shellSubscription?.cancel());
-    _shellSubscription = null;
+    _shellWatch.close();
     _pageWatch.close();
   }
 }

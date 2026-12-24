@@ -18,6 +18,7 @@ import '../cloud_set_aside_generations_cases.dart' as c_14;
 import '../cloud_set_aside_cases.dart' as c_15;
 import '../cloud_transitions_cases.dart' as c_16;
 import '../cloud_version_cases.dart' as c_17;
+import '../cloud_model_harness_cases.dart' as c_18;
 
 void main() {
   group('cloud_never_read_delete', c_0.main);
@@ -38,4 +39,5 @@ void main() {
   group('cloud_set_aside', c_15.main);
   group('cloud_transitions', c_16.main);
   group('cloud_version', c_17.main);
+  group('cloud_model_harness', c_18.main);
 }

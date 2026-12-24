@@ -79,7 +79,6 @@ MemoryStorage _demoted({
 
 MemoryStorage _replacedWithWorkSetAside({
   List<StrategyOp> alsoSetAside = const [],
-  List<PlacedImage> served = const [],
   bool otherStrategyToo = false,
 }) {
   final storage = MemoryStorage();
@@ -100,7 +99,7 @@ MemoryStorage _replacedWithWorkSetAside({
       }
     },
     storage: storage,
-    server: FakeServer()..rows[strategyId] = serverRows(images: served),
+    server: FakeServer()..rows[strategyId] = serverRows(),
   );
   return storage;
 }
@@ -447,6 +446,8 @@ class _Demoted extends RemoteEditorSnapshotNotifier {
   Future<RemoteEditorSnapshot?> build() async => _snapshot('editor');
 
   void demote() => state = AsyncData(_snapshot('viewer'));
+
+  void promote() => state = AsyncData(_snapshot('editor'));
 
   static RemoteEditorSnapshot _snapshot(String role) {
     final now = DateTime.utc(2026);
@@ -843,8 +844,85 @@ void main() {
     });
 
     testWidgets(
+        'edit access given back while the dialog is up: the uploads stay',
+        (tester) async {
+      final store = await _storeOn(
+        tester,
+        _demoted(roleRead: true, alsoHeld: [_placesPicture('pic-new')]),
+      );
+      final container = await _openLiveChip(
+        tester,
+        store,
+        [_upload('pic-new')],
+        reader: _Demoted.new,
+      );
+      final role =
+          container.read(remoteEditorSnapshotProvider.notifier) as _Demoted;
+      role.demote();
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('view-only-discard')));
+      await tester.pumpAndSettle();
+      role.promote();
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
+      await _settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(await _pending(tester, store), isEmpty);
+      expect(
+        [
+          for (final job in container.read(cloudMediaUploadQueueProvider).jobs)
+            job.assetPublicId,
+        ],
+        ['pic-new'],
+      );
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
+        'edit access given back while the discard is being saved: the uploads '
+        'stay', (tester) async {
+      final gate = CommitGate();
+      final store = await _storeOn(
+        tester,
+        _demoted(roleRead: true, alsoHeld: [_placesPicture('pic-new')]),
+        engine: (inner) => GatedEngine(inner, gate),
+      );
+      final container = await _openLiveChip(
+        tester,
+        store,
+        [_upload('pic-new')],
+        reader: _Demoted.new,
+      );
+      final role =
+          container.read(remoteEditorSnapshotProvider.notifier) as _Demoted;
+      role.demote();
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('view-only-discard')));
+      await tester.pumpAndSettle();
+      gate.hold();
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
+      await tester.pump(const Duration(milliseconds: 300));
+      role.promote();
+      gate.release();
+      await _settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(await _pending(tester, store), isEmpty);
+      expect(
+        [
+          for (final job in container.read(cloudMediaUploadQueueProvider).jobs)
+            job.assetPublicId,
+        ],
+        ['pic-new'],
+      );
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
         'an upload for a picture the strategy still shows from landed work '
-        'stays', (tester) async {
+        'stays, and the player is told why', (tester) async {
       final store = await _storeOn(
         tester,
         _demoted(
@@ -877,6 +955,15 @@ void main() {
         ],
         ['kept-image'],
       );
+      expect(
+        find.text(
+          'Changes discarded. 1 image you added is kept because the strategy '
+          'still uses it.',
+        ),
+        findsOneWidget,
+      );
+      toastification.dismissAll(delayForAnimation: false);
+      await tester.pump(const Duration(seconds: 4));
       await tester.runAsync(store.close);
     });
   });
@@ -1092,36 +1179,40 @@ void main() {
       await tester.runAsync(store.close);
     });
 
-    testWidgets(
-        'an upload queued for a picture only the set-aside change placed goes '
-        'with it, and the chip ends on synced', (tester) async {
-      final store = await _storeOn(
-        tester,
-        _replacedWithWorkSetAside(alsoSetAside: [_placesPicture('pic-new')]),
-      );
-      final container = await _openLiveChip(
-        tester,
-        store,
-        [_upload('pic-new')],
-        reader: _Demoted.new,
-      );
+    for (final (role, reader, left) in [
+      ('an editor keeps', _Demoted.new, ['pic-new']),
+      ('a viewer drops', _Viewer.new, <String>[]),
+    ]) {
+      testWidgets(
+          '$role the uploads of the strategy when discarding set-aside changes',
+          (tester) async {
+        final store = await _storeOn(
+          tester,
+          _replacedWithWorkSetAside(alsoSetAside: [_placesPicture('pic-new')]),
+        );
+        final container = await _openLiveChip(
+          tester,
+          store,
+          [_upload('pic-new')],
+          reader: reader,
+        );
 
-      await pressDiscard(tester);
-      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
-      await _settle(tester);
-      await tester.pump(const Duration(seconds: 1));
+        await pressDiscard(tester);
+        await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
+        await _settle(tester);
+        await tester.pump(const Duration(seconds: 1));
 
-      expect(await setAsideIn(tester, store), 0);
-      expect(
-        [
-          for (final job in container.read(cloudMediaUploadQueueProvider).jobs)
-            job.assetPublicId,
-        ],
-        isEmpty,
-      );
-      expect(_tooltip(tester), startsWith('Synced'));
-      await tester.runAsync(store.close);
-    });
+        expect(await setAsideIn(tester, store), 0);
+        expect(
+          [
+            for (final job in container.read(cloudMediaUploadQueueProvider).jobs)
+              job.assetPublicId,
+          ],
+          left,
+        );
+        await tester.runAsync(store.close);
+      });
+    }
 
     testWidgets(
         'the sync button gone while the discard is being saved: the uploads '
@@ -1137,7 +1228,7 @@ void main() {
         tester,
         store,
         [_upload('pic-new')],
-        reader: _Demoted.new,
+        reader: _Viewer.new,
         buttonShown: buttonShown,
       );
 
@@ -1163,45 +1254,6 @@ void main() {
       await tester.runAsync(store.close);
     });
 
-    testWidgets('an upload for a picture the new version still shows stays',
-        (tester) async {
-      final store = await _storeOn(
-        tester,
-        _replacedWithWorkSetAside(
-          served: [
-            PlacedImage(
-              id: 'kept-image',
-              position: const Offset(300, 300),
-              aspectRatio: 1,
-              scale: 100,
-              fileExtension: '.png',
-            ),
-          ],
-        ),
-      );
-      final container = await _openLiveChip(
-        tester,
-        store,
-        [_upload('kept-image')],
-        reader: _Demoted.new,
-      );
-
-      await pressDiscard(tester);
-      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
-      await _settle(tester);
-      await tester.pump(const Duration(seconds: 1));
-
-      expect(await setAsideIn(tester, store), 0);
-      expect(
-        [
-          for (final job in container.read(cloudMediaUploadQueueProvider).jobs)
-            job.assetPublicId,
-        ],
-        ['kept-image'],
-      );
-      await tester.runAsync(store.close);
-    });
-
     testWidgets(
         'uploads that could not be removed are told as the view-only discard '
         'tells them, not as synced', (tester) async {
@@ -1213,7 +1265,7 @@ void main() {
         tester,
         store,
         [_upload('pic-new')],
-        reader: _Demoted.new,
+        reader: _Viewer.new,
         uploadQueue: _UploadsNotRemoved.new,
       );
 

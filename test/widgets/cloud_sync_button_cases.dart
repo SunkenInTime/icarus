@@ -3,18 +3,21 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/strategy_view.dart';
 import 'package:icarus/strategy/autosave_before_exit.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/collab/cloud_sync_error_message.dart';
 import 'package:icarus/collab/cloud_media_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
+import 'package:icarus/collab/live_watch.dart';
 import 'package:icarus/const/update_checker.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
+import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/desktop_update_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
@@ -24,8 +27,10 @@ import 'package:icarus/providers/text_draft_provider.dart';
 import 'package:icarus/providers/update_status_provider.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+import 'package:icarus/providers/collab/trashed_pages_provider.dart'
+    show storeRestoreOfferProvider;
 import 'package:icarus/strategy/store_page_structure.dart'
-    show OfferedPage, StorePageStructure, storePageStructureProvider;
+    show RestoreOffer;
 import 'package:icarus/strategy/strategy_page_source.dart'
     show
         NotOwnedReason,
@@ -34,9 +39,9 @@ import 'package:icarus/strategy/strategy_page_source.dart'
         storeOwnedOpenProvider;
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus_library/icarus_library.dart'
-    show DeletedByYou, DeviceFailure, NoAnswer, Released, Version;
+    show DeviceFailure, NoAnswer, Released, Version;
 import 'package:icarus/strategy/store_sync_face.dart'
-    show HeldForYou, SendingStopped;
+    show HeldForYou, SendingStopped, ServerBehind;
 import 'package:icarus/strategy/store_choices.dart'
     show ConflictRow, HeldKind, Kept;
 import 'package:icarus/widgets/client_upgrade_button.dart';
@@ -151,24 +156,6 @@ class _FixedSaveState extends StrategySaveStateNotifier {
 
   @override
   StrategySaveState build() => initialState;
-}
-
-class _OfferedPages extends StorePageStructure {
-  _OfferedPages(super.ref, this.offered);
-
-  final List<String> offered;
-
-  @override
-  Future<List<OfferedPage>?> offeredForRestore() async => [
-        for (final id in offered)
-          OfferedPage(
-            id,
-            'A exec',
-            deletedAt: null,
-            restorableUntil: null,
-            deletedBy: const DeletedByYou(),
-          ),
-      ];
 }
 
 class _DeletedPageSession extends StrategyPageSessionNotifier {
@@ -581,6 +568,49 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       container.dispose();
     }
+  });
+
+  testWidgets(
+      'while the strategy or the page shown is not heard live, the chip says '
+      'which may be out of date, the strategy first', (tester) async {
+    final container = _createContainer(sessionStatus: ConvexAuthStatus.ready);
+    addTearDown(container.dispose);
+    await container.read(convexConnectionProvider.future);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const ShadApp(
+          home:
+              Scaffold(body: CloudSyncButton(style: kEditorToolbarButtonStyle)),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(_syncTooltip(tester), 'Synced');
+
+    const unheard = NotListening(
+      'key',
+      because: UnheardBecause.ended,
+      failed: 2,
+      onChip: true,
+    );
+    container.read(shownPageListeningProvider.notifier).state = unheard;
+    await tester.pump();
+    expect(_syncTooltip(tester), 'Saved · this page may be out of date');
+
+    container.read(strategyListeningProvider.notifier).state = unheard;
+    await tester.pump();
+    expect(_syncTooltip(tester), 'Saved · this strategy may be out of date');
+
+    container.read(shownPageListeningProvider.notifier).state =
+        const Listening('key');
+    await tester.pump();
+    expect(_syncTooltip(tester), 'Saved · this strategy may be out of date');
+
+    container.read(strategyListeningProvider.notifier).state =
+        const Listening('key');
+    await tester.pump();
+    expect(_syncTooltip(tester), 'Synced');
   });
 
   testWidgets(
@@ -1041,8 +1071,11 @@ void main() {
         convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
         if (offered != null) ...[
           storeOwnedOpenProvider.overrideWithValue(true),
-          storePageStructureProvider
-              .overrideWith((ref) => _OfferedPages(ref, offered)),
+          storeRestoreOfferProvider.overrideWith(
+            (ref, pageId) => Stream.value(offered.contains(pageId)
+                ? RestoreOffer.offered
+                : RestoreOffer.gone),
+          ),
         ],
       ]);
       addTearDown(container.dispose);
@@ -1267,6 +1300,43 @@ void main() {
           "aren't reaching the cloud. Close and reopen Icarus to send them."),
       findsOneWidget,
     );
+  });
+
+  testWidgets(
+      'while the server keeps answering from before, the popover says so and '
+      'each Retry sync asks it again once, without saving', (tester) async {
+    final asked = <String>[];
+    final strategies = _SavingStrategyProvider();
+    final container = ProviderContainer(overrides: [
+      strategyProvider.overrideWith(() => strategies),
+      strategyOpQueueProvider.overrideWith(_SettledOpQueue.new),
+      cloudMediaUploadQueueProvider.overrideWith(_EmptyMediaQueue.new),
+      convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
+      storeSyncFaceProvider.overrideWithValue(const ServerBehind(1)),
+      storeConflictRowsProvider.overrideWith((ref) => const []),
+      convexConnectionSnapshotProvider.overrideWithValue(true),
+      askServerAgainProvider.overrideWithValue(asked.add),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const ShadApp(
+          home: Scaffold(
+            body: CloudSyncButton(style: kEditorToolbarButtonStyle),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(_syncButton('attention'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining("1 change hasn't fully synced"), findsOneWidget);
+    await tester.tap(find.text('Retry sync'));
+    await tester.pumpAndSettle();
+    expect(asked, ['cloud-strategy']);
+    expect(strategies.saves, 0);
+    expect(find.text('Retry sync'), findsNothing);
   });
 
   group('a held change the store owns', () {

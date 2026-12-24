@@ -522,7 +522,10 @@ Future<void> main(List<String> args) async {
         );
       }
       if (stores.opening != null) {
-        closeLibraryStoreOnExit(appProviderContainer);
+        closeLibraryStoreOnExit(
+          appProviderContainer,
+          mayExit: WindowCloseGuard.exitMayGoAhead,
+        );
       }
       if (kIsWeb) {
         warnBeforeLeavingWhile(

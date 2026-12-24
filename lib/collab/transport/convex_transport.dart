@@ -213,3 +213,21 @@ abstract interface class ConvexTransport {
     List<(String name, ConvexObject args)> queries,
   );
 }
+
+List<T> Function(List<V> values) reusingUnchanged<V, T>(
+  T Function(V value, int index) convert,
+) {
+  var lastValues = <V>[];
+  var lastConverted = <T>[];
+  return (values) {
+    final converted = [
+      for (final (index, value) in values.indexed)
+        index < lastValues.length && identical(value, lastValues[index])
+            ? lastConverted[index]
+            : convert(value, index),
+    ];
+    lastValues = values;
+    lastConverted = converted;
+    return converted;
+  };
+}

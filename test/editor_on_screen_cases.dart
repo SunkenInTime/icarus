@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/services.dart';
 import 'package:icarus/domain/folder.dart';
@@ -8,10 +9,16 @@ import 'package:icarus/widgets/strategy_tile/strategy_tile.dart';
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:flutter/gestures.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show User;
+import 'package:icarus/services/cloud_sign_out_coordinator.dart';
+import 'package:icarus/services/guarded_sign_out.dart';
+import 'package:icarus/widgets/settings_tab.dart';
 import 'package:icarus/providers/interaction_state_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/agents.dart';
+import 'package:icarus/widgets/dialogs/create_lineup_dialog.dart';
+import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/form_factor.dart';
 import 'package:icarus/const/shortcut_info.dart';
 import 'package:icarus/const/map_doors.dart';
@@ -53,9 +60,13 @@ import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/open_seen.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+import 'package:icarus/strategy/strategy_page_source.dart' show StoreOwned;
 import 'package:icarus/services/unsaved_strategy_guard.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/strategy_view.dart';
+import 'package:icarus/library_store/library_store_open.dart';
+import 'package:icarus/library_store/store_startup.dart';
+import 'package:icarus/widgets/window_close_guard.dart';
 import 'package:icarus/widgets/strategy_view_skeleton.dart';
 
 import 'editor_on_screen_support.dart';
@@ -66,6 +77,24 @@ import 'library_store/unit_harness.dart';
 final class _SignedOut extends AuthProvider {
   @override
   AppAuthState build() => AppAuthState.fromSession(null);
+
+  void signIn([String id = 'account-a', bool ready = false]) =>
+      state = AppAuthState(
+        isLoading: false,
+        isAuthenticated: true,
+        isConvexUserReady: ready,
+        convexAuthStatus:
+            ready ? ConvexAuthStatus.ready : ConvexAuthStatus.offline,
+        user: User(
+          id: id,
+          appMetadata: const <String, dynamic>{},
+          userMetadata: const <String, dynamic>{},
+          aud: 'authenticated',
+          createdAt: '2026-01-01T00:00:00.000Z',
+        ),
+      );
+
+  void sessionEnded() => state = AppAuthState.fromSession(null);
 }
 
 final class _HeldSaves extends StrategyProvider {
@@ -82,6 +111,31 @@ final class _HeldSaves extends StrategyProvider {
     if (held case final held?) return held.future;
     return super.forceSaveNow(id);
   }
+}
+
+final class _ClosesTheLibrary extends LibraryStoreNotifier {
+  var closes = 0;
+  Completer<void>? held;
+
+  @override
+  Future<void> close() async {
+    closes++;
+    if (held case final held?) return held.future;
+    await stopStoreLibrary();
+  }
+}
+
+AppLifecycleListener _closesOnExit(_ClosesTheLibrary library) {
+  final exits = ProviderContainer(
+    overrides: [libraryStoreProvider.overrideWith(() => library)],
+  );
+  addTearDown(exits.dispose);
+  final listener = closeLibraryStoreOnExit(
+    exits,
+    mayExit: WindowCloseGuard.exitMayGoAhead,
+  );
+  addTearDown(listener.dispose);
+  return listener;
 }
 
 List<bool> _preventClose(List<MethodCall> calls) => [
@@ -215,16 +269,29 @@ final class _HeldPages extends StrategyPageSessionNotifier {
 final class _ReadsItsHeader extends RemoteEditorSnapshotNotifier {
   static final held = <String, Completer<void>>{};
   static final notKept = <String>{};
+  var _reads = 0;
 
   @override
   Future<RemoteEditorSnapshot?> build() => SynchronousFuture(null);
+
+  @override
+  Future<void> openOnThisDevice(
+    StoreOwned owned, {
+    String? activePagePublicId,
+  }) {
+    _reads++;
+    return super
+        .openOnThisDevice(owned, activePagePublicId: activePagePublicId);
+  }
 
   @override
   Future<void> openStrategy(
     String strategyPublicId, {
     String? activePagePublicId,
   }) async {
+    final read = ++_reads;
     if (held[strategyPublicId] case final hold?) await hold.future;
+    if (read != _reads) return;
     if (notKept.contains(strategyPublicId)) {
       state = AsyncError(
         StrategyNotKeptOffline(strategyPublicId),
@@ -297,8 +364,10 @@ void mainForShard(int shard, int shards) {
   late _HeldPost posts;
   late _HeldPages pages;
   late _LandingCaptures captures;
+  late Completer<bool> signOutEnds;
   late Directory disk;
   setUp(() async {
+    signOutEnds = Completer<bool>();
     disk = await openUnitHive();
     strategies = _HeldSaves();
     posts = _HeldPost();
@@ -311,6 +380,10 @@ void mainForShard(int shard, int shards) {
       remoteEditorSnapshotProvider.overrideWith(_ReadsItsHeader.new),
       communityRepositoryProvider.overrideWithValue(posts),
       authProvider.overrideWith(_SignedOut.new),
+      guardedSignOutRequestProvider.overrideWith(
+        (ref) => ref.watch(cloudSignOutRequestProvider),
+      ),
+      rawSignOutProvider.overrideWithValue(() => signOutEnds.future),
       strategyProvider.overrideWith(() => strategies),
       cloudWorkspaceOutcomeProvider
           .overrideWith((ref) => ref.watch(_cloudReady)),
@@ -835,6 +908,102 @@ void mainForShard(int shard, int shards) {
     await leaveEditors(tester, container);
   });
 
+  for (final (order, exitFirst) in [('before', true), ('after', false)]) {
+    testOnScreen(
+      'a cancelled close leaves a library that still saves, and an answered '
+      'one closes it once, when the platform asks to exit $order the window '
+      'reports the close',
+      (tester) async {
+        await tester.runAsync(() => _stored('kept-open'));
+        final windowCalls = await pumpLibraryWithEditors(tester, container);
+        await openWithAnEdit(tester, 'kept-open');
+        final library = _ClosesTheLibrary();
+        final listener = _closesOnExit(library);
+        Future<AppExitResponse> close() {
+          if (!exitFirst) closeTheWindow(tester);
+          final answer = listener.didRequestAppExit();
+          if (exitFirst) closeTheWindow(tester);
+          return answer;
+        }
+
+        final cancelled = close();
+        await settleWithDisk(tester);
+        expect(find.text('Save changes?'), findsOneWidget);
+        expect(library.closes, 0);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(await cancelled, AppExitResponse.cancel);
+        expect(library.closes, 0);
+
+        container.read(agentProvider.notifier).addAgent(
+              PlacedAgent(
+                id: 'after-cancel',
+                type: AgentType.sova,
+                position: const Offset(600, 500),
+              ),
+            );
+        await expectItsEditSaves(tester, 'kept-open');
+
+        container.read(agentProvider.notifier).addAgent(
+              PlacedAgent(
+                id: 'saved-by-the-prompt',
+                type: AgentType.sage,
+                position: const Offset(700, 500),
+              ),
+            );
+        windowCalls.clear();
+        final answered = close();
+        await settleWithDisk(tester);
+        expect(library.closes, 0);
+        await tester.tap(find.text('Save'));
+        await settleWithDisk(tester);
+        expect(await answered, AppExitResponse.exit);
+        expect(library.closes, 1);
+        expect(_preventClose(windowCalls), [false]);
+
+        await tester.runAsync(reloadStoreLibrary);
+        expect(
+          (await _whilePumped(
+            tester,
+            () => savedStrategy('kept-open'),
+          ))
+              .pages
+              .expand((page) => page.agentData)
+              .map((agent) => agent.id),
+          containsAll([
+            'placed-on-kept-open',
+            'after-cancel',
+            'saved-by-the-prompt',
+          ]),
+        );
+        await leaveEditors(tester, container);
+      },
+    );
+  }
+
+  testOnScreen(
+    'an exit with no editor on screen closes the library and asks nothing, '
+    'and an editor that opens meanwhile does not hold the window',
+    (tester) async {
+      await tester.runAsync(() => _stored('opened-too-late'));
+      final windowCalls = await pumpLibraryWithEditors(tester, container);
+      final library = _ClosesTheLibrary()..held = Completer<void>();
+      final exiting = _closesOnExit(library).didRequestAppExit();
+      await tester.pump();
+      expect(library.closes, 1);
+
+      await openWithAnEdit(tester, 'opened-too-late');
+      closeTheWindow(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Save changes?'), findsNothing);
+      expect(_preventClose(windowCalls), isEmpty);
+      library.held!.complete();
+      expect(await exiting, AppExitResponse.exit);
+      await leaveEditors(tester, container);
+    },
+  );
+
   testOnScreen(
       'an editor for a local strategy that is not stored leaves and says it '
       'could not load', (tester) async {
@@ -1198,6 +1367,355 @@ void mainForShard(int shard, int shards) {
     expect(mouseNavigationRouteObserver.editorRoute, isNot(same(notIn)));
     expect(notIn.isActive, isFalse);
   }
+
+  void followLink(String id) => id.endsWith('-post')
+      ? container.read(communityPostToOpenProvider.notifier).state =
+          PostLinkArrived(id)
+      : container.read(sharedStrategyToOpenProvider.notifier).state = id;
+
+  for (final links in [
+    ['older-post', 'older-link', 'newest-link'],
+    ['older-post', 'older-link', 'newest-post'],
+  ]) {
+    testOnScreen(
+        'links followed while a lineup is being written wait for it: Done '
+        'saves the notes, then only ${links.last} opens, once, after its own '
+        'question about unsaved work', (tester) async {
+      await tester.runAsync(() => _stored('local-a'));
+      await pumpLibraryWithEditors(tester, container);
+      await openWithAnEdit(tester, 'local-a');
+      container
+          .read(interactionStateProvider.notifier)
+          .update(InteractionState.lineUpPlacing);
+      container.read(lineUpProvider.notifier)
+        ..setDraftAgent(PlacedAgent(
+          id: 'draft-agent',
+          type: AgentType.jett,
+          position: const Offset(400, 400),
+        ))
+        ..setDraftAbility(PlacedAbility(
+          id: 'draft-ability',
+          data: AgentData.agents[AgentType.jett]!.abilities.first,
+          position: const Offset(600, 600),
+        ));
+      unawaited(showDialog<void>(
+        context: appNavigatorKey.currentContext!,
+        builder: (_) => const CreateLineupDialog(),
+      ));
+      await settleWithDisk(tester);
+      await tester.enterText(
+        find
+            .descendant(
+              of: find.byType(CreateLineupDialog),
+              matching: find.byType(EditableText),
+            )
+            .last,
+        'jump, then throw',
+      );
+      final opening = <String>[];
+      final openings = container.listen(strategyOpeningProvider, (_, now) {
+        if (now != null) opening.add(now.strategyId);
+      });
+      addTearDown(openings.close);
+
+      if (links.last == 'newest-link') {
+        (container.read(authProvider.notifier) as _SignedOut).signIn();
+        expect(container.read(isCloudWorkspaceAvailableProvider), isFalse);
+      }
+      for (final id in links) {
+        followLink(id);
+        await settleWithDisk(tester);
+      }
+      expect(container.read(strategyProvider).strategyId, 'local-a');
+      expect(find.text('Save changes?'), findsNothing);
+      expect(find.text('jump, then throw'), findsOneWidget);
+      expect(
+        find.text('The shared strategy will open once you close this.'),
+        findsWidgets,
+      );
+
+      await tester.tap(find.descendant(
+        of: find.byType(CreateLineupDialog),
+        matching: find.text('Done'),
+      ));
+      await settleWithDisk(tester);
+      expect(find.byType(CreateLineupDialog), findsNothing);
+      expect(find.text('Save changes?'), findsOneWidget);
+      expect(opening, isEmpty);
+
+      await tester.tap(find.text('Save'));
+      await settleWithDisk(tester);
+      await settleWithDisk(tester);
+      expect([...posts.asked, ...opening], [links.last]);
+      if (links.last == 'newest-post') {
+        posts.release();
+        await settleWithDisk(tester);
+        expect(
+          container.read(communityPostViewProvider)?.publicId,
+          'newest-post',
+        );
+        expect(
+          find.byType(StrategyView, skipOffstage: false),
+          findsOneWidget,
+        );
+      }
+      expect(
+        (await _whilePumped(tester, () => savedStrategy('local-a')))
+            .pages
+            .expand((page) => page.lineUpLinks)
+            .map((link) => link.notes),
+        contains('jump, then throw'),
+      );
+      await leaveEditors(tester, container);
+    });
+  }
+
+  _SignedOut auth() => container.read(authProvider.notifier) as _SignedOut;
+
+  void endSignOut({required bool signedOut}) {
+    if (signedOut) auth().sessionEnded();
+    signOutEnds.complete(signedOut);
+  }
+
+  Future<void> confirmSignOutInSettings(WidgetTester tester) async {
+    auth().signIn();
+    unawaited(showSettingsDialog(appNavigatorKey.currentContext!));
+    await settleWithDisk(tester);
+    await tester.tap(find.text('Profile').first);
+    await settleWithDisk(tester);
+    await tester.tap(find.byKey(const ValueKey('settings-sign-out')));
+    await settleWithDisk(tester);
+    await tester.tap(find.byKey(const ValueKey('sign-out-confirm')));
+    await settleWithDisk(tester);
+  }
+
+  for (final signsOutFirst in [false, true]) {
+    testOnScreen(
+        'a link to one account\'s library that waits behind Settings while the '
+        'player ${signsOutFirst ? 'signs out and into' : 'switches to'} '
+        'another account does not open', (tester) async {
+      await tester.runAsync(() => _stored('local-a'));
+      await pumpLibraryWithEditors(tester, container);
+      await openWithAnEdit(tester, 'local-a');
+      if (signsOutFirst) {
+        await confirmSignOutInSettings(tester);
+      } else {
+        auth().signIn();
+        unawaited(showSettingsDialog(appNavigatorKey.currentContext!));
+        await settleWithDisk(tester);
+      }
+      followLink('link-of-account-a');
+      await settleWithDisk(tester);
+      if (signsOutFirst) endSignOut(signedOut: true);
+      auth().signIn('account-b', true);
+      await settleWithDisk(tester);
+      appNavigatorKey.currentState!.popUntil((route) =>
+          route == mouseNavigationRouteObserver.editorRoute);
+      await settleWithDisk(tester);
+
+      expect(find.text('Save changes?'), findsNothing);
+      await expectItsEditSaves(tester, 'local-a');
+      await leaveEditors(tester, container);
+    });
+  }
+
+  testOnScreen(
+      'a slow Community link that a newer link has replaced does not promise '
+      'to open once the dialog on screen closes', (tester) async {
+    await tester.runAsync(() => _stored('local-a'));
+    await pumpLibraryWithEditors(tester, container);
+    followLink('slow-post');
+    await settleWithDisk(tester);
+    expect(posts.asked, ['slow-post']);
+    followLink('newer-link');
+    await settleWithDisk(tester);
+    await openWithAnEdit(tester, 'local-a');
+    unawaited(showDialog<void>(
+      context: appNavigatorKey.currentContext!,
+      builder: (_) => const Dialog(child: Text('typed notes')),
+    ));
+    await settleWithDisk(tester);
+
+    posts.release();
+    await settleWithDisk(tester);
+    expect(find.text('typed notes'), findsOneWidget);
+    expect(
+      find.text('The shared strategy will open once you close this.'),
+      findsNothing,
+    );
+    appNavigatorKey.currentState!.pop();
+    await settleWithDisk(tester);
+    await expectItsEditSaves(tester, 'local-a');
+    await leaveEditors(tester, container);
+  });
+
+  testOnScreen(
+      'a Community link whose post loads after the player opened a strategy '
+      'and a dialog waits for the dialog', (tester) async {
+    await tester.runAsync(() => _stored('local-a'));
+    await pumpLibraryWithEditors(tester, container);
+    followLink('slow-post');
+    await settleWithDisk(tester);
+    expect(posts.asked, ['slow-post']);
+    await openWithAnEdit(tester, 'local-a');
+    unawaited(showDialog<void>(
+      context: appNavigatorKey.currentContext!,
+      builder: (_) => const Dialog(child: Text('typed notes')),
+    ));
+    await settleWithDisk(tester);
+
+    posts.release();
+    await settleWithDisk(tester);
+    expect(find.text('typed notes'), findsOneWidget);
+    expect(find.text('Save changes?'), findsNothing);
+
+    appNavigatorKey.currentState!.pop();
+    await settleWithDisk(tester);
+    expect(find.text('Save changes?'), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await settleWithDisk(tester);
+    expect(container.read(communityPostViewProvider)?.publicId, 'slow-post');
+    await leaveEditors(tester, container);
+  });
+
+  for (final signedOut in [true, false]) {
+    testOnScreen(
+        'signing out of the account from Settings, '
+        '${signedOut ? 'done' : 'failed'}, leaves a local strategy in its '
+        'editor with its unsaved edit, which saves', (tester) async {
+      await tester.runAsync(() => _stored('local-a'));
+      await pumpLibraryWithEditors(tester, container);
+      await openWithAnEdit(tester, 'local-a');
+      await settleWithDisk(tester);
+      final editor = mouseNavigationRouteObserver.editorRoute!;
+
+      await confirmSignOutInSettings(tester);
+      expect(editor.isActive, isTrue);
+      endSignOut(signedOut: signedOut);
+      await settleWithDisk(tester);
+
+      expect(editor.isActive, isTrue);
+      expect(find.text('Sign out failed'),
+          signedOut ? findsNothing : findsOneWidget);
+      expect(container.read(strategySaveStateProvider).unsaved, isTrue);
+      await expectItsEditSaves(tester, 'local-a');
+      await leaveEditors(tester, container);
+    });
+
+    testOnScreen(
+        'a cloud editor closes when sign-out is confirmed, and a share link '
+        'followed before sign-out ${signedOut ? 'is done' : 'fails'} opens '
+        'only after that, and stays open', (tester) async {
+      await pumpLibraryWithEditors(tester, container);
+      viewThroughALink('cloud-open');
+      container.read(sharedStrategyToOpenProvider.notifier).state =
+          'cloud-open';
+      await untilOpen(tester, 'cloud-open');
+      await settleWithDisk(tester);
+
+      await confirmSignOutInSettings(tester);
+      expect(container.read(strategyProvider).isOpen, isFalse);
+      expect(find.byType(StrategyView, skipOffstage: false), findsNothing);
+
+      viewThroughALink('linked-cloud');
+      container.read(sharedStrategyToOpenProvider.notifier).state =
+          'linked-cloud';
+      await settleWithDisk(tester);
+      expect(container.read(strategyProvider).isOpen, isFalse);
+      expect(find.byType(StrategyView, skipOffstage: false), findsNothing);
+
+      endSignOut(signedOut: signedOut);
+      await untilOpen(tester, 'linked-cloud');
+      await settleWithDisk(tester);
+      expect(find.byType(StrategyView, skipOffstage: false), findsOneWidget);
+      await leaveEditors(tester, container);
+    });
+  }
+
+  for (final signsInAgain in [false, true]) {
+    testOnScreen(
+        'Settings opened after a cloud editor closed for a sign-out stays when '
+        'that ends${signsInAgain ? ' after signing in again, which is not '
+            'called a failed sign-out' : ''}', (tester) async {
+      await pumpLibraryWithEditors(tester, container);
+      viewThroughALink('cloud-open');
+      container.read(sharedStrategyToOpenProvider.notifier).state =
+          'cloud-open';
+      await untilOpen(tester, 'cloud-open');
+      await settleWithDisk(tester);
+      await confirmSignOutInSettings(tester);
+      auth().sessionEnded();
+      unawaited(showSettingsDialog(appNavigatorKey.currentContext!));
+      await settleWithDisk(tester);
+
+      if (signsInAgain) auth().signIn();
+      signOutEnds.complete(!signsInAgain);
+      await settleWithDisk(tester);
+
+      expect(find.byType(SettingsTab), findsOneWidget);
+      expect(find.text('Sign out failed'), findsNothing);
+      await leaveEditors(tester, container);
+    });
+  }
+
+  testOnScreen(
+      'a cloud strategy still being read when sign-out is confirmed never '
+      'opens', (tester) async {
+    await pumpLibraryWithEditors(tester, container);
+    viewThroughALink('slow-cloud');
+    final read = _ReadsItsHeader.held['slow-cloud'] = Completer<void>();
+    container.read(sharedStrategyToOpenProvider.notifier).state = 'slow-cloud';
+    await settleWithDisk(tester);
+
+    await confirmSignOutInSettings(tester);
+    read.complete();
+    await settleWithDisk(tester);
+    expect(container.read(strategyProvider).isOpen, isFalse);
+    endSignOut(signedOut: true);
+    await settleWithDisk(tester);
+
+    expect(container.read(strategyProvider).isOpen, isFalse);
+    expect(find.byType(StrategyView, skipOffstage: false), findsNothing);
+    await leaveEditors(tester, container);
+  });
+
+  testOnScreen(
+      'a cloud strategy still being read in the editor of a local one when '
+      'sign-out is confirmed never opens, and the local one stays and saves '
+      'edits', (tester) async {
+    await tester.runAsync(() => _stored('local-a'));
+    await pumpLibraryWithEditors(tester, container);
+    expect(
+      StrategyView.open(
+        appNavigatorKey.currentState!,
+        asked: strategies.askedByTheUserNow(),
+        initialStrategyId: 'local-a',
+        initialStrategyName: 'local-a',
+      ),
+      isA<Pushed>(),
+    );
+    await settleUntilOpen(tester, container, 'local-a');
+    final editor = mouseNavigationRouteObserver.editorRoute!;
+    viewThroughALink('slow-cloud');
+    final read = _ReadsItsHeader.held['slow-cloud'] = Completer<void>();
+    container.read(sharedStrategyToOpenProvider.notifier).state = 'slow-cloud';
+    await settleWithDisk(tester);
+    expect(container.read(strategyOpeningProvider)?.strategyId, 'slow-cloud');
+
+    await confirmSignOutInSettings(tester);
+    read.complete();
+    endSignOut(signedOut: true);
+    await settleWithDisk(tester);
+
+    expect(editor.isActive, isTrue);
+    container.read(agentProvider.notifier).addAgent(PlacedAgent(
+          id: 'placed-on-local-a',
+          type: AgentType.jett,
+          position: const Offset(500, 500),
+        ));
+    await expectItsEditSaves(tester, 'local-a');
+    await leaveEditors(tester, container);
+  });
 
   testOnScreen(
       'a share link that arrives before a pushed editor drew its first frame '

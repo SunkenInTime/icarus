@@ -12,6 +12,7 @@ import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/library_store/library_store_open.dart' show appCanRead;
 import 'package:icarus/library_store/live_results.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
+import 'package:icarus/collab/live_watch.dart';
 import 'package:icarus/collab/durable_cloud_media_outbox.dart';
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
@@ -87,7 +88,7 @@ void main() {
     expect(container.read(remoteEditorSnapshotProvider), same(shown));
   });
 
-  test('a refresh after a failed page selection resumes its live read',
+  test('a refresh after a failed page selection keeps its one live read',
       () async {
     final repository = _Repository();
     final container = ProviderContainer(overrides: [
@@ -110,7 +111,7 @@ void main() {
     repository.shells.add(_shell(['b']));
     await _settle();
     expect(remote.activePagePublicId, 'b');
-    expect(repository.watchedPages, isNot(contains('b')));
+    expect(repository.watchedPages.where((id) => id == 'b'), hasLength(1));
 
     repository.failPageReads = false;
     await Future.wait([remote.refresh(), remote.refresh()]);
@@ -1121,6 +1122,39 @@ void main() {
         expect(imagesOnCanvas(container), contains('added-by-a-teammate'));
       });
 
+      test(
+          'when a teammate deleted the page left and the first read of the '
+          'page picked instead failed', () async {
+        final repository = _Repository()..pageIds = ['a', 'b'];
+        final container = await openOn(repository, 'a');
+        repository.failNextRead.add('b');
+        repository.shells.add(_shell(['b'], revision: 2));
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+
+        teammateChanges(repository, 'b');
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+
+        expect(container.read(strategyPageSessionProvider).activePageId, 'b');
+        expect(imagesOnCanvas(container), contains('added-by-a-teammate'));
+      });
+
+      test(
+          'when a teammate deleted the page left and the first read of the '
+          'page picked instead answers after its watch did', () async {
+        final repository = _Repository()..pageIds = ['a', 'b'];
+        final container = await openOn(repository, 'a');
+        final read = repository.pageReadGate = Completer<void>();
+        repository.shells.add(_shell(['b'], revision: 2));
+        await _settle();
+        teammateChanges(repository, 'b');
+        await _settle();
+        repository.pageSnapshots.remove('b');
+        read.complete();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+
+        expect(imagesOnCanvas(container), contains('added-by-a-teammate'));
+      });
+
       test('after a sign-in incident starts and clears', () async {
         final repository = _Repository()..pageIds = ['a', 'b'];
         final container = await openOn(repository, 'a');
@@ -1136,6 +1170,68 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 100));
 
         expect(imagesOnCanvas(container), contains('added-by-a-teammate'));
+      });
+
+      test(
+          'and leaves the chip, after the page answered during a sign-in '
+          'incident that then cleared, though a read of the pages never '
+          'answers', () async {
+        final repository = _Repository()
+          ..pageIds = ['a', 'b']
+          ..replaysOnWatch = true;
+        final container = await openOn(repository, 'a');
+        final auth =
+            container.read(authProvider.notifier) as _ReadyAuthProvider;
+        auth.startIncident();
+        teammateChanges(repository, 'a');
+        await _settle();
+        expect(container.read(shownPageListeningProvider),
+            isA<AnswersWithAnError<String>>());
+        repository.staleShellGate = Completer<void>();
+        auth.clearIncident();
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+
+        expect(imagesOnCanvas(container), contains('added-by-a-teammate'));
+        expect(container.read(shownPageListeningProvider),
+            isA<Listening<String>>());
+      });
+
+      test(
+          'after a sign-in incident clears, though a read from before it '
+          'fails late', () async {
+        final repository = _Repository()..pageIds = ['a', 'b'];
+        final container = await openOn(repository, 'a');
+        final auth =
+            container.read(authProvider.notifier) as _ReadyAuthProvider;
+        final readFromBefore = repository.staleShellGate = Completer<void>();
+        final refreshed =
+            container.read(remoteEditorSnapshotProvider.notifier).refresh();
+        await _settle();
+        auth.startIncident();
+        auth.clearIncident();
+        await _until(() => repository.pageStreams['a']?.hasListener ?? false);
+        teammateChanges(repository, 'a');
+        await _settle();
+        readFromBefore.completeError(const ConvexFunctionException(
+          code: ConvexErrorCode.forbidden,
+          rawCode: 'FORBIDDEN',
+          message: 'Forbidden',
+        ));
+        await refreshed;
+        await _settle();
+
+        expect(container.read(remoteEditorSnapshotProvider).hasError, isFalse);
+        expect(imagesOnCanvas(container), contains('added-by-a-teammate'));
+      });
+
+      test('and a teammate\'s new name for the strategy the title', () async {
+        final repository = _Repository()..pageIds = ['a', 'b'];
+        final container = await openOn(repository, 'a');
+        repository.shells
+            .add(_shell(['a', 'b'], revision: 2, name: 'Renamed'));
+        await _settle();
+
+        expect(container.read(strategyProvider).strategyName, 'Renamed');
       });
 
       test(
@@ -1169,6 +1265,72 @@ void main() {
         expect(shown.page.publicId, 'b');
         expect(shown.page.revision, 2);
       });
+    });
+  });
+
+  group('the watch of the strategy\'s pages and header', () {
+    Future<(ProviderContainer, _Repository)> openStrategy() async {
+      final repository = _Repository();
+      final container = ProviderContainer(overrides: [
+        convexStrategyRepositoryProvider.overrideWithValue(repository),
+        editorSubscriptionsProvider.overrideWith(
+          (ref) => StampedSubscriptions(
+            ref.watch(convexStrategyRepositoryProvider),
+            accountSubject: () => 'account-a',
+            live: const NoLiveResults(),
+            canRead: appCanRead,
+          ),
+        ),
+        authProvider.overrideWith(_ReadyAuthProvider.new),
+        strategyOpQueueProvider.overrideWith(_IdleOpQueue.new),
+        cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
+        cloudMediaAccountIdProvider.overrideWithValue(null),
+      ]);
+      addTearDown(container.dispose);
+      await container.read(remoteEditorSnapshotProvider.future);
+      await container
+          .read(remoteEditorSnapshotProvider.notifier)
+          .openStrategy('strategy', activePagePublicId: 'a');
+      return (container, repository);
+    }
+
+    Iterable<String> pagesOf(ProviderContainer container) => container
+        .read(remoteEditorSnapshotProvider)
+        .valueOrNull!
+        .pages
+        .map((page) => page.publicId);
+
+    test(
+        'starts again after it ended and could not start, and a page a '
+        'teammate added is listed', () async {
+      final (container, repository) = await openStrategy();
+      bool onChip() => container.read(strategyListeningProvider).onChip;
+      repository.failingShellWatches = 1;
+      await repository.endShellWatch();
+      await _until(onChip);
+      expect(onChip(), isTrue);
+      expect(container.read(shownPageListeningProvider).onChip, isFalse);
+      await _until(() => repository.shells.hasListener);
+
+      repository.shells.add(_shell(['a', 'b', 'c'], revision: 2));
+      await _settle();
+
+      expect(pagesOf(container), ['a', 'b', 'c']);
+      expect(onChip(), isFalse);
+    });
+
+    test('answering with an error leaves the strategy shown as it was',
+        () async {
+      final (container, repository) = await openStrategy();
+      repository.shellError = StateError('offline');
+      repository.shells.addError(StateError('the query failed'));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+
+      expect(container.read(remoteEditorSnapshotProvider).hasError, isFalse);
+
+      repository.shells.add(_shell(['a', 'b', 'c'], revision: 2));
+      await _settle();
+      expect(pagesOf(container), ['a', 'b', 'c']);
     });
   });
 
@@ -1210,9 +1372,27 @@ void main() {
       final state = container.read(remoteEditorSnapshotProvider);
       expect(state.error, isA<StrategyAccessLost>());
       expect(container.read(strategyAccessLostProvider), isTrue);
+      expect(repository.shells.hasListener, isFalse);
+      expect(repository.pageStreams['a']!.hasListener, isFalse);
       repository.shellError = null;
       repository.shells.add(_shell(['a', 'b'], revision: 5));
       await _settle();
+      expect(container.read(strategyAccessLostProvider), isTrue);
+    });
+
+    test(
+        'means access is gone when the first fresh read went unanswered and '
+        'the live read is refused again', () async {
+      final (container, _, repository) = await openStrategy();
+
+      repository.shellError = StateError('offline');
+      repository.shells.addError(forbidden);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(container.read(strategyAccessLostProvider), isFalse);
+
+      repository.shellError = forbidden;
+      repository.shells.addError(forbidden);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(container.read(strategyAccessLostProvider), isTrue);
     });
 
@@ -1356,11 +1536,12 @@ RemoteStrategyShell _shell(
   int revision = 1,
   String publicId = 'strategy',
   String role = 'owner',
+  String name = 'Strategy',
 }) =>
     RemoteStrategyShell(
       header: RemoteStrategyHeader(
         publicId: publicId,
-        name: 'Strategy',
+        name: name,
         mapData: 'ascent',
         revision: revision,
         createdAt: DateTime.utc(2026),
@@ -1479,7 +1660,15 @@ class _Repository extends ConvexStrategyRepository {
         shareToken: shareToken,
       ).map((page) => StampedValue(page, _stamp));
 
-  final shells = StreamController<RemoteStrategyShell>.broadcast();
+  var shells = StreamController<RemoteStrategyShell>.broadcast();
+
+  int failingShellWatches = 0;
+
+  Future<void> endShellWatch() {
+    final ending = shells;
+    shells = StreamController<RemoteStrategyShell>.broadcast();
+    return ending.close();
+  }
   final pageStreams = <String, StreamController<RemotePageSnapshot>>{};
   final watchedPages = <String>[];
 
@@ -1570,6 +1759,10 @@ class _Repository extends ConvexStrategyRepository {
     String? shareToken,
   }) {
     readTokens.add(shareToken);
+    if (failingShellWatches > 0) {
+      failingShellWatches -= 1;
+      throw StateError('the server did not start watching the strategy');
+    }
     return shells.stream;
   }
 

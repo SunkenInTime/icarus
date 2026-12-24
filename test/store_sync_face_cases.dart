@@ -353,6 +353,14 @@ void main() {
         const AwaitingRead(2),
       ),
       (
+        'waiting for a server that keeps answering from before',
+        const StoreSyncFacts(
+          open: StoreSending(2, how: SendingHow.awaitingRead),
+          serverBehind: true,
+        ),
+        const ServerBehind(2),
+      ),
+      (
         'a canvas ahead of a store waiting for a read',
         const StoreSyncFacts(
           open: StoreSending(2, how: SendingHow.awaitingRead),

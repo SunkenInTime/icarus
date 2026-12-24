@@ -130,6 +130,8 @@ final class StoreOwned extends OpenOwnership {
   final Account? account;
   final LocalDraft? draft;
 
+  bool get stoppedHere => store.refusedStrategies.containsKey(strategyId);
+
   Account get reader =>
       account ??
       (throw StateError('$strategyId is edited on this device, by no account'));
@@ -182,8 +184,10 @@ final class NotKeptHere extends RoleHeard {
 final storeEditNoticeProvider = Provider<void Function(StoreCommitFace face)>(
   (ref) => (face) {
     try {
+      final stopped = ref.container.read(storeOwnedProvider)?.stoppedHere;
+      final told = stopped ?? false ? const StoppedHereFace() : face;
       Settings.showToast(
-        message: face.words(ref.read(l10nProvider)),
+        message: told.words(ref.read(l10nProvider)),
         backgroundColor: Settings.tacticalVioletTheme.destructive,
       );
     } catch (_) {}

@@ -5,7 +5,8 @@ import 'dart:math' show Random, max;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show listEquals, setEquals;
-import 'package:flutter/material.dart' show Locale, MaterialApp, SizedBox;
+import 'package:flutter/material.dart'
+    show Builder, Locale, MaterialApp, Scaffold, SizedBox;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/cloud_media_models.dart';
@@ -22,6 +23,8 @@ import 'package:icarus/collab/store_batch.dart' show StoreBatchLost;
 import 'package:icarus/collab/store_reads.dart'
     show LivePageAnswer, StoreReadAnswered, StoreReadRole;
 import 'package:icarus/l10n/generated/app_localizations.dart';
+import 'package:icarus/widgets/dialogs/deleted_page_dialog.dart';
+import 'package:shadcn_ui/shadcn_ui.dart' show ShadApp, ShadButton;
 import 'package:icarus/library_store/call_governor.dart' show ReadOfList;
 import 'package:icarus/library_store/cloud_sender.dart';
 import 'package:icarus/library_store/library_store_open.dart' show appCanRead;
@@ -44,6 +47,7 @@ import 'package:icarus_library/icarus_library.dart'
         ConfirmedTrashedPage,
         ContentNotRead,
         HeaderRead,
+        PageGone,
         TrashKnown,
         ChangedUnseen,
         PutFolder,
@@ -131,7 +135,6 @@ import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/store_page_commit.dart';
-import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:icarus/strategy/store_page_structure.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
@@ -3571,12 +3574,11 @@ void main() {
               .read(placedImageProvider.notifier)
               .addImage(
                 imageBytes: Uint8List.fromList([137, 80, 78, 71, 1, 2, 3]),
-                strategyId: strategyId,
-                strategySource: StrategySource.cloud,
+                asked: c.read(strategyProvider.notifier).pageAskedOnNow(),
                 fileExtension: '.png',
                 aspectRatio: 1,
               )
-              .catchError((Object error) => threw = error);
+              .then<void>((_) {}, onError: (Object error) => threw = error);
           world.settle(const Duration(seconds: 5));
           final image = c.read(placedImageProvider).images.single.id;
           expect(editor.storeElement(image), isA<LiveElement>());
@@ -3724,8 +3726,7 @@ void main() {
       final c = editor.container;
       c.read(placedImageProvider.notifier).addImage(
             imageBytes: Uint8List.fromList([137, 80, 78, 71, 1, 2, 3]),
-            strategyId: strategyId,
-            strategySource: StrategySource.cloud,
+            asked: c.read(strategyProvider.notifier).pageAskedOnNow(),
             fileExtension: '.png',
             aspectRatio: 1,
           );
@@ -6377,6 +6378,185 @@ void main() {
         expect(editor.told, contains(PageChangeNotSavedFace));
         editor.dispose();
       }, addStrategy: false);
+    });
+  });
+
+  group('the deleted-page notice opened before the trash list has the page',
+      () {
+    void listArrives(
+      World world,
+      int session, {
+      bool withThePageInTheTrash = false,
+    }) {
+      final listed = world.server.headerOf(strategyId);
+      unawaited(world.store.record(servedAccount, strategyId, [
+        BaseArrived(
+          HeaderRead(
+            strategy: listed.strategy,
+            pages: listed.pages,
+            settings: listed.settings,
+            role: listed.role,
+            trash: TrashKnown([
+              if (withThePageInTheTrash)
+                switch (store.PageRow.decode({
+                  ...world.server.rows[strategyId]!.page(pageId)!.toJson()!
+                      as Map<String, Object?>,
+                  'deletedAt': DateTime.now().millisecondsSinceEpoch,
+                  'restorableUntil': DateTime.now()
+                      .add(const Duration(days: 30))
+                      .millisecondsSinceEpoch,
+                  'deletedBy': {'name': 'Jules'},
+                })) {
+                  Read(value: final ConfirmedTrashedPage page) => page,
+                  final other => throw StateError('$other'),
+                },
+            ]),
+          ),
+          session: session,
+          point: world.server.stamp(),
+        ),
+      ]));
+    }
+
+    ({World world, _Editor editor, int session}) editedPageAnsweredGone({
+      bool listArrivesFirst = false,
+    }) {
+      late World world;
+      late _Editor editor;
+      late int session;
+      inWorld((opened) {
+        world = opened..secondPageOnServer();
+        editor = _Editor.over(world);
+        editor.container.listen(storeWorkPagesProvider, (_, __) {});
+        expect(editor.open(), isTrue);
+        editor.server.silent.add(pageId);
+        world.connection = null;
+        world.settle();
+        session = world.cloud().queue.session.number;
+        listArrives(world, session);
+        editor.container
+            .read(agentProvider.notifier)
+            .updatePosition(const Offset(300, 400), 'a1');
+        world.settle(const Duration(seconds: 5));
+        world.server.teammate(
+          strategyId,
+          store.PageDeleteOp(
+            opId: 'teammate-deletes-shown',
+            pagePublicId: pageId,
+            expectedStrategyRevision:
+                world.server.rows[strategyId]!.strategy.revision,
+          ),
+        );
+        if (listArrivesFirst) listArrives(world, session);
+        unawaited(world.store.record(servedAccount, strategyId, [
+          BaseArrived(
+            const PageGone(pageId),
+            session: session,
+            point: world.server.stamp(),
+          ),
+        ]));
+        world.settle(const Duration(seconds: 5));
+      }, addStrategy: false, keepOpen: true);
+      return (world: world, editor: editor, session: session);
+    }
+
+    Future<void> settleBoth(WidgetTester tester, World world) async {
+      for (var turn = 0; turn < 4; turn++) {
+        world.settle();
+        await tester.pumpAndSettle();
+      }
+    }
+
+    Future<void> showNotice(WidgetTester tester, _Editor editor) async {
+      final page = editor.container.read(strategyPageSessionProvider).deletedPage;
+      expect(page?.pageId, pageId);
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: editor.container,
+        child: ToastificationWrapper(
+          child: ShadApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ShadButton(
+                  onPressed: () => DeletedPageDialog.show(context, page!),
+                  child: const SizedBox(width: 40, height: 20),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.byType(ShadButton));
+    }
+
+    testWidgets(
+        'offers Restore, still does after a press the store cannot take yet, '
+        'and restores the page once the list has it', (tester) async {
+      final (:world, :editor, :session) = editedPageAnsweredGone();
+      await showNotice(tester, editor);
+      await settleBoth(tester, world);
+      expect(find.text('Restore page'), findsOneWidget);
+
+      await tester.tap(find.text('Restore page'));
+      await settleBoth(tester, world);
+      expect(find.text('Restore page'), findsOneWidget);
+      expect(
+        find.textContaining('Could not confirm the page was restored'),
+        findsOneWidget,
+      );
+
+      listArrives(world, session, withThePageInTheTrash: true);
+      await settleBoth(tester, world);
+      await tester.tap(find.text('Restore page'));
+      await settleBoth(tester, world);
+      expect(find.byType(DeletedPageDialog), findsNothing);
+
+      world.connection = 1;
+      await settleBoth(tester, world);
+      expect(world.server.rows[strategyId]!.page(pageId), isA<LivePage>());
+      await tester.pumpWidget(const SizedBox());
+      editor.dispose();
+      await tester.pump(const Duration(seconds: 30));
+    });
+
+    testWidgets(
+        'offers only Discard when the list without the page came before the '
+        'answer that the page is gone', (tester) async {
+      final (:world, :editor, session: _) =
+          editedPageAnsweredGone(listArrivesFirst: true);
+      await showNotice(tester, editor);
+      await settleBoth(tester, world);
+      expect(find.text('Restore page'), findsNothing);
+      expect(find.text('Discard changes'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      editor.dispose();
+      await tester.pump(const Duration(seconds: 30));
+    });
+
+    testWidgets(
+        'offers only Discard once a newer list does not have the page, which '
+        'the empty trash a viewer is sent does not tell', (tester) async {
+      final (:world, :editor, :session) = editedPageAnsweredGone();
+      await showNotice(tester, editor);
+      await settleBoth(tester, world);
+      await tester.tap(find.text('Restore page'));
+      await settleBoth(tester, world);
+
+      world.server.roles[strategyId] = StoreReadRole.viewer;
+      listArrives(world, session);
+      await settleBoth(tester, world);
+      expect(find.text('Restore page'), findsOneWidget);
+
+      world.server.roles[strategyId] = StoreReadRole.editor;
+      listArrives(world, session);
+      await settleBoth(tester, world);
+      expect(find.textContaining('Could not confirm'), findsNothing);
+      expect(find.text('Restore page'), findsNothing);
+      expect(find.text('Discard changes'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      editor.dispose();
+      await tester.pump(const Duration(seconds: 30));
     });
   });
 

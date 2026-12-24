@@ -16,7 +16,7 @@ import 'package:icarus/strategy/open_seen.dart';
 
 var _appFontsLoaded = false;
 
-Future<void> _loadAppFonts() async {
+Future<void> loadAppFonts() async {
   final manifest =
       jsonDecode(await rootBundle.loadString('FontManifest.json')) as List;
   for (final family in manifest.cast<Map<String, dynamic>>()) {
@@ -41,7 +41,7 @@ Future<List<MethodCall>> pumpLibraryWithEditors(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   if (!_appFontsLoaded) {
-    await tester.runAsync(_loadAppFonts);
+    await tester.runAsync(loadAppFonts);
     _appFontsLoaded = true;
   }
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

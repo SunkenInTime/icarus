@@ -1257,10 +1257,27 @@ void main() {
       }, addStrategy: false);
     });
 
-    test('an answer still behind, then a retry, asks again', () {
+    test('a retry whose reconnect came to nothing can be pressed again', () {
       inWorld((world) {
         clockHeldOnWatch(world);
         world.settle(const Duration(seconds: 10));
+        world.sender.retryNow(strategyId);
+        world.settle(const Duration(seconds: 10));
+        expect(world.sender.view.stuckOnClock, {strategyId});
+        world.sender
+          ..retryNow(strategyId)
+          ..retryNow(strategyId);
+        world.settle();
+        expect(world.reconnects, 2, reason: 'a double press asks once');
+      }, addStrategy: false);
+    });
+
+    test('an answer still behind, then a retry, asks again', () {
+      inWorld((world) {
+        clockHeldOnWatch(world);
+        expect(world.sender.view.stuckOnClock, isEmpty);
+        world.settle(const Duration(seconds: 10));
+        expect(world.sender.view.stuckOnClock, {strategyId});
         world.onReconnect = () {
           world.connection = 3;
           world.sender.liveArrived(
@@ -1272,10 +1289,17 @@ void main() {
         };
         world.sender.retryNow(strategyId);
         world.settle();
+        expect(world.reconnects, 1);
         expect(world.cloud().queue.shown.waitsOnClock('p2'), isTrue);
+        expect(world.sender.view.stuckOnClock, isEmpty,
+            reason: 'it waits again before it says so again');
+        world.settle(const Duration(seconds: 10));
+        expect(world.sender.view.stuckOnClock, {strategyId});
         world.sender.retryNow(strategyId);
         world.settle();
         expect(world.reconnects, 2);
+        world.settle(const Duration(minutes: 5));
+        expect(world.reconnects, 2, reason: 'only a press asks');
       }, addStrategy: false);
     });
   });

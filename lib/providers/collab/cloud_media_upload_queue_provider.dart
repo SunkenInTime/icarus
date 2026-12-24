@@ -29,7 +29,7 @@ import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/services/image_file_name.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:icarus/services/progress_toast.dart';
 import 'package:toastification/toastification.dart';
 
 class CloudMediaUploadQueueState {
@@ -85,18 +85,6 @@ class CloudMediaUploadQueueState {
           : (durabilityError ?? this.durabilityError),
     );
   }
-}
-
-class _UploadProgressToastState {
-  const _UploadProgressToastState({
-    required this.message,
-    required this.progress,
-    required this.isComplete,
-  });
-
-  final String message;
-  final double progress;
-  final bool isComplete;
 }
 
 final cloudMediaUploadQueueProvider =
@@ -251,7 +239,7 @@ class CloudMediaUploadQueueNotifier
   Timer? _retryTimer;
   Timer? _uploadCompletionDismissTimer;
   ToastificationItem? _uploadProgressToast;
-  ValueNotifier<_UploadProgressToastState>? _uploadProgressToastState;
+  ValueNotifier<ProgressToastState>? _uploadProgressToastState;
   int _uploadProgressTotalJobs = 0;
   final Map<String, int> _uploadBytesSentByJob = {};
   final Map<String, int> _uploadBytesTotalByJob = {};
@@ -1819,10 +1807,10 @@ class CloudMediaUploadQueueNotifier
         }
         _uploadCompletionDismissTimer?.cancel();
         _uploadProgressTotalJobs = activeUploadCount;
-        _uploadProgressToastState = ValueNotifier<_UploadProgressToastState>(
+        _uploadProgressToastState = ValueNotifier<ProgressToastState>(
           _buildUploadToastState(activeUploadCount),
         );
-        _uploadProgressToast = _showUploadProgressToast();
+        _uploadProgressToast = showProgressToast(_uploadProgressToastState!);
         return;
       }
 
@@ -1843,7 +1831,7 @@ class CloudMediaUploadQueueNotifier
 
     final toastState = _uploadProgressToastState;
     if (toastState != null && _uploadCompletedJobs.isNotEmpty) {
-      toastState.value = _UploadProgressToastState(
+      toastState.value = ProgressToastState(
         message: ref.read(l10nProvider).mediaUploadComplete,
         progress: 1,
         isComplete: true,
@@ -1865,12 +1853,12 @@ class CloudMediaUploadQueueNotifier
     _resetUploadToastState();
   }
 
-  _UploadProgressToastState _buildUploadToastState(int activeUploadCount) {
+  ProgressToastState _buildUploadToastState(int activeUploadCount) {
     final totalJobs = _uploadProgressTotalJobs <= 0
         ? activeUploadCount
         : _uploadProgressTotalJobs;
     final progress = totalJobs <= 0 ? 0.0 : _currentUploadProgress(totalJobs);
-    return _UploadProgressToastState(
+    return ProgressToastState(
       message: ref.read(l10nProvider).mediaUploadProgress(activeUploadCount),
       progress: progress,
       isComplete: false,
@@ -1904,81 +1892,6 @@ class CloudMediaUploadQueueNotifier
     }
 
     return (progressUnits / totalJobs).clamp(0.0, 1.0).toDouble();
-  }
-
-  ToastificationItem _showUploadProgressToast() {
-    final stateNotifier = _uploadProgressToastState!;
-    return toastification.showCustom(
-      autoCloseDuration: null,
-      alignment: Alignment.bottomCenter,
-      builder: (context, holder) {
-        return ValueListenableBuilder<_UploadProgressToastState>(
-          valueListenable: stateNotifier,
-          builder: (context, toastState, _) {
-            return AnimatedContainer(
-              duration: const Duration(milliseconds: 250),
-              curve: Settings.easeOut,
-              width: 280,
-              margin: const EdgeInsets.all(16),
-              padding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 10,
-              ),
-              decoration: BoxDecoration(
-                color: toastState.isComplete
-                    ? Settings.allyBGColor
-                    : Settings.tacticalVioletTheme.primary,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: Settings.tacticalVioletTheme.border,
-                ),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 180),
-                    switchInCurve: Settings.easeOut,
-                    switchOutCurve: Settings.easeOut.flipped,
-                    child: Text(
-                      toastState.message,
-                      key: ValueKey<String>(toastState.message),
-                      style: ShadTheme.of(context)
-                          .textTheme
-                          .small
-                          .copyWith(color: Colors.white),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(999),
-                    child: TweenAnimationBuilder<double>(
-                      tween: Tween<double>(
-                        begin: 0,
-                        end: toastState.progress.clamp(0, 1),
-                      ),
-                      duration: const Duration(milliseconds: 350),
-                      curve: Settings.easeOut,
-                      builder: (context, value, _) {
-                        return LinearProgressIndicator(
-                          value: value,
-                          minHeight: 4,
-                          backgroundColor: Colors.white.withValues(alpha: 0.22),
-                          valueColor: const AlwaysStoppedAnimation<Color>(
-                            Colors.white,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
   }
 
   void _resetUploadToastState() {

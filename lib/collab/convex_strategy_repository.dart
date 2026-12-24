@@ -145,16 +145,14 @@ class ConvexStrategyRepository {
     );
   }
 
-  Stream<List<CloudFolderEntry>> watchAllFolders() {
-    return _api.folders
-        .listTree(
-          scope: const ConvexOptional.present(FoldersListTreeArgsScope.all),
-        )
-        .watch()
-        .map(
-          (folders) => folders.map(_folderEntry).toList(growable: false),
-        );
-  }
+  ConvexQuery<List<FoldersListTreeResultItem>> _listTree(String scope) =>
+      _api.folders.listTree(
+        scope: ConvexOptional.present(_folderScope(scope)),
+        includeNewestEditAt: const ConvexOptional.present(true),
+      );
+
+  Stream<List<CloudFolderEntry>> watchAllFolders() =>
+      _listTree('all').watch().map(_folderEntries);
 
   Stream<List<CloudStrategyEntry>> watchStrategiesForFolder(
     String? folderPublicId, {
@@ -170,12 +168,8 @@ class ConvexStrategyRepository {
         .map(_listedStrategyEntries);
   }
 
-  Future<List<CloudFolderEntry>> fetchFolders({String scope = 'owned'}) async {
-    final folders = await _api.folders
-        .listTree(scope: ConvexOptional.present(_folderScope(scope)))
-        .fetch();
-    return folders.map(_folderEntry).toList(growable: false);
-  }
+  Future<List<CloudFolderEntry>> fetchFolders({String scope = 'owned'}) async =>
+      _folderEntries(await _listTree(scope).fetch());
 
   /// Where every folder and strategy of the caller's own library sits, read
   /// by the server in one transaction. Null is the top level.
@@ -267,15 +261,12 @@ class ConvexStrategyRepository {
   }) async =>
       _strategyShell(
         shellResultOfPageList(
-          await _api.strategy
-              .getPageList(
-                clientProtocolVersion: currentCloudProtocolVersion.toDouble(),
-                strategyPublicId: strategyPublicId,
-                shareToken: _optional(shareToken),
-                accountSubject: _optional(accountSubject),
-                includeTrashed: const ConvexOptional.present(true),
-              )
-              .fetch(),
+          await _pageListQuery(
+            strategyPublicId,
+            accountSubject,
+            shareToken: shareToken,
+            withTrash: true,
+          ).fetch(),
         ),
       );
 
@@ -284,14 +275,12 @@ class ConvexStrategyRepository {
     String? shareToken,
     String? accountSubject,
   }) =>
-      _api.strategy
-          .getPageList(
-            clientProtocolVersion: currentCloudProtocolVersion.toDouble(),
-            strategyPublicId: strategyPublicId,
-            shareToken: _optional(shareToken),
-            accountSubject: _optional(accountSubject),
-            includeTrashed: const ConvexOptional.present(true),
-          )
+      _pageListQuery(
+        strategyPublicId,
+        accountSubject,
+        shareToken: shareToken,
+        withTrash: true,
+      )
           .stampedOn(_stampedTransport)
           .watch()
           .map((stamped) => _mapStamped(stamped, _shellAndPageList));
@@ -314,34 +303,21 @@ class ConvexStrategyRepository {
   Stream<RemotePageList> watchPageList(
     String strategyPublicId, {
     required String accountSubject,
-  }) {
-    return _api.strategy
-        .getPageList(
-          clientProtocolVersion: currentCloudProtocolVersion.toDouble(),
-          strategyPublicId: strategyPublicId,
-          accountSubject: ConvexOptional.present(accountSubject),
-        )
-        .watch()
-        .map(
-          (result) => RemotePageList(
-            header: _strategyHeader(result.header),
-            pages: result.pages.map(_fullPage).toList(growable: false),
-          ),
-        );
-  }
+  }) =>
+      _pageListQuery(strategyPublicId, accountSubject).watch().map(_pageList);
 
   ConvexQuery<StrategyGetPageListResult> _pageListQuery(
     String strategyPublicId,
-    String accountSubject, {
+    String? accountSubject, {
+    String? shareToken,
     bool withTrash = false,
   }) =>
       _api.strategy.getPageList(
         clientProtocolVersion: currentCloudProtocolVersion.toDouble(),
         strategyPublicId: strategyPublicId,
-        accountSubject: ConvexOptional.present(accountSubject),
-        includeTrashed: withTrash
-            ? const ConvexOptional.present(true)
-            : const ConvexOptional.absent(),
+        shareToken: _optional(shareToken),
+        accountSubject: _optional(accountSubject),
+        includeTrashed: _presentWhenTrue(withTrash),
       );
 
   RemotePageList _pageList(StrategyGetPageListResult result) => RemotePageList(
@@ -754,25 +730,37 @@ class ConvexStrategyRepository {
     String strategyPublicId, {
     String? shareToken,
     bool forOfflineCopy = false,
-  }) async {
-    return upgradeRemoteFullSnapshot(_fullSnapshot(
-      await _api.strategy
-          .getFullSnapshot(
-            clientProtocolVersion: currentCloudProtocolVersion.toDouble(),
-            strategyPublicId: strategyPublicId,
-            shareToken: _optional(shareToken),
-            // This client checks image references apart, so it can take a
-            // snapshot without the pages in the server's trash.
-            acceptsTrashedPagesLeftOut: const ConvexOptional.present(true),
-            acceptsPictureIds: const ConvexOptional.present(true),
-            elementFieldLevel: _elementFieldLevel,
-            includeContentVersion: forOfflineCopy
-                ? const ConvexOptional.present(true)
-                : const ConvexOptional.absent(),
-          )
-          .fetch(),
-    ));
-  }
+  }) async =>
+      upgradeRemoteFullSnapshot(_fullSnapshot(
+        await _fullQuery(strategyPublicId, shareToken, forOfflineCopy).fetch(),
+      ));
+
+  Future<Stamped<RemoteFullStrategySnapshot>> readFullSnapshotStamped(
+    String strategyPublicId,
+  ) async =>
+      _mapStamped(
+        await _fullQuery(strategyPublicId, null, true)
+            .stampedOn(_stampedTransport)
+            .fetch(),
+        _fullSnapshot,
+      );
+
+  ConvexQuery<StrategyGetFullSnapshotResult> _fullQuery(
+    String strategyPublicId,
+    String? shareToken,
+    bool forOfflineCopy,
+  ) =>
+      _api.strategy.getFullSnapshot(
+        clientProtocolVersion: currentCloudProtocolVersion.toDouble(),
+        strategyPublicId: strategyPublicId,
+        shareToken: _optional(shareToken),
+        // This client checks image references apart, so it can take a
+        // snapshot without the pages in the server's trash.
+        acceptsTrashedPagesLeftOut: const ConvexOptional.present(true),
+        acceptsPictureIds: const ConvexOptional.present(true),
+        elementFieldLevel: _elementFieldLevel,
+        includeContentVersion: _presentWhenTrue(forOfflineCopy),
+      );
 
   /// Most strategies [strategyPublicIds] asks about at once.
   static const contentVersionsBatch = 100;
@@ -1638,6 +1626,9 @@ bool isMissingImageUploadIntentError(Object error) =>
     error is ConvexFunctionException &&
     error.code == ConvexErrorCode.uploadIntentNotFound;
 
+List<CloudFolderEntry> _folderEntries(List<FoldersListTreeResultItem> tree) =>
+    tree.map(_folderEntry).toList(growable: false);
+
 CloudFolderEntry _folderEntry(FoldersListTreeResultItem folder) {
   return (
     folder: Folder(
@@ -1664,6 +1655,9 @@ CloudFolderEntry _folderEntry(FoldersListTreeResultItem folder) {
       for (final name in folder.agentTypes)
         if (_agentTypeOrNull(name) case final type?) type,
     ],
+    newestEditAt: folder.newestEditAt.isPresent
+        ? _dateTime(folder.newestEditAt.value)
+        : null,
   );
 }
 
@@ -1808,7 +1802,7 @@ RemotePageSnapshot _pageSnapshot(
     assetsById: {for (final asset in assets) asset.publicId: asset},
     fromCopy: fromCopy,
     copiedAt: copiedAt,
-    serverAnswer: fromCopy ? null : result.encode('pageSnapshot'),
+    serverAnswer: fromCopy ? null : encodedPage(result),
   );
 }
 
