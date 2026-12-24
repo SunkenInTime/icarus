@@ -22,7 +22,6 @@ import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/share_link_provider.dart';
 import 'package:icarus/providers/strategy_image_source.dart';
-import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
@@ -184,10 +183,9 @@ class CanvasClipboardNotifier extends Notifier<CanvasClipboard?> {
     if (strategyId == null) return null;
     final isCloud = strategy.source == StrategySource.cloud;
     // Everything lands on this page or not at all.
-    final pageId = ref.read(strategyPageSessionProvider).activePageId;
+    final asked = ref.read(strategyProvider.notifier).pageAskedOnNow();
     bool stillHere() =>
-        ref.read(strategyProvider).strategyId == strategyId &&
-        ref.read(strategyPageSessionProvider).activePageId == pageId &&
+        asked.isNow(ref.read(strategyProvider.notifier).pageAskedOnNow()) &&
         _canEdit;
 
     final pictureIds = <String, String>{
@@ -231,6 +229,7 @@ class CanvasClipboardNotifier extends Notifier<CanvasClipboard?> {
       final pictures = await clipboard.pictures;
       final images = ref.read(placedImageProvider.notifier);
       for (final MapEntry(key: id, value: newId) in newPictureIds.entries) {
+        if (!stillHere()) break;
         final picture = pictures[id]!;
         await images.saveSecureImage(
           picture.bytes,
@@ -239,13 +238,16 @@ class CanvasClipboardNotifier extends Notifier<CanvasClipboard?> {
           strategyId: strategyId,
         );
       }
-      if (isCloud) await _stageUploads(clipboard, newPictureIds, strategyId);
+      if (isCloud && stillHere()) {
+        await _stageUploads(clipboard, newPictureIds, strategyId);
+      }
       if (!stillHere()) {
-        if (isCloud) {
-          final queue = ref.read(cloudMediaUploadQueueProvider.notifier);
-          for (final id in newPictureIds.values) {
-            await queue.discardStagedUpload(id);
-          }
+        for (final MapEntry(key: id, value: newId) in newPictureIds.entries) {
+          await images.discardUnplaced(
+            newId,
+            pictures[id]!.fileExtension,
+            strategyId,
+          );
         }
         return PasteRefusal.pageChanged;
       }

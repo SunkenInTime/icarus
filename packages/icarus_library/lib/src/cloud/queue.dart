@@ -1101,6 +1101,7 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
   if (base is StrategyGone) {
     edit.strategy = edit.strategy.copyWith(presence: Presence.gone);
     edit.shown = edit.shown.taken(base, arrival: arrival).shown;
+    edit.change.everything = true;
     return edit.done();
   }
   final before = edit.shown;
@@ -1142,15 +1143,9 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
       for (final row in lineupGroups) LineupTarget(row.publicId),
     };
     for (final (at, work) in [...edit.landed.indexed]) {
-      final added = switch (work.op) {
-        ElementAddOp(:final pagePublicId) ||
-        LineupGroupAddOp(:final pagePublicId) => pagePublicId,
-        _ => null,
-      };
-      if (work.own &&
-          !work.shownWithout &&
+      if (!work.shownWithout &&
           work.answeredAt != LandedWork.answeredBeforeAnyResult &&
-          added == page.publicId &&
+          work.placedOn == page.publicId &&
           !held.contains(targetOf(work.op)) &&
           work.answeredAt.reachedBy(arrival)) {
         edit.landed[at] = work.seenWithout();
@@ -1160,7 +1155,7 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
   }
   _settleLanded(edit, before);
   switch (base) {
-    case HeaderRead():
+    case HeaderRead() || StrategyGone():
       edit.change.everything = true;
     case PageRead(:final page, :final elements, :final lineupGroups):
       final carried = [
@@ -1178,8 +1173,6 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
     case PageGone(:final pagePublicId):
       edit.change.pages.add(pagePublicId);
       edit.change.targets.addAll(_shownOn(before, pagePublicId));
-    case StrategyGone():
-      break;
   }
   return edit.done();
 }
@@ -1926,7 +1919,10 @@ _Verdict _wholeBehindOwn(
       return current ? const _AskUser() : _AwaitRow(page);
     case _NotKnown():
       final left = queue.landed.any(
-        (work) => targetOf(work.op) == row && work.shownWithoutSinceAnswer,
+        (work) =>
+            targetOf(work.op) == row &&
+            work.shownWithoutSinceAnswer &&
+            !queue.landed.any((later) => later.overwrites(work)),
       );
       final pageCurrent = switch (row) {
         PageTarget() || SettingsTarget() => shown.listCurrentFor(page!),

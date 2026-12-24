@@ -34,6 +34,7 @@ import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/widgets/dialogs/create_lineup_dialog.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -504,11 +505,11 @@ void main() {
     final container =
         _webSession(mediaStore: mediaStore, bytesStore: bytesStore);
     addTearDown(container.dispose);
+    container.read(strategySaveStateProvider.notifier).beginStoreOwned();
 
     final adding = container.read(placedImageProvider.notifier).addImage(
           imageBytes: _imageBytes,
-          strategyId: 'strategy-a',
-          strategySource: StrategySource.cloud,
+          asked: container.read(strategyProvider.notifier).pageAskedOnNow(),
           fileExtension: '.png',
           aspectRatio: 1,
         );

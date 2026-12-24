@@ -53,6 +53,8 @@ class _ImageDropTargetState extends ConsumerState<ImageDropTarget> {
         if (!ensureFeatureAvailable(ref, PlatformFeature.fileDrop)) return;
         if (!ensureFeatureAvailable(ref, PlatformFeature.addImages)) return;
         final files = details.files;
+        final asked = ref.read(strategyProvider.notifier).pageAskedOnNow();
+        final images = ref.read(placedImageProvider.notifier);
 
         for (final file in files) {
           final parts = file.name.split('.');
@@ -62,14 +64,12 @@ class _ImageDropTargetState extends ConsumerState<ImageDropTarget> {
               .contains(rawExtension)) {
             final fileExtension = '.$rawExtension';
             final imageBytes = await file.readAsBytes();
-            if (!mounted) return;
-            final strategyState = ref.read(strategyProvider);
-            await ref.read(placedImageProvider.notifier).addImage(
-                  imageBytes: imageBytes,
-                  strategyId: strategyState.strategyId,
-                  strategySource: strategyState.source,
-                  fileExtension: fileExtension,
-                );
+            final stillThere = await images.addImage(
+              imageBytes: imageBytes,
+              asked: asked,
+              fileExtension: fileExtension,
+            );
+            if (!stillThere) return;
           }
         }
       },

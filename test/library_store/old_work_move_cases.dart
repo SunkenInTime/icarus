@@ -1651,6 +1651,29 @@ void main() {
       expect(container.read(strategyOpQueueProvider).outboxIsReliable, isTrue);
     });
 
+    test(
+        'a record the move left behind counts as neither being sent nor '
+        'waiting for the player', () async {
+      final left = _record(_oldMoveOf('left-op'));
+      final outbox = MemoryDurableStrategyOutboxStore();
+      await outbox.put(left);
+      final container = _oldQueueOver(outbox);
+      addTearDown(container.dispose);
+      final queue = container.read(strategyOpQueueProvider.notifier)
+        ..setCurrentAccount('account-a');
+      expect(
+        container.read(strategyOpQueueProvider).stillMoving.workCount,
+        1,
+      );
+      queue.leaveUnmoved([left], 'refused');
+
+      final state = container.read(strategyOpQueueProvider);
+      expect(state.stillMoving.hasWork, isFalse);
+      expect(state.accountOutbox.workCount, 1);
+      expect(state.outboxIsReliable, isFalse);
+      expect(outbox.values, hasLength(1));
+    });
+
     test('discarding a record the move left on the banner clears its warning',
         () async {
       final retired = _record(

@@ -1796,7 +1796,17 @@ void main() {
 
   test('the seeds past sweeps failed keep every edit, with the library list '
       'counting each page as it draws', () async {
-    for (final seed in const [245, 711, 24293, 24419, 24493, 24899]) {
+    for (final seed in const [
+      245,
+      711,
+      2089,
+      3385,
+      23432,
+      24293,
+      24419,
+      24493,
+      24899,
+    ]) {
       await runSeed(seed, 120);
     }
   }, timeout: const Timeout(Duration(minutes: 5)));

@@ -248,7 +248,7 @@ class ActionProvider extends Notifier<List<UserAction>> {
     if (held == null || !held.settled) return false;
     final blocked = held.value;
     if (blocked == null) {
-      _sayWhyNot(ref.read(l10nProvider).storeHeldUnreadableBody);
+      _sayWhyNot(ref.read(l10nProvider).storeUndoUnreadable);
       return true;
     }
     if (blocked.isEmpty) return false;

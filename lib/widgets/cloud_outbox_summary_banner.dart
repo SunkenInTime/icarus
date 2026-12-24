@@ -5,6 +5,7 @@ import 'package:icarus/providers/collab/move_to_cloud_provider.dart';
 import 'package:icarus/collab/replay_capture_record.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
@@ -37,6 +38,7 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final opQueue = ref.watch(strategyOpQueueProvider);
+    final oldOutbox = opQueue.stillMoving;
     // A strategy moving from this device shows its uploads on its own tile,
     // and its cloud copy can't be opened until the move ends.
     final moving = ref.watch(movingToCloudProvider);
@@ -62,7 +64,11 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
           capture.id,
     ];
     final storeWork = ref.watch(storeAccountWorkProvider);
-    final sendingStopped = ref.watch(storeSendingStoppedProvider);
+    final unreadable = opQueue.loadIssues.isNotEmpty ||
+        mediaQueueState.loadIssues.isNotEmpty ||
+        captureQueue.unreadable > 0;
+    final sendingStopped = ref.watch(storeSendingStoppedProvider) ||
+        (unreadable && ref.watch(senderRunProvider) is SenderStopped);
     final storeHeld = {
       for (final work in storeWork)
         if (work.ahead case final StoreNeedsUser held) work.strategyId: held,
@@ -73,12 +79,12 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
           work.strategyId: work,
     };
     final strategyIds = <String>{
-      ...opQueue.accountOutbox.strategies.keys,
+      ...oldOutbox.strategies.keys,
       for (final work in storeWork) work.strategyId,
       for (final job in mediaJobs) job.strategyPublicId,
       for (final capture in captures) capture.strategyId,
     };
-    final workCount = opQueue.accountOutbox.workCount +
+    final workCount = oldOutbox.workCount +
         mediaJobs.length +
         captures.length +
         storeWork.fold<int>(
@@ -99,35 +105,47 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
       );
     }
     final attentionIds = <String>{
-      for (final summary in opQueue.accountOutbox.strategies.values)
-        if (summary.needsAttention) summary.strategyPublicId,
+      for (final summary in oldOutbox.strategies.values)
+        if (sendingStopped || summary.needsAttention) summary.strategyPublicId,
       ...failedMediaByStrategy.keys,
       ...storeRows.keys,
     };
     // Unsent changes to strategies the server no longer has: never sent,
     // only discarded (each is a separate action below).
-    final deletedStrategies = opQueue.accountOutbox.deletedStrategies;
+    final deletedStrategies = oldOutbox.deletedStrategies;
     final deletedChangeCount =
         deletedStrategies.values.fold<int>(0, (total, count) => total + count);
-    final hasDurabilityProblem = !opQueue.outboxIsReliable ||
-        !mediaQueueState.outboxIsReliable ||
-        captureQueue.unreadable > 0 ||
-        opQueue.loadIssues.isNotEmpty ||
-        mediaQueueState.loadIssues.isNotEmpty;
+    final unconfirmed = !opQueue.durableLoaded ||
+        opQueue.hasDurabilityFailure ||
+        !mediaQueueState.durableLoaded ||
+        mediaQueueState.durabilityError != null;
     final authBlocked = workCount > 0 &&
         (auth.hasActiveAuthIncident || !auth.isConvexUserReady);
     // The server refuses this build, so none of the work is being sent. Work
     // that may not be on this device still outranks it.
     final heldForUpgrade = workCount > 0 &&
-        !hasDurabilityProblem &&
+        !unconfirmed &&
         ref.watch(clientUpgradeRequiredProvider);
+    final l10n = context.l10n;
     if (workCount == 0 &&
         storeHeld.isEmpty &&
-        !hasDurabilityProblem &&
+        !unconfirmed &&
         deletedStrategies.isEmpty) {
-      return const SizedBox.shrink();
+      if (!unreadable) return const SizedBox.shrink();
+      return _card(
+        context,
+        icon: LucideIcons.info,
+        needsAttention: false,
+        connected: connected,
+        title: l10n.outboxBannerUnreadableTitle,
+        detail: l10n.outboxBannerUnreadableDetail,
+        actions: const [],
+      );
     }
-    final l10n = context.l10n;
+    String withUnreadable(String detail) => unreadable
+        ? '$detail${l10n.commonSentenceSpace}'
+            '${l10n.outboxBannerUnreadableDetail}'
+        : detail;
     if (heldForUpgrade) {
       return ClientUpgradeNotice(
         buttonSize: ShadButtonSize.sm,
@@ -136,13 +154,15 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
           needsAttention: true,
           connected: connected,
           title: l10n.outboxBannerUpgradeTitle,
-          detail: l10n.outboxBannerUpgradeDetail(workCount, message),
+          detail: withUnreadable(
+            l10n.outboxBannerUpgradeDetail(workCount, message),
+          ),
           actions: [if (action != null) action],
         ),
       );
     }
 
-    final needsAttention = hasDurabilityProblem ||
+    final needsAttention = unconfirmed ||
         authBlocked ||
         attentionIds.isNotEmpty ||
         failedCaptures.isNotEmpty ||
@@ -152,8 +172,8 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
         : connected
             ? l10n.outboxBannerSyncingTitle
             : l10n.outboxBannerOfflineTitle;
-    final detail = hasDurabilityProblem
-        ? l10n.outboxBannerUnreadableDetail
+    final detail = unconfirmed
+        ? l10n.storeHeldNotConfirmedBody
         : authBlocked
             ? l10n.outboxBannerReconnectDetail
             : workCount == 0 && deletedStrategies.isNotEmpty
@@ -178,7 +198,7 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
       needsAttention: needsAttention,
       connected: connected,
       title: title,
-      detail: detail,
+      detail: withUnreadable(detail),
       actions: [
         for (final strategyId in attentionIds)
           if (storeRows[strategyId] case final work?)
@@ -219,7 +239,7 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
                     l10n,
                     strategyId,
                     strategyNames[strategyId],
-                    opQueue.accountOutbox.strategies[strategyId]?.reason,
+                    oldOutbox.strategies[strategyId]?.reason,
                     failedMediaByStrategy[strategyId] ?? 0,
                   ),
                   maxLines: 1,
@@ -279,6 +299,7 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
   /// positions it.
   Widget _card(
     BuildContext context, {
+    IconData? icon,
     required bool needsAttention,
     required bool connected,
     required String title,
@@ -307,11 +328,12 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.only(top: 1),
             child: Icon(
-              needsAttention
-                  ? LucideIcons.circleAlert
-                  : connected
-                      ? LucideIcons.cloudUpload
-                      : LucideIcons.cloudOff,
+              icon ??
+                  (needsAttention
+                      ? LucideIcons.circleAlert
+                      : connected
+                          ? LucideIcons.cloudUpload
+                          : LucideIcons.cloudOff),
               size: 16,
               color: needsAttention
                   ? theme.colorScheme.destructive

@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive_io.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart' show Scaffold;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +16,8 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/domain/folder.dart';
 import 'package:icarus/hive/hive_registration.dart';
 import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/providers/library_export_provider.dart';
+import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/services/archive_manifest.dart';
 import 'package:icarus/services/image_file_name.dart';
@@ -23,6 +28,8 @@ import 'package:icarus/strategy/strategy_import_export.dart';
 import 'package:icarus/strategy/strategy_models.dart';
 import 'package:icarus/strategy/local_library.dart';
 import 'package:path/path.dart' as path;
+import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:toastification/toastification.dart';
 
 import 'library_rows/generated_strategies.dart';
 import 'library_store/unit_harness.dart'
@@ -362,6 +369,146 @@ void main() {
       throwsA(says),
     );
   });
+
+  test('cancelling the save dialog reads no strategy and writes nothing',
+      () async {
+    final reads = _CountedReads();
+    final reading = ProviderContainer(overrides: [
+      authProvider.overrideWith(_SignedOut.new),
+      exportStrategyReadsProvider.overrideWithValue(reads),
+    ]);
+    addTearDown(reading.dispose);
+    final dialog = _SaveDialog()..answer.complete(null);
+    FilePicker.platform = dialog;
+    final service = StrategyImportExportService(reading);
+
+    expect(await service.exportLibrary(), isNull);
+    expect(await service.exportFolder(storedFolders.get('folder-1')!), isNull);
+
+    expect(dialog.offered, [endsWith('.zip'), 'Retakes.zip']);
+    expect(reads.ids, isEmpty);
+  });
+
+  testWidgets(
+      'a backup shows its progress until it is saved, and a second press '
+      'meanwhile does nothing', (tester) async {
+    final reads = _HeldReads();
+    final dialog = _SaveDialog();
+    final reading = ProviderContainer(overrides: [
+      authProvider.overrideWith(_SignedOut.new),
+      exportStrategyReadsProvider.overrideWithValue(reads),
+    ]);
+    addTearDown(reading.dispose);
+    FilePicker.platform = dialog;
+    final saved = path.join(temp.path, 'mine.zip');
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: reading,
+      child: const ToastificationWrapper(
+        child: ShadApp(home: Scaffold()),
+      ),
+    ));
+    final export = reading.read(libraryExportProvider);
+    final running = export.exportLibrary();
+    await export.exportLibrary();
+    await tester.pumpAndSettle();
+    expect(dialog.offered, hasLength(1));
+    expect(find.text('Exporting library...'), findsNothing);
+
+    dialog.answer.complete(saved);
+    await _pumpUntilShown(tester, '0 of 3');
+    expect(find.text('Exporting library...'), findsOneWidget);
+
+    await export.exportFolder(
+      storedFolders.get('folder-1')!,
+      store: LibraryWorkspace.local,
+    );
+    expect(dialog.offered, hasLength(1));
+
+    reads.release.complete();
+    await _pumpUntilShown(tester, 'Saved to mine.zip');
+    await running;
+    expect(File(saved).existsSync(), isTrue);
+
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved to mine.zip'), findsNothing);
+  });
+
+  testWidgets('a backup that fails takes its progress away and can be retried',
+      (tester) async {
+    final reading = ProviderContainer(overrides: [
+      authProvider.overrideWith(_SignedOut.new),
+      exportStrategyReadsProvider
+          .overrideWithValue(const _OneUnread('strategy-deep')),
+    ]);
+    addTearDown(reading.dispose);
+    final dialog = _SaveDialog()
+      ..answer.complete(path.join(temp.path, 'mine.zip'));
+    FilePicker.platform = dialog;
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: reading,
+      child: const ToastificationWrapper(
+        child: ShadApp(home: Scaffold()),
+      ),
+    ));
+
+    final export = reading.read(libraryExportProvider);
+    for (var press = 1; press <= 2; press++) {
+      await tester.runAsync(
+        () => expectLater(
+          export.exportLibrary(),
+          throwsA(isA<LibraryExportIncomplete>()),
+        ),
+      );
+      expect(dialog.offered, hasLength(press));
+    }
+    for (var frame = 0; frame < 10; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Exporting library...'), findsNothing);
+  });
+}
+
+Future<void> _pumpUntilShown(WidgetTester tester, String text) async {
+  final waited = Stopwatch()..start();
+  while (find.text(text).evaluate().isEmpty) {
+    if (waited.elapsed > const Duration(seconds: 30)) {
+      fail('"$text" is not on screen after ${waited.elapsed}');
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 1)),
+    );
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+}
+
+class _SaveDialog extends FilePicker {
+  final answer = Completer<String?>();
+  final offered = <String?>[];
+
+  @override
+  Future<String?> saveFile({
+    String? dialogTitle,
+    String? fileName,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Uint8List? bytes,
+    bool lockParentWindow = false,
+  }) {
+    offered.add(fileName);
+    return answer.future;
+  }
+}
+
+final class _HeldReads implements ExportStrategyReads {
+  final release = Completer<void>();
+
+  @override
+  Future<StrategyData?> read(String strategyId) async {
+    await release.future;
+    return const HiveExportReads().read(strategyId);
+  }
 }
 
 final class _OneUnread implements ExportStrategyReads {

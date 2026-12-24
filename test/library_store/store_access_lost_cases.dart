@@ -557,8 +557,8 @@ void main() {
     await _loseAccess(tester, container);
     expect(
       find.text(
-        'Icarus can\'t read some changes saved on this computer, so it can\'t '
-        'send them. They stay on this computer.',
+        'Icarus can\'t read some changes saved on this computer, or can\'t tell '
+        'if they were already sent. They stay on this computer.',
       ),
       findsOneWidget,
     );
@@ -627,8 +627,8 @@ void main() {
     expect(find.text('Discard'), findsNothing);
     expect(
       find.text(
-        'Icarus can\'t read some changes saved on this computer, so it can\'t '
-        'send them. They stay on this computer.',
+        'Icarus can\'t read some changes saved on this computer, or can\'t tell '
+        'if they were already sent. They stay on this computer.',
       ),
       findsOneWidget,
     );

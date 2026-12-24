@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
+import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 
 class _RecordingImageProvider extends PlacedImageProvider {
@@ -45,6 +47,17 @@ class _FailingMediaQueue extends CloudMediaUploadQueueNotifier {
   }
 }
 
+class _CloudStrategy extends StrategyProvider {
+  @override
+  StrategyState build() => const StrategyState(
+        strategyId: 'strategy-a',
+        strategyName: null,
+        source: StrategySource.cloud,
+        storageDirectory: null,
+        isOpen: true,
+      );
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   CoordinateSystem(playAreaSize: const Size(1920, 1080));
@@ -55,6 +68,10 @@ void main() {
     final mediaQueue = _FailingMediaQueue();
     final container = ProviderContainer(
       overrides: [
+        strategyProvider.overrideWith(_CloudStrategy.new),
+        currentStrategyCapabilitiesProvider.overrideWithValue(
+          StrategyCapabilities.fullAccess(),
+        ),
         placedImageProvider.overrideWith(() => imageProvider),
         cloudMediaUploadQueueProvider.overrideWith(() => mediaQueue),
       ],
@@ -64,8 +81,7 @@ void main() {
     await expectLater(
       container.read(placedImageProvider.notifier).addImage(
             imageBytes: Uint8List.fromList([1, 2, 3]),
-            strategyId: 'strategy-a',
-            strategySource: StrategySource.cloud,
+            asked: container.read(strategyProvider.notifier).pageAskedOnNow(),
             fileExtension: '.png',
             aspectRatio: 1,
           ),
