@@ -158,31 +158,23 @@ Future<bool> _requestCloudSafeSignOut(
       if (navigator.mounted) await _showPersistenceBlocked(navigator.context);
       return false;
     }
-    if (hadCloudEditor) _toLibraryUnlessOpen(navigator, ref);
+    final localStayedOpen = ref.read(strategyProvider).source != null ||
+        ref.read(strategyOpeningProvider) != null;
+    if (hadCloudEditor && !localStayedOpen && navigator.mounted) {
+      navigator.popUntil((route) => route.isFirst);
+    }
     signedOut = await ref.read(rawSignOutProvider)();
     signedInAgain = !ref.read(signingOutProvider);
   } finally {
     signingOut.end();
   }
-  if (signedInAgain) return signedOut;
-  if (signedOut) {
-    if (!hadCloudEditor) _toLibraryUnlessOpen(navigator, ref);
-  } else if (navigator.mounted) {
+  if (!signedOut && !signedInAgain && navigator.mounted) {
     await _showSignOutFailed(
       navigator.context,
       ref.read(authProvider).errorMessage,
     );
   }
   return signedOut;
-}
-
-void _toLibraryUnlessOpen(NavigatorState navigator, Ref ref) {
-  if (!navigator.mounted ||
-      ref.read(strategyProvider).source != null ||
-      ref.read(strategyOpeningProvider) != null) {
-    return;
-  }
-  navigator.popUntil((route) => route.isFirst);
 }
 
 Future<void> _showPersistenceBlocked(BuildContext context) {
