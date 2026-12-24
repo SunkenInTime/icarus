@@ -38,6 +38,8 @@ import 'package:image/image.dart' as img;
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show AuthState, Session;
 
+import 'editor_on_screen_support.dart' show loadAppFonts;
+
 const _strategyId = 'cloud-strategy';
 const _pageId = 'page-1';
 const _imageId = 'image-1';
@@ -209,12 +211,6 @@ Future<void> _noThumbnails(
   void Function(String pageId, CaptionExportLayout layout)? onCaptions,
 }) async {}
 
-void _ignoreTestFontOverflow(WidgetTester tester) {
-  for (Object? error; (error = tester.takeException()) != null;) {
-    expect('$error', contains('overflowed'));
-  }
-}
-
 int _magentaPixels(Uint8List png) {
   final decoded = img.decodePng(png)!;
   var count = 0;
@@ -228,6 +224,7 @@ void main() {
   late Directory hiveDir;
 
   setUpAll(() async {
+    await loadAppFonts();
     hiveDir = await Directory.systemTemp.createTemp('icarus_page_screenshot');
     Hive.init(hiveDir.path);
     registerIcarusAdapters(Hive);
@@ -491,7 +488,6 @@ void main() {
     await tester.tap(find.byIcon(LucideIcons.camera200));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    _ignoreTestFontOverflow(tester);
   }
 
   testWidgets('the dialog stays up until the save panel closes',
