@@ -10,6 +10,7 @@
   {"addAgent": "a1-{run}", "agent": "jett", "at": [620, 380]},
   {"addAbility": "ab-{run}", "agent": "jett", "slot": 1, "at": [700, 420]},
   {"addSmoke": "s1-{run}", "at": [560, 560]},
+  {"addLineup": "{run}", "slot": 1},
   {"tapAt": [166, 142]},
   {"waitStill": 30},
   {"tapAt": [518, 229]},

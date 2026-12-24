@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:icarus/services/app_error_reporter.dart';
+import 'package:icarus/startup/storage_refusal.dart';
 
 sealed class StartupTrouble {
   const StartupTrouble();
@@ -18,6 +19,8 @@ final class StartupFailed extends StartupTrouble {
   const StartupFailed(this.error);
 
   final Object error;
+
+  bool get storageRefused => browserRefusedStorage(error);
 }
 
 class StartupWatch {

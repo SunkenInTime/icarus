@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:icarus/collab/canonical_json.dart';
 import 'package:icarus/const/bounding_box.dart';
 import 'package:icarus/const/drawing_element.dart';
@@ -88,7 +86,7 @@ class ActionObjectState {
   /// The object as plain JSON, the same fields live sync sends. Only kinds
   /// that record field edits have one; lineups keep their own history.
   Map<String, dynamic> toJson() {
-    final Object encoded = switch (kind) {
+    return switch (kind) {
       ActionObjectKind.agent => agent!.toJson(),
       ActionObjectKind.ability => ability!.toJson(),
       ActionObjectKind.drawing => DrawingProvider.elementToJson(drawing!),
@@ -98,7 +96,6 @@ class ActionObjectState {
       ActionObjectKind.lineUp =>
         throw UnsupportedError('$kind records no field edits'),
     };
-    return jsonDecode(jsonEncode(encoded)) as Map<String, dynamic>;
   }
 
   /// The object [toJson] wrote. A free drawing comes back without its

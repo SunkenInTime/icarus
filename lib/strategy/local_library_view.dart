@@ -186,8 +186,6 @@ abstract interface class LibraryListing {
   bool get holdsAnything;
 
   int get strategyCount;
-
-  ValueListenable<bool> mixesSides(String? id);
 }
 
 final class StoreLibraryListing implements LibraryListing {
@@ -232,20 +230,9 @@ final class StoreLibraryListing implements LibraryListing {
 
   @override
   int get strategyCount => _library.summaries.length;
-
-  @override
-  ValueListenable<bool> mixesSides(String? id) => _Mapped(
-        _library.summaries.listenable(keys: [id]),
-        () => switch (id) {
-          final id? => _library.summaries.get(id)?.sides == Sides.mixed,
-          null => false,
-        },
-      );
 }
 
 final class _NothingListed implements LibraryListing {
-  static final _never = ValueNotifier(false);
-
   @override
   final ValueListenable<Iterable<LocalStrategySummary>> strategies =
       ValueNotifier(const []);
@@ -270,9 +257,6 @@ final class _NothingListed implements LibraryListing {
 
   @override
   int get strategyCount => 0;
-
-  @override
-  ValueListenable<bool> mixesSides(String? id) => _never;
 }
 
 final localLibraryViewProvider = Provider<LocalLibraryView>((ref) {
@@ -316,8 +300,6 @@ final class LocalLibraryView {
   bool get holdsAnything => onDisk.holdsAnything;
 
   int get strategyCount => onDisk.strategyCount;
-
-  ValueListenable<bool> mixesSides(String? id) => onDisk.mixesSides(id);
 
   bool get isOpen => LocalLibrary.isOpen;
 

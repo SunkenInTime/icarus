@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/const/abilities.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/coordinate_system.dart';
+import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/settings.dart';
@@ -16,9 +17,11 @@ import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/transition_provider.dart';
 import 'package:icarus/widgets/draggable_widgets/agents/agent_widget.dart';
+import 'package:icarus/widgets/draggable_widgets/placed_widget_builder.dart';
 import 'package:icarus/widgets/draggable_widgets/shared/framed_ability_icon_shell.dart';
 import 'package:icarus/widgets/draggable_widgets/utilities/role_icon_utility_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/utilities/view_cone_widget.dart';
+import 'package:icarus/widgets/line_up_line_painter.dart';
 import 'package:icarus/widgets/mouse_watch.dart';
 import 'package:icarus/widgets/page_transition_overlay.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -296,6 +299,95 @@ void main() {
         DeadlockBarrierMeshAbility,
       ]),
     );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const SizedBox.shrink(),
+      ),
+    );
+    await tester.pump();
+  });
+
+  testWidgets(
+      'a transition draws lineups as a page with its marker sizes does, out of '
+      'reach', (tester) async {
+    const sizes = (agent: Settings.agentSize / 2, ability: 60.0);
+    final container = _createContainer();
+    addTearDown(container.dispose);
+    container.read(lineUpProvider.notifier).fromHive(
+          LineUpGraph(
+            origins: [
+              LineUpOrigin(
+                id: 'origin',
+                agent: PlacedAgent(
+                  id: 'origin',
+                  type: AgentType.brimstone,
+                  position: const Offset(180, 220),
+                ),
+              ),
+            ],
+            landings: [
+              LineUpLanding(
+                id: 'landing',
+                ability: PlacedAbility(
+                  id: 'landing',
+                  data: AgentData.agents[AgentType.brimstone]!.abilities[1],
+                  position: const Offset(320, 360),
+                ),
+              ),
+            ],
+            links: [
+              LineUpLink(
+                id: 'link',
+                originId: 'origin',
+                landingId: 'landing',
+                name: '',
+                images: const [],
+                youtubeLink: '',
+              ),
+            ],
+          ),
+        );
+
+    Future<List<Rect>> drawn(Widget layer) async {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: ShadApp(home: Scaffold(body: layer)),
+        ),
+      );
+      expect(find.byType(LineUpLinePainter), findsOneWidget);
+      return [
+        tester.getRect(find.byType(AgentWidget)),
+        tester.getRect(find.byType(FramedAbilityIconShell)),
+      ];
+    }
+
+    final inTransition = await drawn(
+      TransitionEntriesLayer(
+        entries: const [],
+        agentPaths: const {},
+        t: 0.5,
+        direction: PageTransitionDirection.forward,
+        agentSize: sizes.agent,
+        abilitySize: sizes.ability,
+      ),
+    );
+    expect(find.byType(MouseWatch), findsNothing);
+    container.read(transitionProvider.notifier).prepare(
+      const [],
+      startAgentSize: sizes.agent,
+      startAbilitySize: sizes.ability,
+    );
+    final beforeItStarts = await drawn(const TemporaryWidgetBuilder());
+
+    container.read(strategySettingsProvider.notifier)
+      ..updateAgentSize(sizes.agent)
+      ..updateAbilitySize(sizes.ability);
+    final atRest = await drawn(const LineUpOverlay());
+
+    expect(inTransition, atRest);
+    expect(beforeItStarts, atRest);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,

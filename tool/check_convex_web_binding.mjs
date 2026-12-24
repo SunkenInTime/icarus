@@ -127,8 +127,8 @@ const browserBuiltins = new Set(['_JsUint8ArrayView', '_JsReadableUint8Array']);
 const bundleFacts = checkBundleFacts();
 const instances = {
   _JsConvexClient: client,
-  _JsBaseConvexClient: client.client,
   _JsConnectionState: client.connectionState(),
+  _JsWebSocketManager: client.client.webSocketManager,
   ...bundleFacts.instances,
 };
 
@@ -310,7 +310,6 @@ function checkBundleFacts() {
       _JsEnqueuedMutation: enqueued,
       _JsFunctionResult: [updated, failed],
       _JsTimestamp: first?.timestamp,
-      _JsBaseConnectionState: base.connectionState(),
     },
   };
 }
