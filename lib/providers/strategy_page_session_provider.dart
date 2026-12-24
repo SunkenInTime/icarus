@@ -1310,10 +1310,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         ..clearStaleCloudMark()
         ..noteStoreHoldsCanvas(marksBefore: marksBefore);
     }
-    // Images only that work placed have nothing left to show them.
-    unawaited(ref
-        .read(cloudMediaUploadQueueProvider.notifier)
-        .recheckAfterDiscardedWork(strategyId));
     return true;
   }
 
