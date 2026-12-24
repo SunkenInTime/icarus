@@ -5071,7 +5071,7 @@
   "@syncErrorStrategyDeleted": {
     "description": "Sync explanation: the cloud strategy was deleted while changes were waiting to be sent."
   },
-  "syncErrorUnreadableSavedWork": "Icarus can't read a cloud change saved on this device, so it can't send it. It stays on this device.",
+  "syncErrorUnreadableSavedWork": "Icarus can't read a cloud change saved on this device, or can't tell if it was already sent. It stays on this device.",
   "@syncErrorUnreadableSavedWork": {
     "description": "Sync explanation: a change saved on this device for sending could not be read back."
   },
@@ -7233,7 +7233,7 @@
       }
     }
   },
-  "storeHeldUnreadable": "some changes on this computer can't be read",
+  "storeHeldUnreadable": "some changes on this computer can't be sent",
   "@storeHeldUnreadable": {
     "description": "Draft for Dara. Why work is held: changes saved on this computer can't be read."
   },
@@ -7297,7 +7297,7 @@
   "@storeHeldElsewhere": {
     "description": "Draft for Dara. Why work is held: work in another strategy needs the player."
   },
-  "storeHeldUnreadableBody": "Icarus can't read some changes saved on this computer, so it can't send them. They stay on this computer.",
+  "storeHeldUnreadableBody": "Icarus can't read some changes saved on this computer, or can't tell if they were already sent. They stay on this computer.",
   "@storeHeldUnreadableBody": {
     "description": "Draft for Dara. Sync popover body: changes saved on this computer can't be read."
   },

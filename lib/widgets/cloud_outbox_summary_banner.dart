@@ -106,7 +106,7 @@ class CloudOutboxSummaryBanner extends ConsumerWidget {
     }
     final attentionIds = <String>{
       for (final summary in oldOutbox.strategies.values)
-        if (summary.needsAttention) summary.strategyPublicId,
+        if (sendingStopped || summary.needsAttention) summary.strategyPublicId,
       ...failedMediaByStrategy.keys,
       ...storeRows.keys,
     };

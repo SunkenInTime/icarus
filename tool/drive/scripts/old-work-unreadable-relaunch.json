@@ -13,7 +13,7 @@
   {"expectOpenPath": "store"},
   {"storeExpect": true},
   {"expectOldQueueEmpty": true},
-  {"expectSyncTooltip": "Sync needs attention · some changes on this computer can't be read", "seconds": 60},
+  {"expectSyncTooltip": "Sync needs attention · some changes on this computer can't be sent", "seconds": 60},
   {"hoverAt": [28, 142]},
   {"wait": 1},
   {"shot": "{out}/2-store-owned.png"},
