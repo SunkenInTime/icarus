@@ -71,7 +71,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// One undo after a finished drag puts the box back as it was before.
   Future<void> expectOneUndoRestores(
     WidgetTester tester,
     ProviderContainer container,
@@ -291,7 +290,6 @@ void main() {
 
     expect(tester.getRect(box).topLeft, offsetMoreOrLessEquals(shown.topLeft));
     expect(tester.getRect(box).width, closeTo(shown.width + 40, 1));
-    // The text rewraps after the release, so its box is stored twice.
     await expectOneUndoRestores(tester, container, box, before);
   });
 

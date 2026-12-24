@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/const/placed_classes.dart';
-import 'package:icarus/providers/action_provider.dart';
 import 'package:icarus/providers/hovered_delete_target_provider.dart';
 import 'package:icarus/providers/screen_zoom_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
@@ -111,11 +110,8 @@ class _PlacedTextBuilderState extends ConsumerState<PlacedTextBuilder> {
     final stillLoaded = ref
         .read(textProvider)
         .any((text) => identical(text, resizedText));
-    if (pinned != null &&
-        stillLoaded &&
-        _storeResize(resizedText, pinned) &&
-        stored) {
-      ref.read(actionProvider.notifier).joinLastEdits(resizedText.id);
+    if (pinned != null && stillLoaded) {
+      _storeResize(resizedText, pinned, amendsLastEdit: stored);
     }
     setState(() {
       isPanning = false;
@@ -127,7 +123,8 @@ class _PlacedTextBuilderState extends ConsumerState<PlacedTextBuilder> {
 
   /// Writes [text]'s new width and the position that puts its top-left at
   /// [pinned] as laid out now. Returns false when both are already stored.
-  bool _storeResize(PlacedText text, Offset pinned) {
+  bool _storeResize(PlacedText text, Offset pinned,
+      {bool amendsLastEdit = false}) {
     final renderBox = _boxKey.currentContext?.findRenderObject() as RenderBox?;
     if (renderBox == null) return false;
 
@@ -139,14 +136,16 @@ class _PlacedTextBuilderState extends ConsumerState<PlacedTextBuilder> {
         isAttack: widget.isAttack,
       ),
     );
-    // A difference this small is rounding. Storing it would make undoing the
-    // resize also undo a teammate's later move.
-    final position =
-        (placed - text.position).distance < 0.001 ? text.position : placed;
+    const roundingError = 0.001;
+    final moved = (placed - text.position).distance > roundingError;
+    final position = moved ? placed : text.position;
     if (text.size == localSize && text.position == position) return false;
-    ref
-        .read(textProvider.notifier)
-        .resize(text.id, size: localSize!, position: position);
+    ref.read(textProvider.notifier).resize(
+          text.id,
+          size: localSize!,
+          position: position,
+          amendsLastEdit: amendsLastEdit,
+        );
     ref.read(strategyProvider.notifier).setUnsaved();
     return true;
   }

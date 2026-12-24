@@ -236,7 +236,12 @@ class TextProvider extends Notifier<List<PlacedText>> {
 
   /// Sets a text's width and position together: on defense a resize moves
   /// the stored position so the box's on-screen top-left stays put.
-  void resize(String id, {required double size, required Offset position}) {
+  void resize(
+    String id, {
+    required double size,
+    required Offset position,
+    bool amendsLastEdit = false,
+  }) {
     if (!ref.canEditPages) return;
     final index = PlacedWidget.getIndexByID(id, state);
     if (index < 0) return;
@@ -247,17 +252,20 @@ class TextProvider extends Notifier<List<PlacedText>> {
     item
       ..size = size
       ..position = position;
-    ref.read(actionProvider.notifier).addAction(
-          UserAction(
-            type: ActionType.edit,
-            id: id,
-            group: ActionGroup.text,
-            objectDelta: ObjectHistoryDelta(
-              before: before,
-              after: ActionObjectState.text(item),
-            ),
-          ),
-        );
+    final after = ActionObjectState.text(item);
+    final history = ref.read(actionProvider.notifier);
+    if (amendsLastEdit) {
+      history.amendLastEdit(after);
+    } else {
+      history.addAction(
+        UserAction(
+          type: ActionType.edit,
+          id: id,
+          group: ActionGroup.text,
+          objectDelta: ObjectHistoryDelta(before: before, after: after),
+        ),
+      );
+    }
     state = newState;
   }
 

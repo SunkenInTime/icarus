@@ -584,7 +584,12 @@ class PlacedImageProvider extends Notifier<ImageState> {
 
   /// Sets an image's scale and position together: on defense a resize moves
   /// the stored position so the image's on-screen top-left stays put.
-  void resize(String id, {required double scale, required Offset position}) {
+  void resize(
+    String id, {
+    required double scale,
+    required Offset position,
+    bool amendsLastEdit = false,
+  }) {
     if (!ref.canEditPages) return;
     final newState = state.copyWith();
     final index = PlacedWidget.getIndexByID(id, newState.images);
@@ -595,17 +600,20 @@ class PlacedImageProvider extends Notifier<ImageState> {
     item
       ..scale = ImageScalePolicy.clamp(scale)
       ..position = position;
-    ref.read(actionProvider.notifier).addAction(
-          UserAction(
-            type: ActionType.edit,
-            id: id,
-            group: ActionGroup.image,
-            objectDelta: ObjectHistoryDelta(
-              before: before,
-              after: ActionObjectState.image(item),
-            ),
-          ),
-        );
+    final after = ActionObjectState.image(item);
+    final history = ref.read(actionProvider.notifier);
+    if (amendsLastEdit) {
+      history.amendLastEdit(after);
+    } else {
+      history.addAction(
+        UserAction(
+          type: ActionType.edit,
+          id: id,
+          group: ActionGroup.image,
+          objectDelta: ObjectHistoryDelta(before: before, after: after),
+        ),
+      );
+    }
     state = newState;
   }
 

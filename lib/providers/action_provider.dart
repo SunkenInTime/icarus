@@ -617,32 +617,18 @@ class ActionProvider extends Notifier<List<UserAction>> {
     }
   }
 
-  /// Joins the last two steps when both are edits of [id], so one undo takes
-  /// both back. A resize stores its box on release and again once that is
-  /// laid out.
-  void joinLastEdits(String id) {
-    if (state.length < 2) return;
-    final first = state[state.length - 2];
-    final last = state.last;
-    final before = first.objectDelta?.before;
-    final after = last.objectDelta?.after;
-    if (first.type != ActionType.edit ||
-        last.type != ActionType.edit ||
-        first.id != id ||
-        last.id != id ||
-        before == null ||
-        after == null) {
-      return;
-    }
-    state = [
-      ...state.sublist(0, state.length - 2),
-      UserAction(
+  void amendLastEdit(ActionObjectState after) {
+    final index = state.lastIndexWhere(
+        (action) => action.id == after.id && action.type == ActionType.edit);
+    final before = index < 0 ? null : state[index].objectDelta?.before;
+    if (before == null) return;
+    state = [...state]
+      ..[index] = UserAction(
         type: ActionType.edit,
-        id: id,
-        group: last.group,
+        id: after.id,
+        group: state[index].group,
         objectDelta: ObjectHistoryDelta(before: before, after: after),
-      ),
-    ];
+      );
   }
 
   void clearAllAsAction() {
