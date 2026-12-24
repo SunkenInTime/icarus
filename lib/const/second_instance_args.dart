@@ -1,12 +1,32 @@
-import 'dart:async';
+/// What later launches handed to this running Icarus: a file double-clicked in
+/// Explorer, say.
+final secondInstanceArgs = SecondInstanceArgs();
 
-/// Broadcast stream of args received when a second instance is launched.
-///
-/// Used to forward args into the running app instance (e.g. opened file paths).
-final StreamController<List<String>> secondInstanceArgsController =
-    StreamController<List<String>>.broadcast();
+/// Keeps what arrives while Icarus is still starting until the app can open
+/// it.
+class SecondInstanceArgs {
+  final _waiting = <List<String>>[];
+  void Function(List<String> args)? _open;
 
-void publishSecondInstanceArgs(List<String> args) {
-  if (args.isEmpty) return;
-  secondInstanceArgsController.add(args);
+  bool get areWaiting => _waiting.isNotEmpty;
+
+  void publish(List<String> args) {
+    if (args.isEmpty) return;
+    final open = _open;
+    if (open == null) {
+      _waiting.add(args);
+    } else {
+      open(args);
+    }
+  }
+
+  /// Hands [open] what is waiting, oldest first, then everything that follows.
+  void openWith(void Function(List<String> args) open) {
+    _open = open;
+    final waiting = List.of(_waiting);
+    _waiting.clear();
+    waiting.forEach(open);
+  }
+
+  void stopOpening() => _open = null;
 }
