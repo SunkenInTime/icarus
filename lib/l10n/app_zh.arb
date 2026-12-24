@@ -1632,5 +1632,8 @@
   "strategyBadgeStoppedSyncing": "未同步",
   "strategyBadgeStoppedSyncingTooltip": "在这台电脑上已停止同步",
   "captionCardStoppedHere": "此战术在这台电脑上已停止同步，所以你的说明没有保存。它已复制到剪贴板。",
-  "storeHeldStoppedHereDuplicate": "如果没有等待发送的更改，也可以在资料库中复制它。"
+  "storeHeldStoppedHereDuplicate": "如果没有等待发送的更改，也可以在资料库中复制它。",
+  "storeSyncServerBehindTitle": "仍在等待最新版本",
+  "storeSyncServerBehindBody": "{count, plural, =0{仍在等待服务器的最新版本。} other{{count} 项更改尚未完成同步：仍在等待服务器的最新版本。更改已保存在这台电脑上。}}点击重试会重新连接并再次获取。",
+  "storeSyncServerBehindWebBody": "{count, plural, =0{仍在等待服务器的最新版本。} other{{count} 项更改尚未完成同步：仍在等待服务器的最新版本。更改已保存在这台电脑上。}}请重新加载此页面以再次获取。"
 }

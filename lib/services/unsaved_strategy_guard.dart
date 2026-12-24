@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:icarus/strategy/autosave_before_exit.dart';
@@ -12,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 import 'package:icarus/l10n/cloud_sync_error_text.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/canvas_pictures.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
@@ -471,6 +473,7 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
     final face = ref.read(storeSyncFaceProvider);
     final refused = ahead is StoreNeedsUser && !stopped;
     final held = face is HeldForYou && refused && canLeaveWithDurableWork;
+    final behind = face is ServerBehind && canLeaveWithDurableWork;
     final decision = await _showCloudSyncBlockedDialog(
       context,
       question,
@@ -484,17 +487,19 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
               .storeGuardHeldLeave(storeSyncExplanation(context.l10n, face))
           : losesEdits
               ? context.l10n.storeGuardStoppedHereLeave
-              : _cloudSyncBlockedMessage(
-                  l10n: context.l10n,
-                  isConnected: ref.read(convexConnectionSnapshotProvider),
-                  cloudError: outboxError,
-                  mediaErrorCount: saveState.mediaSyncErrorCount,
-                  canLeaveWithDurableWork: canLeaveWithDurableWork,
-                  hasUnreadableSavedWork: hasUnreadableSavedWork,
-                  hasRefusedWork: refused,
-                ),
+              : behind
+                  ? storeSyncExplanation(context.l10n, face)
+                  : _cloudSyncBlockedMessage(
+                      l10n: context.l10n,
+                      isConnected: ref.read(convexConnectionSnapshotProvider),
+                      cloudError: outboxError,
+                      mediaErrorCount: saveState.mediaSyncErrorCount,
+                      canLeaveWithDurableWork: canLeaveWithDurableWork,
+                      hasUnreadableSavedWork: hasUnreadableSavedWork,
+                      hasRefusedWork: refused,
+                    ),
       allowLeaveAnyway: canLeaveWithDurableWork || losesEdits,
-      offersRetrySync: !held && !losesEdits,
+      offersRetrySync: !held && !losesEdits && !(behind && kIsWeb),
       showRetryAuth: ref.read(authProvider).hasActiveAuthIncident,
     );
     if (!ref.context.mounted) return const Stay();
@@ -511,6 +516,9 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
         final strategyId = ref.read(strategyProvider).strategyId;
         if (strategyId == null) return const Stay();
         await ref.read(strategyProvider.notifier).forceSaveNow(strategyId);
+        if (!ref.context.mounted) return const Stay();
+        ref.read(askServerAgainProvider)(strategyId);
+        if (behind) return const Stay();
     }
   }
 }

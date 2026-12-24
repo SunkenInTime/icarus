@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/collab/convex_client.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
@@ -333,6 +334,26 @@ class CloudSenderNotifier extends Notifier<CloudSender?> {
       signIns: auth.changes,
       signOuts: _signOuts,
     );
+  }
+}
+
+final askServerAgainProvider = Provider<void Function(String strategyId)>(
+  (ref) => (strategyId) => ref.read(cloudSenderProvider)?.retryNow(strategyId),
+);
+
+final storeStuckOnClockProvider =
+    NotifierProvider<StoreStuckOnClock, Set<String>>(StoreStuckOnClock.new);
+
+class StoreStuckOnClock extends Notifier<Set<String>> {
+  @override
+  Set<String> build() {
+    final sender = ref.watch(cloudSenderProvider);
+    if (sender == null) return const {};
+    final views = sender.views.listen((view) {
+      if (!setEquals(state, view.stuckOnClock)) state = view.stuckOnClock;
+    });
+    ref.onDispose(() => unawaited(views.cancel()));
+    return sender.view.stuckOnClock;
   }
 }
 

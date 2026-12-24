@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart'
     show StoreStrategyWork;
@@ -87,6 +88,9 @@ String storeSyncExplanation(
       AnswerUnknown(:final changes) => l10n.storeSyncAnswerUnknownBody(changes),
       CannotTellYet() => l10n.storeSyncCheckingBody,
       AwaitingRead(:final changes) => l10n.storeSyncAwaitingReadBody(changes),
+      ServerBehind(:final changes) => kIsWeb
+          ? l10n.storeSyncServerBehindWebBody(changes)
+          : l10n.storeSyncServerBehindBody(changes),
       SavingStopped() => l10n.storeSavingStoppedBody,
       SendingStopped() => l10n.storeSendingStoppedBody,
       HeldForYou(:final held) => [

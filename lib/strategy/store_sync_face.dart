@@ -124,6 +124,22 @@ final class AwaitingRead extends StoreSyncFace {
   String toString() => 'AwaitingRead($changes)';
 }
 
+final class ServerBehind extends StoreSyncFace {
+  const ServerBehind(this.changes);
+
+  final int changes;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ServerBehind && other.changes == changes;
+
+  @override
+  int get hashCode => Object.hash(ServerBehind, changes);
+
+  @override
+  String toString() => 'ServerBehind($changes)';
+}
+
 final class SavingStopped extends StoreSyncFace {
   const SavingStopped();
 
@@ -173,6 +189,7 @@ final class StoreSyncFacts {
     this.workUnreadable = false,
     this.upgradeRequired = false,
     this.open,
+    this.serverBehind = false,
     this.canvasAheadOfStore = false,
     this.typing = false,
     this.elsewhere = const [],
@@ -191,6 +208,7 @@ final class StoreSyncFacts {
   final bool workUnreadable;
   final bool upgradeRequired;
   final StoreAheadOfServer? open;
+  final bool serverBehind;
   final bool canvasAheadOfStore;
   final bool typing;
   final List<StoreAheadOfServer> elsewhere;
@@ -256,6 +274,10 @@ StoreSyncFace storeSyncFaceOf(StoreSyncFacts facts) {
   if (facts.typing) return const StillTyping();
   if (open case StoreSending(:final ops, how: SendingHow.answerUnknown)) {
     return AnswerUnknown(ops);
+  }
+  if (open case StoreSending(:final ops)
+      when facts.serverBehind && !facts.canvasAheadOfStore) {
+    return ServerBehind(ops);
   }
   if (open case StoreSending(:final ops, how: SendingHow.awaitingRead)
       when !facts.canvasAheadOfStore && facts.uploadsWaiting == 0) {
