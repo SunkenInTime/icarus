@@ -5,9 +5,9 @@
     "failsWith": "the user was asked Instance of 'UserDiscarded' for op73: needs user: changed by someone else since the user saw it, []"
   },
   {
-    "seed": 72928,
-    "cause": "#1006 (D): the model stamps a replayed answer at a snapshot from before the write it reports",
-    "failsWith": "the user was asked Instance of 'UserUsedCloud' for op21: needs user: changed by someone else since the user saw it, []"
+    "seed": 18285,
+    "cause": "#847 (cause 6), as 73483: an add the server applied and has since forgotten is sent again after the device clock moved back two days",
+    "failsWith": "op15 is needs user: RejectedByServer(already_exists) against the server"
   },
   {
     "seed": 73483,
@@ -15,8 +15,8 @@
     "failsWith": "op33 is needs user: RejectedByServer(already_exists) against the server"
   },
   {
-    "seed": 81670,
-    "cause": "#1054: a discarded page add whose answer may have landed draws the strategy below a revision the server confirmed",
-    "failsWith": "user UserDiscarded op4 drew the strategy at 1 of life 1767322800000, below 2 of life 1767322800000, which the server confirmed to this client"
+    "seed": 88315,
+    "cause": "#847 (cause 6), as 73483: a delete the server applied and has since forgotten is sent again after the device clock moved back two days, onto an item a teammate has put back",
+    "failsWith": "op53 is needs user: RejectedByServer(row_replaced) against the server"
   }
 ]

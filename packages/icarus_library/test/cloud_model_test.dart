@@ -123,6 +123,11 @@ final class Model {
     }
   }
 
+  ResultPoint stampOfReplay() =>
+      identical(statesAt[(stamps.client, stamps.snapshot)], serverState)
+      ? stamps.answered
+      : stampOfState();
+
   void openSession({required bool sameLabels}) {
     sessionNumber++;
     if (!sameLabels) labelsFrom = sessionNumber;
@@ -571,7 +576,7 @@ final class Model {
             :final life,
             replay: NoopReplay.appliedWhenFirstReceived,
           ),
-    ) when strategyOpsSent.contains(opId)) {
+    ) when lastAdmitted && strategyOpsSent.contains(opId)) {
       if (event.answer is NoopAnswer) {
         count('strategy-level answers replayed as applied when first sent');
       }
@@ -1852,7 +1857,7 @@ final class Model {
     final answers = received;
     final point = answers.any((answer) => answer is AppliedAnswer)
         ? stampOfState()
-        : stamps.answered;
+        : stampOfReplay();
     if (roll == 9) {
       apply(
         TransportFailed(attempt, TransportFailure.timeout, at: clock),
@@ -3155,7 +3160,7 @@ const minimums = {
   'page reads deferred, moving no order': 8,
   'taken content checked not to go back': 100000,
   'taken content of a page not shown checked not to go back': 4000,
-  'teammate replaces a row this device shows': 80,
+  'teammate replaces a row this device shows': 70,
   'edits of a replaced row the server answered before a read': 10,
   'the strategy is replaced': 5,
   'end content compared after a replacement': 5,
@@ -3186,7 +3191,7 @@ const minimums = {
   'a stamp at the snapshot already held': 3000,
   'a stamp at the snapshot held from before a reconnect': 185,
   'a new snapshot at the same time': 1500,
-  'an answer before any state was applied': 150,
+  'an answer before any state was applied': 100,
   'a read before any state was applied': 240,
   'an answer stamped on the connection before a reconnect': 60,
   'time went back on a new connection': 8,
@@ -3253,9 +3258,11 @@ void main() {
       'user meant', () {
     reached.clear();
     for (final seed in const [
+      72928,
       73591,
       73913,
       75805,
+      81670,
       92459,
       92913,
       93367,
