@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/collab/strategy_capabilities.dart';
 import 'package:icarus/widgets/edit_refused_words.dart';
 import 'package:icarus/widgets/asset_svg.dart';
 import 'package:icarus/const/maps.dart';
@@ -456,17 +457,21 @@ class _MapThemeEditorDialogState extends ConsumerState<MapThemeEditorDialog> {
     if (!mounted) return;
     _keepPreview();
     final hasActiveStrategy = ref.read(strategyProvider).stratName != null;
-    if (hasActiveStrategy) {
-      ref
-          .read(strategyProvider.notifier)
-          .setThemeProfileForCurrentStrategy(created.id);
-    }
+    final gate = hasActiveStrategy
+        ? ref
+            .read(strategyProvider.notifier)
+            .setThemeProfileForCurrentStrategy(created.id)
+        : null;
     Navigator.of(context).pop();
     Settings.showToast(
-      message: hasActiveStrategy
-          ? l10n.mapThemeEditorSavedAndApplied
-          : l10n.mapThemeEditorSaved,
-      backgroundColor: Settings.tacticalVioletTheme.primary,
+      message: switch (gate) {
+        null => l10n.mapThemeEditorSaved,
+        EditAllowed() => l10n.mapThemeEditorSavedAndApplied,
+        EditRefused() => l10n.mapThemeEditorSavedNotApplied,
+      },
+      backgroundColor: gate is EditRefused
+          ? Settings.tacticalVioletTheme.destructive
+          : Settings.tacticalVioletTheme.primary,
     );
   }
 

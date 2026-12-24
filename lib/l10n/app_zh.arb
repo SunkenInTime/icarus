@@ -153,6 +153,7 @@
   "mapThemeEditorSaveChanges": "保存更改",
   "mapThemeEditorCreateFailed": "配置数量已达上限或名称无效。",
   "mapThemeEditorSavedAndApplied": "配置已保存并应用。",
+  "mapThemeEditorSavedNotApplied": "配置已保存。你目前无法编辑此战术，因此未应用。",
   "mapThemeEditorSaved": "配置已保存。",
   "mapThemeEditorEnterName": "请输入配置名称。",
   "mapThemeEditorUpdateFailed": "无法更新此配置。",

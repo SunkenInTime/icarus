@@ -170,9 +170,13 @@ void main() {
     }
   }
 
-  Future<void> addPastedProfile(WidgetTester tester, String name) =>
+  Future<void> pressAndAwaitProfile(
+    WidgetTester tester,
+    String button,
+    String name,
+  ) =>
       tester.runAsync(() async {
-        await tester.tap(find.text('Add profile'));
+        await tester.tap(find.text(button));
         final patience = Stopwatch()..start();
         while (patience.elapsed < const Duration(seconds: 20) &&
             !container
@@ -212,7 +216,7 @@ void main() {
       await pumpSection(tester);
       await tester.tap(find.text('Import profile code'));
       await settle(tester);
-      await addPastedProfile(tester, 'Haven Dusk');
+      await pressAndAwaitProfile(tester, 'Add profile', 'Haven Dusk');
       await settle(tester);
       final before = container.read(strategyThemeProvider).profileId;
       settingsOpen.value = false;
@@ -248,6 +252,50 @@ void main() {
       expect(find.byType(MapThemeEditorDialog), findsNothing);
       expect(container.read(strategyThemeProvider).overridePalette, isNull);
       expect(find.text(_words[then]!), findsOneWidget);
+      await finishToasts(tester);
+    });
+
+    testWidgets(
+        'Save profile in the theme editor after the player ${then.name} keeps '
+        'the profile and says it was not applied', (tester) async {
+      await openStrategy(tester);
+      await pumpSection(tester);
+      final before = container.read(strategyThemeProvider).profileId;
+      showShadDialog<void>(
+        context: tester.element(find.byType(MapThemeSettingsSection)),
+        builder: (_) => MapThemeEditorDialog(
+          mode: MapThemeEditorMode.createProfile,
+          initialPalette: havenDusk,
+        ),
+      );
+      await settle(tester);
+      await tester.enterText(
+        find
+            .descendant(
+              of: find.byType(MapThemeEditorDialog),
+              matching: find.byType(EditableText),
+            )
+            .first,
+        'Haven Dusk',
+      );
+      remote.change(then);
+      await pressAndAwaitProfile(tester, 'Save profile', 'Haven Dusk');
+      await settle(tester);
+      await settle(tester);
+
+      expect(find.byType(MapThemeEditorDialog), findsNothing);
+      expect(
+        container.read(mapThemeProfilesProvider).profiles.map((p) => p.name),
+        contains('Haven Dusk'),
+      );
+      expect(container.read(strategyThemeProvider).profileId, before);
+      expect(
+        find.text("Profile saved. You can't edit this strategy right now, "
+            "so it wasn't applied."),
+        findsOneWidget,
+      );
+      // Raised on the real clock, so the test's clock never closes it.
+      toastification.dismissAll(delayForAnimation: false);
       await finishToasts(tester);
     });
 
