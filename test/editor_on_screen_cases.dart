@@ -1342,7 +1342,9 @@ void mainForShard(int shard, int shards) {
 
     expect(find.byType(StrategyView, skipOffstage: false), findsNothing);
     expect(
-      find.text('This strategy needs a connection the first time you open it.'),
+      find.text(
+        "This strategy isn't kept on this computer yet. Connect to open it.",
+      ),
       findsOneWidget,
     );
     expect(find.text('Could not load strategy.'), findsNothing);
