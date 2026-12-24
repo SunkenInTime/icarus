@@ -4,6 +4,7 @@ import 'package:test/test.dart';
 import 'cloud_restored_row_older_build_cases.dart'
     show
         opened,
+        pageBShownGone,
         reopened,
         restoreLandedThenOlderPageGone,
         restoredRowAsWritten,
@@ -135,7 +136,7 @@ void main() {
     await commit(store, dropOp);
     await answer(store, (op) => applied(op, before));
     await commit(store, restoreOf('page-b'));
-    await recordAll(store, [await arrivalIn(store, const PageGone('page-b'))]);
+    await pageBShownGone(store);
     await answer(store, (op) => applied(op, before + 1));
     expect(await livePages(store), ['page-a', 'page-b']);
     expect(
@@ -443,6 +444,7 @@ void main() {
       await recordAll(store, [
         await arrivalIn(store, const PageGone('page-b')),
       ]);
+      await listedFrom(server, store, askingForTrash: false);
       final trash = (await syncOf(store)).queue.shown.trashListed.entries;
       expect(
         [for (final page in trash) (page.publicId, page.name, page.revision)],

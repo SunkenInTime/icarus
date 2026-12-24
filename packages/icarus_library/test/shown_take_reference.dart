@@ -49,7 +49,9 @@ ReferenceTake referencePageTake(
   final heldLive = shown.pages[page];
   final heldPage = heldLive ?? shown.trashed[page];
   final pageTaken =
-      !shown.listIsNewerThan(arrival) && replaces(heldPage, pageRow);
+      !result.rowAwaitsList &&
+      !shown.listIsNewerThan(arrival) &&
+      replaces(heldPage, pageRow);
   final decisions = <Object>[
     pageTaken ? RowTaken(pageRow) : RowKept(pageRow, KeptBecause.heldIsNewer),
   ];

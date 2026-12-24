@@ -7,6 +7,7 @@ import '../cloud_store_cost_cases.dart' as c_3;
 import '../cloud_store_edit_made_cases.dart' as c_4;
 import '../cloud_store_order_cases.dart' as c_5;
 import '../cloud_store_page_edit_cases.dart' as c_6;
+import '../cloud_store_page_gone_behind_own_delete_cases.dart' as c_14;
 import '../cloud_store_page_gone_tally_cases.dart' as c_7;
 import '../cloud_store_pictures_role_cases.dart' as c_8;
 import '../cloud_store_resend_cases.dart' as c_9;
@@ -23,6 +24,7 @@ void main() {
   group('cloud_store_edit_made', c_4.main);
   group('cloud_store_order', c_5.main);
   group('cloud_store_page_edit', c_6.main);
+  group('cloud_store_page_gone_behind_own_delete', c_14.main);
   group('cloud_store_page_gone_tally', c_7.main);
   group('cloud_store_pictures_role', c_8.main);
   group('cloud_store_resend', c_9.main);

@@ -1,10 +1,5 @@
 [
   {
-    "seed": 560,
-    "cause": "#1037: a page delete whose answer was lost draws nothing once its page shows gone, so a page it renumbered is drawn at its old revision and a rename made there is asked as changed by someone else",
-    "failsWith": "the user was asked Instance of 'UserUsedCloud' for op73: needs user: changed by someone else since the user saw it, []"
-  },
-  {
     "seed": 18285,
     "cause": "#847 (cause 6), as 73483: an add the server applied and has since forgotten is sent again after the device clock moved back two days",
     "failsWith": "op15 is needs user: RejectedByServer(already_exists) against the server"

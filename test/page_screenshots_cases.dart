@@ -41,6 +41,7 @@ import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as path;
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:toastification/toastification.dart';
+import 'editor_on_screen_support.dart' show loadAppFonts;
 import 'library_store/unit_harness.dart';
 
 const _strategyId = 'local-strategy';
@@ -119,12 +120,6 @@ StrategyPage _page(
       isAttack: true,
       settings: StrategySettings(),
     );
-
-void ignoreTestFontOverflow(WidgetTester tester) {
-  for (Object? error; (error = tester.takeException()) != null;) {
-    expect('$error', contains('overflowed'));
-  }
-}
 
 class _FolderPicker extends FilePicker {
   _FolderPicker(this.folder);
@@ -256,6 +251,7 @@ void main() {
   late Directory hiveDir;
 
   setUpAll(() async {
+    await loadAppFonts();
     hiveDir = await Directory.systemTemp.createTemp('icarus_page_shots');
     Hive.init(hiveDir.path);
     registerIcarusAdapters(Hive);
@@ -864,19 +860,16 @@ void main() {
           matching: find.byType(ShadCheckbox),
         ))
         .value;
-    ignoreTestFontOverflow(tester);
     expect([ticked('Default'), ticked('Fake'), ticked('Post plant')],
         [false, true, false]);
     expect(find.text('Save screenshot'), findsOneWidget);
 
     await tester.tap(find.text('Select all'));
     await tester.pump();
-    ignoreTestFontOverflow(tester);
     expect(find.text('Save 3 screenshots'), findsOneWidget);
 
     await tester.tap(find.text('Clear all'));
     await tester.pump();
-    ignoreTestFontOverflow(tester);
     expect(
       tester
           .widget<ShadButton>(find.ancestor(
@@ -931,7 +924,6 @@ void main() {
       await tester.tap(find.byIcon(LucideIcons.camera200));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      ignoreTestFontOverflow(tester);
 
       final save = find.widgetWithText(ShadButton, 'Save screenshot');
       Future<void> reach(Finder target) async {
@@ -954,7 +946,6 @@ void main() {
         lessThan(30),
         reason: 'one line, not a word per line',
       );
-      ignoreTestFontOverflow(tester);
     });
   }
 
@@ -1002,7 +993,6 @@ void main() {
     await tester.tap(find.byIcon(LucideIcons.camera200));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    ignoreTestFontOverflow(tester);
     return container;
   }
 
@@ -1028,7 +1018,6 @@ void main() {
     container.read(textProvider.notifier).fromHive([]);
     await tester.pump(RefusedCaptionsWatch.settle);
     await tester.pump();
-    ignoreTestFontOverflow(tester);
 
     expect(check.checks, 2);
     expect(find.text(refusal), findsNothing);
@@ -1053,7 +1042,6 @@ void main() {
     await openCaptionsDialog(tester, check);
     await tester.pump(RefusedCaptionsWatch.settle);
     await tester.pump();
-    ignoreTestFontOverflow(tester);
 
     expect(check.checks, 2);
     expect(find.text(refusal), findsNothing);
@@ -1169,7 +1157,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Select all'));
     await tester.pump();
-    ignoreTestFontOverflow(tester);
     await tester.runAsync(() => tester.tap(find.text('Save 2 screenshots')));
     // Real time, with frames, until the dialog is up.
     for (var i = 0;
@@ -1221,7 +1208,6 @@ void main() {
     expect(find.text('Library'), findsNothing);
     expect(folder.listSync(), isEmpty);
     expect(toldCancelled, isTrue);
-    ignoreTestFontOverflow(tester);
     await tester.pump(const Duration(seconds: 4));
   });
 
@@ -1250,7 +1236,6 @@ void main() {
     expect(find.text('Debug log'), findsOneWidget);
     expect(find.byType(EditorToolbar), findsOneWidget);
     expect(folder.listSync(), hasLength(2));
-    ignoreTestFontOverflow(tester);
     await tester.pump(const Duration(seconds: 10));
   });
 
@@ -1294,16 +1279,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Select all'));
     await tester.pump();
-    ignoreTestFontOverflow(tester);
     for (var attempt = 1; attempt <= 2; attempt++) {
       await tester.tap(find.text('Save 2 screenshots'));
       await tester.pump();
-      ignoreTestFontOverflow(tester);
       expect(picker.opened, attempt);
     }
     expect(find.text('Save screenshots'), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
-    ignoreTestFontOverflow(tester);
   });
 
   testWidgets('a ticked page that has left the canvas is read as saved',
@@ -1343,7 +1325,6 @@ void main() {
     await tester.tap(find.byIcon(LucideIcons.camera200));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    ignoreTestFontOverflow(tester);
 
     // A teammate deletes Default while the dialog is up, and the editor
     // moves to Fake. Default is still the page ticked.
@@ -1363,7 +1344,6 @@ void main() {
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    ignoreTestFontOverflow(tester);
   });
 
   test('screenshots saved to a folder never replace a file already there',

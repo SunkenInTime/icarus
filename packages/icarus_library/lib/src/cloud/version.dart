@@ -124,3 +124,9 @@ Row bornIn(Row row, int life) {
     _ => row,
   };
 }
+
+bool outranks(Version? a, Version? b) => switch ((a, b)) {
+  (final a?, final b?) => a > b,
+  (_?, null) => true,
+  (null, _) => false,
+};

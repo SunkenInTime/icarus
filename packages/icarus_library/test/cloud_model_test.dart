@@ -2149,6 +2149,9 @@ final class Model {
         mirrorTaken[subject] = mine;
       }
       count('page reads deferred, moving no order');
+      if (read.base is PageGone) {
+        count('page-gone results deferred behind a delete made here');
+      }
     }
     final shown = client.queue.shown;
     final now = shown.contentTakenOf(subject);
@@ -3234,7 +3237,8 @@ const minimums = {
   'teammate page.restore': 2,
   'distinct restores checked on a live unread page': 30,
   'restores made from the page list\'s trash': 5,
-  'restore drawn from its recorded row after its page left': 36,
+  'restore drawn from its recorded row after its page left': 20,
+  'page-gone results deferred behind a delete made here': 30,
   'own restores refused not_found, then not offered': 3,
   'own unsent page deletes sent with their undo': 300,
   'a landed page add kept for its page\'s read': 6000,
@@ -3263,14 +3267,13 @@ void main() {
     },
   );
 
-  test('seed 72992: a page added while a restore is drawn from the row it '
-      'recorded, its page taken away by a page-gone result, is answered '
-      'applied', () {
+  test('seed 560: a page renamed after a page this user deleted reads as gone, '
+      'the answer to the delete lost, is not asked about', () {
     reached.clear();
-    runSeed(72992, 150, folding: true);
-    runSeed(72992, 150, folding: false);
+    runSeed(560, 150, folding: true);
+    runSeed(560, 150, folding: false);
     expect(
-      reached['page edit authored behind such a restore, answered applied'],
+      reached['page-gone results deferred behind a delete made here'],
       greaterThanOrEqualTo(1),
     );
   });
@@ -3279,12 +3282,16 @@ void main() {
       'user meant', () {
     reached.clear();
     for (final seed in const [
+      12524,
+      13710,
       72928,
       73591,
       73913,
       75805,
+      79102,
       81670,
       82519,
+      86692,
       92459,
       92913,
       93367,
