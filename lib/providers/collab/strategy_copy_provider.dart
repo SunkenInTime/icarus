@@ -299,6 +299,11 @@ class StrategyCopyRefresher extends Notifier<void> {
           ...snapshot.lineupsByPage.values,
         ].fold(0, (rows, page) => rows + page.length),
       );
+      if (ref.read(remoteEditorSnapshotProvider).error
+          case StrategyAccessLost(strategyPublicId: final lost)
+          when lost == strategyId) {
+        return _Keeping.doneWithStrategy;
+      }
       await keepFullRead(
         snapshot,
         scope: scope,
@@ -366,6 +371,15 @@ class StrategyCopyRefresher extends Notifier<void> {
       account: account!,
       live: ref.read(storeLiveResultsProvider),
       connection: () => ref.read(cloudSenderProvider)?.inputs.connection,
+      generation: () => ref
+          .read(storeGenerationProvider)()
+          .timeout(ref.read(cloudSenderTimingProvider).lookupGiveUpAfter),
+      waitsToBeTaken: (subject) =>
+          ref
+              .read(cloudSenderProvider)
+              ?.liveWaits(strategyId)
+              .contains(subject) ??
+          false,
       stillWanted: storeOwns,
     ).catchError((Object error, StackTrace stackTrace) {
       log('Filling the store with the pages of $strategyId failed: $error',

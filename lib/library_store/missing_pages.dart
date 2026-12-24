@@ -5,7 +5,7 @@ import 'package:icarus/library_store/live_results.dart';
 import 'package:icarus_library/icarus_library.dart';
 
 const _lookAgainAfter = Duration(milliseconds: 25);
-const _longestTake = Duration(seconds: 5);
+const _senderStuckAfter = Duration(seconds: 5);
 
 enum StoreFill { ended, connectionLost }
 
@@ -16,25 +16,45 @@ Future<StoreFill> handMissingPagesToStore(
   required Account account,
   required LiveResults live,
   required int? Function() connection,
+  required Future<({int client, int connection})> Function() generation,
+  required bool Function(ReadOf subject) waitsToBeTaken,
   required bool Function() stillWanted,
 }) async {
-  final readOn = connection();
   final strategyId = full.header.publicId;
-  Future<bool> holds(String pageId) async =>
-      switch (await store.readStrategy(strategyId)) {
-        Found(value: StrategyContent(sync: final CloudStrategy cloud)) =>
-          cloud.queue.shown.pages.containsKey(pageId) &&
-              !cloud.queue.shown.pagesToRead.contains(pageId),
-        _ => false,
-      };
+  final readOn = connection();
+  final ({int client, int connection}) now;
+  try {
+    now = await generation();
+  } catch (_) {
+    return StoreFill.connectionLost;
+  }
+  if (now != (client: point.client, connection: point.connection)) {
+    return StoreFill.connectionLost;
+  }
+  StoreFill? stopped() {
+    if (!stillWanted()) return StoreFill.ended;
+    return readOn == null || connection() != readOn
+        ? StoreFill.connectionLost
+        : null;
+  }
+
+  Future<StoreFill?> taken(ReadOf subject) async {
+    var waited = Duration.zero;
+    while (waitsToBeTaken(subject)) {
+      if (waited >= _senderStuckAfter) return StoreFill.ended;
+      await Future<void>.delayed(_lookAgainAfter);
+      waited += _lookAgainAfter;
+      if (stopped() case final stop?) return stop;
+    }
+    return stopped();
+  }
 
   for (final page in full.pages) {
+    if (await taken(const ReadOfList()) case final stop?) return stop;
+    final wanted = await _wants(store, strategyId, page.page);
+    if (stopped() case final stop?) return stop;
+    if (!wanted) continue;
     final pageId = page.page.publicId;
-    if (await holds(pageId)) continue;
-    if (!stillWanted()) return StoreFill.ended;
-    if (readOn == null || connection() != readOn) {
-      return StoreFill.connectionLost;
-    }
     final subject = ReadOfPage(pageId);
     live
       ..liveOpened(strategyId, subject)
@@ -45,15 +65,32 @@ Future<StoreFill> handMissingPagesToStore(
         LivePageAnswer(_pageOf(full, page), pagePublicId: pageId, point: point),
       )
       ..liveClosed(strategyId, subject);
-    final looks = _longestTake.inMilliseconds ~/ _lookAgainAfter.inMilliseconds;
-    for (var look = 0; look < looks; look++) {
-      await Future<void>.delayed(_lookAgainAfter);
-      if (await holds(pageId)) break;
-      if (!stillWanted()) return StoreFill.ended;
-      if (connection() != readOn) return StoreFill.connectionLost;
-    }
+    if (await taken(subject) case final stop?) return stop;
   }
   return StoreFill.ended;
+}
+
+Future<bool> _wants(
+  LibraryStore store,
+  String strategyId,
+  RemotePage page,
+) async {
+  final Shown shown;
+  switch (await store.readStrategy(strategyId)) {
+    case Found(value: StrategyContent(sync: final CloudStrategy cloud)):
+      shown = cloud.queue.shown;
+    case NotFound():
+      return true;
+    case _:
+      return false;
+  }
+  final listed = shown.pages[page.publicId];
+  if (shown.headerThisSession &&
+      (listed == null ||
+          listed.life != page.createdAt.millisecondsSinceEpoch)) {
+    return false;
+  }
+  return listed == null || shown.pagesToRead.contains(page.publicId);
 }
 
 RemotePageSnapshot _pageOf(
