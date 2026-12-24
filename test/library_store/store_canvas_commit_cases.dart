@@ -372,6 +372,7 @@ final class _Editor {
     this.container,
     this.told,
     this.faces,
+    this.switchNotices,
   );
 
   final World world;
@@ -380,6 +381,7 @@ final class _Editor {
   final ProviderContainer container;
   final List<Type> told;
   final List<StoreCommitFace> faces;
+  final List<String> switchNotices;
 
   static _Editor over(World world, {bool pictures = false}) {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -388,9 +390,11 @@ final class _Editor {
     final store = MemoryDurableStrategyOutboxStore();
     final told = <Type>[];
     final faces = <StoreCommitFace>[];
+    final switchNotices = <String>[];
     final container = ProviderContainer(overrides: [
       storeEditNoticeProvider.overrideWithValue(
           (face) => told.add((faces..add(face)).last.runtimeType)),
+      pageSwitchNoticeProvider.overrideWithValue(switchNotices.add),
       convexStrategyRepositoryProvider.overrideWithValue(oldQueue),
       storeRepositoryProvider.overrideWithValue(
         ConvexStrategyRepository.stamped(server),
@@ -436,7 +440,8 @@ final class _Editor {
     container.read(remoteEditorSnapshotProvider);
     container.listen(storeUndoBlockedProvider, (_, __) {});
     world.settle();
-    return _Editor._(world, server, oldQueue, container, told, faces);
+    return _Editor._(
+        world, server, oldQueue, container, told, faces, switchNotices);
   }
 
   StrategyProvider get strategies => container.read(strategyProvider.notifier);
@@ -2054,6 +2059,7 @@ void main() {
         ],
         contains(contains('staying on it')),
       );
+      expect(editor.switchNotices, hasLength(1));
       expect(_undoneReports(), hasLength(1));
       expect(_refusalsBeforeTheUndo(), greaterThanOrEqualTo(2));
       expect(editor.agents, contains('a1'));

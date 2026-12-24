@@ -155,6 +155,13 @@ class StrategyPageSessionState {
 /// started while it waited.
 enum _PageSwitch { switched, stayed, superseded }
 
+final pageSwitchNoticeProvider = Provider<void Function(String message)>(
+  (ref) => (message) => Settings.showToast(
+        message: message,
+        backgroundColor: Settings.tacticalVioletTheme.destructive,
+      ),
+);
+
 final strategyPageSessionProvider =
     NotifierProvider<StrategyPageSessionNotifier, StrategyPageSessionState>(
   StrategyPageSessionNotifier.new,
@@ -971,14 +978,8 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         : ref.read(l10nProvider).strategyMsgPageUnreachable(name));
   }
 
-  void _showToast(String message) {
-    try {
-      Settings.showToast(
-        message: message,
-        backgroundColor: Settings.tacticalVioletTheme.destructive,
-      );
-    } catch (error) {}
-  }
+  void _showToast(String message) =>
+      ref.read(pageSwitchNoticeProvider)(message);
 
   /// Reads the page an open starts on and puts it on the canvas. A step of
   /// the open [attempt] belongs to, so it stops like one (see [OpenAttempt]).
