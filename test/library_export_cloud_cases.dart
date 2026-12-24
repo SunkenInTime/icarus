@@ -618,6 +618,9 @@ void main() {
     expect(repository.snapshotsRead, isEmpty);
   });
 
+  var replayPages = const ReplayCaptureQueueState();
+  tearDown(() => replayPages = const ReplayCaptureQueueState());
+
   for (final (what, addIssue) in <(String, void Function())>[
     (
       'change',
@@ -637,6 +640,10 @@ void main() {
             ),
           ],
     ),
+    (
+      'replay page',
+      () => replayPages = const ReplayCaptureQueueState(unreadable: 1),
+    ),
   ]) {
     test(
         'a saved $what that cannot be read is asked about once: the backup '
@@ -645,6 +652,8 @@ void main() {
       final asked = <CloudStrategyCopy>[];
       var answer = false;
       final container = signedIn(more: [
+        replayCaptureQueueProvider
+            .overrideWith(() => _ReplayPages(replayPages)),
         copyWithoutUnreadableWorkProvider.overrideWithValue((copy) async {
           asked.add(copy);
           return answer;
