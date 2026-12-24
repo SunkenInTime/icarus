@@ -14,7 +14,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 env:
   FVM_HOME: ${{ github.workspace }}/.fvm_cache
@@ -61,10 +60,9 @@ jobs:
           fvm dart test test/cloud_model_test.dart --plain-name "a sweep of" \
             --reporter expanded 2>&1 | tee sweep.log
 
-      - name: Report On #847
+      - name: Write The Report
         if: failure()
         env:
-          GH_TOKEN: ${{ github.token }}
           FIRST: ${{ steps.window.outputs.first }}
         run: |
           {
@@ -81,7 +79,14 @@ jobs:
               echo "$(( total - 40 )) more lines are in the run's log."
             fi
           } > report.md
-          gh issue comment 847 --repo "$GITHUB_REPOSITORY" --body-file report.md
+
+      - name: Keep The Report
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sweep-report-1-queue
+          path: report.md
+          if-no-files-found: ignore
 
   store-sweep:
     runs-on: ubuntu-latest
@@ -120,10 +125,9 @@ jobs:
           fvm dart test test/cloud_store_model_test.dart --plain-name "a sweep of" \
             --reporter expanded 2>&1 | tee sweep.log
 
-      - name: Report On #847
+      - name: Write The Report
         if: failure()
         env:
-          GH_TOKEN: ${{ github.token }}
           FIRST: ${{ steps.window.outputs.first }}
         run: |
           {
@@ -140,4 +144,50 @@ jobs:
               echo "$(( total - 40 )) more lines are in the run's log."
             fi
           } > report.md
-          gh issue comment 847 --repo "$GITHUB_REPOSITORY" --body-file report.md
+
+      - name: Keep The Report
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sweep-report-2-store
+          path: report.md
+          if-no-files-found: ignore
+
+  # One job reports for both sweeps, so two red sweeps never open two issues.
+  report:
+    needs: [sweep, store-sweep]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (needs.sweep.result != 'success' || needs.store-sweep.result != 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout Main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Fetch The Reports
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: sweep-report-*
+          path: ${{ runner.temp }}/reports
+
+      - name: Report The Red Night
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUEUE: ${{ needs.sweep.result }}
+          STORE: ${{ needs.store-sweep.result }}
+        run: |
+          {
+            echo "Model sweep at ${GITHUB_SHA::9} ([run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)): queue sweep $QUEUE, store sweep $STORE."
+            for part in "$RUNNER_TEMP"/reports/*/report.md; do
+              [ -f "$part" ] || continue
+              echo
+              cat "$part"
+            done
+          } > report.md
+          tool/report_red_night.sh nightly-model-sweep "Nightly model sweep is red" report.md
