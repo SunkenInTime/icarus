@@ -880,6 +880,47 @@ void main() {
     });
 
     testWidgets(
+        'edit access given back while the discard is being saved: the uploads '
+        'stay', (tester) async {
+      final gate = CommitGate();
+      final store = await _storeOn(
+        tester,
+        _demoted(roleRead: true, alsoHeld: [_placesPicture('pic-new')]),
+        engine: (inner) => GatedEngine(inner, gate),
+      );
+      final container = await _openLiveChip(
+        tester,
+        store,
+        [_upload('pic-new')],
+        reader: _Demoted.new,
+      );
+      final role =
+          container.read(remoteEditorSnapshotProvider.notifier) as _Demoted;
+      role.demote();
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('view-only-discard')));
+      await tester.pumpAndSettle();
+      gate.hold();
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
+      await tester.pump(const Duration(milliseconds: 300));
+      role.promote();
+      gate.release();
+      await _settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(await _pending(tester, store), isEmpty);
+      expect(
+        [
+          for (final job in container.read(cloudMediaUploadQueueProvider).jobs)
+            job.assetPublicId,
+        ],
+        ['pic-new'],
+      );
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
         'an upload for a picture the strategy still shows from landed work '
         'stays, and the player is told why', (tester) async {
       final store = await _storeOn(

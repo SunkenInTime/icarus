@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/collab/collab_models.dart' show RemoteEditorSnapshot;
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/cloud_sync_error_text.dart';
 import 'package:icarus/l10n/l10n.dart';
@@ -158,7 +159,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       Account reader,
       String strategyId,
     ) choose, {
-    bool dropsUploads = false,
+    bool dropsUploadsOfViewer = false,
     StoreOwned? shown,
   }) async {
     final owned = shown ?? ref.read(storeOwnedProvider);
@@ -182,7 +183,9 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
                     'the confirmed strategy or account changed'),
               ),
       );
-      if (chosen is ChoiceSaved && dropsUploads) {
+      if (chosen is ChoiceSaved &&
+          dropsUploadsOfViewer &&
+          _isViewerOf(owned.strategyId, container)) {
         uploads = UploadsDiscarded.removalFailed;
         uploads = await uploadQueue.discardUnreferencedJobs(
           owned.strategyId,
@@ -265,7 +268,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     }
     await _storeChoice(
       discard,
-      dropsUploads: dropsUploadsOfViewer && _isViewer(),
+      dropsUploadsOfViewer: dropsUploadsOfViewer,
       shown: shown,
     );
   }
@@ -305,9 +308,12 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         dropsUploadsOfViewer: true,
       );
 
-  bool _isViewer() =>
-      ref.read(remoteEditorSnapshotProvider).valueOrNull?.header.role ==
-      'viewer';
+  static bool _isViewerOf(String strategyId, ProviderContainer container) =>
+      switch (container.read(remoteEditorSnapshotProvider)) {
+        AsyncData(value: RemoteEditorSnapshot(:final header)) =>
+          header.publicId == strategyId && header.role == 'viewer',
+        _ => false,
+      };
 
   Future<void> _retryPictures() async {
     if (_isResolving) return;
