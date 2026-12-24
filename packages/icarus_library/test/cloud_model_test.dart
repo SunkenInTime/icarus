@@ -123,10 +123,16 @@ final class Model {
     }
   }
 
-  ResultPoint stampOfReplay() =>
-      identical(statesAt[(stamps.client, stamps.snapshot)], serverState)
-      ? stamps.answered
-      : stampOfState();
+  ResultPoint stampOfReplay() {
+    if (stamps.applied == stamps.connection &&
+        identical(statesAt[(stamps.client, stamps.snapshot)], serverState)) {
+      return stamps.answered;
+    }
+    while (true) {
+      final point = stampOfState();
+      if (point.connection == stamps.connection) return point;
+    }
+  }
 
   void openSession({required bool sameLabels}) {
     sessionNumber++;
@@ -3193,7 +3199,7 @@ const minimums = {
   'a new snapshot at the same time': 1500,
   'an answer before any state was applied': 100,
   'a read before any state was applied': 240,
-  'an answer stamped on the connection before a reconnect': 60,
+  'an answer stamped on the connection before a reconnect': 40,
   'time went back on a new connection': 8,
   'a second client in one run': 200,
   'refusals stamped on an ended connection, taken as lost': 4,

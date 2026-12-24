@@ -51,8 +51,23 @@ void main() {
     );
   });
 
-  test('a replayed answer the queue takes as lost, stamped on the connection '
-      'before a reconnect, confirms no strategy revision', () {
+  test('an answer completed before a reconnect and delivered after it, which '
+      'the queue takes as lost, confirms no strategy revision', () {
+    final model = addingAPage();
+    final (attempt, owner, ops, basis, _) = model.inFlight.removeAt(0);
+    final answer = model.receive(owner, ops, basis)!.single;
+    final point = model.stampOfState();
+    model.must(
+      ConnectionReturned(model.stamps.reconnect()),
+      'connection returned',
+    );
+    model.apply(OpAnswered(attempt, answer, point: point), 'late answer');
+    expect(model.client.queue.entry('add'), isNotNull);
+    expect(model.confirmedStrategy, isNull);
+  });
+
+  test('a replayed answer to a send after a reconnect is stamped on the new '
+      'connection, so the queue takes it', () {
     final model = addingAPage();
     final (owner, ops, basis) = loseTheSend(model);
     model.receive(owner, ops, basis);
@@ -63,7 +78,7 @@ void main() {
     );
     sendAgain(model);
     model.deliver(reliable: true);
-    expect(model.client.queue.entry('add'), isNotNull);
-    expect(model.confirmedStrategy, isNull);
+    expect(model.client.queue.entries, isEmpty);
+    expect(model.confirmedStrategy, isNotNull);
   });
 }
