@@ -180,12 +180,10 @@ final Map<String, _StepHandler> _editorSteps = {
     await _place(id, _point(step, 'at'), (p) => texts.updatePosition(p, id));
   },
   'addImage': (c, step, value, nth) async {
-    final strategy = c.read(strategyProvider);
     final images = c.read(placedImageProvider.notifier);
     await images.addImage(
       imageBytes: await _host.readBytes(value as String),
-      strategyId: strategy.strategyId,
-      strategySource: strategy.source,
+      asked: c.read(strategyProvider.notifier).pageAskedOnNow(),
       fileExtension: '.png',
       position: const Offset(500, 500),
     );
@@ -277,15 +275,13 @@ final Map<String, _StepHandler> _editorSteps = {
     await _frames();
   },
   'interruptPlacement': (c, step, value, nth) async {
-    final strategy = c.read(strategyProvider);
     final picture = await _host.readBytes(value as String);
     InterruptedPlacement.interruptNext();
     final bool stillArmed;
     try {
       await c.read(placedImageProvider.notifier).addImage(
             imageBytes: picture,
-            strategyId: strategy.strategyId,
-            strategySource: strategy.source,
+            asked: c.read(strategyProvider.notifier).pageAskedOnNow(),
             fileExtension: '.png',
           );
     } finally {

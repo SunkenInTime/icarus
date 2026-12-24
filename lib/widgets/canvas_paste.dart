@@ -13,11 +13,11 @@ import 'package:icarus/providers/caption_card_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/interaction_state_provider.dart';
-import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/transition_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/services/clipboard_service.dart';
+import 'package:icarus/strategy/open_seen.dart';
 import 'package:icarus/widgets/canvas_selection_layer.dart';
 import 'package:icarus/widgets/platform_feature_toast.dart';
 import 'package:toastification/toastification.dart';
@@ -56,20 +56,20 @@ class _CanvasPasteState extends ConsumerState<CanvasPaste> {
   Future<void> _paste() async {
     if (_pasting) return;
     _pasting = true;
+    final l10n = context.l10n;
     try {
       // Reading can take a moment: the paste belongs to the page it was
       // pressed on, or to none.
-      final strategyId = ref.read(strategyProvider).strategyId;
-      final pageId = ref.read(strategyPageSessionProvider).activePageId;
+      final asked = ref.read(strategyProvider.notifier).pageAskedOnNow();
       bool stillThere() =>
-          ref.read(strategyProvider).strategyId == strategyId &&
-          ref.read(strategyPageSessionProvider).activePageId == pageId &&
+          asked.isNow(ref.read(strategyProvider.notifier).pageAskedOnNow()) &&
           _canPaste();
 
       final picture = await widget.readPicture();
-      if (!mounted) return;
-      if (picture != null) {
-        await _placePicture(picture, stillThere);
+      if (!mounted) {
+        _refuse(l10n.canvasPastePageChanged);
+      } else if (picture != null) {
+        await _placePicture(picture, asked, stillThere);
       } else if (ref.read(canvasClipboardProvider) == null) {
         _refuse(context.l10n.canvasPasteNoImage);
       } else if (!stillThere()) {
@@ -97,10 +97,12 @@ class _CanvasPasteState extends ConsumerState<CanvasPaste> {
   /// goes down first, as it does for the Add Image button.
   Future<void> _placePicture(
     ClipboardImage picture,
+    PageSeen asked,
     bool Function() stillThere,
   ) async {
     if (!ensureFeatureAvailable(ref, PlatformFeature.addImages)) return;
     final l10n = context.l10n;
+    final images = ref.read(placedImageProvider.notifier);
     // The map shows nothing until the picture is ready, half a second for
     // a 1080p Windows screenshot and a few at 4K: see pngOfBitmap.
     ToastificationItem? notice;
@@ -114,17 +116,16 @@ class _CanvasPasteState extends ConsumerState<CanvasPaste> {
     });
     try {
       final bytes = await picture.saved;
-      if (!mounted) return;
-      if (!stillThere()) {
-        _refuse(_pageChanged);
+      if (!mounted || !stillThere()) {
+        _refuse(l10n.canvasPastePageChanged);
         return;
       }
       ref
           .read(interactionStateProvider.notifier)
           .update(InteractionState.navigation);
       final added =
-          await ref.read(placedImageProvider.notifier).addImageOnScreen(bytes);
-      if (!added && mounted) _refuse(l10n.canvasPasteUnsupportedImage);
+          await images.addImageOnScreen(bytes, asked: asked);
+      if (!added) _refuse(l10n.canvasPasteUnsupportedImage);
     } finally {
       slow.cancel();
       if (notice case final item?) _dismissAfterItShows(item);

@@ -19,6 +19,7 @@ import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/strategy/open_seen.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/widgets/draggable_widgets/image/image_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/placed_widget_builder.dart';
@@ -53,16 +54,17 @@ class _RecordingImages extends PlacedImageProvider {
   final added = <String>[];
 
   @override
-  Future<void> addImage({
+  Future<bool> addImage({
     required Uint8List imageBytes,
-    required String? strategyId,
-    required StrategySource? strategySource,
+    required PageSeen asked,
     required String fileExtension,
     Offset? position,
     double? aspectRatio,
     int? tagColorValue,
-  }) async =>
-      added.add(fileExtension);
+  }) async {
+    added.add(fileExtension);
+    return true;
+  }
 }
 
 const _viewport = Size(1300, 675);

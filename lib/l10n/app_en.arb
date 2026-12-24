@@ -2443,6 +2443,7 @@
   "canvasPastePicturesMissing": "A picture in what you copied couldn't be read when you copied it, so nothing was pasted. Check your connection and copy it again.",
   "canvasPastePictureTooLarge": "A picture in what you copied is over 15 MB, more than a cloud strategy takes, so nothing was pasted.",
   "canvasPastePageChanged": "The page changed before the paste finished, so nothing was pasted.",
+  "pictureNotAddedPageChanged": "The page changed, so pictures that weren't ready yet weren't added.",
   "editorToolbarViewOnlySignIn": "View only · Sign in to add it to your library",
   "@editorToolbarViewOnlySignIn": {
     "description": "Tooltip of the editor toolbar button on a strategy opened from a share link while signed out."

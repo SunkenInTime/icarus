@@ -507,6 +507,7 @@
   "canvasPastePicturesMissing": "复制时，其中一张图片无法读取，所以没有粘贴任何内容。请检查网络连接后重新复制。",
   "canvasPastePictureTooLarge": "复制的内容中有一张图片超过 15 MB，超出了云端战术的上限，所以没有粘贴任何内容。",
   "canvasPastePageChanged": "粘贴完成前页面发生了变化，所以没有粘贴任何内容。",
+  "pictureNotAddedPageChanged": "页面发生了变化，所以尚未准备好的图片没有添加。",
   "editorToolbarViewOnlySignIn": "仅查看 · 登录后可添加到你的资料库",
   "editorToolbarViewOnlyAddToLibrary": "仅查看 · 添加到我的资料库",
   "editorToolbarExportIca": "导出 .ica",

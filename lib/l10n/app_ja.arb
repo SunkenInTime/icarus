@@ -507,6 +507,7 @@
   "canvasPastePicturesMissing": "コピーした内容の画像を、コピー時に読み取れなかったため、何も貼り付けていません。接続を確認して、もう一度コピーしてください。",
   "canvasPastePictureTooLarge": "コピーした内容に15 MBを超える画像があり、クラウドの作戦の上限を超えるため、何も貼り付けていません。",
   "canvasPastePageChanged": "貼り付けが終わる前にページが変わったため、何も貼り付けていません。",
+  "pictureNotAddedPageChanged": "ページが変わったため、準備が終わっていなかった画像は追加していません。",
   "editorToolbarViewOnlySignIn": "閲覧のみ · ログインしてライブラリに追加",
   "editorToolbarViewOnlyAddToLibrary": "閲覧のみ · マイライブラリに追加",
   "editorToolbarExportIca": ".icaをエクスポート",

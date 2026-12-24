@@ -130,7 +130,6 @@ import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/store_page_commit.dart';
-import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:icarus/strategy/store_page_structure.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
@@ -3491,12 +3490,11 @@ void main() {
               .read(placedImageProvider.notifier)
               .addImage(
                 imageBytes: Uint8List.fromList([137, 80, 78, 71, 1, 2, 3]),
-                strategyId: strategyId,
-                strategySource: StrategySource.cloud,
+                asked: c.read(strategyProvider.notifier).pageAskedOnNow(),
                 fileExtension: '.png',
                 aspectRatio: 1,
               )
-              .catchError((Object error) => threw = error);
+              .then<void>((_) {}, onError: (Object error) => threw = error);
           world.settle(const Duration(seconds: 5));
           final image = c.read(placedImageProvider).images.single.id;
           expect(editor.storeElement(image), isA<LiveElement>());
@@ -3644,8 +3642,7 @@ void main() {
       final c = editor.container;
       c.read(placedImageProvider.notifier).addImage(
             imageBytes: Uint8List.fromList([137, 80, 78, 71, 1, 2, 3]),
-            strategyId: strategyId,
-            strategySource: StrategySource.cloud,
+            asked: c.read(strategyProvider.notifier).pageAskedOnNow(),
             fileExtension: '.png',
             aspectRatio: 1,
           );
@@ -3675,8 +3672,7 @@ void main() {
       final c = editor.container;
       c.read(placedImageProvider.notifier).addImage(
             imageBytes: Uint8List.fromList([137, 80, 78, 71, 1, 2, 3]),
-            strategyId: strategyId,
-            strategySource: StrategySource.cloud,
+            asked: c.read(strategyProvider.notifier).pageAskedOnNow(),
             fileExtension: '.png',
             aspectRatio: 1,
           );
