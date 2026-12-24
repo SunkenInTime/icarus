@@ -560,6 +560,12 @@ final class ServerDrawSource implements EditorDrawSource {
   void incidentCleared() {
     _shellWatch.show(null);
     _pageWatch.show(null);
+    final opening = _firstRead != null;
+    if (!opening && state.error is! StrategyAccessLost) {
+      _shellWatch.show(_activeStrategyPublicId);
+      _watchShownPage();
+      if (state.valueOrNull != null) return;
+    }
     unawaited(refresh());
   }
 

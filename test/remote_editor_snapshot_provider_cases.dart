@@ -1174,7 +1174,8 @@ void main() {
 
       test(
           'and leaves the chip, after the page answered during a sign-in '
-          'incident that then cleared', () async {
+          'incident that then cleared, though a read of the pages never '
+          'answers', () async {
         final repository = _Repository()
           ..pageIds = ['a', 'b']
           ..replaysOnWatch = true;
@@ -1186,6 +1187,7 @@ void main() {
         await _settle();
         expect(container.read(shownPageListeningProvider),
             isA<AnswersWithAnError<String>>());
+        repository.staleShellGate = Completer<void>();
         auth.clearIncident();
         await Future<void>.delayed(const Duration(milliseconds: 200));
 
