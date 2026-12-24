@@ -114,7 +114,12 @@ $originalAppData = $env:LOCALAPPDATA
 $instances = [ordered]@{ main = Start-Instance 'main' $Script $Account $SecondAccount }
 if ($Companion) {
   $email = if ($CompanionAccount) { $CompanionAccount } else { $Account }
-  $instances.companion = Start-Instance 'companion' $Companion $email
+  try {
+    $instances.companion = Start-Instance 'companion' $Companion $email
+  } catch {
+    Stop-Process -Id $instances.main.Id -ErrorAction SilentlyContinue
+    throw
+  }
 }
 $env:LOCALAPPDATA = $originalAppData
 
