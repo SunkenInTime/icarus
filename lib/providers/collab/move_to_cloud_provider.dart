@@ -599,11 +599,7 @@ class MoveToCloudNotifier extends Notifier<void> {
       }
       (await const LocalLibrary().deleteStrategy(localId)).orThrow();
       await ref.read(pinnedItemsProvider.notifier).replacePin(localId, cloudId);
-      try {
-        final images = await PlacedImageProvider.getImageFolder(localId);
-        await images.parent.delete(recursive: true);
-      } on FileSystemException {
-      }
+      await _deleteStrategyFiles(localId);
     } catch (error, stackTrace) {
       await _report('remove_moved_original', error, stackTrace);
       return _Outcome.movedLocalKept;
@@ -924,12 +920,7 @@ class MoveToCloudNotifier extends Notifier<void> {
       await ref
           .read(cloudMediaUploadQueueProvider.notifier)
           .clearJobsForStrategy(cloudId);
-      try {
-        // The strategy's folder, which holds its image folder.
-        final images = await PlacedImageProvider.getImageFolder(cloudId);
-        await images.parent.delete(recursive: true);
-      } on FileSystemException {
-      }
+      await _deleteStrategyFiles(cloudId);
       await _forgetUnfinishedMove(cloudId);
       _unmarkMoving({cloudId});
       return outcome;
@@ -937,6 +928,26 @@ class MoveToCloudNotifier extends Notifier<void> {
       // The copy stays locked until a later cleanup removes it.
       await _report('abandon_move', error, stackTrace);
       return null;
+    }
+  }
+
+  /// Deletes the folder [strategyId] keeps its pictures in. One that can't be
+  /// deleted only wastes disk space, so it goes in the error report and the
+  /// move carries on.
+  Future<void> _deleteStrategyFiles(String strategyId) async {
+    try {
+      // The strategy's folder, which holds its image folder.
+      final images = await PlacedImageProvider.getImageFolder(strategyId);
+      await images.parent.delete(recursive: true);
+    } on PathNotFoundException {
+      // Already gone.
+    } on FileSystemException catch (error, stackTrace) {
+      AppErrorReporter.reportWarning(
+        'Failed to delete the image folder of a moved strategy.',
+        source: 'move_to_cloud:delete_files',
+        error: error,
+        stackTrace: stackTrace,
+      );
     }
   }
 
