@@ -942,7 +942,7 @@ class MoveToCloudNotifier extends Notifier<void> {
           .delete(recursive: true);
     } on PathNotFoundException {
       // Already gone.
-    } on FileSystemException catch (error, stackTrace) {
+    } on Object catch (error, stackTrace) {
       AppErrorReporter.reportWarning(
         'Failed to delete the image folder of a moved strategy.',
         source: 'move_to_cloud:delete_files',
