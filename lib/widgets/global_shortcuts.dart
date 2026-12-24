@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/form_factor.dart';
 import 'package:icarus/const/placed_classes.dart';
-import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/const/shortcut_info.dart';
 import 'package:icarus/providers/action_provider.dart';
@@ -25,6 +24,7 @@ import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/widgets/delete_helpers.dart';
 import 'package:icarus/widgets/rotate_helpers.dart';
+import 'package:icarus/widgets/strategy_save_icon_button.dart';
 import 'package:icarus/config/platform_policy.dart';
 import 'package:icarus/widgets/platform_feature_toast.dart';
 import 'package:uuid/uuid.dart';
@@ -323,25 +323,7 @@ class _GlobalShortcutsState extends ConsumerState<GlobalShortcuts>
             onInvoke: (intent) async {
               if (!capabilities.canEditPages) return null;
               _dismissDeleteMenu();
-              final strategyId = ref.read(strategyProvider).strategyId;
-              if (strategyId == null) return null;
-              final l10n = context.l10n;
-              try {
-                await ref.read(strategyProvider.notifier).forceSaveNow(
-                      strategyId,
-                    );
-                if (!mounted) return null;
-                Settings.showToast(
-                  message: l10n.globalShortcutsFileSaved,
-                  backgroundColor: Colors.green,
-                );
-              } catch (_) {
-                if (!mounted) return null;
-                Settings.showToast(
-                  message: l10n.globalShortcutsSaveFailed,
-                  backgroundColor: Colors.red,
-                );
-              }
+              await saveStrategyNow(context, ref);
               return null;
             },
           ),

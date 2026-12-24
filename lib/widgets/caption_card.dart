@@ -87,6 +87,7 @@ class _CaptionCardLayerState extends ConsumerState<CaptionCardLayer>
     _notifier.clearPointers();
     GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
     HardwareKeyboard.instance.addHandler(_onKey);
+    FocusManager.instance.addListener(_onKeyboardMoved);
     WidgetsBinding.instance.addObserver(this);
     widget.transformation.addListener(_onTransform);
   }
@@ -95,6 +96,7 @@ class _CaptionCardLayerState extends ConsumerState<CaptionCardLayer>
   void dispose() {
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
     HardwareKeyboard.instance.removeHandler(_onKey);
+    FocusManager.instance.removeListener(_onKeyboardMoved);
     WidgetsBinding.instance.removeObserver(this);
     widget.transformation.removeListener(_onTransform);
     final draft = _draft;
@@ -208,18 +210,20 @@ class _CaptionCardLayerState extends ConsumerState<CaptionCardLayer>
 
     WidgetsBinding.instance.addPostFrameCallback((_) => takeFocus());
     Future<void>.delayed(const Duration(milliseconds: 250), takeFocus);
-    draft.focus.addListener(() {
-      if (draft.focus.hasFocus) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted &&
-            _draft == draft &&
-            !draft.focus.hasFocus &&
-            isTypingInTextField()) {
-          _finish(save: true);
-        }
-      });
-    });
     return draft;
+  }
+
+  void _onKeyboardMoved() {
+    final draft = _draft;
+    if (draft == null || draft.focus.hasFocus) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          _draft == draft &&
+          !draft.focus.hasFocus &&
+          isTypingInTextField()) {
+        _finish(save: true);
+      }
+    });
   }
 
   void _write(String id, int offset) {

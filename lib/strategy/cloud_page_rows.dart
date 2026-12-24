@@ -410,8 +410,7 @@ CollabElementEnvelope localEnvelopeOf(Object item) {
     DrawingElement() => (
         item.id,
         CollabElementKind.drawing,
-        decodedJsonOf(DrawingProvider.elementToJson(item))
-            as Map<String, dynamic>,
+        DrawingProvider.elementToJson(item),
       ),
     PlacedText() => (item.id, CollabElementKind.text, item.toJson()),
     PlacedImage() => (

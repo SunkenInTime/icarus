@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:convex_flutter/convex_flutter.dart' as native;
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/cloud_library_models.dart';
@@ -66,7 +67,7 @@ void main() {
     media = _RecordingMediaCache();
   });
 
-  test(
+  _testOnFakeClock(
       'once the cloud is ready, every strategy in the library and Shared is '
       'kept with its images', () async {
     repository.owned = {'mine'};
@@ -86,7 +87,7 @@ void main() {
     );
   });
 
-  test('a fresh copy is left alone; one a day old is read again', () async {
+  _testOnFakeClock('a fresh copy is left alone; one a day old is read again', () async {
     repository.owned = {'fresh', 'old'};
     final now = DateTime.now();
     for (final (id, age) in [
@@ -106,7 +107,7 @@ void main() {
     expect(repository.fullReads, ['old']);
   });
 
-  test('a strategy no longer in any list is dropped from the copy', () async {
+  _testOnFakeClock('a strategy no longer in any list is dropped from the copy', () async {
     await store.writeFullSnapshot(
       _scope,
       repository.answerFor('gone'),
@@ -119,7 +120,7 @@ void main() {
     expect(store.keptStrategyIds(_scope), {'mine'});
   });
 
-  test(
+  _testOnFakeClock(
       'a read that times out, while the cloud stays connected, does not stop '
       'the strategies after it from being kept offline', () async {
     repository.owned = {'one', 'two', 'three'};
@@ -130,7 +131,7 @@ void main() {
     expect(store.keptStrategyIds(_scope), {'one', 'three'});
   });
 
-  test('three reads in a row that time out, still connected, stop the walk',
+  _testOnFakeClock('three reads in a row that time out, still connected, stop the walk',
       () async {
     repository.owned = {'one', 'two', 'three', 'four', 'five'};
     repository.unanswered = true;
@@ -139,7 +140,7 @@ void main() {
     expect(repository.fullReads, ['one', 'two', 'three']);
   });
 
-  test(
+  _testOnFakeClock(
       'a read the server fails, while the cloud is connected, does not stop '
       'the strategies after it from being kept offline', () async {
     repository.owned = {'one', 'two', 'three'};
@@ -153,7 +154,7 @@ void main() {
     expect(store.keptStrategyIds(_scope), {'one', 'three'});
   });
 
-  test(
+  _testOnFakeClock(
       'two reads in a row that the server fails do not stop the strategy '
       'after them from being kept offline', () async {
     repository.owned = {'one', 'two', 'three', 'four'};
@@ -184,7 +185,7 @@ void main() {
           at: at, version: versioned ? copiedVersionOf(answer) : null);
     }
 
-    test('the server still holds as it was is kept without reading it',
+    _testOnFakeClock('the server still holds as it was is kept without reading it',
         () async {
       repository.owned = {'one'};
       await keepOld('one');
@@ -205,7 +206,7 @@ void main() {
       );
     });
 
-    test('found current within a day is not asked about again', () async {
+    _testOnFakeClock('found current within a day is not asked about again', () async {
       repository.owned = {'one'};
       await keepOld('one');
       await store.noteFoundCurrent(
@@ -219,7 +220,7 @@ void main() {
       expect(repository.fullReads, isEmpty);
     });
 
-    test('read whole more than a week ago is read again, changed or not',
+    _testOnFakeClock('read whole more than a week ago is read again, changed or not',
         () async {
       repository.owned = {'one'};
       await keepOld('one', age: const Duration(days: 8));
@@ -234,7 +235,7 @@ void main() {
       expect(repository.fullReads, ['one']);
     });
 
-    test('a batch the server could not answer reads only its own', () async {
+    _testOnFakeClock('a batch the server could not answer reads only its own', () async {
       final ids = [for (var i = 0; i < 150; i++) 's$i'];
       repository.owned = ids.toSet();
       for (final id in ids) {
@@ -253,7 +254,7 @@ void main() {
           isEmpty);
     });
 
-    test('a sign-out while asking writes and drops nothing', () async {
+    _testOnFakeClock('a sign-out while asking writes and drops nothing', () async {
       repository.owned = {'one'};
       repository.gone.add('one');
       await keepOld('one');
@@ -274,7 +275,7 @@ void main() {
       expect(repository.fullReads, isEmpty);
     });
 
-    test('whose content moved on is read again', () async {
+    _testOnFakeClock('whose content moved on is read again', () async {
       repository.owned = {'one'};
       await keepOld('one');
       repository.versions['one'] = 3;
@@ -284,7 +285,7 @@ void main() {
       expect(store.copiedVersion(_scope, 'one')?.contentVersion, 3);
     });
 
-    test('whose header changed, as a role does, is read again', () async {
+    _testOnFakeClock('whose header changed, as a role does, is read again', () async {
       repository.owned = {'one'};
       await keepOld('one');
       repository.roles['one'] = 'editor';
@@ -293,7 +294,7 @@ void main() {
       expect(repository.fullReads, ['one']);
     });
 
-    test('the server says is gone is dropped unread', () async {
+    _testOnFakeClock('the server says is gone is dropped unread', () async {
       repository.owned = {'one'};
       await keepOld('one');
       repository.gone.add('one');
@@ -303,7 +304,7 @@ void main() {
       expect(store.keptStrategyIds(_scope), isEmpty);
     });
 
-    test('is read whole when the server cannot say', () async {
+    _testOnFakeClock('is read whole when the server cannot say', () async {
       repository.owned = {'one', 'two'};
       await keepOld('one');
       await keepOld('two');
@@ -313,7 +314,7 @@ void main() {
       expect(repository.fullReads, unorderedEquals(['one', 'two']));
     });
 
-    test('kept before versions were is read whole, once', () async {
+    _testOnFakeClock('kept before versions were is read whole, once', () async {
       repository.owned = {'one'};
       await keepOld('one', versioned: false);
       start();
@@ -323,7 +324,7 @@ void main() {
       expect(store.copiedVersion(_scope, 'one'), isNotNull);
     });
 
-    test('copied by a build that keeps fewer fields is read whole, once',
+    _testOnFakeClock('copied by a build that keeps fewer fields is read whole, once',
         () async {
       repository.owned = {'one'};
       await keepOld('one', age: const Duration(hours: 1));
@@ -355,7 +356,7 @@ void main() {
       expect(repository.fullReads, ['one']);
     });
 
-    test('a fresh one is not asked about', () async {
+    _testOnFakeClock('a fresh one is not asked about', () async {
       repository.owned = {'one'};
       await keepOld('one', age: const Duration(hours: 1));
       start();
@@ -364,7 +365,7 @@ void main() {
       expect(repository.fullReads, isEmpty);
     });
 
-    test('a large library is asked about 100 at a time', () async {
+    _testOnFakeClock('a large library is asked about 100 at a time', () async {
       final ids = [for (var i = 0; i < 150; i++) 's$i'];
       repository.owned = ids.toSet();
       for (final id in ids) {
@@ -377,7 +378,7 @@ void main() {
     });
   });
 
-  test('a copy that cannot be written stops the walk', () async {
+  _testOnFakeClock('a copy that cannot be written stops the walk', () async {
     // Reading on would cost a full read of every strategy and keep none.
     repository.owned = {'one', 'two'};
     store = _UnwritableStore();
@@ -386,7 +387,7 @@ void main() {
     expect(repository.fullReads, ['one']);
   });
 
-  test('a full read that answers after sign-out started writes nothing',
+  _testOnFakeClock('a full read that answers after sign-out started writes nothing',
       () async {
     repository.owned = {'one'};
     final gate = Completer<void>();
@@ -405,7 +406,7 @@ void main() {
     expect(store.entryKeys, isEmpty);
   });
 
-  test('a walk stopped by a dropped connection resumes when it reconnects',
+  _testOnFakeClock('a walk stopped by a dropped connection resumes when it reconnects',
       () async {
     repository.owned = {'one', 'two'};
     repository.unanswered = true;
@@ -428,7 +429,7 @@ void main() {
     expect(store.keptStrategyIds(_scope), {'one', 'two'});
   });
 
-  test('a strategy whose images did not all download is read again', () async {
+  _testOnFakeClock('a strategy whose images did not all download is read again', () async {
     repository.owned = {'one'};
     media.failing = true;
     final container = start();
@@ -446,7 +447,7 @@ void main() {
     expect(store.lastFullRefresh(_scope, 'one'), isNotNull);
   });
 
-  test('a reconnect while a read is still out walks again once it fails',
+  _testOnFakeClock('a reconnect while a read is still out walks again once it fails',
       () async {
     repository.owned = {'one'};
     final gate = Completer<void>();
@@ -469,7 +470,7 @@ void main() {
     expect(store.keptStrategyIds(_scope), {'one'});
   });
 
-  test('a strategy opened online goes ahead of the walk', () async {
+  _testOnFakeClock('a strategy opened online goes ahead of the walk', () async {
     repository.owned = {'one', 'two'};
     final gate = Completer<void>();
     repository.listGate = gate;
@@ -482,7 +483,7 @@ void main() {
     expect(repository.fullReads.first, 'opened');
   });
 
-  test('a full read made elsewhere is kept, and the walk does not repeat it',
+  _testOnFakeClock('a full read made elsewhere is kept, and the walk does not repeat it',
       () async {
     repository.owned = {'moved'};
     final gate = Completer<void>();
@@ -504,6 +505,23 @@ void main() {
       media.cached['moved'],
       unorderedEquals(['picture', 'lineup-image']),
     );
+  });
+}
+
+void _testOnFakeClock(String name, Future<void> Function() body) {
+  test(name, () {
+    fakeAsync((clock) {
+      var ended = false;
+      Object? error;
+      StackTrace? stackTrace;
+      body().then<void>((_) {}, onError: (Object e, StackTrace s) {
+        error = e;
+        stackTrace = s;
+      }).whenComplete(() => ended = true);
+      clock.elapse(const Duration(minutes: 1));
+      if (error case final error?) Error.throwWithStackTrace(error, stackTrace!);
+      expect(ended, isTrue, reason: 'The test was still waiting after a minute.');
+    });
   });
 }
 

@@ -266,7 +266,7 @@ class _PlacedAbilityWidgetState extends ConsumerState<PlacedAbilityWidget> {
         localRotation = ref.read(abilityProvider)[index].rotation;
       }
 
-      if (abilityRef.length != localLength! && lengthOrigin == Offset.zero) {
+      if (abilityRef.length != localLength! && rotationOrigin == Offset.zero) {
         localLength = _resolvedLengthFor(
           ref.read(abilityProvider)[index],
           ref.read(abilityProvider)[index].length,

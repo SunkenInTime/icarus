@@ -1,7 +1,9 @@
 import 'dart:convert';
 
+import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/const/drawing_element.dart';
 import 'package:icarus/const/placed_classes.dart';
+import 'package:icarus/providers/action_history_models.dart';
 import 'package:icarus/providers/drawing_provider.dart';
 
 sealed class CloudElementReading {
@@ -50,3 +52,25 @@ CloudElementReading readCloudElement(
     return UnreadableCloudElement(error);
   }
 }
+
+final _keptReadings = Expando<CloudElementReading>('keptReading');
+
+CloudElementReading readForCanvas(RemoteElement element) {
+  final reading = _keptReadings[element] ??=
+      readCloudElement(element.elementType, element.decodedPayload());
+  return switch (reading) {
+    DrawnCloudElement(:final item) =>
+      DrawnCloudElement(_ownCopyForCanvas(item)),
+    UnreadableCloudElement() || UnknownKindCloudElement() => reading,
+  };
+}
+
+Object _ownCopyForCanvas(Object item) => switch (item) {
+      final PlacedAgentNode agent => clonePlacedAgentNode(agent),
+      final PlacedAbility ability => clonePlacedAbility(ability),
+      final DrawingElement drawing => cloneDrawingElement(drawing),
+      final PlacedText text => clonePlacedText(text),
+      final PlacedImage image => clonePlacedImage(image),
+      final PlacedUtility utility => clonePlacedUtility(utility),
+      _ => throw UnsupportedError('No copy of a ${item.runtimeType}.'),
+    };
