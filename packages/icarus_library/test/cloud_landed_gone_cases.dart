@@ -131,34 +131,25 @@ void main() {
       expect(client.queue.landed, hasLength(1));
     });
 
-    test('a rename of a page that is gone stops waiting for the page list once '
-        'my landed page add, whose page is gone too, retires', () {
+    test('when a teammate deletes the page I just added, my next page add '
+        'waits for the page list, instead of going out on the old one', () {
       final client = connectedOn();
       client.must(arrivalAt(client, headerReadOf(initialRows()), pointAt(2)));
-      client.edit(pageAdd('add', 'page-x'));
-      client.edit(
-        const PagePatchOp(
-          opId: 'rename',
-          pagePublicId: 'page-a',
-          expectedPageRevision: 1,
-          name: 'Renamed',
-        ),
-      );
-      final attempt = client.claim(['add']);
-      client.must(arrivalAt(client, const PageGone('page-a'), pointAt(9)));
+      client.edit(pageAdd('first', 'page-x'));
+      final attempt = client.claim(['first']);
+      client.edit(pageAdd('second', 'page-y', expected: 2, sortIndex: 3));
       client.must(
         OpAnswered(
           attempt,
-          const AppliedAnswer('add', revision: 2, life: fixtureLife),
+          const AppliedAnswer('first', revision: 2, life: fixtureLife),
           point: pointAt(10),
         ),
       );
-      expect(client.view('rename').holds, [
-        awaitingResult(RowResult(const PageTarget('page-a'), 'page-a')),
-      ]);
+      expect(client.view('second').sendable, isTrue);
       client.must(arrivalAt(client, const PageGone('page-x'), pointAt(20)));
       expect(client.queue.landed, isEmpty);
-      expect(client.view('rename').holds, isEmpty);
+      expect(client.view('second').state, isA<Waiting>());
+      expect(client.view('second').sendable, isFalse);
     });
 
     test('an untimed page-gone after a timed list that shows the page is no '
