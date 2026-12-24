@@ -15,6 +15,7 @@ import 'package:icarus/main.dart';
 import 'package:icarus/providers/collab/remote_library_provider.dart';
 import 'package:icarus/providers/desktop_update_provider.dart';
 import 'package:icarus/providers/folder_provider.dart';
+import 'package:icarus/providers/library_export_provider.dart';
 import 'package:icarus/providers/library_navigation_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/services/cloud_needs_connection.dart';
@@ -138,7 +139,7 @@ class _FolderNavigatorState extends ConsumerState<FolderNavigator> {
     if (!ensureFeatureAvailable(ref, PlatformFeature.exportFiles)) return;
     final l10n = context.l10n;
     try {
-      await StrategyImportExportService(ref).exportLibrary();
+      await ref.read(libraryExportProvider).exportLibrary();
     } on LibraryExportIncomplete catch (error, stackTrace) {
       AppErrorReporter.reportError(
         error.userMessage,

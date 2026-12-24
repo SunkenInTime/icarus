@@ -210,8 +210,7 @@ class StrategyProvider extends Notifier<StrategyState> {
       (_, drawn) {
         if (drawn case (final strategyId, final name)
             when strategyId == state.strategyId &&
-                name != state.strategyName &&
-                _storeOwnsPages) {
+                name != state.strategyName) {
           state = state.copyWith(strategyName: name);
         }
       },

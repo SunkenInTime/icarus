@@ -211,6 +211,10 @@ final class _TwoStrategiesServer extends LivePageServer {
   ) {
     calls.add('subscribeStamped $name');
     final subject = _subjectOf(name, args);
+    if (subject == theList && failingListWatches > 0) {
+      failingListWatches--;
+      throw StateError('the server did not start watching the page list');
+    }
     late final StreamController<Stamped<ConvexValue>> controller;
     controller = StreamController<Stamped<ConvexValue>>(
       onListen: () {
@@ -227,6 +231,7 @@ final class _TwoStrategiesServer extends LivePageServer {
   final watched =
       <(String, ConvexObject, StreamController<Stamped<ConvexValue>>)>[];
   final silent = <String>{};
+  var failingListWatches = 0;
 
   void push(String subject) {
     for (final (each, args, controller) in [...watched]) {
@@ -2209,6 +2214,26 @@ void main() {
           isA<StrategyAccessLost>(),
         );
         expect(editor.container.read(strategyAccessLostProvider), isTrue);
+        editor.dispose();
+      }, addStrategy: false);
+    });
+
+    test(
+        'when the watch of the page list cannot start, it is tried again, and '
+        'a page a teammate added is listed', () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        editor.server.failingListWatches = 2;
+        expect(editor.open(), isTrue);
+        List<String> pages() => editor.container
+            .read(strategyPageSessionProvider)
+            .availablePageIds;
+        expect(pages(), [pageId]);
+        world.settle(const Duration(seconds: 5));
+        world.secondPageOnServer();
+        editor.server.push(theList);
+        world.settle(const Duration(seconds: 5));
+        expect(pages(), [pageId, 'p2']);
         editor.dispose();
       }, addStrategy: false);
     });

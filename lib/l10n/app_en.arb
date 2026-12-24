@@ -1649,6 +1649,10 @@
   "@syncButtonPageUnheardTooltip": {
     "description": "Tooltip of the cloud save button when the user's changes are on the server but the page on screen has not been getting live updates for a few seconds."
   },
+  "syncButtonStrategyUnheardTooltip": "Saved · this strategy may be out of date",
+  "@syncButtonStrategyUnheardTooltip": {
+    "description": "Tooltip of the cloud save button when the user's changes are on the server but the strategy's pages, page names, name, map and theme have not been getting live updates for a few seconds."
+  },
   "syncButtonEditingExplanation": "Finish editing or switch pages to send this change to the cloud.",
   "syncButtonSyncingOtherExplanation": "Saved changes from your cloud library are being sent in the background.",
   "@syncButtonSyncingOtherExplanation": {
@@ -2300,6 +2304,35 @@
   "libraryExportFailed": "Failed to export library.",
   "@libraryExportFailed": {
     "description": "Error toast when exporting the library failed."
+  },
+  "libraryExportProgress": "Exporting library...",
+  "@libraryExportProgress": {
+    "description": "Progress toast while a backup of the whole library is written. A count such as \"230 of 700\" stands beside it. Short."
+  },
+  "folderExportProgress": "Exporting folder...",
+  "@folderExportProgress": {
+    "description": "Progress toast while one folder is exported. A count such as \"230 of 700\" stands beside it. Short."
+  },
+  "exportProgressCount": "{written} of {total}",
+  "@exportProgressCount": {
+    "description": "Beside the library or folder export progress text: how many strategies are written so far. Short.",
+    "placeholders": {
+      "written": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "exportSaved": "Saved to {fileName}",
+  "@exportSaved": {
+    "description": "Toast when a library or folder export finished, with the name of the file the user chose.",
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
   },
   "libraryCreateCloudStrategyFailed": "Couldn't create cloud strategy right now. Please try logging in again.",
   "@libraryCreateCloudStrategyFailed": {
