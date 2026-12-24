@@ -905,6 +905,7 @@ abstract interface class FoldersModule {
     ConvexOptional<String> withinFolderPublicId = const ConvexOptional.absent(),
   });
   ConvexQuery<List<FoldersListTreeResultItem>> listTree({
+    ConvexOptional<bool> includeNewestEditAt = const ConvexOptional.absent(),
     ConvexOptional<FoldersListTreeArgsScope> scope =
         const ConvexOptional.absent(),
   });
@@ -1039,10 +1040,14 @@ final class _FoldersModule implements FoldersModule {
 
   @override
   ConvexQuery<List<FoldersListTreeResultItem>> listTree({
+    ConvexOptional<bool> includeNewestEditAt = const ConvexOptional.absent(),
     ConvexOptional<FoldersListTreeArgsScope> scope =
         const ConvexOptional.absent(),
   }) {
-    final args = encodeFoldersListTreeArgs(scope: scope);
+    final args = encodeFoldersListTreeArgs(
+      includeNewestEditAt: includeNewestEditAt,
+      scope: scope,
+    );
     return ConvexQuery(
       transport: _transport,
       name: 'folders:listTree',

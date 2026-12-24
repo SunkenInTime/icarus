@@ -1736,6 +1736,7 @@ class _FakeCloud extends ConvexStrategyRepository {
             strategyCount: 0,
             mapPeeks: const <MapValue>[],
             agentTypes: const [],
+            newestEditAt: null,
           ),
       ]);
 

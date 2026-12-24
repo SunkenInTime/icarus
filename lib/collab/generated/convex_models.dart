@@ -1484,6 +1484,7 @@ final class FoldersListTreeResultItem {
     required this.role,
     required this.strategyCount,
     required this.updatedAt,
+    this.newestEditAt = const ConvexOptional.absent(),
   });
   final List<String> agentTypes;
   final String? color;
@@ -1495,6 +1496,7 @@ final class FoldersListTreeResultItem {
   final double? iconId;
   final List<String> mapPeeks;
   final String name;
+  final ConvexOptional<double> newestEditAt;
   final String? parentFolderPublicId;
   final String publicId;
   final FoldersListTreeResultItemRole role;
@@ -1584,6 +1586,14 @@ final class FoldersListTreeResultItem {
         object.value['name'] ?? _missing(path, 'name'),
         '$path.name',
       ),
+      newestEditAt: object.value.containsKey('newestEditAt')
+          ? ConvexOptional.present(
+              _decodeNumber(
+                object.value['newestEditAt']!,
+                '$path.newestEditAt',
+              ),
+            )
+          : const ConvexOptional.absent(),
       parentFolderPublicId:
           (object.value['parentFolderPublicId'] ??
                   _missing(path, 'parentFolderPublicId'))
@@ -1646,6 +1656,8 @@ final class FoldersListTreeResultItem {
             .toList(growable: false),
       ),
       'name': ConvexString(name),
+      if (newestEditAt.isPresent)
+        'newestEditAt': _encodeNumber(newestEditAt.value, '$path.newestEditAt'),
       'parentFolderPublicId': parentFolderPublicId == null
           ? const ConvexNull()
           : ConvexString(parentFolderPublicId!),
@@ -7340,9 +7352,12 @@ CommunityReportResult decodeFoldersDeleteResult(ConvexValue value) =>
     CommunityReportResult.decode(value, 'folders.js:delete.returns');
 
 ConvexObject encodeFoldersListTreeArgs({
+  ConvexOptional<bool> includeNewestEditAt = const ConvexOptional.absent(),
   ConvexOptional<FoldersListTreeArgsScope> scope =
       const ConvexOptional.absent(),
 }) => ConvexObject({
+  if (includeNewestEditAt.isPresent)
+    'includeNewestEditAt': ConvexBoolean(includeNewestEditAt.value),
   if (scope.isPresent) 'scope': ConvexString(scope.value.wireName),
 });
 

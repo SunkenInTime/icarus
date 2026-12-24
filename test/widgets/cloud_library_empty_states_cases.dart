@@ -21,6 +21,7 @@ import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
 import 'package:icarus/providers/collab/remote_library_provider.dart';
 import 'package:icarus/providers/desktop_update_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
+import 'package:icarus/providers/strategy_filter_provider.dart';
 import 'package:icarus/providers/update_status_provider.dart';
 import 'package:icarus/widgets/dialogs/share_links_dialog.dart';
 import 'package:icarus/widgets/custom_search_field.dart';
@@ -139,6 +140,7 @@ void main() {
         strategyCount: 0,
         mapPeeks: const <MapValue>[],
         agentTypes: const <AgentType>[],
+        newestEditAt: null,
       ),
     ]);
     await tester.pump();
@@ -154,6 +156,53 @@ void main() {
 
     expect(find.text('Cloud Folder'), findsOneWidget);
     expect(find.byKey(const ValueKey('cloud-loading-banner')), findsNothing);
+  });
+
+  testWidgets(
+      'Date updated puts the cloud folder with the newest edit first, and '
+      'uses the creation date where the server sends no edit', (tester) async {
+    CloudFolderEntry folder(String name, int createdDay, {int? editedDay}) => (
+          folder: Folder(
+            name: name,
+            id: name,
+            dateCreated: DateTime(2026, 9, createdDay),
+          ),
+          role: 'owner',
+          strategyCount: 0,
+          mapPeeks: const <MapValue>[],
+          agentTypes: const <AgentType>[],
+          newestEditAt:
+              editedDay == null ? null : DateTime(2026, 9, editedDay),
+        );
+    await tester.pumpWidget(
+      _cloudApp(
+        FolderContent(onCreateStrategy: () {}),
+        folders: Stream.value([
+          folder('Edited last', 1, editedDay: 20),
+          folder('No edit sent', 10),
+          folder('Edited first', 2, editedDay: 5),
+        ]),
+        extraOverrides: [
+          strategyFilterProvider.overrideWith(_NewestUpdateFirst.new),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final names = ['Edited last', 'No edit sent', 'Edited first'];
+    final places = {
+      for (final name in names) name: tester.getTopLeft(find.text(name)),
+    };
+    expect(
+      names.toList()
+        ..sort((a, b) {
+          final (left, right) = (places[a]!, places[b]!);
+          return left.dy == right.dy
+              ? left.dx.compareTo(right.dx)
+              : left.dy.compareTo(right.dy);
+        }),
+      names,
+    );
   });
 
   testWidgets('a session still connecting to the cloud counts as loading',
@@ -526,4 +575,12 @@ class _CloudSectionNotifier extends CloudLibrarySectionNotifier {
 class _NothingMatches extends StrategySearchQueryNotifier {
   @override
   String build() => 'nothing is called this';
+}
+
+class _NewestUpdateFirst extends StrategyFilterProvider {
+  @override
+  StrategyFilterState build() => StrategyFilterState(
+        sortBy: SortBy.dateUpdated,
+        sortOrder: SortOrder.descending,
+      );
 }
