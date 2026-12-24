@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/strategy_view.dart';
 import 'package:icarus/strategy/autosave_before_exit.dart';
 import 'package:icarus/providers/auth_provider.dart';
@@ -38,7 +39,7 @@ import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus_library/icarus_library.dart'
     show DeletedByYou, DeviceFailure, NoAnswer, Released, Version;
 import 'package:icarus/strategy/store_sync_face.dart'
-    show HeldForYou, SendingStopped;
+    show HeldForYou, SendingStopped, ServerBehind;
 import 'package:icarus/strategy/store_choices.dart'
     show ConflictRow, HeldKind, Kept;
 import 'package:icarus/widgets/client_upgrade_button.dart';
@@ -1312,6 +1313,43 @@ void main() {
           "aren't reaching the cloud. Close and reopen Icarus to send them."),
       findsOneWidget,
     );
+  });
+
+  testWidgets(
+      'while the server keeps answering from before, the popover says so and '
+      'each Retry sync asks it again once, without saving', (tester) async {
+    final asked = <String>[];
+    final strategies = _SavingStrategyProvider();
+    final container = ProviderContainer(overrides: [
+      strategyProvider.overrideWith(() => strategies),
+      strategyOpQueueProvider.overrideWith(_SettledOpQueue.new),
+      cloudMediaUploadQueueProvider.overrideWith(_EmptyMediaQueue.new),
+      convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
+      storeSyncFaceProvider.overrideWithValue(const ServerBehind(1)),
+      storeConflictRowsProvider.overrideWith((ref) => const []),
+      convexConnectionSnapshotProvider.overrideWithValue(true),
+      askServerAgainProvider.overrideWithValue(asked.add),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const ShadApp(
+          home: Scaffold(
+            body: CloudSyncButton(style: kEditorToolbarButtonStyle),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(_syncButton('attention'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining("1 change hasn't fully synced"), findsOneWidget);
+    await tester.tap(find.text('Retry sync'));
+    await tester.pumpAndSettle();
+    expect(asked, ['cloud-strategy']);
+    expect(strategies.saves, 0);
+    expect(find.text('Retry sync'), findsNothing);
   });
 
   group('a held change the store owns', () {

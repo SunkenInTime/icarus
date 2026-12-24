@@ -7709,5 +7709,27 @@
   "startupReportNotCopied": "Couldn't copy, try again",
   "@startupReportNotCopied": {
     "description": "The copy button's label for a moment when the clipboard refused the report, for example because another program held it."
+  },
+  "storeSyncServerBehindTitle": "Still waiting for the latest version",
+  "@storeSyncServerBehindTitle": {
+    "description": "Draft for Dara. Sync button tooltip and popover title when the server keeps answering from before work it already took, so nothing more is sent until it is asked again."
+  },
+  "storeSyncServerBehindBody": "{count, plural, =0{Icarus is still waiting for the latest version from the server.} =1{1 change hasn't fully synced: Icarus is still waiting for the latest version from the server. It's saved on this computer.} other{{count} changes haven't fully synced: Icarus is still waiting for the latest version from the server. They're saved on this computer.}} Retry to connect again and ask for it.",
+  "@storeSyncServerBehindBody": {
+    "description": "Draft for Dara. Sync popover body on desktop, above a Retry sync button.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "storeSyncServerBehindWebBody": "{count, plural, =0{Icarus is still waiting for the latest version from the server.} =1{1 change hasn't fully synced: Icarus is still waiting for the latest version from the server. It's saved on this computer.} other{{count} changes haven't fully synced: Icarus is still waiting for the latest version from the server. They're saved on this computer.}} Reload this page to ask for it again.",
+  "@storeSyncServerBehindWebBody": {
+    "description": "Draft for Dara. The same popover body in the browser, where there is no Retry button.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   }
 }
