@@ -103,14 +103,16 @@ class _PlacedTextBuilderState extends ConsumerState<PlacedTextBuilder> {
   Future<void> _finishResize() async {
     final resizedText = widget.placedText;
     final pinned = pinnedScreenPosition;
-    if (pinned != null) _storeResize(resizedText, pinned);
+    final stored = pinned != null && _storeResize(resizedText, pinned);
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
 
     final stillLoaded = ref
         .read(textProvider)
         .any((text) => identical(text, resizedText));
-    if (pinned != null && stillLoaded) _storeResize(resizedText, pinned);
+    if (pinned != null && stillLoaded) {
+      _storeResize(resizedText, pinned, amendsLastEdit: stored);
+    }
     setState(() {
       isPanning = false;
       isDragging = false;
@@ -120,24 +122,32 @@ class _PlacedTextBuilderState extends ConsumerState<PlacedTextBuilder> {
   }
 
   /// Writes [text]'s new width and the position that puts its top-left at
-  /// [pinned] as laid out now, unless both are already stored.
-  void _storeResize(PlacedText text, Offset pinned) {
+  /// [pinned] as laid out now. Returns false when both are already stored.
+  bool _storeResize(PlacedText text, Offset pinned,
+      {bool amendsLastEdit = false}) {
     final renderBox = _boxKey.currentContext?.findRenderObject() as RenderBox?;
-    if (renderBox == null) return;
+    if (renderBox == null) return false;
 
     final coordinateSystem = CoordinateSystem.instance;
-    final position = coordinateSystem.screenToCoordinate(
+    final placed = coordinateSystem.screenToCoordinate(
       coordinateSystem.screenPositionFromSide(
         sideScreenPosition: pinned,
         reflectionOffset: renderBox.size.bottomRight(Offset.zero),
         isAttack: widget.isAttack,
       ),
     );
-    if (text.size == localSize && text.position == position) return;
-    ref
-        .read(textProvider.notifier)
-        .resize(text.id, size: localSize!, position: position);
+    const roundingError = 0.001;
+    final moved = (placed - text.position).distance > roundingError;
+    final position = moved ? placed : text.position;
+    if (text.size == localSize && text.position == position) return false;
+    ref.read(textProvider.notifier).resize(
+          text.id,
+          size: localSize!,
+          position: position,
+          amendsLastEdit: amendsLastEdit,
+        );
     ref.read(strategyProvider.notifier).setUnsaved();
+    return true;
   }
 
   @override

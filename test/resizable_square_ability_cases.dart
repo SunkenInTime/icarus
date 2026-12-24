@@ -19,6 +19,8 @@ import 'package:icarus/widgets/draggable_widgets/ability/resizable_square_widget
 import 'package:icarus/widgets/draggable_widgets/ability/rotatable_widget.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
+import 'pictures_drawn_support.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -348,7 +350,7 @@ void main() {
           ),
         ),
       );
-      await tester.pump();
+      await untilPicturesDrawn(tester);
       final result = (
         box: tester.getSize(find.byWidgetPredicate(
             (w) => w is CustomSquareWidget || w is ResizableSquareWidget)),
@@ -377,8 +379,6 @@ void main() {
     });
 
     testWidgets('a saved Shear draws the same pixels', (tester) async {
-      // Decode the icon first so both renders draw its glyph.
-      await render(tester, fixedShear);
       for (final visualState in const [
         AbilityVisualState(),
         AbilityVisualState(showRangeFill: false),

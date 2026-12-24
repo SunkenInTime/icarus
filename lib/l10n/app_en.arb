@@ -698,6 +698,10 @@
   "@mapThemeEditorSavedAndApplied": {
     "description": "Toast after saving a new theme profile and applying it to the open strategy."
   },
+  "mapThemeEditorSavedNotApplied": "Profile saved. You can't edit this strategy right now, so it wasn't applied.",
+  "@mapThemeEditorSavedNotApplied": {
+    "description": "Draft for Dara. Toast after saving a new map theme profile while the open strategy can't be edited: the player was made a viewer, lost access, or the strategy is still opening. The profile is in their list; the strategy keeps its colors."
+  },
   "mapThemeEditorSaved": "Profile saved.",
   "@mapThemeEditorSaved": {
     "description": "Toast after saving a new theme profile."
@@ -2443,6 +2447,7 @@
   "canvasPastePicturesMissing": "A picture in what you copied couldn't be read when you copied it, so nothing was pasted. Check your connection and copy it again.",
   "canvasPastePictureTooLarge": "A picture in what you copied is over 15 MB, more than a cloud strategy takes, so nothing was pasted.",
   "canvasPastePageChanged": "The page changed before the paste finished, so nothing was pasted.",
+  "pictureNotAddedPageChanged": "The page changed, so pictures that weren't ready yet weren't added.",
   "editorToolbarViewOnlySignIn": "View only · Sign in to add it to your library",
   "@editorToolbarViewOnlySignIn": {
     "description": "Tooltip of the editor toolbar button on a strategy opened from a share link while signed out."
@@ -2491,14 +2496,6 @@
   "canvasSelectionHint": "Dragging on the map now selects. Hold Space and drag to move the map.",
   "@canvasSelectionHint": {
     "description": "One-time toast. Space is the keyboard key."
-  },
-  "globalShortcutsFileSaved": "File saved",
-  "@globalShortcutsFileSaved": {
-    "description": "Toast after saving with the keyboard shortcut."
-  },
-  "globalShortcutsSaveFailed": "Save failed",
-  "@globalShortcutsSaveFailed": {
-    "description": "Toast after saving with the keyboard shortcut failed."
   },
   "libraryBreadcrumbSharedWithMe": "Shared with Me",
   "@libraryBreadcrumbSharedWithMe": {
@@ -3268,7 +3265,7 @@
   "@strategyBadgeNeedsConnection": {
     "description": "Small pill on a cloud strategy thumbnail while offline."
   },
-  "strategyBadgeNeedsConnectionTooltip": "Needs a connection the first time you open it",
+  "strategyBadgeNeedsConnectionTooltip": "Not kept on this computer yet. Connect to open it.",
   "strategyBadgeMovingToCloud": "Moving to cloud",
   "@strategyBadgeMovingToCloud": {
     "description": "Small pill on a strategy thumbnail while it moves to the cloud."
@@ -5164,7 +5161,7 @@
       }
     }
   },
-  "syncStatusStrategyNeedsConnection": "This strategy needs a connection the first time you open it.",
+  "syncStatusStrategyNeedsConnection": "This strategy isn't kept on this computer yet. Connect to open it.",
   "@syncStatusStrategyNeedsConnection": {
     "description": "Shown when a cloud strategy is opened offline and this computer has no copy of it yet."
   },
@@ -5359,11 +5356,25 @@
   },
   "importExportCloudUnreadable": "Couldn't read your cloud library, so nothing was exported. Check your connection and try again.",
   "@importExportCloudUnreadable": {
-    "description": "Error when a library or folder export stops because the cloud library could not be read."
+    "description": "Error when a library or folder export stops because the cloud gave no answer: offline, a timeout or a dropped connection."
+  },
+  "importExportCloudFailed": "Your cloud library couldn't be read, so nothing was exported. Try again later.",
+  "@importExportCloudFailed": {
+    "description": "Error when a library or folder export stops because the server failed to list the cloud library, or sent something the app can't read. The connection is fine."
+  },
+  "importExportCloudImageMissing": "An image in “{name}” wasn't available, so nothing was exported. Try again later.",
+  "@importExportCloudImageMissing": {
+    "description": "Error when a library or folder export stops because an image of one cloud strategy is not on this device: it is still downloading, or could not be downloaded or written to disk.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Lotus 13-11"
+      }
+    }
   },
   "importExportLocalUnreadable": "Export stopped: “{name}” couldn't be read. Nothing was exported.",
   "@importExportLocalUnreadable": {
-    "description": "Error when a library or folder export stops because one strategy saved on this device could not be read. No file is written.",
+    "description": "Error when a library or folder export stops because one strategy, on this device or in the cloud, could not be read. No file is written.",
     "placeholders": {
       "name": {
         "type": "String",

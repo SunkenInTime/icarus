@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/placed_classes.dart';
+import 'package:icarus/providers/action_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/widgets/draggable_widgets/image/placed_image_builder.dart';
@@ -70,6 +71,19 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> expectOneUndoRestores(
+    WidgetTester tester,
+    ProviderContainer container,
+    Finder box,
+    Rect before,
+  ) async {
+    expect(container.read(actionProvider), hasLength(1));
+    container.read(actionProvider.notifier).undoAction();
+    await tester.pumpAndSettle();
+    expect(tester.getRect(box).topLeft, offsetMoreOrLessEquals(before.topLeft));
+    expect(tester.getRect(box).width, closeTo(before.width, 0.01));
+  }
+
   for (final isAttack in [true, false]) {
     final side = isAttack ? 'attack' : 'defense';
 
@@ -116,8 +130,9 @@ void main() {
       final stored = container.read(textProvider).single;
       expect(stored.size, greaterThan(200));
       if (isAttack) {
-        expect(stored.position, offsetMoreOrLessEquals(originalPosition));
+        expect(stored.position, originalPosition);
       }
+      await expectOneUndoRestores(tester, container, box, before);
     });
 
     testWidgets('resizing an image on $side keeps its top-left in place',
@@ -164,8 +179,9 @@ void main() {
       final stored = container.read(placedImageProvider).images.single;
       expect(stored.scale, greaterThan(200));
       if (isAttack) {
-        expect(stored.position, offsetMoreOrLessEquals(originalPosition));
+        expect(stored.position, originalPosition);
       }
+      await expectOneUndoRestores(tester, container, box, before);
     });
   }
 
@@ -230,7 +246,7 @@ void main() {
 
   testWidgets('a release before the next frame keeps its last movement',
       (tester) async {
-    await pumpBox(
+    final container = await pumpBox(
       tester,
       seed: (container) => container.read(textProvider.notifier).fromHive([
         PlacedText(
@@ -259,6 +275,7 @@ void main() {
           widget.cursor == SystemMouseCursors.resizeLeftRight,
     );
 
+    final before = tester.getRect(box);
     final gesture = await tester.startGesture(tester.getCenter(handle));
     for (var i = 0; i < 3; i++) {
       await gesture.moveBy(const Offset(20, 0));
@@ -273,6 +290,7 @@ void main() {
 
     expect(tester.getRect(box).topLeft, offsetMoreOrLessEquals(shown.topLeft));
     expect(tester.getRect(box).width, closeTo(shown.width + 40, 1));
+    await expectOneUndoRestores(tester, container, box, before);
   });
 
   testWidgets('a page switch right after release keeps the resize on its page',

@@ -4,8 +4,11 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show Locale;
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/services/video_export/quicktime_animation_sink.dart';
 import 'package:icarus/services/video_export/video_export_errors.dart';
 
@@ -186,6 +189,36 @@ void main() {
     await expectLater(finishing, throwsA(isA<VideoExportCancelled>()));
     expect(await File(path).readAsString(), 'the video already there');
     expect(dir.listSync(), hasLength(1));
+  });
+
+  test('a failed write that leaves its partial file behind is logged',
+      () async {
+    appProviderContainer = ProviderContainer();
+    addTearDown(appProviderContainer.dispose);
+    final dir = await Directory.systemTemp.createTemp('icarus_qtrle_stuck');
+    addTearDown(() => dir.delete(recursive: true));
+    final path = '${dir.path}${Platform.pathSeparator}strategy.mov';
+    final undeletableAsFile = Directory('$path.icarus-partial.mov');
+    await undeletableAsFile.create();
+
+    final sink = QuickTimeAnimationSink(
+      fps: _fps,
+      outputPath: path,
+      l10n: _english,
+    );
+    await sink.start(
+      width: _width,
+      height: _height,
+      totalFrames: 1,
+      totalSeconds: 1,
+    );
+    await sink.addFrame(Uint8List(_width * _height * 4), 1);
+
+    await expectLater(sink.finish(), throwsA(isA<VideoExportException>()));
+    expect(
+      appProviderContainer.read(inAppDebugProvider).map((e) => e.level),
+      [DebugLogLevel.warning],
+    );
   });
 }
 

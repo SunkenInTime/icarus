@@ -9,8 +9,10 @@ import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/services/app_assets.dart';
 import 'package:icarus/services/app_error_reporter.dart';
+import 'package:icarus/services/browser_url.dart' show reloadBrowserPage;
 import 'package:icarus/startup/startup_watch.dart';
 import 'package:icarus/widgets/press_scale.dart';
+import 'package:icarus/widgets/store_waits_gate.dart';
 import 'package:icarus/widgets/window_chrome.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:window_manager/window_manager.dart';
@@ -46,9 +48,14 @@ class StartupScreen extends StatelessWidget {
         ),
         home: ValueListenableBuilder(
           valueListenable: trouble,
-          builder: (context, trouble, _) => trouble == null
-              ? const SizedBox.shrink()
-              : _Page(trouble: trouble),
+          builder: (context, trouble, _) => switch (trouble) {
+            null => const SizedBox.shrink(),
+            StartupFailed(storageRefused: true) => const StoreWaitFace(
+                (wait: StoreWait.noRoomInThisBrowser, retrying: false),
+                onTryAgain: reloadBrowserPage,
+              ),
+            _ => _Page(trouble: trouble),
+          },
         ),
       ),
     );

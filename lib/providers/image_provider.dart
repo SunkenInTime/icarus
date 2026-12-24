@@ -25,6 +25,7 @@ import 'package:icarus/providers/placement_center_provider.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/strategy/open_seen.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
@@ -119,17 +120,16 @@ class PlacedImageProvider extends Notifier<ImageState> {
   /// Icarus can keep.
   Future<bool> addImageOnScreen(
     Uint8List imageBytes, {
+    required PageSeen asked,
     int? tagColorValue,
   }) async {
     final fileExtension = PlacedImageSerializer.detectImageFormat(imageBytes);
     if (fileExtension == null) return false;
     final aspectRatio = await getImageAspectRatio(imageBytes);
-    final strategy = ref.read(strategyProvider);
     const width = 200.0;
     await addImage(
       imageBytes: imageBytes,
-      strategyId: strategy.strategyId,
-      strategySource: strategy.source,
+      asked: asked,
       fileExtension: fileExtension,
       aspectRatio: aspectRatio,
       position: DefaultPlacement.topLeftFromVirtualAnchor(
@@ -141,15 +141,22 @@ class PlacedImageProvider extends Notifier<ImageState> {
     return true;
   }
 
-  Future<void> addImage(
+  Future<bool> addImage(
       {required Uint8List imageBytes,
-      required String? strategyId,
-      required StrategySource? strategySource,
+      required PageSeen asked,
       required String fileExtension,
       Offset? position,
       double? aspectRatio,
       int? tagColorValue}) async {
-    if (!ref.canEditPages) return;
+    bool left() => !asked.isNow(
+          ref.container.read(strategyProvider.notifier).pageAskedOnNow(),
+        );
+    if (left()) {
+      _sayPageChanged();
+      return false;
+    }
+    if (!ref.canEditPages) return true;
+    final OpenSeen(:strategyId, source: strategySource) = asked.open;
     final imageID = const Uuid().v4();
     AppErrorReporter.reportInfo(
       'Image add requested: image=$imageID strategy=$strategyId '
@@ -170,7 +177,7 @@ class PlacedImageProvider extends Notifier<ImageState> {
         message: error.userMessage(ref.read(l10nProvider)),
         backgroundColor: Settings.tacticalVioletTheme.destructive,
       );
-      return;
+      return true;
     }
     AppErrorReporter.reportInfo(
       'Image saved locally: image=$imageID strategy=$strategyId '
@@ -190,9 +197,11 @@ class PlacedImageProvider extends Notifier<ImageState> {
       tagColorValue: tagColorValue,
     );
     // Access can drop while the image is read: nothing is uploaded then.
-    if (!ref.canEditPages) {
-      await discardDraftImage(imageId: imageID, strategyId: strategyId);
-      return;
+    final leftWhileSaving = left();
+    if (leftWhileSaving || !ref.canEditPages) {
+      if (leftWhileSaving) _sayPageChanged();
+      await discardUnplaced(imageID, fileExtension, strategyId);
+      return !leftWhileSaving;
     }
 
     if (strategySource == StrategySource.cloud && strategyId != null) {
@@ -212,13 +221,13 @@ class PlacedImageProvider extends Notifier<ImageState> {
           );
       // Access can drop while the upload is staged too: then the upload
       // goes and the image is not placed.
-      if (!ref.canEditPages) {
-        await ref
-            .read(cloudMediaUploadQueueProvider.notifier)
-            .discardStagedUpload(placedImage.id);
-        return;
+      final leftWhileStaging = left();
+      if (leftWhileStaging || !ref.canEditPages) {
+        if (leftWhileStaging) _sayPageChanged();
+        await discardUnplaced(imageID, fileExtension, strategyId);
+        return !leftWhileStaging;
       }
-      if (driveBuild && InterruptedPlacement.taken()) return;
+      if (driveBuild && InterruptedPlacement.taken()) return true;
     }
 
     final action = UserAction(
@@ -245,6 +254,46 @@ class PlacedImageProvider extends Notifier<ImageState> {
           .commitStagedMediaReferences(
         strategyPublicId: strategyId,
         assetPublicIds: [placedImage.id],
+      );
+    }
+    return true;
+  }
+
+  void _sayPageChanged() => Settings.showToast(
+        message: ref.read(l10nProvider).pictureNotAddedPageChanged,
+        backgroundColor: Settings.tacticalVioletTheme.destructive,
+      );
+
+  Future<void> discardUnplaced(
+    String imageId,
+    String fileExtension,
+    String? strategyId,
+  ) async {
+    await ref
+        .read(cloudMediaUploadQueueProvider.notifier)
+        .discardStagedUpload(imageId);
+    final uploadKept = ref
+        .read(cloudMediaUploadQueueProvider)
+        .jobs
+        .any((job) => job.assetPublicId == imageId);
+    if (!uploadKept) {
+      await discardDraftImage(imageId: imageId, strategyId: strategyId);
+    }
+    if (strategyId == null || !ref.read(imageFilesOnDeviceProvider)) return;
+    try {
+      final file = await getImageFile(
+        strategyID: strategyId,
+        imageID: imageId,
+        fileExtension: fileExtension,
+      );
+      if (await file.exists()) await file.delete();
+    } on FileSystemException catch (error, stackTrace) {
+      AppErrorReporter.reportError(
+        'Could not delete a picture that was not placed: $error',
+        error: error,
+        stackTrace: stackTrace,
+        source: 'image_provider.discard_unplaced',
+        promptUser: false,
       );
     }
   }
@@ -350,9 +399,21 @@ class PlacedImageProvider extends Notifier<ImageState> {
     if (!ref.canEditPages) return;
     final newImages = [...state.images];
     final index = PlacedWidget.getIndexByID(id, newImages);
-    if (index < 0) return;
-
-    newImages[index].updateTagColor(colorValue);
+    if (index < 0 || newImages[index].tagColorValue == colorValue) return;
+    final item = newImages[index];
+    final before = ActionObjectState.image(item);
+    item.updateTagColor(colorValue);
+    ref.read(actionProvider.notifier).addAction(
+          UserAction(
+            type: ActionType.edit,
+            id: id,
+            group: ActionGroup.image,
+            objectDelta: ObjectHistoryDelta(
+              before: before,
+              after: ActionObjectState.image(item),
+            ),
+          ),
+        );
     state = state.copyWith(images: newImages);
   }
 
@@ -572,15 +633,36 @@ class PlacedImageProvider extends Notifier<ImageState> {
 
   /// Sets an image's scale and position together: on defense a resize moves
   /// the stored position so the image's on-screen top-left stays put.
-  void resize(String id, {required double scale, required Offset position}) {
+  void resize(
+    String id, {
+    required double scale,
+    required Offset position,
+    bool amendsLastEdit = false,
+  }) {
     if (!ref.canEditPages) return;
     final newState = state.copyWith();
     final index = PlacedWidget.getIndexByID(id, newState.images);
     if (index < 0) return;
 
-    newState.images[index]
+    final item = newState.images[index];
+    final before = ActionObjectState.image(item);
+    item
       ..scale = ImageScalePolicy.clamp(scale)
       ..position = position;
+    final after = ActionObjectState.image(item);
+    final history = ref.read(actionProvider.notifier);
+    if (amendsLastEdit) {
+      history.amendLastEdit(after);
+    } else {
+      history.addAction(
+        UserAction(
+          type: ActionType.edit,
+          id: id,
+          group: ActionGroup.image,
+          objectDelta: ObjectHistoryDelta(before: before, after: after),
+        ),
+      );
+    }
     state = newState;
   }
 
@@ -593,8 +675,9 @@ class PlacedImageProvider extends Notifier<ImageState> {
       Uint8List imageBytes, String imageID, String fileExtenstion,
       {required String? strategyId}) async {
     if (strategyId == null) return;
-    final uploads = ref.read(strategyProvider).source == StrategySource.cloud ||
-        !ref.read(imageFilesOnDeviceProvider);
+    final uploads =
+        ref.container.read(strategyProvider).source == StrategySource.cloud ||
+            !ref.read(imageFilesOnDeviceProvider);
     if (uploads && imageBytes.length > maxCloudImageBytes) {
       throw MediaTooLargeException(imageBytes.length);
     }

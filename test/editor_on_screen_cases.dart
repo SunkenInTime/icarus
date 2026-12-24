@@ -8,6 +8,10 @@ import 'package:icarus/widgets/strategy_tile/strategy_tile.dart';
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:flutter/gestures.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show User;
+import 'package:icarus/services/cloud_sign_out_coordinator.dart';
+import 'package:icarus/services/guarded_sign_out.dart';
+import 'package:icarus/widgets/settings_tab.dart';
 import 'package:icarus/providers/interaction_state_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/const/placed_classes.dart';
@@ -53,6 +57,7 @@ import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/open_seen.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+import 'package:icarus/strategy/strategy_page_source.dart' show StoreOwned;
 import 'package:icarus/services/unsaved_strategy_guard.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/strategy_view.dart';
@@ -66,6 +71,22 @@ import 'library_store/unit_harness.dart';
 final class _SignedOut extends AuthProvider {
   @override
   AppAuthState build() => AppAuthState.fromSession(null);
+
+  void signIn() => state = const AppAuthState(
+        isLoading: false,
+        isAuthenticated: true,
+        isConvexUserReady: false,
+        convexAuthStatus: ConvexAuthStatus.offline,
+        user: User(
+          id: 'account-a',
+          appMetadata: <String, dynamic>{},
+          userMetadata: <String, dynamic>{},
+          aud: 'authenticated',
+          createdAt: '2026-01-01T00:00:00.000Z',
+        ),
+      );
+
+  void sessionEnded() => state = AppAuthState.fromSession(null);
 }
 
 final class _HeldSaves extends StrategyProvider {
@@ -215,16 +236,29 @@ final class _HeldPages extends StrategyPageSessionNotifier {
 final class _ReadsItsHeader extends RemoteEditorSnapshotNotifier {
   static final held = <String, Completer<void>>{};
   static final notKept = <String>{};
+  var _reads = 0;
 
   @override
   Future<RemoteEditorSnapshot?> build() => SynchronousFuture(null);
+
+  @override
+  Future<void> openOnThisDevice(
+    StoreOwned owned, {
+    String? activePagePublicId,
+  }) {
+    _reads++;
+    return super
+        .openOnThisDevice(owned, activePagePublicId: activePagePublicId);
+  }
 
   @override
   Future<void> openStrategy(
     String strategyPublicId, {
     String? activePagePublicId,
   }) async {
+    final read = ++_reads;
     if (held[strategyPublicId] case final hold?) await hold.future;
+    if (read != _reads) return;
     if (notKept.contains(strategyPublicId)) {
       state = AsyncError(
         StrategyNotKeptOffline(strategyPublicId),
@@ -297,8 +331,10 @@ void mainForShard(int shard, int shards) {
   late _HeldPost posts;
   late _HeldPages pages;
   late _LandingCaptures captures;
+  late Completer<bool> signOutEnds;
   late Directory disk;
   setUp(() async {
+    signOutEnds = Completer<bool>();
     disk = await openUnitHive();
     strategies = _HeldSaves();
     posts = _HeldPost();
@@ -311,6 +347,10 @@ void mainForShard(int shard, int shards) {
       remoteEditorSnapshotProvider.overrideWith(_ReadsItsHeader.new),
       communityRepositoryProvider.overrideWithValue(posts),
       authProvider.overrideWith(_SignedOut.new),
+      guardedSignOutRequestProvider.overrideWith(
+        (ref) => ref.watch(cloudSignOutRequestProvider),
+      ),
+      rawSignOutProvider.overrideWithValue(() => signOutEnds.future),
       strategyProvider.overrideWith(() => strategies),
       cloudWorkspaceOutcomeProvider
           .overrideWith((ref) => ref.watch(_cloudReady)),
@@ -1199,6 +1239,164 @@ void mainForShard(int shard, int shards) {
     expect(notIn.isActive, isFalse);
   }
 
+  _SignedOut auth() => container.read(authProvider.notifier) as _SignedOut;
+
+  void endSignOut({required bool signedOut}) {
+    if (signedOut) auth().sessionEnded();
+    signOutEnds.complete(signedOut);
+  }
+
+  Future<void> confirmSignOutInSettings(WidgetTester tester) async {
+    auth().signIn();
+    unawaited(showSettingsDialog(appNavigatorKey.currentContext!));
+    await settleWithDisk(tester);
+    await tester.tap(find.text('Profile').first);
+    await settleWithDisk(tester);
+    await tester.tap(find.byKey(const ValueKey('settings-sign-out')));
+    await settleWithDisk(tester);
+    await tester.tap(find.byKey(const ValueKey('sign-out-confirm')));
+    await settleWithDisk(tester);
+  }
+
+  for (final signedOut in [true, false]) {
+    testOnScreen(
+        'signing out of the account from Settings, '
+        '${signedOut ? 'done' : 'failed'}, leaves a local strategy in its '
+        'editor with its unsaved edit, which saves', (tester) async {
+      await tester.runAsync(() => _stored('local-a'));
+      await pumpLibraryWithEditors(tester, container);
+      await openWithAnEdit(tester, 'local-a');
+      await settleWithDisk(tester);
+      final editor = mouseNavigationRouteObserver.editorRoute!;
+
+      await confirmSignOutInSettings(tester);
+      expect(editor.isActive, isTrue);
+      endSignOut(signedOut: signedOut);
+      await settleWithDisk(tester);
+
+      expect(editor.isActive, isTrue);
+      expect(find.text('Sign out failed'),
+          signedOut ? findsNothing : findsOneWidget);
+      expect(container.read(strategySaveStateProvider).unsaved, isTrue);
+      await expectItsEditSaves(tester, 'local-a');
+      await leaveEditors(tester, container);
+    });
+
+    testOnScreen(
+        'a cloud editor closes when sign-out is confirmed, and a share link '
+        'followed before sign-out ${signedOut ? 'is done' : 'fails'} opens '
+        'only after that, and stays open', (tester) async {
+      await pumpLibraryWithEditors(tester, container);
+      viewThroughALink('cloud-open');
+      container.read(sharedStrategyToOpenProvider.notifier).state =
+          'cloud-open';
+      await untilOpen(tester, 'cloud-open');
+      await settleWithDisk(tester);
+
+      await confirmSignOutInSettings(tester);
+      expect(container.read(strategyProvider).isOpen, isFalse);
+      expect(find.byType(StrategyView, skipOffstage: false), findsNothing);
+
+      viewThroughALink('linked-cloud');
+      container.read(sharedStrategyToOpenProvider.notifier).state =
+          'linked-cloud';
+      await settleWithDisk(tester);
+      expect(container.read(strategyProvider).isOpen, isFalse);
+      expect(find.byType(StrategyView, skipOffstage: false), findsNothing);
+
+      endSignOut(signedOut: signedOut);
+      await untilOpen(tester, 'linked-cloud');
+      await settleWithDisk(tester);
+      expect(find.byType(StrategyView, skipOffstage: false), findsOneWidget);
+      await leaveEditors(tester, container);
+    });
+  }
+
+  for (final signsInAgain in [false, true]) {
+    testOnScreen(
+        'Settings opened after a cloud editor closed for a sign-out stays when '
+        'that ends${signsInAgain ? ' after signing in again, which is not '
+            'called a failed sign-out' : ''}', (tester) async {
+      await pumpLibraryWithEditors(tester, container);
+      viewThroughALink('cloud-open');
+      container.read(sharedStrategyToOpenProvider.notifier).state =
+          'cloud-open';
+      await untilOpen(tester, 'cloud-open');
+      await settleWithDisk(tester);
+      await confirmSignOutInSettings(tester);
+      auth().sessionEnded();
+      unawaited(showSettingsDialog(appNavigatorKey.currentContext!));
+      await settleWithDisk(tester);
+
+      if (signsInAgain) auth().signIn();
+      signOutEnds.complete(!signsInAgain);
+      await settleWithDisk(tester);
+
+      expect(find.byType(SettingsTab), findsOneWidget);
+      expect(find.text('Sign out failed'), findsNothing);
+      await leaveEditors(tester, container);
+    });
+  }
+
+  testOnScreen(
+      'a cloud strategy still being read when sign-out is confirmed never '
+      'opens', (tester) async {
+    await pumpLibraryWithEditors(tester, container);
+    viewThroughALink('slow-cloud');
+    final read = _ReadsItsHeader.held['slow-cloud'] = Completer<void>();
+    container.read(sharedStrategyToOpenProvider.notifier).state = 'slow-cloud';
+    await settleWithDisk(tester);
+
+    await confirmSignOutInSettings(tester);
+    read.complete();
+    await settleWithDisk(tester);
+    expect(container.read(strategyProvider).isOpen, isFalse);
+    endSignOut(signedOut: true);
+    await settleWithDisk(tester);
+
+    expect(container.read(strategyProvider).isOpen, isFalse);
+    expect(find.byType(StrategyView, skipOffstage: false), findsNothing);
+    await leaveEditors(tester, container);
+  });
+
+  testOnScreen(
+      'a cloud strategy still being read in the editor of a local one when '
+      'sign-out is confirmed never opens, and the local one stays and saves '
+      'edits', (tester) async {
+    await tester.runAsync(() => _stored('local-a'));
+    await pumpLibraryWithEditors(tester, container);
+    expect(
+      StrategyView.open(
+        appNavigatorKey.currentState!,
+        asked: strategies.askedByTheUserNow(),
+        initialStrategyId: 'local-a',
+        initialStrategyName: 'local-a',
+      ),
+      isA<Pushed>(),
+    );
+    await settleUntilOpen(tester, container, 'local-a');
+    final editor = mouseNavigationRouteObserver.editorRoute!;
+    viewThroughALink('slow-cloud');
+    final read = _ReadsItsHeader.held['slow-cloud'] = Completer<void>();
+    container.read(sharedStrategyToOpenProvider.notifier).state = 'slow-cloud';
+    await settleWithDisk(tester);
+    expect(container.read(strategyOpeningProvider)?.strategyId, 'slow-cloud');
+
+    await confirmSignOutInSettings(tester);
+    read.complete();
+    endSignOut(signedOut: true);
+    await settleWithDisk(tester);
+
+    expect(editor.isActive, isTrue);
+    container.read(agentProvider.notifier).addAgent(PlacedAgent(
+          id: 'placed-on-local-a',
+          type: AgentType.jett,
+          position: const Offset(500, 500),
+        ));
+    await expectItsEditSaves(tester, 'local-a');
+    await leaveEditors(tester, container);
+  });
+
   testOnScreen(
       'a share link that arrives before a pushed editor drew its first frame '
       'opens in an editor of its own, and the pushed one leaves',
@@ -1342,7 +1540,9 @@ void mainForShard(int shard, int shards) {
 
     expect(find.byType(StrategyView, skipOffstage: false), findsNothing);
     expect(
-      find.text('This strategy needs a connection the first time you open it.'),
+      find.text(
+        "This strategy isn't kept on this computer yet. Connect to open it.",
+      ),
       findsOneWidget,
     );
     expect(find.text('Could not load strategy.'), findsNothing);

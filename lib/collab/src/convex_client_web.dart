@@ -5,7 +5,8 @@ import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
 import 'package:icarus/collab/src/convex_client_types.dart';
-import 'package:icarus/collab/transport/convex_transport.dart' show ResultStamp;
+import 'package:icarus/collab/transport/convex_transport.dart'
+    show ResultStamp, reusingUnchanged;
 
 @JS('convex.ConvexClient')
 extension type _JsConvexClient._(JSObject _) implements JSObject {
@@ -24,20 +25,16 @@ extension type _JsConvexClient._(JSObject _) implements JSObject {
 
   /// The underlying sync client. The browser `ConvexClient` has `setAuth` but
   /// no `clearAuth`; clearing auth is only offered here.
-  external _JsBaseConvexClient get client;
+  external _JsBaseClient get client;
   external _JsConnectionState connectionState();
   external JSFunction subscribeToConnectionState(JSFunction callback);
   external void close();
 }
 
 @JS()
-extension type _JsBaseConvexClient._(JSObject _) implements JSObject {
-  external void clearAuth();
-}
-
-@JS()
 extension type _JsConnectionState._(JSObject _) implements JSObject {
   external bool get isWebSocketConnected;
+  external int get connectionCount;
 }
 
 @JS('BigInt')
@@ -65,13 +62,10 @@ extension type _JsReadableUint8Array._(JSObject _) implements JSObject {
 abstract class ConvexClient implements StampedValueSource {
   static ConvexClient? _instance;
 
-  static ConvexClient get instance {
-    final client = _instance;
-    if (client == null) {
-      throw StateError('ConvexClient has not been initialized.');
-    }
-    return client;
-  }
+  static ConvexClient? get instanceOrNull => _instance;
+
+  static ConvexClient get instance =>
+      _instance ?? (throw StateError('ConvexClient has not been initialized.'));
 
   static Future<void> initialize(ConvexConfig config) async {
     _instance = config.stamped
@@ -659,9 +653,15 @@ extension type _JsBaseClient._(JSObject _) implements JSObject {
   external bool hasLocalQueryResultByToken(String token);
   external void setAuth(JSFunction fetchToken, [JSFunction? onChange]);
   external void clearAuth();
+  external _JsWebSocketManager get webSocketManager;
   external _JsConnectionState connectionState();
   external JSFunction subscribeToConnectionState(JSFunction callback);
   external JSPromise<JSAny?> close();
+}
+
+@JS()
+extension type _JsWebSocketManager._(JSObject _) implements JSObject {
+  external void tryRestart();
 }
 
 @JS()
@@ -712,11 +712,6 @@ extension type _JsFunctionResult._(JSObject _) implements JSObject {
 extension type _JsTimestamp._(JSObject _) implements JSObject {
   external int get high;
   external int get low;
-}
-
-@JS()
-extension type _JsBaseConnectionState._(JSObject _) implements JSObject {
-  external int get connectionCount;
 }
 
 final class _Held {
@@ -832,8 +827,7 @@ final class _StampingWebClient extends ConvexClient {
   var _authGeneration = 0;
   var _disposed = false;
 
-  int get _connectionCount =>
-      _JsBaseConnectionState._(_base.connectionState()).connectionCount;
+  int get _connectionCount => _base.connectionState().connectionCount;
 
   void _applyTransition(_JsClientTransition transition) {
     final reflected = transition.reflectedMutations.toDart;
@@ -1072,11 +1066,12 @@ final class _StampingWebClient extends ConvexClient {
     if (queries.isEmpty) {
       throw ArgumentError.value(queries, 'queries', 'needs at least one query');
     }
+    final valuesOf = _valuesOfEach();
     late final ({void Function() cancel}) watch;
     watch = _watchGroup(queries, (results, stamp) {
       final StampedOutcome<List<Object?>> outcome;
       try {
-        outcome = _groupOutcome(results, stamp);
+        outcome = _groupOutcome(results, stamp, valuesOf);
       } catch (error, stackTrace) {
         watch.cancel();
         onBroken(error, stackTrace);
@@ -1102,19 +1097,18 @@ final class _StampingWebClient extends ConvexClient {
   StampedOutcome<List<Object?>> _groupOutcome(
     List<_JsFunctionResult> results,
     ResultStamp stamp,
+    List<Object?> Function(List<_JsFunctionResult> results) valuesOf,
   ) {
     for (final result in results) {
       if (!result.success) {
         return StampedFunctionError(_resultError(result), stamp);
       }
     }
-    return StampedAnswer(
-      List.unmodifiable([
-        for (final result in results) _fromJsConvex(result.value),
-      ]),
-      stamp,
-    );
+    return StampedAnswer(List.unmodifiable(valuesOf(results)), stamp);
   }
+
+  List<Object?> Function(List<_JsFunctionResult> results) _valuesOfEach() =>
+      reusingUnchanged((result, _) => _fromJsConvex(result.value));
 
   @override
   Future<Object?> queryValue(String name, Map<String, Object?> args) async {
@@ -1196,6 +1190,7 @@ final class _StampingWebClient extends ConvexClient {
     required void Function(List<Object?> values) onUpdate,
     required void Function(ConvexClientFunctionError error) onError,
   }) async {
+    final valuesOf = _valuesOfEach();
     final watch = _watchGroup(queries, (results, _) {
       for (final result in results) {
         if (!result.success) {
@@ -1203,9 +1198,7 @@ final class _StampingWebClient extends ConvexClient {
           return;
         }
       }
-      onUpdate(List.unmodifiable([
-        for (final result in results) _fromJsConvex(result.value),
-      ]));
+      onUpdate(List.unmodifiable(valuesOf(results)));
     });
     return _StampingHandle(watch.cancel);
   }
@@ -1259,7 +1252,10 @@ final class _StampingWebClient extends ConvexClient {
   }) async {
     final generation = ++_authGeneration;
     final tokenCallback = ((JSAny? _) {
-      return fetchToken().then<JSAny?>((token) => token?.toJS).toJS;
+      return fetchToken().then<JSAny?>((token) {
+        if (generation == _authGeneration) _base.webSocketManager.tryRestart();
+        return token?.toJS;
+      }).toJS;
     }).toJS;
     final zone = Zone.current;
     final authCallback = ((JSBoolean authenticated) {

@@ -13,7 +13,7 @@
 // - Cloud work that never settles, in waitSettled.
 // - Steps that fail.
 // The log ends with a SUMMARY line saying CLEAN or PROBLEMS; tool/drive/
-// run.ps1 reads it, since the app's exit code can't be trusted.
+// run.ps1 reads it beside the app's exit code.
 //
 // A step is one JSON object; the key that names it comes first. In any
 // string, "{run}" becomes this run's id (ICARUS_DRIVE_RUN), so names and
@@ -483,10 +483,15 @@ Object? _expand(Object? value) => switch (value) {
 
 Future<void> _checkItems() async {
   await _frames();
-  if (misplacedItems(appProviderContainer).isEmpty) return;
-  await Future<void>.delayed(const Duration(milliseconds: 300));
-  await _frames();
-  for (final line in misplacedItems(appProviderContainer)) {
+  final waited = Stopwatch()..start();
+  var misplaced = misplacedItems(appProviderContainer);
+  while (misplaced.isNotEmpty &&
+      SchedulerBinding.instance.hasScheduledFrame &&
+      waited.elapsed < const Duration(seconds: 2)) {
+    await _frames(1);
+    misplaced = misplacedItems(appProviderContainer);
+  }
+  for (final line in misplaced) {
     if (_misplaced.add(line)) _log('MISPLACED $line');
   }
 }

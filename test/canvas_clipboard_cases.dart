@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -26,6 +27,7 @@ import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
+import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 
@@ -425,6 +427,28 @@ void main() {
     expect(pasted.pictureId, isNot('img'));
     expect(pasted.id, pasted.pictureId);
     expect(pasted.caption, 'Smoke from here');
+  });
+
+  test(
+      'a paste whose pictures are still being read when another strategy '
+      'starts to open puts nothing down', () async {
+    final container = _container();
+    container.read(placedImageProvider.notifier).fromHive([_image()]);
+    container.read(canvasSelectionProvider.notifier).selectAll();
+    final read = Completer<Map<String, CopiedPicture?>>();
+    container
+        .read(canvasClipboardProvider.notifier)
+        .copySelection((_) => read.future);
+    File('${storage.path}/images/img.png').deleteSync();
+
+    final pasting = container.read(canvasClipboardProvider.notifier).paste();
+    container
+        .read(strategyOpeningProvider.notifier)
+        .begin('other-strategy', source: StrategySource.cloud);
+    read.complete(await _somePictures({'img': '.png'}));
+
+    expect(await pasting, PasteRefusal.pageChanged);
+    expect(container.read(placedImageProvider).images, hasLength(1));
   });
 
   test('an item with a very long imported id pastes under a plain id',

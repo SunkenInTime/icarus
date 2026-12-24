@@ -41236,6 +41236,12 @@
       "args": {
         "type": "object",
         "value": {
+          "includeNewestEditAt": {
+            "fieldType": {
+              "type": "boolean"
+            },
+            "optional": true
+          },
           "scope": {
             "fieldType": {
               "type": "union",
@@ -41378,6 +41384,12 @@
                 "type": "string"
               },
               "optional": false
+            },
+            "newestEditAt": {
+              "fieldType": {
+                "type": "number"
+              },
+              "optional": true
             },
             "parentFolderPublicId": {
               "fieldType": {

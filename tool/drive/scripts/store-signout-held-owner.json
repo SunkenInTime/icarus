@@ -47,7 +47,7 @@
   {"shot": "{out}/owner-3-leave-prompt.png"},
   {"tapText": "Leave anyway"},
   {"wait": 4},
-  {"waitText": "Sign out {run}: a teammate changed the same thing first", "seconds": 30},
+  {"waitText": "a teammate changed the same thing first", "seconds": 30},
   {"shot": "{out}/owner-4-banner.png"},
   {"signOut": true, "says": "1 saved change across 1 strategy is still waiting: Sign out {run}. The work remains on this device and resumes only when this same account signs in again.", "shot": "{out}/owner-5-sign-out.png"},
   {"wait": 4},
