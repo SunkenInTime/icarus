@@ -432,7 +432,8 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
         mediaQueueState.jobsForStrategy(ref.read(strategyProvider).strategyId);
     final hasPendingMediaJobs = mediaJobs.isNotEmpty;
     final ahead = owned.storeAheadOfServer;
-    final storeHoldsUnsent = ahead is! StoreMatchesServer;
+    final stopped = isStoppedHere(ahead);
+    final storeHoldsUnsent = ahead is! StoreMatchesServer && !stopped;
     final outboxError = !mediaQueueState.outboxIsReliable
         ? (mediaQueueState.durabilityError ??
             'Icarus could not confirm that media work is saved on this device.')
@@ -447,6 +448,7 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
         mediaJobs.any(
           (job) => !job.referenceDurable && shown.contains(job.assetPublicId),
         );
+    final losesEdits = stopped && unstaged;
     final hasUnreadableSavedWork = mediaQueueState.loadIssues.isNotEmpty;
     final canLeaveWithDurableWork = !unstaged &&
         mediaQueueState.durableLoaded &&
@@ -455,7 +457,7 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
             hasUnreadableSavedWork);
     if (leaveIfKept) {
       leaveIfKept = false;
-      if (canLeaveWithDurableWork) {
+      if (canLeaveWithDurableWork || losesEdits) {
         if (!context.mounted) return const Stay();
         return Leave(asked);
       }
@@ -469,29 +471,35 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
     }
     if (!context.mounted) return const Stay();
     final face = ref.read(storeSyncFaceProvider);
-    final held =
-        face is HeldForYou && ahead is StoreNeedsUser && canLeaveWithDurableWork;
+    final refused = ahead is StoreNeedsUser && !stopped;
+    final held = face is HeldForYou && refused && canLeaveWithDurableWork;
     final behind = face is ServerBehind && canLeaveWithDurableWork;
     final decision = await _showCloudSyncBlockedDialog(
       context,
       question,
-      title: held ? context.l10n.storeGuardHeldTitle : null,
+      title: held
+          ? context.l10n.storeGuardHeldTitle
+          : losesEdits
+              ? context.l10n.storeGuardStoppedHereTitle
+              : null,
       message: held
           ? context.l10n
               .storeGuardHeldLeave(storeSyncExplanation(context.l10n, face))
-          : behind
-              ? storeSyncExplanation(context.l10n, face)
-              : _cloudSyncBlockedMessage(
-                  l10n: context.l10n,
-                  isConnected: ref.read(convexConnectionSnapshotProvider),
-                  cloudError: outboxError,
-                  mediaErrorCount: saveState.mediaSyncErrorCount,
-                  canLeaveWithDurableWork: canLeaveWithDurableWork,
-                  hasUnreadableSavedWork: hasUnreadableSavedWork,
-                  hasRefusedWork: ahead is StoreNeedsUser,
-                ),
-      allowLeaveAnyway: canLeaveWithDurableWork,
-      offersRetrySync: !held && !(behind && kIsWeb),
+          : losesEdits
+              ? context.l10n.storeGuardStoppedHereLeave
+              : behind
+                  ? storeSyncExplanation(context.l10n, face)
+                  : _cloudSyncBlockedMessage(
+                      l10n: context.l10n,
+                      isConnected: ref.read(convexConnectionSnapshotProvider),
+                      cloudError: outboxError,
+                      mediaErrorCount: saveState.mediaSyncErrorCount,
+                      canLeaveWithDurableWork: canLeaveWithDurableWork,
+                      hasUnreadableSavedWork: hasUnreadableSavedWork,
+                      hasRefusedWork: refused,
+                    ),
+      allowLeaveAnyway: canLeaveWithDurableWork || losesEdits,
+      offersRetrySync: !held && !losesEdits && !(behind && kIsWeb),
       showRetryAuth: ref.read(authProvider).hasActiveAuthIncident,
     );
     if (!ref.context.mounted) return const Stay();
@@ -757,6 +765,12 @@ ShadDialogRoute<T> _dialogRoute<T>(
 }
 
 final _questions = <_ExitQuestion>[];
+
+bool asksAboutLeaving(Route<dynamic> route) =>
+    _questions.any((question) => switch (question._state) {
+          _Asking(:final dialog) => identical(dialog, route),
+          _Saving() || _Settled() => false,
+        });
 
 @useResult
 Future<LeaveAnswer> guardUnsavedStrategyExit({

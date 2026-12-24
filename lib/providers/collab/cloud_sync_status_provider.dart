@@ -91,8 +91,9 @@ class StoreAccountWork extends Notifier<List<StoreStrategyWork>> {
       LibraryStoreReady(:final store) => store,
       _ => null,
     };
+    if (store == null) return const [];
     final subject = ref.watch(authProvider.select((auth) => auth.user?.id));
-    if (store == null || subject == null || subject.isEmpty) return const [];
+    if (subject == null || subject.isEmpty) return const [];
     final account = Account(subject);
     var roles = const <String, StrategyRole>{};
     var closed = false;
@@ -155,7 +156,8 @@ class StoreAccountWork extends Notifier<List<StoreStrategyWork>> {
             case KeptInCloud(owner: OwnedBy(account: final owner)) ||
                 CloudUnverified(owner: OwnedBy(account: final owner))
             when owner == account)
-          if (storeAheadOfServerOf(summary.sync, SignedInAs(account))
+          if (stoppedHereIn(store, summary.publicId, SignedInAs(account)) ??
+                  storeAheadOfServerOf(summary.sync, SignedInAs(account))
               case final ahead
               when ahead is StoreSending || ahead is StoreNeedsUser)
             (strategyId: summary.publicId, name: summary.name, ahead: ahead),
@@ -179,7 +181,15 @@ final storeSyncFaceProvider = Provider<StoreSyncFace?>((ref) {
   final owned = ref.watch(
     strategySaveStateProvider.select((state) => state.storeOwned),
   );
-  if (owned == null) return null;
+  if (owned == null) {
+    final openId =
+        ref.watch(strategyProvider.select((state) => state.strategyId));
+    return [
+      for (final work in ref.watch(storeAccountWorkProvider))
+        if (work.strategyId == openId && isStoppedHere(work.ahead))
+          HeldForYou((work.ahead as StoreNeedsUser).held),
+    ].firstOrNull;
+  }
   return storeSyncFaceOf(ref.watch(storeSyncFactsProvider));
 });
 
@@ -213,7 +223,7 @@ final storeSyncFactsProvider = Provider<StoreSyncFacts>((ref) {
     typing: ref.watch(textDraftProvider.select((drafts) => drafts.isNotEmpty)),
     elsewhere: [
       for (final work in accountWork)
-        if (work.strategyId != openId) work.ahead,
+        if (work.strategyId != openId && !isStoppedHere(work.ahead)) work.ahead,
       if (opQueue.stillMoving.needsAttention)
         StoreNeedsUser(opQueue.stillMoving.workCount, {
           HeldFor.elsewhere: opQueue.stillMoving.workCount,

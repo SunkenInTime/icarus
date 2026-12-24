@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/const/agents.dart';
+import 'package:icarus/const/app_navigator.dart';
 import 'package:icarus/const/placed_classes.dart';
+import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/canvas_selection_provider.dart';
 import 'package:icarus/providers/caption_card_provider.dart';
@@ -15,6 +17,8 @@ import 'package:icarus/widgets/draggable_widgets/caption_menu.dart';
 import 'package:icarus/widgets/editor_operation_scope.dart';
 import 'package:icarus/widgets/global_shortcuts.dart';
 import 'package:icarus/providers/hovered_delete_target_provider.dart';
+import 'package:shadcn_ui/shadcn_ui.dart' show ShadApp;
+import 'package:toastification/toastification.dart' show ToastificationWrapper;
 
 class _TestStrategyProvider extends StrategyProvider {
   @override
@@ -74,10 +78,12 @@ Future<_Rig> _pump(
   bool canEdit = true,
   bool appShortcuts = false,
   bool sidebarField = false,
+  bool stopped = false,
 }) async {
   final container = ProviderContainer(overrides: [
     strategyProvider.overrideWith(_TestStrategyProvider.new),
     appPreferencesProvider.overrideWith(_Preferences.new),
+    if (stopped) strategyStoppedHereProvider.overrideWithValue(true),
     if (!canEdit)
       currentStrategyCapabilitiesProvider.overrideWithValue(
         StrategyCapabilities.fromCloudRole('viewer'),
@@ -116,7 +122,11 @@ Future<_Rig> _pump(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: MaterialApp(
+      child: ShadApp(
+        navigatorKey: appNavigatorKey,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => ToastificationWrapper(child: child!),
         home: shortcuts(
           Scaffold(
             body: CanvasItemRegistryScope(
@@ -178,6 +188,46 @@ EditableText _field(WidgetTester tester) =>
     tester.widget<EditableText>(find.byType(EditableText));
 
 void main() {
+  testWidgets(
+      'a note that can be neither saved nor copied stays on screen until the '
+      'copy works, and only then is it said to be on the clipboard',
+      (tester) async {
+    var clipboardBusy = true;
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method != 'Clipboard.setData') return null;
+        if (clipboardBusy) throw PlatformException(code: 'busy');
+        copied = (call.arguments as Map)['text'] as String;
+        return null;
+      },
+    );
+    addTearDown(() => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+    final rig = await _pump(tester, stopped: true);
+    await rig.write(tester);
+    await tester.enterText(find.byType(EditableText), 'hold until smoke');
+    await _ctrlEnter(tester);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('hold until smoke'), findsOneWidget);
+    expect(find.textContaining("It's on your clipboard"), findsNothing);
+
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('hold until smoke'), findsOneWidget);
+
+    clipboardBusy = false;
+    await tester.tap(find.text('Try again'));
+    for (var frame = 0; frame < 5; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(copied, 'hold until smoke');
+    expect(find.textContaining("It's on your clipboard"), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets(
       'Create caption opens the card with the cursor in it, even when the '
       'closing menu hands the keyboard back to the canvas', (tester) async {

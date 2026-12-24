@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/agents.dart';
+import 'package:icarus/const/app_navigator.dart';
 import 'package:icarus/const/caption_links.dart';
 import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/placed_classes.dart';
@@ -27,9 +28,11 @@ import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
 import 'package:icarus/widgets/canvas_selection_layer.dart';
 import 'package:icarus/widgets/caption_markers.dart';
+import 'package:icarus/widgets/dialogs/confirm_alert_dialog.dart';
 import 'package:icarus/widgets/draggable_widgets/caption_menu.dart';
 import 'package:icarus/widgets/editor_operation_scope.dart';
 import 'package:icarus/widgets/text_editing_shortcut_scope.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 String captionItemName(AppLocalizations l10n, PlacedWidget item) =>
@@ -355,11 +358,45 @@ void _save(ProviderContainer container, _Draft draft) {
   if (finishCaption(container, draft.id, draft.place, text)) return;
   // A teammate deleted the item, or its page went, while the note was being
   // written.
-  unawaited(Clipboard.setData(ClipboardData(text: text)));
-  Settings.showToast(
-    message: container.read(l10nProvider).captionCardItemGone,
-    backgroundColor: Settings.tacticalVioletTheme.destructive,
-  );
+  final l10n = container.read(l10nProvider);
+  unawaited(_handToClipboard(
+    l10n,
+    text,
+    copied: container.read(strategyStoppedHereProvider)
+        ? l10n.captionCardStoppedHere
+        : l10n.captionCardItemGone,
+  ));
+}
+
+Future<void> _handToClipboard(
+  AppLocalizations l10n,
+  String text, {
+  required String copied,
+}) async {
+  while (true) {
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+      Settings.showToast(
+        message: copied,
+        backgroundColor: Settings.tacticalVioletTheme.destructive,
+      );
+      return;
+    } on PlatformException {
+      final context = appNavigatorKey.currentContext;
+      if (context == null || !context.mounted) return;
+      final again = await showShadDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => ConfirmAlertDialog(
+          title: l10n.captionCardNotCopiedTitle,
+          content: l10n.captionCardNotCopiedBody(text),
+          confirmText: l10n.commonTryAgain,
+          cancelText: l10n.commonClose,
+        ),
+      );
+      if (again != true) return;
+    }
+  }
 }
 
 class _Draft {

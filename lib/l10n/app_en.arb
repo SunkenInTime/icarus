@@ -4905,6 +4905,10 @@
   "@shareMsgStrategyAdded": {
     "description": "Toast after a share link added a strategy to the user's library."
   },
+  "shareMsgOpensAfterDialog": "The shared strategy will open once you close this.",
+  "@shareMsgOpensAfterDialog": {
+    "description": "Toast when a share link was followed while a dialog is open over the editor."
+  },
   "shareMsgRedeemFailed": "Failed to redeem share link.",
   "@shareMsgRedeemFailed": {
     "description": "Toast when a share link could not be added to the library."
@@ -7710,6 +7714,42 @@
   "@startupReportNotCopied": {
     "description": "The copy button's label for a moment when the clipboard refused the report, for example because another program held it."
   },
+  "storeHeldStoppedHere": "this strategy stopped syncing on this computer",
+  "@storeHeldStoppedHere": {
+    "description": "Draft for Dara. Why the chip and the library card need attention: this computer's stored copy of the strategy doesn't add up, so Icarus neither sends, reads nor saves it here."
+  },
+  "storeHeldStoppedHereBody": "This strategy stopped syncing on this computer, so you can't edit it here. Saved changes that haven't reached the cloud are kept on this computer, but can't be sent. You can open the cloud version on another computer.",
+  "@storeHeldStoppedHereBody": {
+    "description": "Draft for Dara. Sync popover, and the toast when the strategy won't open: it stopped syncing here and may hold changes the cloud doesn't have."
+  },
+  "storeEditStoppedHere": "This strategy stopped syncing on this computer, so your latest changes weren't saved.",
+  "@storeEditStoppedHere": {
+    "description": "Draft for Dara. Toast when an edit made just as the strategy stopped syncing here could not be saved."
+  },
+  "storeGuardStoppedHereTitle": "Latest changes not saved",
+  "@storeGuardStoppedHereTitle": {
+    "description": "Draft for Dara. Title of the dialog when leaving a strategy that stopped syncing here with changes that are only on screen."
+  },
+  "storeGuardStoppedHereLeave": "This strategy stopped syncing on this computer, so your latest changes couldn't be saved. If you leave, you lose them.",
+  "@storeGuardStoppedHereLeave": {
+    "description": "Draft for Dara. Dialog body when leaving a strategy that stopped syncing here with changes that are only on screen."
+  },
+  "strategyBadgeStoppedSyncing": "Not syncing",
+  "@strategyBadgeStoppedSyncing": {
+    "description": "Draft for Dara. Small pill on the thumbnail of a cloud strategy that stopped syncing on this computer."
+  },
+  "strategyBadgeStoppedSyncingTooltip": "Stopped syncing on this computer",
+  "@strategyBadgeStoppedSyncingTooltip": {
+    "description": "Draft for Dara. Tooltip of the Not syncing pill."
+  },
+  "captionCardStoppedHere": "This strategy stopped syncing on this computer, so your note wasn't saved. It's on your clipboard.",
+  "@captionCardStoppedHere": {
+    "description": "Draft for Dara. Toast when a note was being written as the strategy stopped syncing on this computer. The note is copied to the clipboard."
+  },
+  "storeHeldStoppedHereDuplicate": "If nothing is waiting to be sent, you can also duplicate it in your library.",
+  "@storeHeldStoppedHereDuplicate": {
+    "description": "Draft for Dara. Sentence added after storeHeldStoppedHereBody for a player who can duplicate the strategy."
+  },
   "storeSyncServerBehindTitle": "Still waiting for the latest version",
   "@storeSyncServerBehindTitle": {
     "description": "Draft for Dara. Sync button tooltip and popover title when the server keeps answering from before work it already took, so nothing more is sent until it is asked again."
@@ -7729,6 +7769,19 @@
     "placeholders": {
       "count": {
         "type": "int"
+      }
+    }
+  },
+  "captionCardNotCopiedTitle": "Your note wasn't saved or copied",
+  "@captionCardNotCopiedTitle": {
+    "description": "Draft for Dara. Dialog title when a note could be neither saved nor copied to the clipboard."
+  },
+  "captionCardNotCopiedBody": "Icarus couldn't save this note or put it on your clipboard:\n\n{note}",
+  "@captionCardNotCopiedBody": {
+    "description": "Draft for Dara. Dialog body showing the note that could be neither saved nor copied, above Try again and Close.",
+    "placeholders": {
+      "note": {
+        "type": "String"
       }
     }
   }

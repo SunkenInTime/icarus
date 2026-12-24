@@ -106,6 +106,19 @@ class NeedsConnectionBadge extends StatelessWidget {
   }
 }
 
+class StoppedSyncingBadge extends StatelessWidget {
+  const StoppedSyncingBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return StrategyBadge(
+      icon: LucideIcons.cloudAlert,
+      label: context.l10n.strategyBadgeStoppedSyncing,
+      tooltip: context.l10n.strategyBadgeStoppedSyncingTooltip,
+    );
+  }
+}
+
 /// How opaque a strategy or folder is while it moves to the cloud: still
 /// readable, plainly not available.
 const double movingToCloudOpacity = 0.45;

@@ -731,7 +731,8 @@ void main() {
 
     testWidgets(
         'a link to a removed post that arrives while a dialog is open over '
-        'the editor closes that dialog with the editor', (tester) async {
+        'the editor leaves both alone until the dialog is closed, then leaves '
+        'nothing over the library', (tester) async {
       final strategies = _UnsavedStrategies();
       await pumpLibrary(tester, strategies);
       final (editor, _) = await openEditor(tester, strategies);
@@ -746,6 +747,12 @@ void main() {
       ProviderScope.containerOf(editor)
           .read(communityPostToOpenProvider.notifier)
           .state = const PostLinkArrived('gone');
+      await tester.pumpAndSettle();
+      expect(closed, isFalse);
+      expect(find.text('screenshot'), findsOneWidget);
+      expect(find.text('editor'), findsOneWidget);
+
+      appNavigatorKey.currentState!.pop();
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 10));
 
