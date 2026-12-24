@@ -14,6 +14,7 @@ import '../library_actions_cases.dart' as c_11;
 import '../library_entries_cases.dart' as c_12;
 import '../library_export_cloud_cases.dart' as c_13;
 import '../library_export_contents_cases.dart' as c_14;
+import '../shipped_library_backup_cases.dart' as c_22;
 import '../library_navigation_provider_cases.dart' as c_15;
 import '../library_under_editor_coordinates_cases.dart' as c_16;
 import '../library_workspace_provider_cases.dart' as c_17;
@@ -37,6 +38,7 @@ void main() {
   suiteGroup('library_entries', c_12.main);
   suiteGroup('library_export_cloud', c_13.main);
   suiteGroup('library_export_contents', c_14.main);
+  suiteGroup('shipped_library_backup', c_22.main);
   suiteGroup('library_navigation_provider', c_15.main);
   suiteGroup('library_under_editor_coordinates', c_16.main);
   suiteGroup('library_workspace_provider', c_17.main);
