@@ -15,6 +15,7 @@ import 'version.dart';
 
 part 'derivation.dart';
 part 'queue_types.dart';
+part 'result_fit.dart';
 
 final class QueueSession {
   const QueueSession({
@@ -935,98 +936,6 @@ Step _closeAttempt(_Edit edit, int attempt, AttemptOutcome outcome) {
   return edit.done();
 }
 
-enum ResultFit {
-  applies,
-  adopts,
-  listFirst,
-  same,
-  older,
-  differsFromList,
-  startedInAnotherLife,
-}
-
-ResultFit resultFit(Shown shown, ArrivedBase base, Arrival arrival) {
-  final held = shown.strategy?.life;
-  if (shown.fence case final fence? when arrival.order.isBefore(fence)) {
-    return ResultFit.startedInAnotherLife;
-  }
-  final taken = shown.takenFor(base);
-  if (taken case final taken? when arrival.order.isBefore(taken)) {
-    return ResultFit.older;
-  }
-  if (shown.owedBy(base) case final owed? when !owed.paidBy(arrival, base)) {
-    return ResultFit.older;
-  }
-  if (base case PageRead(:final page)) {
-    if (shown.leftAt[page.publicId] case final left?
-        when arrival.order.isBefore(left)) {
-      return ResultFit.older;
-    }
-  }
-  final againstList = _pageFitAgainstList(shown, base, arrival);
-  if (taken == arrival.order) {
-    return againstList == ResultFit.older ? ResultFit.older : ResultFit.same;
-  }
-  if (againstList case final fit?) return fit;
-  return switch (base) {
-    HeaderRead(:final strategy) => switch ((held, createdAtOf(strategy))) {
-      (_, final listed?) when listed == _refusedLife(shown.list) =>
-        ResultFit.older,
-      (_, final listed?) when (namedLifeOf(shown.list) ?? listed) > listed =>
-        ResultFit.older,
-      (final held?, final listed?)
-          when namedLifeOf(shown.list) != null && listed != held =>
-        ResultFit.adopts,
-      (final held?, final listed?) when listed > held => ResultFit.adopts,
-      (final held?, final listed?)
-          when listed < held && _refusedLife(shown.list) == held =>
-        ResultFit.adopts,
-      (final held?, final listed?) when listed < held => ResultFit.older,
-      _ => ResultFit.applies,
-    },
-    PageRead(:final page) => switch (shown.pages[page.publicId]) {
-      null when page is TrashedPage => ResultFit.applies,
-      null => ResultFit.listFirst,
-      final listed => switch ((listed.life, createdAtOf(page))) {
-        (final listed?, final read?) when read > listed => ResultFit.listFirst,
-        (final listed?, final read?) when read < listed => ResultFit.older,
-        _ => ResultFit.applies,
-      },
-    },
-    PageGone() || StrategyGone() => ResultFit.applies,
-  };
-}
-
-ResultFit? _pageFitAgainstList(Shown shown, ArrivedBase base, Arrival arrival) {
-  final (page, claim) = switch (base) {
-    PageRead(:final page) => (page.publicId, PageExistence.of(page)),
-    PageGone(:final pagePublicId) => (pagePublicId, PageExistence.absent),
-    HeaderRead() || StrategyGone() => (null, null),
-  };
-  if (page == null || shown.listTaken == null) return null;
-  final held = shown.existenceOf(page);
-  if (shown.listTaken == arrival.order) {
-    return held == claim ? null : ResultFit.differsFromList;
-  }
-  if (!shown.listIsNewerThan(arrival)) return null;
-  if (base is PageGone || held == PageExistence.absent) return ResultFit.older;
-  final heldLife = (shown.pages[page] ?? shown.trashed[page])!.life;
-  return heldLife == createdAtOf((base as PageRead).page)
-      ? ResultFit.applies
-      : ResultFit.older;
-}
-
-String? _subjectOf(ArrivedBase base) => switch (base) {
-  HeaderRead() || StrategyGone() => null,
-  PageRead(:final page) => page.publicId,
-  PageGone(:final pagePublicId) => pagePublicId,
-};
-
-int? _refusedLife(ReadState list) => switch (list) {
-  ReadOwed(:final unlessLife) || ReadRefused(:final unlessLife) => unlessLife,
-  NotReadThisSession() || ReadThisSession() => null,
-};
-
 bool _tookTrash(_Edit edit, ArrivedBase base, Arrival arrival) {
   if (base is! HeaderRead) return false;
   final life = createdAtOf(base.strategy);
@@ -1049,8 +958,14 @@ bool _tookTrash(_Edit edit, ArrivedBase base, Arrival arrival) {
   return changed || report != null;
 }
 
-Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
-  switch (resultFit(edit.shown, base, arrival)) {
+Step _arrived(_Edit edit, ArrivedBase result, Arrival arrival) {
+  final base = _contentOnlyBeforeItsList(edit, result);
+  switch (resultFit(
+    edit.shown,
+    base,
+    arrival,
+    deletedHere: _pagesDeletedHere(edit),
+  )) {
     case ResultFit.older:
       if (_tookTrash(edit, base, arrival)) return edit.done();
       return NotApplicable(edit.original, const OlderResult());
@@ -1077,8 +992,8 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
       return edit.done();
     case ResultFit.listFirst:
       edit.shown = edit.shown.owingListAlso(ResultAtOrAfter(arrival.order));
-      if (base case PageRead(:final page)) {
-        edit.effects.add(PageResultDeferred(page.publicId));
+      if (_subjectOf(base) case final page?) {
+        edit.effects.add(PageResultDeferred(page));
       }
       return edit.done();
     case ResultFit.adopts:
@@ -1109,6 +1024,9 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
   edit.decisions.addAll(taken.decisions);
   edit.effects.addAll(taken.differing.map(ReportSameOrderDiffers.new));
   edit.shown = taken.shown;
+  if (base case PageRead(rowAwaitsList: true)) {
+    edit.shown = edit.shown.owingListAlso(ResultAtOrAfter(arrival.order));
+  }
   _tookTrash(edit, base, arrival);
   final moved = _marksMoved(before, edit.shown);
   edit.change.lives.addAll(moved);

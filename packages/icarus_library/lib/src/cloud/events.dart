@@ -613,10 +613,20 @@ final class PageRead extends ArrivedBase {
     required List<ElementRow> elements,
     required List<LineupGroupRow> lineupGroups,
     Map<String, PictureAsset> pictures = const {},
+    this.rowAwaitsList = false,
   }) : elements = List.unmodifiable(elements),
        lineupGroups = List.unmodifiable(lineupGroups),
        pictures = Map.unmodifiable(pictures);
 
+  PageRead contentOnly() => PageRead(
+    page: page,
+    elements: elements,
+    lineupGroups: lineupGroups,
+    pictures: pictures,
+    rowAwaitsList: true,
+  );
+
+  final bool rowAwaitsList;
   final PageRow page;
   final List<ElementRow> elements;
   final List<LineupGroupRow> lineupGroups;

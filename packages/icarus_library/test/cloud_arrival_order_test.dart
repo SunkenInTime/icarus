@@ -511,15 +511,21 @@ final class Mark {
 }
 
 final class Reference {
-  Reference(ServerState first, this.held)
+  Reference(ServerState first, this.held, {this.renumbering})
     : listed = livePagesOf(first.rows),
       content = {
         for (final page in first.rows.pages)
           page.publicId: itemsOf(first.rows, page.publicId),
       },
       pageTakenAt = {for (final page in first.rows.pages) page.publicId: 0},
+      pageRows = {
+        for (final page in first.rows.pages) page.publicId: versionOfRow(page),
+      },
       pagesFreshSinceSession = livePagesOf(first.rows);
 
+  final OwnWork? renumbering;
+  int? renumberedAt;
+  final Map<String, Version?> pageRows;
   Set<String> listed;
   final Map<String, Items> content;
   final removedAt = <String, (int, int?)>{};
@@ -614,6 +620,7 @@ final class Reference {
       work.page,
       if (work.wrote != strategyRow) ?rowPage(work.wrote),
     };
+    if (work.changesList) renumberedAt = fact.revision;
     if (work.changesList) {
       if (!listReaches(mark)) listMark = mark.and(listMark);
       allPages = mark.and(allPages);
@@ -738,9 +745,11 @@ final class Reference {
       if (agrees || own == null || own < read.tick) {
         if (!claimed.contains(page)) {
           listed = {...listed}..remove(page);
+          pageRows.remove(page);
           _removeContent(page, read.tick);
         } else {
           listed = {...listed, page};
+          _takePageRow(read.state.rows.page(page)!);
         }
       } else if (!claimed.contains(page)) {
         count(
@@ -769,10 +778,29 @@ final class Reference {
       return;
     }
     pageTakenAt[page] = read.tick;
+    final row = read.state.rows.page(page)!;
+    if (_awaitsMyRenumbering && outranks(versionOfRow(row), pageRows[page])) {
+      _oweListFrom(read.tick);
+    } else if (!_listNewerThan(read.tick)) {
+      _takePageRow(row);
+    }
     _takeContent(page, itemsOf(read.state.rows, page), read.tick);
     pagesFreshSinceSession.add(page);
     goneByResult.remove(page);
     _pageSettles(read, page);
+  }
+
+  bool get _awaitsMyRenumbering =>
+      renumbering != null &&
+      switch (renumberedAt) {
+        final revision? => (heldStrategy ?? -1) < revision,
+        null => true,
+      };
+
+  void _takePageRow(PageRow row) {
+    if (!outranks(pageRows[row.publicId], versionOfRow(row))) {
+      pageRows[row.publicId] = versionOfRow(row);
+    }
   }
 
   void _oweListFrom(int tick) {
@@ -784,8 +812,16 @@ final class Reference {
     if (_olderThanPageTaken(page, read.tick)) return;
     if (_listNewerThan(read.tick)) return;
     if (listTakenAt == read.tick && listed.contains(page)) return;
+    if (renumbering?.op is PageDeleteOp &&
+        renumbering?.page == page &&
+        listed.contains(page) &&
+        _awaitsMyRenumbering) {
+      _oweListFrom(read.tick);
+      return;
+    }
     pageTakenAt[page] = read.tick;
     listed = {...listed}..remove(page);
+    pageRows.remove(page);
     _removeContent(page, read.tick);
     pagesFreshSinceSession.add(page);
     goneByResult.add(page);
@@ -1126,6 +1162,10 @@ void main() {
         final want = Reference(
           scenario.states.first,
           scenario.start.session.generation,
+          renumbering: switch (scenario.work) {
+            final work? when work.changesList => work,
+            _ => null,
+          },
         );
         final delivery = Delivery(scenario.start);
         for (final (at, fact) in order.indexed) {
@@ -1163,6 +1203,10 @@ void main() {
         final want = Reference(
           scenario.states.first,
           scenario.start.session.generation,
+          renumbering: switch (scenario.work) {
+            final work? when work.changesList => work,
+            _ => null,
+          },
         );
         final delivery = Delivery(scenario.start);
         for (final (at, fact) in order.indexed) {
