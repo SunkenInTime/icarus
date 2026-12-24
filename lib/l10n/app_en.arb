@@ -1645,6 +1645,10 @@
   "@syncButtonPageUnheardTooltip": {
     "description": "Tooltip of the cloud save button when the user's changes are on the server but the page on screen has not been getting live updates for a few seconds."
   },
+  "syncButtonStrategyUnheardTooltip": "Saved · this strategy may be out of date",
+  "@syncButtonStrategyUnheardTooltip": {
+    "description": "Tooltip of the cloud save button when the user's changes are on the server but the strategy's pages, page names, name, map and theme have not been getting live updates for a few seconds."
+  },
   "syncButtonEditingExplanation": "Finish editing or switch pages to send this change to the cloud.",
   "syncButtonSyncingOtherExplanation": "Saved changes from your cloud library are being sent in the background.",
   "@syncButtonSyncingOtherExplanation": {
