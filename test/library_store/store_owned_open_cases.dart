@@ -39,6 +39,7 @@ import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
+import 'package:icarus/providers/collab/cloud_media_cache_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
@@ -331,6 +332,19 @@ class _IdleMediaQueue extends CloudMediaUploadQueueNotifier {
       const CloudMediaUploadQueueState(jobs: [], isProcessing: false);
 }
 
+class _SlowImages extends CloudMediaCacheNotifier {
+  final downloaded = Completer<bool>();
+
+  @override
+  Future<bool> ensureAssetIdsCached({
+    required String strategyId,
+    required String strategyPublicId,
+    required Map<String, RemoteImageAsset> assetsById,
+    required Iterable<String> assetIds,
+  }) =>
+      downloaded.future;
+}
+
 class _Strategies extends StrategyProvider {
   @override
   Future<Directory> setStorageDirectory(String strategyID) async =>
@@ -391,6 +405,7 @@ final class _Editor {
     MemoryDurableStrategyOutboxStore? outboxStore,
     StrategyOpQueueNotifier Function()? oldOutbox,
     StateProvider<bool>? offline,
+    CloudMediaCacheNotifier? images,
   }) {
     TestWidgetsFlutterBinding.ensureInitialized();
     final server = _TwoStrategiesServer(world);
@@ -413,6 +428,7 @@ final class _Editor {
           .overrideWith(() => _Running(senderReady ? world.sender : null)),
       cloudMediaUploadQueueProvider.overrideWith(_IdleMediaQueue.new),
       cloudMediaAccountIdProvider.overrideWithValue(null),
+      if (images != null) cloudMediaCacheProvider.overrideWith(() => images),
       if (offline == null)
         cloudCopyScopeProvider.overrideWithValue(null)
       else ...[
@@ -1034,6 +1050,38 @@ void main() {
       world.settle(const Duration(seconds: 5));
       expect(filled(), containsAll(pages));
       expect(downloads(), before + 1);
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a connection that drops while the images still download, after every '
+      'page was filled, does not read the strategy whole again', () {
+    inWorld((world) {
+      final pages = [for (var n = 2; n < 7; n++) 'p$n'];
+      world.pagesOnServer(pages);
+      final offline = StateProvider<bool>((ref) => false);
+      final images = _SlowImages();
+      final editor = _Editor.over(world, offline: offline, images: images);
+      expect(editor.open(), isTrue);
+      world.settle(const Duration(seconds: 5));
+      expect(
+        world.cloud().queue.shown.content.keys,
+        containsAll([pageId, ...pages]),
+      );
+
+      world.connection = null;
+      editor.container.read(offline.notifier).state = true;
+      world.settle();
+      world.connection = 2;
+      editor.container.read(offline.notifier).state = false;
+      world.settle();
+      images.downloaded.complete(true);
+      world.settle(const Duration(seconds: 15));
+      expect(
+        editor.server.calls.where((call) => call.contains('getFullSnapshot')),
+        hasLength(1),
+      );
       editor.dispose();
     }, addStrategy: false);
   });

@@ -275,11 +275,7 @@ class StrategyCopyRefresher extends Notifier<void> {
           _queue.add(opened);
           _queued.add(opened);
         }
-        if (keeping == _Keeping.doneWithStrategy &&
-            _openedNotRead == strategyId &&
-            !_queued.contains(strategyId)) {
-          _openedNotRead = null;
-        }
+        if (keeping == _Keeping.doneWithStrategy) _openedWasRead(strategyId);
         if (_queue.isNotEmpty) await Future<void>.delayed(_backgroundPause);
       }
     } finally {
@@ -314,6 +310,9 @@ class StrategyCopyRefresher extends Notifier<void> {
         scope: scope,
         askedAt: askedAt,
         arrivedAt: arrivedAt,
+        contentWritten: () async {
+          if (await filling == StoreFill.ended) _openedWasRead(strategyId);
+        },
       );
       return switch (await filling) {
         StoreFill.ended => _Keeping.doneWithStrategy,
@@ -338,6 +337,12 @@ class StrategyCopyRefresher extends Notifier<void> {
       return error is TimeoutException && ref.read(_cloudReadyProvider)
           ? _Keeping.timedOutWhileConnected
           : _Keeping.cannotGoOn;
+    }
+  }
+
+  void _openedWasRead(String strategyId) {
+    if (_openedNotRead == strategyId && !_queued.contains(strategyId)) {
+      _openedNotRead = null;
     }
   }
 
@@ -418,6 +423,7 @@ class StrategyCopyRefresher extends Notifier<void> {
     required CloudCopyScope scope,
     required DateTime askedAt,
     required DateTime arrivedAt,
+    Future<void> Function()? contentWritten,
   }) async {
     final answer = snapshot.serverAnswer;
     if (answer == null || !_keepsCopies) return;
@@ -429,6 +435,7 @@ class StrategyCopyRefresher extends Notifier<void> {
       askedAt: askedAt,
       arrivedAt: arrivedAt,
     );
+    await contentWritten?.call();
     // Image files are only ever added here, never deleted. An image
     // still uploading has nothing to download yet.
     final images = {
