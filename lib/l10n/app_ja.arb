@@ -1613,5 +1613,13 @@
   "startupCopyReport": "レポートをコピー",
   "startupReportCopied": "コピーしました",
   "startupClose": "Icarusを閉じる",
-  "startupReportNotCopied": "コピーできませんでした"
+  "startupReportNotCopied": "コピーできませんでした",
+  "storeHeldStoppedHere": "この作戦はこのPCで同期が止まりました",
+  "storeHeldStoppedHereBody": "この作戦はこのPCで同期が止まったため、ここでは編集できません。クラウドに届いていない変更はこのPCに残りますが、Icarusから送信できません。クラウド版は別のPCで開けます。",
+  "storeHeldStoppedHereAllSentBody": "この作戦はこのPCで同期が止まったため、ここでは編集できません。保存した変更はクラウドにあります。作業を続けるには、ライブラリで複製するか、別のPCで開いてください。",
+  "storeEditStoppedHere": "この作戦はこのPCで同期が止まったため、最新の変更は保存されませんでした。変更は画面上にだけ残っています。",
+  "storeGuardStoppedHereTitle": "最新の変更は保存されていません",
+  "storeGuardStoppedHereLeave": "この作戦はこのPCで同期が止まったため、最新の変更を保存できませんでした。退出すると失われます。",
+  "strategyBadgeStoppedSyncing": "同期停止中",
+  "strategyBadgeStoppedSyncingTooltip": "このPCで同期が止まりました"
 }

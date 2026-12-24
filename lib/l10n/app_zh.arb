@@ -1613,5 +1613,13 @@
   "startupCopyReport": "复制报告",
   "startupReportCopied": "已复制报告",
   "startupClose": "关闭 Icarus",
-  "startupReportNotCopied": "无法复制，请重试"
+  "startupReportNotCopied": "无法复制，请重试",
+  "storeHeldStoppedHere": "此战术在这台电脑上已停止同步",
+  "storeHeldStoppedHereBody": "此战术在这台电脑上已停止同步，因此无法在这里编辑。尚未到达云端的更改会保留在这台电脑上，但 Icarus 无法发送。你可以在另一台电脑上打开云端版本。",
+  "storeHeldStoppedHereAllSentBody": "此战术在这台电脑上已停止同步，因此无法在这里编辑。你保存的更改已在云端。要继续编辑，请在资料库中复制它，或在另一台电脑上打开。",
+  "storeEditStoppedHere": "此战术在这台电脑上已停止同步，因此你最新的更改没有保存，只保留在屏幕上。",
+  "storeGuardStoppedHereTitle": "最新的更改没有保存",
+  "storeGuardStoppedHereLeave": "此战术在这台电脑上已停止同步，因此无法保存你最新的更改。离开后这些更改会丢失。",
+  "strategyBadgeStoppedSyncing": "未同步",
+  "strategyBadgeStoppedSyncingTooltip": "在这台电脑上已停止同步"
 }

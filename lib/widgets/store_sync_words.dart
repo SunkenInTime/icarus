@@ -1,10 +1,15 @@
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart'
+    show StoreStrategyWork;
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/store_sync_face.dart';
 import 'package:icarus/strategy/store_choices.dart' show HeldKind;
 
 String heldReasonWords(AppLocalizations l10n, HeldFor why) => switch (why) {
       HeldFor.notConfirmedHere => l10n.storeHeldNotConfirmed,
+      HeldFor.stoppedHere ||
+      HeldFor.stoppedHereAllSent =>
+        l10n.storeHeldStoppedHere,
       HeldFor.unreadable => l10n.storeHeldUnreadable,
       HeldFor.resultRefused => l10n.storeHeldResultRefused,
       HeldFor.upgradeRequired => l10n.storeHeldUpgrade,
@@ -35,6 +40,8 @@ String heldBody(
 }) =>
     switch (why) {
       HeldFor.notConfirmedHere => l10n.storeHeldNotConfirmedBody,
+      HeldFor.stoppedHere => l10n.storeHeldStoppedHereBody,
+      HeldFor.stoppedHereAllSent => l10n.storeHeldStoppedHereAllSentBody,
       HeldFor.unreadable => l10n.storeHeldUnreadableBody,
       HeldFor.resultRefused => l10n.storeHeldResultRefusedBody,
       HeldFor.upgradeRequired => l10n.storeHeldUpgradeBody,
@@ -85,3 +92,20 @@ String storeSyncExplanation(
             heldBody(l10n, why, count, offered: offered, givesUp: givesUp),
         ].join(l10n.commonSentenceSpace),
     };
+
+/// Why the strategy stopped syncing on this computer, in words, or null when
+/// it hasn't.
+String? stoppedHereWords(
+  AppLocalizations l10n,
+  List<StoreStrategyWork> work,
+  String? strategyId,
+) {
+  for (final work in work) {
+    if (work.strategyId != strategyId || !isStoppedHere(work.ahead)) continue;
+    return storeSyncExplanation(
+      l10n,
+      HeldForYou((work.ahead as StoreNeedsUser).held),
+    );
+  }
+  return null;
+}

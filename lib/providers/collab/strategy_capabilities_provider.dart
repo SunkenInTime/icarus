@@ -3,7 +3,9 @@ import 'package:icarus/collab/strategy_capabilities.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/strategy/canvas_shows.dart';
+import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
     show storeOwnedOpenProvider, viewOnlyBecauseProvider;
@@ -48,6 +50,14 @@ final class AccessGone extends OpenStrategyAccess {
   const AccessGone();
 }
 
+/// The store takes no edit of the open strategy any more, so one made now
+/// would be on screen only.
+final _stoppedHereProvider = Provider<bool>(
+  (ref) => ref.watch(strategySaveStateProvider.select(
+    (state) => isStoppedHere(state.storeOwned?.storeAheadOfServer),
+  )),
+);
+
 final openStrategyAccessProvider = Provider<OpenStrategyAccess>((ref) {
   final strategy = ref.watch(
     strategyProvider.select((value) => (value.source, value.strategyId)),
@@ -56,6 +66,7 @@ final openStrategyAccessProvider = Provider<OpenStrategyAccess>((ref) {
   if (ref.watch(strategyAccessLostProvider)) return const AccessGone();
   final header = ref.watch(remoteEditorSnapshotProvider).valueOrNull?.header;
   final role = header?.publicId == strategy.$2 ? header?.role : null;
+  if (ref.watch(_stoppedHereProvider)) return const ViewOnly();
   if (ref.watch(storeOwnedOpenProvider)) {
     final notRead = ref.watch(storePageNotReadProvider);
     return EditsThroughTheStore(
@@ -140,6 +151,7 @@ final isViewOnlyStrategyProvider = Provider<bool>((ref) {
   return source == StrategySource.cloud &&
       (ref.watch(lastKnownCloudRoleProvider) == 'viewer' ||
           ref.watch(strategyAccessLostProvider) ||
+          ref.watch(_stoppedHereProvider) ||
           ref.watch(viewOnlyBecauseProvider) != null);
 });
 

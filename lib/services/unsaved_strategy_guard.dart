@@ -430,7 +430,10 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
         mediaQueueState.jobsForStrategy(ref.read(strategyProvider).strategyId);
     final hasPendingMediaJobs = mediaJobs.isNotEmpty;
     final ahead = owned.storeAheadOfServer;
-    final storeHoldsUnsent = ahead is! StoreMatchesServer;
+    final stopped = isStoppedHere(ahead);
+    final storeHoldsUnsent = ahead is! StoreMatchesServer &&
+        !(ahead is StoreNeedsUser &&
+            ahead.leading == HeldFor.stoppedHereAllSent);
     final outboxError = !mediaQueueState.outboxIsReliable
         ? (mediaQueueState.durabilityError ??
             'Icarus could not confirm that media work is saved on this device.')
@@ -453,7 +456,7 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
             hasUnreadableSavedWork);
     if (leaveIfKept) {
       leaveIfKept = false;
-      if (canLeaveWithDurableWork) {
+      if (canLeaveWithDurableWork || stopped) {
         if (!context.mounted) return const Stay();
         return Leave(asked);
       }
@@ -472,21 +475,27 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
     final decision = await _showCloudSyncBlockedDialog(
       context,
       question,
-      title: held ? context.l10n.storeGuardHeldTitle : null,
+      title: held
+          ? context.l10n.storeGuardHeldTitle
+          : stopped
+              ? context.l10n.storeGuardStoppedHereTitle
+              : null,
       message: held
           ? context.l10n
               .storeGuardHeldLeave(storeSyncExplanation(context.l10n, face))
-          : _cloudSyncBlockedMessage(
-              l10n: context.l10n,
-              isConnected: ref.read(convexConnectionSnapshotProvider),
-              cloudError: outboxError,
-              mediaErrorCount: saveState.mediaSyncErrorCount,
-              canLeaveWithDurableWork: canLeaveWithDurableWork,
-              hasUnreadableSavedWork: hasUnreadableSavedWork,
-              hasRefusedWork: ahead is StoreNeedsUser,
-            ),
-      allowLeaveAnyway: canLeaveWithDurableWork,
-      offersRetrySync: !held,
+          : stopped
+              ? context.l10n.storeGuardStoppedHereLeave
+              : _cloudSyncBlockedMessage(
+                  l10n: context.l10n,
+                  isConnected: ref.read(convexConnectionSnapshotProvider),
+                  cloudError: outboxError,
+                  mediaErrorCount: saveState.mediaSyncErrorCount,
+                  canLeaveWithDurableWork: canLeaveWithDurableWork,
+                  hasUnreadableSavedWork: hasUnreadableSavedWork,
+                  hasRefusedWork: ahead is StoreNeedsUser,
+                ),
+      allowLeaveAnyway: canLeaveWithDurableWork || stopped,
+      offersRetrySync: !held && !stopped,
       showRetryAuth: ref.read(authProvider).hasActiveAuthIncident,
     );
     if (!ref.context.mounted) return const Stay();

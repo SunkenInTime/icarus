@@ -155,7 +155,8 @@ class StoreAccountWork extends Notifier<List<StoreStrategyWork>> {
             case KeptInCloud(owner: OwnedBy(account: final owner)) ||
                 CloudUnverified(owner: OwnedBy(account: final owner))
             when owner == account)
-          if (storeAheadOfServerOf(summary.sync, SignedInAs(account))
+          if (stoppedHereIn(store, summary.publicId, SignedInAs(account)) ??
+                  storeAheadOfServerOf(summary.sync, SignedInAs(account))
               case final ahead
               when ahead is StoreSending || ahead is StoreNeedsUser)
             (strategyId: summary.publicId, name: summary.name, ahead: ahead),

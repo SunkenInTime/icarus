@@ -1095,6 +1095,33 @@ void main() {
       });
 
       testWidgets(
+          'a strategy that stopped syncing here with nothing left to send is '
+          'left at once', (tester) async {
+        final guard = await leaving(
+          tester,
+          ahead: StoreNeedsUser(0, const {HeldFor.stoppedHereAllSent: 0}),
+        );
+        expect(find.text('Leave anyway'), findsNothing);
+        expect(await guard, isTrue);
+      });
+
+      testWidgets(
+          'an edit made as the strategy stopped syncing here is said to be '
+          'lost on leaving, and does not trap the player', (tester) async {
+        final guard = await leaving(
+          tester,
+          ahead: StoreNeedsUser(0, const {HeldFor.stoppedHereAllSent: 0}),
+          canvasAhead: true,
+        );
+        expect(
+            find.textContaining('If you leave, you lose them'), findsOneWidget);
+        expect(find.text('Retry sync'), findsNothing);
+        await tester.tap(find.text('Leave anyway'));
+        await tester.pumpAndSettle();
+        expect(await guard, isTrue);
+      });
+
+      testWidgets(
           'a canvas the store does not hold yet cannot leave anyway, and is '
           'handed over first', (tester) async {
         final guard = await leaving(

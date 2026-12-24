@@ -51,6 +51,7 @@ import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
+import 'package:icarus/strategy/open_seen.dart' show Changed;
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/store_sync_face.dart';
 import 'package:icarus/strategy/strategy_page_source.dart';
@@ -76,7 +77,8 @@ import 'package:icarus_library/icarus_library.dart'
         Standing,
         StorageExisted,
         StrategyRowSet,
-        standingOf;
+        standingOf,
+        strategyArea;
 import 'package:icarus_library/icarus_library.dart' as store
     show
         PendingOp,
@@ -2597,6 +2599,121 @@ void main() {
         expectHandedOver(editor, world, opens);
         editor.dispose();
       }, addStrategy: false);
+    });
+  });
+
+  group('a strategy whose stored rows disagree with its queue', () {
+    void withADamagedFirstPage(
+        void Function(World world, _Editor editor, MemoryStorage disk) body) {
+      final storage = MemoryStorage();
+      final server = FakeServer();
+      inWorld((world) {
+        world.secondPageOnServer();
+        world.sender.adopt(strategyId);
+        world.settle();
+        world
+          ..show(pageId)
+          ..show(secondPage().page.publicId);
+      }, storage: storage, server: server, addStrategy: false);
+      final contents = {
+        for (final MapEntry(:key, :value) in storage.contents.entries)
+          key: {...value},
+      };
+      final rows = contents[strategyArea(strategyId)]!;
+      rows[rows.keys.firstWhere((key) => key.contains('/e/'))] =
+          '{"broken":true}';
+      final disk = MemoryStorage(contents);
+      inWorld((world) {
+        final editor = _Editor.over(world, libraryReady: true);
+        world.openInEditor(strategyId);
+        Object? opened;
+        editor.strategies
+            .openCloud(
+              strategyId,
+              pageId: secondPage().page.publicId,
+              asked: editor.strategies.askedByTheUserNow(),
+            )
+            .then((change) => opened = change);
+        world.settle(const Duration(seconds: 2));
+        expect(opened, isA<Changed>());
+        expect(
+          editor.container
+              .read(currentStrategyCapabilitiesProvider)
+              .canEditPages,
+          isTrue,
+        );
+        body(world, editor, disk);
+        editor.dispose();
+      }, storage: disk, server: server, addStrategy: false);
+    }
+
+    void expectStopped(_Editor editor, HeldForYou face) {
+      expect(editor.container.read(storeSyncFaceProvider), face);
+      expect(
+        editor.container.read(currentStrategyCapabilitiesProvider).canEditPages,
+        isFalse,
+      );
+      expect(editor.container.read(isViewOnlyStrategyProvider), isTrue);
+      expect(
+        [
+          for (final work in editor.container.read(storeAccountWorkProvider))
+            if (isStoppedHere(work.ahead)) work.strategyId,
+        ],
+        [strategyId],
+      );
+    }
+
+    test(
+        'says it stopped syncing here, on the chip and in the library, takes '
+        'no more edits, and says so again when it won\'t reopen', () {
+      withADamagedFirstPage((world, editor, disk) {
+        editor.switchTo(pageId);
+        final face = HeldForYou(const {HeldFor.stoppedHereAllSent: 0});
+        expectStopped(editor, face);
+        editor.close();
+        expect(editor.open, throwsStateError);
+        expect(
+          stoppedHereWords(
+            lookupAppLocalizations(const Locale('en')),
+            editor.container.read(storeAccountWorkProvider),
+            strategyId,
+          ),
+          contains('stopped syncing on this computer'),
+        );
+      });
+    });
+
+    test('keeps the change that was never sent, and says one may be waiting',
+        () {
+      withADamagedFirstPage((world, editor, disk) {
+        world.sender.hold('the add waits');
+        world.commit([
+          store.ElementAddOp(
+            opId: 'never-sent',
+            elementPublicId: 'agent-never-sent',
+            pagePublicId: 'p2',
+            payload: ElementPayload(
+              kind: ElementKind.agent,
+              payloadVersion: 1,
+              data: {'id': 'agent-never-sent'},
+            ),
+            sortIndex: 0,
+          ),
+        ]);
+        world.settle();
+        final kept = disk.contents[strategyArea(strategyId)]!.keys
+            .where((key) => key.startsWith('pending/'))
+            .toList();
+        expect(kept, hasLength(1));
+        editor.switchTo(pageId);
+        world.sender.release();
+        world.settle(const Duration(minutes: 5));
+        expectStopped(editor, HeldForYou(const {HeldFor.stoppedHere: 1}));
+        expect(
+          disk.contents[strategyArea(strategyId)]!.keys,
+          containsAll(kept),
+        );
+      });
     });
   });
 }

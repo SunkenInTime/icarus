@@ -13,6 +13,8 @@ import 'package:icarus/const/routes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/interactive_map.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/widgets/store_sync_words.dart';
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/agent_filter_provider.dart';
 import 'package:icarus/providers/collab/unshown_cloud_content_provider.dart';
 import 'package:toastification/toastification.dart';
@@ -398,6 +400,13 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
       final notKept = source == StrategySource.cloud &&
           ref.read(remoteEditorSnapshotProvider).error
               is StrategyNotKeptOffline;
+      final stoppedHere = source == StrategySource.cloud
+          ? stoppedHereWords(
+              context.l10n,
+              ref.read(storeAccountWorkProvider),
+              strategyId,
+            )
+          : null;
       final strategies = ref.read(strategyProvider.notifier);
       switch (strategies.closeAfterFailedOpen(asked: widget.asked)) {
         case Changed():
@@ -413,7 +422,7 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
             ? context.l10n.syncStatusStrategyNeedsConnection
             : notRead && source == StrategySource.local
                 ? localOpenFailedMessage(context.l10n, ref, strategyId)
-                : context.l10n.strategyViewLoadFailed,
+                : stoppedHere ?? context.l10n.strategyViewLoadFailed,
         backgroundColor: notKept
             ? Settings.tacticalVioletTheme.secondary
             : Settings.tacticalVioletTheme.destructive,

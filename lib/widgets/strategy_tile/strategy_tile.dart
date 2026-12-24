@@ -9,6 +9,7 @@ import 'package:icarus/const/form_factor.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/community_provider.dart';
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/collab/move_to_cloud_provider.dart';
 import 'package:icarus/services/cloud_needs_connection.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
@@ -16,6 +17,7 @@ import 'package:icarus/providers/collab/strategy_copy_provider.dart';
 import 'package:icarus/providers/pinned_items_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/services/cloud_strategy_export.dart';
+import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_import_export.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy_view.dart';
@@ -208,6 +210,9 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
     // Moving to the cloud, it can't be opened, changed or moved elsewhere.
     final isMoving = !_isCloud &&
         ref.watch(movingToCloudProvider.select((ids) => ids.contains(id)));
+    final stoppedSyncing = _isCloud &&
+        ref.watch(storeAccountWorkProvider.select((work) => work.any(
+            (work) => work.strategyId == id && isStoppedHere(work.ahead))));
     final needsConnection = _needsConnection;
     final isPosted = _canShare &&
         ref.watch(
@@ -350,16 +355,19 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
                                           borderRadius: strategyTileInnerRadius,
                                           overlay: isMoving
                                               ? const MovingToCloudBadge()
-                                              : needsConnection
-                                                  ? const NeedsConnectionBadge()
-                                                  : widget.showDeviceBadge
-                                                      ? const DeviceOnlyBadge()
-                                                      : viewData.sharedBadge ??
-                                                          (isPosted
-                                                              ? const CommunityPostedBadge()
-                                                              : isCommunityCopy
-                                                                  ? const CommunityCopyBadge()
-                                                                  : null),
+                                              : stoppedSyncing
+                                                  ? const StoppedSyncingBadge()
+                                                  : needsConnection
+                                                      ? const NeedsConnectionBadge()
+                                                      : widget.showDeviceBadge
+                                                          ? const DeviceOnlyBadge()
+                                                          : viewData
+                                                                  .sharedBadge ??
+                                                              (isPosted
+                                                                  ? const CommunityPostedBadge()
+                                                                  : isCommunityCopy
+                                                                      ? const CommunityCopyBadge()
+                                                                      : null),
                                         ),
                                       ),
                                       const SizedBox(height: 10),

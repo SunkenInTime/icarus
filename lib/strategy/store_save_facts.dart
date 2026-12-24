@@ -31,6 +31,8 @@ final class StoreSending extends StoreAheadOfServer {
 
 enum HeldFor {
   notConfirmedHere,
+  stoppedHere,
+  stoppedHereAllSent,
   unreadable,
   resultRefused,
   upgradeRequired,
@@ -221,6 +223,30 @@ StoreAheadOfServer storeAheadOfServerIn(
   return const StoreUnverified();
 }
 
+/// The strategy, when the store refuses it for the rest of the run because its
+/// rows and its queue disagree. Nothing is sent, read or saved for it, and the
+/// changes it had left to send stay on disk.
+StoreNeedsUser? stoppedHereIn(
+  LibraryStore store,
+  String strategyPublicId,
+  SignedIn signedIn,
+) {
+  if (!store.refusedStrategies.containsKey(strategyPublicId)) return null;
+  return switch (storeAheadOfServerIn(store, strategyPublicId, signedIn)) {
+    StoreMatchesServer() =>
+      StoreNeedsUser(0, const {HeldFor.stoppedHereAllSent: 0}),
+    StoreSending(:final ops) ||
+    StoreNeedsUser(:final ops) =>
+      StoreNeedsUser(ops, {HeldFor.stoppedHere: ops}),
+    StoreUnverified() => StoreNeedsUser(0, const {HeldFor.stoppedHere: 0}),
+  };
+}
+
+bool isStoppedHere(StoreAheadOfServer? ahead) =>
+    ahead is StoreNeedsUser &&
+    (ahead.held.containsKey(HeldFor.stoppedHere) ||
+        ahead.held.containsKey(HeldFor.stoppedHereAllSent));
+
 bool storeChangeTouches(StoreChange change, String strategyPublicId) =>
     switch (change) {
       StrategyEdited(:final summary) ||
@@ -243,7 +269,10 @@ StreamSubscription<StoreChange> feedStoreAheadOfServer(
   SignedIn signedIn,
   void Function(StoreAheadOfServer ahead) note,
 ) {
-  note(storeAheadOfServerIn(store, strategyPublicId, signedIn));
+  StoreAheadOfServer now() =>
+      stoppedHereIn(store, strategyPublicId, signedIn) ??
+      storeAheadOfServerIn(store, strategyPublicId, signedIn);
+  note(now());
   return store.changes.listen((change) {
     switch (change) {
       case StrategyEdited(:final summary) || StrategyRefreshed(:final summary)
@@ -257,7 +286,7 @@ StreamSubscription<StoreChange> feedStoreAheadOfServer(
         }
       case StrategyRefused(strategyPublicId: final refused)
           when refused == strategyPublicId:
-        note(const StoreUnverified());
+        note(now());
       case StrategyEdited() ||
             StrategyRefreshed() ||
             StrategyRefused() ||
