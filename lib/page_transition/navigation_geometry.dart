@@ -36,14 +36,13 @@ class NavigationGeometry {
   }) =>
       _buildSteps(data, projectUv).last!;
 
-  /// [NavigationGeometry.fromJson] for the UI thread: it lets the event loop
-  /// run every few milliseconds, because a large map takes hundreds.
-  static Future<NavigationGeometry> fromJsonInSlices(Map<String, dynamic> data,
+  static Future<NavigationGeometry> fromJsonYieldingToFrames(
+      Map<String, dynamic> data,
       {required Offset Function(Offset) projectUv}) async {
     NavigationGeometry? geometry;
     final slice = Stopwatch()..start();
-    for (final built in _buildSteps(data, projectUv)) {
-      geometry = built;
+    for (final finished in _buildSteps(data, projectUv)) {
+      geometry = finished;
       if (slice.elapsedMilliseconds >= _sliceMilliseconds) {
         await Future<void>.delayed(Duration.zero);
         slice.reset();
@@ -55,7 +54,6 @@ class NavigationGeometry {
   static const _sliceMilliseconds = 8;
   static const _itemsPerStep = 512;
 
-  /// Null after each short step, then the finished geometry.
   static Iterable<NavigationGeometry?> _buildSteps(
       Map<String, dynamic> data, Offset Function(Offset) projectUv) sync* {
     if (data['schemaVersion'] != 1) {
@@ -180,8 +178,6 @@ class NavigationGeometry {
       floorTriangles = [];
       for (var i = 0; i < floorIndices.length; i += 4) {
         if (i % (4 * _itemsPerStep) == 0) yield null;
-        // Not sublist: on the worker's typed array that allocates another typed
-        // array per triangle, which is slow in the browser.
         final indices = [
           floorIndices[i + 1],
           floorIndices[i + 2],

@@ -8,7 +8,6 @@ import 'vision_world_gzip.dart';
 Future<Map<String, dynamic>> decodeSightlineModelOffThread(Uint8List gzip) =>
     platform.decodeModelOffThread(gzip, meshKey: 'ground');
 
-/// The movement mesh, whose bulk is the detailed floor.
 Future<Map<String, dynamic>> decodeNavigationOffThread(Uint8List gzip) =>
     platform.decodeModelOffThread(gzip, meshKey: 'floorMesh');
 

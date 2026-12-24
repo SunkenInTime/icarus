@@ -55,7 +55,7 @@ Future<NavigationGeometryMap> loadNavigationGeometry(MapValue map,
   );
   return kIsWeb
       ? _buildNavigation(source, await decodeNavigationOffThread(data),
-          NavigationGeometry.fromJsonInSlices)
+          NavigationGeometry.fromJsonYieldingToFrames)
       : compute(_decodeNavigation, source);
 }
 
