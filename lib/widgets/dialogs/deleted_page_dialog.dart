@@ -9,6 +9,11 @@ import 'package:icarus/strategy/store_page_structure.dart'
     show storePageStructureProvider;
 import 'package:icarus/strategy/strategy_page_source.dart'
     show storeOwnedOpenProvider;
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart'
+    show strategyStoppedHereProvider;
+import 'package:icarus/providers/interaction_state_provider.dart';
+import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/strategy/open_seen.dart' show Changed, GaveWay;
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 /// Tells the user that the page on screen was deleted (by a teammate,
@@ -126,8 +131,25 @@ class _DeletedPageDialogState extends ConsumerState<DeletedPageDialog> {
     });
   }
 
+  void _leaveStopped() {
+    final navigator = Navigator.of(context);
+    final strategies = ref.read(strategyProvider.notifier);
+    _isLeaving = true;
+    final asked = strategies.askedByTheUserNow();
+    switch (strategies.closeStrategy(asked: asked)) {
+      case GaveWay():
+        break;
+      case Changed():
+        ref
+            .read(interactionStateProvider.notifier)
+            .update(InteractionState.navigation);
+        navigator.popUntil((route) => route.isFirst);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final stopped = ref.watch(strategyStoppedHereProvider);
     // Leaving the strategy resets the session; nothing is left to read.
     ref.listen(strategyPageSessionProvider.select((state) => state.deletedPage),
         (_, next) {
@@ -144,11 +166,13 @@ class _DeletedPageDialogState extends ConsumerState<DeletedPageDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            _isGone
-                ? l10n.deletedPageGone(name)
-                : l10n.deletedPageDescription(name),
+            stopped
+                ? l10n.storeGuardStoppedHereLeave
+                : _isGone
+                    ? l10n.deletedPageGone(name)
+                    : l10n.deletedPageDescription(name),
           ),
-          if (_error != null) ...[
+          if (_error != null && !stopped) ...[
             const SizedBox(height: 8),
             Text(
               _error!,
@@ -158,7 +182,12 @@ class _DeletedPageDialogState extends ConsumerState<DeletedPageDialog> {
         ],
       ),
       actions: [
-        if (_isGone)
+        if (stopped)
+          ShadButton(
+            onPressed: _leaveStopped,
+            child: Text(l10n.strategyAccessBackToLibrary),
+          )
+        else if (_isGone)
           ShadButton(
             onPressed: _isBusy ? null : _discard,
             child: Text(l10n.deletedPageDiscardChanges),

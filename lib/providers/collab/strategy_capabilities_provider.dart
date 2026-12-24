@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/collab/strategy_capabilities.dart';
+import 'package:icarus/providers/auth_provider.dart' show cloudOfflineProvider;
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
@@ -95,7 +96,8 @@ final openedMayDuplicateProvider = Provider.autoDispose.family<bool, String>(
   (ref, strategyId) {
     final header = ref.watch(remoteEditorSnapshotProvider).valueOrNull?.header;
     return header?.publicId == strategyId &&
-        StrategyCapabilities.fromCloudRole(header?.role).canDuplicateStrategy;
+        StrategyCapabilities.fromCloudRole(header?.role).canDuplicateStrategy &&
+        !ref.watch(cloudOfflineProvider);
   },
 );
 

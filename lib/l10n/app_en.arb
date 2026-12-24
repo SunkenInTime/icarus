@@ -7767,5 +7767,18 @@
         "type": "int"
       }
     }
+  },
+  "captionCardNotCopiedTitle": "Your note wasn't saved or copied",
+  "@captionCardNotCopiedTitle": {
+    "description": "Draft for Dara. Dialog title when a note could be neither saved nor copied to the clipboard."
+  },
+  "captionCardNotCopiedBody": "Icarus couldn't save this note or put it on your clipboard:\n\n{note}",
+  "@captionCardNotCopiedBody": {
+    "description": "Draft for Dara. Dialog body showing the note that could be neither saved nor copied, above Try again and Close.",
+    "placeholders": {
+      "note": {
+        "type": "String"
+      }
+    }
   }
 }
