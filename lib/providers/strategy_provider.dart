@@ -191,6 +191,10 @@ class StrategyProvider extends Notifier<StrategyState> {
 
   @override
   StrategyState build() {
+    ref.onDispose(() {
+      consumeScheduledCloudPageSync();
+      consumeScheduledCloudStrategySync();
+    });
     _registerPersistenceTrackingListeners();
     ref.listen(
       remoteEditorSnapshotProvider.select(
