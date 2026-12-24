@@ -109,6 +109,10 @@ class SvgHeightNativeCone {
   double get queryMicros => stats.queryMicros;
 }
 
+class _GeometryError extends ArgumentError {
+  _GeometryError(super.message);
+}
+
 /// An immutable SVG edge index with one context-owned native result buffer.
 /// Query calls are synchronous. Each call copies its points before returning.
 class SvgHeightNative implements Finalizable {
@@ -133,11 +137,12 @@ class SvgHeightNative implements Finalizable {
         (interiorSides != null && interiorSides.length != edgeCount) ||
         wallIds.length > 1 << 20 ||
         edgeCount > 1 << 19) {
-      throw ArgumentError('SVG native geometry exceeds its bounded capacity.');
+      throw _GeometryError(
+          'SVG native geometry exceeds its bounded capacity.');
     }
     final ids = List<String>.unmodifiable(wallIds);
     if (ids.any((id) => id.isEmpty) || ids.toSet().length != ids.length) {
-      throw ArgumentError('Wall IDs must be non-empty and unique.');
+      throw _GeometryError('Wall IDs must be non-empty and unique.');
     }
     for (var index = 0; index < edgeRecords.length; index += 5) {
       final ax = edgeRecords[index];
@@ -150,7 +155,7 @@ class SvgHeightNative implements Finalizable {
           wall < 0 ||
           wall >= ids.length ||
           wall.truncateToDouble() != wall) {
-        throw ArgumentError('Invalid SVG native edge.');
+        throw _GeometryError('Invalid SVG native edge.');
       }
     }
     final library =
@@ -219,13 +224,9 @@ class SvgHeightNative implements Finalizable {
           libraryPath: libraryPath);
     } on UnsupportedError {
       return null;
-    } on ArgumentError catch (error) {
-      final message = '$error';
-      if (message.contains('Invalid SVG native edge') ||
-          message.contains('Wall IDs') ||
-          message.contains('bounded capacity')) {
-        rethrow;
-      }
+    } on _GeometryError {
+      rethrow;
+    } on ArgumentError {
       return null;
     }
   }
