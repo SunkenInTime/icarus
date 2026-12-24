@@ -3635,8 +3635,8 @@ void main() {
   });
 
   test(
-      'a picture placed and deleted before its upload goes, once the delete '
-      'lands, loses its upload and the strategy is synced', () {
+      'a picture deleted before its upload goes keeps the upload over a '
+      'restart of the queue, so an undo brings back a whole picture', () {
     _mountToastOverlay();
     inWorld((world) {
       final editor = _Editor.over(world, pictures: true);
@@ -3655,12 +3655,27 @@ void main() {
       world.settle(const Duration(seconds: 30));
       expect(editor.serverElement(image), anyOf(isNull, isA<DeletedElement>()));
 
-      c
-          .read(cloudMediaUploadQueueProvider.notifier)
-          .recheckAfterDiscardedWork(strategyId);
+      c.invalidate(cloudMediaUploadQueueProvider);
+      c.read(cloudMediaUploadQueueProvider);
       world.settle(const Duration(seconds: 60));
-      expect(c.read(cloudMediaUploadQueueProvider).jobs, isEmpty);
-      expect(c.read(cloudSyncStatusProvider), CloudSyncStatus.synced);
+      c.read(actionProvider.notifier).undoAction();
+      world.settle(const Duration(seconds: 30));
+      expect(editor.serverElement(image), isA<LiveElement>());
+      expect(
+        [
+          for (final job in c.read(cloudMediaUploadQueueProvider).jobs)
+            job.assetPublicId,
+        ],
+        [image],
+      );
+      expect(
+        c.read(pendingMediaBytesProvider.notifier).bytesFor((
+          accountId: servedAccount.subject,
+          strategyPublicId: strategyId,
+          assetPublicId: image,
+        )),
+        isNotNull,
+      );
       editor.dispose();
     }, addStrategy: false);
   });

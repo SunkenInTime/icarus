@@ -174,17 +174,10 @@ class _FakeStrategyOpQueueNotifier extends StrategyOpQueueNotifier {
       );
 }
 
-class _RecordingMediaQueue extends CloudMediaUploadQueueNotifier {
-  final List<String> rechecked = [];
-
+class _IdleMediaQueue extends CloudMediaUploadQueueNotifier {
   @override
   CloudMediaUploadQueueState build() =>
       const CloudMediaUploadQueueState(jobs: [], isProcessing: false);
-
-  @override
-  Future<void> recheckAfterDiscardedWork(String strategyPublicId) async {
-    rechecked.add(strategyPublicId);
-  }
 }
 
 Future<void> _settle() async {
@@ -301,7 +294,6 @@ RemoteEditorSnapshot _editorSnapshot({
 Future<ProviderContainer> _cloudContainer({
   required _FakeRemoteEditorNotifier remote,
   required _FakeStrategyOpQueueNotifier queue,
-  _RecordingMediaQueue? mediaQueue,
   ConvexStrategyRepository? repository,
   List<Override> overrides = const [],
 }) async {
@@ -312,7 +304,7 @@ Future<ProviderContainer> _cloudContainer({
     cloudMediaAccountIdProvider.overrideWithValue('account-a'),
     cloudCopyScopeProvider.overrideWithValue(null),
     cloudMediaUploadQueueProvider
-        .overrideWith(() => mediaQueue ?? _RecordingMediaQueue()),
+        .overrideWith(_IdleMediaQueue.new),
     if (repository != null)
       convexStrategyRepositoryProvider.overrideWithValue(repository),
   ]);
