@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { ContinuedLineComment, MidLineComment, blocks, codeOnly, commentLineCount, isOurs, removeBlocks, scan } from "./comments.mjs";
+import { ContinuedLineComment, MidLineComment, blocks, codeOnly, isOurs, removeBlocks, scan } from "./comments.mjs";
 
 const texts = (source, language) => scan(source, language).map((comment) => comment.text);
 
@@ -38,7 +38,7 @@ test("tool directives and formatter guards are not counted", () => {
     `];`,
     `// A real comment.`,
   ].join("\n");
-  assert.equal(commentLineCount(source, "dart"), 1);
+  assert.equal(blocks(source, "dart").filter((block) => !block.directive).length, 1);
 });
 
 test("javascript regexes and templates hide comment markers", () => {
@@ -155,12 +155,12 @@ test("code equality keeps whitespace inside strings and drops it elsewhere", () 
   assert.notEqual(codeOnly("return x", "js"), codeOnly("returnx", "js"));
 });
 
-test("check sees new files before they are committed, and skips ignored ones", (t) => {
-  const repo = mkdtempSync(join(tmpdir(), "comments-check-"));
+test("list sees new files before they are committed, and skips ignored ones", (t) => {
+  const repo = mkdtempSync(join(tmpdir(), "comments-list-"));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   const run = (...args) => execFileSync("git", args, { cwd: repo, stdio: "ignore" });
-  const check = () =>
-    spawnSync(process.execPath, [fileURLToPath(new URL("./comments.mjs", import.meta.url)), "check"], {
+  const list = () =>
+    spawnSync(process.execPath, [fileURLToPath(new URL("./comments.mjs", import.meta.url)), "list"], {
       cwd: repo,
       encoding: "utf8",
     });
@@ -169,11 +169,10 @@ test("check sees new files before they are committed, and skips ignored ones", (
   writeFileSync(join(repo, "tracked.dart"), "final a = 1;\n");
   run("add", ".");
   writeFileSync(join(repo, "ignored.dart"), "// ignored by git\nfinal b = 2;\n");
-  assert.equal(check().status, 0);
+  assert.equal(list().stdout, "");
 
   writeFileSync(join(repo, "untracked.dart"), "// not committed yet\nfinal c = 3;\n");
-  const result = check();
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /^untracked\.dart: 1 comment lines, 0 allowed\.$/m);
-  assert.doesNotMatch(result.stderr, /ignored\.dart/);
+  const result = list();
+  assert.equal(result.status, 0);
+  assert.equal(JSON.parse(result.stdout).path, "untracked.dart");
 });
