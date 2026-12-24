@@ -1,8 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Pumps until every picture on screen is decoded and drawn. Decoding ends on
-/// the real clock, so one pump can leave a picture out of a capture.
 Future<void> untilPicturesDrawn(WidgetTester tester) async {
   final waited = Stopwatch()..start();
   while (true) {
