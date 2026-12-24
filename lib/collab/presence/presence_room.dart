@@ -293,30 +293,39 @@ class PresenceRoom {
     _retryTimer = Timer(Duration(seconds: seconds), () => unawaited(_join()));
   }
 
+  static const _renewRetryDelay = Duration(seconds: 30);
+
   void _scheduleRenewal(int generation, DateTime expiresAt) {
     // Halfway through the pass's life. The expiry is the server's clock, so
     // clamp it: a skewed local clock must neither spin nor let it lapse.
     final halfLife = expiresAt.difference(clock.now()) ~/ 2;
     final renewIn = halfLife < const Duration(seconds: 20)
         ? const Duration(seconds: 20)
-        : halfLife > const Duration(seconds: 60)
-            ? const Duration(seconds: 60)
+        : halfLife > const Duration(seconds: 150)
+            ? const Duration(seconds: 150)
             : halfLife;
     _renewTimer?.cancel();
     _renewTimer = Timer(renewIn, () async {
-      RoomPass? pass;
-      try {
-        pass = await _issuePass();
-      } catch (_) {
-        // Offline or access revoked. The room closes the socket when the
-        // current pass runs out; rejoining then decides which it was.
-        return;
-      }
-      if (generation != _generation || pass == null) return;
-      if (_send({'t': 'renew', 'pass': pass.pass})) {
-        _scheduleRenewal(generation, pass.expiresAt);
-      }
+      if (await _tryRenew(generation)) return;
+      if (generation != _generation) return;
+      _renewTimer = Timer(_renewRetryDelay, () => _tryRenew(generation));
     });
+  }
+
+  Future<bool> _tryRenew(int generation) async {
+    final RoomPass? pass;
+    try {
+      pass = await _issuePass();
+    } catch (_) {
+      // Offline or access revoked. The room closes the socket when the
+      // current pass runs out; rejoining then decides which it was.
+      return false;
+    }
+    if (generation != _generation || pass == null) return true;
+    if (_send({'t': 'renew', 'pass': pass.pass})) {
+      _scheduleRenewal(generation, pass.expiresAt);
+    }
+    return true;
   }
 
   bool _send(Object message) {
