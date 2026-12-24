@@ -2817,7 +2817,10 @@ void main() {
         editor.switchTo(pageId);
         expect(
           switchNotices.single,
-          contains('stopped syncing on this computer'),
+          allOf(
+            contains('stopped syncing on this computer'),
+            contains('duplicate it in your library'),
+          ),
         );
         final face = HeldForYou(const {HeldFor.stoppedHere: 0});
         expectStopped(editor, face);
