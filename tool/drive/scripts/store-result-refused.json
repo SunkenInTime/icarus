@@ -50,7 +50,7 @@
   {"shot": "{out}/6a-leave-dialog.png"},
   {"tapText": "Leave anyway", "optional": true},
   {"wait": 4},
-  {"waitText": "Refused {run}: Icarus couldn't take the latest update from the server", "seconds": 30},
+  {"waitText": "Icarus couldn't take the latest update from the server", "seconds": 30},
   {"shot": "{out}/6-library-banner.png"},
   {"tapText": "Refused {run}"},
   {"wait": 12},
