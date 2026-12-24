@@ -81,4 +81,18 @@ void main() {
     expect(model.client.queue.entries, isEmpty);
     expect(model.confirmedStrategy, isNotNull);
   });
+
+  test('a late answer to an edit the user has given up confirms no strategy '
+      'revision', () {
+    final model = addingAPage();
+    final (attempt, owner, ops, basis, _) = model.inFlight.single;
+    final answer = model.receive(owner, ops, basis)!.single;
+    final point = model.stampOfAnsweredBatch();
+    loseTheSend(model);
+    model.pass(serverRemembersAnswersFor);
+    model.apply(const UserUsedCloud('add'), 'user uses the cloud version');
+    expect(model.client.queue.entries, isEmpty);
+    model.apply(OpAnswered(attempt, answer, point: point), 'late answer');
+    expect(model.confirmedStrategy, isNull);
+  });
 }

@@ -123,14 +123,16 @@ final class Model {
     }
   }
 
-  ResultPoint stampOfReplay() {
-    if (stamps.applied == stamps.connection &&
+  ResultPoint stampOfAnsweredBatch() {
+    bool qualifies(ResultPoint point) =>
+        point.connection == stamps.connection && point.serverTime != null;
+    if (qualifies(stamps.current) &&
         identical(statesAt[(stamps.client, stamps.snapshot)], serverState)) {
       return stamps.answered;
     }
     while (true) {
       final point = stampOfState();
-      if (point.connection == stamps.connection) return point;
+      if (qualifies(point)) return point;
     }
   }
 
@@ -582,7 +584,9 @@ final class Model {
             :final life,
             replay: NoopReplay.appliedWhenFirstReceived,
           ),
-    ) when lastAdmitted && strategyOpsSent.contains(opId)) {
+    ) when lastAdmitted &&
+        stillHeld(before, opId) &&
+        strategyOpsSent.contains(opId)) {
       if (event.answer is NoopAnswer) {
         count('strategy-level answers replayed as applied when first sent');
       }
@@ -610,6 +614,11 @@ final class Model {
     }
     return result;
   }
+
+  bool stillHeld(CloudQueue queue, String opId) => switch (queue.entry(opId)) {
+    PendingOp(refusal: NotRefused()) => true,
+    _ => false,
+  };
 
   List<ArrivedBase> resultsFor(ResultSubject subject) {
     final rows = server.rows;
@@ -1861,9 +1870,7 @@ final class Model {
       return;
     }
     final answers = received;
-    final point = answers.any((answer) => answer is AppliedAnswer)
-        ? stampOfState()
-        : stampOfReplay();
+    final point = stampOfAnsweredBatch();
     if (roll == 9) {
       apply(
         TransportFailed(attempt, TransportFailure.timeout, at: clock),
