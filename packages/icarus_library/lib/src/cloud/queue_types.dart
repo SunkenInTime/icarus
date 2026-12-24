@@ -957,3 +957,7 @@ final class FromAnEndedSession extends Inapplicable {
   @override
   String toString() => 'FromAnEndedSession($session)';
 }
+
+bool leftItsPage(Iterable<LandedWork> landed, LandedWork work) =>
+    work.shownWithoutSinceAnswer &&
+    !landed.any((later) => later.overwrites(work));

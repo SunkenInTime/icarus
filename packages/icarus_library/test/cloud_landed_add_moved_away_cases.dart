@@ -297,6 +297,50 @@ void main() {
     );
   });
 
+  test('working alone, I move an item from page B to page A and back, and only '
+      'page A is read: my next edit of the item is made on the revision the '
+      'moves left it at, and lands after a read of page B without asking me '
+      'about someone else\'s change', () async {
+    final server = Server();
+    final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+    await addCloud(store, server.rows);
+    Future<void> commit(StrategyOp op) async => savedValue(
+      await store.commitAs(
+        testAccount,
+        strategyId,
+        op,
+        seen: await seenIn(store),
+      ),
+    );
+    Future<void> send() async {
+      final sent = await claimAll(store);
+      await recordAll(store, [
+        for (final op in sent.ops)
+          OpAnswered(sent.attempt, server.apply(clientId, op), point: tick()),
+      ]);
+    }
+
+    await commit(movePatch('there', elementId: 'e3', pageId: 'page-a'));
+    await send();
+    await commit(
+      movePatch('back', elementId: 'e3', expected: 2, pageId: 'page-b'),
+    );
+    await send();
+    await readServer(store, server.rows, pages: ['page-a']);
+    final drawn = pageOf(await store.readPage(strategyId, 'page-b')).elements
+        .whereType<LiveElement>()
+        .singleWhere((row) => row.publicId == 'e3');
+    expect(drawn.revision, 3);
+    await commit(
+      movePatch('next', elementId: 'e3', expected: drawn.revision, x: 70),
+    );
+    await readServer(store, server.rows, pages: ['page-b']);
+    expect((await syncOf(store)).views['next']!.state, isA<Waiting>());
+    await send();
+    expect((await syncOf(store)).queue.entries, isEmpty);
+    expect(server.landed('next'), isTrue);
+  });
+
   test('a read of page B taken before my add landed, arriving after the '
       'answer, does not take the item off page B', () async {
     final server = Server();
