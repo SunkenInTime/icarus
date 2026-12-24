@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/collab/convex_client.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
@@ -15,6 +16,7 @@ import 'package:icarus/library_store/live_results.dart';
 import 'package:icarus/library_store/held_reads.dart';
 import 'package:icarus/library_store/old_work_move.dart';
 import 'package:icarus/library_store/sender_store.dart';
+import 'package:icarus/library_store/stall_exits.dart';
 import 'package:icarus/library_store/store_sessions.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
@@ -333,6 +335,30 @@ class CloudSenderNotifier extends Notifier<CloudSender?> {
       signIns: auth.changes,
       signOuts: _signOuts,
     );
+  }
+}
+
+/// The user's retry: the sender asks again for what the strategy waits on,
+/// reconnecting at most once.
+final askServerAgainProvider = Provider<void Function(String strategyId)>(
+  (ref) => (strategyId) => ref.read(cloudSenderProvider)?.retryNow(strategyId),
+);
+
+/// The strategies whose watched page keeps answering from before work the
+/// server already took (see [StallExit.clockOnWatch]).
+final storeStuckOnClockProvider =
+    NotifierProvider<StoreStuckOnClock, Set<String>>(StoreStuckOnClock.new);
+
+class StoreStuckOnClock extends Notifier<Set<String>> {
+  @override
+  Set<String> build() {
+    final sender = ref.watch(cloudSenderProvider);
+    if (sender == null) return const {};
+    final views = sender.views.listen((view) {
+      if (!setEquals(state, view.stuckOnClock)) state = view.stuckOnClock;
+    });
+    ref.onDispose(() => unawaited(views.cancel()));
+    return sender.view.stuckOnClock;
   }
 }
 

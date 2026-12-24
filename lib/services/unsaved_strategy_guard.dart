@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 import 'package:icarus/l10n/cloud_sync_error_text.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/canvas_pictures.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
@@ -503,6 +504,7 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
         final strategyId = ref.read(strategyProvider).strategyId;
         if (strategyId == null) return const Stay();
         await ref.read(strategyProvider.notifier).forceSaveNow(strategyId);
+        ref.read(askServerAgainProvider)(strategyId);
     }
   }
 }

@@ -1613,5 +1613,8 @@
   "startupCopyReport": "レポートをコピー",
   "startupReportCopied": "コピーしました",
   "startupClose": "Icarusを閉じる",
-  "startupReportNotCopied": "コピーできませんでした"
+  "startupReportNotCopied": "コピーできませんでした",
+  "storeSyncServerBehindTitle": "最新版をまだ待っています",
+  "storeSyncServerBehindBody": "{count, plural, =0{サーバーからの最新版をまだ待っています。} other{{count}件の変更をまだ送信できません。サーバーからの最新版を待っています。変更はこのPCに保存されています。}}再試行すると、接続し直してもう一度確認します。",
+  "storeSyncServerBehindWebBody": "{count, plural, =0{サーバーからの最新版をまだ待っています。} other{{count}件の変更をまだ送信できません。サーバーからの最新版を待っています。変更はこのPCに保存されています。}}もう一度確認するには、このページを再読み込みしてください。"
 }

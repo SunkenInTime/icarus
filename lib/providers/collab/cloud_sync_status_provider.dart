@@ -206,6 +206,9 @@ final storeSyncFactsProvider = Provider<StoreSyncFacts>((ref) {
         opQueue.loadIssues.isNotEmpty || media.loadIssues.isNotEmpty,
     upgradeRequired: ref.watch(clientUpgradeRequiredProvider),
     open: viewOnlyIn(accountWork, openId) ?? owned?.storeAheadOfServer,
+    serverBehind: ref.watch(
+      storeStuckOnClockProvider.select((stuck) => stuck.contains(openId)),
+    ),
     canvasAheadOfStore: owned?.canvasAheadOfStore ?? false,
     typing: ref.watch(textDraftProvider.select((drafts) => drafts.isNotEmpty)),
     elsewhere: [
@@ -387,6 +390,7 @@ CloudSyncStatus cloudSyncStatusOf(StoreSyncFace face) => switch (face) {
         CloudSyncStatus.syncing,
       WaitingOffline() => CloudSyncStatus.offline,
       HeldForYou() ||
+      ServerBehind() ||
       SavingStopped() ||
       SendingStopped() =>
         CloudSyncStatus.attention,
