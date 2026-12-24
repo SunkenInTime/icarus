@@ -97,6 +97,7 @@ Future<bool> _requestCloudSafeSignOut(
   final hasUnstagedActiveWork = ref.read(textDraftProvider).isNotEmpty ||
       stagedMedia.isNotEmpty ||
       saveState.isSaving ||
+      saveState.leavingLosesEdits ||
       (saveState.isDirty &&
           mediaQueue.jobsForStrategy(currentStrategyId).isEmpty);
   if (!opQueue.savesConfirmed ||

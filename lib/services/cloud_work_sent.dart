@@ -160,6 +160,7 @@ Future<SameAccountCheck> sendCloudWork(
   ProviderReader read, {
   String? strategyId,
   CloudStrategyCopy? copy = CloudStrategyCopy.export,
+  bool withoutUnreadable = false,
   void Function()? checkpoint,
 }) async {
   bool covers(String id) => strategyId == null || id == strategyId;
@@ -195,7 +196,6 @@ Future<SameAccountCheck> sendCloudWork(
     throw const CloudWorkNotSent(CloudWorkNotSentReason.stillSending);
   }
 
-  var withoutUnreadable = false;
   const step = Duration(milliseconds: 100);
   var waited = Duration.zero;
   // Read from the queues at each check: a save with nothing to send
@@ -227,9 +227,14 @@ Future<SameAccountCheck> sendCloudWork(
       if (!await read(copyWithoutUnreadableWorkProvider)(copy!)) {
         throw const CloudCopyDeclined();
       }
-      withoutUnreadable = true;
-      canvasQueued = !editorCovered;
-      continue;
+      sameAccount();
+      return sendCloudWork(
+        read,
+        strategyId: strategyId,
+        copy: copy,
+        withoutUnreadable: true,
+        checkpoint: checkpoint,
+      );
     }
     final unsent = [
       for (final strategy in ops.stillMoving.strategies.values)

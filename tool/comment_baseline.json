@@ -631,7 +631,7 @@
   "test/hover_dot_grid_glow_test.dart": 2,
   "test/image_file_name_test.dart": 5,
   "test/l10n_cases.dart": 5,
-  "test/library_export_cloud_cases.dart": 31,
+  "test/library_export_cloud_cases.dart": 29,
   "test/library_under_editor_coordinates_cases.dart": 6,
   "test/lineup_add_item_interaction_cases.dart": 12,
   "test/lineup_draft_delete_cases.dart": 4,
