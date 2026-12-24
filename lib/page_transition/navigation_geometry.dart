@@ -19,28 +19,6 @@ class NavigationGeometry {
     List<NavigationTriangle>? floorTriangles,
   })  : _floorVertices = floorVertices ?? vertices,
         _floorTriangles = floorTriangles ?? triangles {
-    void indexTriangles(List<NavigationVertex> vertices,
-        List<NavigationTriangle> triangles, Map<(int, int), List<int>> cells) {
-      for (var i = 0; i < triangles.length; i++) {
-        final triangle = triangles[i];
-        final points = triangle.vertices.map((v) => vertices[v].position);
-        final bounds = _bounds(points);
-        for (var x = (bounds.left / _cellSize).floor();
-            x <= (bounds.right / _cellSize).floor();
-            x++) {
-          for (var y = (bounds.top / _cellSize).floor();
-              y <= (bounds.bottom / _cellSize).floor();
-              y++) {
-            (cells[(x, y)] ??= []).add(i);
-          }
-        }
-      }
-    }
-
-    indexTriangles(_floorVertices, _floorTriangles, _triangleCells);
-    if (floorTriangles != null) {
-      indexTriangles(vertices, triangles, _fallbackTriangleCells);
-    }
     _centers = [
       for (final polygon in polygons)
         polygon.map((i) => vertices[i].position).reduce((a, b) => a + b) /
@@ -55,7 +33,31 @@ class NavigationGeometry {
   factory NavigationGeometry.fromJson(
     Map<String, dynamic> data, {
     required Offset Function(Offset) projectUv,
-  }) {
+  }) =>
+      _buildSteps(data, projectUv).last!;
+
+  /// [NavigationGeometry.fromJson] for the UI thread: it lets the event loop
+  /// run every few milliseconds, because a large map takes hundreds.
+  static Future<NavigationGeometry> fromJsonInSlices(Map<String, dynamic> data,
+      {required Offset Function(Offset) projectUv}) async {
+    NavigationGeometry? geometry;
+    final slice = Stopwatch()..start();
+    for (final built in _buildSteps(data, projectUv)) {
+      geometry = built;
+      if (slice.elapsedMilliseconds >= _sliceMilliseconds) {
+        await Future<void>.delayed(Duration.zero);
+        slice.reset();
+      }
+    }
+    return geometry!;
+  }
+
+  static const _sliceMilliseconds = 8;
+  static const _itemsPerStep = 512;
+
+  /// Null after each short step, then the finished geometry.
+  static Iterable<NavigationGeometry?> _buildSteps(
+      Map<String, dynamic> data, Offset Function(Offset) projectUv) sync* {
     if (data['schemaVersion'] != 1) {
       throw const FormatException('Unsupported navigation data version');
     }
@@ -84,6 +86,7 @@ class NavigationGeometry {
         !v.position.dy.isFinite)) {
       throw const FormatException('Nonfinite navigation projection');
     }
+    yield null;
     final polygons = [
       for (final polygon in data['polygons'] as List)
         List<int>.unmodifiable((polygon as List).cast<int>()),
@@ -111,6 +114,7 @@ class NavigationGeometry {
       }
       triangles.add(NavigationTriangle(triangleData[i], indices));
     }
+    yield null;
     final linkData = (data['links'] as List).cast<num>();
     if (linkData.length % 6 != 0 || linkData.any((v) => !v.isFinite)) {
       throw const FormatException('Invalid navigation portals');
@@ -148,6 +152,7 @@ class NavigationGeometry {
             components[p.from] != components[p.to])) {
       throw const FormatException('Invalid navigation connectivity');
     }
+    yield null;
     final source = data['source'] as Map<String, dynamic>?;
     List<NavigationVertex>? floorVertices;
     List<NavigationTriangle>? floorTriangles;
@@ -163,15 +168,18 @@ class NavigationGeometry {
           floorData.any((v) => !v.isFinite)) {
         throw const FormatException('Invalid detailed navigation floor');
       }
-      floorVertices = [
-        for (var i = 0; i < floorData.length; i += 3)
-          NavigationVertex(
-              projectUv(Offset(
-                  floorData[i] / floorScale, floorData[i + 1] / floorScale)),
-              floorData[i + 2].toDouble())
-      ];
+      yield null;
+      floorVertices = [];
+      for (var i = 0; i < floorData.length; i += 3) {
+        if (i % (3 * _itemsPerStep) == 0) yield null;
+        floorVertices.add(NavigationVertex(
+            projectUv(Offset(
+                floorData[i] / floorScale, floorData[i + 1] / floorScale)),
+            floorData[i + 2].toDouble()));
+      }
       floorTriangles = [];
       for (var i = 0; i < floorIndices.length; i += 4) {
+        if (i % (4 * _itemsPerStep) == 0) yield null;
         final indices = floorIndices.sublist(i + 1, i + 4);
         if (!polygonValid(floorIndices[i]) ||
             indices.any((v) => v < 0 || v >= floorVertices!.length)) {
@@ -188,7 +196,7 @@ class NavigationGeometry {
         floorTriangles.add(NavigationTriangle(floorIndices[i], indices));
       }
     }
-    return NavigationGeometry._(
+    final geometry = NavigationGeometry._(
       vertices: List.unmodifiable(vertices),
       polygons: List.unmodifiable(polygons),
       triangles: List.unmodifiable(triangles),
@@ -203,6 +211,35 @@ class NavigationGeometry {
       floorTriangles:
           floorTriangles == null ? null : List.unmodifiable(floorTriangles),
     );
+    yield null;
+    yield* _indexSteps(geometry._floorVertices, geometry._floorTriangles,
+        geometry._triangleCells);
+    if (floorTriangles != null) {
+      yield* _indexSteps(geometry.vertices, geometry.triangles,
+          geometry._fallbackTriangleCells);
+    }
+    yield geometry;
+  }
+
+  static Iterable<Null> _indexSteps(
+      List<NavigationVertex> vertices,
+      List<NavigationTriangle> triangles,
+      Map<(int, int), List<int>> cells) sync* {
+    for (var i = 0; i < triangles.length; i++) {
+      if (i % _itemsPerStep == 0) yield null;
+      final triangle = triangles[i];
+      final points = triangle.vertices.map((v) => vertices[v].position);
+      final bounds = _bounds(points);
+      for (var x = (bounds.left / _cellSize).floor();
+          x <= (bounds.right / _cellSize).floor();
+          x++) {
+        for (var y = (bounds.top / _cellSize).floor();
+            y <= (bounds.bottom / _cellSize).floor();
+            y++) {
+          (cells[(x, y)] ??= []).add(i);
+        }
+      }
+    }
   }
 
   final List<NavigationVertex> vertices;

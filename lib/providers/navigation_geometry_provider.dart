@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -9,9 +9,7 @@ import 'package:icarus/page_transition/navigation_geometry_map.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/view_cone/navigation_catalog.dart';
-import 'package:icarus/view_cone/vision_world_gzip.dart';
-
-const meshDecodesOffTheMainThread = !kIsWeb;
+import 'package:icarus/view_cone/sightline_model_decode.dart';
 
 final navigationGeometryBundleProvider =
     Provider<AssetBundle>((ref) => rootBundle);
@@ -50,21 +48,35 @@ Future<NavigationGeometryMap> loadNavigationGeometry(MapValue map,
   final entry = (await loadNavigationCatalog(bundle: bundle))[map]!;
   final data =
       await loadVerifiedNavigation(map, bundle: bundle, catalogEntry: entry);
-  return compute(_decodeNavigation, (
+  final source = (
     map: map,
     bytes: data,
     defenseOffset: entry.defenseOffsetCanvas,
-  ));
+  );
+  return kIsWeb
+      ? _buildNavigation(source, await decodeNavigationOffThread(data),
+          NavigationGeometry.fromJsonInSlices)
+      : compute(_decodeNavigation, source);
 }
 
+typedef _NavigationSource = ({
+  MapValue map,
+  Uint8List bytes,
+  Offset defenseOffset,
+});
+
 Future<NavigationGeometryMap> _decodeNavigation(
-    ({
-      MapValue map,
-      Uint8List bytes,
-      Offset defenseOffset,
-    }) source) async {
-  final decoded = jsonDecode(utf8.decode(await inflateWorldGzip(source.bytes)));
-  if (decoded is! Map<String, dynamic> || decoded['map'] != source.map.name) {
+        _NavigationSource source) async =>
+    _buildNavigation(source, await decodeSightlineModel(source.bytes),
+        NavigationGeometry.fromJson);
+
+Future<NavigationGeometryMap> _buildNavigation(
+    _NavigationSource source,
+    Map<String, dynamic> decoded,
+    FutureOr<NavigationGeometry> Function(Map<String, dynamic> data,
+            {required Offset Function(Offset) projectUv})
+        build) async {
+  if (decoded['map'] != source.map.name) {
     throw const FormatException('Navigation geometry map mismatch.');
   }
   final eye = decoded['observerHeightCm'];
@@ -76,8 +88,8 @@ Future<NavigationGeometryMap> _decodeNavigation(
       !floor.isFinite) {
     throw const FormatException('Invalid navigation standing-height defaults.');
   }
-  final geometry = NavigationGeometry.fromJson(decoded,
-      projectUv: (uv) => Maps.projectUv(source.map, uv));
+  final geometry =
+      await build(decoded, projectUv: (uv) => Maps.projectUv(source.map, uv));
   // Every map ships one ground chart; a reference beyond it is corrupt data.
   if (geometry.maximumGroundChartId > 0) {
     throw const FormatException(

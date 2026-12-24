@@ -7,26 +7,28 @@ import 'sightline_model_decode.dart';
 import 'vision_world_gzip.dart';
 
 const _workerSource = r'''
-const groundArrays = [
+const meshArrays = [
   ['vertices', Float64Array, (v) => typeof v === 'number'],
   ['triangles', Int32Array, (v) => Number.isInteger(v) && (v | 0) === v],
   ['standingTriangles', Int32Array, (v) => Number.isInteger(v) && (v | 0) === v],
 ];
-async function decode(gzip) {
+async function decode({ gzip, meshKey }) {
   const inflated = await new Response(
     new Response(gzip).body.pipeThrough(new DecompressionStream('gzip')),
   ).arrayBuffer();
   const footer = new DataView(gzip.buffer, gzip.byteOffset + gzip.byteLength - 4);
   if (footer.getUint32(0, true) !== inflated.byteLength) throw new Error('length');
   const json = new TextDecoder('utf-8', { fatal: true }).decode(inflated);
-  const ground = JSON.parse(json).ground;
+  const mesh = JSON.parse(json)[meshKey];
+  const meshAt = json.search(new RegExp(`"${meshKey}"\\s*:\\s*\\{`));
   const cuts = [];
-  for (const [key, TypedArray, fits] of groundArrays) {
-    const values = ground?.[key];
+  for (const [key, TypedArray, fits] of meshArrays) {
+    const values = mesh?.[key];
     if (!Array.isArray(values) || values.length === 0 || !values.every(fits)) continue;
-    const openings = [...json.matchAll(new RegExp(`"${key}"\\s*:\\s*\\[`, 'g'))];
-    if (openings.length !== 1) continue;
-    const from = openings[0].index + openings[0][0].length;
+    const opening = new RegExp(`"${key}"\\s*:\\s*\\[`, 'g');
+    opening.lastIndex = meshAt;
+    if (meshAt < 0 || !opening.test(json)) continue;
+    const from = opening.lastIndex;
     cuts.push({ key, from, to: json.indexOf(']', from), typed: new TypedArray(values) });
   }
   cuts.sort((a, b) => a.from - b.from);
@@ -37,8 +39,9 @@ async function decode(gzip) {
     kept = to;
   }
   rest += json.slice(kept);
-  const restGround = JSON.parse(rest).ground;
-  if (cuts.some(({ key }) => restGround[key].length !== 0)) throw new Error('cut');
+  // Proves each cut emptied the mesh's own array, not another of its name.
+  const restMesh = JSON.parse(rest)[meshKey];
+  if (cuts.some(({ key }) => restMesh[key].length !== 0)) throw new Error('cut');
   return { rest, ...Object.fromEntries(cuts.map(({ key, typed }) => [key, typed])) };
 }
 self.onmessage = (event) => decode(event.data).then(
@@ -75,6 +78,10 @@ extension type _Worker._(JSObject _) implements JSObject {
   external void terminate();
 }
 
+extension type _Request._(JSObject _) implements JSObject {
+  external factory _Request({JSUint8Array gzip, String meshKey});
+}
+
 extension type _MessageEvent._(JSObject _) implements JSObject {
   external _Reply? get data;
 }
@@ -86,15 +93,15 @@ extension type _Reply._(JSObject _) implements JSObject {
   external JSInt32Array? get standingTriangles;
 }
 
-Future<Map<String, dynamic>> decodeSightlineModelOffThread(
-    Uint8List gzip) async {
+Future<Map<String, dynamic>> decodeModelOffThread(Uint8List gzip,
+    {required String meshKey}) async {
   if (const bool.fromEnvironment('dart.tool.dart2wasm') ||
       !globalContext.has('Worker') ||
       !globalContext.has('DecompressionStream')) {
     return decodeSightlineModel(gzip);
   }
   checkWorldGzipHeader(gzip);
-  final reply = await _decodeInWorker(gzip);
+  final reply = await _decodeInWorker(gzip, meshKey);
   if (reply == null) return decodeSightlineModel(gzip);
   final model = sightlineModelFromJson(reply.rest);
   final typed = <String, List<num>?>{
@@ -102,18 +109,17 @@ Future<Map<String, dynamic>> decodeSightlineModelOffThread(
     'triangles': reply.triangles?.toDart,
     'standingTriangles': reply.standingTriangles?.toDart,
   };
-  final ground = model['ground'];
+  final mesh = model[meshKey];
   for (final MapEntry(:key, :value) in typed.entries) {
-    if (value != null) (ground as Map<String, dynamic>)[key] = value;
+    if (value != null) (mesh as Map<String, dynamic>)[key] = value;
   }
   return model;
 }
 
-Future<_Reply?> _decodeInWorker(Uint8List gzip) async {
-  final url = _Url.createObjectURL(_Blob(
-    [_workerSource.toJS].toJS,
-    _BlobOptions(type: 'text/javascript'),
-  ));
+Future<_Reply?> _decodeInWorker(Uint8List gzip, String meshKey) async {
+  final url = _Url.createObjectURL(
+    _Blob([_workerSource.toJS].toJS, _BlobOptions(type: 'text/javascript')),
+  );
   _Worker? worker;
   try {
     final reply = Completer<_Reply?>();
@@ -124,7 +130,7 @@ Future<_Reply?> _decodeInWorker(Uint8List gzip) async {
       ..onmessage = ((_MessageEvent event) => reply.complete(event.data)).toJS
       ..onerror = failed
       ..onmessageerror = failed;
-    worker.postMessage(gzip.toJS);
+    worker.postMessage(_Request(gzip: gzip.toJS, meshKey: meshKey));
     return await reply.future;
   } on Object {
     return null;

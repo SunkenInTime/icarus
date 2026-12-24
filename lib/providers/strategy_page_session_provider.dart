@@ -232,19 +232,17 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       },
     );
 
-    if (meshDecodesOffTheMainThread) {
-      listenSelf((previous, next) {
-        if (next.availablePageIds.length >= 2 &&
-            (previous?.availablePageIds.length ?? 0) < 2) {
-          _loadMovementMeshAfterThisFrame();
-        }
-      });
-      ref.listen(mapProvider.select((map) => map.currentMap), (_, __) {
-        if (state.availablePageIds.length >= 2) {
-          _loadMovementMeshAfterThisFrame();
-        }
-      });
-    }
+    listenSelf((previous, next) {
+      if (next.availablePageIds.length >= 2 &&
+          (previous?.availablePageIds.length ?? 0) < 2) {
+        _loadMovementMeshAfterThisFrame();
+      }
+    });
+    ref.listen(mapProvider.select((map) => map.currentMap), (_, __) {
+      if (state.availablePageIds.length >= 2) {
+        _loadMovementMeshAfterThisFrame();
+      }
+    });
 
     ref.listen<StrategySaveState>(strategySaveStateProvider, (_, __) {
       _resumePendingRemoteReapplyIfPossible();
