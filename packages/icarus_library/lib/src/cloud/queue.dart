@@ -1142,17 +1142,9 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
       for (final row in lineupGroups) LineupTarget(row.publicId),
     };
     for (final (at, work) in [...edit.landed.indexed]) {
-      final placedOn = switch (work.op) {
-        ElementAddOp(:final pagePublicId) ||
-        LineupGroupAddOp(:final pagePublicId) => pagePublicId,
-        ElementPatchOp(:final pagePublicId) ||
-        LineupGroupPatchOp(:final pagePublicId) => pagePublicId,
-        _ => null,
-      };
-      if (work.own &&
-          !work.shownWithout &&
+      if (!work.shownWithout &&
           work.answeredAt != LandedWork.answeredBeforeAnyResult &&
-          placedOn == page.publicId &&
+          work.placedOn == page.publicId &&
           !held.contains(targetOf(work.op)) &&
           work.answeredAt.reachedBy(arrival)) {
         edit.landed[at] = work.seenWithout();

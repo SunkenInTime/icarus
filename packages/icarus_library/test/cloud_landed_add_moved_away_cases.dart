@@ -162,26 +162,49 @@ void main() {
     );
   });
 
-  for (final (name, mine, theirs) in [
+  void deletedAndCleared(Server server) => server
+    ..rows = withOp(
+      server.rows,
+      elementDelete(
+        'their-delete',
+        elementId: 'e3',
+        pageId: 'page-b',
+        expected: 2,
+      ),
+    )
+    ..purgeAfterThirtyDays();
+
+  for (final (name, already, mine, theirs) in [
     (
       'my drag of an item on page B lands, and a teammate deletes the item, '
           'which the server clears away after 30 days',
-      movePatch('mine', elementId: 'e3', pageId: 'page-b', x: 40),
-      (Server server) => server
-        ..rows = withOp(
-          server.rows,
-          elementDelete(
-            'their-delete',
-            elementId: 'e3',
-            pageId: 'page-b',
-            expected: 2,
-          ),
-        )
-        ..purgeAfterThirtyDays(),
+      const <StrategyOp>[],
+      movePatch(
+        'mine',
+        elementId: 'e3',
+        pageId: 'page-b',
+        x: 40,
+        merge: FieldMerge(fields: ['position']),
+      ),
+      deletedAndCleared,
+    ),
+    (
+      'a teammate makes the same drag of an item on page B before mine lands, '
+          'and deletes the item, which the server clears away after 30 days',
+      [movePatch('same', elementId: 'e3', pageId: 'page-b', x: 40)],
+      movePatch(
+        'mine',
+        elementId: 'e3',
+        pageId: 'page-b',
+        x: 40,
+        merge: FieldMerge(fields: ['position']),
+      ),
+      deletedAndCleared,
     ),
     (
       'my move of an item from page A to page B lands, and a teammate moves '
           'it back and deletes page A',
+      const <StrategyOp>[],
       movePatch('mine', pageId: 'page-b'),
       (Server server) => server
         ..rows = withOp(
@@ -210,6 +233,7 @@ void main() {
           seen: await seenIn(store),
         ),
       );
+      server.rows = already.fold(server.rows, withOp);
       final sent = await claimAll(store);
       await recordAll(store, [
         for (final op in sent.ops)
