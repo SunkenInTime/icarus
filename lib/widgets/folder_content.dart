@@ -131,7 +131,7 @@ class FolderContent extends ConsumerWidget {
 
   /// The open folder, or null at a tab's root.
   final Folder? folder;
-  final VoidCallback onCreateStrategy;
+  final VoidCallback? onCreateStrategy;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -400,7 +400,7 @@ class FolderContent extends ConsumerWidget {
                       ? context.l10n.folderLibraryEmptyCloudSubtitle
                       : context.l10n.folderLibraryEmptyLocalSubtitle,
                 },
-                emptyStateAction: ShadButton(
+                emptyStateAction: onCreateStrategy == null ? null : ShadButton(
                   key: const ValueKey('library-empty-create-strategy'),
                   onPressed: onCreateStrategy,
                   leading: const Icon(LucideIcons.plus),

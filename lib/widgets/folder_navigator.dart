@@ -207,8 +207,10 @@ class _FolderNavigatorState extends ConsumerState<FolderNavigator> {
                 .read(folderProvider.notifier)
                 .findLocalFolderByID(currentFolderId)
         : null;
-    final canCreate =
-        tab == LibraryTab.library && !ref.watch(librarySignInRequiredProvider);
+    final takesNewWork = ref.watch(libraryTakesNewWorkProvider);
+    final canCreate = tab == LibraryTab.library &&
+        takesNewWork &&
+        !ref.watch(librarySignInRequiredProvider);
 
     Future<void> showCreateFolderDialog() async {
       if (_refusedCloudChangeOffline(ref)) return;
@@ -229,8 +231,8 @@ class _FolderNavigatorState extends ConsumerState<FolderNavigator> {
           body: Column(
             children: [
               LibraryTitleStrip(
-                onCreateStrategy: showCreateDialog,
-                onCreateFolder: showCreateFolderDialog,
+                onCreateStrategy: takesNewWork ? showCreateDialog : null,
+                onCreateFolder: takesNewWork ? showCreateFolderDialog : null,
                 onImportIca: handleImportIca,
                 onImportBackup: handleImportBackup,
                 onExportLibrary: handleExportLibrary,
@@ -258,7 +260,7 @@ class _FolderNavigatorState extends ConsumerState<FolderNavigator> {
                   child: FolderContent(
                     key: ValueKey('library-tab-body-${tab.name}'),
                     folder: currentFolder,
-                    onCreateStrategy: showCreateDialog,
+                    onCreateStrategy: takesNewWork ? showCreateDialog : null,
                   ),
                 ),
               ),
@@ -292,6 +294,7 @@ Future<void> pickMapAndOpenNewStrategy({
   required WidgetRef ref,
   required BuildContext context,
 }) async {
+  if (!ref.read(libraryTakesNewWorkProvider)) return;
   if (_refusedCloudChangeOffline(ref)) return;
   final map = await showDialog<MapValue>(
     context: context,
