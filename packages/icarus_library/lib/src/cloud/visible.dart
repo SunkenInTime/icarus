@@ -143,14 +143,14 @@ List<ConfirmedTrashedPage> trashOffered(
   ];
 }
 
-bool _goneFromItsPage(CloudQueue queue, LandedWork work) =>
-    leftItsPage(queue.landed, work) &&
-    !entriesOnRows(queue, [targetOf(work.op)]).any(
-      (entry) =>
-          entry.scope is Moving &&
-          entry.refusal is NotRefused &&
-          landingOf(queue, entry) == Landing.mayHaveLanded,
-    );
+StrategyRowSet _countedOnly(StrategyRowSet rows, StrategyOp op) =>
+    switch (_visibleRow(rows, op)) {
+      final LiveElement row => rows.withRows([row.rewritten(deleted: false)]),
+      final LiveLineupGroup row => rows.withRows([
+        row.rewritten(deleted: false),
+      ]),
+      _ => rows,
+    };
 
 StrategyRowSet visibleOver(
   StrategyRowSet base,
@@ -200,9 +200,12 @@ StrategyRowSet visibleOver(
     if ((_visiblePage(work.op, pages) ||
             _leaves(rows, work.op, pages) ||
             followed.contains(targetOf(work.op))) &&
-        !_goneFromItsPage(queue, work) &&
         !_putBackWithoutItsItem(queue, rows, work.op) &&
         _ofTheRowsLife(rows, work.op, work.life)) {
+      if (leftItsPage(queue.landed, work)) {
+        rows = _countedOnly(rows, work.op);
+        continue;
+      }
       rows = _bornInLandedLife(
         _strategyAtLeast(
           drawnOver(

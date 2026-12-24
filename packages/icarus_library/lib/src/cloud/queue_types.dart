@@ -960,4 +960,6 @@ final class FromAnEndedSession extends Inapplicable {
 
 bool leftItsPage(Iterable<LandedWork> landed, LandedWork work) =>
     work.shownWithoutSinceAnswer &&
-    !landed.any((later) => later.overwrites(work));
+    !landed.any(
+      (later) => later.overwrites(work) && !later.shownWithoutSinceAnswer,
+    );
