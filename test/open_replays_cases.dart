@@ -112,7 +112,7 @@ void main() {
   late Directory temp;
   late Directory support;
 
-  /// Texts seen on screen while [settle] ran. A toast can close before the
+  /// Texts seen on screen while [pumpUntil] ran. A toast can close before the
   /// test looks.
   final seen = <String>{};
   const watched = [
@@ -186,23 +186,38 @@ void main() {
     return container;
   }
 
-  Future<void> settle(WidgetTester tester) async {
-    for (var round = 0; round < 200; round++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
-      );
+  /// Pumps until [event] holds, then long enough to show whatever came with it.
+  Future<void> pumpUntil(WidgetTester tester, bool Function() event) async {
+    Future<void> frame() async {
       await tester.pump(const Duration(milliseconds: 20));
       for (final text in watched) {
         if (find.text(text).evaluate().isNotEmpty) seen.add(text);
       }
     }
+
+    final waited = Stopwatch()..start();
+    while (!event()) {
+      if (waited.elapsed > const Duration(seconds: 30)) {
+        fail('Still waiting after ${waited.elapsed}. Seen: $seen');
+      }
+      // File IO finishes on the real clock.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 1)),
+      );
+      await frame();
+    }
+    for (var i = 0; i < 50; i++) {
+      await frame();
+    }
   }
 
-  /// Drops files named after [contents]' keys, holding their values.
+  /// Drops files named after [contents]' keys, holding their values, and
+  /// waits for [until].
   Future<void> dropFiles(
     WidgetTester tester,
-    Map<String, String> contents,
-  ) async {
+    Map<String, String> contents, {
+    required bool Function() until,
+  }) async {
     final paths = [
       for (final name in contents.keys) p.join(temp.path, name),
     ];
@@ -213,7 +228,7 @@ void main() {
     });
     // Dropped on the test's clock, so the toasts' timers are too.
     await _drop(tester, paths, const Offset(400, 300));
-    await settle(tester);
+    await pumpUntil(tester, until);
   }
 
   Future<List<String>> keptReplays() async {
@@ -229,6 +244,8 @@ void main() {
   Future<void> closeToasts(WidgetTester tester) =>
       tester.pump(const Duration(seconds: 5));
 
+  bool shows(String text) => find.text(text).evaluate().isNotEmpty;
+
   final patchReason = watched[0];
   final notAReplay = watched[1];
 
@@ -236,7 +253,8 @@ void main() {
       (tester) async {
     final container = await pumpApp(tester);
 
-    await dropFiles(tester, {'a.vrf': 'patch 13.06'});
+    await dropFiles(tester, {'a.vrf': 'patch 13.06'},
+        until: () => seen.contains(patchReason));
 
     expect(await tester.runAsync(keptReplays), ['a.vrf']);
     expect(container.read(replaysTabOpenProvider), isTrue);
@@ -249,7 +267,8 @@ void main() {
       (tester) async {
     final container = await pumpApp(tester);
 
-    await dropFiles(tester, {'a.vrf': 'not a replay'});
+    await dropFiles(tester, {'a.vrf': 'not a replay'},
+        until: () => seen.contains(notAReplay));
 
     expect(await tester.runAsync(keptReplays), isEmpty);
     expect(container.read(replaysTabOpenProvider), isFalse);
@@ -261,15 +280,23 @@ void main() {
       (tester) async {
     final container = await pumpApp(tester);
 
-    await dropFiles(tester, {'a.vrf': 'patch 13.06', 'b.vrf': 'patch 13.06'});
+    await dropFiles(
+      tester,
+      {'a.vrf': 'patch 13.06', 'b.vrf': 'patch 13.06', 'c.txt': 'neither'},
+      until: () =>
+          container.read(replaysTabOpenProvider) &&
+          appProviderContainer.read(inAppDebugProvider).isNotEmpty,
+    );
 
     expect(await tester.runAsync(keptReplays), ['a.vrf', 'b.vrf']);
     expect(container.read(replaysTabOpenProvider), isTrue);
     // Several replays open nothing, so nothing explains why one can't open.
     expect(seen, isNot(contains(patchReason)));
-    // My Library's .ica import left them alone instead of calling them
-    // unsupported files.
-    expect(appProviderContainer.read(inAppDebugProvider), isEmpty);
+    // My Library's .ica import took only the file that isn't a replay.
+    expect(
+      appProviderContainer.read(inAppDebugProvider).single.message,
+      contains('Skipped 1 file.'),
+    );
     await closeToasts(tester);
   });
 
@@ -277,10 +304,11 @@ void main() {
     final container = await pumpApp(tester, strategy: _dirtyStrategy);
     container.read(strategySaveStateProvider.notifier).markDirty();
 
-    await dropFiles(tester, {'a.vrf': 'patch 13.06'});
+    await dropFiles(tester, {'a.vrf': 'patch 13.06'},
+        until: () => shows('Save changes?'));
     expect(find.text('Save changes?'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
-    await settle(tester);
+    await pumpUntil(tester, () => !shows('Save changes?'));
 
     expect(find.text('Save changes?'), findsNothing);
     expect(find.text('editor'), findsOneWidget);
@@ -296,9 +324,10 @@ void main() {
     final container = await pumpApp(tester, strategy: _dirtyStrategy);
     container.read(strategySaveStateProvider.notifier).markDirty();
 
-    await dropFiles(tester, {'a.vrf': 'patch 13.06'});
+    await dropFiles(tester, {'a.vrf': 'patch 13.06'},
+        until: () => shows('Save changes?'));
     await tester.tap(find.text("Don't save"));
-    await settle(tester);
+    await pumpUntil(tester, () => seen.contains(patchReason));
 
     expect(find.text('Save changes?'), findsNothing);
     expect(container.read(strategyProvider).strategyName, isNull);
