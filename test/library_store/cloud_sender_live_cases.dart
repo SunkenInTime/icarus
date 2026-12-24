@@ -1264,9 +1264,11 @@ void main() {
         world.sender.retryNow(strategyId);
         world.settle(const Duration(seconds: 10));
         expect(world.sender.view.stuckOnClock, {strategyId});
-        world.sender.retryNow(strategyId);
+        world.sender
+          ..retryNow(strategyId)
+          ..retryNow(strategyId);
         world.settle();
-        expect(world.reconnects, 2);
+        expect(world.reconnects, 2, reason: 'a double press asks once');
       }, addStrategy: false);
     });
 

@@ -471,7 +471,7 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
     final face = ref.read(storeSyncFaceProvider);
     final held =
         face is HeldForYou && ahead is StoreNeedsUser && canLeaveWithDurableWork;
-    final behind = face is ServerBehind;
+    final behind = face is ServerBehind && canLeaveWithDurableWork;
     final decision = await _showCloudSyncBlockedDialog(
       context,
       question,
@@ -479,8 +479,8 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
       message: held
           ? context.l10n
               .storeGuardHeldLeave(storeSyncExplanation(context.l10n, face))
-          : behind && canLeaveWithDurableWork
-              ? storeSyncExplanation(context.l10n, face!)
+          : behind
+              ? storeSyncExplanation(context.l10n, face)
               : _cloudSyncBlockedMessage(
                   l10n: context.l10n,
                   isConnected: ref.read(convexConnectionSnapshotProvider),
@@ -510,6 +510,7 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
         await ref.read(strategyProvider.notifier).forceSaveNow(strategyId);
         if (!ref.context.mounted) return const Stay();
         ref.read(askServerAgainProvider)(strategyId);
+        if (behind) return const Stay();
     }
   }
 }

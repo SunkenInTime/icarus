@@ -748,8 +748,8 @@ final class CloudSender implements LiveResults {
       for (final read in _clockHeldByLive[strategyId] ?? const <ReadOf>{})
         if (_live[(strategyId, read)] case final live?) live,
     ];
-    if (_view.stuckOnClock.contains(strategyId) ||
-        watches.any((live) => live.answeredSinceReconnect)) {
+    final stuck = _view.stuckOnClock.contains(strategyId);
+    if (watches.any((live) => stuck || live.answeredSinceReconnect)) {
       for (final live in watches) {
         live.answersAtReconnect = live.answers;
       }
@@ -758,6 +758,7 @@ final class CloudSender implements LiveResults {
     }
     _governor.newEvidence(strategyId);
     notBefore.remove(strategyId);
+    _publish();
     wake();
   }
 
