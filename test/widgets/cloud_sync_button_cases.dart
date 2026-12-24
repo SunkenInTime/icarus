@@ -1299,7 +1299,7 @@ void main() {
     await tester.pump();
     await tester.tap(_syncButton('attention'));
     await tester.pumpAndSettle();
-    expect(find.textContaining("1 change can't be sent yet"), findsOneWidget);
+    expect(find.textContaining("1 change hasn't fully synced"), findsOneWidget);
     await tester.tap(find.text('Retry sync'));
     await tester.pumpAndSettle();
     expect(asked, ['cloud-strategy']);

@@ -748,7 +748,8 @@ final class CloudSender implements LiveResults {
       for (final read in _clockHeldByLive[strategyId] ?? const <ReadOf>{})
         if (_live[(strategyId, read)] case final live?) live,
     ];
-    if (watches.any((live) => live.answeredSinceReconnect)) {
+    if (_view.stuckOnClock.contains(strategyId) ||
+        watches.any((live) => live.answeredSinceReconnect)) {
       for (final live in watches) {
         live.answersAtReconnect = live.answers;
       }

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:icarus/strategy/autosave_before_exit.dart';
@@ -470,6 +471,7 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
     final face = ref.read(storeSyncFaceProvider);
     final held =
         face is HeldForYou && ahead is StoreNeedsUser && canLeaveWithDurableWork;
+    final behind = face is ServerBehind;
     final decision = await _showCloudSyncBlockedDialog(
       context,
       question,
@@ -477,17 +479,19 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
       message: held
           ? context.l10n
               .storeGuardHeldLeave(storeSyncExplanation(context.l10n, face))
-          : _cloudSyncBlockedMessage(
-              l10n: context.l10n,
-              isConnected: ref.read(convexConnectionSnapshotProvider),
-              cloudError: outboxError,
-              mediaErrorCount: saveState.mediaSyncErrorCount,
-              canLeaveWithDurableWork: canLeaveWithDurableWork,
-              hasUnreadableSavedWork: hasUnreadableSavedWork,
-              hasRefusedWork: ahead is StoreNeedsUser,
-            ),
+          : behind && canLeaveWithDurableWork
+              ? storeSyncExplanation(context.l10n, face!)
+              : _cloudSyncBlockedMessage(
+                  l10n: context.l10n,
+                  isConnected: ref.read(convexConnectionSnapshotProvider),
+                  cloudError: outboxError,
+                  mediaErrorCount: saveState.mediaSyncErrorCount,
+                  canLeaveWithDurableWork: canLeaveWithDurableWork,
+                  hasUnreadableSavedWork: hasUnreadableSavedWork,
+                  hasRefusedWork: ahead is StoreNeedsUser,
+                ),
       allowLeaveAnyway: canLeaveWithDurableWork,
-      offersRetrySync: !held,
+      offersRetrySync: !held && !(behind && kIsWeb),
       showRetryAuth: ref.read(authProvider).hasActiveAuthIncident,
     );
     if (!ref.context.mounted) return const Stay();
@@ -504,6 +508,7 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
         final strategyId = ref.read(strategyProvider).strategyId;
         if (strategyId == null) return const Stay();
         await ref.read(strategyProvider.notifier).forceSaveNow(strategyId);
+        if (!ref.context.mounted) return const Stay();
         ref.read(askServerAgainProvider)(strategyId);
     }
   }

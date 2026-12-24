@@ -1257,6 +1257,19 @@ void main() {
       }, addStrategy: false);
     });
 
+    test('a retry whose reconnect came to nothing can be pressed again', () {
+      inWorld((world) {
+        clockHeldOnWatch(world);
+        world.settle(const Duration(seconds: 10));
+        world.sender.retryNow(strategyId);
+        world.settle(const Duration(seconds: 10));
+        expect(world.sender.view.stuckOnClock, {strategyId});
+        world.sender.retryNow(strategyId);
+        world.settle();
+        expect(world.reconnects, 2);
+      }, addStrategy: false);
+    });
+
     test('an answer still behind, then a retry, asks again', () {
       inWorld((world) {
         clockHeldOnWatch(world);
