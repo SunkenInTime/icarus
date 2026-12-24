@@ -698,6 +698,10 @@
   "@mapThemeEditorSavedAndApplied": {
     "description": "Toast after saving a new theme profile and applying it to the open strategy."
   },
+  "mapThemeEditorSavedNotApplied": "Profile saved. You can't edit this strategy right now, so it wasn't applied.",
+  "@mapThemeEditorSavedNotApplied": {
+    "description": "Draft for Dara. Toast after saving a new map theme profile while the open strategy can't be edited: the player was made a viewer, lost access, or the strategy is still opening. The profile is in their list; the strategy keeps its colors."
+  },
   "mapThemeEditorSaved": "Profile saved.",
   "@mapThemeEditorSaved": {
     "description": "Toast after saving a new theme profile."

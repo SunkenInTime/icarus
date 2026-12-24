@@ -153,6 +153,7 @@
   "mapThemeEditorSaveChanges": "変更を保存",
   "mapThemeEditorCreateFailed": "プロファイルの上限に達しているか、名前が無効です。",
   "mapThemeEditorSavedAndApplied": "プロファイルを保存して適用しました。",
+  "mapThemeEditorSavedNotApplied": "プロファイルを保存しました。現在この作戦を編集できないため、適用されませんでした。",
   "mapThemeEditorSaved": "プロファイルを保存しました。",
   "mapThemeEditorEnterName": "プロファイル名を入力してください。",
   "mapThemeEditorUpdateFailed": "このプロファイルを更新できませんでした。",
