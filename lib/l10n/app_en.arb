@@ -5627,6 +5627,10 @@
   "@signOutGuardNoPendingDescription": {
     "description": "Body of the sign-out confirmation when nothing is waiting to be sent."
   },
+  "signOutGuardUnreadableDescription": "Icarus can't read some cloud work saved on this device, so it may not have reached the cloud. It stays on this device if you sign out.",
+  "@signOutGuardUnreadableDescription": {
+    "description": "Added to the sign-out question when some unsent cloud work saved on this device can't be read by this version. Nothing is deleted."
+  },
   "signOutGuardSignOutAnyway": "Sign Out Anyway",
   "@signOutGuardSignOutAnyway": {
     "description": "Button that signs out although saved changes have not reached the cloud."
@@ -5742,6 +5746,26 @@
   "cloudActionNeedsConnection": "Needs a connection. Your cloud library can't change while you're offline.",
   "@cloudActionNeedsConnection": {
     "description": "Toast when the user tries to change the cloud library while it shows the offline copy."
+  },
+  "cloudCopyWithoutUnreadable": "{copy, select, export{Icarus can't read some cloud work saved on this device, so it may not have reached the cloud. If it didn't, your export won't include it. The work stays on this device.} other{Icarus can't read some cloud work saved on this device, so it may not have reached the cloud. If it didn't, the copy won't include it. The work stays on this device.}}",
+  "@cloudCopyWithoutUnreadable": {
+    "description": "Question before exporting or duplicating from the cloud when some unsent cloud work saved on this device can't be read by this version. copy is 'export' for an .ica file, a backup, a video or screenshots, and 'duplicate' for a second cloud strategy.",
+    "placeholders": {
+      "copy": {
+        "type": "String",
+        "example": "export"
+      }
+    }
+  },
+  "cloudCopyAnyway": "{copy, select, export{Export Anyway} other{Duplicate Anyway}}",
+  "@cloudCopyAnyway": {
+    "description": "Button that goes ahead after cloudCopyWithoutUnreadable.",
+    "placeholders": {
+      "copy": {
+        "type": "String",
+        "example": "export"
+      }
+    }
   },
   "cloudActionExportRefusedUnreadable": "Icarus can't tell whether every cloud change on this device was sent, so nothing was exported.",
   "@cloudActionExportRefusedUnreadable": {

@@ -80,7 +80,10 @@ void main() {
   late _Uploads uploads;
   late _MediaCache mediaCache;
 
-  ProviderContainer signedIn({bool connected = true}) {
+  ProviderContainer signedIn({
+    bool connected = true,
+    List<Override> more = const [],
+  }) {
     final container = ProviderContainer(overrides: [
       authProvider.overrideWith(_SignedIn.new),
       // Signed in, My Library's workspace is the cloud one.
@@ -90,6 +93,7 @@ void main() {
       strategyOpQueueProvider.overrideWith(() => queue),
       cloudMediaUploadQueueProvider.overrideWith(() => uploads),
       cloudMediaCacheProvider.overrideWith(() => mediaCache),
+      ...more,
     ]);
     addTearDown(container.dispose);
     return container;
@@ -392,7 +396,9 @@ void main() {
       StoreLibraryNotLoaded(:final why) => fail(why),
     };
     final kept = (await again.readStrategy(
-      again.summaries.values.singleWhere((s) => s.name == 'Cloud Root').publicId,
+      again.summaries.values
+          .singleWhere((s) => s.name == 'Cloud Root')
+          .publicId,
     ))!;
     await _expectCloudRootRestored(kept);
   });
@@ -609,12 +615,57 @@ void main() {
     expect(repository.snapshotsRead, isEmpty);
   });
 
-  test('unreadable saved cloud work stops the backup', () async {
-    // After a restart, a saved change that cannot be decoded is only a
-    // load issue: it names no strategy, so none can be shown to be synced.
-    queue.loadIssues = const [
-      DurableOutboxLoadIssue(storageKey: 'unreadable', error: 'bad record'),
-    ];
+  for (final (what, addIssue) in <(String, void Function())>[
+    (
+      'change',
+      () => queue.loadIssues = const [
+            DurableOutboxLoadIssue(
+              storageKey: 'unreadable',
+              error: 'bad record',
+            ),
+          ],
+    ),
+    (
+      'picture upload',
+      () => uploads.loadIssues = const [
+            DurableCloudMediaOutboxLoadIssue(
+              storageKey: 'unreadable',
+              error: 'bad record',
+            ),
+          ],
+    ),
+  ]) {
+    test(
+        'a saved $what that cannot be read is asked about once: the backup '
+        'goes ahead without it, or reads nothing', () async {
+      addIssue();
+      final asked = <CloudStrategyCopy>[];
+      var answer = false;
+      final container = signedIn(more: [
+        copyWithoutUnreadableWorkProvider.overrideWithValue((copy) async {
+          asked.add(copy);
+          return answer;
+        }),
+      ]);
+      final service = StrategyImportExportService(container);
+
+      await expectLater(
+        service.buildLibraryExportDirectoryForTest(),
+        throwsA(isA<CloudCopyDeclined>()),
+      );
+      expect(repository.snapshotsRead, isEmpty);
+
+      answer = true;
+      final directory = await service.buildLibraryExportDirectoryForTest();
+      addTearDown(() => directory.delete(recursive: true));
+      expect(repository.snapshotsRead, isNotEmpty);
+      expect(asked, [CloudStrategyCopy.export, CloudStrategyCopy.export]);
+    });
+  }
+
+  test('a cloud change this device may not have saved stops the backup',
+      () async {
+    queue.savesFailed = true;
     final container = signedIn();
 
     await expectLater(
@@ -648,23 +699,6 @@ void main() {
           contains("haven't synced"),
         ),
       ),
-    );
-    expect(repository.snapshotsRead, isEmpty);
-  });
-
-  test('an unreadable saved image upload stops the backup', () async {
-    uploads.loadIssues = const [
-      DurableCloudMediaOutboxLoadIssue(
-        storageKey: 'unreadable',
-        error: 'bad record',
-      ),
-    ];
-    final container = signedIn();
-
-    await expectLater(
-      StrategyImportExportService(container)
-          .buildLibraryExportDirectoryForTest(),
-      throwsA(isA<LibraryExportIncomplete>()),
     );
     expect(repository.snapshotsRead, isEmpty);
   });
@@ -954,6 +988,7 @@ class _CloudWorkspace extends LibraryWorkspaceNotifier {
 class _Queue extends StrategyOpQueueNotifier {
   Map<String, StrategyOutboxSummary> unsent = const {};
   List<DurableOutboxLoadIssue> loadIssues = const [];
+  bool savesFailed = false;
 
   /// Unsent changes kept for strategies deleted elsewhere, by strategy.
   Map<String, int> deletedStrategies = const {};
@@ -962,6 +997,7 @@ class _Queue extends StrategyOpQueueNotifier {
   StrategyOpQueueState build() => StrategyOpQueueState(
         durableLoaded: true,
         loadIssues: loadIssues,
+        hasDurabilityFailure: savesFailed,
         accountOutbox: AccountStrategyOutboxSummary(
           strategies: unsent,
           deletedStrategies: deletedStrategies,

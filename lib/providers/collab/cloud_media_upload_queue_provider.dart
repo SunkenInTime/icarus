@@ -47,8 +47,9 @@ class CloudMediaUploadQueueState {
   final bool durableLoaded;
   final String? durabilityError;
 
-  bool get outboxIsReliable =>
-      durableLoaded && loadIssues.isEmpty && durabilityError == null;
+  bool get savesConfirmed => durableLoaded && durabilityError == null;
+
+  bool get outboxIsReliable => savesConfirmed && loadIssues.isEmpty;
 
   List<CloudMediaUploadJob> jobsForStrategy(String? strategyPublicId) {
     if (strategyPublicId == null) {

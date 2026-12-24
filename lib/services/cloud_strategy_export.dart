@@ -27,6 +27,8 @@ Future<CloudLibraryActionResult> runCloudStrategyExport(
           ),
         );
         return false;
+      } on CloudCopyDeclined {
+        return false;
       } on UnreadableDrawing catch (error) {
         reporter.showMessage(
           l10n.importExportUnreadableDrawing(

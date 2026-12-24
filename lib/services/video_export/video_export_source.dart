@@ -174,6 +174,8 @@ Future<SavedStrategyRead> readSavedStrategy(
             shareToken: shareToken,
           );
           sameAccount();
+        } on CloudCopyDeclined {
+          throw VideoExportCancelled();
         } on CloudWorkNotSent {
           throw const VideoExportNotSynced();
         }

@@ -6,6 +6,7 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/domain/folder.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
+import 'package:icarus/services/cloud_work_sent.dart';
 import 'package:icarus/services/progress_toast.dart';
 import 'package:icarus/strategy/archive_export_state.dart';
 import 'package:icarus/strategy/strategy_import_export.dart';
@@ -64,11 +65,11 @@ class LibraryExport {
         isComplete: true,
       );
       _dismissOnceDrawn(shown, after: const Duration(seconds: 3));
-    } catch (_) {
+    } catch (error) {
       if (toast case final shown?) {
         _dismissOnceDrawn(shown);
       }
-      rethrow;
+      if (error is! CloudCopyDeclined) rethrow;
     } finally {
       _running = false;
     }

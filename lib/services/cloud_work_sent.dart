@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/const/app_navigator.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
@@ -13,6 +15,7 @@ import 'package:icarus/strategy/strategy_page_source.dart';
 import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus_library/icarus_library.dart'
     show Account, KeptInCloud, LibraryOpen, OwnedBy, SignedInAs;
+import 'package:shadcn_ui/shadcn_ui.dart';
 
 /// `ref.read` of a widget, a provider or a container.
 typedef ProviderReader = T Function<T>(ProviderListenable<T> provider);
@@ -33,6 +36,10 @@ class CloudWorkNotSent implements Exception {
 
   @override
   String toString() => 'CloudWorkNotSent(${reason.name})';
+}
+
+final class CloudCopyDeclined implements Exception {
+  const CloudCopyDeclined();
 }
 
 enum CloudWorkNotSentReason {
@@ -62,7 +69,7 @@ Future<StrategyWorkSent> sendStrategyWork(
   required String strategyId,
 }) async {
   try {
-    await sendCloudWork(read, strategyId: strategyId);
+    await sendCloudWork(read, strategyId: strategyId, copy: null);
     return const StrategyWorkOnServer();
   } on CloudWorkNotSent catch (error) {
     return StrategyWorkNotOnServer(error.reason);
@@ -71,6 +78,39 @@ Future<StrategyWorkSent> sendStrategyWork(
 
 /// A copy of one cloud strategy that [sendCloudWork] can refuse.
 enum CloudStrategyCopy { export, duplicate }
+
+final copyWithoutUnreadableWorkProvider =
+    Provider<Future<bool> Function(CloudStrategyCopy)>(
+  (ref) => (copy) async {
+    final context = appNavigatorKey.currentContext;
+    if (context == null || !context.mounted) return false;
+    final l10n = ref.read(l10nProvider);
+    final goAhead = await showShadDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => ShadDialog.alert(
+        title: Text(l10n.outboxBannerUnreadableTitle),
+        description: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Text(l10n.cloudCopyWithoutUnreadable(copy.name)),
+        ),
+        actions: [
+          ShadButton.secondary(
+            key: const ValueKey('copy-without-unreadable-cancel'),
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(l10n.commonCancel),
+          ),
+          ShadButton(
+            key: const ValueKey('copy-without-unreadable-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(l10n.cloudCopyAnyway(copy.name)),
+          ),
+        ],
+      ),
+    );
+    return goAhead ?? false;
+  },
+);
 
 String cloudStrategyCopyRefusal(
   AppLocalizations l10n,
@@ -119,6 +159,7 @@ typedef SameAccountCheck = void Function();
 Future<SameAccountCheck> sendCloudWork(
   ProviderReader read, {
   String? strategyId,
+  CloudStrategyCopy? copy = CloudStrategyCopy.export,
   void Function()? checkpoint,
 }) async {
   bool covers(String id) => strategyId == null || id == strategyId;
@@ -154,6 +195,7 @@ Future<SameAccountCheck> sendCloudWork(
     throw const CloudWorkNotSent(CloudWorkNotSentReason.stillSending);
   }
 
+  var withoutUnreadable = false;
   const step = Duration(milliseconds: 100);
   var waited = Duration.zero;
   // Read from the queues at each check: a save with nothing to send
@@ -174,16 +216,28 @@ Future<SameAccountCheck> sendCloudWork(
     }
     final ops = read(strategyOpQueueProvider);
     final media = read(cloudMediaUploadQueueProvider);
-    if (!ops.outboxIsReliable || !media.outboxIsReliable) {
+    final anyUnreadable =
+        ops.loadIssues.isNotEmpty || media.loadIssues.isNotEmpty;
+    if (!ops.savesConfirmed ||
+        !media.savesConfirmed ||
+        anyUnreadable && copy == null) {
       throw const CloudWorkNotSent(CloudWorkNotSentReason.unreadable);
     }
+    if (anyUnreadable && !withoutUnreadable) {
+      if (!await read(copyWithoutUnreadableWorkProvider)(copy!)) {
+        throw const CloudCopyDeclined();
+      }
+      withoutUnreadable = true;
+      canvasQueued = !editorCovered;
+      continue;
+    }
     final unsent = [
-      for (final strategy in ops.accountOutbox.strategies.values)
+      for (final strategy in ops.stillMoving.strategies.values)
         if (covers(strategy.strategyPublicId) && strategy.workCount > 0)
           strategy,
     ];
     // Kept for a strategy the server no longer has; the user discards it.
-    final orphaned = ops.accountOutbox.deletedStrategies.keys.any(covers);
+    final orphaned = ops.stillMoving.deletedStrategies.keys.any(covers);
     // The upload queue holds the signed-in account's images only.
     final uploads = [
       for (final job in media.jobs)

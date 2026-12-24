@@ -285,9 +285,12 @@ class StrategyLibraryActions {
             final sameAccount = await sendCloudWork(
               _ref.container.read,
               strategyId: strategyID,
+              copy: CloudStrategyCopy.duplicate,
             );
             shell = await repository.fetchShell(strategyID);
             sameAccount();
+          } on CloudCopyDeclined {
+            return false;
           } on CloudWorkNotSent catch (error) {
             reporter.showMessage(
               cloudStrategyCopyRefusal(
