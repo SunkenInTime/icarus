@@ -554,13 +554,6 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                         child: MissingMapNotice(assetName),
                                       ),
                                       Positioned.fill(
-                                        child: transitionPresentation.hideView
-                                            ? IgnorePointer(
-                                                child: LineUpOverlay(),
-                                              )
-                                            : SizedBox.shrink(),
-                                      ),
-                                      Positioned.fill(
                                         child: transitionPresentation.active
                                             ? RepaintBoundary(
                                                 child: ConeCoverageScope(

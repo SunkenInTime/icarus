@@ -4,6 +4,7 @@ import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/settings.dart';
+import 'package:icarus/providers/collab/drawn_cloud_pages_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/strategy_page.dart';
 import 'package:icarus/providers/strategy_provider.dart';
@@ -91,6 +92,7 @@ void main() {
 
   test('switching side on all pages unifies a mixed strategy', () async {
     expect(container.read(mapProvider).isAttack, isFalse);
+    expect(container.read(pagesMixSidesProvider), isTrue);
 
     await container.read(strategyProvider.notifier).switchSide(allPages: true);
 
@@ -101,6 +103,7 @@ void main() {
       everyElement(isTrue),
       reason: 'a side switch is saved as it is made',
     );
+    expect(container.read(pagesMixSidesProvider), isFalse);
 
     final notifier = container.read(strategyProvider.notifier);
     await notifier.forceSaveNow(_strategyId);

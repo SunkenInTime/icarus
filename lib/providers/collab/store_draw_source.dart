@@ -687,14 +687,9 @@ final class StoreDrawSource implements EditorDrawSource {
     );
   }
 
-  bool get _serverCannotAnswer {
-    if (_ref.read(cloudOfflineProvider)) return true;
-    try {
-      return !_ref.read(convexConnectionSnapshotProvider);
-    } catch (_) {
-      return false;
-    }
-  }
+  bool get _serverCannotAnswer =>
+      _ref.read(cloudOfflineProvider) ||
+      !_ref.read(convexConnectionSnapshotProvider);
 
   CloudCopyScope? get _copyScope => _ref.read(cloudCopyScopeProvider);
 

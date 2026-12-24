@@ -31,7 +31,6 @@ import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/unshown_cloud_content_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
-import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/drawn_cloud_pages_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
@@ -155,6 +154,13 @@ class StrategyPageSessionState {
 /// started while it waited.
 enum _PageSwitch { switched, stayed, superseded }
 
+final pageSwitchNoticeProvider = Provider<void Function(String message)>(
+  (ref) => (message) => Settings.showToast(
+        message: message,
+        backgroundColor: Settings.tacticalVioletTheme.destructive,
+      ),
+);
+
 final strategyPageSessionProvider =
     NotifierProvider<StrategyPageSessionNotifier, StrategyPageSessionState>(
   StrategyPageSessionNotifier.new,
@@ -232,19 +238,17 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       },
     );
 
-    if (meshDecodesOffTheMainThread) {
-      listenSelf((previous, next) {
-        if (next.availablePageIds.length >= 2 &&
-            (previous?.availablePageIds.length ?? 0) < 2) {
-          _loadMovementMeshAfterThisFrame();
-        }
-      });
-      ref.listen(mapProvider.select((map) => map.currentMap), (_, __) {
-        if (state.availablePageIds.length >= 2) {
-          _loadMovementMeshAfterThisFrame();
-        }
-      });
-    }
+    listenSelf((previous, next) {
+      if (next.availablePageIds.length >= 2 &&
+          (previous?.availablePageIds.length ?? 0) < 2) {
+        _loadMovementMeshAfterThisFrame();
+      }
+    });
+    ref.listen(mapProvider.select((map) => map.currentMap), (_, __) {
+      if (state.availablePageIds.length >= 2) {
+        _loadMovementMeshAfterThisFrame();
+      }
+    });
 
     ref.listen<StrategySaveState>(strategySaveStateProvider, (_, __) {
       _resumePendingRemoteReapplyIfPossible();
@@ -496,7 +500,11 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
 
       final entries = _diffToTransitions(previous, _snapshotAllPlaced());
       final doorsMove = !setEquals(previousDoors, _changedDoors());
-      if (entries.isEmpty && !fadeInDrawings && !doorsMove) {
+      final endSettings = ref.read(strategySettingsProvider);
+      final lineUpsResize = !ref.read(lineUpProvider).graph.isEmpty &&
+          (startSettings.agentSize != endSettings.agentSize ||
+              startSettings.abilitySize != endSettings.abilitySize);
+      if (entries.isEmpty && !fadeInDrawings && !doorsMove && !lineUpsResize) {
         transitionNotifier.complete();
         state = state.copyWith(transitionState: PageTransitionState.idle);
         _resumePendingRemoteReapplyIfPossible();
@@ -517,7 +525,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
               .valueOrNull
           : null;
 
-      final endSettings = ref.read(strategySettingsProvider);
       final agentPaths = AgentTransitionPathPlanner.plan(
         entries: entries,
         navigation: transitionNavigation,
@@ -971,14 +978,8 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         : ref.read(l10nProvider).strategyMsgPageUnreachable(name));
   }
 
-  void _showToast(String message) {
-    try {
-      Settings.showToast(
-        message: message,
-        backgroundColor: Settings.tacticalVioletTheme.destructive,
-      );
-    } catch (error) {}
-  }
+  void _showToast(String message) =>
+      ref.read(pageSwitchNoticeProvider)(message);
 
   /// Reads the page an open starts on and puts it on the canvas. A step of
   /// the open [attempt] belongs to, so it stops like one (see [OpenAttempt]).

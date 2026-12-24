@@ -7,11 +7,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/collab/cloud_lineup_rows.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
+import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/drawing_element.dart';
+import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
 import 'package:icarus/providers/drawing_provider.dart';
+import 'package:icarus/providers/map_provider.dart';
+import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/map_doors.dart';
@@ -21,6 +26,7 @@ import 'package:icarus/const/transition_data.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
@@ -174,17 +180,10 @@ class _FakeStrategyOpQueueNotifier extends StrategyOpQueueNotifier {
       );
 }
 
-class _RecordingMediaQueue extends CloudMediaUploadQueueNotifier {
-  final List<String> rechecked = [];
-
+class _IdleMediaQueue extends CloudMediaUploadQueueNotifier {
   @override
   CloudMediaUploadQueueState build() =>
       const CloudMediaUploadQueueState(jobs: [], isProcessing: false);
-
-  @override
-  Future<void> recheckAfterDiscardedWork(String strategyPublicId) async {
-    rechecked.add(strategyPublicId);
-  }
 }
 
 Future<void> _settle() async {
@@ -193,12 +192,9 @@ Future<void> _settle() async {
 }
 
 Future<void> _drawFrame() async {
-  runZonedGuarded(
-    () => WidgetsBinding.instance
-      ..handleBeginFrame(null)
-      ..handleDrawFrame(),
-    (_, __) {},
-  );
+  WidgetsBinding.instance
+    ..handleBeginFrame(null)
+    ..handleDrawFrame();
   await _settle();
 }
 
@@ -301,7 +297,6 @@ RemoteEditorSnapshot _editorSnapshot({
 Future<ProviderContainer> _cloudContainer({
   required _FakeRemoteEditorNotifier remote,
   required _FakeStrategyOpQueueNotifier queue,
-  _RecordingMediaQueue? mediaQueue,
   ConvexStrategyRepository? repository,
   List<Override> overrides = const [],
 }) async {
@@ -312,7 +307,7 @@ Future<ProviderContainer> _cloudContainer({
     cloudMediaAccountIdProvider.overrideWithValue('account-a'),
     cloudCopyScopeProvider.overrideWithValue(null),
     cloudMediaUploadQueueProvider
-        .overrideWith(() => mediaQueue ?? _RecordingMediaQueue()),
+        .overrideWith(_IdleMediaQueue.new),
     if (repository != null)
       convexStrategyRepositoryProvider.overrideWithValue(repository),
   ]);
@@ -374,9 +369,11 @@ void main() {
         pageTwo.publicId: pageTwoSnapshot,
       },
     );
+    final notices = <String>[];
     final container = await _cloudContainer(
       remote: remote,
       queue: _FakeStrategyOpQueueNotifier(),
+      overrides: [pageSwitchNoticeProvider.overrideWithValue(notices.add)],
     );
     await container
         .read(strategyPageSessionProvider.notifier)
@@ -397,6 +394,7 @@ void main() {
     final session = container.read(strategyPageSessionProvider);
     expect(session.activePageId, pageOne.publicId);
     expect(session.transitionState, PageTransitionState.idle);
+    expect(notices, hasLength(1));
     expect(container.read(transitionProvider).active, isFalse);
     // The page that could not be read was never made the active one.
     expect(remote.selectedPageIds, isEmpty);
@@ -525,6 +523,90 @@ void main() {
     expect(transition.active, isTrue);
     expect(transition.fadeInDrawings, isTrue);
     expect(container.read(drawingsTransitionOpacityProvider), 0);
+  });
+
+  test('two pages of only lineups animate between their marker sizes',
+      () async {
+    final pageOne = _page('page-1', 0);
+    final pageTwo = _page('page-2', 1);
+    RemotePageSnapshot withLineup(RemotePage page, double abilitySize) {
+      final row = cloudLineupRows(
+        LineUpGraph(
+          origins: [
+            LineUpOrigin(
+              id: 'origin-${page.publicId}',
+              agent: PlacedAgent(
+                id: 'origin-${page.publicId}',
+                type: AgentType.brimstone,
+                position: const Offset(180, 220),
+              ),
+            ),
+          ],
+          landings: [
+            LineUpLanding(
+              id: 'landing-${page.publicId}',
+              ability: PlacedAbility(
+                id: 'landing-${page.publicId}',
+                data: AgentData.agents[AgentType.brimstone]!.abilities[1],
+                position: const Offset(320, 360),
+              ),
+            ),
+          ],
+          links: [
+            LineUpLink(
+              id: 'link-${page.publicId}',
+              originId: 'origin-${page.publicId}',
+              landingId: 'landing-${page.publicId}',
+            ),
+          ],
+        ),
+      ).rows.single;
+      return _pageSnapshot(
+        page,
+        settings: StrategySettings(abilitySize: abilitySize).toJson(),
+        lineups: [
+          RemoteLineup(
+            publicId: row.publicId,
+            strategyPublicId: 'cloud-strategy',
+            pagePublicId: page.publicId,
+            payload: row.payload,
+            sortIndex: 0,
+            revision: 1,
+            deleted: false,
+          ),
+        ],
+      );
+    }
+
+    final pageOneSnapshot = withLineup(pageOne, 20);
+    final remote = _FakeRemoteEditorNotifier(
+      _editorSnapshot(pages: [pageOne, pageTwo], activePage: pageOneSnapshot),
+      pageCatalog: {
+        pageOne.publicId: pageOneSnapshot,
+        pageTwo.publicId: withLineup(pageTwo, 35),
+      },
+    );
+    final container = await _cloudContainer(
+      remote: remote,
+      queue: _FakeStrategyOpQueueNotifier(),
+    );
+    final session = container.read(strategyPageSessionProvider.notifier);
+    await session.initializeForStrategy(
+      strategyId: 'cloud-strategy',
+      source: StrategySource.cloud,
+      selectFirstPageIfNeeded: true,
+    );
+
+    await session.setActivePageAnimated(
+      pageTwo.publicId,
+      direction: PageTransitionDirection.forward,
+    );
+    await _drawFrame();
+
+    final transition = container.read(transitionProvider);
+    expect(transition.active, isTrue);
+    expect(transition.startAbilitySize, 20);
+    expect(transition.endAbilitySize, 35);
   });
 
   test('two pages with the same doors and nothing else do not animate',
@@ -707,6 +789,50 @@ void main() {
         container.read(strategyPageSessionProvider).activePageId,
         one.publicId,
       );
+    });
+  }
+
+  for (final (what, edit) in <(String, void Function(ProviderContainer))>[
+    (
+      'a page edit',
+      (container) => container.read(strategyProvider.notifier).setUnsaved(),
+    ),
+    (
+      'a map change',
+      (container) =>
+          container.read(mapProvider.notifier).updateMap(MapValue.bind),
+    ),
+  ]) {
+    test('$what just before the container goes leaves nothing running',
+        () async {
+      final page = _page('page-1', 0);
+      final container = await _cloudContainer(
+        remote: _FakeRemoteEditorNotifier(_editorSnapshot(
+          pages: [page],
+          activePage: _pageSnapshot(page, text: 'one'),
+        )),
+        queue: _FakeStrategyOpQueueNotifier(),
+        overrides: [
+          currentStrategyCapabilitiesProvider
+              .overrideWithValue(StrategyCapabilities.fullAccess()),
+        ],
+      );
+      await container
+          .read(strategyPageSessionProvider.notifier)
+          .initializeForStrategy(
+            strategyId: 'cloud-strategy',
+            source: StrategySource.cloud,
+            selectFirstPageIfNeeded: true,
+          );
+      await _settle();
+
+      edit(container);
+      expect(
+        container.read(strategySaveStateProvider).hasPendingCloudSync,
+        isTrue,
+      );
+      container.dispose();
+      await _settle();
     });
   }
 

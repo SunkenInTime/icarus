@@ -173,7 +173,6 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState>
     ref.listen<bool>(
       convexConnectionSnapshotProvider,
       (_, next) => connectionIs(next),
-      onError: (_, __) => connectionIs(false),
       fireImmediately: true,
     );
     _accountId = ref.read(strategyOutboxSessionProvider).accountId;

@@ -4,6 +4,7 @@ import 'dart:developer';
 import 'dart:io';
 
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/services/video_export/partial_video_file.dart';
 import 'package:icarus/services/video_export/video_export_errors.dart';
 import 'package:icarus/services/video_export/video_export_quality.dart';
 import 'package:path/path.dart' as p;
@@ -143,13 +144,7 @@ class FfmpegVideoEncoder {
     ];
 
     final partialPath = '$outputPath.icarus-partial.mp4';
-    Future<void> removePartialOutput() async {
-      try {
-        final partial = File(partialPath);
-        if (await partial.exists()) await partial.delete();
-      } on Object {
-      }
-    }
+    Future<void> removePartialOutput() => deletePartialVideo(File(partialPath));
 
     var lastLog = '';
     var lastExitCode = 0;

@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/const/custom_icons.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/providers/collab/drawn_cloud_pages_provider.dart';
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/widgets/map_tile.dart';
@@ -294,85 +295,78 @@ class _SideToggle extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isAttack = ref.watch(mapProvider.select((state) => state.isAttack));
-    final strategyId =
-        ref.watch(strategyProvider.select((state) => state.strategyId));
-    final library = ref.watch(localLibraryViewProvider);
+    final mixed = ref.watch(pagesMixSidesProvider) &&
+        ref.watch(currentStrategyCapabilitiesProvider.select(
+          (capabilities) => capabilities.canChangeEveryPage,
+        ));
+    final l10n = context.l10n;
+    final tooltip = !mixed
+        ? l10n.mapSelectorSideTooltip
+        : isAttack
+            ? l10n.mapSelectorSideTooltipMixedToDefense
+            : l10n.mapSelectorSideTooltipMixedToAttack;
 
-    return ValueListenableBuilder(
-      valueListenable: library.mixesSides(strategyId),
-      builder: (context, bool mixed, _) {
-        final l10n = context.l10n;
-        final tooltip = !mixed
-            ? l10n.mapSelectorSideTooltip
-            : isAttack
-                ? l10n.mapSelectorSideTooltipMixedToDefense
-                : l10n.mapSelectorSideTooltipMixedToAttack;
-
-        // A Shad button, not an InkWell: ShadTooltip only follows hover
-        // through Shad's own buttons.
-        return ShadTooltip(
-          builder: (context) => Text(tooltip),
-          child: ShadButton.ghost(
-            width: width,
-            height: height,
-            padding: EdgeInsets.zero,
-            hoverBackgroundColor: Colors.white.withValues(alpha: 0.08),
-            decoration: ShadDecoration(
-              border: ShadBorder.all(
-                radius: BorderRadius.circular(borderRadius),
-              ),
-            ),
-            onPressed: () {
-              ref.read(strategyProvider.notifier).switchSide(
-                    allPages: !HardwareKeyboard.instance.isShiftPressed,
-                  );
-            },
-            child: SizedBox(
-              width: width,
-              height: height,
-              child: Stack(
-                // Fill the toggle so the column centres in the box, not in
-                // the width of its own label.
-                fit: StackFit.expand,
+    // A Shad button, not an InkWell: ShadTooltip only follows hover
+    // through Shad's own buttons.
+    return ShadTooltip(
+      builder: (context) => Text(tooltip),
+      child: ShadButton.ghost(
+        width: width,
+        height: height,
+        padding: EdgeInsets.zero,
+        hoverBackgroundColor: Colors.white.withValues(alpha: 0.08),
+        decoration: ShadDecoration(
+          border: ShadBorder.all(
+            radius: BorderRadius.circular(borderRadius),
+          ),
+        ),
+        onPressed: () {
+          ref.read(strategyProvider.notifier).switchSide(
+                allPages: !HardwareKeyboard.instance.isShiftPressed,
+              );
+        },
+        child: SizedBox(
+          width: width,
+          height: height,
+          child: Stack(
+            // Fill the toggle so the column centres in the box, not in
+            // the width of its own label.
+            fit: StackFit.expand,
+            children: [
+              Column(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        isAttack ? CustomIcons.sword : LucideIcons.shield,
-                        size: 20,
-                        color: isAttack ? Colors.redAccent : Colors.blueAccent,
-                      ),
-                      Text(
-                        isAttack
-                            ? l10n.mapSelectorAttack
-                            : l10n.mapSelectorDefense,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ],
+                  Icon(
+                    isAttack ? CustomIcons.sword : LucideIcons.shield,
+                    size: 20,
+                    color: isAttack ? Colors.redAccent : Colors.blueAccent,
                   ),
-                  if (mixed)
-                    const Positioned(
-                      top: 6,
-                      right: 6,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: Colors.orangeAccent,
-                          shape: BoxShape.circle,
-                        ),
-                        child: SizedBox(width: 6, height: 6),
-                      ),
+                  Text(
+                    isAttack ? l10n.mapSelectorAttack : l10n.mapSelectorDefense,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.white,
                     ),
+                  ),
                 ],
               ),
-            ),
+              if (mixed)
+                const Positioned(
+                  top: 6,
+                  right: 6,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.orangeAccent,
+                      shape: BoxShape.circle,
+                    ),
+                    child: SizedBox(width: 6, height: 6),
+                  ),
+                ),
+            ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }
