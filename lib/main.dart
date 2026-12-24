@@ -253,7 +253,12 @@ const _windowTitle =
 final _startup = StartupWatch(showScreen: _showStartupScreen);
 
 void _showStartupScreen(ValueListenable<StartupTrouble?> trouble) {
-  if (kIsWeb) return;
+  if (kIsWeb) {
+    if (trouble.value case StartupFailed(storageRefused: true)) {
+      showStartupScreen(trouble, theme: _darkTheme);
+    }
+    return;
+  }
   showStartupScreen(trouble, theme: _darkTheme);
   unawaited(initializeIcarusDesktopWindow(_windowTitle));
 }
