@@ -60,7 +60,5 @@ void main() {
       expect(entryViews(queue, now), entryViews(afresh, now));
       expect(Tally.of(queue, now), Tally.of(afresh, now));
     },
-    skip:
-        '#847 seed 70721: StrategyGone moves the seen point of the page list without a change build() acts on; red until the fix',
   );
 }
