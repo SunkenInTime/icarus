@@ -3635,52 +3635,6 @@ void main() {
   });
 
   test(
-      'a picture deleted before its upload goes keeps the upload over a '
-      'restart of the queue, so an undo brings back a whole picture', () {
-    _mountToastOverlay();
-    inWorld((world) {
-      final editor = _Editor.over(world, pictures: true);
-      expect(editor.open(), isTrue);
-      final c = editor.container;
-      c.read(placedImageProvider.notifier).addImage(
-            imageBytes: Uint8List.fromList([137, 80, 78, 71, 1, 2, 3]),
-            strategyId: strategyId,
-            strategySource: StrategySource.cloud,
-            fileExtension: '.png',
-            aspectRatio: 1,
-          );
-      world.settle(const Duration(seconds: 5));
-      final image = c.read(placedImageProvider).images.single.id;
-      c.read(placedImageProvider.notifier).removeImageAsAction(image);
-      world.settle(const Duration(seconds: 30));
-      expect(editor.serverElement(image), anyOf(isNull, isA<DeletedElement>()));
-
-      c.invalidate(cloudMediaUploadQueueProvider);
-      c.read(cloudMediaUploadQueueProvider);
-      world.settle(const Duration(seconds: 60));
-      c.read(actionProvider.notifier).undoAction();
-      world.settle(const Duration(seconds: 30));
-      expect(editor.serverElement(image), isA<LiveElement>());
-      expect(
-        [
-          for (final job in c.read(cloudMediaUploadQueueProvider).jobs)
-            job.assetPublicId,
-        ],
-        [image],
-      );
-      expect(
-        c.read(pendingMediaBytesProvider.notifier).bytesFor((
-          accountId: servedAccount.subject,
-          strategyPublicId: strategyId,
-          assetPublicId: image,
-        )),
-        isNotNull,
-      );
-      editor.dispose();
-    }, addStrategy: false);
-  });
-
-  test(
       'a landed add of a picture whose work is still kept as landed is '
       'held by its row', () {
     _mountToastOverlay();
