@@ -31,7 +31,7 @@ Map<String, dynamic> _$FreeDrawingToJson(FreeDrawing instance) =>
       'isDotted': instance.isDotted,
       'hasArrow': instance.hasArrow,
       'id': instance.id,
-      'boundingBox': instance.boundingBox,
+      'boundingBox': instance.boundingBox?.toJson(),
       'listOfPoints': const OffsetListConverter().toJson(instance.listOfPoints),
       'showTraversalTime': instance.showTraversalTime,
       'traversalSpeedProfile':

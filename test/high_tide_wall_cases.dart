@@ -24,6 +24,8 @@ import 'package:icarus/widgets/draggable_widgets/ability/placed_ability_widget.d
 import 'package:icarus/widgets/draggable_widgets/ability/placed_wall.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
+import 'pictures_drawn_support.dart';
+
 const _mapScale = 1.24;
 
 class _TestActionProvider extends ActionProvider {
@@ -304,7 +306,7 @@ void main() {
           ),
         ),
       );
-      await tester.pump();
+      await untilPicturesDrawn(tester);
       final icon = tester.getRect(find.byType(CanvasDraggable<PlacedWidget>));
       final pixels = await tester.runAsync(() async {
         final boundary =
@@ -346,8 +348,6 @@ void main() {
           ..physicalSize = const Size(1600, 900)
           ..devicePixelRatio = 1;
         addTearDown(tester.view.reset);
-        // Decode the icon first so both renders draw it.
-        await render(tester, _plainIcon(), isAttack: isAttack);
         final before = await render(tester, _plainIcon(), isAttack: isAttack);
         final after = await render(tester, _tideInfo, isAttack: isAttack);
 

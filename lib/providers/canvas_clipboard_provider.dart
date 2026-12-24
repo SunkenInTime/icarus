@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -458,10 +457,8 @@ class CanvasClipboardNotifier extends Notifier<CanvasClipboard?> {
 }
 
 DrawingElement _drawingCopy(DrawingElement drawing, String id) {
-  final json = jsonDecode(jsonEncode(DrawingProvider.elementToJson(drawing)))
-      as Map<String, dynamic>;
   final copy = DrawingProvider.elementFromJson({
-    ...json,
+    ...DrawingProvider.elementToJson(drawing),
     'id': id,
   });
   if (copy is FreeDrawing) copy.rebuildPath(CoordinateSystem.instance);

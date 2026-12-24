@@ -32,6 +32,14 @@ void main() {
     expect(container.read(convexConnectionSnapshotProvider), isFalse);
   });
 
+  test('without a client the connection is down, not an error', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    expect(container.read(convexConnectionSnapshotProvider), isFalse);
+    expect(await container.read(convexConnectionProvider.future), isFalse);
+  });
+
   group('redactSyncDiagnosticText', () {
     test('drops the query of a presigned upload URL', () {
       const error = 'ClientException: Failed to fetch, uri=https://abc.r2.'

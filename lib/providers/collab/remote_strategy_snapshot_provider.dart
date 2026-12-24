@@ -952,14 +952,9 @@ final class ServerDrawSource implements EditorDrawSource {
 
   /// Whether reads would go unanswered right now, so the copy is read
   /// rather than waiting for them to time out.
-  bool get _serverCannotAnswer {
-    if (ref.read(cloudOfflineProvider)) return true;
-    try {
-      return !ref.read(convexConnectionSnapshotProvider);
-    } catch (_) {
-      return false;
-    }
-  }
+  bool get _serverCannotAnswer =>
+      ref.read(cloudOfflineProvider) ||
+      !ref.read(convexConnectionSnapshotProvider);
 
   /// The copy this reader keeps, or null when there is none to read or
   /// write: signed out, or reading through a share link.

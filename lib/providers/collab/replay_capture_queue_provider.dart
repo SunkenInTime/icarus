@@ -269,13 +269,9 @@ class ReplayCaptureQueue extends Notifier<ReplayCaptureQueueState> {
 
   bool _canSend() {
     if (ref.read(clientUpgradeRequiredProvider)) return false;
-    try {
-      return ref.read(cloudMediaAccountIdProvider) != null &&
-          ref.read(authProvider).isConvexUserReady &&
-          ref.read(convexConnectionSnapshotProvider);
-    } catch (_) {
-      return false;
-    }
+    return ref.read(cloudMediaAccountIdProvider) != null &&
+        ref.read(authProvider).isConvexUserReady &&
+        ref.read(convexConnectionSnapshotProvider);
   }
 
   void _kick() {
