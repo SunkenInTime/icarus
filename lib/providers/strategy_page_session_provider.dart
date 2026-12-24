@@ -1189,12 +1189,11 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   }
 
   /// Whether the canvas is on a page a teammate deleted, holding work the
-  /// server never got, in the store's queue or still only on the canvas. That
-  /// work can never be sent, so waiting for it would wait forever and
-  /// replacing the page would drop it unseen: the user is told first
-  /// ([StrategyPageSessionState.deletedPage]). Checked before the canvas
-  /// leaves the page, and while a replace of it waits. With nothing unsent,
-  /// the unsaved mark its edits left is stale and is dropped.
+  /// server never got, queued or only on the canvas. It can never be sent:
+  /// waiting for it would wait forever and replacing the page would drop it
+  /// unseen, so the user is told first ([StrategyPageSessionState.deletedPage]).
+  /// Checked before the canvas leaves the page, and while a replace of it
+  /// waits. With nothing unsent, the unsaved mark is stale and is dropped.
   bool _deletedPageHoldsWork() {
     if (state.deletedPage != null) return true;
     final pageId = state.activePageId;
@@ -1299,18 +1298,18 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       );
       return false;
     }
-    saveState.clearStaleCloudMark();
     _pageOffTheList = null;
     state = state.copyWith(clearDeletedPage: true);
-    // The canvas now shows what the store holds, but for a map or theme
-    // picked and not stored yet, which is not the deleted page's work.
-    if (ref.read(storeOwnedProvider.notifier).partMarks.anyMarked) {
-      unawaited(handOverForSyncStatus());
+    final mapOrThemeUnsaved =
+        ref.read(storeOwnedProvider.notifier).partMarks.anyMarked;
+    if (mapOrThemeUnsaved) {
+      await handOverForSyncStatus();
     } else {
-      saveState.noteStoreHoldsCanvas(marksBefore: marksBefore);
+      saveState
+        ..clearStaleCloudMark()
+        ..noteStoreHoldsCanvas(marksBefore: marksBefore);
     }
-    // Images only that work placed have nothing left to show them. Asked once
-    // the canvas has let go of them.
+    // Images only that work placed have nothing left to show them.
     unawaited(ref
         .read(cloudMediaUploadQueueProvider.notifier)
         .recheckAfterDiscardedWork(strategyId));
