@@ -126,7 +126,7 @@ void main() {
       expect(setup.mapData, MapValue.bind);
       expect(setup.pages.single.name, 'Setup');
       expect(setup.pages.single.isAttack, isFalse);
-      expect(setup.pages.single.agentData.single.type, AgentType.omen);
+      _expectDefenseAgent(setup.pages.single, version);
 
       final retake = strategies['B retake']!;
       expect(retake.folderID, folders['Retakes']!.id);
@@ -135,7 +135,7 @@ void main() {
         [for (final p in retake.pages) (p.name, p.sortIndex, p.isAttack)],
         [('Execute', 0, true), ('Hold', 1, false)],
       );
-      expect(retake.pages.last.agentData.single.type, AgentType.omen);
+      _expectDefenseAgent(retake.pages.last, version);
       _expectFullPage(retake.pages.first, circleBoxMeters);
 
       final drawn = picture(retake.id, 'picture.png');
@@ -162,6 +162,18 @@ void main() {
       expect(preferences.viewConeOpacity, 0.5);
     });
   }
+}
+
+void _expectDefenseAgent(StrategyPage page, String version) {
+  final agent = page.agentData.single as PlacedAgent;
+  expect(agent.type, AgentType.omen);
+  const placed = Offset(450, 450);
+  const placedAfterThatReleasesOwnSideSwitch = Offset(1285.66, 507.88);
+  final savedAsSeenFromDefense = version == '4.0.1';
+  final expected = savedAsSeenFromDefense
+      ? placedAfterThatReleasesOwnSideSwitch
+      : placed;
+  expect((agent.position - expected).distance, lessThan(0.01));
 }
 
 void _expectFullPage(StrategyPage page, double circleBoxMeters) {
@@ -191,6 +203,7 @@ void _expectFullPage(StrategyPage page, double circleBoxMeters) {
   );
   final ability = page.abilityData.single;
   expect(ability.data, AgentData.agents[AgentType.brimstone]!.abilities.last);
+  expect(ability.position, const Offset(600, 500));
 
   final text = page.textData.single;
   expect(text.text, 'Smoke first\nthen go');
@@ -199,6 +212,7 @@ void _expectFullPage(StrategyPage page, double circleBoxMeters) {
   expect(image.id, 'picture');
   expect(image.position, const Offset(800, 200));
   expect(image.aspectRatio, 16 / 9);
+  expect(image.fileExtension, '.png');
 
   final spike = page.utilityData.singleWhere(
     (u) => u.type == UtilityType.spike,
@@ -223,8 +237,12 @@ void _expectFullPage(StrategyPage page, double circleBoxMeters) {
     page.lineUpLandings.single.ability.data,
     AgentData.agents[AgentType.sova]!.abilities[2],
   );
+  expect(page.lineUpLandings.single.ability.position, const Offset(850, 420));
   final link = page.lineUpLinks.single;
+  expect(link.originId, page.lineUpOrigins.single.id);
+  expect(link.landingId, page.lineUpLandings.single.id);
   expect(link.notes, 'Aim at the corner');
   expect(link.youtubeLink, 'https://www.youtube.com/watch?v=aaaaaaaaaaa');
   expect(link.images.single.id, 'lineup-picture');
+  expect(link.images.single.fileExtension, '.png');
 }

@@ -192,6 +192,7 @@ void main() {
 
   test('writes the backup', () async {
     final temp = await Directory.systemTemp.createTemp('icarus-make-backup-');
+    addTearDown(() => temp.delete(recursive: true));
     final support = await Directory(path.join(temp.path, 'support')).create();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
