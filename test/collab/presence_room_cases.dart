@@ -473,7 +473,7 @@ void main() {
       return RoomPass(
         url: Uri.parse('wss://presence.test/v1/rooms/strat'),
         pass: 'pass-$passesIssued',
-        expiresAt: DateTime.now().add(const Duration(minutes: 2)),
+        expiresAt: clock.now().add(const Duration(minutes: 5)),
       );
     }
 
@@ -587,21 +587,73 @@ void main() {
       });
     });
 
-    test('renews the pass halfway through its life', () {
+    void stayConnected(FakeAsync async, int seconds) {
+      for (var second = 0; second < seconds; second++) {
+        async.elapse(const Duration(seconds: 1));
+        sockets.last.pong();
+        async.flushMicrotasks();
+      }
+    }
+
+    List<Object?> renewals() => [
+          for (final message in sockets.single.sent)
+            if (message case {'t': 'renew', 'pass': final pass}) pass,
+        ];
+
+    test('renews a five-minute pass every two and a half minutes', () {
       fakeAsync((async) {
         final presence = room()..start();
         async.flushMicrotasks();
         welcome(async, sockets.single);
-        for (var second = 0; second < 61; second++) {
-          async.elapse(const Duration(seconds: 1));
-          sockets.single.pong();
-          async.flushMicrotasks();
-        }
-        expect(
-          sockets.single.sent,
-          anyElement(equals({'t': 'renew', 'pass': 'pass-2'})),
-        );
+        stayConnected(async, 149);
+        expect(renewals(), isEmpty);
+        stayConnected(async, 1);
+        expect(renewals(), ['pass-2']);
+        stayConnected(async, 150);
+        expect(renewals(), ['pass-2', 'pass-3']);
         presence.dispose();
+      });
+    });
+
+    test('a renewal that fails is tried once more, well before the pass ends',
+        () {
+      fakeAsync((async) {
+        var asked = 0;
+        final presence = room(issuePass: () async {
+          asked++;
+          if (asked == 2) throw StateError('offline');
+          return pass();
+        })
+          ..start();
+        async.flushMicrotasks();
+        welcome(async, sockets.single);
+        stayConnected(async, 179);
+        expect(asked, 2);
+        expect(renewals(), isEmpty);
+        stayConnected(async, 1);
+        expect(renewals(), ['pass-2']);
+        stayConnected(async, 150);
+        expect(renewals(), ['pass-2', 'pass-3']);
+        presence.dispose();
+      });
+    });
+
+    test('a removed teammate is asked for twice, not over and over', () {
+      fakeAsync((async) {
+        var asked = 0;
+        final presence = room(issuePass: () async {
+          if (asked++ > 0) throw StateError('access removed');
+          return pass();
+        })
+          ..start();
+        async.flushMicrotasks();
+        welcome(async, sockets.single);
+        stayConnected(async, 299);
+        expect(asked, 3);
+        expect(renewals(), isEmpty);
+        presence.dispose();
+        async.elapse(const Duration(minutes: 5));
+        expect(asked, 3);
       });
     });
 

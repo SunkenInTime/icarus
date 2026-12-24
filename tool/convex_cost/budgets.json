@@ -473,23 +473,23 @@
     },
     "editorIdleHour": {
       "title": "An editor left open for an hour",
-      "about": "A typical strategy open with My Library behind it and no edits for an hour. The only call it makes is presence:issueRoomPass, renewed every 60 s (half the 2-minute pass, presence_room.dart _scheduleRenewal): one renewal is measured and counted 60 times. Its live queries re-run only when something they read changes.",
+      "about": "A typical strategy open with My Library behind it and no edits for an hour. The only call it makes is presence:issueRoomPass, renewed every 150 s (half the 5-minute pass, presence_room.dart _scheduleRenewal): one renewal is measured and counted 24 times. Its live queries re-run only when something they read changes.",
       "metrics": {
         "callsPerHour": {
-          "today": 60,
-          "budget": 72
+          "today": 24,
+          "budget": 29
         },
         "readBytesPerHour": {
-          "today": 34140,
-          "budget": 42675
+          "today": 13656,
+          "budget": 17070
         },
         "writeBytesPerHour": {
           "today": 0,
           "budget": 0
         },
         "sentBytesPerHour": {
-          "today": 5100,
-          "budget": 6375
+          "today": 2040,
+          "budget": 2550
         },
         "queryReruns": {
           "today": 0,

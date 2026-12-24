@@ -13,7 +13,7 @@ const TEAMMATE = { subject: "cost-teammate", issuer: ISSUER, name: "Teammate" };
 const CONTENT_VERSIONS_BATCH = 100;
 const SESSION_EDITS = 50;
 const PEER_EDITS = 20;
-const ROOM_PASS_RENEWALS_PER_HOUR = 60;
+const ROOM_PASS_RENEWALS_PER_HOUR = 24;
 const DRAWING_POINTS = 2000;
 const LARGE_DRAWING_POINTS = 250;
 const ANSWER_DEADLINE_MS = 60_000;
@@ -1443,8 +1443,8 @@ export const SESSIONS = {
     title: "An editor left open for an hour",
     about:
       "A typical strategy open with My Library behind it and no edits for an hour. The only call it makes is " +
-      "presence:issueRoomPass, renewed every 60 s (half the 2-minute pass, presence_room.dart _scheduleRenewal): one " +
-      "renewal is measured and counted 60 times. Its live queries re-run only when something they read changes.",
+      "presence:issueRoomPass, renewed every 150 s (half the 5-minute pass, presence_room.dart _scheduleRenewal): one " +
+      "renewal is measured and counted 24 times. Its live queries re-run only when something they read changes.",
     world: "team",
     async run({ env, world }) {
       const coach = world.coach;

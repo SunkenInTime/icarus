@@ -55,7 +55,7 @@ export const SWEEP_INTERVAL_MS = 30_000;
 const MIN_CURSOR_INTERVAL_MS = 25;
 /** Editing follows clicks, not pointer motion; anything faster is ignored. */
 const MIN_EDITING_INTERVAL_MS = 100;
-/** Clients renew once a minute; anything faster is ignored unverified. */
+/** Clients renew once a minute at most; anything faster is ignored unverified. */
 const MIN_RENEW_INTERVAL_MS = 10_000;
 const MAX_MESSAGE_CHARS = 2048;
 const MAX_PAGE_ID_CHARS = 128;

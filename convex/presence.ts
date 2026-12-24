@@ -19,7 +19,7 @@ import {
 // the secret both share. Nothing about presence is stored.
 
 /** Clients renew at half this, so a revoked user drops within one TTL. */
-export const ROOM_PASS_TTL_MS = 2 * 60 * 1000;
+export const ROOM_PASS_TTL_MS = 5 * 60 * 1000;
 const MAX_NAME_CHARS = 64;
 const MAX_AVATAR_URL_CHARS = 512;
 
