@@ -51,6 +51,16 @@ class MouseNavigationRouteObserver extends NavigatorObserver {
       .where((route) => route.settings.name == Routes.strategyView)
       .lastOrNull;
 
+  TransitionRoute<dynamic>? get dialogOverEditor {
+    final editor = editorRoute;
+    if (editor == null || !editor.isActive) return null;
+    return _stack
+        .skip(_stack.indexOf(editor) + 1)
+        .whereType<TransitionRoute<dynamic>>()
+        .where((route) => !asksAboutLeaving(route))
+        .lastOrNull;
+  }
+
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     _stack.add(route);
@@ -197,15 +207,35 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
   }
 
   Future<void> _openSharedStrategy() async {
-    final arrivedDuringSignOut = ref.read(signingOutProvider);
-    if (arrivedDuringSignOut) await ref.read(signingOutProvider.notifier).over;
-    if (!mounted) return;
+    var waited = false;
+    var toldWhy = false;
+    while (true) {
+      final Future<void> over;
+      if (ref.read(signingOutProvider)) {
+        over = ref.read(signingOutProvider.notifier).over;
+      } else if (mouseNavigationRouteObserver.dialogOverEditor
+          case final dialog?) {
+        over = dialog.completed;
+        if (!toldWhy) {
+          toldWhy = true;
+          Settings.showToast(
+            message: ref.read(l10nProvider).shareMsgOpensAfterDialog,
+            backgroundColor: Settings.tacticalVioletTheme.primary,
+          );
+        }
+      } else {
+        break;
+      }
+      waited = true;
+      await over;
+      if (!mounted) return;
+    }
     final strategyPublicId = ref.read(sharedStrategyToOpenProvider);
     if (strategyPublicId == null) return;
     ref.read(sharedStrategyToOpenProvider.notifier).state = null;
     final readsThroughLink =
         ref.read(shareLinkViewProvider)?.strategyPublicId == strategyPublicId;
-    if (arrivedDuringSignOut &&
+    if (waited &&
         !ref.read(isCloudWorkspaceAvailableProvider) &&
         !readsThroughLink) {
       return;

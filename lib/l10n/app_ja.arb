@@ -1070,6 +1070,7 @@
   "shareMsgMissingCode": "この共有リンクには共有コードがありません。",
   "shareMsgFolderAdded": "共有フォルダーをライブラリに追加しました。",
   "shareMsgStrategyAdded": "共有された作戦をライブラリに追加しました。",
+  "shareMsgOpensAfterDialog": "ここを閉じると、共有された作戦が開きます。",
   "shareMsgRedeemFailed": "共有リンクを追加できませんでした。",
   "shareMsgSignInForFolder": "この共有フォルダーを開くにはログインしてください。",
   "shareMsgLinkDisabled": "この共有リンクはオーナーによって無効にされました。",

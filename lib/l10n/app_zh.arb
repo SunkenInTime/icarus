@@ -1070,6 +1070,7 @@
   "shareMsgMissingCode": "该分享链接缺少分享码。",
   "shareMsgFolderAdded": "共享文件夹已添加到你的资料库。",
   "shareMsgStrategyAdded": "共享战术已添加到你的资料库。",
+  "shareMsgOpensAfterDialog": "关闭此窗口后，将打开共享战术。",
   "shareMsgRedeemFailed": "无法通过分享链接添加内容。",
   "shareMsgSignInForFolder": "登录后才能打开此共享文件夹。",
   "shareMsgLinkDisabled": "此分享链接已被所有者停用。",

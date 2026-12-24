@@ -16,6 +16,8 @@ import 'package:icarus/providers/interaction_state_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/agents.dart';
+import 'package:icarus/widgets/dialogs/create_lineup_dialog.dart';
+import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/form_factor.dart';
 import 'package:icarus/const/shortcut_info.dart';
 import 'package:icarus/const/map_doors.dart';
@@ -1238,6 +1240,83 @@ void mainForShard(int shard, int shards) {
     expect(mouseNavigationRouteObserver.editorRoute, isNot(same(notIn)));
     expect(notIn.isActive, isFalse);
   }
+
+  testOnScreen(
+      'share links followed while a lineup is being written wait for it: Done '
+      'saves the notes, then only the newest link opens, once, after its own '
+      'question about unsaved work', (tester) async {
+    await tester.runAsync(() => _stored('local-a'));
+    await pumpLibraryWithEditors(tester, container);
+    await openWithAnEdit(tester, 'local-a');
+    container
+        .read(interactionStateProvider.notifier)
+        .update(InteractionState.lineUpPlacing);
+    container.read(lineUpProvider.notifier)
+      ..setDraftAgent(PlacedAgent(
+        id: 'draft-agent',
+        type: AgentType.jett,
+        position: const Offset(400, 400),
+      ))
+      ..setDraftAbility(PlacedAbility(
+        id: 'draft-ability',
+        data: AgentData.agents[AgentType.jett]!.abilities.first,
+        position: const Offset(600, 600),
+      ));
+    unawaited(showDialog<void>(
+      context: appNavigatorKey.currentContext!,
+      builder: (_) => const CreateLineupDialog(),
+    ));
+    await settleWithDisk(tester);
+    await tester.enterText(
+      find
+          .descendant(
+            of: find.byType(CreateLineupDialog),
+            matching: find.byType(EditableText),
+          )
+          .last,
+      'jump, then throw',
+    );
+    final opening = <String>[];
+    final openings = container.listen(strategyOpeningProvider, (_, now) {
+      if (now != null) opening.add(now.strategyId);
+    });
+    addTearDown(openings.close);
+
+    for (final id in ['older-link', 'newest-link']) {
+      viewThroughALink(id);
+      container.read(sharedStrategyToOpenProvider.notifier).state = id;
+      await settleWithDisk(tester);
+    }
+    expect(container.read(strategyProvider).strategyId, 'local-a');
+    expect(find.text('Save changes?'), findsNothing);
+    expect(find.text('jump, then throw'), findsOneWidget);
+    expect(
+      find.text('The shared strategy will open once you close this.'),
+      findsWidgets,
+    );
+
+    await tester.tap(find.descendant(
+      of: find.byType(CreateLineupDialog),
+      matching: find.text('Done'),
+    ));
+    await settleWithDisk(tester);
+    expect(find.byType(CreateLineupDialog), findsNothing);
+    expect(find.text('Save changes?'), findsOneWidget);
+    expect(opening, isEmpty);
+
+    await tester.tap(find.text('Save'));
+    await untilOpen(tester, 'newest-link');
+    await settleWithDisk(tester);
+    expect(opening, ['newest-link']);
+    expect(
+      (await _whilePumped(tester, () => savedStrategy('local-a')))
+          .pages
+          .expand((page) => page.lineUpLinks)
+          .map((link) => link.notes),
+      contains('jump, then throw'),
+    );
+    await leaveEditors(tester, container);
+  });
 
   _SignedOut auth() => container.read(authProvider.notifier) as _SignedOut;
 
