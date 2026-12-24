@@ -496,7 +496,11 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
 
       final entries = _diffToTransitions(previous, _snapshotAllPlaced());
       final doorsMove = !setEquals(previousDoors, _changedDoors());
-      if (entries.isEmpty && !fadeInDrawings && !doorsMove) {
+      final endSettings = ref.read(strategySettingsProvider);
+      final lineUpsResize = !ref.read(lineUpProvider).graph.isEmpty &&
+          (startSettings.agentSize != endSettings.agentSize ||
+              startSettings.abilitySize != endSettings.abilitySize);
+      if (entries.isEmpty && !fadeInDrawings && !doorsMove && !lineUpsResize) {
         transitionNotifier.complete();
         state = state.copyWith(transitionState: PageTransitionState.idle);
         _resumePendingRemoteReapplyIfPossible();
@@ -517,7 +521,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
               .valueOrNull
           : null;
 
-      final endSettings = ref.read(strategySettingsProvider);
       final agentPaths = AgentTransitionPathPlanner.plan(
         entries: entries,
         navigation: transitionNavigation,

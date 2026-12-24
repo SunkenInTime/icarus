@@ -1255,24 +1255,38 @@ class _CustomShapeUtilityList extends ConsumerWidget {
   }
 }
 
+typedef LineUpMarkerSizes = ({double agent, double ability});
+
 class LineUpOverlay extends StatelessWidget {
-  const LineUpOverlay({super.key});
+  const LineUpOverlay({super.key}) : transitionSizes = null;
+
+  /// The page's lineups during a page transition, live and in exported
+  /// video: out of reach, and at the transition's marker sizes instead of
+  /// the page's own.
+  const LineUpOverlay.inTransition({
+    super.key,
+    required LineUpMarkerSizes this.transitionSizes,
+  });
+
+  final LineUpMarkerSizes? transitionSizes;
 
   @override
   Widget build(BuildContext context) {
     return Stack(
       clipBehavior: Clip.none,
-      children: const [
-        Positioned.fill(child: LineUpLinePainter()),
-        _LineUpAgents(),
-        _LineUpAbilities(),
+      children: [
+        const Positioned.fill(child: LineUpLinePainter()),
+        _LineUpAgents(transitionSizes),
+        _LineUpAbilities(transitionSizes),
       ],
     );
   }
 }
 
 class _LineUpAgents extends ConsumerWidget {
-  const _LineUpAgents();
+  const _LineUpAgents(this.transitionSizes);
+
+  final LineUpMarkerSizes? transitionSizes;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1288,19 +1302,28 @@ class _LineUpAgents extends ConsumerWidget {
       children: [
         for (final origin in origins)
           if (!edited.contains(origin.id))
-            EditorEntityLayer(
-              key: ValueKey('entity-${origin.id}'),
-              id: origin.id,
-              kind: SelectableKind.lineup,
-              child: LineUpOriginAgentWidget(origin: origin),
-            ),
+            if (transitionSizes case final sizes?)
+              LineUpOriginAgentWidget(
+                origin: origin,
+                interactive: false,
+                forcedAgentSize: sizes.agent,
+              )
+            else
+              EditorEntityLayer(
+                key: ValueKey('entity-${origin.id}'),
+                id: origin.id,
+                kind: SelectableKind.lineup,
+                child: LineUpOriginAgentWidget(origin: origin),
+              ),
       ],
     );
   }
 }
 
 class _LineUpAbilities extends ConsumerWidget {
-  const _LineUpAbilities();
+  const _LineUpAbilities(this.transitionSizes);
+
+  final LineUpMarkerSizes? transitionSizes;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1317,12 +1340,19 @@ class _LineUpAbilities extends ConsumerWidget {
       children: [
         for (final landing in landings)
           if (!edited.contains(landing.id))
-            EditorEntityLayer(
-              key: ValueKey('entity-${landing.id}'),
-              id: landing.id,
-              kind: SelectableKind.lineup,
-              child: LineUpLandingAbilityWidget(landing: landing),
-            ),
+            if (transitionSizes case final sizes?)
+              LineUpLandingAbilityWidget(
+                landing: landing,
+                interactive: false,
+                forcedAbilitySize: sizes.ability,
+              )
+            else
+              EditorEntityLayer(
+                key: ValueKey('entity-${landing.id}'),
+                id: landing.id,
+                kind: SelectableKind.lineup,
+                child: LineUpLandingAbilityWidget(landing: landing),
+              ),
       ],
     );
   }
