@@ -476,17 +476,12 @@ class CloudMediaUploadQueueNotifier
         .read(strategyProvider.notifier)
         .notifyCloudMutation();
     final opQueueState = ref.read(strategyOpQueueProvider);
-    if (!opQueueState.outboxIsReliable) {
+    if (!opQueueState.savesConfirmed) {
       throw StateError(
         'The strategy reference could not be saved to the durable outbox.',
       );
     }
     final durableOps = ref.read(durableStrategyOutboxStoreProvider).load();
-    if (durableOps.issues.isNotEmpty) {
-      throw StateError(
-        'The strategy reference outbox contains unreadable saved work.',
-      );
-    }
     final records = durableOps.records
         .where(
           (record) =>
