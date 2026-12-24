@@ -109,8 +109,6 @@ class SvgHeightNativeCone {
   double get queryMicros => stats.queryMicros;
 }
 
-/// The walls handed to the native library are malformed, as opposed to the
-/// library being missing, which `dart:ffi` also reports as [ArgumentError].
 class _GeometryError extends ArgumentError {
   _GeometryError(super.message);
 }
