@@ -919,16 +919,19 @@ final class LandedWork {
   bool get shownWithoutSinceAnswer =>
       shownWithout && answeredAt != answeredBeforeAnyResult;
 
-  bool overwrites(LandedWork earlier) => switch (op) {
-    ElementAddOp() ||
-    LineupGroupAddOp() ||
-    ElementPatchOp(pagePublicId: _?) ||
-    LineupGroupPatchOp(pagePublicId: _?) =>
-      targetOf(earlier.op) == targetOf(op) &&
-          earlier.life == life &&
-          earlier.revision < revision,
-    _ => false,
+  String? get placedOn => switch (op) {
+    ElementAddOp(:final pagePublicId) ||
+    LineupGroupAddOp(:final pagePublicId) => pagePublicId,
+    ElementPatchOp(:final pagePublicId) ||
+    LineupGroupPatchOp(:final pagePublicId) => pagePublicId,
+    _ => null,
   };
+
+  bool overwrites(LandedWork earlier) =>
+      placedOn != null &&
+      targetOf(earlier.op) == targetOf(op) &&
+      earlier.life == life &&
+      earlier.revision < revision;
 
   LandedWork withoutProduced() => LandedWork(
     attempt: attempt,
