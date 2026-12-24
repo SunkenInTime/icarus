@@ -525,6 +525,32 @@ void main() {
     });
   }
 
+  _testOnFakeClock(
+      'an open strategy not read whole goes ahead of the library downloads '
+      'still waiting when the connection is back', () async {
+    repository.owned = {'one', 'two', 'three'};
+    repository.unansweredReads = 1;
+    final lists = repository.listGate = Completer<void>();
+    final container = start();
+    container
+        .read(strategyCopyRefresherProvider.notifier)
+        .keepOpenedStrategy('opened');
+    await _settle();
+    final gate = repository.fullReadGate = Completer<void>();
+    lists.complete();
+    await _settle();
+    expect(repository.fullReads, ['opened', 'one']);
+
+    container.read(_connected.notifier).state = false;
+    await _settle();
+    container.read(_connected.notifier).state = true;
+    await _settle();
+    gate.complete();
+    await _settle();
+    await _settle();
+    expect(repository.fullReads.take(4), ['opened', 'one', 'opened', 'two']);
+  });
+
   _testOnFakeClock('a full read made elsewhere is kept, and the walk does not repeat it',
       () async {
     repository.owned = {'moved'};

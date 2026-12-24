@@ -992,8 +992,8 @@ void main() {
   });
 
   test(
-      'a fill held up by a send that waits for its answer goes on once it is '
-      'answered, from the download it has', () {
+      'a fill cut short by a send that waits for its answer is made again at '
+      'the next connection, and not before', () {
     inWorld((world) {
       final pages = [for (var n = 2; n < 7; n++) 'p$n'];
       world.pagesOnServer(pages);
@@ -1020,20 +1020,20 @@ void main() {
       int downloads() => editor.server.calls
           .where((call) => call.contains('getFullSnapshot'))
           .length;
-      expect(filled(), isNot(contains(pages.last)));
       final before = downloads();
-
       answer.complete();
       world.settle(const Duration(seconds: 5));
-      expect(filled(), containsAll(pages));
+      expect(filled(), isNot(contains(pages.last)));
       expect(downloads(), before);
-      expect(
-        [
-          for (final call in world.server.readCalls)
-            if (pages.contains(call.page)) call.page,
-        ],
-        isEmpty,
-      );
+
+      world.connection = null;
+      editor.container.read(offline.notifier).state = true;
+      world.settle();
+      world.connection = 3;
+      editor.container.read(offline.notifier).state = false;
+      world.settle(const Duration(seconds: 5));
+      expect(filled(), containsAll(pages));
+      expect(downloads(), before + 1);
       editor.dispose();
     }, addStrategy: false);
   });

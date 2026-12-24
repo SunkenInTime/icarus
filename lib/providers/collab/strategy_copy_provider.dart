@@ -56,7 +56,7 @@ const _timeoutsInARowMeaningOffline = 3;
 
 enum _Keeping {
   doneWithStrategy,
-  fillingStore,
+  openedNotFilled,
   timedOutWhileConnected,
   cannotGoOn
 }
@@ -80,7 +80,7 @@ class StrategyCopyRefresher extends Notifier<void> {
   /// again once it ends, however it ends.
   bool _walkWanted = false;
   String? _openedNotRead;
-  ({String strategyId, int? readOn, Future<StoreFill> fill})? _filling;
+  int _openedReads = 0;
   final _revoked = <String>{};
 
   @override
@@ -88,6 +88,9 @@ class StrategyCopyRefresher extends Notifier<void> {
     ref.listen<bool>(_cloudReadyProvider, (previous, next) {
       if (!next || previous == true) return;
       _walkWanted = true;
+      if (_openedNotRead case final opened?) {
+        _isOpen(opened) ? keepOpenedStrategy(opened) : _openedNotRead = null;
+      }
       _walkIfWanted();
     }, fireImmediately: true);
     ref.listen<CloudCopyScope?>(cloudCopyScopeProvider, (previous, next) {
@@ -101,6 +104,7 @@ class StrategyCopyRefresher extends Notifier<void> {
   void keepOpenedStrategy(String strategyId) {
     if (!_keepsCopies) return;
     _openedNotRead = strategyId;
+    _openedReads++;
     _queue.remove(strategyId);
     _queue.addFirst(strategyId);
     _queued.add(strategyId);
@@ -221,14 +225,6 @@ class StrategyCopyRefresher extends Notifier<void> {
   void _walkIfWanted() {
     if (!_walkWanted || _walking || _running) return;
     _walkWanted = false;
-    if (_openedNotRead case final opened?) {
-      if (!_isOpen(opened)) {
-        _openedNotRead = null;
-      } else if (_filling?.strategyId != opened ||
-          _filling?.readOn != _senderConnection) {
-        keepOpenedStrategy(opened);
-      }
-    }
     unawaited(refreshLibrary());
   }
 
@@ -271,9 +267,13 @@ class StrategyCopyRefresher extends Notifier<void> {
         if (keeping == _Keeping.cannotGoOn ||
             timeouts == _timeoutsInARowMeaningOffline) {
           // Offline: the next connection walks the library again.
+          final opened = _openedNotRead;
+          final openedAgain = _queued.contains(opened);
           _queue.clear();
           _queued.clear();
-          break;
+          if (opened == null || !openedAgain) break;
+          _queue.add(opened);
+          _queued.add(opened);
         }
         if (keeping == _Keeping.doneWithStrategy &&
             _openedNotRead == strategyId &&
@@ -300,7 +300,7 @@ class StrategyCopyRefresher extends Notifier<void> {
     try {
       final askedAt = DateTime.now();
       _revoked.remove(strategyId);
-      final (snapshot, fillsStore) = await _readWhole(strategyId, scope);
+      final (snapshot, filling) = await _readWhole(strategyId, scope);
       final arrivedAt = DateTime.now();
       CloudUsageMeter.instance.copyFullRead(
         [
@@ -315,7 +315,12 @@ class StrategyCopyRefresher extends Notifier<void> {
         askedAt: askedAt,
         arrivedAt: arrivedAt,
       );
-      return fillsStore ? _Keeping.fillingStore : _Keeping.doneWithStrategy;
+      return switch (await filling) {
+        StoreFill.ended => _Keeping.doneWithStrategy,
+        StoreFill.cutOff when ref.read(_cloudReadyProvider) =>
+          _Keeping.openedNotFilled,
+        StoreFill.cutOff => _Keeping.cannotGoOn,
+      };
     } catch (error, stackTrace) {
       log('Keeping strategy $strategyId offline failed: $error',
           name: 'strategy_copy', error: error, stackTrace: stackTrace);
@@ -343,22 +348,21 @@ class StrategyCopyRefresher extends Notifier<void> {
     if (_openedNotRead == strategyId) _openedNotRead = null;
   }
 
-  int? get _senderConnection =>
-      ref.read(cloudSenderProvider)?.inputs.connection;
-
   bool _isOpen(String strategyId) =>
       ref.read(remoteEditorSnapshotProvider.notifier).activeStrategyPublicId ==
       strategyId;
 
-  Future<(RemoteFullStrategySnapshot, bool fillsStore)> _readWhole(
+  Future<(RemoteFullStrategySnapshot, Future<StoreFill>)> _readWhole(
     String strategyId,
     CloudCopyScope scope,
   ) async {
     final owned = ref.read(storeOwnedProvider);
     final account = owned?.account;
+    final openedRead = _openedReads;
     bool storeOwns() {
       final now = ref.read(storeOwnedProvider);
-      return !scope.hasEnded &&
+      return openedRead == _openedReads &&
+          !scope.hasEnded &&
           now?.strategyId == strategyId &&
           now?.account == account &&
           _isOpen(strategyId);
@@ -369,23 +373,20 @@ class StrategyCopyRefresher extends Notifier<void> {
         await ref
             .read(convexStrategyRepositoryProvider)
             .fetchFullSnapshot(strategyId, forOfflineCopy: true),
-        false,
+        Future.value(StoreFill.ended),
       );
     }
-    final askedOn = _senderConnection;
     final (:full, :point) = await readWholeStrategy(
       ref.read(storeRepositoryProvider),
       strategyId,
     ).timeout(ref.read(cloudSenderTimingProvider).giveUpAfter);
-    final readOn = askedOn ?? _senderConnection;
-    final fill = handMissingPagesToStore(
+    final filling = handMissingPagesToStore(
       full,
       point: point,
       store: owned.store,
       account: account!,
       live: ref.read(storeLiveResultsProvider),
-      readOn: readOn,
-      connection: () => _senderConnection,
+      connection: () => ref.read(cloudSenderProvider)?.inputs.connection,
       generation: () => ref
           .read(storeGenerationProvider)()
           .timeout(ref.read(cloudSenderTimingProvider).lookupGiveUpAfter),
@@ -401,17 +402,7 @@ class StrategyCopyRefresher extends Notifier<void> {
           name: 'strategy_copy', error: error, stackTrace: stackTrace);
       return StoreFill.cutOff;
     });
-    _filling = (strategyId: strategyId, readOn: readOn, fill: fill);
-    unawaited(fill.then((how) {
-      if (!identical(_filling?.fill, fill)) return;
-      _filling = null;
-      if (how == StoreFill.ended &&
-          _openedNotRead == strategyId &&
-          !_queued.contains(strategyId)) {
-        _openedNotRead = null;
-      }
-    }));
-    return (full, true);
+    return (full, filling);
   }
 
   /// Keeps [snapshot], all of one strategy as the server answered a full
@@ -470,7 +461,6 @@ class StrategyCopyRefresher extends Notifier<void> {
   void _reset() {
     _generation += 1;
     _openedNotRead = null;
-    _filling = null;
     _queue.clear();
     _queued.clear();
   }

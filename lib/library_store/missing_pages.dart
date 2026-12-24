@@ -15,13 +15,13 @@ Future<StoreFill> handMissingPagesToStore(
   required LibraryStore store,
   required Account account,
   required LiveResults live,
-  required int? readOn,
   required int? Function() connection,
   required Future<({int client, int connection})> Function() generation,
   required bool Function(ReadOf subject) waitsToBeTaken,
   required bool Function() stillWanted,
 }) async {
   final strategyId = full.header.publicId;
+  final readOn = connection();
   final ({int client, int connection}) now;
   try {
     now = await generation();
@@ -39,17 +39,9 @@ Future<StoreFill> handMissingPagesToStore(
   Future<StoreFill?> taken(ReadOf subject) async {
     var waited = Duration.zero;
     while (waitsToBeTaken(subject)) {
-      if (waited < _senderStuckAfter) {
-        await Future<void>.delayed(_lookAgainAfter);
-        waited += _lookAgainAfter;
-      } else {
-        await store.changes.firstWhere(
-          (change) =>
-              change is StrategyRefreshed &&
-              change.strategyPublicId == strategyId,
-        );
-        waited = Duration.zero;
-      }
+      if (waited >= _senderStuckAfter) return StoreFill.cutOff;
+      await Future<void>.delayed(_lookAgainAfter);
+      waited += _lookAgainAfter;
       if (stopped() case final stop?) return stop;
     }
     return stopped();
