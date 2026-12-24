@@ -10,10 +10,13 @@ import 'package:icarus/library_store/library_store_open.dart' show appCanRead;
 import 'package:icarus/library_store/live_results.dart';
 import 'package:icarus/library_store/old_work_move.dart';
 import 'package:icarus/library_store/sender_store.dart';
+import 'package:icarus/library_store/sender_view.dart';
 import 'package:icarus/library_store/stall_exits.dart';
 import 'package:icarus/library_store/store_sessions.dart';
 import 'package:icarus_library/icarus_library.dart';
 import 'package:meta/meta.dart';
+
+export 'package:icarus/library_store/sender_view.dart' show SenderView;
 
 final class SenderTiming {
   const SenderTiming({
@@ -251,8 +254,6 @@ final class _Troubled extends _Session {
 
   final StoreTrouble trouble;
 }
-
-typedef SenderView = ({String run, Map<String, String> strategies});
 
 final class CouldNotResolve {
   const CouldNotResolve(this.subjects, {required this.until});
@@ -528,7 +529,7 @@ final class CloudSender implements LiveResults {
   DateTime? _armedFor;
   final _last = <String, String>{};
   final _views = StreamController<SenderView>.broadcast();
-  SenderView _view = (run: 'starting', strategies: const {});
+  SenderView _view = viewBeforeStart;
   Future<void>? _running;
 
   SenderStore get store => _store;
@@ -747,7 +748,8 @@ final class CloudSender implements LiveResults {
       for (final read in _clockHeldByLive[strategyId] ?? const <ReadOf>{})
         if (_live[(strategyId, read)] case final live?) live,
     ];
-    if (watches.any((live) => live.answeredSinceReconnect)) {
+    final stuck = _view.stuckOnClock.contains(strategyId);
+    if (watches.any((live) => stuck || live.answeredSinceReconnect)) {
       for (final live in watches) {
         live.answersAtReconnect = live.answers;
       }
@@ -756,6 +758,7 @@ final class CloudSender implements LiveResults {
     }
     _governor.newEvidence(strategyId);
     notBefore.remove(strategyId);
+    _publish();
     wake();
   }
 
@@ -2960,11 +2963,12 @@ final class CloudSender implements LiveResults {
         _ => 'running',
       },
       strategies: Map<String, String>.unmodifiable(_last),
+      stuckOnClock: {
+        for (final MapEntry(key: id, value: reads) in _clockHeldByLive.entries)
+          if (stuckOn(reads, readMemory(id), _timing.unresolvedRounds)) id,
+      },
     );
-    final changed = next.run != _view.run ||
-        next.strategies.length != _view.strategies.length ||
-        next.strategies.entries
-            .any((entry) => _view.strategies[entry.key] != entry.value);
+    final changed = !sameView(next, _view);
     _view = next;
     if (changed && !_views.isClosed) _views.add(next);
   }
