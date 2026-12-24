@@ -97,11 +97,12 @@ Future<bool> _requestCloudSafeSignOut(
   final hasUnstagedActiveWork = ref.read(textDraftProvider).isNotEmpty ||
       stagedMedia.isNotEmpty ||
       saveState.isSaving ||
+      currentStrategyId != null && saveState.leavingLosesEdits ||
       (saveState.isDirty &&
           mediaQueue.jobsForStrategy(currentStrategyId).isEmpty);
-  if (!opQueue.outboxIsReliable ||
-      !mediaQueue.outboxIsReliable ||
-      !captureQueue.isReliable ||
+  if (!opQueue.savesConfirmed ||
+      !mediaQueue.savesConfirmed ||
+      captureQueue.stuck.isNotEmpty ||
       hasUnstagedActiveWork) {
     if (context.mounted) await _showPersistenceBlocked(context);
     return false;
@@ -109,13 +110,13 @@ Future<bool> _requestCloudSafeSignOut(
 
   final storeWork = ref.read(storeAccountWorkProvider);
   final strategyIds = <String>{
-    ...opQueue.accountOutbox.strategies.keys,
+    ...opQueue.stillMoving.strategies.keys,
     for (final work in storeWork) work.strategyId,
     for (final job in mediaQueue.jobs)
       if (job.accountId == accountId) job.strategyPublicId,
     for (final capture in captures) capture.strategyId,
   };
-  final workCount = opQueue.accountOutbox.workCount +
+  final workCount = opQueue.stillMoving.workCount +
       mediaQueue.jobs.where((job) => job.accountId == accountId).length +
       captures.length +
       storeWork.fold<int>(
@@ -132,6 +133,9 @@ Future<bool> _requestCloudSafeSignOut(
   final confirmed = await _showSignOutConfirmation(
     context,
     workCount: workCount,
+    leavesUnreadable: opQueue.loadIssues.isNotEmpty ||
+        mediaQueue.loadIssues.isNotEmpty ||
+        captureQueue.unreadable > 0,
     strategyIds: strategyIds,
     currentStrategyId: currentStrategyId,
     currentStrategyName: strategy.strategyName,
@@ -201,6 +205,7 @@ Future<void> _showPersistenceBlocked(BuildContext context) {
 Future<bool> _showSignOutConfirmation(
   BuildContext context, {
   required int workCount,
+  required bool leavesUnreadable,
   required Set<String> strategyIds,
   required String? currentStrategyId,
   required String? currentStrategyName,
@@ -208,6 +213,7 @@ Future<bool> _showSignOutConfirmation(
 }) async {
   final l10n = context.l10n;
   final hasPendingWork = workCount > 0;
+  final warns = hasPendingWork || leavesUnreadable;
   final strategyLabels = strategyIds
       .map((id) => id == currentStrategyId &&
               currentStrategyName?.trim().isNotEmpty == true
@@ -224,18 +230,23 @@ Future<bool> _showSignOutConfirmation(
       title: Text(
         hasPendingWork
             ? l10n.signOutGuardPendingTitle
-            : l10n.signOutGuardConfirmTitle,
+            : leavesUnreadable
+                ? l10n.outboxBannerUnreadableTitle
+                : l10n.signOutGuardConfirmTitle,
       ),
       description: Padding(
         padding: const EdgeInsets.all(8),
         child: Text(
-          hasPendingWork
-              ? l10n.signOutGuardPendingDescription(
-                  workCount,
-                  strategyIds.length,
-                  strategyLabels,
-                )
-              : l10n.signOutGuardNoPendingDescription,
+          [
+            if (hasPendingWork)
+              l10n.signOutGuardPendingDescription(
+                workCount,
+                strategyIds.length,
+                strategyLabels,
+              ),
+            if (leavesUnreadable) l10n.signOutGuardUnreadableDescription,
+            if (!warns) l10n.signOutGuardNoPendingDescription,
+          ].join('\n\n'),
         ),
       ),
       actions: [
@@ -248,9 +259,7 @@ Future<bool> _showSignOutConfirmation(
           key: const ValueKey('sign-out-confirm'),
           onPressed: () => Navigator.of(context).pop(true),
           child: Text(
-            hasPendingWork
-                ? l10n.signOutGuardSignOutAnyway
-                : l10n.commonSignOut,
+            warns ? l10n.signOutGuardSignOutAnyway : l10n.commonSignOut,
           ),
         ),
       ],

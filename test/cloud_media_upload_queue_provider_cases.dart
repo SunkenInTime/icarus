@@ -577,6 +577,41 @@ void main() {
     expect(container.read(cloudMediaUploadQueueProvider).jobs, isEmpty);
   });
 
+  test(
+      'a picture added while old saved work cannot be read waits only for its '
+      'own reference', () async {
+    final store = MemoryDurableCloudMediaOutboxStore();
+    await store.put(CloudMediaUploadJob(
+      jobId: 'staged-image',
+      accountId: 'account-a',
+      strategyPublicId: 'strategy-a',
+      assetPublicId: 'staged-image',
+      fileExtension: '.png',
+      mimeType: 'image/png',
+      referenceDurable: false,
+      updatedAt: DateTime.utc(2026, 9, 3),
+    ));
+    var known = <String>{};
+    final container = _container(
+      store,
+      cloudReady: true,
+      strategyStore: MemoryDurableStrategyOutboxStore({'damaged': 'not json'}),
+      referenceLoader: (_, ids) async => known,
+    );
+    addTearDown(container.dispose);
+    final queue = container.read(cloudMediaUploadQueueProvider.notifier);
+    Future<void> commit() => queue.commitStagedMediaReferences(
+          strategyPublicId: 'strategy-a',
+          assetPublicIds: ['staged-image'],
+        );
+
+    await expectLater(commit(), throwsStateError);
+    expect(store.load().jobs.single.referenceDurable, isFalse);
+    known = {'staged-image'};
+    await commit();
+    expect(store.load().jobs.single.referenceDurable, isTrue);
+  });
+
   test('discarding for an account no longer signed in drops nothing', () async {
     final mediaStore = MemoryDurableCloudMediaOutboxStore();
     await mediaStore.put(CloudMediaUploadJob(

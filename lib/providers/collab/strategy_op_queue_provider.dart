@@ -118,8 +118,9 @@ class StrategyOpQueueState {
 
   bool get needsAttention => loadIssues.isNotEmpty || hasDurabilityFailure;
 
-  bool get outboxIsReliable =>
-      durableLoaded && loadIssues.isEmpty && !hasDurabilityFailure;
+  bool get savesConfirmed => durableLoaded && !hasDurabilityFailure;
+
+  bool get outboxIsReliable => savesConfirmed && loadIssues.isEmpty;
 }
 
 const unreadableOutboxMessage =

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/cloud_media_models.dart';
+import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/collab/replay_capture_record.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
@@ -15,6 +16,7 @@ import 'package:icarus/strategy/open_seen.dart';
 import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/text_draft_provider.dart';
 import 'package:icarus/services/cloud_sign_out_coordinator.dart';
+import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -226,9 +228,83 @@ void main() {
     expect(rawSignOuts, 0);
   });
 
-  testWidgets('unreadable replay captures block sign out', (tester) async {
+  for (final (what, unreadable) in [
+    (
+      'a saved change',
+      const StrategyOpQueueState(
+        accountId: 'account-a',
+        durableLoaded: true,
+        loadIssues: [
+          DurableOutboxLoadIssue(storageKey: 'old', error: 'bad record'),
+        ],
+      ),
+    ),
+    ('a replay capture', null),
+  ]) {
+    testWidgets(
+        'when $what cannot be read, signing out warns that it may not be in '
+        'the cloud, and goes ahead only when told to', (tester) async {
+      var rawSignOuts = 0;
+      final container = _container(
+        opQueue: unreadable ??
+            const StrategyOpQueueState(
+              accountId: 'account-a',
+              durableLoaded: true,
+            ),
+        captures: ReplayCaptureQueueState(
+          unreadable: unreadable == null ? 1 : 0,
+        ),
+        rawSignOut: () async {
+          rawSignOuts += 1;
+          return true;
+        },
+      );
+      addTearDown(container.dispose);
+      await _pumpHarness(tester, container);
+
+      await tester.tap(find.text('Request sign out'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('may not have reached the cloud'),
+          findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(rawSignOuts, 0);
+
+      await tester.tap(find.text('Request sign out'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign Out Anyway'));
+      await tester.pumpAndSettle();
+      expect(rawSignOuts, 1);
+    });
+  }
+
+  testWidgets(
+      'an edit that is only on the canvas blocks sign out, though a picture '
+      'of the strategy waits to upload', (tester) async {
+    var rawSignOuts = 0;
     final container = _container(
-      captures: const ReplayCaptureQueueState(unreadable: 1),
+      mediaQueue: _pendingMedia('active-strategy'),
+      saveState: _EditOnlyOnCanvas.new,
+      rawSignOut: () async {
+        rawSignOuts += 1;
+        return true;
+      },
+    );
+    addTearDown(container.dispose);
+    await _pumpHarness(tester, container);
+
+    await tester.tap(find.text('Request sign out'));
+    await tester.pumpAndSettle();
+    expect(find.text("Can't sign out yet"), findsOneWidget);
+    expect(rawSignOuts, 0);
+  });
+
+  testWidgets('a replay capture this device could not store blocks sign out',
+      (tester) async {
+    final container = _container(
+      captures: const ReplayCaptureQueueState(
+        stuck: {'capture-1': ReplayCaptureStuckCause.device},
+      ),
     );
     addTearDown(container.dispose);
     await _pumpHarness(tester, container);
@@ -340,13 +416,15 @@ StrategyOpQueueState _pendingQueue() {
   );
 }
 
-CloudMediaUploadQueueState _pendingMedia() {
+CloudMediaUploadQueueState _pendingMedia([
+  String strategyId = 'media-strategy',
+]) {
   return CloudMediaUploadQueueState(
     jobs: [
       CloudMediaUploadJob(
         jobId: 'media-one',
         accountId: 'account-a',
-        strategyPublicId: 'media-strategy',
+        strategyPublicId: strategyId,
         assetPublicId: 'media-one',
         fileExtension: 'png',
         mimeType: 'image/png',
@@ -373,12 +451,13 @@ ProviderContainer _container({
   StrategyProvider Function() strategy = _ActiveCloudStrategy.new,
   bool closesTheRealEditor = false,
   ReplayCaptureQueueState captures = const ReplayCaptureQueueState(),
+  StrategySaveStateNotifier Function() saveState = _CleanSaveState.new,
 }) {
   return ProviderContainer(overrides: [
     replayCaptureQueueProvider.overrideWith(() => _FixedCaptures(captures)),
     authProvider.overrideWith(_SignedInAuth.new),
     strategyProvider.overrideWith(strategy),
-    strategySaveStateProvider.overrideWith(_CleanSaveState.new),
+    strategySaveStateProvider.overrideWith(saveState),
     strategyOpQueueProvider.overrideWith(() => _FixedOpQueue(opQueue)),
     cloudMediaUploadQueueProvider.overrideWith(
       () => _FixedMediaQueue(mediaQueue),
@@ -488,6 +567,23 @@ class _CleanSaveState extends StrategySaveStateNotifier {
         hasPendingMediaSync: false,
         mediaSyncErrorCount: 0,
         lastPersistedAt: null,
+      );
+}
+
+class _EditOnlyOnCanvas extends _CleanSaveState {
+  @override
+  StrategySaveState build() => const StrategySaveState(
+        isDirty: true,
+        isSaving: false,
+        hasPendingCloudSync: false,
+        cloudSyncError: null,
+        hasPendingMediaSync: true,
+        mediaSyncErrorCount: 0,
+        lastPersistedAt: null,
+        storeOwned: StoreOwnedSave(
+          canvasAheadOfStore: true,
+          storeAheadOfServer: StoreMatchesServer(),
+        ),
       );
 }
 
