@@ -1078,6 +1078,9 @@ final class ServerDrawSource implements EditorDrawSource {
   void _forgetCopy(String strategyPublicId) {
     final scope = _copyScope;
     if (scope == null) return;
+    ref
+        .read(strategyCopyRefresherProvider.notifier)
+        .accessRevoked(strategyPublicId);
     _keep(() => _copy.deleteStrategy(scope, strategyPublicId));
   }
 

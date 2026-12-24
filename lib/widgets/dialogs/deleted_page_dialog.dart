@@ -1,14 +1,18 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/providers/collab/trashed_pages_provider.dart'
+    show storeRestoreOfferProvider;
 import 'package:icarus/providers/strategy_page_session_provider.dart';
-import 'package:icarus/strategy/store_page_structure.dart'
-    show storePageStructureProvider;
+import 'package:icarus/strategy/store_page_structure.dart' show RestoreOffer;
 import 'package:icarus/strategy/strategy_page_source.dart'
     show storeOwnedOpenProvider;
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart'
+    show strategyStoppedHereProvider;
+import 'package:icarus/providers/interaction_state_provider.dart';
+import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/strategy/open_seen.dart' show Changed, GaveWay;
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 /// Tells the user that the page on screen was deleted (by a teammate,
@@ -41,18 +45,14 @@ class _DeletedPageDialogState extends ConsumerState<DeletedPageDialog> {
   bool _isGone = false;
   String? _error;
 
-  @override
-  void initState() {
-    super.initState();
-    if (ref.read(storeOwnedOpenProvider)) unawaited(_checkOffered());
-  }
-
-  Future<void> _checkOffered() async {
-    final offered =
-        await ref.read(storePageStructureProvider).offeredForRestore();
-    if (!mounted || offered == null) return;
-    if (!offered.any((page) => page.publicId == widget.page.pageId)) {
-      setState(() => _isGone = true);
+  void _followOffer(RestoreOffer? offer) {
+    switch (offer) {
+      case RestoreOffer.offered || RestoreOffer.gone:
+        setState(() {
+          _isGone = offer == RestoreOffer.gone;
+          _error = null;
+        });
+      case RestoreOffer.notKnownYet || null:
     }
   }
 
@@ -126,13 +126,36 @@ class _DeletedPageDialogState extends ConsumerState<DeletedPageDialog> {
     });
   }
 
+  void _leaveStopped() {
+    final navigator = Navigator.of(context);
+    final strategies = ref.read(strategyProvider.notifier);
+    _isLeaving = true;
+    final asked = strategies.askedByTheUserNow();
+    switch (strategies.closeStrategy(asked: asked)) {
+      case GaveWay():
+        break;
+      case Changed():
+        ref
+            .read(interactionStateProvider.notifier)
+            .update(InteractionState.navigation);
+        navigator.popUntil((route) => route.isFirst);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final stopped = ref.watch(strategyStoppedHereProvider);
     // Leaving the strategy resets the session; nothing is left to read.
     ref.listen(strategyPageSessionProvider.select((state) => state.deletedPage),
         (_, next) {
       if (next == null && !_isBusy) Navigator.of(context).pop();
     });
+    if (ref.watch(storeOwnedOpenProvider)) {
+      ref.listen(
+        storeRestoreOfferProvider(widget.page.pageId),
+        (_, next) => _followOffer(next.valueOrNull),
+      );
+    }
     final theme = ShadTheme.of(context);
     final name = widget.page.name;
     final l10n = context.l10n;
@@ -144,11 +167,13 @@ class _DeletedPageDialogState extends ConsumerState<DeletedPageDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            _isGone
-                ? l10n.deletedPageGone(name)
-                : l10n.deletedPageDescription(name),
+            stopped
+                ? l10n.storeGuardStoppedHereLeave
+                : _isGone
+                    ? l10n.deletedPageGone(name)
+                    : l10n.deletedPageDescription(name),
           ),
-          if (_error != null) ...[
+          if (_error != null && !stopped) ...[
             const SizedBox(height: 8),
             Text(
               _error!,
@@ -158,7 +183,12 @@ class _DeletedPageDialogState extends ConsumerState<DeletedPageDialog> {
         ],
       ),
       actions: [
-        if (_isGone)
+        if (stopped)
+          ShadButton(
+            onPressed: _leaveStopped,
+            child: Text(l10n.strategyAccessBackToLibrary),
+          )
+        else if (_isGone)
           ShadButton(
             onPressed: _isBusy ? null : _discard,
             child: Text(l10n.deletedPageDiscardChanges),

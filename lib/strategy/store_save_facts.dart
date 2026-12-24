@@ -31,6 +31,7 @@ final class StoreSending extends StoreAheadOfServer {
 
 enum HeldFor {
   notConfirmedHere,
+  stoppedHere,
   unreadable,
   resultRefused,
   upgradeRequired,
@@ -221,6 +222,26 @@ StoreAheadOfServer storeAheadOfServerIn(
   return const StoreUnverified();
 }
 
+StoreNeedsUser? stoppedHereIn(
+  LibraryStore store,
+  String strategyPublicId,
+  SignedIn signedIn,
+) {
+  if (!store.refusedStrategies.containsKey(strategyPublicId)) return null;
+  final unsent = switch (storeAheadOfServerIn(
+    store,
+    strategyPublicId,
+    signedIn,
+  )) {
+    StoreSending(:final ops) || StoreNeedsUser(:final ops) => ops,
+    StoreMatchesServer() || StoreUnverified() => 0,
+  };
+  return StoreNeedsUser(unsent, {HeldFor.stoppedHere: unsent});
+}
+
+bool isStoppedHere(StoreAheadOfServer? ahead) =>
+    ahead is StoreNeedsUser && ahead.held.containsKey(HeldFor.stoppedHere);
+
 bool storeChangeTouches(StoreChange change, String strategyPublicId) =>
     switch (change) {
       StrategyEdited(:final summary) ||
@@ -243,7 +264,10 @@ StreamSubscription<StoreChange> feedStoreAheadOfServer(
   SignedIn signedIn,
   void Function(StoreAheadOfServer ahead) note,
 ) {
-  note(storeAheadOfServerIn(store, strategyPublicId, signedIn));
+  StoreAheadOfServer now() =>
+      stoppedHereIn(store, strategyPublicId, signedIn) ??
+      storeAheadOfServerIn(store, strategyPublicId, signedIn);
+  note(now());
   return store.changes.listen((change) {
     switch (change) {
       case StrategyEdited(:final summary) || StrategyRefreshed(:final summary)
@@ -257,7 +281,7 @@ StreamSubscription<StoreChange> feedStoreAheadOfServer(
         }
       case StrategyRefused(strategyPublicId: final refused)
           when refused == strategyPublicId:
-        note(const StoreUnverified());
+        note(now());
       case StrategyEdited() ||
             StrategyRefreshed() ||
             StrategyRefused() ||

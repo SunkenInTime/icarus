@@ -1075,6 +1075,7 @@
   "shareMsgMissingCode": "この共有リンクには共有コードがありません。",
   "shareMsgFolderAdded": "共有フォルダーをライブラリに追加しました。",
   "shareMsgStrategyAdded": "共有された作戦をライブラリに追加しました。",
+  "shareMsgOpensAfterDialog": "ここを閉じると、共有された作戦が開きます。",
   "shareMsgRedeemFailed": "共有リンクを追加できませんでした。",
   "shareMsgSignInForFolder": "この共有フォルダーを開くにはログインしてください。",
   "shareMsgLinkDisabled": "この共有リンクはオーナーによって無効にされました。",
@@ -1624,7 +1625,18 @@
   "startupReportCopied": "コピーしました",
   "startupClose": "Icarusを閉じる",
   "startupReportNotCopied": "コピーできませんでした",
+  "storeHeldStoppedHere": "この作戦はこのPCで同期が止まりました",
+  "storeHeldStoppedHereBody": "この作戦はこのPCで同期が止まったため、ここでは編集できません。保存済みでクラウドに届いていない変更はこのPCに残りますが、送信できません。クラウド版は別のPCで開けます。",
+  "storeEditStoppedHere": "この作戦はこのPCで同期が止まったため、最新の変更は保存されませんでした。",
+  "storeGuardStoppedHereTitle": "最新の変更は保存されていません",
+  "storeGuardStoppedHereLeave": "この作戦はこのPCで同期が止まったため、最新の変更を保存できませんでした。退出すると失われます。",
+  "strategyBadgeStoppedSyncing": "同期停止中",
+  "strategyBadgeStoppedSyncingTooltip": "このPCで同期が止まりました",
+  "captionCardStoppedHere": "この作戦はこのPCで同期が止まったため、キャプションは保存されませんでした。クリップボードにコピーしてあります。",
+  "storeHeldStoppedHereDuplicate": "送信待ちの変更がなければ、ライブラリで複製することもできます。",
   "storeSyncServerBehindTitle": "最新版をまだ待っています",
   "storeSyncServerBehindBody": "{count, plural, =0{サーバーからの最新版をまだ待っています。} other{{count}件の変更の同期がまだ終わっていません。サーバーからの最新版を待っています。変更はこのPCに保存されています。}}再試行すると、接続し直してもう一度確認します。",
-  "storeSyncServerBehindWebBody": "{count, plural, =0{サーバーからの最新版をまだ待っています。} other{{count}件の変更の同期がまだ終わっていません。サーバーからの最新版を待っています。変更はこのPCに保存されています。}}もう一度確認するには、このページを再読み込みしてください。"
+  "storeSyncServerBehindWebBody": "{count, plural, =0{サーバーからの最新版をまだ待っています。} other{{count}件の変更の同期がまだ終わっていません。サーバーからの最新版を待っています。変更はこのPCに保存されています。}}もう一度確認するには、このページを再読み込みしてください。",
+  "captionCardNotCopiedTitle": "キャプションを保存もコピーもできませんでした",
+  "captionCardNotCopiedBody": "このキャプションは保存できず、クリップボードにもコピーできませんでした。\n\n{note}"
 }

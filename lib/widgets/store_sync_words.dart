@@ -1,11 +1,14 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart'
+    show StoreStrategyWork;
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/store_sync_face.dart';
 import 'package:icarus/strategy/store_choices.dart' show HeldKind;
 
 String heldReasonWords(AppLocalizations l10n, HeldFor why) => switch (why) {
       HeldFor.notConfirmedHere => l10n.storeHeldNotConfirmed,
+      HeldFor.stoppedHere => l10n.storeHeldStoppedHere,
       HeldFor.unreadable => l10n.storeHeldUnreadable,
       HeldFor.resultRefused => l10n.storeHeldResultRefused,
       HeldFor.upgradeRequired => l10n.storeHeldUpgrade,
@@ -33,9 +36,14 @@ String heldBody(
   int count, {
   Set<HeldKind> offered = const {},
   bool givesUp = false,
+  bool canDuplicate = false,
 }) =>
     switch (why) {
       HeldFor.notConfirmedHere => l10n.storeHeldNotConfirmedBody,
+      HeldFor.stoppedHere => [
+          l10n.storeHeldStoppedHereBody,
+          if (canDuplicate) l10n.storeHeldStoppedHereDuplicate,
+        ].join(l10n.commonSentenceSpace),
       HeldFor.unreadable => l10n.storeHeldUnreadableBody,
       HeldFor.resultRefused => l10n.storeHeldResultRefusedBody,
       HeldFor.upgradeRequired => l10n.storeHeldUpgradeBody,
@@ -70,6 +78,7 @@ String storeSyncExplanation(
   StoreSyncFace face, {
   Set<HeldKind> offered = const {},
   bool givesUp = false,
+  bool canDuplicate = false,
 }) =>
     switch (face) {
       AllOnServer() => l10n.syncButtonSyncedExplanation,
@@ -86,6 +95,30 @@ String storeSyncExplanation(
       SendingStopped() => l10n.storeSendingStoppedBody,
       HeldForYou(:final held) => [
           for (final MapEntry(key: why, value: count) in held.entries)
-            heldBody(l10n, why, count, offered: offered, givesUp: givesUp),
+            heldBody(
+              l10n,
+              why,
+              count,
+              offered: offered,
+              givesUp: givesUp,
+              canDuplicate: canDuplicate,
+            ),
         ].join(l10n.commonSentenceSpace),
     };
+
+String? stoppedHereWords(
+  AppLocalizations l10n,
+  List<StoreStrategyWork> work,
+  String? strategyId, {
+  required bool canDuplicate,
+}) {
+  for (final work in work) {
+    if (work.strategyId != strategyId || !isStoppedHere(work.ahead)) continue;
+    return storeSyncExplanation(
+      l10n,
+      HeldForYou((work.ahead as StoreNeedsUser).held),
+      canDuplicate: canDuplicate,
+    );
+  }
+  return null;
+}

@@ -126,6 +126,7 @@ final class StoreDrawSource implements EditorDrawSource {
   var _drew = false;
   var _lost = false;
   var _closed = false;
+  var _keptWhole = false;
 
   late final _shellWatch = LiveWatch<String, RemoteStrategyShell>(
     start: _startShellWatch,
@@ -173,11 +174,6 @@ final class StoreDrawSource implements EditorDrawSource {
     if (reader != null) {
       _watchShell();
       _watchShownPage();
-      if (opened != null && !opened.shell.fromCopy && _copyScope != null) {
-        _ref
-            .read(strategyCopyRefresherProvider.notifier)
-            .keepOpenedStrategy(strategyPublicId);
-      }
       _oldWorkMoved = !_ref
           .read(oldWorkMoverProvider)
           .holdsWorkFor(strategyPublicId, reader);
@@ -190,6 +186,15 @@ final class StoreDrawSource implements EditorDrawSource {
     bound.cancel();
     if (_closed || _drew || _lost) return;
     _host.tell(this, NotKeptOffline(strategyPublicId, StackTrace.current));
+  }
+
+  void _keepWhole() {
+    final strategyPublicId = _strategyPublicId;
+    if (_keptWhole || strategyPublicId == null || _copyScope == null) return;
+    _keptWhole = true;
+    _ref
+        .read(strategyCopyRefresherProvider.notifier)
+        .keepOpenedStrategy(strategyPublicId);
   }
 
   void rebind(LibraryStore store) {
@@ -360,6 +365,7 @@ final class StoreDrawSource implements EditorDrawSource {
         .shell(strategyPublicId)
         .map((shell) {
       _keepShell(shell, scope: scope);
+      _keepWhole();
       return shell;
     });
   }
@@ -734,6 +740,9 @@ final class StoreDrawSource implements EditorDrawSource {
   void _forgetCopy(String strategyPublicId) {
     final scope = _copyScope;
     if (scope == null) return;
+    _ref
+        .read(strategyCopyRefresherProvider.notifier)
+        .accessRevoked(strategyPublicId);
     _keep(() => _copy.deleteStrategy(scope, strategyPublicId));
   }
 
