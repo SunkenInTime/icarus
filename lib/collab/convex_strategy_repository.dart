@@ -1808,7 +1808,7 @@ RemotePageSnapshot _pageSnapshot(
     assetsById: {for (final asset in assets) asset.publicId: asset},
     fromCopy: fromCopy,
     copiedAt: copiedAt,
-    serverAnswer: fromCopy ? null : result.encode('pageSnapshot'),
+    serverAnswer: fromCopy ? null : encodedPage(result),
   );
 }
 

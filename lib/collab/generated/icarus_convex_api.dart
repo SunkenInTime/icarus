@@ -48,10 +48,9 @@ final class ConvexQuery<T> {
       () => transport.subscribeTogether([
         for (final query in watched) (query._name, query._args),
       ]),
-      (values) => [
-        for (final (index, value) in values.indexed)
-          watched[index]._decode(value),
-      ],
+      reusingUnchanged(
+        (ConvexValue value, index) => watched[index]._decode(value),
+      ),
     );
   }
 }
@@ -81,10 +80,9 @@ final class StampedConvexQuery<T> {
       transport.subscribeTogetherStamped([
         for (final query in watched) (query._name, query._args),
       ]),
-      (values) => [
-        for (final (index, value) in values.indexed)
-          watched[index]._decode(value),
-      ],
+      reusingUnchanged(
+        (ConvexValue value, index) => watched[index]._decode(value),
+      ),
     );
   }
 }
