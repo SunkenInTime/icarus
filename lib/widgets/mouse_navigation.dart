@@ -219,6 +219,7 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
     var waitedForSignOut = false;
     var toldWhy = false;
     while (true) {
+      if (link != _newestLink) return _LinkWait.givesWay;
       final Future<void> over;
       if (ref.read(signingOutProvider)) {
         waitedForSignOut = true;
@@ -241,7 +242,6 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
       await over;
       if (!mounted) return _LinkWait.givesWay;
     }
-    if (link != _newestLink) return _LinkWait.givesWay;
     final signedOutMeanwhile = waitedForSignOut &&
             (account == null || !ref.read(isCloudWorkspaceAvailableProvider)) ||
         account != null && _accountId != account;

@@ -1395,6 +1395,36 @@ void mainForShard(int shard, int shards) {
   }
 
   testOnScreen(
+      'a slow Community link that a newer link has replaced does not promise '
+      'to open once the dialog on screen closes', (tester) async {
+    await tester.runAsync(() => _stored('local-a'));
+    await pumpLibraryWithEditors(tester, container);
+    followLink('slow-post');
+    await settleWithDisk(tester);
+    expect(posts.asked, ['slow-post']);
+    followLink('newer-link');
+    await settleWithDisk(tester);
+    await openWithAnEdit(tester, 'local-a');
+    unawaited(showDialog<void>(
+      context: appNavigatorKey.currentContext!,
+      builder: (_) => const Dialog(child: Text('typed notes')),
+    ));
+    await settleWithDisk(tester);
+
+    posts.release();
+    await settleWithDisk(tester);
+    expect(find.text('typed notes'), findsOneWidget);
+    expect(
+      find.text('The shared strategy will open once you close this.'),
+      findsNothing,
+    );
+    appNavigatorKey.currentState!.pop();
+    await settleWithDisk(tester);
+    await expectItsEditSaves(tester, 'local-a');
+    await leaveEditors(tester, container);
+  });
+
+  testOnScreen(
       'a Community link whose post loads after the player opened a strategy '
       'and a dialog waits for the dialog', (tester) async {
     await tester.runAsync(() => _stored('local-a'));
