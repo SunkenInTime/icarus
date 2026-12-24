@@ -180,8 +180,8 @@ class NavigationGeometry {
       floorTriangles = [];
       for (var i = 0; i < floorIndices.length; i += 4) {
         if (i % (4 * _itemsPerStep) == 0) yield null;
-        // Not sublist: on the worker's typed array that allocates a typed array
-        // per triangle, which made building the mesh about 40% slower.
+        // Not sublist: on the worker's typed array that allocates another typed
+        // array per triangle, which is slow in the browser.
         final indices = [
           floorIndices[i + 1],
           floorIndices[i + 2],
