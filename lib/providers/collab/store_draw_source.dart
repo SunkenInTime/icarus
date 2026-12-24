@@ -740,6 +740,9 @@ final class StoreDrawSource implements EditorDrawSource {
   void _forgetCopy(String strategyPublicId) {
     final scope = _copyScope;
     if (scope == null) return;
+    _ref
+        .read(strategyCopyRefresherProvider.notifier)
+        .accessRevoked(strategyPublicId);
     _keep(() => _copy.deleteStrategy(scope, strategyPublicId));
   }
 

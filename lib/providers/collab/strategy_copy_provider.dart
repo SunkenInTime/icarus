@@ -54,7 +54,12 @@ const _backgroundPause = Duration(milliseconds: 500);
 
 const _timeoutsInARowMeaningOffline = 3;
 
-enum _Keeping { doneWithStrategy, timedOutWhileConnected, cannotGoOn }
+enum _Keeping {
+  doneWithStrategy,
+  fillingStore,
+  timedOutWhileConnected,
+  cannotGoOn
+}
 
 final strategyCopyRefresherProvider =
     NotifierProvider<StrategyCopyRefresher, void>(StrategyCopyRefresher.new);
@@ -75,6 +80,8 @@ class StrategyCopyRefresher extends Notifier<void> {
   /// again once it ends, however it ends.
   bool _walkWanted = false;
   String? _openedNotRead;
+  ({String strategyId, int? readOn, Future<StoreFill> fill})? _filling;
+  final _revoked = <String>{};
 
   @override
   void build() {
@@ -215,10 +222,11 @@ class StrategyCopyRefresher extends Notifier<void> {
     if (!_walkWanted || _walking || _running) return;
     _walkWanted = false;
     if (_openedNotRead case final opened?) {
-      if (_isOpen(opened)) {
-        keepOpenedStrategy(opened);
-      } else {
+      if (!_isOpen(opened)) {
         _openedNotRead = null;
+      } else if (_filling?.strategyId != opened ||
+          _filling?.readOn != _senderConnection) {
+        keepOpenedStrategy(opened);
       }
     }
     unawaited(refreshLibrary());
@@ -291,7 +299,8 @@ class StrategyCopyRefresher extends Notifier<void> {
     }
     try {
       final askedAt = DateTime.now();
-      final (snapshot, filling) = await _readWhole(strategyId, scope);
+      _revoked.remove(strategyId);
+      final (snapshot, fillsStore) = await _readWhole(strategyId, scope);
       final arrivedAt = DateTime.now();
       CloudUsageMeter.instance.copyFullRead(
         [
@@ -299,21 +308,14 @@ class StrategyCopyRefresher extends Notifier<void> {
           ...snapshot.lineupsByPage.values,
         ].fold(0, (rows, page) => rows + page.length),
       );
-      if (ref.read(remoteEditorSnapshotProvider).error
-          case StrategyAccessLost(strategyPublicId: final lost)
-          when lost == strategyId) {
-        return _Keeping.doneWithStrategy;
-      }
+      if (_revoked.contains(strategyId)) return _Keeping.doneWithStrategy;
       await keepFullRead(
         snapshot,
         scope: scope,
         askedAt: askedAt,
         arrivedAt: arrivedAt,
       );
-      return switch (await filling) {
-        StoreFill.ended => _Keeping.doneWithStrategy,
-        StoreFill.connectionLost => _Keeping.cannotGoOn,
-      };
+      return fillsStore ? _Keeping.fillingStore : _Keeping.doneWithStrategy;
     } catch (error, stackTrace) {
       log('Keeping strategy $strategyId offline failed: $error',
           name: 'strategy_copy', error: error, stackTrace: stackTrace);
@@ -334,11 +336,21 @@ class StrategyCopyRefresher extends Notifier<void> {
     }
   }
 
+  void accessRevoked(String strategyId) {
+    _revoked.add(strategyId);
+    _queue.remove(strategyId);
+    _queued.remove(strategyId);
+    if (_openedNotRead == strategyId) _openedNotRead = null;
+  }
+
+  int? get _senderConnection =>
+      ref.read(cloudSenderProvider)?.inputs.connection;
+
   bool _isOpen(String strategyId) =>
       ref.read(remoteEditorSnapshotProvider.notifier).activeStrategyPublicId ==
       strategyId;
 
-  Future<(RemoteFullStrategySnapshot, Future<StoreFill>)> _readWhole(
+  Future<(RemoteFullStrategySnapshot, bool fillsStore)> _readWhole(
     String strategyId,
     CloudCopyScope scope,
   ) async {
@@ -357,20 +369,23 @@ class StrategyCopyRefresher extends Notifier<void> {
         await ref
             .read(convexStrategyRepositoryProvider)
             .fetchFullSnapshot(strategyId, forOfflineCopy: true),
-        Future.value(StoreFill.ended),
+        false,
       );
     }
+    final askedOn = _senderConnection;
     final (:full, :point) = await readWholeStrategy(
       ref.read(storeRepositoryProvider),
       strategyId,
     ).timeout(ref.read(cloudSenderTimingProvider).giveUpAfter);
-    final filling = handMissingPagesToStore(
+    final readOn = askedOn ?? _senderConnection;
+    final fill = handMissingPagesToStore(
       full,
       point: point,
       store: owned.store,
       account: account!,
       live: ref.read(storeLiveResultsProvider),
-      connection: () => ref.read(cloudSenderProvider)?.inputs.connection,
+      readOn: readOn,
+      connection: () => _senderConnection,
       generation: () => ref
           .read(storeGenerationProvider)()
           .timeout(ref.read(cloudSenderTimingProvider).lookupGiveUpAfter),
@@ -384,9 +399,19 @@ class StrategyCopyRefresher extends Notifier<void> {
     ).catchError((Object error, StackTrace stackTrace) {
       log('Filling the store with the pages of $strategyId failed: $error',
           name: 'strategy_copy', error: error, stackTrace: stackTrace);
-      return StoreFill.ended;
+      return StoreFill.cutOff;
     });
-    return (full, filling);
+    _filling = (strategyId: strategyId, readOn: readOn, fill: fill);
+    unawaited(fill.then((how) {
+      if (!identical(_filling?.fill, fill)) return;
+      _filling = null;
+      if (how == StoreFill.ended &&
+          _openedNotRead == strategyId &&
+          !_queued.contains(strategyId)) {
+        _openedNotRead = null;
+      }
+    }));
+    return (full, true);
   }
 
   /// Keeps [snapshot], all of one strategy as the server answered a full
@@ -445,6 +470,7 @@ class StrategyCopyRefresher extends Notifier<void> {
   void _reset() {
     _generation += 1;
     _openedNotRead = null;
+    _filling = null;
     _queue.clear();
     _queued.clear();
   }

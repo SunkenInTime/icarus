@@ -7,7 +7,7 @@ import 'package:icarus_library/icarus_library.dart';
 const _lookAgainAfter = Duration(milliseconds: 25);
 const _senderStuckAfter = Duration(seconds: 5);
 
-enum StoreFill { ended, connectionLost }
+enum StoreFill { ended, cutOff }
 
 Future<StoreFill> handMissingPagesToStore(
   RemoteFullStrategySnapshot full, {
@@ -15,35 +15,41 @@ Future<StoreFill> handMissingPagesToStore(
   required LibraryStore store,
   required Account account,
   required LiveResults live,
+  required int? readOn,
   required int? Function() connection,
   required Future<({int client, int connection})> Function() generation,
   required bool Function(ReadOf subject) waitsToBeTaken,
   required bool Function() stillWanted,
 }) async {
   final strategyId = full.header.publicId;
-  final readOn = connection();
   final ({int client, int connection}) now;
   try {
     now = await generation();
   } catch (_) {
-    return StoreFill.connectionLost;
+    return StoreFill.cutOff;
   }
   if (now != (client: point.client, connection: point.connection)) {
-    return StoreFill.connectionLost;
+    return StoreFill.cutOff;
   }
   StoreFill? stopped() {
     if (!stillWanted()) return StoreFill.ended;
-    return readOn == null || connection() != readOn
-        ? StoreFill.connectionLost
-        : null;
+    return readOn == null || connection() != readOn ? StoreFill.cutOff : null;
   }
 
   Future<StoreFill?> taken(ReadOf subject) async {
     var waited = Duration.zero;
     while (waitsToBeTaken(subject)) {
-      if (waited >= _senderStuckAfter) return StoreFill.ended;
-      await Future<void>.delayed(_lookAgainAfter);
-      waited += _lookAgainAfter;
+      if (waited < _senderStuckAfter) {
+        await Future<void>.delayed(_lookAgainAfter);
+        waited += _lookAgainAfter;
+      } else {
+        await store.changes.firstWhere(
+          (change) =>
+              change is StrategyRefreshed &&
+              change.strategyPublicId == strategyId,
+        );
+        waited = Duration.zero;
+      }
       if (stopped() case final stop?) return stop;
     }
     return stopped();

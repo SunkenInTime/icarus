@@ -834,6 +834,7 @@ void main() {
         expect(editor.open(), isTrue);
         leave(editor);
         world.settle();
+        editor.close();
         held.complete();
         world.settle(const Duration(seconds: 15));
         expect(
@@ -985,6 +986,53 @@ void main() {
       expect(
         [for (final call in world.server.readCalls) call.page],
         isNot(contains('p8')),
+      );
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a fill held up by a send that waits for its answer goes on once it is '
+      'answered, from the download it has', () {
+    inWorld((world) {
+      final pages = [for (var n = 2; n < 7; n++) 'p$n'];
+      world.pagesOnServer(pages);
+      final offline = StateProvider<bool>((ref) => false);
+      final editor = _Editor.over(world, offline: offline);
+      final held = editor.server.wholeHeld = Completer<void>();
+      expect(editor.open(), isTrue);
+      final answer = Completer<void>();
+      world.server.answerNext(
+        strategyId,
+        (call) => answer.future.then((_) => world.server.applyAll(call)),
+      );
+      world.commitMove(1);
+      world.settle(const Duration(seconds: 1));
+      expect(world.server.calls, hasLength(1));
+      world.connection = null;
+      editor.container.read(offline.notifier).state = true;
+      world.settle();
+      world.connection = 2;
+      editor.container.read(offline.notifier).state = false;
+      held.complete();
+      world.settle(const Duration(seconds: 20));
+      Iterable<String> filled() => world.cloud().queue.shown.content.keys;
+      int downloads() => editor.server.calls
+          .where((call) => call.contains('getFullSnapshot'))
+          .length;
+      expect(filled(), isNot(contains(pages.last)));
+      final before = downloads();
+
+      answer.complete();
+      world.settle(const Duration(seconds: 5));
+      expect(filled(), containsAll(pages));
+      expect(downloads(), before);
+      expect(
+        [
+          for (final call in world.server.readCalls)
+            if (pages.contains(call.page)) call.page,
+        ],
+        isEmpty,
       );
       editor.dispose();
     }, addStrategy: false);
