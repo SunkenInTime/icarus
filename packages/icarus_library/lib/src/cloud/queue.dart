@@ -1344,7 +1344,7 @@ void _retire(_Edit edit, Shown before, List<LandedWork> done) {
 
 bool _settles(_Edit edit, LandedWork work) {
   if (_ownPageAwaitingItsRead(edit.shown, work)) return false;
-  if (work.shownWithoutSinceAnswer && !_queuedOn(edit, targetOf(work.op))) {
+  if (leftItsPage(edit.landed, work) && !_queuedOn(edit, targetOf(work.op))) {
     return true;
   }
   final leftWithItsRow = _leftWithItsRow(edit.shown, work);
@@ -1919,10 +1919,7 @@ _Verdict _wholeBehindOwn(
       return current ? const _AskUser() : _AwaitRow(page);
     case _NotKnown():
       final left = queue.landed.any(
-        (work) =>
-            targetOf(work.op) == row &&
-            work.shownWithoutSinceAnswer &&
-            !queue.landed.any((later) => later.overwrites(work)),
+        (work) => targetOf(work.op) == row && leftItsPage(queue.landed, work),
       );
       final pageCurrent = switch (row) {
         PageTarget() || SettingsTarget() => shown.listCurrentFor(page!),
