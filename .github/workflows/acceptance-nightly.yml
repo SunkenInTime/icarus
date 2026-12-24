@@ -34,8 +34,9 @@ jobs:
         with:
           persist-credentials: false
 
-      # A slow mirror once held this step for 68 minutes. Only the downloads
-      # are cut off and retried, so dpkg is never killed halfway.
+      # The runner's first mirror, Azure's, sometimes trickles: it once held
+      # this step for 68 minutes. A retry leaves it out. Only the downloads are
+      # cut off, so dpkg is never killed halfway.
       - name: Install Linux build dependencies
         timeout-minutes: 12
         run: |
@@ -47,6 +48,7 @@ jobs:
               exit
             fi
             echo "::warning::Package download attempt $attempt failed or passed 3 minutes"
+            sudo sed -i '/azure/d' /etc/apt/apt-mirrors.txt
           done
           exit 1
 
@@ -108,7 +110,7 @@ jobs:
   whole:
     name: the whole set
     needs: part
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -151,7 +153,7 @@ jobs:
             echo "Nightly acceptance on Linux at ${GITHUB_SHA::9} failed ([run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)). Each part's failing runs, launcher output and logs are its \`acceptance-part-N\` artifact."
             echo
             echo '```'
-            if [ -f "$RUNNER_TEMP/whole.txt" ]; then
+            if grep -qs '^set:' "$RUNNER_TEMP/whole.txt"; then
               sed -n '/^set:/,/^left out:/p' "$RUNNER_TEMP/whole.txt" | grep -v '^left out:'
             else
               echo 'the parts were not combined: see the failing step in the run'
