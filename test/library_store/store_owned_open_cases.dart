@@ -145,8 +145,7 @@ final class _TwoStrategiesServer extends LivePageServer {
 
   Stamped<ConvexValue> _answerFor(String subject, ConvexObject args) {
     final strategy = args.value['strategyPublicId']!.toDart()! as String;
-    if (world.server.rows[strategyId]!.page(subject)
-        is store.TrashedPage) {
+    if (world.server.rows[strategyId]!.page(subject) is store.TrashedPage) {
       return StampedError(
         const ConvexTransportError(rawCode: 'NOT_FOUND', message: 'not found'),
         stampOf(world.server.stamp()),
@@ -900,15 +899,18 @@ void main() {
         '${drawing ? ' and the player is drawing' : ''} reads the strategy '
         'whole once more when it is back, and at most one page by itself', () {
       inWorld((world) {
-        final pages = [for (var n = 2; n < 32; n++) 'p$n'];
+        final pages = [for (var n = 2; n < (drawing ? 7 : 32); n++) 'p$n'];
         world.pagesOnServer(pages);
         final offline = StateProvider<bool>((ref) => false);
         final editor = _Editor.over(world, offline: offline);
         final held = editor.server.wholeHeld = Completer<void>();
         expect(editor.open(), isTrue);
+        if (drawing) world.commitMove(0);
         held.complete();
-        if (drawing) world.commitMove(1);
-        world.settle(const Duration(milliseconds: 170));
+        for (var n = 1; n < 8; n++) {
+          world.settle(const Duration(milliseconds: 25));
+          if (drawing) world.commitMove(n);
+        }
         expect(
           world.cloud().queue.shown.content.length,
           lessThan(pages.length),
@@ -1998,7 +2000,8 @@ void main() {
     });
   });
 
-  group('a teammate deletes the page while a move on it waits for the store', () {
+  group('a teammate deletes the page while a move on it waits for the store',
+      () {
     void teammateDeletesShownPage(World world) {
       world.server.teammate(
         strategyId,
@@ -2108,13 +2111,13 @@ void main() {
         expect(editor.container.read(strategyPageSessionProvider).deletedPage,
             isNull);
         expect(editor.agentAt('a1'), const Offset(300, 400));
-        final onServer = world.server.rows[strategyId]!.element('a1')!
-            as LiveElement;
+        final onServer =
+            world.server.rows[strategyId]!.element('a1')! as LiveElement;
         expect(onServer.pagePublicId, pageId);
         expect(onServer.payload.data.toJson()['position'],
             {'dx': 300.0, 'dy': 400.0});
-        expect(editor.container.read(storeSyncFaceProvider),
-            const AllOnServer());
+        expect(
+            editor.container.read(storeSyncFaceProvider), const AllOnServer());
         editor.dispose();
       });
     });
