@@ -33,6 +33,7 @@ final navigationGeometryProvider = FutureProvider.autoDispose
       error: error,
       stackTrace: stackTrace,
       source: 'navigationGeometryProvider.${map.name}',
+      promptUser: !kIsWeb,
     );
     // Don't hold on to the failure, so the next page switch tries again.
     retain.close();
