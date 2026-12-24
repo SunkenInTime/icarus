@@ -50,8 +50,6 @@ final class AccessGone extends OpenStrategyAccess {
   const AccessGone();
 }
 
-/// The store takes no edit of the open strategy any more, so one made now
-/// would be on screen only.
 final _stoppedHereProvider = Provider<bool>(
   (ref) => ref.watch(strategySaveStateProvider.select(
     (state) => isStoppedHere(state.storeOwned?.storeAheadOfServer),

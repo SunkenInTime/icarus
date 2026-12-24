@@ -106,8 +106,6 @@ class NeedsConnectionBadge extends StatelessWidget {
   }
 }
 
-/// A cloud strategy the store on this computer no longer sends, reads or
-/// saves (see [HeldFor.stoppedHere]).
 class StoppedSyncingBadge extends StatelessWidget {
   const StoppedSyncingBadge({super.key});
 

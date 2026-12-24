@@ -93,8 +93,6 @@ String storeSyncExplanation(
         ].join(l10n.commonSentenceSpace),
     };
 
-/// Why the strategy stopped syncing on this computer, in words, or null when
-/// it hasn't.
 String? stoppedHereWords(
   AppLocalizations l10n,
   List<StoreStrategyWork> work,

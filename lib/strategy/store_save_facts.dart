@@ -223,9 +223,6 @@ StoreAheadOfServer storeAheadOfServerIn(
   return const StoreUnverified();
 }
 
-/// The strategy, when the store refuses it for the rest of the run because its
-/// rows and its queue disagree. Nothing is sent, read or saved for it, and the
-/// changes it had left to send stay on disk.
 StoreNeedsUser? stoppedHereIn(
   LibraryStore store,
   String strategyPublicId,
