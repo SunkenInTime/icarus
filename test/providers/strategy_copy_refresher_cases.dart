@@ -144,8 +144,8 @@ void main() {
     expect(store.keptStrategyIds(_scope), {'one', 'three'});
   });
 
-  test('three reads in a row that time out stop the walk', () async {
-    // The socket can say connected for a while after the network went.
+  test('three reads in a row that time out, still connected, stop the walk',
+      () async {
     repository.owned = {'one', 'two', 'three', 'four', 'five'};
     repository.unanswered = true;
     start();

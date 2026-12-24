@@ -46,14 +46,9 @@ const strategyCopyFullReadMaxAge = Duration(days: 7);
 /// the editor's own.
 const _backgroundPause = Duration(milliseconds: 500);
 
-/// How many reads in a row may time out, with the socket still connected,
-/// before the refresh stops: by then the cloud is out of reach, not one
-/// strategy slow to read.
-const _timeoutsBeforeStopping = 3;
+const _timeoutsInARowMeaningOffline = 3;
 
-/// How keeping one strategy ended: done with it (kept, gone, or a read the
-/// server failed), no answer in time, or nothing more can be kept for now.
-enum _Keeping { done, timedOut, stopped }
+enum _Keeping { doneWithStrategy, timedOutWhileConnected, cannotGoOn }
 
 final strategyCopyRefresherProvider =
     NotifierProvider<StrategyCopyRefresher, void>(StrategyCopyRefresher.new);
@@ -247,9 +242,10 @@ class StrategyCopyRefresher extends Notifier<void> {
         final strategyId = _queue.removeFirst();
         _queued.remove(strategyId);
         final keeping = await _keepStrategy(strategyId);
-        timeouts = keeping == _Keeping.timedOut ? timeouts + 1 : 0;
-        if (keeping == _Keeping.stopped ||
-            timeouts == _timeoutsBeforeStopping) {
+        timeouts =
+            keeping == _Keeping.timedOutWhileConnected ? timeouts + 1 : 0;
+        if (keeping == _Keeping.cannotGoOn ||
+            timeouts == _timeoutsInARowMeaningOffline) {
           // Offline: the next connection walks the library again.
           _queue.clear();
           _queued.clear();
@@ -270,7 +266,7 @@ class StrategyCopyRefresher extends Notifier<void> {
     // that session is still signed in when the answer arrives.
     final scope = ref.read(cloudCopyScopeProvider);
     if (scope == null || ref.read(cloudOfflineProvider)) {
-      return _Keeping.stopped;
+      return _Keeping.cannotGoOn;
     }
     try {
       final askedAt = DateTime.now();
@@ -290,7 +286,7 @@ class StrategyCopyRefresher extends Notifier<void> {
         askedAt: askedAt,
         arrivedAt: arrivedAt,
       );
-      return _Keeping.done;
+      return _Keeping.doneWithStrategy;
     } catch (error, stackTrace) {
       log('Keeping strategy $strategyId offline failed: $error',
           name: 'strategy_copy', error: error, stackTrace: stackTrace);
@@ -300,14 +296,14 @@ class StrategyCopyRefresher extends Notifier<void> {
         await ref
             .read(cloudStrategyCopyStoreProvider)
             .deleteStrategy(scope, strategyId);
-        return _Keeping.done;
+        return _Keeping.doneWithStrategy;
       }
       if (isConvexServerFailure(error) || !isConvexReadUnanswered(error)) {
-        return _Keeping.done;
+        return _Keeping.doneWithStrategy;
       }
       return error is TimeoutException && ref.read(_cloudReadyProvider)
-          ? _Keeping.timedOut
-          : _Keeping.stopped;
+          ? _Keeping.timedOutWhileConnected
+          : _Keeping.cannotGoOn;
     }
   }
 
