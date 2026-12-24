@@ -5365,9 +5365,9 @@
   "@importExportCloudFailed": {
     "description": "Error when a library or folder export stops because the server failed to list the cloud library, or sent something the app can't read. The connection is fine."
   },
-  "importExportCloudImageMissing": "An image in “{name}” couldn't be saved to this device, so nothing was exported.",
+  "importExportCloudImageMissing": "An image in “{name}” wasn't available, so nothing was exported. Try again later.",
   "@importExportCloudImageMissing": {
-    "description": "Error when a library or folder export stops because an image of one cloud strategy could not be downloaded or written to disk.",
+    "description": "Error when a library or folder export stops because an image of one cloud strategy is not on this device: it is still downloading, or could not be downloaded or written to disk.",
     "placeholders": {
       "name": {
         "type": "String",

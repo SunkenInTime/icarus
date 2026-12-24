@@ -119,20 +119,6 @@ void main() {
     expect(store.keptStrategyIds(_scope), {'mine'});
   });
 
-  test('a read cut off by a dropped connection stops the walk', () async {
-    repository.owned = {'one', 'two'};
-    repository.unanswered = true;
-    final gate = Completer<void>();
-    repository.fullReadGate = gate;
-    final container = start();
-    await _settle(pause: false);
-    container.read(_connected.notifier).state = false;
-    gate.complete();
-    await _settle();
-    expect(repository.fullReads, ['one']);
-    expect(store.keptStrategyIds(_scope), isEmpty);
-  });
-
   test(
       'a read that times out, while the cloud stays connected, does not stop '
       'the strategies after it from being kept offline', () async {
@@ -149,7 +135,6 @@ void main() {
     repository.owned = {'one', 'two', 'three', 'four', 'five'};
     repository.unanswered = true;
     start();
-    await _settle();
     await _settle();
     expect(repository.fullReads, ['one', 'two', 'three']);
   });
@@ -432,6 +417,7 @@ void main() {
     gate.complete();
     await _settle();
     expect(repository.fullReads, ['one']);
+    expect(store.keptStrategyIds(_scope), isEmpty);
 
     repository.unanswered = false;
     repository.fullReadGate = null;

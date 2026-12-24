@@ -7,6 +7,10 @@ class LibraryExportIncomplete implements Exception {
   LibraryExportIncomplete.cloudUnanswered(AppLocalizations l10n, {this.cause})
       : userMessage = l10n.importExportCloudUnreadable;
 
+  LibraryExportIncomplete.cloudSessionExpired(AppLocalizations l10n)
+      : userMessage = l10n.authMsgCloudSessionExpired,
+        cause = null;
+
   LibraryExportIncomplete.cloudFailed(AppLocalizations l10n, {this.cause})
       : userMessage = l10n.importExportCloudFailed;
 

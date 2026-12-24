@@ -489,8 +489,8 @@ void main() {
         isA<LibraryExportIncomplete>().having(
           (error) => error.userMessage,
           'userMessage',
-          "An image in “Cloud Root” couldn't be saved to this device, so "
-              'nothing was exported.',
+          "An image in “Cloud Root” wasn't available, so nothing was exported. "
+              'Try again later.',
         ),
       ),
     );
@@ -520,6 +520,24 @@ void main() {
       throwsA(isA<LibraryExportIncomplete>()),
     );
     expect(repository.scopes, isEmpty);
+  });
+
+  test('an expired cloud session is not blamed on the connection', () async {
+    final auth = _Switchable();
+    final container = ProviderContainer(overrides: [
+      authProvider.overrideWith(() => auth),
+      libraryWorkspaceProvider.overrideWith(_CloudWorkspace.new),
+      convexStrategyRepositoryProvider.overrideWithValue(repository),
+      convexConnectionSnapshotProvider.overrideWithValue(true),
+    ]);
+    addTearDown(container.dispose);
+    container.read(authProvider);
+    auth.expireSession();
+
+    await expectBackupAndFolderExportStop(
+      container,
+      'Your cloud session expired. Reconnect to resume syncing, or sign out.',
+    );
   });
 
   test('another account signing in during the backup stops it', () async {
@@ -842,6 +860,11 @@ class _Switchable extends AuthProvider {
   AppAuthState build() => _signedInAs('account-a');
 
   void signInAs(String accountId) => state = _signedInAs(accountId);
+
+  void expireSession() => state = state.copyWith(
+        isConvexUserReady: false,
+        activeAuthIncidentId: 1,
+      );
 }
 
 AppAuthState _signedInAs(String accountId) => AppAuthState(

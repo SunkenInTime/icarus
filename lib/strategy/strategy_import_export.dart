@@ -2692,8 +2692,10 @@ class StrategyImportExportService {
   /// nothing left to send to it.
   Future<ConvexStrategyRepository> _cloudRepositoryForExport() async {
     final AppAuthState auth = ref.read(authProvider);
+    if (auth.hasActiveAuthIncident) {
+      throw LibraryExportIncomplete.cloudSessionExpired(ref.read(l10nProvider));
+    }
     if (!auth.isConvexUserReady ||
-        auth.hasActiveAuthIncident ||
         !ref.read(convexConnectionSnapshotProvider)) {
       throw LibraryExportIncomplete.cloudUnanswered(ref.read(l10nProvider));
     }
