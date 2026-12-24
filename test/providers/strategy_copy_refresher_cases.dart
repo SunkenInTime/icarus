@@ -119,13 +119,39 @@ void main() {
     expect(store.keptStrategyIds(_scope), {'mine'});
   });
 
-  test('an unanswered read stops the walk until the next connection', () async {
+  test('a read cut off by a dropped connection stops the walk', () async {
     repository.owned = {'one', 'two'};
     repository.unanswered = true;
-    start();
+    final gate = Completer<void>();
+    repository.fullReadGate = gate;
+    final container = start();
+    await _settle(pause: false);
+    container.read(_connected.notifier).state = false;
+    gate.complete();
     await _settle();
     expect(repository.fullReads, ['one']);
     expect(store.keptStrategyIds(_scope), isEmpty);
+  });
+
+  test(
+      'a read that times out, while the cloud stays connected, does not stop '
+      'the strategies after it from being kept offline', () async {
+    repository.owned = {'one', 'two', 'three'};
+    repository.failingReads['two'] = TimeoutException('no answer');
+    start();
+    await _settle();
+    expect(repository.fullReads, ['one', 'two', 'three']);
+    expect(store.keptStrategyIds(_scope), {'one', 'three'});
+  });
+
+  test('three reads in a row that time out stop the walk', () async {
+    // The socket can say connected for a while after the network went.
+    repository.owned = {'one', 'two', 'three', 'four', 'five'};
+    repository.unanswered = true;
+    start();
+    await _settle();
+    await _settle();
+    expect(repository.fullReads, ['one', 'two', 'three']);
   });
 
   test(
@@ -398,13 +424,17 @@ void main() {
       () async {
     repository.owned = {'one', 'two'};
     repository.unanswered = true;
+    final gate = Completer<void>();
+    repository.fullReadGate = gate;
     final container = start();
+    await _settle(pause: false);
+    container.read(_connected.notifier).state = false;
+    gate.complete();
     await _settle();
     expect(repository.fullReads, ['one']);
 
     repository.unanswered = false;
-    container.read(_connected.notifier).state = false;
-    await _settle(pause: false);
+    repository.fullReadGate = null;
     container.read(_connected.notifier).state = true;
     await _settle();
     await _settle();

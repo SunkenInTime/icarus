@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive_io.dart';
+import 'package:convex_flutter/convex_flutter.dart' as native;
 import 'package:cross_file/cross_file.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
@@ -394,14 +396,66 @@ void main() {
     await _expectCloudRootRestored(kept);
   });
 
-  test('a cloud strategy that cannot be read stops the backup', () async {
-    repository.unreadable.add('cloud-deep');
+  /// The backup and the export of "Cloud Plays" both stop, saying [message].
+  Future<void> expectBothStop(
+    ProviderContainer container,
+    String message,
+  ) async {
+    final service = StrategyImportExportService(container);
+    final says = throwsA(
+      isA<LibraryExportIncomplete>()
+          .having((error) => error.userMessage, 'userMessage', message),
+    );
+    await expectLater(service.buildLibraryExportDirectoryForTest(), says);
+    await expectLater(
+      service.buildFolderExportDirectoryForTest(
+        'cloud-folder',
+        store: LibraryWorkspace.cloud,
+      ),
+      says,
+    );
+  }
+
+  const checkConnection = "Couldn't read your cloud library, so nothing was "
+      'exported. Check your connection and try again.';
+
+  for (final (how, error) in [
+    (
+      'the server fails to read',
+      const native.ClientError.serverError(
+        msg: 'Function execution timed out (maximum duration: 1s)',
+      ),
+    ),
+    ('this build cannot decode', const FormatException('bad row')),
+  ]) {
+    test('a cloud strategy $how stops an export and is named', () async {
+      repository.failingReads['cloud-deep'] = error;
+      await expectBothStop(
+        signedIn(),
+        "Export stopped: “Cloud Deep” couldn't be read. Nothing was exported.",
+      );
+    });
+  }
+
+  test('a cloud strategy read that times out blames the connection', () async {
+    repository.failingReads['cloud-deep'] = TimeoutException('no answer');
+    await expectBothStop(signedIn(), checkConnection);
+  });
+
+  test('a disk that cannot take the export is not blamed on the cloud',
+      () async {
+    // A file where the strategy's image folder goes: nothing can be written.
     final container = signedIn();
+    mediaCache.onCached = () async {
+      final images = await PlacedImageProvider.getImageFolder('cloud-root');
+      await images.delete(recursive: true);
+      await File(images.path).writeAsString('in the way');
+    };
 
     await expectLater(
       StrategyImportExportService(container)
           .buildLibraryExportDirectoryForTest(),
-      throwsA(isA<LibraryExportIncomplete>()),
+      throwsA(isA<FileSystemException>()),
     );
   });
 
@@ -423,26 +477,39 @@ void main() {
     );
   });
 
-  test('a cloud image that cannot be downloaded stops the backup', () async {
+  test(
+      'a cloud image that cannot be downloaded stops the backup and says where',
+      () async {
     mediaCache = _MediaCache({'cloud-picture': _png});
     final container = signedIn();
 
     await expectLater(
       StrategyImportExportService(container)
           .buildLibraryExportDirectoryForTest(),
-      throwsA(isA<LibraryExportIncomplete>()),
+      throwsA(
+        isA<LibraryExportIncomplete>().having(
+          (error) => error.userMessage,
+          'userMessage',
+          "An image in “Cloud Root” couldn't be saved to this device, so "
+              'nothing was exported.',
+        ),
+      ),
     );
   });
 
-  test('a cloud library that cannot be listed stops the backup', () async {
-    repository.listingFails = true;
-    final container = signedIn();
-
-    await expectLater(
-      StrategyImportExportService(container)
-          .buildLibraryExportDirectoryForTest(),
-      throwsA(isA<LibraryExportIncomplete>()),
+  test('a cloud library the server fails to list stops the backup', () async {
+    repository.listingFails = const native.ClientError.serverError(msg: 'bad');
+    await expectBothStop(
+      signedIn(),
+      "Your cloud library couldn't be read, so nothing was exported. Try again "
+      'later.',
     );
+  });
+
+  test('a cloud library listing that times out blames the connection',
+      () async {
+    repository.listingFails = TimeoutException('no answer');
+    await expectBothStop(signedIn(), checkConnection);
   });
 
   test('offline, a signed-in backup stops before asking the cloud', () async {
@@ -845,6 +912,26 @@ class _MediaCache extends CloudMediaCacheNotifier {
 
   final Map<String, Uint8List> bytesById;
 
+  /// Run once a strategy's pictures are all on disk.
+  Future<void> Function()? onCached;
+
+  @override
+  Future<bool> ensureAssetIdsCached({
+    required String strategyId,
+    required String strategyPublicId,
+    required Map<String, RemoteImageAsset> assetsById,
+    required Iterable<String> assetIds,
+  }) async {
+    final cached = await super.ensureAssetIdsCached(
+      strategyId: strategyId,
+      strategyPublicId: strategyPublicId,
+      assetsById: assetsById,
+      assetIds: assetIds,
+    );
+    if (strategyId == 'cloud-root') await onCached?.call();
+    return cached;
+  }
+
   @override
   Future<File?> ensureAssetCached({
     required String strategyId,
@@ -872,9 +959,13 @@ class _CloudRepository extends Fake implements ConvexStrategyRepository {
   final snapshotsRead = <String>[];
 
   void Function()? onSnapshotRead;
-  final unreadable = <String>{};
+
+  /// How the full read of each strategy named here fails.
+  final failingReads = <String, Object>{};
   final damagedDrawingIn = <String>{};
-  var listingFails = false;
+
+  /// While set, every listing fails like this.
+  Object? listingFails;
 
   /// The folders the user owns, and so their inventory holds; any other is
   /// shared with them.
@@ -939,7 +1030,7 @@ class _CloudRepository extends Fake implements ConvexStrategyRepository {
   @override
   Future<List<CloudFolderEntry>> fetchFolders({String scope = 'owned'}) async {
     scopes.add(scope);
-    if (listingFails) throw StateError('offline');
+    if (listingFails case final error?) throw error;
     return _folders;
   }
 
@@ -959,7 +1050,7 @@ class _CloudRepository extends Fake implements ConvexStrategyRepository {
 
   @override
   Future<CloudLibraryInventory> fetchInventory() async {
-    if (listingFails) throw StateError('offline');
+    if (listingFails case final error?) throw error;
     bool owned(String? folderId) =>
         folderId == null || ownedFolderIds.contains(folderId);
     return (
@@ -981,7 +1072,7 @@ class _CloudRepository extends Fake implements ConvexStrategyRepository {
     String? shareToken,
     bool forOfflineCopy = false,
   }) async {
-    if (unreadable.contains(strategyPublicId)) throw StateError('offline');
+    if (failingReads[strategyPublicId] case final error?) throw error;
     if (deletedAfterInventory.contains(strategyPublicId)) {
       throw const ConvexFunctionException(
         code: ConvexErrorCode.notFound,

@@ -16,6 +16,7 @@ import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/collab/cloud_library_models.dart';
 import 'package:icarus/collab/cloud_lineup_rows.dart';
 import 'package:icarus/collab/collab_models.dart';
+import 'package:icarus/collab/convex_client.dart' show isConvexServerFailure;
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/const/drawing_element.dart';
 import 'package:icarus/const/folder_icons.dart';
@@ -78,8 +79,25 @@ final cloudStrategyExporterProvider = Provider<CloudStrategyExporter>(
 /// An export that holds cloud work stopped before writing anything: a
 /// backup missing part of the library must never look complete.
 class LibraryExportIncomplete implements Exception {
+  /// The cloud gave no answer: offline, a timeout, a dropped connection.
   LibraryExportIncomplete.cloudUnreadable(AppLocalizations l10n, {this.cause})
       : userMessage = l10n.importExportCloudUnreadable;
+
+  /// The cloud answered, but not with a library this build can read.
+  LibraryExportIncomplete.cloudFailed(AppLocalizations l10n, {this.cause})
+      : userMessage = l10n.importExportCloudFailed;
+
+  LibraryExportIncomplete.cloudStrategyUnreadable(
+    AppLocalizations l10n,
+    String name, {
+    this.cause,
+  }) : userMessage = l10n.importExportLocalUnreadable(name);
+
+  LibraryExportIncomplete.cloudImageMissing(
+    AppLocalizations l10n,
+    String name, {
+    this.cause,
+  }) : userMessage = l10n.importExportCloudImageMissing(name);
 
   LibraryExportIncomplete.cloudNotSynced(AppLocalizations l10n)
       : userMessage = l10n.importExportCloudNotSynced,
@@ -111,6 +129,13 @@ class LibraryExportIncomplete implements Exception {
 
   @override
   String toString() => 'LibraryExportIncomplete($userMessage, cause: $cause)';
+}
+
+class _ImagesNotCached implements Exception {
+  const _ImagesNotCached();
+
+  @override
+  String toString() => 'Unable to cache all remote images for export.';
 }
 
 class NewerVersionImportException implements Exception {
@@ -2684,28 +2709,39 @@ class StrategyImportExportService {
       writeStrategy: (strategy, directory) async {
         final snapshot = await _readCloudOrStop(
           () => repository.fetchFullSnapshot(strategy.id),
+          nameOfStrategy: () => _cloudStrategyName(repository, strategy),
         );
+        final StrategyData data;
         try {
           await _ensureRemoteAssetsCached(snapshot);
-          final data = strategyDataFromRemoteSnapshot(snapshot);
-          return (
-            path: await zipStrategyData(strategy: data, saveDir: directory),
-            name: data.name,
-          );
+          data = strategyDataFromRemoteSnapshot(snapshot);
+        } on FileSystemException {
+          rethrow;
         } catch (error, stackTrace) {
+          final l10n = ref.read(l10nProvider);
+          final name = snapshot.header.name;
           Error.throwWithStackTrace(
-            error is UnreadableDrawing
-                ? LibraryExportIncomplete.unreadableDrawing(
-                    ref.read(l10nProvider),
-                    error,
-                  )
-                : LibraryExportIncomplete.cloudUnreadable(
-                    ref.read(l10nProvider),
-                    cause: error,
-                  ),
+            switch (error) {
+              UnreadableDrawing() =>
+                LibraryExportIncomplete.unreadableDrawing(l10n, error),
+              _ImagesNotCached() => LibraryExportIncomplete.cloudImageMissing(
+                  l10n,
+                  name,
+                  cause: error,
+                ),
+              _ => LibraryExportIncomplete.cloudStrategyUnreadable(
+                  l10n,
+                  name,
+                  cause: error,
+                ),
+            },
             stackTrace,
           );
         }
+        return (
+          path: await zipStrategyData(strategy: data, saveDir: directory),
+          name: data.name,
+        );
       },
     );
   }
@@ -2739,25 +2775,57 @@ class StrategyImportExportService {
   }
 
   /// [read]'s answer. A strategy or folder the server no longer has was
-  /// listed a moment ago, so the library changed mid-export; any other
-  /// failure means the cloud could not be read.
-  Future<T> _readCloudOrStop<T>(Future<T> Function() read) async {
+  /// listed a moment ago, so the library changed mid-export. Only a read
+  /// with no answer is put down to the connection; one of a single strategy
+  /// that failed otherwise names it, by [nameOfStrategy].
+  Future<T> _readCloudOrStop<T>(
+    Future<T> Function() read, {
+    Future<String?> Function()? nameOfStrategy,
+  }) async {
     try {
       return await read();
     } catch (error, stackTrace) {
-      Error.throwWithStackTrace(
-        isTypedConvexNotFoundError(error)
-            ? LibraryExportIncomplete.cloudChanged(
-                ref.read(l10nProvider),
-                cause: error,
-              )
-            : LibraryExportIncomplete.cloudUnreadable(
-                ref.read(l10nProvider),
-                cause: error,
-              ),
-        stackTrace,
-      );
+      final l10n = ref.read(l10nProvider);
+      final LibraryExportIncomplete stopped;
+      if (isTypedConvexNotFoundError(error)) {
+        stopped = LibraryExportIncomplete.cloudChanged(l10n, cause: error);
+      } else if (isConvexReadUnanswered(error) &&
+          !isConvexServerFailure(error) &&
+          // Thrown by this build over an answer it can't take.
+          error is! Error) {
+        stopped = LibraryExportIncomplete.cloudUnreadable(l10n, cause: error);
+      } else if (await nameOfStrategy?.call() case final name?) {
+        stopped = LibraryExportIncomplete.cloudStrategyUnreadable(
+          l10n,
+          name,
+          cause: error,
+        );
+      } else {
+        stopped = LibraryExportIncomplete.cloudFailed(l10n, cause: error);
+      }
+      Error.throwWithStackTrace(stopped, stackTrace);
     }
+  }
+
+  /// What the library calls [strategy]. The inventory holds no names, so one
+  /// that came from it is looked up in its folder's list; null when that
+  /// can't be read either.
+  Future<String?> _cloudStrategyName(
+    ConvexStrategyRepository repository,
+    _ExportStrategy strategy,
+  ) async {
+    if (strategy.name.isNotEmpty) return strategy.name;
+    try {
+      final listed =
+          await repository.fetchStrategiesForFolder(strategy.folderId);
+      for (final entry in listed) {
+        if (entry.strategy.id == strategy.id) return entry.strategy.name;
+      }
+    } catch (error, stackTrace) {
+      log('Naming the strategy that stopped an export failed: $error',
+          error: error, stackTrace: stackTrace);
+    }
+    return null;
   }
 
   /// Set once the cloud work was waited on: whether the account it belongs
@@ -3044,9 +3112,7 @@ class StrategyImportExportService {
       assetIds: assetIds,
     );
     if (!cached) {
-      throw StateError(
-        'Unable to cache all remote images for export. Reconnect and retry.',
-      );
+      throw const _ImagesNotCached();
     }
   }
 

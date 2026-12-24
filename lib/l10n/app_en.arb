@@ -3268,7 +3268,7 @@
   "@strategyBadgeNeedsConnection": {
     "description": "Small pill on a cloud strategy thumbnail while offline."
   },
-  "strategyBadgeNeedsConnectionTooltip": "Needs a connection the first time you open it",
+  "strategyBadgeNeedsConnectionTooltip": "Not kept on this computer yet. Connect to open it.",
   "strategyBadgeMovingToCloud": "Moving to cloud",
   "@strategyBadgeMovingToCloud": {
     "description": "Small pill on a strategy thumbnail while it moves to the cloud."
@@ -5164,7 +5164,7 @@
       }
     }
   },
-  "syncStatusStrategyNeedsConnection": "This strategy needs a connection the first time you open it.",
+  "syncStatusStrategyNeedsConnection": "This strategy isn't kept on this computer yet. Connect to open it.",
   "@syncStatusStrategyNeedsConnection": {
     "description": "Shown when a cloud strategy is opened offline and this computer has no copy of it yet."
   },
@@ -5359,11 +5359,25 @@
   },
   "importExportCloudUnreadable": "Couldn't read your cloud library, so nothing was exported. Check your connection and try again.",
   "@importExportCloudUnreadable": {
-    "description": "Error when a library or folder export stops because the cloud library could not be read."
+    "description": "Error when a library or folder export stops because the cloud gave no answer: offline, a timeout or a dropped connection."
+  },
+  "importExportCloudFailed": "Your cloud library couldn't be read, so nothing was exported. Try again later.",
+  "@importExportCloudFailed": {
+    "description": "Error when a library or folder export stops because the server failed to list the cloud library, or sent something the app can't read. The connection is fine."
+  },
+  "importExportCloudImageMissing": "An image in “{name}” couldn't be saved to this device, so nothing was exported.",
+  "@importExportCloudImageMissing": {
+    "description": "Error when a library or folder export stops because an image of one cloud strategy could not be downloaded or written to disk.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Lotus 13-11"
+      }
+    }
   },
   "importExportLocalUnreadable": "Export stopped: “{name}” couldn't be read. Nothing was exported.",
   "@importExportLocalUnreadable": {
-    "description": "Error when a library or folder export stops because one strategy saved on this device could not be read. No file is written.",
+    "description": "Error when a library or folder export stops because one strategy, on this device or in the cloud, could not be read. No file is written.",
     "placeholders": {
       "name": {
         "type": "String",
