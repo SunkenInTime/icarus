@@ -17,6 +17,7 @@ import '../collab/stamped_transport_cases.dart' as c_13;
 import '../collab/store_batch_cases.dart' as c_14;
 import '../collab/store_reads_cases.dart' as c_15;
 import '../collab/strategy_presence_provider_cases.dart' as c_16;
+import '../collab/unchanged_slices_cases.dart' as c_17;
 
 void main() {
   suiteGroup('cloud_library_copy', c_0.main);
@@ -36,4 +37,5 @@ void main() {
   suiteGroup('store_batch', c_14.main);
   suiteGroup('store_reads', c_15.main);
   suiteGroup('strategy_presence_provider', c_16.main);
+  suiteGroup('unchanged_slices', c_17.main);
 }
