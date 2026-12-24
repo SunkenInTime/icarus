@@ -724,6 +724,7 @@ CloudFolderEntry _folder() => (
       strategyCount: 1,
       mapPeeks: const [],
       agentTypes: const [],
+      newestEditAt: null,
     );
 
 class _RecordingMediaCache extends CloudMediaCacheNotifier {

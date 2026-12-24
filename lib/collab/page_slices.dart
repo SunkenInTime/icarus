@@ -1,4 +1,5 @@
 import 'package:icarus/collab/generated/generated.dart';
+import 'package:icarus/collab/transport/convex_transport.dart';
 
 // A live page read in parts. Convex re-runs a live query in full whenever a
 // row it read is written, so watching page:getSnapshot re-reads every row of
@@ -73,3 +74,22 @@ Stream<PageGetSnapshotResult> assembledPages(Stream<List<Object?>> parts) =>
         parts.skip(1).cast<PageGetElementSliceResult>().toList(),
       ),
     );
+
+final _encodedElements = Expando<ConvexObject>('encodedElement');
+
+ConvexObject encodedPage(PageGetSnapshotResult page) {
+  final withoutElements = PageGetSnapshotResult(
+    page: page.page,
+    content: page.content,
+    elements: const [],
+    lineups: page.lineups,
+    assets: page.assets,
+  );
+  return ConvexObject({
+    ...withoutElements.encode('pageSnapshot').value,
+    'elements': ConvexArray([
+      for (final element in page.elements)
+        _encodedElements[element] ??= element.encode('pageSnapshot.elements'),
+    ]),
+  });
+}

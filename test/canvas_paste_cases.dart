@@ -14,6 +14,7 @@ import 'package:icarus/providers/interaction_state_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/services/clipboard_service.dart';
+import 'package:icarus/strategy/open_seen.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/widgets/canvas_paste.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -39,6 +40,7 @@ class _Images extends PlacedImageProvider {
   @override
   Future<bool> addImageOnScreen(
     Uint8List imageBytes, {
+    required PageSeen asked,
     int? tagColorValue,
   }) async {
     added.add(imageBytes);

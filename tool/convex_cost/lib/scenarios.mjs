@@ -233,7 +233,7 @@ export async function createStrategy(device, rng, { name, folderPublicId, pageCo
 /// watchStrategiesForFolder).
 async function watchLibrary(device) {
   return [
-    await device.watch("folders:listTree", { scope: "all" }),
+    await device.watch("folders:listTree", { scope: "all", includeNewestEditAt: true }),
     await device.watch("strategies:listForFolder", { scope: "owned", includeAgentTypes: true }),
   ];
 }

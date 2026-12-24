@@ -398,3 +398,50 @@ test("deleting a strategy drops it from the folder summary", async () => {
     agentTypes: [],
   });
 });
+
+test("a folder carries its newest strategy edit from anywhere inside, only when asked", async () => {
+  const { t, owner } = await createHarness();
+  await seedFolder(owner, "root");
+  await seedFolder(owner, "child", "root");
+  await seedFolder(owner, "grandchild", "child");
+  await seedFolder(owner, "empty", "root");
+  await seedStrategy(owner, "s-root", "root", "ascent");
+  await seedStrategy(owner, "s-child", "child", "haven");
+  await seedStrategy(owner, "s-deep", "grandchild", "bind");
+  await seedStrategy(owner, "s-trashed", "child", "bind");
+  await t.run(async (ctx) => {
+    const updatedAt: Record<string, number> = {
+      "s-root": 200,
+      "s-child": 100,
+      "s-deep": 300,
+      "s-trashed": 400,
+    };
+    for (const strategy of await ctx.db.query("strategies").collect()) {
+      await ctx.db.patch(strategy._id, {
+        updatedAt: updatedAt[strategy.publicId]!,
+        ...(strategy.publicId === "s-trashed" ? { deletedAt: 400 } : {}),
+      });
+    }
+  });
+  const newest = async (args: Record<string, unknown>) =>
+    Object.fromEntries(
+      (
+        (await owner.query(listFolderTree, args)) as Array<
+          Record<string, unknown>
+        >
+      ).map((entry) => [
+        entry.publicId,
+        "newestEditAt" in entry ? entry.newestEditAt : "not sent",
+      ]),
+    );
+
+  expect(await newest({ scope: "owned", includeNewestEditAt: true })).toEqual({
+    root: 300,
+    child: 300,
+    grandchild: 300,
+    empty: "not sent",
+  });
+  expect(new Set(Object.values(await newest({ scope: "owned" })))).toEqual(
+    new Set(["not sent"]),
+  );
+});

@@ -509,6 +509,8 @@ Map<String, dynamic> cloudFolderEntryToCopyJson(CloudFolderEntry entry) {
         if (Maps.mapNames[map] case final wireName?) wireName,
     ],
     'agentTypes': [for (final type in entry.agentTypes) type.name],
+    if (entry.newestEditAt case final newest?)
+      'newestEditAt': newest.toUtc().toIso8601String(),
   };
 }
 
@@ -540,6 +542,10 @@ CloudFolderEntry cloudFolderEntryFromCopyJson(Map<String, dynamic> json) {
       for (final name in json['agentTypes'] as List)
         if (_agentTypeOrNull(name as String) case final type?) type,
     ],
+    newestEditAt: switch (json['newestEditAt']) {
+      final String at => DateTime.parse(at).toLocal(),
+      _ => null,
+    },
   );
 }
 
