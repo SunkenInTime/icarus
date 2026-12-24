@@ -978,8 +978,6 @@ void main() {
       detailColorValue: 0xFFB27C40,
       highlightColorValue: 0xFFF08234,
     );
-    // Releases through 5.2.1 saved the Default profile onto a strategy that
-    // had only its own palette.
     await _storeStrategy(
       name: 'Both',
       folderID: null,

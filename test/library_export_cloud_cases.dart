@@ -1098,8 +1098,6 @@ class _CloudRepository extends Fake implements ConvexStrategyRepository {
     )).rows;
 
     return RemoteFullStrategySnapshot(
-      // A strategy moved to the cloud from an older build can hold both a
-      // profile and its own palette; the canvas shows the palette.
       header: RemoteStrategyHeader(
         publicId: strategyPublicId,
         name: name,

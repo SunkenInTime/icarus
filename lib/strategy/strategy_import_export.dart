@@ -2966,9 +2966,6 @@ class StrategyImportExportService {
       'versionNumber': '${Settings.versionNumber}',
       'mapData': '${Maps.mapNames[strategy.mapData]}',
       'themePalette': _resolveThemePaletteForExport(strategy).toJson(),
-      // The canvas draws a strategy's own palette over its profile, and an
-      // import takes a profile it knows over the palette. Older builds saved
-      // both, so the profile is named only when it is what the canvas shows.
       if (strategy.themeProfileId != null &&
           strategy.themeOverridePalette == null)
         'themeProfileId': strategy.themeProfileId,
