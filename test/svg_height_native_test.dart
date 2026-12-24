@@ -95,12 +95,16 @@ void main() {
       native.close();
     }
   }, skip: library == null ? 'Set ICARUS_SVG_NATIVE_LIBRARY.' : false);
-  test('native geometry validation does not hide malformed edge records', () {
-    expect(
-        () => SvgHeightNative.tryOpen(
-            wallIds: ['wall'],
-            edgeRecords: Float64List.fromList([1, 1, 1, 1, 0])),
-        throwsArgumentError);
+  test('a missing library opens as null, malformed geometry still throws', () {
+    SvgHeightNative? open(List<String> wallIds, List<double> edges) =>
+        SvgHeightNative.tryOpen(
+            wallIds: wallIds,
+            edgeRecords: Float64List.fromList(edges),
+            libraryPath: '/no/such/library');
+    expect(open(['wall'], [0, 0, 1, 1, 0]), isNull);
+    expect(() => open(['wall'], [1, 1, 1, 1, 0]), throwsArgumentError);
+    expect(() => open(['wall', 'wall'], []), throwsArgumentError);
+    expect(() => open(['wall'], [0, 0, 1, 1]), throwsArgumentError);
   });
   test('native results are copied and context disposal is explicit', () {
     final native = SvgHeightNative.open(

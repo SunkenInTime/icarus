@@ -11,7 +11,6 @@ import 'package:icarus/providers/collab/drawn_cloud_pages_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
-import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/widgets/custom_segmented_tabs.dart';
 import 'package:icarus/widgets/editor_toolbar.dart';
@@ -538,12 +537,7 @@ class _DocumentSheetState extends ConsumerState<_DocumentSheet> {
       ),
     );
     final everyPage = _everyPage && canChangeEveryPage;
-    final activePageId = ref.watch(
-      strategyPageSessionProvider.select((session) => session.activePageId),
-    );
-    final mixed = ref.watch(drawnCloudPagesProvider)?.pages.any((page) =>
-            page.publicId != activePageId && page.isAttack != isAttack) ??
-        false;
+    final mixed = ref.watch(pagesMixSidesProvider);
     final policy = ref.watch(platformPolicyProvider);
     final wide = _TouchSheet.widthFor(MediaQuery.sizeOf(context)) >= 368;
 

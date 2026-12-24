@@ -1255,24 +1255,30 @@ class _CustomShapeUtilityList extends ConsumerWidget {
   }
 }
 
+typedef LineUpMarkerSizes = ({double agent, double ability});
+
 class LineUpOverlay extends StatelessWidget {
-  const LineUpOverlay({super.key});
+  const LineUpOverlay({super.key, this.transitionSizes});
+
+  final LineUpMarkerSizes? transitionSizes;
 
   @override
   Widget build(BuildContext context) {
     return Stack(
       clipBehavior: Clip.none,
-      children: const [
-        Positioned.fill(child: LineUpLinePainter()),
-        _LineUpAgents(),
-        _LineUpAbilities(),
+      children: [
+        const Positioned.fill(child: LineUpLinePainter()),
+        _LineUpAgents(transitionSizes),
+        _LineUpAbilities(transitionSizes),
       ],
     );
   }
 }
 
 class _LineUpAgents extends ConsumerWidget {
-  const _LineUpAgents();
+  const _LineUpAgents(this.transitionSizes);
+
+  final LineUpMarkerSizes? transitionSizes;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1292,7 +1298,11 @@ class _LineUpAgents extends ConsumerWidget {
               key: ValueKey('entity-${origin.id}'),
               id: origin.id,
               kind: SelectableKind.lineup,
-              child: LineUpOriginAgentWidget(origin: origin),
+              child: LineUpOriginAgentWidget(
+                origin: origin,
+                interactive: transitionSizes == null,
+                forcedAgentSize: transitionSizes?.agent,
+              ),
             ),
       ],
     );
@@ -1300,7 +1310,9 @@ class _LineUpAgents extends ConsumerWidget {
 }
 
 class _LineUpAbilities extends ConsumerWidget {
-  const _LineUpAbilities();
+  const _LineUpAbilities(this.transitionSizes);
+
+  final LineUpMarkerSizes? transitionSizes;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1321,7 +1333,11 @@ class _LineUpAbilities extends ConsumerWidget {
               key: ValueKey('entity-${landing.id}'),
               id: landing.id,
               kind: SelectableKind.lineup,
-              child: LineUpLandingAbilityWidget(landing: landing),
+              child: LineUpLandingAbilityWidget(
+                landing: landing,
+                interactive: transitionSizes == null,
+                forcedAbilitySize: transitionSizes?.ability,
+              ),
             ),
       ],
     );

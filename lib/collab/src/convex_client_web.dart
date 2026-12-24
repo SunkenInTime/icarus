@@ -24,20 +24,16 @@ extension type _JsConvexClient._(JSObject _) implements JSObject {
 
   /// The underlying sync client. The browser `ConvexClient` has `setAuth` but
   /// no `clearAuth`; clearing auth is only offered here.
-  external _JsBaseConvexClient get client;
+  external _JsBaseClient get client;
   external _JsConnectionState connectionState();
   external JSFunction subscribeToConnectionState(JSFunction callback);
   external void close();
 }
 
 @JS()
-extension type _JsBaseConvexClient._(JSObject _) implements JSObject {
-  external void clearAuth();
-}
-
-@JS()
 extension type _JsConnectionState._(JSObject _) implements JSObject {
   external bool get isWebSocketConnected;
+  external int get connectionCount;
 }
 
 @JS('BigInt')
@@ -65,13 +61,10 @@ extension type _JsReadableUint8Array._(JSObject _) implements JSObject {
 abstract class ConvexClient implements StampedValueSource {
   static ConvexClient? _instance;
 
-  static ConvexClient get instance {
-    final client = _instance;
-    if (client == null) {
-      throw StateError('ConvexClient has not been initialized.');
-    }
-    return client;
-  }
+  static ConvexClient? get instanceOrNull => _instance;
+
+  static ConvexClient get instance =>
+      _instance ?? (throw StateError('ConvexClient has not been initialized.'));
 
   static Future<void> initialize(ConvexConfig config) async {
     _instance = config.stamped
@@ -659,9 +652,15 @@ extension type _JsBaseClient._(JSObject _) implements JSObject {
   external bool hasLocalQueryResultByToken(String token);
   external void setAuth(JSFunction fetchToken, [JSFunction? onChange]);
   external void clearAuth();
+  external _JsWebSocketManager get webSocketManager;
   external _JsConnectionState connectionState();
   external JSFunction subscribeToConnectionState(JSFunction callback);
   external JSPromise<JSAny?> close();
+}
+
+@JS()
+extension type _JsWebSocketManager._(JSObject _) implements JSObject {
+  external void tryRestart();
 }
 
 @JS()
@@ -712,11 +711,6 @@ extension type _JsFunctionResult._(JSObject _) implements JSObject {
 extension type _JsTimestamp._(JSObject _) implements JSObject {
   external int get high;
   external int get low;
-}
-
-@JS()
-extension type _JsBaseConnectionState._(JSObject _) implements JSObject {
-  external int get connectionCount;
 }
 
 final class _Held {
@@ -832,8 +826,7 @@ final class _StampingWebClient extends ConvexClient {
   var _authGeneration = 0;
   var _disposed = false;
 
-  int get _connectionCount =>
-      _JsBaseConnectionState._(_base.connectionState()).connectionCount;
+  int get _connectionCount => _base.connectionState().connectionCount;
 
   void _applyTransition(_JsClientTransition transition) {
     final reflected = transition.reflectedMutations.toDart;
@@ -1259,7 +1252,10 @@ final class _StampingWebClient extends ConvexClient {
   }) async {
     final generation = ++_authGeneration;
     final tokenCallback = ((JSAny? _) {
-      return fetchToken().then<JSAny?>((token) => token?.toJS).toJS;
+      return fetchToken().then<JSAny?>((token) {
+        if (generation == _authGeneration) _base.webSocketManager.tryRestart();
+        return token?.toJS;
+      }).toJS;
     }).toJS;
     final zone = Zone.current;
     final authCallback = ((JSBoolean authenticated) {

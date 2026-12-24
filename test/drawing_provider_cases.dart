@@ -97,6 +97,28 @@ void main() {
       expect(decoded.traversalSpeedProfile, TraversalSpeedProfile.walking);
     });
 
+    test('a freehand stroke reads back from its JSON without a text trip', () {
+      final stroke = FreeDrawing(
+        id: 'free-1',
+        listOfPoints: const [Offset(10, 20), Offset(30, 40)],
+        color: Colors.red,
+        boundingBox: BoundingBox(
+          min: const Offset(10, 20),
+          max: const Offset(30, 40),
+        ),
+        isDotted: false,
+        hasArrow: false,
+      );
+
+      final decoded = DrawingProvider.elementFromJson(
+        DrawingProvider.elementToJson(stroke),
+      ) as FreeDrawing;
+
+      expect(decoded.listOfPoints, stroke.listOfPoints);
+      expect(decoded.boundingBox!.min, const Offset(10, 20));
+      expect(decoded.boundingBox!.max, const Offset(30, 40));
+    });
+
     test('ellipse JSON round-trip preserves metadata', () {
       final ellipse = EllipseDrawing(
         id: 'ellipse-1',

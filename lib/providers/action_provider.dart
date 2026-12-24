@@ -617,6 +617,20 @@ class ActionProvider extends Notifier<List<UserAction>> {
     }
   }
 
+  void amendLastEdit(ActionObjectState after) {
+    final index = state.lastIndexWhere(
+        (action) => action.id == after.id && action.type == ActionType.edit);
+    final before = index < 0 ? null : state[index].objectDelta?.before;
+    if (before == null) return;
+    state = [...state]
+      ..[index] = UserAction(
+        type: ActionType.edit,
+        id: after.id,
+        group: state[index].group,
+        objectDelta: ObjectHistoryDelta(before: before, after: after),
+      );
+  }
+
   void clearAllAsAction() {
     if (!ref.canEditPages) return;
     _performBulkClear(_clearableGroups);

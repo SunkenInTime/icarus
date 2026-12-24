@@ -171,6 +171,9 @@ Future<void> _ctrlEnter(WidgetTester tester) async {
   await tester.pump();
 }
 
+void _browserWindowLosesKeyboard() =>
+    FocusManager.instance.rootScope.requestScopeFocus();
+
 EditableText _field(WidgetTester tester) =>
     tester.widget<EditableText>(find.byType(EditableText));
 
@@ -403,6 +406,29 @@ void main() {
     expect(rig.caption, 'Lurk');
     expect(rig.card, isNull);
     expect(rig.container.read(writingCaptionProvider), isFalse);
+  });
+
+  testWidgets(
+      'clicking another text field after coming back from another window saves '
+      'the note and ends writing', (tester) async {
+    final rig = await _pump(tester, sidebarField: true);
+    await rig.write(tester);
+    final note = find.descendant(
+      of: find.byType(CaptionCardLayer),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(note, 'Lurk');
+    _browserWindowLosesKeyboard();
+    await tester.pump();
+    await tester.pump();
+    expect(rig.card?.writing, isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('sidebar field')));
+    await tester.pump();
+    await tester.pump();
+
+    expect(rig.caption, 'Lurk');
+    expect(rig.card, isNull);
   });
 
   testWidgets(

@@ -403,13 +403,5 @@ class StrategyCopyRefresher extends Notifier<void> {
 final _cloudReadyProvider = Provider<bool>((ref) {
   return ref.watch(isCloudWorkspaceAvailableProvider) &&
       !ref.watch(cloudOfflineProvider) &&
-      ref.watch(_socketConnectedProvider);
-});
-
-final _socketConnectedProvider = Provider<bool>((ref) {
-  try {
-    return ref.watch(convexConnectionSnapshotProvider);
-  } catch (_) {
-    return true;
-  }
+      ref.watch(convexConnectionSnapshotProvider);
 });

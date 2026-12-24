@@ -193,7 +193,8 @@ final Map<String, _StepHandler> _editorSteps = {
     await _place(id, _point(step, 'at'), (p) => images.updatePosition(p, id));
   },
   'addLineup': (c, step, value, nth) async {
-    final smoke = AgentData.agents[AgentType.brimstone]!.abilities[2];
+    final lands = AgentData
+        .agents[AgentType.brimstone]!.abilities[step['slot'] as int? ?? 2];
     final legacy = step['legacy'] == true;
     LineUpGraph one(String n, Offset from, Offset to) => LineUpGraph(
           origins: [
@@ -213,7 +214,7 @@ final Map<String, _StepHandler> _editorSteps = {
               id: legacy ? 'lo$n' : 'll$n',
               ability: PlacedAbility(
                 id: legacy ? 'lo$n' : 'll$n',
-                data: smoke,
+                data: lands,
                 position: to,
                 isAlly: true,
                 lineUpID: legacy ? 'lo$n' : 'll$n',
