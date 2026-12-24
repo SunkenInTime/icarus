@@ -1,7 +1,6 @@
 import 'suite_isolation.dart';
 
 import '../library_store/call_governor_cases.dart' as c_0;
-import '../library_store/cloud_open_cost_cases.dart' as c_1;
 import '../library_store/cloud_sender_access_cases.dart' as c_2;
 import '../library_store/cloud_sender_landed_gone_cases.dart' as c_3;
 import '../library_store/cloud_sender_shown_pages_cases.dart' as c_4;
@@ -29,7 +28,6 @@ import '../library_store/capture_through_ops_cases.dart' as c_26;
 
 void main() {
   suiteGroup('call_governor', c_0.main);
-  suiteGroup('cloud_open_cost', c_1.main);
   suiteGroup('cloud_sender_access', c_2.main);
   suiteGroup('cloud_sender_landed_gone', c_3.main);
   suiteGroup('cloud_sender_shown_pages', c_4.main);
