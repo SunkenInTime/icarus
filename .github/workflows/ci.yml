@@ -337,9 +337,10 @@ jobs:
           fvm dart analyze --fatal-infos
           fvm dart test --exclude-tags timing,stress
 
-  # The local model's sweeps take about six minutes on one core, so each third of
-  # their seeds has a runner of its own. "rest" is every other stress test,
-  # picked by what it is not, so a new one always runs somewhere.
+  # The longest sweeps each have a runner of their own: the queue and store
+  # models, which use all its cores, and each third of the local model's seeds.
+  # "rest" is every other stress test, picked by what it is not, so a new one
+  # always runs somewhere.
   library-stress:
     name: library-stress (${{ matrix.part.name }})
     needs: changes
@@ -356,8 +357,12 @@ jobs:
             tags: local-2
           - name: local-3
             tags: local-3
+          - name: queue-model
+            tags: queue-model
+          - name: store-model
+            tags: store-model
           - name: rest
-            tags: stress && !local-1 && !local-2 && !local-3
+            tags: stress && !local-1 && !local-2 && !local-3 && !queue-model && !store-model
     steps:
       - name: Checkout Tested Commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -548,10 +553,19 @@ jobs:
           fi
 
   test-stress:
+    name: test-stress (${{ matrix.part.name }})
     needs: changes
     if: needs.changes.outputs.test_stress == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - name: sender
+            suites: test/suites/library_store_b_suite_test.dart
+          - name: store
+            suites: test/suites/library_store_a_suite_test.dart test/suites/library_store_c_suite_test.dart
     steps:
       - name: Checkout Tested Commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -560,12 +574,10 @@ jobs:
 
       - uses: ./.github/actions/setup-flutter
 
-      - name: Run Cloud Sender And Store Stress Tests
-        run: >-
-          fvm flutter test --tags stress --concurrency 3
-          test/suites/library_store_a_suite_test.dart
-          test/suites/library_store_b_suite_test.dart
-          test/suites/library_store_c_suite_test.dart
+      - name: Run Stress Tests
+        env:
+          SUITES: ${{ matrix.part.suites }}
+        run: fvm flutter test --tags stress $SUITES
 
   # Same flags as "Build Web Client" in deploy-web.yml, which ships the beta
   # against the production Convex deployment instead of development.

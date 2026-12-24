@@ -1935,7 +1935,7 @@ void main() {
     }
     expect(counted['doubtful edit lost'] ?? 0, greaterThan(0));
     expect(counted['doubtful edit landed'] ?? 0, greaterThan(0));
-  }, timeout: const Timeout(Duration(minutes: 20)), tags: 'stress');
+  }, timeout: const Timeout(Duration(minutes: 20)), tags: ['stress', 'store-model']);
 }
 
 const knownFailuresFile = 'test/cloud_store_model_known_failures.json';

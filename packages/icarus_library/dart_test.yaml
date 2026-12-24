@@ -1,7 +1,9 @@
 tags:
   timing:
   stress:
-  # Thirds of the local model's seeds. CI gives each its own runner.
+  # The longest stress tests. CI gives each of these tags its own runner.
+  queue-model:
+  store-model:
   local-1:
   local-2:
   local-3:
