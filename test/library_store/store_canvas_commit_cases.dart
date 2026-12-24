@@ -108,6 +108,7 @@ import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/text_provider.dart';
 import 'package:icarus/services/cloud_work_sent.dart';
 import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/providers/collab/drawn_cloud_pages_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/strategy/cloud_page_rows.dart' show NormalizedEntity;
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
@@ -5210,6 +5211,54 @@ void main() {
             isAttack: isAttack,
           ),
         );
+
+    test(
+        'pages on different sides are mixed while the change waits offline, '
+        'when a teammate makes them so, and not once every page is switched',
+        () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        bool mixed() => editor.container.read(pagesMixSidesProvider);
+        if (storeSide(world, pageId) != storeSide(world, 'p2')) {
+          editor.strategies.switchSide(allPages: false);
+          settle(world);
+        }
+        final side = storeSide(world, 'p2')!;
+        expect(mixed(), isFalse);
+        editor.switchTo('p2');
+        settle(world);
+        editor.switchTo(pageId);
+        settle(world);
+
+        world.connection = null;
+        settle(world);
+        editor.strategies.switchSide(allPages: false);
+        expect(mixed(), isTrue);
+        settle(world);
+        expect(serverSide(world, pageId), side);
+        expect(mixed(), isTrue);
+        editor.switchTo('p2');
+        expect(editor.container.read(mapProvider).isAttack, side);
+        expect(mixed(), isTrue);
+
+        editor.strategies.switchSide(allPages: true);
+        settle(world);
+        expect(editor.container.read(mapProvider).isAttack, !side);
+        expect(serverSide(world, 'p2'), side);
+        expect(mixed(), isFalse);
+        world.connection = 1;
+        settle(world);
+        expect(mixed(), isFalse);
+
+        teammateSides(world, pageId, side);
+        listRead(world);
+        settle(world);
+        expect(mixed(), isTrue);
+        editor.dispose();
+      }, addStrategy: false);
+    });
 
     void teammateNeutral(World world, String page, bool value) {
       final row = world.server.rows[strategyId]!.settingsOf(page)!
