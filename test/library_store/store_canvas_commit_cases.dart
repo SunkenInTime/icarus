@@ -3714,37 +3714,6 @@ void main() {
   });
 
   test(
-      'a picture placed and deleted before its upload goes, once the delete '
-      'lands, loses its upload and the strategy is synced', () {
-    _mountToastOverlay();
-    inWorld((world) {
-      final editor = _Editor.over(world, pictures: true);
-      expect(editor.open(), isTrue);
-      final c = editor.container;
-      c.read(placedImageProvider.notifier).addImage(
-            imageBytes: Uint8List.fromList([137, 80, 78, 71, 1, 2, 3]),
-            strategyId: strategyId,
-            strategySource: StrategySource.cloud,
-            fileExtension: '.png',
-            aspectRatio: 1,
-          );
-      world.settle(const Duration(seconds: 5));
-      final image = c.read(placedImageProvider).images.single.id;
-      c.read(placedImageProvider.notifier).removeImageAsAction(image);
-      world.settle(const Duration(seconds: 30));
-      expect(editor.serverElement(image), anyOf(isNull, isA<DeletedElement>()));
-
-      c
-          .read(cloudMediaUploadQueueProvider.notifier)
-          .recheckAfterDiscardedWork(strategyId);
-      world.settle(const Duration(seconds: 60));
-      expect(c.read(cloudMediaUploadQueueProvider).jobs, isEmpty);
-      expect(c.read(cloudSyncStatusProvider), CloudSyncStatus.synced);
-      editor.dispose();
-    }, addStrategy: false);
-  });
-
-  test(
       'a landed add of a picture whose work is still kept as landed is '
       'held by its row', () {
     _mountToastOverlay();

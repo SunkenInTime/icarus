@@ -31,7 +31,6 @@ import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/unshown_cloud_content_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_models.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
-import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/drawn_cloud_pages_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
@@ -1261,10 +1260,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       _ => true,
     };
     if (!withdrawn || state.deletedPage != deleted) return false;
-    // Images only that work placed have nothing left to show them.
-    unawaited(ref
-        .read(cloudMediaUploadQueueProvider.notifier)
-        .recheckAfterDiscardedWork(strategyId));
     // A read that failed earlier would otherwise fail every retry.
     final remote = ref.read(remoteEditorSnapshotProvider.notifier);
     await remote.refresh();
