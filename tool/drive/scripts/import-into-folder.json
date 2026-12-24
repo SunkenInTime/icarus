@@ -8,7 +8,7 @@
   {"waitStill": 30},
   {"typeText": "Imports"},
   {"tapKey": "folder-edit-submit"},
-  {"waitText": "Imports", "seconds": 10},
+  {"waitText": "Add Folder", "gone": true, "seconds": 10},
   {"waitStill": 30},
   {"tapText": "Imports"},
   {"waitStill": 30},
