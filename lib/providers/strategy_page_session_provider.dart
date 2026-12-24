@@ -1189,11 +1189,12 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   }
 
   /// Whether the canvas is on a page a teammate deleted, holding work the
-  /// server never got. That work can never be sent, so waiting for it would
-  /// wait forever and replacing the page would drop it unseen: the user is
-  /// told first ([StrategyPageSessionState.deletedPage]). Checked before the
-  /// canvas leaves the page, and while a replace of it waits. With nothing
-  /// unsent, the unsaved mark its edits left is stale and is dropped.
+  /// server never got, in the store's queue or still only on the canvas. That
+  /// work can never be sent, so waiting for it would wait forever and
+  /// replacing the page would drop it unseen: the user is told first
+  /// ([StrategyPageSessionState.deletedPage]). Checked before the canvas
+  /// leaves the page, and while a replace of it waits. With nothing unsent,
+  /// the unsaved mark its edits left is stale and is dropped.
   bool _deletedPageHoldsWork() {
     if (state.deletedPage != null) return true;
     final pageId = state.activePageId;
@@ -1208,8 +1209,12 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
         _lastHydratedRemotePageKey?.pageId != pageId) {
       return false;
     }
-    if (ref.read(strategySaveStateProvider).storeOwned != null) {
+    if (ref.read(strategySaveStateProvider).storeOwned case final owned?) {
+      final onlyOnCanvas = owned.canvasAheadOfStore &&
+          ref.read(storeOwnedProvider)?.account != null;
       switch (ref.read(storeWorkPagesProvider)) {
+        case _ when onlyOnCanvas:
+          break;
         case AsyncData(:final value)
             when value != null && !value.contains(pageId):
           return false;
@@ -1260,10 +1265,6 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       _ => true,
     };
     if (!withdrawn || state.deletedPage != deleted) return false;
-    // Images only that work placed have nothing left to show them.
-    unawaited(ref
-        .read(cloudMediaUploadQueueProvider.notifier)
-        .recheckAfterDiscardedWork(strategyId));
     // A read that failed earlier would otherwise fail every retry.
     final remote = ref.read(remoteEditorSnapshotProvider.notifier);
     await remote.refresh();
@@ -1276,6 +1277,8 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
     // deleted page must not stay editable while it waits. If the page is
     // back (restored meanwhile), this is its server copy, without the
     // discarded work.
+    final saveState = ref.read(strategySaveStateProvider.notifier);
+    final marksBefore = saveState.dirtyMarks;
     try {
       await remote.setActivePage(target);
       final source = _resolvePageSource(strategyId);
@@ -1296,9 +1299,21 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
       );
       return false;
     }
-    ref.read(strategySaveStateProvider.notifier).clearStaleCloudMark();
+    saveState.clearStaleCloudMark();
     _pageOffTheList = null;
     state = state.copyWith(clearDeletedPage: true);
+    // The canvas now shows what the store holds, but for a map or theme
+    // picked and not stored yet, which is not the deleted page's work.
+    if (ref.read(storeOwnedProvider.notifier).partMarks.anyMarked) {
+      unawaited(handOverForSyncStatus());
+    } else {
+      saveState.noteStoreHoldsCanvas(marksBefore: marksBefore);
+    }
+    // Images only that work placed have nothing left to show them. Asked once
+    // the canvas has let go of them.
+    unawaited(ref
+        .read(cloudMediaUploadQueueProvider.notifier)
+        .recheckAfterDiscardedWork(strategyId));
     return true;
   }
 
