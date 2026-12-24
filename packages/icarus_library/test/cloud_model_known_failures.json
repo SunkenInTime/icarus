@@ -1,18 +1,13 @@
 [
   {
+    "seed": 15825,
+    "cause": "#847 (cause 6), as 73483: a change the server applied and has since forgotten is sent again after the device clock moved back, and is refused at the newer revision",
+    "failsWith": "op0 is needs user: RejectedByServer(revision_mismatch) against the server"
+  },
+  {
     "seed": 18285,
     "cause": "#847 (cause 6), as 73483: an add the server applied and has since forgotten is sent again after the device clock moved back two days",
     "failsWith": "op15 is needs user: RejectedByServer(already_exists) against the server"
-  },
-  {
-    "seed": 73483,
-    "cause": "#847 (cause 6), on #819's switch-on list: the resend window is counted on the device clock, so after the clock moves back an add the server forgot is sent again, refused as already_exists, and shown as refused",
-    "failsWith": "op33 is needs user: RejectedByServer(already_exists) against the server"
-  },
-  {
-    "seed": 88315,
-    "cause": "#847 (cause 6), as 73483: a delete the server applied and has since forgotten is sent again after the device clock moved back two days, onto an item a teammate has put back",
-    "failsWith": "op53 is needs user: RejectedByServer(row_replaced) against the server"
   },
   {
     "seed": 41385,
@@ -23,5 +18,15 @@
     "seed": 49140,
     "cause": "#847 (cause 6), as 73483: an add the server applied and has since forgotten is sent again after the device clock moved back two days, onto an item deleted since",
     "failsWith": "refused with no teammate: op2 not_found"
+  },
+  {
+    "seed": 73483,
+    "cause": "#847 (cause 6), on #819's switch-on list: the resend window is counted on the device clock, so after the clock moves back an add the server forgot is sent again, refused as already_exists, and shown as refused",
+    "failsWith": "op33 is needs user: RejectedByServer(already_exists) against the server"
+  },
+  {
+    "seed": 88315,
+    "cause": "#847 (cause 6), as 73483: a delete the server applied and has since forgotten is sent again after the device clock moved back two days, onto an item a teammate has put back",
+    "failsWith": "op53 is needs user: RejectedByServer(row_replaced) against the server"
   }
 ]
