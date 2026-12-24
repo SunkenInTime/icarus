@@ -1090,7 +1090,7 @@ void main() {
       140,
     ),
     timeout: const Timeout(Duration(minutes: 30)),
-    tags: 'stress',
+    tags: ['stress', 'local-drafts'],
   );
 
   test(
@@ -1108,6 +1108,6 @@ void main() {
       140,
     ),
     timeout: const Timeout(Duration(minutes: 20)),
-    tags: 'stress',
+    tags: ['stress', 'local-strategies'],
   );
 }

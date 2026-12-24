@@ -1,3 +1,6 @@
 tags:
   timing:
   stress:
+  # The two slowest stress tests. CI gives each its own runner.
+  local-drafts:
+  local-strategies:

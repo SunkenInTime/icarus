@@ -13,6 +13,7 @@ import 'package:test/test.dart';
 import 'cloud_server.dart';
 import 'cloud_store_support.dart';
 import 'cloud_support.dart';
+import 'seed_lanes.dart';
 import 'store_support.dart';
 import 'support.dart';
 
@@ -1792,6 +1793,14 @@ Future<void> runSeed(int seed, int steps) async {
   }
 }
 
+Future<Map<String, int>> _runSeeds(List<int> seeds, int steps) async {
+  counted.clear();
+  for (final seed in seeds) {
+    await runSeed(seed, steps);
+  }
+  return counted;
+}
+
 void main() {
   final environment = Platform.environment;
   final steps =
@@ -1874,10 +1883,11 @@ void main() {
   test('the model run through the store keeps every edit, with disk equal '
       'to memory after every commit, across reopens and failed '
       'commits', () async {
-    for (final seed
-        in one == null ? [for (var s = 1; s <= seeds; s++) s] : [one]) {
-      await runSeed(seed, steps);
-    }
+    final counted = await runSeedsOnAllCores(
+      one == null ? [for (var s = 1; s <= seeds; s++) s] : [one],
+      steps,
+      _runSeeds,
+    );
     if (environment['CLOUD_STORE_MODEL_COUNTS'] == '1') {
       stdout.writeln(counted);
     }

@@ -13,9 +13,6 @@ bool shownTakesChecked =
 
 bool shownTakesReuse = true;
 
-void Function(Shown before, ArrivedBase result, Arrival? arrival, Taken taken)?
-shownTakesSeen;
-
 final class ShownWork {
   int contentRowsDigested = 0;
   int marksLooked = 0;
@@ -1231,11 +1228,9 @@ final class Shown {
         const [],
       ),
     };
-    final done = identical(settled, taken.shown)
+    return identical(settled, taken.shown)
         ? taken
         : Taken(settled, taken.decisions, differing: taken.differing);
-    shownTakesSeen?.call(this, result, arrival, done);
-    return done;
   }
 
   Taken _taken(

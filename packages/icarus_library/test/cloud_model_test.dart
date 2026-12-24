@@ -12,6 +12,7 @@ import 'package:test/test.dart';
 
 import 'cloud_server.dart';
 import 'cloud_support.dart';
+import 'seed_lanes.dart';
 import 'support.dart';
 
 final reached = <String, int>{};
@@ -3156,6 +3157,15 @@ void runSeed(int seed, int steps, {required bool folding}) {
   }
 }
 
+Future<Map<String, int>> _runSeeds(List<int> seeds, int steps) async {
+  reached.clear();
+  for (final seed in seeds) {
+    runSeed(seed, steps, folding: true);
+    runSeed(seed, steps, folding: false);
+  }
+  return reached;
+}
+
 final modelAccount = Account('model-account');
 
 const minimums = {
@@ -3396,18 +3406,15 @@ void main() {
     }
   });
 
-  test('random interleavings keep every edit and end where the user meant', () {
-    reached.clear();
+  test('random interleavings keep every edit and end where the user '
+      'meant', () async {
     final picked = one == null
         ? [
             for (var s = 1; s <= seeds; s++)
               if (!known.containsKey(s)) s,
           ]
         : [one];
-    for (final seed in picked) {
-      runSeed(seed, steps, folding: true);
-      runSeed(seed, steps, folding: false);
-    }
+    final reached = await runSeedsOnAllCores(picked, steps, _runSeeds);
     if (environment['CLOUD_MODEL_COUNTS'] == '1') {
       for (final MapEntry(:key, :value) in reached.entries) {
         stdout.writeln('$key: $value');

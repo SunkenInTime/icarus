@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { execFile, spawnSync } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -155,6 +155,47 @@ async function dart(args, tool = "tool/parity_scenarios.dart") {
   if (stderr) process.stderr.write(stderr);
 }
 
+function runVitest(args, env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      "npx",
+      ["vitest", "run", "--config", "tool/library_parity/vitest.config.ts", ...args],
+      { cwd: root, stdio: "inherit", env: { ...process.env, ...env } },
+    );
+    child.once("error", reject);
+    child.once("exit", (code) => resolve(code === 0));
+  });
+}
+
+// Each seed is compared against a server of its own, so the seeds are spread
+// over up to four processes. The first also runs the lane's other tests.
+async function compareOnAllCores(scenarios, work, firstLaneEnv) {
+  const lanes = Math.max(1, Math.min(4, availableParallelism(), scenarios.length));
+  const results = await Promise.all(
+    Array.from({ length: lanes }, async (_, lane) => {
+      const input = join(work, `scenarios-${lane}.json`);
+      const output = join(work, `report-${lane}.json`);
+      writeFileSync(input, JSON.stringify(scenarios.filter((_, index) => index % lanes === lane)));
+      const passed = await runVitest(
+        lane === 0 ? [] : ["tool/library_parity/parity.test.ts"],
+        { PARITY_IN: input, PARITY_OUT: output, ...(lane === 0 ? firstLaneEnv : {}) },
+      );
+      return { passed, ...JSON.parse(readFileSync(output, "utf8")) };
+    }),
+  );
+  const outcomes = {};
+  for (const result of results) {
+    for (const [name, count] of Object.entries(result.outcomes)) {
+      outcomes[name] = (outcomes[name] ?? 0) + count;
+    }
+  }
+  return {
+    passed: results.every((result) => result.passed),
+    report: results.flatMap((result) => result.scenarios).sort((a, b) => a.seed - b.seed),
+    outcomes,
+  };
+}
+
 function failureFile(scenario, difference) {
   const directory = join(root, "build/library_parity");
   mkdirSync(directory, { recursive: true });
@@ -181,7 +222,6 @@ async function main() {
   const run = parseArgs(process.argv.slice(2));
   const work = mkdtempSync(join(tmpdir(), "library-parity-"));
   const scenariosPath = join(work, "scenarios.json");
-  const reportPath = join(work, "report.json");
   const storiesPath = join(work, "stories.json");
   const storiesReportPath = join(work, "stories-report.json");
   const rulesPath = join(work, "field_rules.json");
@@ -218,24 +258,12 @@ async function main() {
     }
     const scenarios = JSON.parse(readFileSync(scenariosPath, "utf8"));
     const problems = corpusProblems(seeds, steps, scenarios);
-    const vitest = spawnSync(
-      "npx",
-      ["vitest", "run", "--config", "tool/library_parity/vitest.config.ts"],
-      {
-        cwd: root,
-        stdio: "inherit",
-        env: {
-          ...process.env,
-          PARITY_IN: scenariosPath,
-          PARITY_OUT: reportPath,
-          FIELD_RULES: rulesPath,
-          ...(withStories
-            ? { PARITY_STORIES: storiesPath, PARITY_STORIES_OUT: storiesReportPath }
-            : {}),
-        },
-      },
-    );
-    const { scenarios: report, outcomes } = JSON.parse(readFileSync(reportPath, "utf8"));
+    const { report, outcomes, passed } = await compareOnAllCores(scenarios, work, {
+      FIELD_RULES: rulesPath,
+      ...(withStories
+        ? { PARITY_STORIES: storiesPath, PARITY_STORIES_OUT: storiesReportPath }
+        : {}),
+    });
     problems.push(...reportProblems(seeds, steps, report));
     for (const entry of report.filter((entry) => entry.difference !== undefined)) {
       const scenario = scenarios.find((candidate) => candidate.seed === entry.seed);
@@ -266,7 +294,7 @@ async function main() {
         `merge stories and merge seeds matched convex/ops.ts`,
     );
     for (const problem of problems) console.error(problem);
-    if (vitest.status !== 0 || problems.length > 0) process.exitCode = 1;
+    if (!passed || problems.length > 0) process.exitCode = 1;
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

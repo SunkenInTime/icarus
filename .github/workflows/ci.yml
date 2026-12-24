@@ -337,11 +337,25 @@ jobs:
           fvm dart analyze --fatal-infos
           fvm dart test --exclude-tags timing,stress
 
+  # The two local sweeps take about two minutes each on one core, so each has a
+  # runner of its own. "rest" is every other stress test, picked by what it is
+  # not, so a new one always runs somewhere.
   library-stress:
+    name: library-stress (${{ matrix.part.name }})
     needs: changes
     if: needs.changes.outputs.library == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - name: local-drafts
+            tags: local-drafts
+          - name: local-strategies
+            tags: local-strategies
+          - name: rest
+            tags: stress && !local-drafts && !local-strategies
     steps:
       - name: Checkout Tested Commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -363,7 +377,9 @@ jobs:
 
       - name: Run Library Stress Suites
         working-directory: packages/icarus_library
-        run: fvm dart test --tags stress
+        env:
+          TAGS: ${{ matrix.part.tags }}
+        run: fvm dart test --tags "$TAGS" --concurrency 3
 
   library-timing:
     needs: changes
@@ -484,7 +500,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5]
     steps:
       - name: Checkout Tested Commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -567,6 +583,21 @@ jobs:
 
       - name: Prepare Web Fonts
         run: fvm dart run tool/prepare_web_fonts.dart build/web
+
+  web-tests:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Tested Commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.TESTED_SHA }}
+
+      - uses: ./.github/actions/setup-flutter
+        with:
+          sqlite3: 'false'
 
       - name: Open The Library Store In A Browser
         run: fvm flutter test --platform chrome --reporter expanded test/library_store/library_store_web_open_test.dart
