@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/services.dart';
 import 'package:icarus/domain/folder.dart';
@@ -61,6 +62,9 @@ import 'package:icarus/strategy/strategy_page_source.dart' show StoreOwned;
 import 'package:icarus/services/unsaved_strategy_guard.dart';
 import 'package:icarus/providers/strategy_opening_provider.dart';
 import 'package:icarus/strategy_view.dart';
+import 'package:icarus/library_store/library_store_open.dart';
+import 'package:icarus/library_store/store_startup.dart';
+import 'package:icarus/widgets/window_close_guard.dart';
 import 'package:icarus/widgets/strategy_view_skeleton.dart';
 
 import 'editor_on_screen_support.dart';
@@ -103,6 +107,31 @@ final class _HeldSaves extends StrategyProvider {
     if (held case final held?) return held.future;
     return super.forceSaveNow(id);
   }
+}
+
+final class _ClosesTheLibrary extends LibraryStoreNotifier {
+  var closes = 0;
+  Completer<void>? held;
+
+  @override
+  Future<void> close() async {
+    closes++;
+    if (held case final held?) return held.future;
+    await stopStoreLibrary();
+  }
+}
+
+AppLifecycleListener _closesOnExit(_ClosesTheLibrary library) {
+  final exits = ProviderContainer(
+    overrides: [libraryStoreProvider.overrideWith(() => library)],
+  );
+  addTearDown(exits.dispose);
+  final listener = closeLibraryStoreOnExit(
+    exits,
+    mayExit: WindowCloseGuard.exitMayGoAhead,
+  );
+  addTearDown(listener.dispose);
+  return listener;
 }
 
 List<bool> _preventClose(List<MethodCall> calls) => [
@@ -874,6 +903,102 @@ void mainForShard(int shard, int shards) {
     await tester.pump();
     await leaveEditors(tester, container);
   });
+
+  for (final (order, exitFirst) in [('before', true), ('after', false)]) {
+    testOnScreen(
+      'a cancelled close leaves a library that still saves, and an answered '
+      'one closes it once, when the platform asks to exit $order the window '
+      'reports the close',
+      (tester) async {
+        await tester.runAsync(() => _stored('kept-open'));
+        final windowCalls = await pumpLibraryWithEditors(tester, container);
+        await openWithAnEdit(tester, 'kept-open');
+        final library = _ClosesTheLibrary();
+        final listener = _closesOnExit(library);
+        Future<AppExitResponse> close() {
+          if (!exitFirst) closeTheWindow(tester);
+          final answer = listener.didRequestAppExit();
+          if (exitFirst) closeTheWindow(tester);
+          return answer;
+        }
+
+        final cancelled = close();
+        await settleWithDisk(tester);
+        expect(find.text('Save changes?'), findsOneWidget);
+        expect(library.closes, 0);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(await cancelled, AppExitResponse.cancel);
+        expect(library.closes, 0);
+
+        container.read(agentProvider.notifier).addAgent(
+              PlacedAgent(
+                id: 'after-cancel',
+                type: AgentType.sova,
+                position: const Offset(600, 500),
+              ),
+            );
+        await expectItsEditSaves(tester, 'kept-open');
+
+        container.read(agentProvider.notifier).addAgent(
+              PlacedAgent(
+                id: 'saved-by-the-prompt',
+                type: AgentType.sage,
+                position: const Offset(700, 500),
+              ),
+            );
+        windowCalls.clear();
+        final answered = close();
+        await settleWithDisk(tester);
+        expect(library.closes, 0);
+        await tester.tap(find.text('Save'));
+        await settleWithDisk(tester);
+        expect(await answered, AppExitResponse.exit);
+        expect(library.closes, 1);
+        expect(_preventClose(windowCalls), [false]);
+
+        await tester.runAsync(reloadStoreLibrary);
+        expect(
+          (await _whilePumped(
+            tester,
+            () => savedStrategy('kept-open'),
+          ))
+              .pages
+              .expand((page) => page.agentData)
+              .map((agent) => agent.id),
+          containsAll([
+            'placed-on-kept-open',
+            'after-cancel',
+            'saved-by-the-prompt',
+          ]),
+        );
+        await leaveEditors(tester, container);
+      },
+    );
+  }
+
+  testOnScreen(
+    'an exit with no editor on screen closes the library and asks nothing, '
+    'and an editor that opens meanwhile does not hold the window',
+    (tester) async {
+      await tester.runAsync(() => _stored('opened-too-late'));
+      final windowCalls = await pumpLibraryWithEditors(tester, container);
+      final library = _ClosesTheLibrary()..held = Completer<void>();
+      final exiting = _closesOnExit(library).didRequestAppExit();
+      await tester.pump();
+      expect(library.closes, 1);
+
+      await openWithAnEdit(tester, 'opened-too-late');
+      closeTheWindow(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Save changes?'), findsNothing);
+      expect(_preventClose(windowCalls), isEmpty);
+      library.held!.complete();
+      expect(await exiting, AppExitResponse.exit);
+      await leaveEditors(tester, container);
+    },
+  );
 
   testOnScreen(
       'an editor for a local strategy that is not stored leaves and says it '

@@ -74,13 +74,17 @@ Future<StoreLibrary> useStoreLibrary() async {
 
 Future<StoreLibrary> reloadStoreLibrary() async {
   final storage = _unitStorage!;
+  await stopStoreLibrary();
+  final store = await openStoreOn(MemoryEngine(storage));
+  _unitStores.add(store);
+  return _serve(store);
+}
+
+Future<void> stopStoreLibrary() async {
   for (final store in [..._unitStores]) {
     _unitStores.remove(store);
     await store.close();
   }
-  final store = await openStoreOn(MemoryEngine(storage));
-  _unitStores.add(store);
-  return _serve(store);
 }
 
 Future<StoreLibrary> _serve(LibraryStore store) async {
@@ -213,10 +217,7 @@ final class StoredFolders {
 Future<void> closeStoreLibraries() async {
   LocalLibrary.source = const NoLocalLibrary();
   _unitStorage = null;
-  for (final store in [..._unitStores]) {
-    _unitStores.remove(store);
-    await store.close();
-  }
+  await stopStoreLibrary();
 }
 
 Future<void> closeUnitHive() async {
