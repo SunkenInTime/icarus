@@ -13,6 +13,15 @@ final class OpenSeen {
       source == now.source;
 }
 
+final class PageSeen {
+  const PageSeen(this.open, this.pageId);
+
+  final OpenSeen open;
+  final String? pageId;
+
+  bool isNow(PageSeen now) => open.isNow(now.open) && pageId == now.pageId;
+}
+
 sealed class LeaveAnswer {
   const LeaveAnswer();
 }

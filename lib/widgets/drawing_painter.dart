@@ -12,6 +12,8 @@ import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/providers/interaction_state_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/pen_provider.dart';
+import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/strategy/open_seen.dart';
 import 'package:icarus/widgets/cursor_circle.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -107,6 +109,10 @@ class InteractivePainter extends ConsumerStatefulWidget {
 
 class _InteractivePainterState extends ConsumerState<InteractivePainter> {
   Size? _previousSize;
+  PageSeen? _pressedOn;
+
+  PageSeen get _onScreen =>
+      ref.read(strategyProvider.notifier).pageAskedOnNow();
 
   @override
   void initState() {
@@ -166,6 +172,7 @@ class _InteractivePainterState extends ConsumerState<InteractivePainter> {
           },
           child: GestureDetector(
             onPanStart: (details) {
+              _pressedOn = _onScreen;
               switch (currentInteractionState) {
                 case InteractionState.drawing:
                   startPenStroke(ref, details.localPosition);
@@ -188,9 +195,11 @@ class _InteractivePainterState extends ConsumerState<InteractivePainter> {
                 case InteractionState.erasing:
                   final normalizedPosition = CoordinateSystem.instance
                       .screenToCoordinate(details.localPosition);
-                  ref
-                      .read(drawingProvider.notifier)
-                      .onErase(normalizedPosition);
+                  if (_pressedOn?.isNow(_onScreen) ?? false) {
+                    ref
+                        .read(drawingProvider.notifier)
+                        .onErase(normalizedPosition);
+                  }
 
                   ref.read(visualPositionProvider.notifier).state =
                       details.localPosition;

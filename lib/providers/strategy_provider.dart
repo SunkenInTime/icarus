@@ -173,6 +173,9 @@ class StrategyProvider extends Notifier<StrategyState> {
 
   OpenSeen askedByTheUserNow() => _seen;
 
+  PageSeen pageAskedOnNow() =>
+      PageSeen(_seen, ref.read(strategyPageSessionProvider).activePageId);
+
   @useResult
   OpenSeen? claimForAnEditor(OpenSeen asked) {
     if (!asked.isNow(_seen)) return null;

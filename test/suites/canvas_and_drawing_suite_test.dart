@@ -26,6 +26,7 @@ import '../drawing_translate_cases.dart' as c_20;
 import '../editor_input_during_open_cases.dart' as c_21;
 import '../editor_operation_scope_cases.dart' as c_23;
 import '../editor_subscriptions_cases.dart' as c_24;
+import '../eraser_kept_to_its_page_cases.dart' as c_35;
 import '../line_up_provider_switch_sides_cases.dart' as c_25;
 import '../single_point_drawing_cases.dart' as c_26;
 import '../snap_to_map_drag_cases.dart' as c_27;
@@ -62,6 +63,7 @@ void main() {
   suiteGroup('editor_input_during_open', c_21.main);
   suiteGroup('editor_operation_scope', c_23.main);
   suiteGroup('editor_subscriptions', c_24.main);
+  suiteGroup('eraser_kept_to_its_page', c_35.main);
   suiteGroup('line_up_provider_switch_sides', c_25.main);
   suiteGroup('single_point_drawing', c_26.main);
   suiteGroup('snap_to_map_drag', c_27.main);
