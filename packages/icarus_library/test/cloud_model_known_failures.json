@@ -18,5 +18,10 @@
     "seed": 88315,
     "cause": "#847 (cause 6), as 73483: a delete the server applied and has since forgotten is sent again after the device clock moved back two days, onto an item a teammate has put back",
     "failsWith": "op53 is needs user: RejectedByServer(row_replaced) against the server"
+  },
+  {
+    "seed": 49140,
+    "cause": "#847 (cause 6), as 73483: an add the server applied and has since forgotten is sent again after the device clock moved back two days, onto an item deleted since",
+    "failsWith": "refused with no teammate: op2 not_found"
   }
 ]
