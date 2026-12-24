@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/const/placed_classes.dart';
+import 'package:icarus/providers/action_provider.dart';
 import 'package:icarus/providers/hovered_delete_target_provider.dart';
 import 'package:icarus/providers/screen_zoom_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
@@ -103,14 +104,19 @@ class _PlacedTextBuilderState extends ConsumerState<PlacedTextBuilder> {
   Future<void> _finishResize() async {
     final resizedText = widget.placedText;
     final pinned = pinnedScreenPosition;
-    if (pinned != null) _storeResize(resizedText, pinned);
+    final stored = pinned != null && _storeResize(resizedText, pinned);
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
 
     final stillLoaded = ref
         .read(textProvider)
         .any((text) => identical(text, resizedText));
-    if (pinned != null && stillLoaded) _storeResize(resizedText, pinned);
+    if (pinned != null &&
+        stillLoaded &&
+        _storeResize(resizedText, pinned) &&
+        stored) {
+      ref.read(actionProvider.notifier).joinLastEdits(resizedText.id);
+    }
     setState(() {
       isPanning = false;
       isDragging = false;
@@ -120,24 +126,29 @@ class _PlacedTextBuilderState extends ConsumerState<PlacedTextBuilder> {
   }
 
   /// Writes [text]'s new width and the position that puts its top-left at
-  /// [pinned] as laid out now, unless both are already stored.
-  void _storeResize(PlacedText text, Offset pinned) {
+  /// [pinned] as laid out now. Returns false when both are already stored.
+  bool _storeResize(PlacedText text, Offset pinned) {
     final renderBox = _boxKey.currentContext?.findRenderObject() as RenderBox?;
-    if (renderBox == null) return;
+    if (renderBox == null) return false;
 
     final coordinateSystem = CoordinateSystem.instance;
-    final position = coordinateSystem.screenToCoordinate(
+    final placed = coordinateSystem.screenToCoordinate(
       coordinateSystem.screenPositionFromSide(
         sideScreenPosition: pinned,
         reflectionOffset: renderBox.size.bottomRight(Offset.zero),
         isAttack: widget.isAttack,
       ),
     );
-    if (text.size == localSize && text.position == position) return;
+    // A difference this small is rounding. Storing it would make undoing the
+    // resize also undo a teammate's later move.
+    final position =
+        (placed - text.position).distance < 0.001 ? text.position : placed;
+    if (text.size == localSize && text.position == position) return false;
     ref
         .read(textProvider.notifier)
         .resize(text.id, size: localSize!, position: position);
     ref.read(strategyProvider.notifier).setUnsaved();
+    return true;
   }
 
   @override

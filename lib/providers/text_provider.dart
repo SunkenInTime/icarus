@@ -133,9 +133,21 @@ class TextProvider extends Notifier<List<PlacedText>> {
     if (!ref.canEditPages) return;
     final newState = [...state];
     final index = PlacedWidget.getIndexByID(id, newState);
-    if (index < 0) return;
-
-    newState[index].tagColorValue = colorValue;
+    if (index < 0 || newState[index].tagColorValue == colorValue) return;
+    final item = newState[index];
+    final before = ActionObjectState.text(item);
+    item.tagColorValue = colorValue;
+    ref.read(actionProvider.notifier).addAction(
+          UserAction(
+            type: ActionType.edit,
+            id: id,
+            group: ActionGroup.text,
+            objectDelta: ObjectHistoryDelta(
+              before: before,
+              after: ActionObjectState.text(item),
+            ),
+          ),
+        );
     state = newState;
   }
 
@@ -230,9 +242,22 @@ class TextProvider extends Notifier<List<PlacedText>> {
     if (index < 0) return;
 
     final newState = [...state];
-    newState[index]
+    final item = newState[index];
+    final before = ActionObjectState.text(item);
+    item
       ..size = size
       ..position = position;
+    ref.read(actionProvider.notifier).addAction(
+          UserAction(
+            type: ActionType.edit,
+            id: id,
+            group: ActionGroup.text,
+            objectDelta: ObjectHistoryDelta(
+              before: before,
+              after: ActionObjectState.text(item),
+            ),
+          ),
+        );
     state = newState;
   }
 

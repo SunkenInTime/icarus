@@ -350,9 +350,21 @@ class PlacedImageProvider extends Notifier<ImageState> {
     if (!ref.canEditPages) return;
     final newImages = [...state.images];
     final index = PlacedWidget.getIndexByID(id, newImages);
-    if (index < 0) return;
-
-    newImages[index].updateTagColor(colorValue);
+    if (index < 0 || newImages[index].tagColorValue == colorValue) return;
+    final item = newImages[index];
+    final before = ActionObjectState.image(item);
+    item.updateTagColor(colorValue);
+    ref.read(actionProvider.notifier).addAction(
+          UserAction(
+            type: ActionType.edit,
+            id: id,
+            group: ActionGroup.image,
+            objectDelta: ObjectHistoryDelta(
+              before: before,
+              after: ActionObjectState.image(item),
+            ),
+          ),
+        );
     state = state.copyWith(images: newImages);
   }
 
@@ -578,9 +590,22 @@ class PlacedImageProvider extends Notifier<ImageState> {
     final index = PlacedWidget.getIndexByID(id, newState.images);
     if (index < 0) return;
 
-    newState.images[index]
+    final item = newState.images[index];
+    final before = ActionObjectState.image(item);
+    item
       ..scale = ImageScalePolicy.clamp(scale)
       ..position = position;
+    ref.read(actionProvider.notifier).addAction(
+          UserAction(
+            type: ActionType.edit,
+            id: id,
+            group: ActionGroup.image,
+            objectDelta: ObjectHistoryDelta(
+              before: before,
+              after: ActionObjectState.image(item),
+            ),
+          ),
+        );
     state = newState;
   }
 

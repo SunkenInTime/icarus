@@ -5,6 +5,7 @@ import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/const/image_scale_policy.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/placed_media_dimensions.dart';
+import 'package:icarus/providers/action_provider.dart';
 import 'package:icarus/providers/color_library_provider.dart';
 import 'package:icarus/providers/hovered_delete_target_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
@@ -99,7 +100,7 @@ class _PlacedImageBuilderState extends State<PlacedImageBuilder> {
   Future<void> _finishResize(WidgetRef ref) async {
     final resizedImage = widget.placedImage;
     final pinned = pinnedScreenPosition;
-    if (pinned != null) _storeResize(ref, resizedImage, pinned);
+    final stored = pinned != null && _storeResize(ref, resizedImage, pinned);
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
 
@@ -107,7 +108,12 @@ class _PlacedImageBuilderState extends State<PlacedImageBuilder> {
         .read(placedImageProvider)
         .images
         .any((image) => identical(image, resizedImage));
-    if (pinned != null && stillLoaded) _storeResize(ref, resizedImage, pinned);
+    if (pinned != null &&
+        stillLoaded &&
+        _storeResize(ref, resizedImage, pinned) &&
+        stored) {
+      ref.read(actionProvider.notifier).joinLastEdits(resizedImage.id);
+    }
     setState(() {
       isPanning = false;
       pinnedScreenPosition = null;
@@ -116,24 +122,29 @@ class _PlacedImageBuilderState extends State<PlacedImageBuilder> {
   }
 
   /// Writes [image]'s new scale and the position that puts its top-left at
-  /// [pinned] as laid out now, unless both are already stored.
-  void _storeResize(WidgetRef ref, PlacedImage image, Offset pinned) {
+  /// [pinned] as laid out now. Returns false when both are already stored.
+  bool _storeResize(WidgetRef ref, PlacedImage image, Offset pinned) {
     final renderBox = _boxKey.currentContext?.findRenderObject() as RenderBox?;
-    if (renderBox == null) return;
+    if (renderBox == null) return false;
 
     final coordinateSystem = CoordinateSystem.instance;
-    final position = coordinateSystem.screenToCoordinate(
+    final placed = coordinateSystem.screenToCoordinate(
       coordinateSystem.screenPositionFromSide(
         sideScreenPosition: pinned,
         reflectionOffset: renderBox.size.bottomRight(Offset.zero),
         isAttack: widget.isAttack,
       ),
     );
-    if (image.scale == localScale && image.position == position) return;
+    // A difference this small is rounding. Storing it would make undoing the
+    // resize also undo a teammate's later move.
+    final position =
+        (placed - image.position).distance < 0.001 ? image.position : placed;
+    if (image.scale == localScale && image.position == position) return false;
     ref
         .read(placedImageProvider.notifier)
         .resize(image.id, scale: localScale!, position: position);
     ref.read(strategyProvider.notifier).setUnsaved();
+    return true;
   }
 
   @override

@@ -1535,6 +1535,79 @@ void main() {
     }, addStrategy: false);
   });
 
+  for (final kind in ['text', 'image']) {
+    test(
+        'undoing and redoing a resize and a tag colour on a cloud $kind '
+        "reaches the server and keeps a teammate's later move", () {
+      inWorld((world) {
+        final editor = _Editor.over(world);
+        expect(editor.open(), isTrue);
+        final c = editor.container;
+        final texts = c.read(textProvider.notifier);
+        final images = c.read(placedImageProvider.notifier);
+        const at = Offset(100, 100);
+        final isText = kind == 'text';
+        if (isText) {
+          texts.addText(PlacedText(
+            id: 'box',
+            position: at,
+            size: 200,
+            sizeVersion: PlacedText.currentSizeVersion,
+          ));
+        } else {
+          images.addImageCopy(PlacedImage(
+            id: 'box',
+            position: at,
+            aspectRatio: 1,
+            scale: 200,
+            fileExtension: '.png',
+            sizeVersion: PlacedImage.currentSizeVersion,
+          ));
+        }
+        world.settle(const Duration(seconds: 30));
+        (Object?, Object?, Object?) onServer() {
+          final data =
+              (editor.serverElement('box')! as LiveElement).payload.data.toJson()
+                  as Map;
+          return (
+            (data[isText ? 'size' : 'scale'] as num).toDouble(),
+            data['tagColorValue'],
+            ((data['position'] as Map)['dx'] as num).toDouble(),
+          );
+        }
+
+        if (isText) {
+          texts
+            ..resize('box', size: 300, position: at)
+            ..updateTagColor('box', 0xFF22C55E);
+        } else {
+          images
+            ..resize('box', scale: 300, position: at)
+            ..updateTagColor('box', 0xFF22C55E);
+        }
+        world.settle(const Duration(seconds: 30));
+        expect(onServer(), (300.0, 0xFF22C55E, 100.0));
+
+        editor.teammateSeen((world) => _teammateMovesTo(world, 'box', 500, 100));
+        world.settle(const Duration(seconds: 30));
+
+        final actions = c.read(actionProvider.notifier);
+        for (final (step, expected) in [
+          (actions.undoAction, (300.0, null, 500.0)),
+          (actions.undoAction, (200.0, null, 500.0)),
+          (actions.redoAction, (300.0, null, 500.0)),
+          (actions.redoAction, (300.0, 0xFF22C55E, 500.0)),
+        ]) {
+          step();
+          world.settle(const Duration(seconds: 30));
+          expect(onServer(), expected);
+          editor.expectStoreHoldsCanvas();
+        }
+        editor.dispose();
+      }, addStrategy: false);
+    });
+  }
+
   test(
       'a lineup deleted, redrawn from the store and brought back with undo is '
       'saved and on the server', () {
