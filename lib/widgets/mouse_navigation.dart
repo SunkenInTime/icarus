@@ -13,6 +13,8 @@ import 'package:icarus/const/app_navigator.dart';
 import 'package:icarus/const/routes.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/widgets/store_sync_words.dart';
+import 'package:icarus/providers/collab/cloud_sync_status_provider.dart';
 import 'package:icarus/providers/agent_filter_provider.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
@@ -637,9 +639,15 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
       }
       final notKept = failure is StrategyNotKeptOffline;
       Settings.showToast(
-        message: notKept
-            ? context.l10n.syncStatusStrategyNeedsConnection
-            : context.l10n.strategyViewLoadFailed,
+        message: stoppedHereWords(
+              context.l10n,
+              ref.read(storeAccountWorkProvider),
+              strategyId,
+              canDuplicate: ref.read(openedMayDuplicateProvider(strategyId)),
+            ) ??
+            (notKept
+                ? context.l10n.syncStatusStrategyNeedsConnection
+                : context.l10n.strategyViewLoadFailed),
         backgroundColor: notKept
             ? Settings.tacticalVioletTheme.secondary
             : Settings.tacticalVioletTheme.destructive,

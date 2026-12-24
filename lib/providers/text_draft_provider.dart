@@ -1,5 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart'
+    show strategyStoppedHereProvider;
 import 'package:icarus/providers/text_provider.dart';
+import 'package:icarus/strategy/store_page_commit.dart' show StoppedHereFace;
+import 'package:icarus/strategy/strategy_page_source.dart'
+    show storeEditNoticeProvider, storeOwnedProvider;
 
 final textDraftProvider =
     NotifierProvider<TextDraftProvider, Map<String, String>>(
@@ -49,6 +54,14 @@ class TextDraftProvider extends Notifier<Map<String, String>> {
     final committedText = texts[index].text;
     if (draft == committedText) {
       clearDraft(id);
+      return;
+    }
+
+    if (ref.container.read(strategyStoppedHereProvider)) {
+      const face = StoppedHereFace();
+      if (ref.read(storeOwnedProvider.notifier).firstTold(face)) {
+        ref.read(storeEditNoticeProvider)(face);
+      }
       return;
     }
 

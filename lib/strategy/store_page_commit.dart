@@ -196,6 +196,13 @@ final class NotSavedHereFace extends StoreCommitFace {
   String words(AppLocalizations l10n) => l10n.storeEditNotSavedHere;
 }
 
+final class StoppedHereFace extends StoreCommitFace {
+  const StoppedHereFace();
+
+  @override
+  String words(AppLocalizations l10n) => l10n.storeEditStoppedHere;
+}
+
 final class SaveInDoubtFace extends StoreCommitFace {
   const SaveInDoubtFace();
 
@@ -381,6 +388,7 @@ StoreCommitFace pageChangeFaceOf(
           final StrategyReplacedFace face => face,
           final OtherAccountFace face => face,
           final StrategyGoneFace face => face,
+          final StoppedHereFace face => face,
           _ => const PageChangeNotSavedFace(),
         },
     };
@@ -468,8 +476,8 @@ StoreCommitFace faceOfRefusal(CommitRefusal refusal) => switch (refusal) {
       OwnerNotRead() =>
         const OtherAccountFace(),
       NoSuchStrategy() => const StrategyGoneFace(),
+      StoredRowsDisagree() => const StoppedHereFace(),
       UnreadableRowInTheWay() ||
-      StoredRowsDisagree() ||
       UnplacedRowInTheWay() ||
       StrategyNotReadable() ||
       QueueRefusal() ||

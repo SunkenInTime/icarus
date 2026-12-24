@@ -972,6 +972,16 @@ class StrategyPageSessionNotifier extends Notifier<StrategyPageSessionState> {
   /// move that renumbers automatic names), the server's last read names it
   /// differently.
   void _showPageUnreachable(String pageId) {
+    final owned = ref.read(storeOwnedProvider);
+    if (owned != null && owned.stoppedHere) {
+      final l10n = ref.read(l10nProvider);
+      _showToast([
+        l10n.storeHeldStoppedHereBody,
+        if (ref.read(openedMayDuplicateProvider(owned.strategyId)))
+          l10n.storeHeldStoppedHereDuplicate,
+      ].join(l10n.commonSentenceSpace));
+      return;
+    }
     final name = ref.read(drawnCloudPagesProvider)?.byId(pageId)?.name;
     _showToast(name == null
         ? ref.read(l10nProvider).strategyMsgPageUnreachableUnnamed
