@@ -180,7 +180,13 @@ class NavigationGeometry {
       floorTriangles = [];
       for (var i = 0; i < floorIndices.length; i += 4) {
         if (i % (4 * _itemsPerStep) == 0) yield null;
-        final indices = floorIndices.sublist(i + 1, i + 4);
+        // Not sublist: on the worker's typed array that allocates a typed array
+        // per triangle, which made building the mesh about 40% slower.
+        final indices = [
+          floorIndices[i + 1],
+          floorIndices[i + 2],
+          floorIndices[i + 3],
+        ];
         if (!polygonValid(floorIndices[i]) ||
             indices.any((v) => v < 0 || v >= floorVertices!.length)) {
           throw const FormatException('Invalid detailed floor triangle index');
