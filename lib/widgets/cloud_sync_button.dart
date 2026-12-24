@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/cloud_sync_error_text.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/auth_provider.dart';
+import 'package:icarus/library_store/cloud_sender_provider.dart';
 import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
@@ -302,6 +304,12 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         accountId: owned.reader.subject,
       );
 
+  void _askServerAgain() {
+    _popoverController.hide();
+    final strategyId = ref.read(strategyProvider).strategyId;
+    if (strategyId != null) ref.read(askServerAgainProvider)(strategyId);
+  }
+
   Future<void> _retryPictures() async {
     if (_isResolving) return;
     setState(() {
@@ -376,6 +384,14 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     final pageUnheard = ref.watch(
       shownPageListeningProvider.select((listening) => listening.onChip),
     );
+    final strategyUnheard = ref.watch(
+      strategyListeningProvider.select((listening) => listening.onChip),
+    );
+    final unheard = strategyUnheard
+        ? context.l10n.syncButtonStrategyUnheardTooltip
+        : pageUnheard
+            ? context.l10n.syncButtonPageUnheardTooltip
+            : null;
     final storeFace = ref.watch(storeSyncFaceProvider);
     final owned = ref.watch(storeOwnedProvider);
     final givesUp = owned == null
@@ -402,7 +418,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
             storeFace,
             saveState.lastPersistedAt,
             shownCopy: shownCopy,
-            pageUnheard: pageUnheard,
+            unheard: unheard,
           )
         : storeStopped
             ? context.l10n.storeSavingStoppedTooltip
@@ -413,7 +429,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
                     status,
                     saveState.lastPersistedAt,
                     waiting: waiting,
-                    pageUnheard: pageUnheard,
+                    unheard: unheard,
                   );
     // The editor carries no status chips, so a viewer learns here why their
     // edits do not stick.
@@ -464,6 +480,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
         isResolving: _isResolving,
         resolutionError: _resolutionError,
         onRetryPictures: _retryPictures,
+        onAskServerAgain: _askServerAgain,
         onDiscardMine: () => _storeChoice(discardMine),
         onDiscardPageBack: _discardPageBack,
         onDiscardSetAside: _discardSetAside,
@@ -581,7 +598,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     StoreSyncFace face,
     DateTime? lastSynced, {
     required ({DateTime? copiedAt})? shownCopy,
-    required bool pageUnheard,
+    required String? unheard,
   }) {
     final l10n = context.l10n;
     return switch (face) {
@@ -590,7 +607,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
           _SyncStatus.synced,
           lastSynced,
           waiting: 0,
-          pageUnheard: pageUnheard,
+          unheard: unheard,
         ),
       StillTyping() => l10n.syncButtonEditNotSynced,
       SendingWork() => l10n.syncButtonSyncingTooltip,
@@ -600,6 +617,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       WaitingOffline(:final changes) => shownCopy != null
           ? _copyTooltip(context, shownCopy.copiedAt, waiting: changes)
           : offlineSyncLabel(l10n, changes),
+      ServerBehind() => l10n.storeSyncServerBehindTitle,
       SavingStopped() => l10n.storeSavingStoppedTooltip,
       SendingStopped() => l10n.storeSendingStoppedTooltip,
       HeldForYou(:final leading) =>
@@ -613,11 +631,11 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     _SyncStatus status,
     DateTime? lastSynced, {
     required int waiting,
-    required bool pageUnheard,
+    required String? unheard,
   }) {
     switch (status) {
-      case _SyncStatus.synced when pageUnheard:
-        return l10n.syncButtonPageUnheardTooltip;
+      case _SyncStatus.synced when unheard != null:
+        return unheard;
       case _SyncStatus.synced:
         return lastSynced == null
             ? l10n.syncButtonSyncedTooltip
@@ -658,6 +676,7 @@ class _SyncStatusPopover extends StatelessWidget {
     required this.isResolving,
     required this.resolutionError,
     required this.onRetryPictures,
+    required this.onAskServerAgain,
     required this.onDiscardMine,
     required this.onDiscardPageBack,
     required this.onDiscardSetAside,
@@ -686,6 +705,7 @@ class _SyncStatusPopover extends StatelessWidget {
   final bool isResolving;
   final String? resolutionError;
   final Future<void> Function() onRetryPictures;
+  final VoidCallback onAskServerAgain;
   final Future<void> Function() onDiscardMine;
   final Future<void> Function(int pageBack) onDiscardPageBack;
   final Future<void> Function(int setAside) onDiscardSetAside;
@@ -753,6 +773,15 @@ class _SyncStatusPopover extends StatelessWidget {
           _ => storeSyncExplanation(l10n, face),
         },
         actions: switch (face) {
+          ServerBehind() when !kIsWeb => Align(
+              alignment: Alignment.centerRight,
+              child: ShadButton(
+                size: ShadButtonSize.sm,
+                expands: false,
+                onPressed: onAskServerAgain,
+                child: Text(l10n.syncButtonRetrySync),
+              ),
+            ),
           HeldForYou(:final held)
               when heldActionsOf(held, givesUp: givesUp).isNotEmpty =>
             Wrap(
@@ -934,6 +963,7 @@ class _SyncStatusPopover extends StatelessWidget {
       return l10n.storeSyncAnswerUnknownTooltip;
     }
     if (storeFace case CannotTellYet()) return l10n.storeSyncCheckingTooltip;
+    if (storeFace case ServerBehind()) return l10n.storeSyncServerBehindTitle;
     if (storeFace case AwaitingRead()) return l10n.storeSyncAwaitingReadTooltip;
     switch (status) {
       case _SyncStatus.synced:

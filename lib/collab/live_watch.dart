@@ -68,8 +68,8 @@ final class LiveWatch<K, V> {
     required Stream<V> Function(K key) start,
     required bool Function(K key, V value) onValue,
     required void Function(K key, Object error) onError,
-    required bool Function(Object error) isGoneOrRefused,
-    required void Function(K key, Object error) onGoneOrRefused,
+    bool Function(Object error)? isGoneOrRefused,
+    void Function(K key, Object error)? onGoneOrRefused,
     required void Function(String what, Object? error) report,
     void Function(LiveWatchState<K> state)? onState,
     LiveWatchTimer? timer,
@@ -92,8 +92,8 @@ final class LiveWatch<K, V> {
   final Stream<V> Function(K key) _start;
   final bool Function(K key, V value) _onValue;
   final void Function(K key, Object error) _onError;
-  final bool Function(Object error) _isGoneOrRefused;
-  final void Function(K key, Object error) _onGoneOrRefused;
+  final bool Function(Object error)? _isGoneOrRefused;
+  final void Function(K key, Object error)? _onGoneOrRefused;
   final void Function(String what, Object? error) _report;
   final void Function(LiveWatchState<K> state)? _onState;
   final LiveWatchTimer _timer;
@@ -188,9 +188,9 @@ final class LiveWatch<K, V> {
   void _answeredWithAnError(K key, Object error, int generation) {
     _onError(key, error);
     if (generation != _generation) return;
-    if (_isGoneOrRefused(error) && !_toldGoneOrRefused) {
+    if (!_toldGoneOrRefused && (_isGoneOrRefused?.call(error) ?? false)) {
       _toldGoneOrRefused = true;
-      _onGoneOrRefused(key, error);
+      _onGoneOrRefused?.call(key, error);
       if (generation != _generation) return;
     }
     _cancelSettle();
