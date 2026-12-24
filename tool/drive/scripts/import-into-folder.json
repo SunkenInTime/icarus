@@ -52,6 +52,7 @@
   {"tapText": "canvas-compatibility-v97"},
   {"wait": 8},
   {"tapIcon": "x", "optional": true},
+  {"storeExpect": true},
   {"logPage": "imported"},
   {"logImages": "imported"},
   {"shot": "{out}/6-cloud-opened.png"},
