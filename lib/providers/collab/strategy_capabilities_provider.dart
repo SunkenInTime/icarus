@@ -50,7 +50,7 @@ final class AccessGone extends OpenStrategyAccess {
   const AccessGone();
 }
 
-final _stoppedHereProvider = Provider<bool>(
+final strategyStoppedHereProvider = Provider<bool>(
   (ref) => ref.watch(strategySaveStateProvider.select(
     (state) => isStoppedHere(state.storeOwned?.storeAheadOfServer),
   )),
@@ -64,7 +64,7 @@ final openStrategyAccessProvider = Provider<OpenStrategyAccess>((ref) {
   if (ref.watch(strategyAccessLostProvider)) return const AccessGone();
   final header = ref.watch(remoteEditorSnapshotProvider).valueOrNull?.header;
   final role = header?.publicId == strategy.$2 ? header?.role : null;
-  if (ref.watch(_stoppedHereProvider)) return const ViewOnly();
+  if (ref.watch(strategyStoppedHereProvider)) return const ViewOnly();
   if (ref.watch(storeOwnedOpenProvider)) {
     final notRead = ref.watch(storePageNotReadProvider);
     return EditsThroughTheStore(
@@ -149,7 +149,7 @@ final isViewOnlyStrategyProvider = Provider<bool>((ref) {
   return source == StrategySource.cloud &&
       (ref.watch(lastKnownCloudRoleProvider) == 'viewer' ||
           ref.watch(strategyAccessLostProvider) ||
-          ref.watch(_stoppedHereProvider) ||
+          ref.watch(strategyStoppedHereProvider) ||
           ref.watch(viewOnlyBecauseProvider) != null);
 });
 

@@ -388,6 +388,7 @@ StoreCommitFace pageChangeFaceOf(
           final StrategyReplacedFace face => face,
           final OtherAccountFace face => face,
           final StrategyGoneFace face => face,
+          final StoppedHereFace face => face,
           _ => const PageChangeNotSavedFace(),
         },
     };

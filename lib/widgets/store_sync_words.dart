@@ -7,9 +7,7 @@ import 'package:icarus/strategy/store_choices.dart' show HeldKind;
 
 String heldReasonWords(AppLocalizations l10n, HeldFor why) => switch (why) {
       HeldFor.notConfirmedHere => l10n.storeHeldNotConfirmed,
-      HeldFor.stoppedHere ||
-      HeldFor.stoppedHereAllSent =>
-        l10n.storeHeldStoppedHere,
+      HeldFor.stoppedHere => l10n.storeHeldStoppedHere,
       HeldFor.unreadable => l10n.storeHeldUnreadable,
       HeldFor.resultRefused => l10n.storeHeldResultRefused,
       HeldFor.upgradeRequired => l10n.storeHeldUpgrade,
@@ -41,7 +39,6 @@ String heldBody(
     switch (why) {
       HeldFor.notConfirmedHere => l10n.storeHeldNotConfirmedBody,
       HeldFor.stoppedHere => l10n.storeHeldStoppedHereBody,
-      HeldFor.stoppedHereAllSent => l10n.storeHeldStoppedHereAllSentBody,
       HeldFor.unreadable => l10n.storeHeldUnreadableBody,
       HeldFor.resultRefused => l10n.storeHeldResultRefusedBody,
       HeldFor.upgradeRequired => l10n.storeHeldUpgradeBody,

@@ -32,7 +32,6 @@ final class StoreSending extends StoreAheadOfServer {
 enum HeldFor {
   notConfirmedHere,
   stoppedHere,
-  stoppedHereAllSent,
   unreadable,
   resultRefused,
   upgradeRequired,
@@ -229,20 +228,19 @@ StoreNeedsUser? stoppedHereIn(
   SignedIn signedIn,
 ) {
   if (!store.refusedStrategies.containsKey(strategyPublicId)) return null;
-  return switch (storeAheadOfServerIn(store, strategyPublicId, signedIn)) {
-    StoreMatchesServer() =>
-      StoreNeedsUser(0, const {HeldFor.stoppedHereAllSent: 0}),
-    StoreSending(:final ops) ||
-    StoreNeedsUser(:final ops) =>
-      StoreNeedsUser(ops, {HeldFor.stoppedHere: ops}),
-    StoreUnverified() => StoreNeedsUser(0, const {HeldFor.stoppedHere: 0}),
+  final unsent = switch (storeAheadOfServerIn(
+    store,
+    strategyPublicId,
+    signedIn,
+  )) {
+    StoreSending(:final ops) || StoreNeedsUser(:final ops) => ops,
+    StoreMatchesServer() || StoreUnverified() => 0,
   };
+  return StoreNeedsUser(unsent, {HeldFor.stoppedHere: unsent});
 }
 
 bool isStoppedHere(StoreAheadOfServer? ahead) =>
-    ahead is StoreNeedsUser &&
-    (ahead.held.containsKey(HeldFor.stoppedHere) ||
-        ahead.held.containsKey(HeldFor.stoppedHereAllSent));
+    ahead is StoreNeedsUser && ahead.held.containsKey(HeldFor.stoppedHere);
 
 bool storeChangeTouches(StoreChange change, String strategyPublicId) =>
     switch (change) {

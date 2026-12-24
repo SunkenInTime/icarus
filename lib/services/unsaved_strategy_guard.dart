@@ -431,9 +431,7 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
     final hasPendingMediaJobs = mediaJobs.isNotEmpty;
     final ahead = owned.storeAheadOfServer;
     final stopped = isStoppedHere(ahead);
-    final storeHoldsUnsent = ahead is! StoreMatchesServer &&
-        !(ahead is StoreNeedsUser &&
-            ahead.leading == HeldFor.stoppedHereAllSent);
+    final storeHoldsUnsent = ahead is! StoreMatchesServer && !stopped;
     final outboxError = !mediaQueueState.outboxIsReliable
         ? (mediaQueueState.durabilityError ??
             'Icarus could not confirm that media work is saved on this device.')
@@ -448,6 +446,7 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
         mediaJobs.any(
           (job) => !job.referenceDurable && shown.contains(job.assetPublicId),
         );
+    final losesEdits = stopped && unstaged;
     final hasUnreadableSavedWork = mediaQueueState.loadIssues.isNotEmpty;
     final canLeaveWithDurableWork = !unstaged &&
         mediaQueueState.durableLoaded &&
@@ -456,7 +455,7 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
             hasUnreadableSavedWork);
     if (leaveIfKept) {
       leaveIfKept = false;
-      if (canLeaveWithDurableWork || stopped) {
+      if (canLeaveWithDurableWork || losesEdits) {
         if (!context.mounted) return const Stay();
         return Leave(asked);
       }
@@ -470,20 +469,20 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
     }
     if (!context.mounted) return const Stay();
     final face = ref.read(storeSyncFaceProvider);
-    final held =
-        face is HeldForYou && ahead is StoreNeedsUser && canLeaveWithDurableWork;
+    final refused = ahead is StoreNeedsUser && !stopped;
+    final held = face is HeldForYou && refused && canLeaveWithDurableWork;
     final decision = await _showCloudSyncBlockedDialog(
       context,
       question,
       title: held
           ? context.l10n.storeGuardHeldTitle
-          : stopped
+          : losesEdits
               ? context.l10n.storeGuardStoppedHereTitle
               : null,
       message: held
           ? context.l10n
               .storeGuardHeldLeave(storeSyncExplanation(context.l10n, face))
-          : stopped
+          : losesEdits
               ? context.l10n.storeGuardStoppedHereLeave
               : _cloudSyncBlockedMessage(
                   l10n: context.l10n,
@@ -492,10 +491,10 @@ Future<LeaveAnswer> _guardStoreOwnedExit({
                   mediaErrorCount: saveState.mediaSyncErrorCount,
                   canLeaveWithDurableWork: canLeaveWithDurableWork,
                   hasUnreadableSavedWork: hasUnreadableSavedWork,
-                  hasRefusedWork: ahead is StoreNeedsUser,
+                  hasRefusedWork: refused,
                 ),
-      allowLeaveAnyway: canLeaveWithDurableWork || stopped,
-      offersRetrySync: !held && !stopped,
+      allowLeaveAnyway: canLeaveWithDurableWork || losesEdits,
+      offersRetrySync: !held && !losesEdits,
       showRetryAuth: ref.read(authProvider).hasActiveAuthIncident,
     );
     if (!ref.context.mounted) return const Stay();

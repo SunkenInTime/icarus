@@ -1095,11 +1095,11 @@ void main() {
       });
 
       testWidgets(
-          'a strategy that stopped syncing here with nothing left to send is '
-          'left at once', (tester) async {
+          'a strategy that stopped syncing here is left at once, its unsent '
+          'work kept', (tester) async {
         final guard = await leaving(
           tester,
-          ahead: StoreNeedsUser(0, const {HeldFor.stoppedHereAllSent: 0}),
+          ahead: StoreNeedsUser(1, const {HeldFor.stoppedHere: 1}),
         );
         expect(find.text('Leave anyway'), findsNothing);
         expect(await guard, isTrue);
@@ -1110,7 +1110,7 @@ void main() {
           'lost on leaving, and does not trap the player', (tester) async {
         final guard = await leaving(
           tester,
-          ahead: StoreNeedsUser(0, const {HeldFor.stoppedHereAllSent: 0}),
+          ahead: StoreNeedsUser(1, const {HeldFor.stoppedHere: 1}),
           canvasAhead: true,
         );
         expect(

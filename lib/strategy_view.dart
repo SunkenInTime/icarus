@@ -418,11 +418,13 @@ class _StrategyViewState extends ConsumerState<StrategyView> {
           break;
       }
       Settings.showToast(
-        message: notKept
-            ? context.l10n.syncStatusStrategyNeedsConnection
-            : notRead && source == StrategySource.local
-                ? localOpenFailedMessage(context.l10n, ref, strategyId)
-                : stoppedHere ?? context.l10n.strategyViewLoadFailed,
+        message: stoppedHere != null
+            ? stoppedHere
+            : notKept
+                ? context.l10n.syncStatusStrategyNeedsConnection
+                : notRead && source == StrategySource.local
+                    ? localOpenFailedMessage(context.l10n, ref, strategyId)
+                    : context.l10n.strategyViewLoadFailed,
         backgroundColor: notKept
             ? Settings.tacticalVioletTheme.secondary
             : Settings.tacticalVioletTheme.destructive,

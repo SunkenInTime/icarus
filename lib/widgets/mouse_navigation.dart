@@ -619,14 +619,14 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
       }
       final notKept = failure is StrategyNotKeptOffline;
       Settings.showToast(
-        message: notKept
-            ? context.l10n.syncStatusStrategyNeedsConnection
-            : stoppedHereWords(
-                  context.l10n,
-                  ref.read(storeAccountWorkProvider),
-                  strategyId,
-                ) ??
-                context.l10n.strategyViewLoadFailed,
+        message: stoppedHereWords(
+              context.l10n,
+              ref.read(storeAccountWorkProvider),
+              strategyId,
+            ) ??
+            (notKept
+                ? context.l10n.syncStatusStrategyNeedsConnection
+                : context.l10n.strategyViewLoadFailed),
         backgroundColor: notKept
             ? Settings.tacticalVioletTheme.secondary
             : Settings.tacticalVioletTheme.destructive,

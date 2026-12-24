@@ -869,7 +869,11 @@ class _SyncStatusPopover extends StatelessWidget {
   }) {
     final theme = ShadTheme.of(context);
     final l10n = context.l10n;
-    final lastSynced = saveState.lastPersistedAt;
+    final lastSynced = switch (storeFace) {
+      HeldForYou(:final held) when held.containsKey(HeldFor.stoppedHere) =>
+        null,
+      _ => saveState.lastPersistedAt,
+    };
 
     // Text alignment is inherited from the editor, which centers, so pin it
     // here; the column's own alignment does not reach inside the Texts.

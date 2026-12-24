@@ -2668,7 +2668,7 @@ void main() {
         'no more edits, and says so again when it won\'t reopen', () {
       withADamagedFirstPage((world, editor, disk) {
         editor.switchTo(pageId);
-        final face = HeldForYou(const {HeldFor.stoppedHereAllSent: 0});
+        final face = HeldForYou(const {HeldFor.stoppedHere: 0});
         expectStopped(editor, face);
         editor.close();
         expect(editor.open, throwsStateError);
@@ -2680,6 +2680,26 @@ void main() {
           ),
           contains('stopped syncing on this computer'),
         );
+      });
+    });
+
+    test('keeps text still being typed when a read in the background stops it',
+        () {
+      withADamagedFirstPage((world, editor, disk) {
+        editor.container.read(textProvider.notifier).fromHive([
+          PlacedText(
+            id: 'typed',
+            position: const Offset(50, 60),
+            sizeVersion: PlacedText.currentSizeVersion,
+          ),
+        ]);
+        final drafts = editor.container.read(textDraftProvider.notifier)
+          ..setDraft('typed', 'rotate B');
+        unawaited(world.store.readPage(strategyId, pageId));
+        world.settle();
+        expectStopped(editor, HeldForYou(const {HeldFor.stoppedHere: 0}));
+        drafts.commitDraft('typed');
+        expect(drafts.draftFor('typed'), 'rotate B');
       });
     });
 
