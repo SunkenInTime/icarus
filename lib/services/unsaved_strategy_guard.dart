@@ -766,6 +766,12 @@ ShadDialogRoute<T> _dialogRoute<T>(
 
 final _questions = <_ExitQuestion>[];
 
+bool asksAboutLeaving(Route<dynamic> route) =>
+    _questions.any((question) => switch (question._state) {
+          _Asking(:final dialog) => identical(dialog, route),
+          _Saving() || _Settled() => false,
+        });
+
 @useResult
 Future<LeaveAnswer> guardUnsavedStrategyExit({
   required BuildContext context,

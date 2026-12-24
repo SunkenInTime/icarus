@@ -4905,6 +4905,10 @@
   "@shareMsgStrategyAdded": {
     "description": "Toast after a share link added a strategy to the user's library."
   },
+  "shareMsgOpensAfterDialog": "The shared strategy will open once you close this.",
+  "@shareMsgOpensAfterDialog": {
+    "description": "Toast when a share link was followed while a dialog is open over the editor."
+  },
   "shareMsgRedeemFailed": "Failed to redeem share link.",
   "@shareMsgRedeemFailed": {
     "description": "Toast when a share link could not be added to the library."

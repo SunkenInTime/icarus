@@ -17,6 +17,8 @@ import 'package:icarus/providers/interaction_state_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/agents.dart';
+import 'package:icarus/widgets/dialogs/create_lineup_dialog.dart';
+import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/form_factor.dart';
 import 'package:icarus/const/shortcut_info.dart';
 import 'package:icarus/const/map_doors.dart';
@@ -76,15 +78,17 @@ final class _SignedOut extends AuthProvider {
   @override
   AppAuthState build() => AppAuthState.fromSession(null);
 
-  void signIn() => state = const AppAuthState(
+  void signIn([String id = 'account-a', bool ready = false]) =>
+      state = AppAuthState(
         isLoading: false,
         isAuthenticated: true,
-        isConvexUserReady: false,
-        convexAuthStatus: ConvexAuthStatus.offline,
+        isConvexUserReady: ready,
+        convexAuthStatus:
+            ready ? ConvexAuthStatus.ready : ConvexAuthStatus.offline,
         user: User(
-          id: 'account-a',
-          appMetadata: <String, dynamic>{},
-          userMetadata: <String, dynamic>{},
+          id: id,
+          appMetadata: const <String, dynamic>{},
+          userMetadata: const <String, dynamic>{},
           aud: 'authenticated',
           createdAt: '2026-01-01T00:00:00.000Z',
         ),
@@ -1364,6 +1368,108 @@ void mainForShard(int shard, int shards) {
     expect(notIn.isActive, isFalse);
   }
 
+  void followLink(String id) => id.endsWith('-post')
+      ? container.read(communityPostToOpenProvider.notifier).state =
+          PostLinkArrived(id)
+      : container.read(sharedStrategyToOpenProvider.notifier).state = id;
+
+  for (final links in [
+    ['older-post', 'older-link', 'newest-link'],
+    ['older-post', 'older-link', 'newest-post'],
+  ]) {
+    testOnScreen(
+        'links followed while a lineup is being written wait for it: Done '
+        'saves the notes, then only ${links.last} opens, once, after its own '
+        'question about unsaved work', (tester) async {
+      await tester.runAsync(() => _stored('local-a'));
+      await pumpLibraryWithEditors(tester, container);
+      await openWithAnEdit(tester, 'local-a');
+      container
+          .read(interactionStateProvider.notifier)
+          .update(InteractionState.lineUpPlacing);
+      container.read(lineUpProvider.notifier)
+        ..setDraftAgent(PlacedAgent(
+          id: 'draft-agent',
+          type: AgentType.jett,
+          position: const Offset(400, 400),
+        ))
+        ..setDraftAbility(PlacedAbility(
+          id: 'draft-ability',
+          data: AgentData.agents[AgentType.jett]!.abilities.first,
+          position: const Offset(600, 600),
+        ));
+      unawaited(showDialog<void>(
+        context: appNavigatorKey.currentContext!,
+        builder: (_) => const CreateLineupDialog(),
+      ));
+      await settleWithDisk(tester);
+      await tester.enterText(
+        find
+            .descendant(
+              of: find.byType(CreateLineupDialog),
+              matching: find.byType(EditableText),
+            )
+            .last,
+        'jump, then throw',
+      );
+      final opening = <String>[];
+      final openings = container.listen(strategyOpeningProvider, (_, now) {
+        if (now != null) opening.add(now.strategyId);
+      });
+      addTearDown(openings.close);
+
+      if (links.last == 'newest-link') {
+        (container.read(authProvider.notifier) as _SignedOut).signIn();
+        expect(container.read(isCloudWorkspaceAvailableProvider), isFalse);
+      }
+      for (final id in links) {
+        followLink(id);
+        await settleWithDisk(tester);
+      }
+      expect(container.read(strategyProvider).strategyId, 'local-a');
+      expect(find.text('Save changes?'), findsNothing);
+      expect(find.text('jump, then throw'), findsOneWidget);
+      expect(
+        find.text('The shared strategy will open once you close this.'),
+        findsWidgets,
+      );
+
+      await tester.tap(find.descendant(
+        of: find.byType(CreateLineupDialog),
+        matching: find.text('Done'),
+      ));
+      await settleWithDisk(tester);
+      expect(find.byType(CreateLineupDialog), findsNothing);
+      expect(find.text('Save changes?'), findsOneWidget);
+      expect(opening, isEmpty);
+
+      await tester.tap(find.text('Save'));
+      await settleWithDisk(tester);
+      await settleWithDisk(tester);
+      expect([...posts.asked, ...opening], [links.last]);
+      if (links.last == 'newest-post') {
+        posts.release();
+        await settleWithDisk(tester);
+        expect(
+          container.read(communityPostViewProvider)?.publicId,
+          'newest-post',
+        );
+        expect(
+          find.byType(StrategyView, skipOffstage: false),
+          findsOneWidget,
+        );
+      }
+      expect(
+        (await _whilePumped(tester, () => savedStrategy('local-a')))
+            .pages
+            .expand((page) => page.lineUpLinks)
+            .map((link) => link.notes),
+        contains('jump, then throw'),
+      );
+      await leaveEditors(tester, container);
+    });
+  }
+
   _SignedOut auth() => container.read(authProvider.notifier) as _SignedOut;
 
   void endSignOut({required bool signedOut}) {
@@ -1382,6 +1488,95 @@ void mainForShard(int shard, int shards) {
     await tester.tap(find.byKey(const ValueKey('sign-out-confirm')));
     await settleWithDisk(tester);
   }
+
+  for (final signsOutFirst in [false, true]) {
+    testOnScreen(
+        'a link to one account\'s library that waits behind Settings while the '
+        'player ${signsOutFirst ? 'signs out and into' : 'switches to'} '
+        'another account does not open', (tester) async {
+      await tester.runAsync(() => _stored('local-a'));
+      await pumpLibraryWithEditors(tester, container);
+      await openWithAnEdit(tester, 'local-a');
+      if (signsOutFirst) {
+        await confirmSignOutInSettings(tester);
+      } else {
+        auth().signIn();
+        unawaited(showSettingsDialog(appNavigatorKey.currentContext!));
+        await settleWithDisk(tester);
+      }
+      followLink('link-of-account-a');
+      await settleWithDisk(tester);
+      if (signsOutFirst) endSignOut(signedOut: true);
+      auth().signIn('account-b', true);
+      await settleWithDisk(tester);
+      appNavigatorKey.currentState!.popUntil((route) =>
+          route == mouseNavigationRouteObserver.editorRoute);
+      await settleWithDisk(tester);
+
+      expect(find.text('Save changes?'), findsNothing);
+      await expectItsEditSaves(tester, 'local-a');
+      await leaveEditors(tester, container);
+    });
+  }
+
+  testOnScreen(
+      'a slow Community link that a newer link has replaced does not promise '
+      'to open once the dialog on screen closes', (tester) async {
+    await tester.runAsync(() => _stored('local-a'));
+    await pumpLibraryWithEditors(tester, container);
+    followLink('slow-post');
+    await settleWithDisk(tester);
+    expect(posts.asked, ['slow-post']);
+    followLink('newer-link');
+    await settleWithDisk(tester);
+    await openWithAnEdit(tester, 'local-a');
+    unawaited(showDialog<void>(
+      context: appNavigatorKey.currentContext!,
+      builder: (_) => const Dialog(child: Text('typed notes')),
+    ));
+    await settleWithDisk(tester);
+
+    posts.release();
+    await settleWithDisk(tester);
+    expect(find.text('typed notes'), findsOneWidget);
+    expect(
+      find.text('The shared strategy will open once you close this.'),
+      findsNothing,
+    );
+    appNavigatorKey.currentState!.pop();
+    await settleWithDisk(tester);
+    await expectItsEditSaves(tester, 'local-a');
+    await leaveEditors(tester, container);
+  });
+
+  testOnScreen(
+      'a Community link whose post loads after the player opened a strategy '
+      'and a dialog waits for the dialog', (tester) async {
+    await tester.runAsync(() => _stored('local-a'));
+    await pumpLibraryWithEditors(tester, container);
+    followLink('slow-post');
+    await settleWithDisk(tester);
+    expect(posts.asked, ['slow-post']);
+    await openWithAnEdit(tester, 'local-a');
+    unawaited(showDialog<void>(
+      context: appNavigatorKey.currentContext!,
+      builder: (_) => const Dialog(child: Text('typed notes')),
+    ));
+    await settleWithDisk(tester);
+
+    posts.release();
+    await settleWithDisk(tester);
+    expect(find.text('typed notes'), findsOneWidget);
+    expect(find.text('Save changes?'), findsNothing);
+
+    appNavigatorKey.currentState!.pop();
+    await settleWithDisk(tester);
+    expect(find.text('Save changes?'), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await settleWithDisk(tester);
+    expect(container.read(communityPostViewProvider)?.publicId, 'slow-post');
+    await leaveEditors(tester, container);
+  });
 
   for (final signedOut in [true, false]) {
     testOnScreen(
