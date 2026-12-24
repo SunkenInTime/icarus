@@ -1020,13 +1020,13 @@ runSeed(int seed, int steps) async {
   );
 }
 
-Future<void> _runSeeds(int seeds, int steps) async {
+Future<void> _runSeeds(int seeds, int steps, {int first = 1}) async {
   var ops = 0;
   var restores = 0;
   var refused = 0;
   var purged = 0;
   final kinds = <String>{};
-  for (var seed = 1; seed <= seeds; seed++) {
+  for (var seed = first; seed < first + seeds; seed++) {
     final ran = await runSeed(seed, steps);
     ops += ran.ops;
     restores += ran.restores;
@@ -1046,14 +1046,14 @@ Future<void> _runSeeds(int seeds, int steps) async {
   expect(purged, greaterThan(0));
 }
 
-Future<void> _runDraftSeeds(int seeds, int steps) async {
+Future<void> _runDraftSeeds(int seeds, int steps, {int first = 1}) async {
   var made = 0;
   var saves = 0;
   var discards = 0;
   var stops = 0;
   var onDraft = 0;
   var ops = 0;
-  for (var seed = 1; seed <= seeds; seed++) {
+  for (var seed = first; seed < first + seeds; seed++) {
     final run = _Run(seed, drafts: true);
     await run.run(steps);
     made += run.made;
@@ -1084,16 +1084,6 @@ void main() {
   );
 
   test(
-    'the same with drafts over many seeds',
-    () => _runDraftSeeds(
-      int.tryParse(Platform.environment['LOCAL_MODEL_SEEDS'] ?? '') ?? 300,
-      140,
-    ),
-    timeout: const Timeout(Duration(minutes: 30)),
-    tags: 'stress',
-  );
-
-  test(
     'smoke: random runs of every op type on a local strategy read back as '
     'the model, save whole with nothing written, leave no row marked '
     'deleted but a trashed page, and restore each trashed page as it '
@@ -1101,13 +1091,26 @@ void main() {
     () => _runSeeds(12, 70),
   );
 
-  test(
-    'the same over many seeds',
-    () => _runSeeds(
-      int.tryParse(Platform.environment['LOCAL_MODEL_SEEDS'] ?? '') ?? 300,
-      140,
-    ),
-    timeout: const Timeout(Duration(minutes: 20)),
-    tags: 'stress',
-  );
+  final seeds =
+      int.tryParse(Platform.environment['LOCAL_MODEL_SEEDS'] ?? '') ?? 300;
+  final third = (seeds / 3).ceil();
+  for (var part = 1; part <= 3; part++) {
+    final first = 1 + third * (part - 1);
+    final range = 'seeds $first to ${first + third - 1}';
+    final tags = ['stress', 'local-$part'];
+
+    test(
+      'the same with drafts over $range',
+      () => _runDraftSeeds(third, 140, first: first),
+      timeout: const Timeout(Duration(minutes: 30)),
+      tags: tags,
+    );
+
+    test(
+      'the same over $range',
+      () => _runSeeds(third, 140, first: first),
+      timeout: const Timeout(Duration(minutes: 20)),
+      tags: tags,
+    );
+  }
 }

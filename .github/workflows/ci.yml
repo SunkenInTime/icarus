@@ -250,7 +250,9 @@ jobs:
           # old data. The test list is the integrity job's.
           lane integrity '^(lib/hive/|lib/migrations/|lib/strategy/|lib/domain/|lib/library_rows/|packages/icarus_library/lib/|lib/collab/(cloud_lineup_rows|cloud_payload_upgrade|collab_models)\.dart$|test/library_rows/|tool/check_library_rows\.mjs$|lib/main\.dart$|lib/startup/hive_store_launch\.dart$|lib/services/(archive_manifest|strategy_folders|image_file_name)\.dart$|lib/collab/(cloud_library_copy|pending_media_bytes_store)\.dart$|lib/providers/collab/move_to_cloud_provider\.dart$|pubspec\.(yaml|lock)$|lib/providers/(strategy_provider|strategy_library_actions|strategy_page|strategy_page_session_provider|strategy_settings_provider|folder_provider|user_preferences_provider|agent_provider|ability_provider|drawing_provider|image_provider|text_provider|utility_provider)\.dart$|lib/const/(placed_classes|drawing_element|bounding_box|line_provider|json_converters|hive_boxes)\.dart$|lib/collab/durable_[a-z_]*outbox\.dart$|test/fixtures/(strategy_integrity|local_library_bytes|library_writes)/|test/(local_library_bytes|local_library_order|local_library_only_access|strategy_integrity|canvas_compatibility_fixture|strategy_folder_import|strategy_import_version_guard|strategy_folders|image_file_name)_test\.dart$|test/hive_[a-z_]*_test\.dart$|test/[a-z_]*_migration_test\.dart$|test/durable_[a-z_]*_version_test\.dart$|test/desktop_[a-z0-9_]*_test_support\.dart$|test/providers/move_to_cloud_provider_test\.dart$|tool/generate_canvas_compatibility_fixture\.dart$)|\.g\.dart$' guarded
           lane library '^(packages/icarus_library/|tool/library_parity/|convex/(ops|schema|users|test\.setup)\.ts$|convex/lib/|package(-lock)?\.json$|\.fvmrc$|lib/strategy/strategy_cloud_migration\.dart$|lib/collab/(collab_models|cloud_lineup_rows|cloud_media_models|cloud_payload_upgrade)\.dart$|lib/const/(placed_classes|map_doors|drawing_element|line_provider|json_converters)\.dart$|lib/providers/(drawing_provider|strategy_page)\.dart$|test/fixtures/strategy_integrity/|test/library_parity_samples_test\.dart$)' guarded
-          lane test_stress '^(lib/library_store/|test/library_store/|packages/icarus_library/)' guarded
+          # Its store sweeps edit through the editor's own providers and save
+          # code, so those run it too.
+          lane test_stress '^(lib/library_store/|lib/strategy/|lib/collab/|lib/providers/collab/|lib/providers/(action|text|agent|ability|drawing|image|utility|strategy|strategy_page_session|strategy_save_state)_provider\.dart$|test/library_store/|packages/icarus_library/)' guarded
 
   # Keep the existing check name for branch protection.
   comments:
@@ -337,11 +339,32 @@ jobs:
           fvm dart analyze --fatal-infos
           fvm dart test --exclude-tags timing,stress
 
+  # The longest sweeps each have a runner of their own: the queue and store
+  # models, which use all its cores, and each third of the local model's seeds.
+  # "rest" is every other stress test, picked by what it is not, so a new one
+  # always runs somewhere.
   library-stress:
+    name: library-stress (${{ matrix.part.name }})
     needs: changes
     if: needs.changes.outputs.library == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - name: local-1
+            tags: local-1
+          - name: local-2
+            tags: local-2
+          - name: local-3
+            tags: local-3
+          - name: queue-model
+            tags: queue-model
+          - name: store-model
+            tags: store-model
+          - name: rest
+            tags: stress && !local-1 && !local-2 && !local-3 && !queue-model && !store-model
     steps:
       - name: Checkout Tested Commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -363,7 +386,9 @@ jobs:
 
       - name: Run Library Stress Suites
         working-directory: packages/icarus_library
-        run: fvm dart test --tags stress
+        env:
+          TAGS: ${{ matrix.part.tags }}
+        run: fvm dart test --tags "$TAGS" --concurrency 3
 
   library-timing:
     needs: changes
@@ -484,7 +509,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5]
     steps:
       - name: Checkout Tested Commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -530,10 +555,19 @@ jobs:
           fi
 
   test-stress:
+    name: test-stress (${{ matrix.part.name }})
     needs: changes
     if: needs.changes.outputs.test_stress == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - name: sender
+            suites: test/suites/library_store_b_suite_test.dart
+          - name: store
+            suites: test/suites/library_store_a_suite_test.dart test/suites/library_store_c_suite_test.dart
     steps:
       - name: Checkout Tested Commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -542,8 +576,10 @@ jobs:
 
       - uses: ./.github/actions/setup-flutter
 
-      - name: Run Cloud Sender Stress Tests
-        run: fvm flutter test --tags stress test/suites/library_store_b_suite_test.dart
+      - name: Run Stress Tests
+        env:
+          SUITES: ${{ matrix.part.suites }}
+        run: fvm flutter test --tags stress $SUITES
 
   # Same flags as "Build Web Client" in deploy-web.yml, which ships the beta
   # against the production Convex deployment instead of development.
@@ -567,6 +603,21 @@ jobs:
 
       - name: Prepare Web Fonts
         run: fvm dart run tool/prepare_web_fonts.dart build/web
+
+  web-tests:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Tested Commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.TESTED_SHA }}
+
+      - uses: ./.github/actions/setup-flutter
+        with:
+          sqlite3: 'false'
 
       - name: Open The Library Store In A Browser
         run: fvm flutter test --platform chrome --reporter expanded test/library_store/library_store_web_open_test.dart
