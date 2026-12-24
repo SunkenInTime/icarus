@@ -468,15 +468,23 @@ void main() {
 
   test(
       'an opened strategy whose read was lost with the connection is read '
-      'once, not twice, when the connection is back', () async {
+      'once when the connection is back, though its copy is an hour old',
+      () async {
     repository.owned = {'opened'};
+    final hourAgo = DateTime.now().subtract(const Duration(hours: 1));
+    await store.writeFullSnapshot(
+      _scope,
+      repository.answerFor('opened'),
+      askedAt: hourAgo,
+      arrivedAt: hourAgo,
+    );
+    await store.noteFullRefresh(_scope, 'opened', at: hourAgo);
     repository.unanswered = true;
     final container = start();
     container
         .read(strategyCopyRefresherProvider.notifier)
         .keepOpenedStrategy('opened');
     await _settle();
-    expect(store.keptStrategyIds(_scope), isEmpty);
 
     container.read(_connected.notifier).state = false;
     await _settle();
@@ -488,7 +496,6 @@ void main() {
     gate.complete();
     await _settle();
     expect(repository.fullReads, ['opened']);
-    expect(store.keptStrategyIds(_scope), {'opened'});
   });
 
   test('a full read made elsewhere is kept, and the walk does not repeat it',

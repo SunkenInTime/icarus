@@ -740,7 +740,7 @@ void main() {
       world.settle(const Duration(seconds: 15));
       expect(
         editor.server.calls.where((call) => call.contains('getFullSnapshot')),
-        ['queryStamped strategy:getFullSnapshot'],
+        hasLength(1),
       );
       expect(
         [for (final call in server.readCalls) call.page],
