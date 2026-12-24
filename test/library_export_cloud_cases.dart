@@ -658,8 +658,16 @@ void main() {
   });
 }
 
+final _cloudRootPalette = MapThemePalette(
+  baseColorValue: 0xFF271406,
+  detailColorValue: 0xFFB27C40,
+  highlightColorValue: 0xFFF08234,
+);
+
 Future<void> _expectCloudRootRestored(StrategyData restored) async {
   expect(restored.mapData, MapValue.ascent);
+  expect(restored.themeProfileId, isNull);
+  expect(restored.themeOverridePalette, _cloudRootPalette);
   expect(restored.pages.map((page) => page.name), ['Opening', 'Retake']);
 
   final opening = restored.pages.first;
@@ -1090,7 +1098,18 @@ class _CloudRepository extends Fake implements ConvexStrategyRepository {
     )).rows;
 
     return RemoteFullStrategySnapshot(
-      header: _header(strategyPublicId, name),
+      // A strategy moved to the cloud from an older build can hold both a
+      // profile and its own palette; the canvas shows the palette.
+      header: RemoteStrategyHeader(
+        publicId: strategyPublicId,
+        name: name,
+        mapData: Maps.mapNames[MapValue.ascent]!,
+        revision: 1,
+        createdAt: _created,
+        updatedAt: _created,
+        themeProfileId: MapThemeProfilesProvider.immutableDefaultProfileId,
+        themeOverridePalette: _cloudRootPalette.toJson(),
+      ),
       // Out of order on purpose: the backup keeps the strategy's order.
       pages: [page('retake', 'Retake', 1), page('opening', 'Opening', 0)],
       elementsByPage: {

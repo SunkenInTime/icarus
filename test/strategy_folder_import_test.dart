@@ -970,6 +970,55 @@ void main() {
     });
   });
 
+  test('a library backup brings each strategy home in the colors it showed',
+      () async {
+    const profileId = MapThemeProfilesProvider.immutableDefaultProfileId;
+    final palette = MapThemePalette(
+      baseColorValue: 0xFF271406,
+      detailColorValue: 0xFFB27C40,
+      highlightColorValue: 0xFFF08234,
+    );
+    // Releases through 5.2.1 saved the Default profile onto a strategy that
+    // had only its own palette.
+    await _storeStrategy(
+      name: 'Both',
+      folderID: null,
+      themeProfileId: profileId,
+      themeOverridePalette: palette,
+    );
+    await _storeStrategy(
+      name: 'Only profile',
+      folderID: null,
+      themeProfileId: profileId,
+    );
+    await _storeStrategy(
+      name: 'Only palette',
+      folderID: null,
+      themeOverridePalette: palette,
+    );
+    final backup = await _libraryBackupZip(container, tempDir);
+    await _clearLibrary();
+
+    final result = await StrategyImportExportService(container)
+        .loadFromFileDrop([XFile(backup.path)]);
+
+    expect(result.issues, isEmpty);
+    expect(
+      {
+        for (final name in ['Both', 'Only profile', 'Only palette'])
+          name: (
+            _strategyByName(name).themeProfileId,
+            _strategyByName(name).themeOverridePalette,
+          ),
+      },
+      {
+        'Both': (null, palette),
+        'Only profile': (profileId, null),
+        'Only palette': (null, palette),
+      },
+    );
+  });
+
   test('a shared .ica keeps its colors when the receiver lacks the profile',
       () async {
     final palette = MapThemePalette(
@@ -1924,6 +1973,7 @@ Future<void> _storeStrategy({
   required String name,
   required String? folderID,
   String? themeProfileId,
+  MapThemePalette? themeOverridePalette,
   List<StrategyPage> pages = const [],
 }) async {
   final strategy = StrategyData(
@@ -1935,6 +1985,7 @@ Future<void> _storeStrategy({
     folderID: folderID,
     pages: pages,
     themeProfileId: themeProfileId,
+    themeOverridePalette: themeOverridePalette,
   );
   await storedStrategies.put(strategy.id, strategy);
 }
