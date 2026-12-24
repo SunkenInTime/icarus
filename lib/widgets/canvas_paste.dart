@@ -139,17 +139,17 @@ class _CanvasPasteState extends ConsumerState<CanvasPaste> {
   }
 
   Future<void> _pasteItems() async {
-    final refusal = await ref.read(canvasClipboardProvider.notifier).paste();
-    if (refusal == null || !mounted) return;
     final copiedOn = ref.read(canvasClipboardProvider)?.map;
     final l10n = context.l10n;
+    final refusal = await ref.read(canvasClipboardProvider.notifier).paste();
+    if (refusal == null) return;
     _refuse(
       switch (refusal) {
         PasteRefusal.otherMap => copiedOn == null
             ? l10n.canvasPasteOtherMap
             : l10n.canvasPasteFromMap(l10n.mapName(copiedOn)),
         PasteRefusal.picturesMissing => l10n.canvasPastePicturesMissing,
-        PasteRefusal.pageChanged => _pageChanged,
+        PasteRefusal.pageChanged => l10n.canvasPastePageChanged,
         PasteRefusal.pictureTooLarge => l10n.canvasPastePictureTooLarge,
       },
     );

@@ -230,6 +230,7 @@ class CanvasClipboardNotifier extends Notifier<CanvasClipboard?> {
       final pictures = await clipboard.pictures;
       final images = ref.read(placedImageProvider.notifier);
       for (final MapEntry(key: id, value: newId) in newPictureIds.entries) {
+        if (!stillHere()) break;
         final picture = pictures[id]!;
         await images.saveSecureImage(
           picture.bytes,
@@ -238,14 +239,15 @@ class CanvasClipboardNotifier extends Notifier<CanvasClipboard?> {
           strategyId: strategyId,
         );
       }
-      if (isCloud) await _stageUploads(clipboard, newPictureIds, strategyId);
+      if (isCloud && stillHere()) {
+        await _stageUploads(clipboard, newPictureIds, strategyId);
+      }
       if (!stillHere()) {
         for (final MapEntry(key: id, value: newId) in newPictureIds.entries) {
           await images.discardUnplaced(
             newId,
             pictures[id]!.fileExtension,
             strategyId,
-            staged: isCloud,
           );
         }
         return PasteRefusal.pageChanged;

@@ -200,7 +200,7 @@ class PlacedImageProvider extends Notifier<ImageState> {
     final leftWhileSaving = left();
     if (leftWhileSaving || !ref.canEditPages) {
       if (leftWhileSaving) _sayPageChanged();
-      await discardUnplaced(imageID, fileExtension, strategyId, staged: false);
+      await discardUnplaced(imageID, fileExtension, strategyId);
       return !leftWhileSaving;
     }
 
@@ -224,7 +224,7 @@ class PlacedImageProvider extends Notifier<ImageState> {
       final leftWhileStaging = left();
       if (leftWhileStaging || !ref.canEditPages) {
         if (leftWhileStaging) _sayPageChanged();
-        await discardUnplaced(imageID, fileExtension, strategyId, staged: true);
+        await discardUnplaced(imageID, fileExtension, strategyId);
         return !leftWhileStaging;
       }
       if (driveBuild && InterruptedPlacement.taken()) return true;
@@ -267,14 +267,16 @@ class PlacedImageProvider extends Notifier<ImageState> {
   Future<void> discardUnplaced(
     String imageId,
     String fileExtension,
-    String? strategyId, {
-    required bool staged,
-  }) async {
-    if (staged) {
-      await ref
-          .read(cloudMediaUploadQueueProvider.notifier)
-          .discardStagedUpload(imageId);
-    } else {
+    String? strategyId,
+  ) async {
+    await ref
+        .read(cloudMediaUploadQueueProvider.notifier)
+        .discardStagedUpload(imageId);
+    final uploadKept = ref
+        .read(cloudMediaUploadQueueProvider)
+        .jobs
+        .any((job) => job.assetPublicId == imageId);
+    if (!uploadKept) {
       await discardDraftImage(imageId: imageId, strategyId: strategyId);
     }
     if (strategyId == null || !ref.read(imageFilesOnDeviceProvider)) return;

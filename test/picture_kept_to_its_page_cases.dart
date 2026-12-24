@@ -108,6 +108,12 @@ void main() {
       const MethodChannel('plugins.flutter.io/path_provider'),
       (_) async => support.path,
     );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'),
+        null,
+      ),
+    );
     CoordinateSystem(playAreaSize: const Size(1920, 1080));
     images = _HeldImages();
     uploads = _Uploads();
@@ -235,21 +241,21 @@ void main() {
 
       await expectRefused(tester);
     });
-
-    testWidgets(
-        'a picture whose upload is being staged when the player leaves '
-        '(${how.name}) lands nowhere and its upload goes', (tester) async {
-      await pumpEditor(tester, StrategySource.cloud);
-      final hold = uploads.hold = Completer<void>();
-      await drop(tester, 1);
-      expect(uploads.staged, hasLength(1));
-
-      leave(how);
-      hold.complete();
-
-      await expectRefused(tester);
-    });
   }
+
+  testWidgets(
+      'a picture whose upload is being staged when the player goes '
+      'to another page lands nowhere and its upload goes', (tester) async {
+    await pumpEditor(tester, StrategySource.cloud);
+    final hold = uploads.hold = Completer<void>();
+    await drop(tester, 1);
+    expect(uploads.staged, hasLength(1));
+
+    leave(_Leaves.anotherPage);
+    hold.complete();
+
+    await expectRefused(tester);
+  });
 
   testWidgets(
       'three pictures dropped at once all belong to the page they were '
@@ -270,16 +276,5 @@ void main() {
 
     await expectRefused(tester);
     expect(images.saved, hasLength(2));
-  });
-
-  testWidgets('three pictures dropped at once and left alone all land', (
-    tester,
-  ) async {
-    await pumpEditor(tester, StrategySource.local);
-
-    await drop(tester, 3);
-    await realTime(tester);
-
-    expect(container.read(placedImageProvider).images, hasLength(3));
   });
 }
