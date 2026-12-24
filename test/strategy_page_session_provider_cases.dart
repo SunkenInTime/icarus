@@ -12,6 +12,8 @@ import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/const/drawing_element.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
 import 'package:icarus/providers/drawing_provider.dart';
+import 'package:icarus/providers/map_provider.dart';
+import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/map_doors.dart';
@@ -21,6 +23,7 @@ import 'package:icarus/const/transition_data.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
+import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/collab/strategy_op_queue_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
@@ -193,12 +196,9 @@ Future<void> _settle() async {
 }
 
 Future<void> _drawFrame() async {
-  runZonedGuarded(
-    () => WidgetsBinding.instance
-      ..handleBeginFrame(null)
-      ..handleDrawFrame(),
-    (_, __) {},
-  );
+  WidgetsBinding.instance
+    ..handleBeginFrame(null)
+    ..handleDrawFrame();
   await _settle();
 }
 
@@ -707,6 +707,50 @@ void main() {
         container.read(strategyPageSessionProvider).activePageId,
         one.publicId,
       );
+    });
+  }
+
+  for (final (what, edit) in <(String, void Function(ProviderContainer))>[
+    (
+      'a page edit',
+      (container) => container.read(strategyProvider.notifier).setUnsaved(),
+    ),
+    (
+      'a map change',
+      (container) =>
+          container.read(mapProvider.notifier).updateMap(MapValue.bind),
+    ),
+  ]) {
+    test('$what just before the container goes leaves nothing running',
+        () async {
+      final page = _page('page-1', 0);
+      final container = await _cloudContainer(
+        remote: _FakeRemoteEditorNotifier(_editorSnapshot(
+          pages: [page],
+          activePage: _pageSnapshot(page, text: 'one'),
+        )),
+        queue: _FakeStrategyOpQueueNotifier(),
+        overrides: [
+          currentStrategyCapabilitiesProvider
+              .overrideWithValue(StrategyCapabilities.fullAccess()),
+        ],
+      );
+      await container
+          .read(strategyPageSessionProvider.notifier)
+          .initializeForStrategy(
+            strategyId: 'cloud-strategy',
+            source: StrategySource.cloud,
+            selectFirstPageIfNeeded: true,
+          );
+      await _settle();
+
+      edit(container);
+      expect(
+        container.read(strategySaveStateProvider).hasPendingCloudSync,
+        isTrue,
+      );
+      container.dispose();
+      await _settle();
     });
   }
 
