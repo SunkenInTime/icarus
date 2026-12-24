@@ -90,12 +90,27 @@ final class _HeldSaves extends StrategyProvider {
 
 final class _ClosesTheLibrary extends LibraryStoreNotifier {
   var closes = 0;
+  Completer<void>? held;
 
   @override
   Future<void> close() async {
     closes++;
+    if (held case final held?) return held.future;
     await stopStoreLibrary();
   }
+}
+
+AppLifecycleListener _closesOnExit(_ClosesTheLibrary library) {
+  final exits = ProviderContainer(
+    overrides: [libraryStoreProvider.overrideWith(() => library)],
+  );
+  addTearDown(exits.dispose);
+  final listener = closeLibraryStoreOnExit(
+    exits,
+    mayExit: WindowCloseGuard.exitMayGoAhead,
+  );
+  addTearDown(listener.dispose);
+  return listener;
 }
 
 List<bool> _preventClose(List<MethodCall> calls) => [
@@ -859,18 +874,10 @@ void mainForShard(int shard, int shards) {
         final windowCalls = await pumpLibraryWithEditors(tester, container);
         await openWithAnEdit(tester, 'kept-open');
         final library = _ClosesTheLibrary();
-        final exits = ProviderContainer(
-          overrides: [libraryStoreProvider.overrideWith(() => library)],
-        );
-        addTearDown(exits.dispose);
-        final listener = closeLibraryStoreOnExit(
-          exits,
-          mayExit: WindowCloseGuard.exitMayGoAhead,
-        );
-        addTearDown(listener.dispose);
+        final listener = _closesOnExit(library);
         Future<AppExitResponse> close() {
           if (!exitFirst) closeTheWindow(tester);
-          final answer = tester.binding.handleRequestAppExit();
+          final answer = listener.didRequestAppExit();
           if (exitFirst) closeTheWindow(tester);
           return answer;
         }
@@ -936,7 +943,10 @@ void mainForShard(int shard, int shards) {
     (tester) async {
       await tester.runAsync(() => _stored('opened-too-late'));
       final windowCalls = await pumpLibraryWithEditors(tester, container);
-      expect(await WindowCloseGuard.exitMayGoAhead(), isTrue);
+      final library = _ClosesTheLibrary()..held = Completer<void>();
+      final exiting = _closesOnExit(library).didRequestAppExit();
+      await tester.pump();
+      expect(library.closes, 1);
 
       await openWithAnEdit(tester, 'opened-too-late');
       closeTheWindow(tester);
@@ -944,6 +954,8 @@ void mainForShard(int shard, int shards) {
 
       expect(find.text('Save changes?'), findsNothing);
       expect(_preventClose(windowCalls), isEmpty);
+      library.held!.complete();
+      expect(await exiting, AppExitResponse.exit);
       await leaveEditors(tester, container);
     },
   );
