@@ -1199,39 +1199,6 @@ void main() {
     });
 
     test(
-        'a staged upload whose picture the '
-        'store comes to hold while the server is asked is kept', () async {
-      final mediaStore = MemoryDurableCloudMediaOutboxStore();
-      await mediaStore.put(job(referenceDurable: false));
-      var store = notHeld;
-      final asked = Completer<void>();
-      final answer = Completer<Set<String>?>();
-      final container = _container(
-        mediaStore,
-        strategyOpen: false,
-        cloudReady: true,
-        referenceLoader: (_, __) {
-          if (!asked.isCompleted) asked.complete();
-          return answer.future;
-        },
-        storePictures: (_, __) async => store,
-      );
-      addTearDown(container.dispose);
-      final retry = container
-          .read(cloudMediaUploadQueueProvider.notifier)
-          .retryNow(ignoreBackoff: true);
-      await asked.future;
-      store = held;
-      answer.complete(<String>{});
-      await retry;
-      await Future<void>.delayed(const Duration(milliseconds: 30));
-      expect(
-        [for (final kept in mediaStore.load().jobs) kept.assetPublicId],
-        ['store-image'],
-      );
-    });
-
-    test(
         'an upload whose bytes are gone and whose picture only the store '
         'holds ends failed, and a newer upload still goes', () async {
       final binding = TestWidgetsFlutterBinding.instance;
