@@ -104,7 +104,8 @@ class StrategyOpQueueState {
     this.hasDurabilityFailure = false,
     this.lastError,
     this.accountOutbox = const AccountStrategyOutboxSummary(),
-  });
+    AccountStrategyOutboxSummary? stillMoving,
+  }) : stillMoving = stillMoving ?? accountOutbox;
 
   final String? accountId;
   final List<DurableOutboxLoadIssue> loadIssues;
@@ -112,6 +113,10 @@ class StrategyOpQueueState {
   final bool hasDurabilityFailure;
   final String? lastError;
   final AccountStrategyOutboxSummary accountOutbox;
+
+  /// [accountOutbox] without the records in [loadIssues]: those stay where
+  /// they are, so they are neither being sent nor waiting for the user.
+  final AccountStrategyOutboxSummary stillMoving;
 
   bool get needsAttention => loadIssues.isNotEmpty || hasDurabilityFailure;
 
@@ -485,10 +490,17 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState>
               ? _writeError ?? _unverifiedOutboxMessage
               : null,
       accountOutbox: _accountSummary(accountId),
+      stillMoving: _accountSummary(
+        accountId,
+        leaving: {for (final issue in _loadIssues) issue.storageKey},
+      ),
     );
   }
 
-  AccountStrategyOutboxSummary _accountSummary(String? accountId) {
+  AccountStrategyOutboxSummary _accountSummary(
+    String? accountId, {
+    Set<String> leaving = const {},
+  }) {
     if (accountId == null) return const AccountStrategyOutboxSummary();
     final recordsByStorageKey = <String, DurableOutboxRecord>{};
     for (final record in _recordsByStorageKey.values) {
@@ -528,13 +540,20 @@ class StrategyOpQueueNotifier extends Notifier<StrategyOpQueueState>
         deletedStrategies[entry.key] = entry.value.length;
         continue;
       }
+      final storageKeys = [
+        for (final storageKey in entry.value)
+          if (!leaving.contains(storageKey) ||
+              _unverifiedStorageKeys.contains(storageKey))
+            storageKey,
+      ];
+      if (storageKeys.isEmpty) continue;
       var queuedCount = 0;
       var inFlightCount = 0;
       var pausedCount = 0;
       var attentionCount = 0;
       var successorCount = 0;
       String? reason;
-      for (final storageKey in entry.value) {
+      for (final storageKey in storageKeys) {
         final record = recordsByStorageKey[storageKey];
         final uncertain = _unverifiedStorageKeys.contains(storageKey);
         if (record == null) {

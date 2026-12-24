@@ -73,8 +73,9 @@ class LibraryTitleStrip extends ConsumerStatefulWidget {
     required this.onExportLibrary,
   });
 
-  final VoidCallback onCreateStrategy;
-  final VoidCallback onCreateFolder;
+  /// Null while a new strategy or folder could not be saved.
+  final VoidCallback? onCreateStrategy;
+  final VoidCallback? onCreateFolder;
   final VoidCallback onImportIca;
   final VoidCallback onImportBackup;
   final VoidCallback onExportLibrary;
@@ -636,6 +637,7 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
         children: [
           ShadButton(
             key: const ValueKey('library-new-strategy'),
+            enabled: widget.onCreateStrategy != null,
             height: _controlHeight,
             padding: const EdgeInsets.only(left: 8, right: 10),
             decoration: _halfDecoration(
@@ -876,11 +878,12 @@ class _MenuItem extends StatelessWidget {
   final ShadPopoverController menu;
   final IconData? icon;
   final String label;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
     return ShadButton.ghost(
+      enabled: onPressed != null,
       height: FormFactor.of(context).isTouch ? 40 : 32,
       mainAxisAlignment: MainAxisAlignment.start,
       padding: const EdgeInsets.symmetric(
@@ -889,7 +892,7 @@ class _MenuItem extends StatelessWidget {
       gap: _menuItemGap,
       onPressed: () {
         menu.hide();
-        onPressed();
+        onPressed?.call();
       },
       leading: SizedBox(
         width: _menuIconWidth,

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/collab/cloud_library_copy.dart';
 import 'package:icarus/config/platform_policy.dart';
+import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_collab_provider.dart';
 
@@ -78,6 +79,13 @@ final libraryWorkspaceProvider =
     NotifierProvider<LibraryWorkspaceNotifier, LibraryWorkspace>(
   LibraryWorkspaceNotifier.new,
 );
+
+/// Whether a new strategy or folder can be saved where the library stands:
+/// not on this computer while its library could not be opened.
+final libraryTakesNewWorkProvider = Provider<bool>((ref) {
+  return ref.watch(libraryWorkspaceProvider) == LibraryWorkspace.cloud ||
+      ref.watch(libraryOnStoreProvider) is! LibraryNotServed;
+});
 
 final cloudLibrarySectionProvider =
     NotifierProvider<CloudLibrarySectionNotifier, CloudLibrarySection>(
