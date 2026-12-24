@@ -142,4 +142,77 @@ void main() {
       ).toJson(),
     );
   });
+
+  test('I reorder page B first, add page C, delete page A and then an item on '
+      'page B; a teammate moves that item to page A and deletes page B; '
+      'discarding page C brings page A back, and the library list counts it '
+      'without the item', () async {
+    final server = Server();
+    final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+    await addCloud(store, server.rows);
+    final item = await drawnOn(store, 'page-b');
+    await commit(
+      store,
+      const PageReorderOp(
+        opId: 'first',
+        pagePublicId: 'page-b',
+        sortIndex: 0,
+        expectedStrategyRevision: 1,
+      ),
+    );
+    final sent = await claimAll(store);
+    await commit(store, pageAdd('add-c', 'page-c', expected: 2));
+    await commit(store, pageDelete('drop-a', 'page-a', expected: 3));
+    await commit(
+      store,
+      elementDelete('drop-item', elementId: item.publicId, pageId: 'page-b'),
+    );
+    await recordAll(store, [
+      OpAnswered(
+        sent.attempt,
+        server.apply(clientId, sent.ops.single),
+        point: tick(),
+      ),
+    ]);
+    server.rows = withOp(server.rows, moveTo('move', item, 'page-a'));
+    server.rows = withOp(
+      server.rows,
+      pageDelete('drop-b', 'page-b', expected: 2),
+    );
+    await readServer(store, server.rows, pages: ['page-a']);
+    await recordAll(store, [const UserDiscarded('add-c')]);
+    final listed = listOf(store).strategies.single.itemCount;
+    final page = pageOf(await store.readPage(strategyId, 'page-a'));
+    expect(page.elements.whereType<LiveElement>(), hasLength(2));
+    expect(listed, 2);
+  });
+
+  test('I delete page A and an item on it; a teammate adding page C hides '
+      'page A and deleting page C brings it back, and the library list counts '
+      'it without the item', () async {
+    final store = await openCloudStore(MemoryEngine(MemoryStorage()));
+    var rows = initialRows();
+    await addCloud(store, rows);
+    await commit(store, pageDelete('drop-a', 'page-a'));
+    rows = withOp(
+      rows,
+      const PagePatchOp(
+        opId: 'rename',
+        pagePublicId: 'page-a',
+        expectedPageRevision: 1,
+        name: 'Renamed',
+      ),
+    );
+    rows = withOp(rows, pageDelete('drop-b', 'page-b'));
+    await readServer(store, rows, pages: const []);
+    await commit(store, elementDelete('drop-item'));
+    rows = withOp(rows, pageAdd('add-c', 'page-c', expected: 2));
+    await readServer(store, rows, pages: ['page-a']);
+    rows = withOp(rows, pageDelete('drop-c', 'page-c', expected: 3));
+    await readServer(store, rows, pages: const []);
+    final listed = listOf(store).strategies.single.itemCount;
+    final page = pageOf(await store.readPage(strategyId, 'page-a'));
+    expect(page.elements.whereType<LiveElement>(), hasLength(1));
+    expect(listed, 1);
+  });
 }

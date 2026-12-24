@@ -1839,6 +1839,7 @@ extension _CloudStore on LibraryStore {
     final digest = strategy.digest;
     final area = strategy.area;
     final disk = cloud.queue.disk;
+    final pagesBefore = strategy.pages.toList();
     final numbersBefore = _numbers;
     void asBefore() {
       _strategies.remove(digest);
@@ -1931,10 +1932,8 @@ extension _CloudStore on LibraryStore {
           final touched = {
             ...changedPages,
             ...pagesHiddenOrBack(
-              header,
-              strategy.pages,
-              cloud.queue.current,
-              next,
+              before: (cloud.header, pagesBefore, cloud.queue.current),
+              now: (header, strategy.pages, next),
             ),
             for (final MapEntry(key: target, value: pages)
                 in loadedRows.entries) ...{
