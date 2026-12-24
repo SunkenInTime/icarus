@@ -6421,7 +6421,9 @@ void main() {
       ]));
     }
 
-    ({World world, _Editor editor, int session}) editedPageAnsweredGone() {
+    ({World world, _Editor editor, int session}) editedPageAnsweredGone({
+      bool listArrivesFirst = false,
+    }) {
       late World world;
       late _Editor editor;
       late int session;
@@ -6448,6 +6450,7 @@ void main() {
                 world.server.rows[strategyId]!.strategy.revision,
           ),
         );
+        if (listArrivesFirst) listArrives(world, session);
         unawaited(world.store.record(servedAccount, strategyId, [
           BaseArrived(
             const PageGone(pageId),
@@ -6520,15 +6523,38 @@ void main() {
       await tester.pump(const Duration(seconds: 30));
     });
 
-    testWidgets('offers only Discard once a newer list does not have the page',
-        (tester) async {
+    testWidgets(
+        'offers only Discard when the list without the page came before the '
+        'answer that the page is gone', (tester) async {
+      final (:world, :editor, session: _) =
+          editedPageAnsweredGone(listArrivesFirst: true);
+      await showNotice(tester, editor);
+      await settleBoth(tester, world);
+      expect(find.text('Restore page'), findsNothing);
+      expect(find.text('Discard changes'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      editor.dispose();
+      await tester.pump(const Duration(seconds: 30));
+    });
+
+    testWidgets(
+        'offers only Discard once a newer list does not have the page, which '
+        'the empty trash a viewer is sent does not tell', (tester) async {
       final (:world, :editor, :session) = editedPageAnsweredGone();
       await showNotice(tester, editor);
       await settleBoth(tester, world);
-      expect(find.text('Restore page'), findsOneWidget);
+      await tester.tap(find.text('Restore page'));
+      await settleBoth(tester, world);
 
+      world.server.roles[strategyId] = StoreReadRole.viewer;
       listArrives(world, session);
       await settleBoth(tester, world);
+      expect(find.text('Restore page'), findsOneWidget);
+
+      world.server.roles[strategyId] = StoreReadRole.editor;
+      listArrives(world, session);
+      await settleBoth(tester, world);
+      expect(find.textContaining('Could not confirm'), findsNothing);
       expect(find.text('Restore page'), findsNothing);
       expect(find.text('Discard changes'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());

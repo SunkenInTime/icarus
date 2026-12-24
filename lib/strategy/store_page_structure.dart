@@ -337,29 +337,43 @@ class StorePageStructure {
   Future<RestoreOffer> restoreOfferOf(String pageId) async {
     final owned = _ref.read(storeOwnedProvider);
     if (owned == null) return RestoreOffer.notKnownYet;
-    final now = DateTime.now();
     return switch (await owned.readStrategy()) {
       Found(
         value: StrategyContent(:final pages, sync: final CloudStrategy cloud),
       ) =>
-        offeredIn(cloud, pages, now).any((page) => page.publicId == pageId)
-            ? RestoreOffer.offered
-            : _restoreRefused(cloud).contains(pageId) ||
-                    _trashReadSinceItLeft(cloud.queue.shown, pageId)
-                ? RestoreOffer.gone
-                : RestoreOffer.notKnownYet,
+        _restoreOfferIn(cloud, pages, owned.reader, pageId),
       _ => RestoreOffer.notKnownYet,
     };
   }
 
+  static RestoreOffer _restoreOfferIn(
+    CloudStrategy cloud,
+    List<PageRow> drawn,
+    Account reader,
+    String pageId,
+  ) {
+    if (drawn.any((page) => page is LivePage && page.publicId == pageId)) {
+      return RestoreOffer.notKnownYet;
+    }
+    if (offeredIn(cloud, drawn, DateTime.now())
+        .any((page) => page.publicId == pageId)) {
+      return RestoreOffer.offered;
+    }
+    final readerIsSentTheTrash = cloud.editsAs(reader);
+    return _restoreRefused(cloud).contains(pageId) ||
+            readerIsSentTheTrash &&
+                _trashReadSinceItLeft(cloud.queue.shown, pageId)
+        ? RestoreOffer.gone
+        : RestoreOffer.notKnownYet;
+  }
+
   static bool _trashReadSinceItLeft(Shown shown, String pageId) {
     final trashAt = shown.trashAt;
-    if (shown.trashListed is! TrashKnown || trashAt == null) return false;
-    final leftAt = switch (shown.pagesSeen[pageId]) {
-      Seen(gone: true, :final at) => at?.order,
-      _ => shown.listTaken,
-    };
-    return leftAt != null && !trashAt.isBefore(leftAt);
+    final leftAt = shown.leftAt[pageId];
+    return shown.trashListed is TrashKnown &&
+        trashAt != null &&
+        leftAt != null &&
+        !trashAt.isBefore(leftAt);
   }
 
   static Set<String> _restoreRefused(CloudStrategy cloud) => {
