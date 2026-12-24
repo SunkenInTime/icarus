@@ -17,6 +17,7 @@ import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_cache_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
+import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/services/cloud_usage_meter.dart';
 import 'package:icarus/services/product_metrics.dart';
@@ -270,7 +271,7 @@ class StrategyCopyRefresher extends Notifier<void> {
     if (scope == null || ref.read(cloudOfflineProvider)) return false;
     try {
       final askedAt = DateTime.now();
-      final snapshot = await _readWhole(strategyId, scope);
+      final (snapshot, filling) = await _readWhole(strategyId, scope);
       final arrivedAt = DateTime.now();
       CloudUsageMeter.instance.copyFullRead(
         [
@@ -284,7 +285,7 @@ class StrategyCopyRefresher extends Notifier<void> {
         askedAt: askedAt,
         arrivedAt: arrivedAt,
       );
-      return true;
+      return await filling == StoreFill.ended;
     } catch (error, stackTrace) {
       log('Keeping strategy $strategyId offline failed: $error',
           name: 'strategy_copy', error: error, stackTrace: stackTrace);
@@ -300,7 +301,7 @@ class StrategyCopyRefresher extends Notifier<void> {
     }
   }
 
-  Future<RemoteFullStrategySnapshot> _readWhole(
+  Future<(RemoteFullStrategySnapshot, Future<StoreFill>)> _readWhole(
     String strategyId,
     CloudCopyScope scope,
   ) async {
@@ -310,30 +311,39 @@ class StrategyCopyRefresher extends Notifier<void> {
       final now = ref.read(storeOwnedProvider);
       return !scope.hasEnded &&
           now?.strategyId == strategyId &&
-          now?.account == account;
+          now?.account == account &&
+          ref
+                  .read(remoteEditorSnapshotProvider.notifier)
+                  .activeStrategyPublicId ==
+              strategyId;
     }
 
     if (owned == null || account?.subject != scope.accountId || !storeOwns()) {
-      return ref
-          .read(convexStrategyRepositoryProvider)
-          .fetchFullSnapshot(strategyId, forOfflineCopy: true);
+      return (
+        await ref
+            .read(convexStrategyRepositoryProvider)
+            .fetchFullSnapshot(strategyId, forOfflineCopy: true),
+        Future.value(StoreFill.ended),
+      );
     }
     final (:full, :point) = await readWholeStrategy(
       ref.read(storeRepositoryProvider),
       strategyId,
     ).timeout(ref.read(cloudSenderTimingProvider).giveUpAfter);
-    unawaited(handMissingPagesToStore(
+    final filling = handMissingPagesToStore(
       full,
       point: point,
       store: owned.store,
       account: account!,
       live: ref.read(storeLiveResultsProvider),
+      connection: () => ref.read(cloudSenderProvider)?.inputs.connection,
       stillWanted: storeOwns,
     ).catchError((Object error, StackTrace stackTrace) {
       log('Filling the store with the pages of $strategyId failed: $error',
           name: 'strategy_copy', error: error, stackTrace: stackTrace);
-    }));
-    return full;
+      return StoreFill.ended;
+    });
+    return (full, filling);
   }
 
   /// Keeps [snapshot], all of one strategy as the server answered a full

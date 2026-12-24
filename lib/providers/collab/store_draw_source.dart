@@ -170,7 +170,6 @@ final class StoreDrawSource implements EditorDrawSource {
     if (reader != null) {
       _watchShell(strategyPublicId);
       _watchShownPage();
-      if (opened != null && !opened.shell.fromCopy) _keepWhole();
       _oldWorkMoved = !_ref
           .read(oldWorkMoverProvider)
           .holdsWorkFor(strategyPublicId, reader);
@@ -304,7 +303,6 @@ final class StoreDrawSource implements EditorDrawSource {
   void offlineChanged({required bool? before, required bool now}) {
     if (before != now) _drawSoon();
     if (before != true || now) return;
-    if (reader != null) _keepWhole();
     _pageWatch.online();
   }
 
@@ -355,6 +353,7 @@ final class StoreDrawSource implements EditorDrawSource {
         _ref.read(editorSubscriptionsProvider).shell(strategyPublicId).listen(
       (shell) {
         _keepShell(shell, scope: scope);
+        _keepWhole();
         if (_closed || _ref.read(authProvider).hasActiveAuthIncident) return;
         _serverPages = {for (final page in shell.pages) page.publicId};
         _watchShownPage();

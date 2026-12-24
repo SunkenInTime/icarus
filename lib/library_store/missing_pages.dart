@@ -4,28 +4,35 @@ import 'package:icarus/library_store/call_governor.dart';
 import 'package:icarus/library_store/live_results.dart';
 import 'package:icarus_library/icarus_library.dart';
 
-const _betweenPages = Duration(milliseconds: 100);
+const _betweenPages = Duration(milliseconds: 25);
 
-Future<void> handMissingPagesToStore(
+enum StoreFill { ended, connectionLost }
+
+Future<StoreFill> handMissingPagesToStore(
   RemoteFullStrategySnapshot full, {
   required ResultPoint point,
   required LibraryStore store,
   required Account account,
   required LiveResults live,
+  required int? Function() connection,
   required bool Function() stillWanted,
 }) async {
+  final readOn = connection();
   final strategyId = full.header.publicId;
-  final missing = switch (await store.readStrategy(strategyId)) {
-    Found(value: StrategyContent(sync: final CloudStrategy cloud)) =>
-      cloud.queue.shown.pagesToRead,
-    NotFound() => {for (final page in full.pages) page.page.publicId},
+  final held = switch (await store.readStrategy(strategyId)) {
+    Found(value: StrategyContent(sync: final CloudStrategy cloud)) => {
+        ...cloud.queue.shown.pages.keys
+      }.difference(cloud.queue.shown.pagesToRead),
     _ => const <String>{},
   };
   for (final page in full.pages) {
     final pageId = page.page.publicId;
-    if (!missing.contains(pageId)) continue;
+    if (held.contains(pageId)) continue;
     await Future<void>.delayed(_betweenPages);
-    if (!stillWanted()) return;
+    if (!stillWanted()) return StoreFill.ended;
+    if (readOn == null || connection() != readOn) {
+      return StoreFill.connectionLost;
+    }
     final subject = ReadOfPage(pageId);
     live
       ..liveOpened(strategyId, subject)
@@ -37,6 +44,7 @@ Future<void> handMissingPagesToStore(
       )
       ..liveClosed(strategyId, subject);
   }
+  return StoreFill.ended;
 }
 
 RemotePageSnapshot _pageOf(

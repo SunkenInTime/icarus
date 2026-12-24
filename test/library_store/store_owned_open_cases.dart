@@ -829,21 +829,89 @@ void main() {
     }, addStrategy: false);
   });
 
-  test('a whole read answered after its strategy was closed fills nothing', () {
+  for (final (why, leave) in [
+    ('its strategy was closed', (_Editor editor) => editor.close()),
+    (
+      'access to its strategy was lost',
+      (_Editor editor) => editor.server.refuseEverything('FORBIDDEN'),
+    ),
+  ]) {
+    test('a whole read answered after $why fills nothing', () {
+      inWorld((world) {
+        world.secondPageOnServer();
+        final editor = _Editor.over(
+          world,
+          offline: StateProvider<bool>((ref) => false),
+        );
+        final held = editor.server.wholeHeld = Completer<void>();
+        expect(editor.open(), isTrue);
+        leave(editor);
+        world.settle();
+        held.complete();
+        world.settle(const Duration(seconds: 15));
+        expect(
+          world.cloud().queue.shown.content.keys,
+          isNot(contains(secondPage().page.publicId)),
+        );
+        editor.dispose();
+      }, addStrategy: false);
+    });
+  }
+
+  test(
+      'a page added while the strategy was closed is filled when it is opened '
+      'again', () {
     inWorld((world) {
-      world.secondPageOnServer();
       final editor = _Editor.over(
         world,
         offline: StateProvider<bool>((ref) => false),
       );
-      final held = editor.server.wholeHeld = Completer<void>();
       expect(editor.open(), isTrue);
+      world.settle(const Duration(seconds: 15));
       editor.close();
-      held.complete();
+      world.secondPageOnServer();
+      expect(editor.open(), isTrue);
       world.settle(const Duration(seconds: 15));
       expect(
-        world.cloud().queue.shown.pagesToRead,
-        {secondPage().page.publicId},
+        world.cloud().queue.shown.content.keys,
+        contains(secondPage().page.publicId),
+      );
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
+  test(
+      'a connection that drops while pages are handed over reads the strategy '
+      'whole once more when it is back, and no page by itself', () {
+    inWorld((world) {
+      final pages = [for (var n = 2; n < 32; n++) 'p$n'];
+      world.pagesOnServer(pages);
+      final offline = StateProvider<bool>((ref) => false);
+      final editor = _Editor.over(world, offline: offline);
+      final held = editor.server.wholeHeld = Completer<void>();
+      expect(editor.open(), isTrue);
+      held.complete();
+      world.settle(const Duration(milliseconds: 310));
+      final before = {...world.cloud().queue.shown.content.keys};
+      expect(before.length, inExclusiveRange(2, pages.length));
+
+      world.connection = null;
+      editor.container.read(offline.notifier).state = true;
+      world.settle();
+      world.connection = 2;
+      editor.container.read(offline.notifier).state = false;
+      world.settle(const Duration(seconds: 30));
+      expect(
+        world.cloud().queue.shown.content.keys,
+        containsAll([pageId, ...pages]),
+      );
+      expect(
+        editor.server.calls.where((call) => call.contains('getFullSnapshot')),
+        hasLength(2),
+      );
+      expect(
+        world.server.readCalls.where((call) => call.page != null).length,
+        lessThanOrEqualTo(1),
       );
       editor.dispose();
     }, addStrategy: false);
