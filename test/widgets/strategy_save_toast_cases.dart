@@ -69,7 +69,6 @@ void main() {
     container.read(strategySaveStateProvider.notifier)
       ..beginStoreOwned()
       ..noteStoreAheadOfServer(const StoreSending(2));
-    // The editor's sync button watches this.
     container.listen(cloudSyncStatusProvider, (_, __) {});
     await tester.pumpWidget(
       UncontrolledProviderScope(
