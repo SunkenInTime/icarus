@@ -120,7 +120,6 @@ void main() {
         tester.widget<ViewConeWidget>(find.byType(ViewConeWidget)).length!;
     expect(drawnLength(), 50);
 
-    // The handle only takes a press once the pointer is over the cone.
     final handle = pivot - Offset(0, 50 * coordinates.scaleFactor);
     final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await gesture.addPointer(location: pivot);
