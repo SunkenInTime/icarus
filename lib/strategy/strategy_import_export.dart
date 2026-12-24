@@ -2970,7 +2970,8 @@ class StrategyImportExportService {
       'versionNumber': '${Settings.versionNumber}',
       'mapData': '${Maps.mapNames[strategy.mapData]}',
       'themePalette': _resolveThemePaletteForExport(strategy).toJson(),
-      if (strategy.themeProfileId != null)
+      if (strategy.themeProfileId != null &&
+          strategy.themeOverridePalette == null)
         'themeProfileId': strategy.themeProfileId,
       'pages': strategy.pages.map((page) => page.toJson(strategy.id)).toList(),
     };

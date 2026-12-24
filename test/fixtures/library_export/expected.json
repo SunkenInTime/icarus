@@ -9,7 +9,6 @@
           "detail": "#F2AA4C",
           "highlight": "#FFFFFF"
         },
-        "themeProfileId": "profile-custom",
         "pages": [
           {
             "id": "page-attack",
@@ -2327,7 +2326,6 @@
           "detail": "#F2AA4C",
           "highlight": "#FFFFFF"
         },
-        "themeProfileId": "profile-custom",
         "pages": [
           {
             "id": "page-attack",
@@ -5691,7 +5689,6 @@
           "detail": "#F2AA4C",
           "highlight": "#FFFFFF"
         },
-        "themeProfileId": "profile-custom",
         "pages": [
           {
             "id": "page-attack",
@@ -8009,7 +8006,6 @@
           "detail": "#F2AA4C",
           "highlight": "#FFFFFF"
         },
-        "themeProfileId": "profile-custom",
         "pages": [
           {
             "id": "page-attack",
@@ -10366,7 +10362,6 @@
         "detail": "#F2AA4C",
         "highlight": "#FFFFFF"
       },
-      "themeProfileId": "profile-custom",
       "pages": [
         {
           "id": "page-attack",
