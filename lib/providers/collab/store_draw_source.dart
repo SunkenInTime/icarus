@@ -414,8 +414,6 @@ final class StoreDrawSource implements EditorDrawSource {
   void _pageWatchAnswered(String pagePublicId, Object error) =>
       _needsUser(error, source: 'page_subscription');
 
-  /// Whether [error] is one only a sign-in or an update ends, which this
-  /// asks for.
   bool _needsUser(Object error, {required String source}) {
     if (isConvexUnauthenticatedError(error)) {
       _host.signInNeeded(

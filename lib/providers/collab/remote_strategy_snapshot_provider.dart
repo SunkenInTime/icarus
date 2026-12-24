@@ -83,7 +83,6 @@ final shownPageListeningProvider = StateProvider<LiveWatchState<String>>(
   (ref) => const NothingToWatch(),
 );
 
-/// The live watch of the open strategy's pages, their names and its header.
 final strategyListeningProvider = StateProvider<LiveWatchState<String>>(
   (ref) => const NothingToWatch(),
 );
@@ -560,6 +559,7 @@ final class ServerDrawSource implements EditorDrawSource {
   @override
   void incidentCleared() {
     _shellWatch.show(null);
+    _pageWatch.show(null);
     unawaited(refresh());
   }
 
@@ -658,6 +658,7 @@ final class ServerDrawSource implements EditorDrawSource {
       _host.draw(this, current.copyWith(clearActivePage: true));
     }
     if (pagePublicId == null) return null;
+    _watchShownPage();
 
     try {
       final page = fetched != null && fetched.page.publicId == pagePublicId
@@ -679,7 +680,6 @@ final class ServerDrawSource implements EditorDrawSource {
         error: error,
         stackTrace: stackTrace,
       );
-      _watchShownPage();
       return null;
     }
   }
@@ -847,7 +847,6 @@ final class ServerDrawSource implements EditorDrawSource {
 
   bool _heardShell(String strategyPublicId, RemoteStrategyShell shell) {
     if (ref.read(authProvider).hasActiveAuthIncident) return false;
-    // Late, not unheard: the watch answers again with the newer one.
     if (_holdsNewerShell(shell)) return true;
     final current = state.valueOrNull;
     _host.draw(
@@ -878,9 +877,6 @@ final class ServerDrawSource implements EditorDrawSource {
     _pageWatch.show(null);
   }
 
-  /// Watches the active page once the shell lists it, drawn or not: after a
-  /// read of it failed, the watch's first answer draws it. One drawn from the
-  /// server is watched though the shell doesn't list it yet.
   void _watchShownPage() {
     final pageId = _activePagePublicId;
     final snapshot = state.valueOrNull;
@@ -922,11 +918,12 @@ final class ServerDrawSource implements EditorDrawSource {
         ref.read(authProvider).hasActiveAuthIncident) {
       return false;
     }
-    // A read of the page still out is older than this answer.
-    _pageEpoch += 1;
+    _dropPageReadStillOut();
     _replacePage(page);
     return true;
   }
+
+  void _dropPageReadStillOut() => _pageEpoch += 1;
 
   void _watchSaid(String source, String what, Object? error) {
     if (error == null) {
@@ -939,8 +936,6 @@ final class ServerDrawSource implements EditorDrawSource {
   void _pageWatchAnswered(String pagePublicId, Object error) =>
       _needsUser(error, source: 'page_subscription');
 
-  /// Whether [error] is one only a sign-in or an update ends, which this
-  /// asks for.
   bool _needsUser(Object error, {required String source}) {
     if (_readsAsSignedIn && isConvexUnauthenticatedError(error)) {
       _host.signInNeeded(error, StackTrace.current,

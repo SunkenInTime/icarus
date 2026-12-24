@@ -12,6 +12,7 @@ import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/library_store/library_store_open.dart' show appCanRead;
 import 'package:icarus/library_store/live_results.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
+import 'package:icarus/collab/live_watch.dart';
 import 'package:icarus/collab/durable_cloud_media_outbox.dart';
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
@@ -1145,8 +1146,6 @@ void main() {
         final read = repository.pageReadGate = Completer<void>();
         repository.shells.add(_shell(['b'], revision: 2));
         await _settle();
-        repository.shells.add(_shell(['b'], revision: 3));
-        await _settle();
         teammateChanges(repository, 'b');
         await _settle();
         repository.pageSnapshots.remove('b');
@@ -1171,6 +1170,38 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 100));
 
         expect(imagesOnCanvas(container), contains('added-by-a-teammate'));
+      });
+
+      test(
+          'and leaves the chip, after the page answered during a sign-in '
+          'incident that then cleared', () async {
+        final repository = _Repository()
+          ..pageIds = ['a', 'b']
+          ..replaysOnWatch = true;
+        final container = await openOn(repository, 'a');
+        final auth =
+            container.read(authProvider.notifier) as _ReadyAuthProvider;
+        auth.startIncident();
+        teammateChanges(repository, 'a');
+        await _settle();
+        expect(container.read(shownPageListeningProvider),
+            isA<AnswersWithAnError<String>>());
+        auth.clearIncident();
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+
+        expect(imagesOnCanvas(container), contains('added-by-a-teammate'));
+        expect(container.read(shownPageListeningProvider),
+            isA<Listening<String>>());
+      });
+
+      test('and a teammate\'s new name for the strategy the title', () async {
+        final repository = _Repository()..pageIds = ['a', 'b'];
+        final container = await openOn(repository, 'a');
+        repository.shells
+            .add(_shell(['a', 'b'], revision: 2, name: 'Renamed'));
+        await _settle();
+
+        expect(container.read(strategyProvider).strategyName, 'Renamed');
       });
 
       test(
@@ -1212,7 +1243,6 @@ void main() {
       final repository = _Repository();
       final container = ProviderContainer(overrides: [
         convexStrategyRepositoryProvider.overrideWithValue(repository),
-        // Signed in, as on a device: the watch also tells the store.
         editorSubscriptionsProvider.overrideWith(
           (ref) => StampedSubscriptions(
             ref.watch(convexStrategyRepositoryProvider),
@@ -1476,11 +1506,12 @@ RemoteStrategyShell _shell(
   int revision = 1,
   String publicId = 'strategy',
   String role = 'owner',
+  String name = 'Strategy',
 }) =>
     RemoteStrategyShell(
       header: RemoteStrategyHeader(
         publicId: publicId,
-        name: 'Strategy',
+        name: name,
         mapData: 'ascent',
         revision: revision,
         createdAt: DateTime.utc(2026),
@@ -1601,10 +1632,8 @@ class _Repository extends ConvexStrategyRepository {
 
   var shells = StreamController<RemoteStrategyShell>.broadcast();
 
-  /// How many of the next shell watches fail to start.
   int failingShellWatches = 0;
 
-  /// Ends the shell watch open now. The next one gets a stream of its own.
   Future<void> endShellWatch() {
     final ending = shells;
     shells = StreamController<RemoteStrategyShell>.broadcast();
