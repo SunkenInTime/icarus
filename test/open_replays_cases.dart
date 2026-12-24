@@ -186,7 +186,6 @@ void main() {
     return container;
   }
 
-  /// Pumps until [event] holds, then long enough to show whatever came with it.
   Future<void> pumpUntil(WidgetTester tester, bool Function() event) async {
     Future<void> frame() async {
       await tester.pump(const Duration(milliseconds: 20));
@@ -206,13 +205,13 @@ void main() {
       );
       await frame();
     }
-    for (var i = 0; i < 50; i++) {
+    const framesForWhateverFollowed = 50;
+    for (var i = 0; i < framesForWhateverFollowed; i++) {
       await frame();
     }
   }
 
-  /// Drops files named after [contents]' keys, holding their values, and
-  /// waits for [until].
+  /// Drops files named after [contents]' keys, holding their values.
   Future<void> dropFiles(
     WidgetTester tester,
     Map<String, String> contents, {
