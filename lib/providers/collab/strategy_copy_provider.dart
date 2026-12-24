@@ -214,7 +214,13 @@ class StrategyCopyRefresher extends Notifier<void> {
   void _walkIfWanted() {
     if (!_walkWanted || _walking || _running) return;
     _walkWanted = false;
-    if (_openedNotRead case final opened?) keepOpenedStrategy(opened);
+    if (_openedNotRead case final opened?) {
+      if (_isOpen(opened)) {
+        keepOpenedStrategy(opened);
+      } else {
+        _openedNotRead = null;
+      }
+    }
     unawaited(refreshLibrary());
   }
 
@@ -262,7 +268,8 @@ class StrategyCopyRefresher extends Notifier<void> {
           break;
         }
         if (keeping == _Keeping.doneWithStrategy &&
-            _openedNotRead == strategyId) {
+            _openedNotRead == strategyId &&
+            !_queued.contains(strategyId)) {
           _openedNotRead = null;
         }
         if (_queue.isNotEmpty) await Future<void>.delayed(_backgroundPause);
@@ -322,6 +329,10 @@ class StrategyCopyRefresher extends Notifier<void> {
     }
   }
 
+  bool _isOpen(String strategyId) =>
+      ref.read(remoteEditorSnapshotProvider.notifier).activeStrategyPublicId ==
+      strategyId;
+
   Future<(RemoteFullStrategySnapshot, Future<StoreFill>)> _readWhole(
     String strategyId,
     CloudCopyScope scope,
@@ -333,10 +344,7 @@ class StrategyCopyRefresher extends Notifier<void> {
       return !scope.hasEnded &&
           now?.strategyId == strategyId &&
           now?.account == account &&
-          ref
-                  .read(remoteEditorSnapshotProvider.notifier)
-                  .activeStrategyPublicId ==
-              strategyId;
+          _isOpen(strategyId);
     }
 
     if (owned == null || account?.subject != scope.accountId || !storeOwns()) {

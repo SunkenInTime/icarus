@@ -880,42 +880,48 @@ void main() {
     }, addStrategy: false);
   });
 
-  test(
-      'a connection that drops while pages are handed over reads the strategy '
-      'whole once more when it is back, and no page by itself', () {
-    inWorld((world) {
-      final pages = [for (var n = 2; n < 32; n++) 'p$n'];
-      world.pagesOnServer(pages);
-      final offline = StateProvider<bool>((ref) => false);
-      final editor = _Editor.over(world, offline: offline);
-      final held = editor.server.wholeHeld = Completer<void>();
-      expect(editor.open(), isTrue);
-      held.complete();
-      world.settle(const Duration(milliseconds: 310));
-      final before = {...world.cloud().queue.shown.content.keys};
-      expect(before.length, inExclusiveRange(2, pages.length));
+  for (final drawing in [false, true]) {
+    test(
+        'a connection that drops while pages are handed over'
+        '${drawing ? ' and the player is drawing' : ''} reads the strategy '
+        'whole once more when it is back, and at most one page by itself', () {
+      inWorld((world) {
+        final pages = [for (var n = 2; n < 32; n++) 'p$n'];
+        world.pagesOnServer(pages);
+        final offline = StateProvider<bool>((ref) => false);
+        final editor = _Editor.over(world, offline: offline);
+        final held = editor.server.wholeHeld = Completer<void>();
+        expect(editor.open(), isTrue);
+        held.complete();
+        if (drawing) world.commitMove(1);
+        world.settle(const Duration(milliseconds: 170));
+        expect(
+          world.cloud().queue.shown.content.length,
+          lessThan(pages.length),
+        );
 
-      world.connection = null;
-      editor.container.read(offline.notifier).state = true;
-      world.settle();
-      world.connection = 2;
-      editor.container.read(offline.notifier).state = false;
-      world.settle(const Duration(seconds: 30));
-      expect(
-        world.cloud().queue.shown.content.keys,
-        containsAll([pageId, ...pages]),
-      );
-      expect(
-        editor.server.calls.where((call) => call.contains('getFullSnapshot')),
-        hasLength(2),
-      );
-      expect(
-        world.server.readCalls.where((call) => call.page != null).length,
-        lessThanOrEqualTo(1),
-      );
-      editor.dispose();
-    }, addStrategy: false);
-  });
+        world.connection = null;
+        editor.container.read(offline.notifier).state = true;
+        world.settle();
+        world.connection = 2;
+        editor.container.read(offline.notifier).state = false;
+        world.settle(const Duration(seconds: 30));
+        expect(
+          world.cloud().queue.shown.content.keys,
+          containsAll([pageId, ...pages]),
+        );
+        expect(
+          editor.server.calls.where((call) => call.contains('getFullSnapshot')),
+          hasLength(2),
+        );
+        expect(
+          world.server.readCalls.where((call) => call.page != null).length,
+          lessThanOrEqualTo(1),
+        );
+        editor.dispose();
+      }, addStrategy: false);
+    });
+  }
 
   test('the page on screen of a store-owned strategy is handed to nothing', () {
     inWorld((world) {

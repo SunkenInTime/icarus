@@ -4,7 +4,8 @@ import 'package:icarus/library_store/call_governor.dart';
 import 'package:icarus/library_store/live_results.dart';
 import 'package:icarus_library/icarus_library.dart';
 
-const _betweenPages = Duration(milliseconds: 25);
+const _lookAgainAfter = Duration(milliseconds: 25);
+const _longestTake = Duration(seconds: 5);
 
 enum StoreFill { ended, connectionLost }
 
@@ -19,16 +20,17 @@ Future<StoreFill> handMissingPagesToStore(
 }) async {
   final readOn = connection();
   final strategyId = full.header.publicId;
-  final held = switch (await store.readStrategy(strategyId)) {
-    Found(value: StrategyContent(sync: final CloudStrategy cloud)) => {
-        ...cloud.queue.shown.pages.keys
-      }.difference(cloud.queue.shown.pagesToRead),
-    _ => const <String>{},
-  };
+  Future<bool> holds(String pageId) async =>
+      switch (await store.readStrategy(strategyId)) {
+        Found(value: StrategyContent(sync: final CloudStrategy cloud)) =>
+          cloud.queue.shown.pages.containsKey(pageId) &&
+              !cloud.queue.shown.pagesToRead.contains(pageId),
+        _ => false,
+      };
+
   for (final page in full.pages) {
     final pageId = page.page.publicId;
-    if (held.contains(pageId)) continue;
-    await Future<void>.delayed(_betweenPages);
+    if (await holds(pageId)) continue;
     if (!stillWanted()) return StoreFill.ended;
     if (readOn == null || connection() != readOn) {
       return StoreFill.connectionLost;
@@ -43,6 +45,13 @@ Future<StoreFill> handMissingPagesToStore(
         LivePageAnswer(_pageOf(full, page), pagePublicId: pageId, point: point),
       )
       ..liveClosed(strategyId, subject);
+    final looks = _longestTake.inMilliseconds ~/ _lookAgainAfter.inMilliseconds;
+    for (var look = 0; look < looks; look++) {
+      await Future<void>.delayed(_lookAgainAfter);
+      if (await holds(pageId)) break;
+      if (!stillWanted()) return StoreFill.ended;
+      if (connection() != readOn) return StoreFill.connectionLost;
+    }
   }
   return StoreFill.ended;
 }
