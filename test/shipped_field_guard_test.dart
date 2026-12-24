@@ -4,12 +4,14 @@ import 'dart:io';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/cloud_lineup_rows.dart';
+import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/drawing_element.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/utilities.dart';
 import 'package:icarus/providers/drawing_provider.dart';
 import 'package:icarus/providers/strategy_page.dart';
+import 'package:icarus/strategy/cloud_element_decoding.dart';
 import 'package:icarus/strategy/cloud_page_rows.dart';
 import 'package:icarus_library/icarus_library.dart'
     show ElementKind, laterField;
@@ -115,6 +117,31 @@ List<Object> _itemsWithEveryLaterField() => [
       ),
     ];
 
+List<Object> _itemsOf(List<StrategyPage> pages) => [
+      for (final page in pages) ...[
+        ...page.agentData,
+        ...page.abilityData,
+        ...page.drawingData,
+        ...page.textData,
+        ...page.imageData,
+        ...page.utilityData,
+      ],
+      ..._itemsWithEveryLaterField(),
+    ];
+
+Object? _awayFromDefaults(Object? json) => switch (json) {
+      final bool on => !on,
+      final num number => number + 1,
+      final List<dynamic> list => [
+          for (final item in list) _awayFromDefaults(item),
+        ],
+      final Map<dynamic, dynamic> map => <String, dynamic>{
+          for (final MapEntry(:key, :value) in map.entries)
+            '$key': key == 'data' ? value : _awayFromDefaults(value),
+        },
+      _ => json,
+    };
+
 String _top(String keyPath) => keyPath.split(RegExp(r'[.\[]')).first;
 
 typedef _Samples = ({
@@ -129,17 +156,7 @@ Future<_Samples> _samples() async {
   void add(Map<String, Set<String>> into, String kind, Object? json) =>
       into.putIfAbsent(kind, () => {}).addAll(_paths(_json(json)));
 
-  for (final item in [
-    for (final page in pages) ...[
-      ...page.agentData,
-      ...page.abilityData,
-      ...page.drawingData,
-      ...page.textData,
-      ...page.imageData,
-      ...page.utilityData,
-    ],
-    ..._itemsWithEveryLaterField(),
-  ]) {
+  for (final item in _itemsOf(pages)) {
     final envelope = localEnvelopeOf(item);
     final kind = 'element/${envelope.kind.name}';
     add(written, kind, envelope.payload);
@@ -377,5 +394,36 @@ $_regenerate""",
           '_itemsWithEveryLaterField a value for any key it writes only '
           'when set, so the checks above see it.',
     );
+  });
+
+  test(
+      'an item copied from its last read keeps every field, or the next live '
+      'answer would put that field back to its default for everyone', () async {
+    for (final item in _itemsOf(await _fixturePages())) {
+      final envelope = localEnvelopeOf(item);
+      final kind = envelope.kind.name;
+      final written = _json(envelope.payload);
+      for (final data in [
+        written,
+        _awayFromDefaults(written) as Map<String, dynamic>,
+      ]) {
+        final decoded = readCloudElement(kind, data) as DrawnCloudElement;
+        final copied = readForCanvas(RemoteElement(
+          publicId: envelope.publicId,
+          strategyPublicId: 'guard',
+          pagePublicId: 'guard',
+          elementType: kind,
+          payload: {'kind': kind, 'data': data},
+          sortIndex: 0,
+          revision: 1,
+          deleted: false,
+        )) as DrawnCloudElement;
+        expect(
+          _json(localEnvelopeOf(copied.item).payload),
+          _json(localEnvelopeOf(decoded.item).payload),
+          reason: 'copying ${item.runtimeType}',
+        );
+      }
+    }
   });
 }

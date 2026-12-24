@@ -24,6 +24,7 @@ import '../share_redemption_mapping_cases.dart' as c_20;
 import '../upload_image_dialog_cases.dart' as c_21;
 import '../web_editor_reload_cases.dart' as c_22;
 import '../web_media_bytes_upload_cases.dart' as c_23;
+import '../cloud_page_reread_cases.dart' as c_24;
 
 void main() {
   suiteGroup('auth_callback_uri', c_0.main);
@@ -50,4 +51,5 @@ void main() {
   suiteGroup('upload_image_dialog', c_21.main);
   suiteGroup('web_editor_reload', c_22.main);
   suiteGroup('web_media_bytes_upload', c_23.main);
+  suiteGroup('cloud_page_reread', c_24.main);
 }

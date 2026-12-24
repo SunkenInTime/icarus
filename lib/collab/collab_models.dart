@@ -159,14 +159,12 @@ Map<String, dynamic> _normalizeCloudPayloadData(Map<String, dynamic> data) {
 
 Map<String, dynamic> cloudPayloadData(Object? payload) {
   if (payload is Map<String, dynamic>) {
-    final data = payload['data'];
-    if (data is Map<String, dynamic>) {
-      return _normalizeCloudPayloadData(data);
-    }
-    if (data is Map) {
-      return _normalizeCloudPayloadData(Map<String, dynamic>.from(data));
-    }
-    return _normalizeCloudPayloadData(payload);
+    return switch (payload['data']) {
+      final Map<String, dynamic> data => data,
+      final Map data =>
+        _normalizeCloudPayloadData(Map<String, dynamic>.from(data)),
+      _ => payload,
+    };
   }
   if (payload is Map) {
     return cloudPayloadData(Map<String, dynamic>.from(payload));

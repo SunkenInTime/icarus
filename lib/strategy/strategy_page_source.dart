@@ -483,13 +483,7 @@ class CloudStrategyPageSource {
 
     final canvas = _readElements(snapshot, [
       for (final element in elements)
-        if (!element.deleted)
-          ProjectedPageElement(
-            publicId: element.publicId,
-            elementType: element.elementType,
-            payload: element.payload,
-            sortIndex: element.sortIndex,
-          ),
+        if (!element.deleted) element,
     ]);
 
     final cloudLineups = lineUpGraphFromCloudRows([
@@ -539,12 +533,11 @@ class CloudStrategyPageSource {
 
   _CanvasElements _readElements(
     RemoteEditorSnapshot snapshot,
-    Iterable<ProjectedPageElement> rows,
+    Iterable<RemoteElement> rows,
   ) {
     final canvas = _CanvasElements();
     for (final row in rows) {
-      final reading =
-          readCloudElement(row.elementType, cloudPayloadData(row.payload));
+      final reading = readForCanvas(row);
       switch (reading) {
         case DrawnCloudElement(item: final PlacedAgentNode agent):
           canvas.agents.add(agent);
