@@ -211,10 +211,7 @@ class VideoExporter {
 
       final firstView = _stillView(pages.first);
       firstView.hydrateProviders(offscreenContainer);
-      await renderer.prepare(
-        firstView,
-        settleDuration: const Duration(milliseconds: 800),
-      );
+      await renderer.prepareUntilQuiet(firstView);
       _checkCaptions(pages.first);
 
       for (var i = 0; i < pages.length; i++) {
@@ -238,10 +235,7 @@ class VideoExporter {
         );
         final nextView = _stillView(nextPage);
         nextView.hydrateProviders(offscreenContainer);
-        await renderer.prepare(
-          nextView,
-          settleDuration: const Duration(milliseconds: 120),
-        );
+        await renderer.prepareUntilQuiet(nextView);
         _checkCaptions(nextPage);
         for (var f = 1; f <= transitionFrames; f++) {
           final progress = f / transitionFrames;

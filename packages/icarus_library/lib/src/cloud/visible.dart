@@ -164,6 +164,18 @@ List<ConfirmedTrashedPage> trashOffered(
   ];
 }
 
+bool _movedOnByAQueuedOp(
+  CloudQueue queue,
+  StrategyRows rows,
+  LandedWork work,
+) => entriesOnRows(queue, [targetOf(work.op)]).any(
+  (entry) => switch (entry.scope) {
+    Moving(:final to) =>
+      rows.page(to) is LivePage && _drawn(queue, rows, entry),
+    _ => false,
+  },
+);
+
 StrategyRowSet visibleOver(
   StrategyRowSet base,
   CloudQueue queue,
@@ -212,7 +224,8 @@ StrategyRowSet visibleOver(
     if ((_visiblePage(work.op, pages) ||
             _leaves(rows, work.op, pages) ||
             followed.contains(targetOf(work.op))) &&
-        !work.shownWithoutSinceAnswer &&
+        (!leftItsPage(queue.landed, work) ||
+            _movedOnByAQueuedOp(queue, rows, work)) &&
         !_putBackWithoutItsItem(queue, rows, work.op) &&
         _ofTheRowsLife(rows, work.op, work.life)) {
       rows = _bornInLandedLife(

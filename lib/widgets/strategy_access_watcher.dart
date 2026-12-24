@@ -4,7 +4,6 @@ import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/library_store/library_store_open.dart';
-import 'package:icarus/library_store/store_pictures.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/cloud_sync_status_provider.dart'
     show storeHeldFromServerProvider;
@@ -17,6 +16,7 @@ import 'package:icarus/strategy/store_choices.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_source.dart'
     show storeOwnedProvider;
+import 'package:icarus/widgets/kept_uploads_notice.dart';
 import 'package:icarus_library/icarus_library.dart' show Account, LibraryStore;
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -206,18 +206,12 @@ class _StrategyAccessWatcherState extends ConsumerState<StrategyAccessWatcher> {
         break;
     }
     if (!mounted) return _AfterDiscard.leave;
-    final kept = {
-      for (final job in ref.read(cloudMediaUploadQueueProvider).jobs)
-        if (job.accountId == accountId && job.strategyPublicId == strategyId)
-          job.assetPublicId,
-    };
-    final inUse = store != null &&
-        (await picturesHeld(store, strategyId, kept)).held.containsAll(kept);
-    Settings.showToast(
-      message: inUse
-          ? l10n.strategyAccessDiscardImagesInUse(kept.length)
-          : l10n.strategyAccessDiscardImagesKept(kept.length),
-      backgroundColor: Settings.tacticalVioletTheme.primary,
+    await tellUploadsKept(
+      ProviderScope.containerOf(context, listen: false),
+      l10n,
+      store,
+      strategyId: strategyId,
+      accountId: accountId,
     );
     return _AfterDiscard.leave;
   }
