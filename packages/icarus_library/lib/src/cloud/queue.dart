@@ -1101,6 +1101,7 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
   if (base is StrategyGone) {
     edit.strategy = edit.strategy.copyWith(presence: Presence.gone);
     edit.shown = edit.shown.taken(base, arrival: arrival).shown;
+    edit.change.everything = true;
     return edit.done();
   }
   final before = edit.shown;
@@ -1154,7 +1155,7 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
   }
   _settleLanded(edit, before);
   switch (base) {
-    case HeaderRead():
+    case HeaderRead() || StrategyGone():
       edit.change.everything = true;
     case PageRead(:final page, :final elements, :final lineupGroups):
       final carried = [
@@ -1172,8 +1173,6 @@ Step _arrived(_Edit edit, ArrivedBase base, Arrival arrival) {
     case PageGone(:final pagePublicId):
       edit.change.pages.add(pagePublicId);
       edit.change.targets.addAll(_shownOn(before, pagePublicId));
-    case StrategyGone():
-      break;
   }
   return edit.done();
 }
