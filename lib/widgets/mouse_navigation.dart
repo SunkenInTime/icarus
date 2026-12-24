@@ -144,6 +144,8 @@ class _PostLocation extends _NavLocation {
   int get hashCode => Object.hash(_PostLocation, postPublicId);
 }
 
+enum _LinkWait { goes, goesSignedOut, givesWay }
+
 /// Makes the mouse side buttons (back/forward) walk the user's browsing
 /// history, browser-style: folders visited in the library and strategies
 /// opened. Back from an open strategy returns to the library (respecting the
@@ -164,6 +166,7 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
   final List<_NavLocation> _forwardStack = [];
   _NavLocation _currentLocation = const _FolderLocation(null);
   bool _isNavigating = false;
+  int _newestLink = 0;
 
   ProviderSubscription<String?>? _folderSub;
   ProviderSubscription<StrategyState>? _strategySub;
@@ -186,7 +189,9 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
     _sharedStrategySub = ref.listenManual(
       sharedStrategyToOpenProvider,
       (_, strategyPublicId) {
-        if (strategyPublicId != null) unawaited(_openSharedStrategy());
+        if (strategyPublicId == null) return;
+        ref.read(sharedStrategyToOpenProvider.notifier).state = null;
+        unawaited(_openSharedStrategy(strategyPublicId));
       },
     );
     _communityPostSub = ref.listenManual(
@@ -206,7 +211,8 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
     );
   }
 
-  Future<void> _openSharedStrategy() async {
+  Future<_LinkWait> _waitToOpenLink() async {
+    final link = ++_newestLink;
     String? account;
     var waitedForSignOut = false;
     var toldWhy = false;
@@ -230,17 +236,20 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
         break;
       }
       await over;
-      if (!mounted) return;
+      if (!mounted || link != _newestLink) return _LinkWait.givesWay;
     }
-    final strategyPublicId = ref.read(sharedStrategyToOpenProvider);
-    if (strategyPublicId == null) return;
-    ref.read(sharedStrategyToOpenProvider.notifier).state = null;
-    final readsThroughLink =
-        ref.read(shareLinkViewProvider)?.strategyPublicId == strategyPublicId;
     final signedOutMeanwhile =
         waitedForSignOut && !ref.read(isCloudWorkspaceAvailableProvider) ||
             account != null && ref.read(authProvider).user?.id != account;
-    if (signedOutMeanwhile && !readsThroughLink) return;
+    return signedOutMeanwhile ? _LinkWait.goesSignedOut : _LinkWait.goes;
+  }
+
+  Future<void> _openSharedStrategy(String strategyPublicId) async {
+    final wait = await _waitToOpenLink();
+    if (!mounted || wait == _LinkWait.givesWay) return;
+    final readsThroughLink =
+        ref.read(shareLinkViewProvider)?.strategyPublicId == strategyPublicId;
+    if (wait == _LinkWait.goesSignedOut && !readsThroughLink) return;
     await _navigateTo(
       _StrategyLocation(strategyPublicId, StrategySource.cloud),
     );
@@ -261,6 +270,11 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
   /// Opens the post a link names over the Community tab. False when it
   /// didn't open: the user stayed where they were, or the post is gone.
   Future<bool> _openCommunityPostLink(PostToOpen request) async {
+    if (request is PostLinkArrived &&
+        await _waitToOpenLink() == _LinkWait.givesWay) {
+      return false;
+    }
+    if (!mounted) return false;
     final postPublicId = request.postPublicId;
     final strategies = ref.read(strategyProvider.notifier);
     final navigator = appNavigatorKey.currentState;
