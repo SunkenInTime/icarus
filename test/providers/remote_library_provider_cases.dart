@@ -12,6 +12,7 @@ import 'package:icarus/const/maps.dart';
 import 'package:icarus/domain/folder.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/remote_library_provider.dart';
+import 'package:icarus/providers/library_workspace_provider.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
@@ -262,7 +263,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     expect(providerErrors.whereType<AssertionError>(), isEmpty);
-    expect(auth.unauthenticatedReports, 1);
+    expect(auth.unauthenticatedReports, 0);
     expect(container.read(cloudStrategiesProvider).valueOrNull, isEmpty);
   });
 
@@ -291,6 +292,43 @@ void main() {
         container.invalidate(provider);
         container.read(provider);
         container.invalidate(provider);
+        await Future<void>.delayed(Duration.zero);
+
+        subscription.close();
+        container.dispose();
+      }, (error, _) => errors.add(error));
+
+      expect(errors, isEmpty);
+    });
+
+    test('a refusal that arrives after the $name is rebuilt raises nothing',
+        () async {
+      final repository = _StrategyStreamRepository();
+      final errors = <Object>[];
+      await runZonedGuarded(() async {
+        final container = ProviderContainer(
+          overrides: [
+            authProvider.overrideWith(_ReadyAuthProvider.new),
+            convexStrategyRepositoryProvider.overrideWithValue(repository),
+          ],
+        );
+        container
+            .read(cloudLibrarySectionProvider.notifier)
+            .select(CloudLibrarySection.sharedWithMe);
+        final subscription = container.listen(provider, (_, __) {});
+        await Future<void>.delayed(Duration.zero);
+
+        container.invalidate(provider);
+        container.read(provider);
+        for (final list in [repository.folders, repository.strategies]) {
+          list.addError(
+            const ConvexFunctionException(
+              code: ConvexErrorCode.forbidden,
+              rawCode: 'FORBIDDEN',
+              message: 'Forbidden',
+            ),
+          );
+        }
         await Future<void>.delayed(Duration.zero);
 
         subscription.close();
@@ -350,6 +388,15 @@ class _StrategyStreamRepository extends ConvexStrategyRepository {
         super(IcarusConvexApi(_RecordingTransport()));
 
   final StreamController<List<CloudStrategyEntry>> strategies;
+  final folders =
+      StreamController<List<CloudFolderEntry>>.broadcast(sync: true);
+
+  @override
+  Stream<List<CloudFolderEntry>> watchAllFolders() => folders.stream;
+
+  @override
+  Stream<List<CloudStrategyEntry>> watchSharedStrategies() =>
+      strategies.stream;
 
   @override
   Stream<List<CloudStrategyEntry>> watchStrategiesForFolder(
