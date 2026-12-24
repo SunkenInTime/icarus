@@ -12,6 +12,9 @@ import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/providers/interaction_state_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/pen_provider.dart';
+import 'package:icarus/providers/strategy_page_session_provider.dart';
+import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/strategy/open_seen.dart';
 import 'package:icarus/widgets/cursor_circle.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -107,6 +110,18 @@ class InteractivePainter extends ConsumerStatefulWidget {
 
 class _InteractivePainterState extends ConsumerState<InteractivePainter> {
   Size? _previousSize;
+  PageSeen? _pressedOn;
+
+  PageSeen get _onScreen =>
+      ref.read(strategyProvider.notifier).pageAskedOnNow();
+
+  void _eraseAt(Offset position) {
+    ref.read(visualPositionProvider.notifier).state = position;
+    if (!(_pressedOn?.isNow(_onScreen) ?? false)) return;
+    ref
+        .read(drawingProvider.notifier)
+        .onErase(CoordinateSystem.instance.screenToCoordinate(position));
+  }
 
   @override
   void initState() {
@@ -116,6 +131,10 @@ class _InteractivePainterState extends ConsumerState<InteractivePainter> {
   @override
   Widget build(BuildContext context) {
     CoordinateSystem coordinateSystem = CoordinateSystem.instance;
+    ref.listen(
+      strategyPageSessionProvider.select((session) => session.activePageId),
+      (_, __) => _pressedOn = null,
+    );
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // During screenshots we already rebuild paths explicitly; avoid racing with capture
@@ -165,19 +184,13 @@ class _InteractivePainterState extends ConsumerState<InteractivePainter> {
                 event.localPosition;
           },
           child: GestureDetector(
+            onPanDown: (_) => _pressedOn = _onScreen,
             onPanStart: (details) {
               switch (currentInteractionState) {
                 case InteractionState.drawing:
                   startPenStroke(ref, details.localPosition);
                 case InteractionState.erasing:
-                  final normalizedPosition = CoordinateSystem.instance
-                      .screenToCoordinate(details.localPosition);
-                  ref
-                      .read(drawingProvider.notifier)
-                      .onErase(normalizedPosition);
-
-                  ref.read(visualPositionProvider.notifier).state =
-                      details.localPosition;
+                  _eraseAt(details.localPosition);
                 default:
               }
             },
@@ -186,14 +199,7 @@ class _InteractivePainterState extends ConsumerState<InteractivePainter> {
                 case InteractionState.drawing:
                   updatePenStroke(ref, details.localPosition);
                 case InteractionState.erasing:
-                  final normalizedPosition = CoordinateSystem.instance
-                      .screenToCoordinate(details.localPosition);
-                  ref
-                      .read(drawingProvider.notifier)
-                      .onErase(normalizedPosition);
-
-                  ref.read(visualPositionProvider.notifier).state =
-                      details.localPosition;
+                  _eraseAt(details.localPosition);
                 default:
               }
             },

@@ -14,6 +14,8 @@ import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/drawing_provider.dart';
 import 'package:icarus/providers/editor_operation_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
+import 'package:icarus/providers/strategy_provider.dart';
+import 'package:icarus/strategy/open_seen.dart';
 import 'package:icarus/providers/utility_provider.dart';
 import 'package:icarus/widgets/drawing_painter.dart';
 import 'package:icarus/widgets/editor_operation_scope.dart';
@@ -75,9 +77,13 @@ class _TouchCanvasState extends ConsumerState<TouchCanvas> {
   bool get _moving => _moveTarget != null;
   Offset _slop = Offset.zero;
   late bool _startedOnAttack;
+  late PageSeen _pressedOn;
   late TouchTool _tool;
   TouchPlacement? _placement;
+  PageSeen get _onScreen =>
+      ref.read(strategyProvider.notifier).pageAskedOnNow();
   bool get _changed =>
+      !_pressedOn.isNow(_onScreen) ||
       _startedOnAttack != _attack ||
       _tool != widget.input.tool ||
       _placement != widget.input.placement;
@@ -223,6 +229,7 @@ class _TouchCanvasState extends ConsumerState<TouchCanvas> {
     _hit = null;
     _moveTarget = null;
     _startedOnAttack = _attack;
+    _pressedOn = _onScreen;
     _tool = widget.input.tool;
     _placement = widget.input.placement;
     if (_navigating ||
