@@ -44,7 +44,12 @@ void main() {
         .byWidgetPredicate(
             (widget) => '${widget.key}'.contains('create-strategy-map-'))
         .first);
-    await settleWithDisk(tester);
+    await settleWithDisk(
+      tester,
+      until: () =>
+          container.read(strategyProvider).strategyId != null &&
+          !strategies.isOpening,
+    );
 
     final made =
         storedStrategies.keys.where((id) => !before.contains(id)).toList();

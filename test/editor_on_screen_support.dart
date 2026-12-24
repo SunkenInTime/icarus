@@ -79,31 +79,36 @@ Future<List<MethodCall>> pumpLibraryWithEditors(
   return windowCalls;
 }
 
-Future<void> _aTurnWithDisk(WidgetTester tester) async {
-  await tester.runAsync(
-    () => Future<void>.delayed(const Duration(milliseconds: 20)),
-  );
-  await tester.pump(const Duration(milliseconds: 50));
-}
-
-Future<void> settleWithDisk(WidgetTester tester) async {
+Future<void> settleWithDisk(
+  WidgetTester tester, {
+  bool Function()? until,
+}) async {
   for (var turn = 0; turn < 20; turn++) {
-    await _aTurnWithDisk(tester);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump(const Duration(milliseconds: 50));
   }
+  if (until == null) return;
+  for (var turn = 0; turn < 1500; turn++) {
+    if (until()) return;
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  expect(until(), isTrue, reason: 'Timed out waiting for editor state');
 }
 
 Future<void> settleUntilOpen(
   WidgetTester tester,
   ProviderContainer container,
   String strategyId,
-) async {
-  await settleWithDisk(tester);
-  for (var turn = 0;
-      turn < 1500 && container.read(strategyProvider).strategyId != strategyId;
-      turn++) {
-    await _aTurnWithDisk(tester);
-  }
-}
+) =>
+    settleWithDisk(
+      tester,
+      until: () =>
+          container.read(strategyProvider).strategyId == strategyId &&
+          !container.read(strategyProvider.notifier).isOpening,
+    );
 
 Future<void> leaveEditors(
   WidgetTester tester,
