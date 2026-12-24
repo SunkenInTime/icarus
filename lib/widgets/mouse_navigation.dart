@@ -23,6 +23,7 @@ import 'package:icarus/providers/interaction_state_provider.dart';
 import 'package:icarus/providers/library_navigation_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/providers/share_link_provider.dart';
+import 'package:icarus/providers/signing_out_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/services/unsaved_strategy_guard.dart';
@@ -175,11 +176,7 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
     _sharedStrategySub = ref.listenManual(
       sharedStrategyToOpenProvider,
       (_, strategyPublicId) {
-        if (strategyPublicId == null) return;
-        ref.read(sharedStrategyToOpenProvider.notifier).state = null;
-        unawaited(_navigateTo(
-          _StrategyLocation(strategyPublicId, StrategySource.cloud),
-        ));
+        if (strategyPublicId != null) unawaited(_openSharedStrategy());
       },
     );
     _communityPostSub = ref.listenManual(
@@ -196,6 +193,25 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
         }
       },
       fireImmediately: true,
+    );
+  }
+
+  Future<void> _openSharedStrategy() async {
+    final arrivedDuringSignOut = ref.read(signingOutProvider);
+    if (arrivedDuringSignOut) await ref.read(signingOutProvider.notifier).over;
+    if (!mounted) return;
+    final strategyPublicId = ref.read(sharedStrategyToOpenProvider);
+    if (strategyPublicId == null) return;
+    ref.read(sharedStrategyToOpenProvider.notifier).state = null;
+    final readsThroughLink =
+        ref.read(shareLinkViewProvider)?.strategyPublicId == strategyPublicId;
+    if (arrivedDuringSignOut &&
+        !ref.read(isCloudWorkspaceAvailableProvider) &&
+        !readsThroughLink) {
+      return;
+    }
+    await _navigateTo(
+      _StrategyLocation(strategyPublicId, StrategySource.cloud),
     );
   }
 
@@ -257,6 +273,10 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
         backgroundColor: Settings.tacticalVioletTheme.secondary,
       );
       return false;
+    }
+    if (ref.read(signingOutProvider)) {
+      await ref.read(signingOutProvider.notifier).over;
+      if (!mounted) return false;
     }
     // A strategy opened during the waits above: a tap gives way to it, and a
     // link from outside leaves it the same way, asking first about its work.

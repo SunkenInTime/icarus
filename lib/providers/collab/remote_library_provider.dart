@@ -73,6 +73,32 @@ void _reportCopyWriteFailure(Object error, StackTrace stackTrace) {
   );
 }
 
+Stream<List<T>> _untilFirstError<T>(
+  Stream<List<T>> list, {
+  required void Function(List<T> entries) onAnswer,
+  required List<T>? Function(Object error, StackTrace stackTrace) onError,
+}) =>
+    Stream.multi((shown) {
+      final listening = list.listen(
+        (entries) {
+          onAnswer(entries);
+          shown.add(entries);
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          final instead = onError(error, stackTrace);
+          if (instead == null) {
+            shown.addError(error, stackTrace);
+          } else {
+            shown.add(instead);
+          }
+          shown.close();
+        },
+        onDone: shown.close,
+        cancelOnError: true,
+      );
+      shown.onCancel = listening.cancel;
+    });
+
 final cloudFolderTreeProvider =
     StreamProvider.autoDispose<List<CloudFolderEntry>>((ref) {
   final isCloud = ref.watch(isCloudCollabEnabledProvider);
@@ -102,16 +128,10 @@ final cloudFolderTreeProvider =
             matchedAt: matchedAt,
           ),
         );
-  // Everything that reads ref runs above, while the provider builds. The
-  // body below starts a microtask later, when the provider may already
-  // have been rebuilt or disposed, so it must not touch ref.
-  return () async* {
-    try {
-      await for (final folders in repo.watchAllFolders()) {
-        copy?.answer(folders);
-        yield folders;
-      }
-    } catch (error, stackTrace) {
+  return _untilFirstError(
+    repo.watchAllFolders(),
+    onAnswer: (folders) => copy?.answer(folders),
+    onError: (error, stackTrace) {
       if (isConvexUnauthenticatedError(error)) {
         unawaited(
           authNotifier.reportConvexUnauthenticated(
@@ -120,8 +140,7 @@ final cloudFolderTreeProvider =
             stackTrace: stackTrace,
           ),
         );
-        yield const <CloudFolderEntry>[];
-        return;
+        return const <CloudFolderEntry>[];
       }
       AppErrorReporter.reportWarning(
         'Reading the cloud library folders failed.',
@@ -129,9 +148,9 @@ final cloudFolderTreeProvider =
         error: error,
         stackTrace: stackTrace,
       );
-      rethrow;
-    }
-  }();
+      return null;
+    },
+  );
 });
 
 final cloudAllFoldersProvider = cloudFolderTreeProvider;
@@ -211,25 +230,17 @@ final cloudStrategiesProvider =
             matchedAt: matchedAt,
           ),
         );
-  // Everything that reads ref runs above, while the provider builds. The
-  // body below starts a microtask later, when the provider may already
-  // have been rebuilt or disposed, so it must not touch ref.
-  return () async* {
-    try {
-      final stream = listing.shared
-          ? (folderId == null
-              ? repo.watchSharedStrategies()
-              : repo.watchStrategiesForFolder(folderId, scope: 'shared'))
-          : repo.watchStrategiesForFolder(folderId, scope: 'owned');
-      await for (final strategies in stream) {
-        copy?.answer(strategies);
-        yield strategies;
-      }
-    } catch (error, stackTrace) {
+  return _untilFirstError(
+    listing.shared
+        ? (folderId == null
+            ? repo.watchSharedStrategies()
+            : repo.watchStrategiesForFolder(folderId, scope: 'shared'))
+        : repo.watchStrategiesForFolder(folderId, scope: 'owned'),
+    onAnswer: (strategies) => copy?.answer(strategies),
+    onError: (error, stackTrace) {
       if (!listing.shared && _isInvalidFolderError(error)) {
         folderNotifier.updateWorkspaceFolderId(LibraryWorkspace.cloud, null);
-        yield const <CloudStrategyEntry>[];
-        return;
+        return const <CloudStrategyEntry>[];
       }
       if (isConvexUnauthenticatedError(error)) {
         unawaited(
@@ -239,8 +250,7 @@ final cloudStrategiesProvider =
             stackTrace: stackTrace,
           ),
         );
-        yield const <CloudStrategyEntry>[];
-        return;
+        return const <CloudStrategyEntry>[];
       }
       AppErrorReporter.reportWarning(
         'Reading the cloud library strategies failed.',
@@ -248,9 +258,9 @@ final cloudStrategiesProvider =
         error: error,
         stackTrace: stackTrace,
       );
-      rethrow;
-    }
-  }();
+      return null;
+    },
+  );
 });
 
 /// When the cloud half the library shows from this computer's copy last

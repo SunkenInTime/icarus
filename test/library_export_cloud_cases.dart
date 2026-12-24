@@ -1034,6 +1034,7 @@ class _CloudRepository extends Fake implements ConvexStrategyRepository {
         strategyCount: 1,
         mapPeeks: const <MapValue>[],
         agentTypes: const <AgentType>[],
+        newestEditAt: null,
       );
 
   static CloudStrategyEntry _strategyEntry(

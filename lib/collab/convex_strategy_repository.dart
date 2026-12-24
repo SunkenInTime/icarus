@@ -145,16 +145,14 @@ class ConvexStrategyRepository {
     );
   }
 
-  Stream<List<CloudFolderEntry>> watchAllFolders() {
-    return _api.folders
-        .listTree(
-          scope: const ConvexOptional.present(FoldersListTreeArgsScope.all),
-        )
-        .watch()
-        .map(
-          (folders) => folders.map(_folderEntry).toList(growable: false),
-        );
-  }
+  ConvexQuery<List<FoldersListTreeResultItem>> _listTree(String scope) =>
+      _api.folders.listTree(
+        scope: ConvexOptional.present(_folderScope(scope)),
+        includeNewestEditAt: const ConvexOptional.present(true),
+      );
+
+  Stream<List<CloudFolderEntry>> watchAllFolders() =>
+      _listTree('all').watch().map(_folderEntries);
 
   Stream<List<CloudStrategyEntry>> watchStrategiesForFolder(
     String? folderPublicId, {
@@ -170,12 +168,8 @@ class ConvexStrategyRepository {
         .map(_listedStrategyEntries);
   }
 
-  Future<List<CloudFolderEntry>> fetchFolders({String scope = 'owned'}) async {
-    final folders = await _api.folders
-        .listTree(scope: ConvexOptional.present(_folderScope(scope)))
-        .fetch();
-    return folders.map(_folderEntry).toList(growable: false);
-  }
+  Future<List<CloudFolderEntry>> fetchFolders({String scope = 'owned'}) async =>
+      _folderEntries(await _listTree(scope).fetch());
 
   /// Where every folder and strategy of the caller's own library sits, read
   /// by the server in one transaction. Null is the top level.
@@ -1632,6 +1626,9 @@ bool isMissingImageUploadIntentError(Object error) =>
     error is ConvexFunctionException &&
     error.code == ConvexErrorCode.uploadIntentNotFound;
 
+List<CloudFolderEntry> _folderEntries(List<FoldersListTreeResultItem> tree) =>
+    tree.map(_folderEntry).toList(growable: false);
+
 CloudFolderEntry _folderEntry(FoldersListTreeResultItem folder) {
   return (
     folder: Folder(
@@ -1658,6 +1655,9 @@ CloudFolderEntry _folderEntry(FoldersListTreeResultItem folder) {
       for (final name in folder.agentTypes)
         if (_agentTypeOrNull(name) case final type?) type,
     ],
+    newestEditAt: folder.newestEditAt.isPresent
+        ? _dateTime(folder.newestEditAt.value)
+        : null,
   );
 }
 
@@ -1802,7 +1802,7 @@ RemotePageSnapshot _pageSnapshot(
     assetsById: {for (final asset in assets) asset.publicId: asset},
     fromCopy: fromCopy,
     copiedAt: copiedAt,
-    serverAnswer: fromCopy ? null : result.encode('pageSnapshot'),
+    serverAnswer: fromCopy ? null : encodedPage(result),
   );
 }
 
