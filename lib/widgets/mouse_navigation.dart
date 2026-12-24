@@ -197,17 +197,17 @@ class _MouseNavigationState extends ConsumerState<MouseNavigation> {
   }
 
   Future<void> _openSharedStrategy() async {
-    // A link followed while the account signs out waits for that to end.
-    final waited = ref.read(signingOutProvider);
-    if (waited) await ref.read(signingOutProvider.notifier).over;
+    final arrivedDuringSignOut = ref.read(signingOutProvider);
+    if (arrivedDuringSignOut) await ref.read(signingOutProvider.notifier).over;
     if (!mounted) return;
     final strategyPublicId = ref.read(sharedStrategyToOpenProvider);
     if (strategyPublicId == null) return;
     ref.read(sharedStrategyToOpenProvider.notifier).state = null;
-    // One the account had joined went with it; only a link still reads.
-    if (waited &&
+    final readsThroughLink =
+        ref.read(shareLinkViewProvider)?.strategyPublicId == strategyPublicId;
+    if (arrivedDuringSignOut &&
         !ref.read(isCloudWorkspaceAvailableProvider) &&
-        ref.read(shareLinkViewProvider)?.strategyPublicId != strategyPublicId) {
+        !readsThroughLink) {
       return;
     }
     await _navigateTo(

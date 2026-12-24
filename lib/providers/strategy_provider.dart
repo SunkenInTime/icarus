@@ -440,8 +440,7 @@ class StrategyProvider extends Notifier<StrategyState> {
   /// Opens the cloud strategy [strategyID] in the editor, on [pageId] when
   /// it has that page. [GaveWay] when what is open is not what [asked] saw,
   /// or when it gave way to a newer open or a close before it finished (see
-  /// [_open]), or while the account is signing out; throws when it could not
-  /// be read.
+  /// [_open]); throws when it could not be read.
   @useResult
   Future<OpenChange> openCloud(
     String strategyID, {
@@ -741,18 +740,18 @@ class StrategyProvider extends Notifier<StrategyState> {
     return Changed(_seen);
   }
 
-  /// Closes the cloud strategy that is open or being opened, for a sign-out.
-  /// A local strategy stays open.
   Future<void> closeCloudForSignOut() async {
     final openingCloud =
         ref.read(strategyOpeningProvider)?.source == StrategySource.cloud;
     if (state.source != StrategySource.cloud && !openingCloud) return;
-    if (state case StrategyState(source: StrategySource.local, :final id)) {
-      // The cloud open has already let go of the local strategy it was to
-      // replace (see [openCloud]), so ending it takes opening that one again.
+    if (state
+        case StrategyState(
+          source: StrategySource.local,
+          id: final localTheCloudOpenLetGoOf,
+        )) {
       try {
         final reopened = await openLocal(
-          id,
+          localTheCloudOpenLetGoOf,
           pageId: ref.read(strategyPageSessionProvider).activePageId,
           asked: _seen,
         );

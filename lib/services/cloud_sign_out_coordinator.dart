@@ -128,7 +128,6 @@ Future<bool> _requestCloudSafeSignOut(
             },
       );
   if (!context.mounted) return false;
-  // Closing the cloud editor can take the asking context (its Settings) along.
   final navigator = Navigator.of(context);
   final confirmed = await _showSignOutConfirmation(
     context,
@@ -146,11 +145,12 @@ Future<bool> _requestCloudSafeSignOut(
   if (!confirmed) return false;
 
   final signingOut = ref.read(signingOutProvider.notifier)..begin();
+  final hadCloudEditor =
+      ref.read(strategyProvider).source == StrategySource.cloud ||
+          ref.read(strategyOpeningProvider)?.source == StrategySource.cloud;
   final bool signedOut;
+  final bool signedInAgain;
   try {
-    final hadCloudEditor =
-        ref.read(strategyProvider).source == StrategySource.cloud ||
-            ref.read(strategyOpeningProvider)?.source == StrategySource.cloud;
     try {
       await ref.read(cloudEditorCloseProvider)();
     } catch (_) {
@@ -158,14 +158,15 @@ Future<bool> _requestCloudSafeSignOut(
       if (navigator.mounted) await _showPersistenceBlocked(navigator.context);
       return false;
     }
-    // Its editor goes now, so one the user opens during the wait isn't it.
     if (hadCloudEditor) _toLibraryUnlessOpen(navigator, ref);
     signedOut = await ref.read(rawSignOutProvider)();
+    signedInAgain = !ref.read(signingOutProvider);
   } finally {
     signingOut.end();
   }
+  if (signedInAgain) return signedOut;
   if (signedOut) {
-    _toLibraryUnlessOpen(navigator, ref);
+    if (!hadCloudEditor) _toLibraryUnlessOpen(navigator, ref);
   } else if (navigator.mounted) {
     await _showSignOutFailed(
       navigator.context,
@@ -175,7 +176,6 @@ Future<bool> _requestCloudSafeSignOut(
   return signedOut;
 }
 
-/// Back to the library, unless a strategy is open: its editor is its own.
 void _toLibraryUnlessOpen(NavigatorState navigator, Ref ref) {
   if (!navigator.mounted ||
       ref.read(strategyProvider).source != null ||

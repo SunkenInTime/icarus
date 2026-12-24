@@ -1312,6 +1312,32 @@ void mainForShard(int shard, int shards) {
     });
   }
 
+  for (final signsInAgain in [false, true]) {
+    testOnScreen(
+        'Settings opened after a cloud editor closed for a sign-out stays when '
+        'that ends${signsInAgain ? ' after signing in again, which is not '
+            'called a failed sign-out' : ''}', (tester) async {
+      await pumpLibraryWithEditors(tester, container);
+      viewThroughALink('cloud-open');
+      container.read(sharedStrategyToOpenProvider.notifier).state =
+          'cloud-open';
+      await untilOpen(tester, 'cloud-open');
+      await settleWithDisk(tester);
+      await confirmSignOutInSettings(tester);
+      auth().sessionEnded();
+      unawaited(showSettingsDialog(appNavigatorKey.currentContext!));
+      await settleWithDisk(tester);
+
+      if (signsInAgain) auth().signIn();
+      signOutEnds.complete(!signsInAgain);
+      await settleWithDisk(tester);
+
+      expect(find.byType(SettingsTab), findsOneWidget);
+      expect(find.text('Sign out failed'), findsNothing);
+      await leaveEditors(tester, container);
+    });
+  }
+
   testOnScreen(
       'a cloud strategy still being read when sign-out is confirmed never '
       'opens', (tester) async {
