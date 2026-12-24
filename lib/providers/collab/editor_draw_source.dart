@@ -71,6 +71,11 @@ abstract interface class EditorDrawHost {
 
   void listening(EditorDrawSource from, LiveWatchState<String> state);
 
+  void listeningToStrategy(
+    EditorDrawSource from,
+    LiveWatchState<String> state,
+  );
+
   void notRead(StorePageNotRead? notRead);
 }
 

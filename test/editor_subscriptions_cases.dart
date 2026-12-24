@@ -273,7 +273,7 @@ void main() {
       (
         'A_CODE_THIS_CLIENT_DOES_NOT_KNOW',
         'shell',
-        (recoveries: 0, rereads: shell, upgradeAsked: false)
+        (recoveries: 0, rereads: '', upgradeAsked: false)
       ),
       (
         'A_CODE_THIS_CLIENT_DOES_NOT_KNOW',

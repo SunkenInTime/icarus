@@ -376,6 +376,14 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     final pageUnheard = ref.watch(
       shownPageListeningProvider.select((listening) => listening.onChip),
     );
+    final strategyUnheard = ref.watch(
+      strategyListeningProvider.select((listening) => listening.onChip),
+    );
+    final unheard = strategyUnheard
+        ? context.l10n.syncButtonStrategyUnheardTooltip
+        : pageUnheard
+            ? context.l10n.syncButtonPageUnheardTooltip
+            : null;
     final storeFace = ref.watch(storeSyncFaceProvider);
     final owned = ref.watch(storeOwnedProvider);
     final givesUp = owned == null
@@ -402,7 +410,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
             storeFace,
             saveState.lastPersistedAt,
             shownCopy: shownCopy,
-            pageUnheard: pageUnheard,
+            unheard: unheard,
           )
         : storeStopped
             ? context.l10n.storeSavingStoppedTooltip
@@ -413,7 +421,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
                     status,
                     saveState.lastPersistedAt,
                     waiting: waiting,
-                    pageUnheard: pageUnheard,
+                    unheard: unheard,
                   );
     // The editor carries no status chips, so a viewer learns here why their
     // edits do not stick.
@@ -581,7 +589,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     StoreSyncFace face,
     DateTime? lastSynced, {
     required ({DateTime? copiedAt})? shownCopy,
-    required bool pageUnheard,
+    required String? unheard,
   }) {
     final l10n = context.l10n;
     return switch (face) {
@@ -590,7 +598,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
           _SyncStatus.synced,
           lastSynced,
           waiting: 0,
-          pageUnheard: pageUnheard,
+          unheard: unheard,
         ),
       StillTyping() => l10n.syncButtonEditNotSynced,
       SendingWork() => l10n.syncButtonSyncingTooltip,
@@ -613,11 +621,11 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     _SyncStatus status,
     DateTime? lastSynced, {
     required int waiting,
-    required bool pageUnheard,
+    required String? unheard,
   }) {
     switch (status) {
-      case _SyncStatus.synced when pageUnheard:
-        return l10n.syncButtonPageUnheardTooltip;
+      case _SyncStatus.synced when unheard != null:
+        return unheard;
       case _SyncStatus.synced:
         return lastSynced == null
             ? l10n.syncButtonSyncedTooltip
