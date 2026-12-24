@@ -1,12 +1,11 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/providers/collab/trashed_pages_provider.dart'
+    show storeRestoreOfferProvider;
 import 'package:icarus/providers/strategy_page_session_provider.dart';
-import 'package:icarus/strategy/store_page_structure.dart'
-    show storePageStructureProvider;
+import 'package:icarus/strategy/store_page_structure.dart' show RestoreOffer;
 import 'package:icarus/strategy/strategy_page_source.dart'
     show storeOwnedOpenProvider;
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -41,18 +40,13 @@ class _DeletedPageDialogState extends ConsumerState<DeletedPageDialog> {
   bool _isGone = false;
   String? _error;
 
-  @override
-  void initState() {
-    super.initState();
-    if (ref.read(storeOwnedOpenProvider)) unawaited(_checkOffered());
-  }
-
-  Future<void> _checkOffered() async {
-    final offered =
-        await ref.read(storePageStructureProvider).offeredForRestore();
-    if (!mounted || offered == null) return;
-    if (!offered.any((page) => page.publicId == widget.page.pageId)) {
-      setState(() => _isGone = true);
+  void _followOffer(RestoreOffer? offer) {
+    switch (offer) {
+      case RestoreOffer.offered:
+        setState(() => _isGone = false);
+      case RestoreOffer.gone:
+        setState(() => _isGone = true);
+      case RestoreOffer.notKnownYet || null:
     }
   }
 
@@ -133,6 +127,12 @@ class _DeletedPageDialogState extends ConsumerState<DeletedPageDialog> {
         (_, next) {
       if (next == null && !_isBusy) Navigator.of(context).pop();
     });
+    if (ref.watch(storeOwnedOpenProvider)) {
+      ref.listen(
+        storeRestoreOfferProvider(widget.page.pageId),
+        (_, next) => _followOffer(next.valueOrNull),
+      );
+    }
     final theme = ShadTheme.of(context);
     final name = widget.page.name;
     final l10n = context.l10n;

@@ -102,6 +102,8 @@ final class EveryPageNotChanged extends EveryPageChange {
 
 typedef LivePages = List<LivePage>;
 
+enum RestoreOffer { offered, notKnownYet, gone }
+
 final class OfferedPage {
   const OfferedPage(
     this.publicId,
@@ -332,6 +334,44 @@ class StorePageStructure {
         PageChangeInDoubt() => const RestoreInDoubt(),
       };
 
+  Future<RestoreOffer> restoreOfferOf(String pageId) async {
+    final owned = _ref.read(storeOwnedProvider);
+    if (owned == null) return RestoreOffer.notKnownYet;
+    final now = DateTime.now();
+    return switch (await owned.readStrategy()) {
+      Found(
+        value: StrategyContent(:final pages, sync: final CloudStrategy cloud),
+      ) =>
+        offeredIn(cloud, pages, now).any((page) => page.publicId == pageId)
+            ? RestoreOffer.offered
+            : _restoreRefused(cloud).contains(pageId) ||
+                    _trashReadSinceItLeft(cloud.queue.shown, pageId)
+                ? RestoreOffer.gone
+                : RestoreOffer.notKnownYet,
+      _ => RestoreOffer.notKnownYet,
+    };
+  }
+
+  static bool _trashReadSinceItLeft(Shown shown, String pageId) {
+    final trashAt = shown.trashAt;
+    if (shown.trashListed is! TrashKnown || trashAt == null) return false;
+    final leftAt = switch (shown.pagesSeen[pageId]) {
+      Seen(gone: true, :final at) => at?.order,
+      _ => shown.listTaken,
+    };
+    return leftAt != null && !trashAt.isBefore(leftAt);
+  }
+
+  static Set<String> _restoreRefused(CloudStrategy cloud) => {
+        for (final entry in cloud.queue.entries)
+          if ((entry, cloud.views[entry.id]?.state)
+              case (
+                PendingOp(op: PageRestoreOp(:final pagePublicId)),
+                NeedsUser()
+              ))
+            pagePublicId,
+      };
+
   Future<List<OfferedPage>?> offeredForRestore() async {
     final owned = _ref.read(storeOwnedProvider);
     if (owned == null) return null;
@@ -362,15 +402,7 @@ class StorePageStructure {
     List<PageRow> drawn,
     DateTime now,
   ) {
-    final refused = {
-      for (final entry in cloud.queue.entries)
-        if ((entry, cloud.views[entry.id]?.state)
-            case (
-              PendingOp(op: PageRestoreOp(:final pagePublicId)),
-              NeedsUser()
-            ))
-          pagePublicId,
-    };
+    final refused = _restoreRefused(cloud);
     final listed = [
       for (final page in trashOffered(cloud.queue.shown, drawn, now))
         if (!refused.contains(page.publicId)) page,

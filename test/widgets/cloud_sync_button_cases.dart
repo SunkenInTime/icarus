@@ -24,8 +24,10 @@ import 'package:icarus/providers/text_draft_provider.dart';
 import 'package:icarus/providers/update_status_provider.dart';
 import 'package:icarus/strategy/store_save_facts.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
+import 'package:icarus/providers/collab/trashed_pages_provider.dart'
+    show storeRestoreOfferProvider;
 import 'package:icarus/strategy/store_page_structure.dart'
-    show OfferedPage, StorePageStructure, storePageStructureProvider;
+    show RestoreOffer;
 import 'package:icarus/strategy/strategy_page_source.dart'
     show
         NotOwnedReason,
@@ -34,7 +36,7 @@ import 'package:icarus/strategy/strategy_page_source.dart'
         storeOwnedOpenProvider;
 import 'package:icarus/library_store/library_store_open.dart';
 import 'package:icarus_library/icarus_library.dart'
-    show DeletedByYou, DeviceFailure, NoAnswer, Released, Version;
+    show DeviceFailure, NoAnswer, Released, Version;
 import 'package:icarus/strategy/store_sync_face.dart'
     show HeldForYou, SendingStopped;
 import 'package:icarus/strategy/store_choices.dart'
@@ -151,24 +153,6 @@ class _FixedSaveState extends StrategySaveStateNotifier {
 
   @override
   StrategySaveState build() => initialState;
-}
-
-class _OfferedPages extends StorePageStructure {
-  _OfferedPages(super.ref, this.offered);
-
-  final List<String> offered;
-
-  @override
-  Future<List<OfferedPage>?> offeredForRestore() async => [
-        for (final id in offered)
-          OfferedPage(
-            id,
-            'A exec',
-            deletedAt: null,
-            restorableUntil: null,
-            deletedBy: const DeletedByYou(),
-          ),
-      ];
 }
 
 class _DeletedPageSession extends StrategyPageSessionNotifier {
@@ -1041,8 +1025,11 @@ void main() {
         convexConnectionProvider.overrideWith((ref) => Stream.value(true)),
         if (offered != null) ...[
           storeOwnedOpenProvider.overrideWithValue(true),
-          storePageStructureProvider
-              .overrideWith((ref) => _OfferedPages(ref, offered)),
+          storeRestoreOfferProvider.overrideWith(
+            (ref, pageId) => Stream.value(offered.contains(pageId)
+                ? RestoreOffer.offered
+                : RestoreOffer.gone),
+          ),
         ],
       ]);
       addTearDown(container.dispose);
