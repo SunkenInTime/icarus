@@ -211,12 +211,12 @@ final storeSyncFactsProvider = Provider<StoreSyncFacts>((ref) {
     elsewhere: [
       for (final work in accountWork)
         if (work.strategyId != openId) work.ahead,
-      if (opQueue.needsAttention || opQueue.accountOutbox.needsAttention)
-        StoreNeedsUser(opQueue.accountOutbox.workCount, {
-          HeldFor.elsewhere: opQueue.accountOutbox.workCount,
+      if (opQueue.stillMoving.needsAttention)
+        StoreNeedsUser(opQueue.stillMoving.workCount, {
+          HeldFor.elsewhere: opQueue.stillMoving.workCount,
         })
-      else if (opQueue.accountOutbox.hasWork)
-        StoreSending(opQueue.accountOutbox.workCount),
+      else if (opQueue.stillMoving.hasWork)
+        StoreSending(opQueue.stillMoving.workCount),
     ],
     uploadsWaiting: media.jobs.where((job) => !job.isFailed).length,
     uploadsFailed: media.jobs.where((job) => job.isFailed).length,

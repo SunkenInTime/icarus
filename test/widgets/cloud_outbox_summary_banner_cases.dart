@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/collab/cloud_sync_error_message.dart';
+import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/collab/replay_capture_record.dart';
 import 'package:icarus/const/update_checker.dart';
 import 'package:icarus/providers/auth_provider.dart';
@@ -283,6 +284,82 @@ void main() {
     expect(find.text('Syncing cloud work'), findsNothing);
   });
 
+  group('work on this device this build cannot read', () {
+    const unreadable = [
+      DurableOutboxLoadIssue(storageKey: 'account-a|gone|x', error: 'broken'),
+    ];
+
+    testWidgets('alone, is said to be kept and asks for nothing',
+        (tester) async {
+      final container = _container(
+        queue: const StrategyOpQueueState(
+          accountId: 'account-a',
+          durableLoaded: true,
+          loadIssues: unreadable,
+        ),
+      );
+      addTearDown(container.dispose);
+      await _pump(tester, container, const CloudOutboxSummaryBanner());
+
+      expect(find.text("Some saved work can't be sent"), findsOneWidget);
+      expect(find.textContaining('It stays here'), findsOneWidget);
+      expect(find.text('Cloud work needs attention'), findsNothing);
+      expect(find.textContaining('review'), findsNothing);
+      expect(find.byType(ShadButton), findsNothing);
+    });
+
+    testWidgets('a write that failed is said to be a write that failed',
+        (tester) async {
+      final container = _container(
+        queue: const StrategyOpQueueState(
+          accountId: 'account-a',
+          durableLoaded: true,
+          hasDurabilityFailure: true,
+        ),
+      );
+      addTearDown(container.dispose);
+      await _pump(tester, container, const CloudOutboxSummaryBanner());
+
+      expect(find.text('Cloud work needs attention'), findsOneWidget);
+      expect(find.textContaining("couldn't confirm"), findsOneWidget);
+      expect(find.textContaining("can't read"), findsNothing);
+    });
+
+    testWidgets('does not hide work that does need the player',
+        (tester) async {
+      final container = _container(
+        queue: const StrategyOpQueueState(
+          accountId: 'account-a',
+          durableLoaded: true,
+          loadIssues: unreadable,
+          accountOutbox: AccountStrategyOutboxSummary(
+            accountId: 'account-a',
+            strategies: {
+              'strategy-needs-review': StrategyOutboxSummary(
+                strategyPublicId: 'strategy-needs-review',
+                queuedCount: 0,
+                inFlightCount: 0,
+                pausedCount: 1,
+                attentionCount: 0,
+                successorCount: 0,
+              ),
+            },
+          ),
+        ),
+      );
+      addTearDown(container.dispose);
+      await _pump(tester, container, const CloudOutboxSummaryBanner());
+
+      expect(find.text('Cloud work needs attention'), findsOneWidget);
+      expect(
+        find.textContaining('1 saved change needs review across 1 strategy.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('It stays here'), findsOneWidget);
+      expect(find.text('Haven retake: review'), findsOneWidget);
+    });
+  });
+
   group('when the server needs a newer Icarus', () {
     const twoQueued = AccountStrategyOutboxSummary(
       accountId: 'account-a',
@@ -321,7 +398,7 @@ void main() {
           findsOneWidget);
     });
 
-    testWidgets('unreadable work outranks the refusal', (tester) async {
+    testWidgets('work that may not be saved here outranks the refusal', (tester) async {
       final container = _container(
         queue: const StrategyOpQueueState(
           accountId: 'account-a',

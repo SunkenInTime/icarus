@@ -16,6 +16,7 @@ import 'package:icarus/const/update_checker.dart';
 import 'package:icarus/hive/hive_registration.dart';
 import 'package:icarus/l10n/cloud_sync_error_text.dart';
 import 'package:icarus/l10n/l10n.dart';
+import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
 import 'package:icarus/providers/collab/remote_library_provider.dart';
@@ -27,6 +28,7 @@ import 'package:icarus/providers/update_status_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/welcome_tour_provider.dart';
 import 'package:icarus/widgets/dialogs/auth/auth_dialog.dart';
+import 'package:icarus/widgets/dialogs/strategy/create_strategy_dialog.dart';
 import 'package:icarus/widgets/dialogs/web_beta_dialog.dart';
 import 'package:icarus/widgets/folder_navigator.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -347,6 +349,59 @@ void main() {
       expect(find.text('Export Library'), findsOneWidget);
     });
 
+    group('when the library on this computer could not be opened', () {
+      final notOpened = [
+        libraryOnStoreProvider.overrideWith(
+          (ref) => LibraryNotServed(
+            why: 'the copy stopped',
+            oldLibraryFolder: '/home/me/icarus',
+            tryAgain: () async {},
+            tries: 1,
+          ),
+        ),
+      ];
+      bool offersNewStrategy(WidgetTester tester) => tester
+          .widget<ShadButton>(
+            find.byKey(const ValueKey('library-new-strategy')),
+          )
+          .enabled;
+      final mapPicker = find.byType(CreateStrategyDialog);
+
+      testWidgets('signed out, nothing new is offered that could not be saved',
+          (tester) async {
+        final library = await _pumpLibrary(
+          tester,
+          policy: PlatformPolicy.desktop,
+          auth: _signedOut,
+          overrides: notOpened,
+        );
+        expect(offersNewStrategy(tester), isFalse);
+        await tester.tap(
+          find.byKey(const ValueKey('library-new-strategy')),
+          warnIfMissed: false,
+        );
+        await tester.pumpAndSettle();
+        expect(mapPicker, findsNothing);
+
+        library.auth.set(_ready);
+        await tester.pumpAndSettle();
+        expect(offersNewStrategy(tester), isTrue);
+      });
+
+      testWidgets('signed in, a cloud strategy can still be made',
+          (tester) async {
+        await _pumpLibrary(
+          tester,
+          policy: PlatformPolicy.desktop,
+          auth: _ready,
+          overrides: notOpened,
+        );
+        await tester.tap(find.byKey(const ValueKey('library-new-strategy')));
+        await tester.pumpAndSettle();
+        expect(mapPicker, findsOneWidget);
+      });
+    });
+
     testWidgets('signed in, local and cloud strategies sit side by side',
         (tester) async {
       await _pumpLibrary(
@@ -543,6 +598,7 @@ Future<_Library> _pumpLibrary(
   required PlatformPolicy policy,
   required AppAuthState auth,
   bool settle = true,
+  List<Override> overrides = const [],
 }) async {
   // The strip needs a desktop-width window; the test font is wide.
   tester.view.physicalSize = const Size(1600, 900);
@@ -555,6 +611,7 @@ Future<_Library> _pumpLibrary(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        ...overrides,
         platformPolicyProvider.overrideWithValue(policy),
         authProvider.overrideWith(() => testAuth),
         convexStrategyRepositoryProvider.overrideWithValue(repository),

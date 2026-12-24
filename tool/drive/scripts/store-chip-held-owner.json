@@ -35,7 +35,7 @@
   {"wait": 15},
   {"storeQueueRecord": true},
   {"expectStoreNeedsYou": true},
-  {"expectSyncTooltip": "Sync needs attention · a teammate changed the same thing first", "seconds": 30},
+  {"expectSyncTooltip": "Sync needs attention · the same thing was changed first", "seconds": 30},
   {"expectChipTellsServer": true},
   {"hoverAt": [28, 142]},
   {"wait": 1},
