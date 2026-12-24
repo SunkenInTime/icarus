@@ -178,23 +178,28 @@ Future<SameAccountCheck> sendCloudWork(
       covers(open.strategyId!);
   var canvasQueued = !editorCovered;
 
-  final ownedOpen = read(storeOwnedProvider)?.strategyId;
-  final inStoreElsewhere = [
-    if ((accountId, read(cloudSenderProvider)?.store.store.library)
-        case (final String account, LibraryOpen(:final list)))
-      for (final summary in list.strategies)
-        if (summary.sync case KeptInCloud(owner: OwnedBy(account: final owner))
-            when owner.subject == account &&
-                summary.publicId != ownedOpen &&
-                covers(summary.publicId))
-          storeAheadOfServerOf(summary.sync, SignedInAs(Account(account))),
-  ];
-  if (inStoreElsewhere.any((ahead) => ahead is StoreNeedsUser)) {
-    throw const CloudWorkNotSent(CloudWorkNotSentReason.needsReview);
+  void nothingAheadElsewhere() {
+    final ownedOpen = read(storeOwnedProvider)?.strategyId;
+    final inStoreElsewhere = [
+      if ((accountId, read(cloudSenderProvider)?.store.store.library)
+          case (final String account, LibraryOpen(:final list)))
+        for (final summary in list.strategies)
+          if (summary.sync
+              case KeptInCloud(owner: OwnedBy(account: final owner))
+              when owner.subject == account &&
+                  summary.publicId != ownedOpen &&
+                  covers(summary.publicId))
+            storeAheadOfServerOf(summary.sync, SignedInAs(Account(account))),
+    ];
+    if (inStoreElsewhere.any((ahead) => ahead is StoreNeedsUser)) {
+      throw const CloudWorkNotSent(CloudWorkNotSentReason.needsReview);
+    }
+    if (inStoreElsewhere.any((ahead) => ahead is StoreSending)) {
+      throw const CloudWorkNotSent(CloudWorkNotSentReason.stillSending);
+    }
   }
-  if (inStoreElsewhere.any((ahead) => ahead is StoreSending)) {
-    throw const CloudWorkNotSent(CloudWorkNotSentReason.stillSending);
-  }
+
+  nothingAheadElsewhere();
 
   const step = Duration(milliseconds: 100);
   var waited = Duration.zero;
@@ -261,6 +266,7 @@ Future<SameAccountCheck> sendCloudWork(
         unsent.isEmpty &&
         !orphaned &&
         uploads.isEmpty) {
+      nothingAheadElsewhere();
       // The flush above was awaited: the account may have changed since.
       sameAccount();
       return sameAccount;

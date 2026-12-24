@@ -1452,6 +1452,38 @@ void main() {
     }, addStrategy: false);
   });
 
+  test(
+      'a library backup waiting on the open strategy still refuses when that '
+      'strategy is closed before its move is sent', () {
+    inWorld((world) {
+      final editor = _Editor.over(world);
+      expect(editor.open(), isTrue);
+      world.connection = null;
+      world.settle();
+      editor.edit(
+          (agents) => agents.updatePosition(const Offset(300, 400), 'a1'));
+      Object? outcome;
+      sendCloudWork(editor.container.read).then<void>(
+        (_) => outcome = 'sent',
+        onError: (Object error) => outcome = error,
+      );
+      world.settle(const Duration(seconds: 2));
+      expect(outcome, isNull);
+      editor.close();
+      world.settle(const Duration(seconds: 30));
+
+      expect(
+        outcome,
+        isA<CloudWorkNotSent>().having(
+          (error) => error.reason,
+          'reason',
+          CloudWorkNotSentReason.stillSending,
+        ),
+      );
+      editor.dispose();
+    }, addStrategy: false);
+  });
+
   test('a copy waits on the player for a change the store holds for them', () {
     inWorld((world) {
       final editor = _Editor.over(world);
