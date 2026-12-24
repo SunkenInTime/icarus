@@ -966,6 +966,7 @@ final class Model {
           _ => null,
         };
         final movedByATeammate =
+            placedFresh(op) != null &&
             heldOn != null &&
             heldOn != pageId &&
             queue.shown.rows[target]?.page == heldOn;
