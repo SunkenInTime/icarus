@@ -10,6 +10,7 @@ import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/drawing_element.dart';
 import 'package:icarus/const/hive_boxes.dart';
+import 'package:icarus/const/loaded_media.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/utilities.dart';
@@ -137,6 +138,17 @@ void main() {
       );
       _expectDefenseAgent(retake.pages.last, version);
       _expectFullPage(retake.pages.first, circleBoxMeters);
+      final (textWidth, pictureWidth) = version == '4.0.1'
+          ? (203.70, 222.22)
+          : (220.0, 240.0);
+      expect(
+        loadedText(retake.pages.first.textData.single).size,
+        closeTo(textWidth, 0.01),
+      );
+      expect(
+        loadedImage(retake.pages.first.imageData.single).scale,
+        closeTo(pictureWidth, 0.01),
+      );
 
       final drawn = picture(retake.id, 'picture.png');
       expect((drawn.r, drawn.g, drawn.b), (230, 40, 40));
