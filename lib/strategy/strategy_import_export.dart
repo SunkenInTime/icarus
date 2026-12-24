@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:hive_ce/hive.dart';
+import 'package:icarus/strategy/archive_export_state.dart';
 import 'package:icarus/strategy/export_strategy_reads.dart';
 import 'package:icarus/strategy/export_zip.dart';
 import 'package:icarus/strategy/library_export_incomplete.dart';
@@ -210,29 +211,6 @@ class _ImportEntityListing {
 
   final List<FileSystemEntity> entities;
   final List<ImportIssue> issues;
-}
-
-typedef ExportProgress = void Function(int written, int total);
-
-class _ArchiveExportState {
-  _ArchiveExportState({
-    required this.rootDirectory,
-    required this.strategyCount,
-    this.onProgress,
-  }) {
-    onProgress?.call(0, strategyCount);
-  }
-
-  final Directory rootDirectory;
-  final int strategyCount;
-  final ExportProgress? onProgress;
-  final List<ArchiveFolderEntry> folders = [];
-  final List<ArchiveStrategyEntry> strategies = [];
-
-  void addStrategy(ArchiveStrategyEntry strategy) {
-    strategies.add(strategy);
-    onProgress?.call(strategies.length, strategyCount);
-  }
 }
 
 /// A strategy where an export places it. [name] is empty where the store
@@ -2361,7 +2339,7 @@ class StrategyImportExportService {
         parentDirectory: stagingDirectory,
         desiredName: folder.name,
       );
-      final exportState = _ArchiveExportState(
+      final exportState = ArchiveExportState(
         rootDirectory: rootDirectory,
         strategyCount: library.strategyCountUnder(folderID),
         onProgress: onProgress,
@@ -2437,7 +2415,7 @@ class StrategyImportExportService {
           Directory(path.join(rootDirectory.path, 'folders'))
             ..createSync(recursive: true);
 
-      final exportState = _ArchiveExportState(
+      final exportState = ArchiveExportState(
         rootDirectory: rootDirectory,
         strategyCount: libraries.fold(
           0,
@@ -2832,7 +2810,7 @@ class StrategyImportExportService {
     required _ExportLibrary library,
     required Folder folder,
     required Directory exportDirectory,
-    required _ArchiveExportState exportState,
+    required ArchiveExportState exportState,
     required String? parentManifestId,
     required String currentArchivePath,
   }) async {
@@ -2923,7 +2901,7 @@ class StrategyImportExportService {
   }
 
   Future<void> _writeArchiveManifest({
-    required _ArchiveExportState exportState,
+    required ArchiveExportState exportState,
     required ArchiveType archiveType,
     ArchiveGlobals? globals,
   }) async {

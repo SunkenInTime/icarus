@@ -29,7 +29,7 @@ import 'package:icarus/providers/strategy_save_state_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/services/image_file_name.dart';
-import 'package:icarus/widgets/progress_toast.dart';
+import 'package:icarus/services/progress_toast.dart';
 import 'package:toastification/toastification.dart';
 
 class CloudMediaUploadQueueState {
