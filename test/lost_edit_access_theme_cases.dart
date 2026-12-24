@@ -294,7 +294,6 @@ void main() {
             "so it wasn't applied."),
         findsOneWidget,
       );
-      // Raised on the real clock, so the test's clock never closes it.
       toastification.dismissAll(delayForAnimation: false);
       await finishToasts(tester);
     });
