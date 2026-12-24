@@ -234,7 +234,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
       Account reader,
       String strategyId,
     ) discard,
-    bool Function()? dropsUploads,
+    bool dropsUploadsOfViewer = false,
   }) async {
     final shown = ref.read(storeOwnedProvider);
     if (shown == null) return;
@@ -265,7 +265,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
     }
     await _storeChoice(
       discard,
-      dropsUploads: dropsUploads?.call() ?? false,
+      dropsUploads: dropsUploadsOfViewer && _isViewer(),
       shown: shown,
     );
   }
@@ -279,7 +279,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
           strategyId,
           confirmed: setAside,
         ),
-        dropsUploads: _isViewer,
+        dropsUploadsOfViewer: true,
       );
 
   Future<void> _discardPageBack(int pageBack) => _discardOnConfirm(
@@ -302,7 +302,7 @@ class _CloudSyncButtonState extends ConsumerState<CloudSyncButton> {
           strategyId,
           confirmed: givesUp,
         ),
-        dropsUploads: () => true,
+        dropsUploadsOfViewer: true,
       );
 
   bool _isViewer() =>

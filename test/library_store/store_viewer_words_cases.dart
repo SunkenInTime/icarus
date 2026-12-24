@@ -447,6 +447,8 @@ class _Demoted extends RemoteEditorSnapshotNotifier {
 
   void demote() => state = AsyncData(_snapshot('viewer'));
 
+  void promote() => state = AsyncData(_snapshot('editor'));
+
   static RemoteEditorSnapshot _snapshot(String role) {
     final now = DateTime.utc(2026);
     return RemoteEditorSnapshot(
@@ -838,6 +840,42 @@ void main() {
       );
       expect(container.read(storeSyncFaceProvider), const AllOnServer());
       expect(_tooltip(tester), startsWith('View only · Synced'));
+      await tester.runAsync(store.close);
+    });
+
+    testWidgets(
+        'edit access given back while the dialog is up: the uploads stay',
+        (tester) async {
+      final store = await _storeOn(
+        tester,
+        _demoted(roleRead: true, alsoHeld: [_placesPicture('pic-new')]),
+      );
+      final container = await _openLiveChip(
+        tester,
+        store,
+        [_upload('pic-new')],
+        reader: _Demoted.new,
+      );
+      final role =
+          container.read(remoteEditorSnapshotProvider.notifier) as _Demoted;
+      role.demote();
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('view-only-discard')));
+      await tester.pumpAndSettle();
+      role.promote();
+      await tester.tap(find.byKey(const ValueKey('confirm-alert-confirm')));
+      await _settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(await _pending(tester, store), isEmpty);
+      expect(
+        [
+          for (final job in container.read(cloudMediaUploadQueueProvider).jobs)
+            job.assetPublicId,
+        ],
+        ['pic-new'],
+      );
       await tester.runAsync(store.close);
     });
 
