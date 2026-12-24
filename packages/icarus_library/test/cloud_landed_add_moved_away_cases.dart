@@ -298,8 +298,8 @@ void main() {
   });
 
   for (final readFirst in [false, true]) {
-    test('working alone, I move an item from page B to page A and back, and '
-        'page A is read ${readFirst ? 'before' : 'after'} the move back is '
+    test('working alone, I move an item from page B to page A and undo it, and '
+        'page A is read ${readFirst ? 'before' : 'after'} the undo is '
         'answered: my next edit of the item is made on the revision the moves '
         'left it at, and lands after a read of page B without asking me about '
         'someone else\'s change', () async {
@@ -325,8 +325,16 @@ void main() {
 
       await commit(movePatch('there', elementId: 'e3', pageId: 'page-a'));
       await (await reachServer())();
+      final before = initialRows().element('e3')! as LiveElement;
       await commit(
-        movePatch('back', elementId: 'e3', expected: 2, pageId: 'page-b'),
+        ElementPatchOp(
+          opId: 'back',
+          elementPublicId: 'e3',
+          pagePublicId: 'page-b',
+          payload: before.payload,
+          sortIndex: before.sortIndex,
+          expectedElementRevision: 2,
+        ),
       );
       final answerBack = await reachServer();
       if (!readFirst) await answerBack();
@@ -392,8 +400,10 @@ void main() {
         ),
       )
       ..purgeAfterThirtyDays();
+    await recordAll(store, [const ConnectionLost(), reconnected()]);
     await readServer(store, server.rows, pages: ['page-b']);
     await recordAll(store, [const UserDiscarded('two')]);
+    expect((await syncOf(store)).queue.entries, isEmpty);
     expect(
       pageOf(
         await store.readPage(strategyId, 'page-b'),

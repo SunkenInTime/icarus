@@ -143,14 +143,17 @@ List<ConfirmedTrashedPage> trashOffered(
   ];
 }
 
-StrategyRowSet _countedOnly(StrategyRowSet rows, StrategyOp op) =>
-    switch (_visibleRow(rows, op)) {
-      final LiveElement row => rows.withRows([row.rewritten(deleted: false)]),
-      final LiveLineupGroup row => rows.withRows([
-        row.rewritten(deleted: false),
-      ]),
-      _ => rows,
-    };
+bool _movedOnByAQueuedOp(
+  CloudQueue queue,
+  StrategyRows rows,
+  LandedWork work,
+) => entriesOnRows(queue, [targetOf(work.op)]).any(
+  (entry) => switch (entry.scope) {
+    Moving(:final to) =>
+      rows.page(to) is LivePage && _drawn(queue, rows, entry),
+    _ => false,
+  },
+);
 
 StrategyRowSet visibleOver(
   StrategyRowSet base,
@@ -200,12 +203,10 @@ StrategyRowSet visibleOver(
     if ((_visiblePage(work.op, pages) ||
             _leaves(rows, work.op, pages) ||
             followed.contains(targetOf(work.op))) &&
+        (!leftItsPage(queue.landed, work) ||
+            _movedOnByAQueuedOp(queue, rows, work)) &&
         !_putBackWithoutItsItem(queue, rows, work.op) &&
         _ofTheRowsLife(rows, work.op, work.life)) {
-      if (leftItsPage(queue.landed, work)) {
-        rows = _countedOnly(rows, work.op);
-        continue;
-      }
       rows = _bornInLandedLife(
         _strategyAtLeast(
           drawnOver(
