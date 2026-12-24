@@ -3426,7 +3426,7 @@ void main() {
         if ((reached[what] ?? 0) < least)
           '$what: ${reached[what] ?? 0} of $least',
     ], isEmpty);
-  }, tags: 'stress');
+  }, timeout: const Timeout(Duration(minutes: 20)), tags: 'stress');
 }
 
 Set<String> pagesLeftBy(List<RowDecision> decisions) {

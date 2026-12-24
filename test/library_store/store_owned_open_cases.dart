@@ -1689,37 +1689,41 @@ void main() {
       }
     });
 
-    test(
-        'four hundred rows with keys left out, and half with a field from a '
-        'newer build at any depth, at every released payload version, send '
-        'nothing', () {
-      final random = Random(1057);
-      final kinds = [
-        for (final MapEntry(:key, :value) in elements.entries)
-          (key, value, droppable(value, elementReadsAs(value))),
-      ];
-      final sent = <String>[];
-      for (var run = 0; run < 400; run++) {
-        final (name, payload, keys) = kinds[run % kinds.length];
-        final dropped = [
-          for (final path in keys)
-            if (random.nextBool()) path,
+    for (final runs in const [40, 400]) {
+      test(
+          '$runs rows with keys left out, and half with a field from a '
+          'newer build at any depth, at every released payload version, send '
+          'nothing', () {
+        final random = Random(1057);
+        final kinds = [
+          for (final MapEntry(:key, :value) in elements.entries)
+            (key, value, droppable(value, elementReadsAs(value))),
         ];
-        final written = payload['payloadVersion']! as int;
-        final version = 1 + random.nextInt(written);
-        final newer = random.nextBool()
-            ? withAFieldFromANewerBuild(
-                dropping(payload, dropped, version), random)
-            : null;
-        final row = newer?.row ?? dropping(payload, dropped, version);
-        if (sentWhenVisiting(withRow(row)).isNotEmpty) {
-          sent.add('$name at version $version without '
-              '${[for (final path in dropped) path.skip(1).join('.')]}'
-              '${newer == null ? '' : ', a newer field at ${newer.at}'}');
+        final sent = <String>[];
+        for (var run = 0; run < runs; run++) {
+          final (name, payload, keys) = kinds[run % kinds.length];
+          final dropped = [
+            for (final path in keys)
+              if (random.nextBool()) path,
+          ];
+          final written = payload['payloadVersion']! as int;
+          final version = 1 + random.nextInt(written);
+          final newer = random.nextBool()
+              ? withAFieldFromANewerBuild(
+                  dropping(payload, dropped, version), random)
+              : null;
+          final row = newer?.row ?? dropping(payload, dropped, version);
+          if (sentWhenVisiting(withRow(row)).isNotEmpty) {
+            sent.add('$name at version $version without '
+                '${[for (final path in dropped) path.skip(1).join('.')]}'
+                '${newer == null ? '' : ', a newer field at ${newer.at}'}');
+          }
         }
-      }
-      expect(sent, isEmpty);
-    }, timeout: const Timeout(Duration(minutes: 10)));
+        expect(sent, isEmpty);
+      },
+          tags: runs > 40 ? 'stress' : null,
+          timeout: const Timeout(Duration(minutes: 10)));
+    }
   });
 
   group('the map and theme of a store-owned strategy a viewer has open', () {

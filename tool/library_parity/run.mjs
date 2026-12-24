@@ -171,18 +171,19 @@ function runVitest(args, env) {
 // over up to four processes. The first also runs the lane's other tests.
 async function compareOnAllCores(scenarios, work, firstLaneEnv) {
   const lanes = Math.max(1, Math.min(4, availableParallelism(), scenarios.length));
-  const results = await Promise.all(
-    Array.from({ length: lanes }, async (_, lane) => {
+  const reportOf = (lane) => join(work, `report-${lane}.json`);
+  const passed = await Promise.all(
+    Array.from({ length: lanes }, (_, lane) => {
       const input = join(work, `scenarios-${lane}.json`);
-      const output = join(work, `report-${lane}.json`);
       writeFileSync(input, JSON.stringify(scenarios.filter((_, index) => index % lanes === lane)));
-      const passed = await runVitest(
-        lane === 0 ? [] : ["tool/library_parity/parity.test.ts"],
-        { PARITY_IN: input, PARITY_OUT: output, ...(lane === 0 ? firstLaneEnv : {}) },
-      );
-      return { passed, ...JSON.parse(readFileSync(output, "utf8")) };
+      return runVitest(lane === 0 ? [] : ["tool/library_parity/parity.test.ts"], {
+        PARITY_IN: input,
+        PARITY_OUT: reportOf(lane),
+        ...(lane === 0 ? firstLaneEnv : {}),
+      });
     }),
   );
+  const results = passed.map((_, lane) => JSON.parse(readFileSync(reportOf(lane), "utf8")));
   const outcomes = {};
   for (const result of results) {
     for (const [name, count] of Object.entries(result.outcomes)) {
@@ -190,7 +191,7 @@ async function compareOnAllCores(scenarios, work, firstLaneEnv) {
     }
   }
   return {
-    passed: results.every((result) => result.passed),
+    passed: passed.every(Boolean),
     report: results.flatMap((result) => result.scenarios).sort((a, b) => a.seed - b.seed),
     outcomes,
   };
