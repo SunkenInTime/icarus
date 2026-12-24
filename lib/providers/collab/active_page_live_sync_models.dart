@@ -185,17 +185,3 @@ class ActivePageOverlayEntry {
     );
   }
 }
-
-class ProjectedPageElement {
-  const ProjectedPageElement({
-    required this.publicId,
-    required this.elementType,
-    required this.payload,
-    required this.sortIndex,
-  });
-
-  final String publicId;
-  final String elementType;
-  final CloudPayload payload;
-  final int sortIndex;
-}
