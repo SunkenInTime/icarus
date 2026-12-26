@@ -18,7 +18,7 @@
       "type": "feature"
     },
     {
-      "message": "Open a cloud strategy once while online and all of its pages now open offline.",
+      "message": "Cloud strategies you open online are now kept for offline with all their pages, not just the ones you clicked.",
       "type": "fix"
     },
     {
@@ -34,7 +34,7 @@
       "type": "fix"
     },
     {
-      "message": "The eraser no longer carries over to the next page, pasted pictures stay on the page you pasted them on, and files you double-click while Icarus is starting now open.",
+      "message": "The eraser no longer carries over to the next page, a picture still being pasted no longer lands on a page you switched to, and files you double-click while Icarus is starting now open.",
       "type": "fix"
     }
   ]
