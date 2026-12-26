@@ -213,6 +213,77 @@ void main() {
       expect(await localLibrary(tester), before);
     });
 
+    testWidgets('losing the cloud with the map picker open saves nothing here',
+        (tester) async {
+      final before = await localLibrary(tester);
+      final app = await _pumpLibrary(
+        tester,
+        policy: PlatformPolicy.webBeta,
+        auth: _ready,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('library-new-strategy')));
+      await tester.pumpAndSettle();
+      app.auth.set(_unreachable);
+      await tester.pump();
+
+      await tester.tap(_tileInThePool());
+      await tester.pumpAndSettle();
+      expect(find.text("Couldn't create strategy right now."), findsOneWidget);
+      await _settleToasts(tester);
+
+      expect(app.repository.calls, isEmpty);
+      expect(await localLibrary(tester), before);
+    });
+
+    testWidgets('losing the cloud with the folder dialog open saves nothing here',
+        (tester) async {
+      final before = await localLibrary(tester);
+      final app = await _pumpLibrary(
+        tester,
+        policy: PlatformPolicy.webBeta,
+        auth: _ready,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('library-new-menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('library-new-folder')));
+      await tester.pumpAndSettle();
+      app.auth.set(_unreachable);
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('folder-edit-submit')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('folder-edit-failure')), findsOneWidget);
+      expect(app.repository.calls, isEmpty);
+      expect(await localLibrary(tester), before);
+    });
+
+    testWidgets('logging in from inside a guest folder lands on the account',
+        (tester) async {
+      final app = await _pumpLibrary(
+        tester,
+        policy: PlatformPolicy.webBeta,
+        auth: _signedOut,
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(FolderNavigator)),
+      );
+      container.read(folderProvider.notifier).openFolder(
+            folderId: 'local-folder',
+            store: LibraryWorkspace.local,
+          );
+      await tester.pumpAndSettle();
+
+      app.auth.set(_ready);
+      await tester.pumpAndSettle();
+
+      expect(app.workspace, LibraryWorkspace.cloud);
+      expect(container.read(folderProvider), isNull);
+      expect(find.text('Cloud Plan'), findsOneWidget);
+    });
+
     testWidgets('signed in without the cloud offers a retry, not a login',
         (tester) async {
       final app = await _pumpLibrary(
