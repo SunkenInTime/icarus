@@ -470,8 +470,7 @@ class _GlobalSettingsSections extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final allowsLocalLibrary =
-        ref.watch(platformPolicyProvider).allowsLocalLibrary;
+    final showsAutosave = !ref.watch(platformPolicyProvider).isWebBeta;
     final discordPresenceSupported =
         ref.watch(discordPresenceSupportedProvider);
     final l10n = context.l10n;
@@ -551,15 +550,16 @@ class _GlobalSettingsSections extends ConsumerWidget {
             child: const MapThemeSettingsSection(),
           ),
         ],
-        if (allowsLocalLibrary || discordPresenceSupported) ...[
+        if (showsAutosave || discordPresenceSupported) ...[
           const SizedBox(height: 28),
           SettingsScopeCard(
             key: sectionKeys[_SettingsSection.globalSaving],
             title: l10n.settingsWorkspaceBehaviorTitle,
             child: Column(
               children: [
-                // Autosave only covers strategies on this device.
-                if (allowsLocalLibrary)
+                // Autosave only covers strategies on this device, which on the
+                // web are a guest's until they log in.
+                if (showsAutosave)
                   _SettingsToggleTile(
                     checkboxKey: const ValueKey('settings-autosave'),
                     icon: LucideIcons.save,
@@ -1322,8 +1322,7 @@ class _SettingsNavigationRail extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final allowsLocalLibrary =
-        ref.watch(platformPolicyProvider).allowsLocalLibrary;
+    final showsAutosave = !ref.watch(platformPolicyProvider).isWebBeta;
     final l10n = context.l10n;
 
     Widget item(_SettingsSection section, IconData icon, String label) =>
@@ -1382,7 +1381,7 @@ class _SettingsNavigationRail extends ConsumerWidget {
             l10n.settingsNavAbilityLook,
           ),
           if (!strategyOpen) mapTheme,
-          if (allowsLocalLibrary)
+          if (showsAutosave)
             item(
               _SettingsSection.globalSaving,
               LucideIcons.save,

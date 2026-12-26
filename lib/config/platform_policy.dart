@@ -33,7 +33,6 @@ class PlatformPolicy {
   const PlatformPolicy({
     required this.isWebBeta,
     required this.allowsLocalLibrary,
-    required this.requiresSignIn,
     required this.desktopOnly,
     required this.comingToWebBeta,
   });
@@ -41,17 +40,15 @@ class PlatformPolicy {
   static const desktop = PlatformPolicy(
     isWebBeta: false,
     allowsLocalLibrary: true,
-    requiresSignIn: false,
     desktopOnly: {},
     comingToWebBeta: {},
   );
 
-  /// The web beta: signed in, cloud only. Strategies already saved in the
-  /// browser stay in its storage; they are hidden, not deleted.
+  /// The web beta: a visitor with no account works in the browser's own
+  /// library, which moves into their account when they log in.
   static const webBeta = PlatformPolicy(
     isWebBeta: true,
-    allowsLocalLibrary: false,
-    requiresSignIn: true,
+    allowsLocalLibrary: true,
     desktopOnly: {
       PlatformFeature.exportFiles,
       PlatformFeature.importFiles,
@@ -70,9 +67,6 @@ class PlatformPolicy {
 
   /// Lists, creates, and imports strategies in the on-device library.
   final bool allowsLocalLibrary;
-
-  /// My Library opens only once the user is signed in to the cloud.
-  final bool requiresSignIn;
 
   /// Features that stay in the desktop app for now.
   final Set<PlatformFeature> desktopOnly;

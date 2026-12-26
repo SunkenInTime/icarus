@@ -333,7 +333,7 @@
   "@webBetaTitle": {
     "description": "Title of the dialog explaining the web beta."
   },
-  "webBetaDescription": "Strategies you make here are saved to your Icarus account and open in the desktop app too.",
+  "webBetaDescription": "No account needed. Log in to sync with the desktop app.",
   "webBetaDownloadForWindows": "Download for Windows",
   "@webBetaDownloadForWindows": {
     "description": "Button that downloads the desktop app installer."
@@ -2001,6 +2001,10 @@
   "@folderLibraryEmptyCloudSubtitle": {
     "description": "Empty state text of My Library when signed in to the cloud."
   },
+  "folderLibraryEmptyGuestSubtitle": "No account needed.",
+  "@folderLibraryEmptyGuestSubtitle": {
+    "description": "Draft for Dara. Empty state text of My Library on the web for a visitor with no account."
+  },
   "folderLibraryEmptyLocalSubtitle": "Create a new strategy or drop strategies, folders, or .zip archives here.",
   "@folderLibraryEmptyLocalSubtitle": {
     "description": "Empty state text of My Library on this computer. .zip is a file extension; keep it."
@@ -2055,11 +2059,10 @@
     "description": "Title when the server refuses this app version."
   },
   "folderCloudUnreachableTitle": "Couldn't reach your cloud library",
-  "folderSignInTitle": "Log in to use the web beta",
-  "@folderSignInTitle": {
-    "description": "Title of My Library on the web when signed out."
+  "guestLibraryBanner": "Saved only in this browser",
+  "@guestLibraryBanner": {
+    "description": "Draft for Dara. Banner above My Library on the web for a visitor with no account, once they have made something. A Log In button follows it."
   },
-  "folderSignInSubtitle": "Strategies you make here are saved to your Icarus account.",
   "folderCloudLoadingBanner": "Loading your cloud library. Showing what's on this computer for now.",
   "@folderCloudLoadingBanner": {
     "description": "Banner above My Library while the cloud library loads."
@@ -5227,6 +5230,15 @@
   "@mediaUploadImageTooLarge": {
     "description": "Toast when the user adds an image too large for a cloud strategy."
   },
+  "moveToCloudGuestLibraryMoved": "{count, plural, =1{1 strategy moved to your account} other{{count} strategies moved to your account}}",
+  "@moveToCloudGuestLibraryMoved": {
+    "description": "Draft for Dara. Toast after a web visitor logs in and what they made without an account moved into it.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "moveToCloudMoved": "Moved \"{name}\" to the cloud.",
   "@moveToCloudMoved": {
     "description": "Toast after a strategy or folder moved from this device to the cloud.",
@@ -6014,6 +6026,10 @@
         "example": "Export"
       }
     }
+  },
+  "serviceMsgImagesNeedAccount": "Log in to add images.",
+  "@serviceMsgImagesNeedAccount": {
+    "description": "Draft for Dara. Toast on the web when a visitor with no account tries to add an image."
   },
   "serviceMsgFeatureComingToWeb": "{feature} is coming to the web beta.",
   "@serviceMsgFeatureComingToWeb": {
@@ -6928,10 +6944,6 @@
   "@onboardingSunBody": {
     "description": "Line under the first-run headline: what pressing the button does and what is waiting on the board."
   },
-  "onboardingSunBodyLogIn": "Log in to pick a map and open the board with every agent ready and your library synced.",
-  "@onboardingSunBodyLogIn": {
-    "description": "Line under the first-run headline where an account is needed before anything can be made, such as the web beta."
-  },
   "onboardingSunStart": "Pick a map",
   "@onboardingSunStart": {
     "description": "Primary button on the first-run screen. Opens the map picker for a new strategy."
@@ -6939,6 +6951,10 @@
   "libraryLeftBehindTitle": "Some strategies stayed in your old library",
   "@libraryLeftBehindTitle": {
     "description": "Title of the dialog after the library moved into its new storage, when some strategies or folders could not be moved."
+  },
+  "libraryLeftBehindBodyBrowser": "These couldn't be moved to the new library, so you won't find them in your library now. They're still saved in this browser.",
+  "@libraryLeftBehindBodyBrowser": {
+    "description": "Draft for Dara. libraryLeftBehindBody in a web browser, which has no folder to name."
   },
   "libraryLeftBehindBody": "These couldn't be moved to the new library, so you won't find them in your library now. They're still saved on this computer, in your old library at {folder}.",
   "@libraryLeftBehindBody": {
@@ -6963,6 +6979,10 @@
   "libraryNotOpenedTitle": "Your library couldn't be opened",
   "@libraryNotOpenedTitle": {
     "description": "Shown in place of the library when its new storage could not be opened or filled. Nothing was lost or changed."
+  },
+  "libraryNotOpenedBodyBrowser": "Nothing in it was changed. Your strategies are still saved in this browser.",
+  "@libraryNotOpenedBodyBrowser": {
+    "description": "Draft for Dara. libraryNotOpenedBody in a web browser, which has no folder to name."
   },
   "libraryNotOpenedBody": "Nothing in it was changed. Your strategies are still saved on this computer, in {folder}.",
   "@libraryNotOpenedBody": {

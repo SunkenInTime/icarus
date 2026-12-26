@@ -115,9 +115,8 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
     final tab = ref.watch(libraryTabProvider);
     final cloudBrowsable = ref.watch(isCloudLibraryBrowsableProvider);
     final isWebBeta = ref.watch(platformPolicyProvider).isWebBeta;
-    // Signed out on the web beta, My Library holds only the sign-in action,
-    // so there is nothing to search, sort, or create.
-    final signInRequired = ref.watch(librarySignInRequiredProvider);
+    // Nothing to search, sort, or create until the cloud library opens.
+    final waitsForCloud = ref.watch(libraryWaitsForCloudProvider);
     final navigation = ref.read(libraryNavigationProvider);
     final l10n = context.l10n;
 
@@ -186,7 +185,7 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
             const CommunityReviewButton(height: _controlHeight),
             const CommunityPostButton(height: _controlHeight),
             const SizedBox(width: 8),
-          ] else if (!signInRequired) ...[
+          ] else if (!waitsForCloud) ...[
             const SizedBox(
               height: _controlHeight,
               child: SearchTextField(
@@ -249,11 +248,11 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
     final tab = ref.watch(libraryTabProvider);
     final navigation = ref.read(libraryNavigationProvider);
     final cloudBrowsable = ref.watch(isCloudLibraryBrowsableProvider);
-    final signInRequired = ref.watch(librarySignInRequiredProvider);
+    final waitsForCloud = ref.watch(libraryWaitsForCloudProvider);
     final isWebBeta = ref.watch(platformPolicyProvider).isWebBeta;
     final canSearch = tab != LibraryTab.replays &&
         tab != LibraryTab.community &&
-        !signInRequired;
+        !waitsForCloud;
     final searching = _phoneSearchOpen && canSearch;
     final l10n = context.l10n;
 

@@ -211,7 +211,7 @@ class _FolderNavigatorState extends ConsumerState<FolderNavigator> {
     final takesNewWork = ref.watch(libraryTakesNewWorkProvider);
     final canCreate = tab == LibraryTab.library &&
         takesNewWork &&
-        !ref.watch(librarySignInRequiredProvider);
+        !ref.watch(libraryWaitsForCloudProvider);
 
     Future<void> showCreateFolderDialog() async {
       if (_refusedCloudChangeOffline(ref)) return;

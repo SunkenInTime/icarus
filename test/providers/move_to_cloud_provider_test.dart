@@ -35,6 +35,7 @@ import 'package:icarus/collab/durable_cloud_media_outbox.dart';
 import 'package:icarus/collab/durable_strategy_outbox.dart';
 import 'package:icarus/collab/generated/generated.dart';
 import 'package:icarus/collab/transport/convex_transport.dart';
+import 'package:icarus/config/platform_policy.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/hive_boxes.dart';
@@ -124,8 +125,10 @@ void main() {
   ProviderContainer open({
     StrategyProvider Function()? editor,
     List<Override> uploadQueue = const [],
+    List<Override> more = const [],
   }) {
     return container = ProviderContainer(overrides: [
+      ...more,
       convexStrategyRepositoryProvider.overrideWithValue(cloud),
       authProvider.overrideWith(_CloudReadyAuth.new),
       cloudMediaAccountIdProvider.overrideWith((ref) => ref.watch(_account)),
@@ -219,6 +222,104 @@ void main() {
     await imageFile(id, '$id-image').create(recursive: true);
     await imageFile(id, '$id-image').writeAsBytes([1, 2, 3]);
   }
+
+  group('A web visitor who logs in', () {
+    Future<void> putPlain(String id, {String? folderID}) => strategies().put(
+          id,
+          StrategyData(
+            id: id,
+            name: 'Strategy $id',
+            mapData: MapValue.bind,
+            versionNumber: Settings.versionNumber,
+            lastEdited: DateTime.utc(2026),
+            folderID: folderID,
+            pages: [
+              StrategyPage(
+                id: '$id-p1',
+                name: 'Page 1',
+                drawingData: const [],
+                agentData: [
+                  PlacedAgent(
+                    id: '$id-agent',
+                    type: AgentType.sova,
+                    position: const Offset(10, 20),
+                  ),
+                ],
+                abilityData: const [],
+                textData: const [],
+                imageData: const [],
+                utilityData: const [],
+                sortIndex: 0,
+                isAttack: true,
+                settings: StrategySettings(),
+              ),
+            ],
+          ),
+        );
+
+    Future<void> logIn({
+      PlatformPolicy policy = PlatformPolicy.webBeta,
+      StrategyProvider Function()? editor,
+    }) async {
+      open(editor: editor, more: [
+        platformPolicyProvider.overrideWithValue(policy),
+      ]);
+      mover();
+      await mover().idle();
+      await pumpEventQueue();
+    }
+
+    test('finds what they made in their account, folders and all', () async {
+      final folder = Folder(
+        id: 'plays',
+        name: 'Plays',
+        dateCreated: DateTime.utc(2026),
+      );
+      await folders().put(folder.id, folder);
+      await putPlain('a');
+      await putPlain('b', folderID: 'plays');
+
+      await logIn();
+
+      expect(
+        {for (final s in cloud.strategies.values) s.name},
+        {'Strategy a', 'Strategy b'},
+      );
+      expect(cloud.folders.values.single.name, 'Plays');
+      expect(strategies().values, isEmpty);
+      expect(folders().values, isEmpty);
+      expect(messages, [
+        ('2 strategies moved to your account', false),
+      ]);
+    });
+
+    test('keeps in this browser what could not move, and is told', () async {
+      await putPlain('a');
+      cloud.refuseBatchesOf = {'Strategy a'};
+
+      await logIn();
+
+      expect(strategies().values.single.name, 'Strategy a');
+      expect(messages.single.$2, isTrue);
+    });
+
+    test('is not interrupted while their strategy is open', () async {
+      await putPlain('a');
+
+      await logIn(editor: () => _HeldStrategy('a'));
+
+      expect(cloud.strategies, isEmpty);
+      expect(strategies().values.single.name, 'Strategy a');
+    });
+
+    test('on desktop, nothing moves unless asked', () async {
+      await putPlain('a');
+
+      await logIn(policy: PlatformPolicy.desktop);
+
+      expect(cloud.strategies, isEmpty);
+    });
+  });
 
   group('Import inside a cloud folder', () {
     final ica = File('test/fixtures/strategy_integrity/base-test.ica')

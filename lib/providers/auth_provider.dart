@@ -1288,9 +1288,9 @@ class AuthProvider extends Notifier<AppAuthState> {
 
     try {
       Settings.showToast(
-        message: ref.read(platformPolicyProvider).allowsLocalLibrary
-            ? ref.read(l10nProvider).authMsgSignedOutLocalKept
-            : ref.read(l10nProvider).authMsgSignedOut,
+        message: ref.read(platformPolicyProvider).isWebBeta
+            ? ref.read(l10nProvider).authMsgSignedOut
+            : ref.read(l10nProvider).authMsgSignedOutLocalKept,
         backgroundColor: Settings.tacticalVioletTheme.primary,
       );
     } catch (error, stackTrace) {
@@ -2009,8 +2009,7 @@ class AuthProvider extends Notifier<AppAuthState> {
 
     _showingIncidentPrompt = true;
     state = state.copyWith(isAuthIncidentPromptOpen: true);
-    final allowsLocalLibrary =
-        ref.read(platformPolicyProvider).allowsLocalLibrary;
+    final isWebBeta = ref.read(platformPolicyProvider).isWebBeta;
 
     try {
       final action = await showShadDialog<_AuthIncidentAction>(
@@ -2024,9 +2023,9 @@ class AuthProvider extends Notifier<AppAuthState> {
             description: Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
-                allowsLocalLibrary
-                    ? l10n.authMsgIncidentDescriptionWithLocal
-                    : l10n.authMsgIncidentDescription,
+                isWebBeta
+                    ? l10n.authMsgIncidentDescription
+                    : l10n.authMsgIncidentDescriptionWithLocal,
               ),
             ),
             actions: [

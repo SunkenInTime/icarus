@@ -68,11 +68,22 @@ final isCloudLibraryBrowsableProvider = Provider<bool>((ref) {
       ref.watch(cloudLibraryShowsCopyProvider);
 });
 
-/// True while My Library stays closed because this platform needs the cloud
-/// library and it is not reachable yet (signed out, or still signing in).
-final librarySignInRequiredProvider = Provider<bool>((ref) {
-  return ref.watch(platformPolicyProvider).requiresSignIn &&
+/// True while the web beta holds My Library back for a signed-in user whose
+/// cloud library isn't reachable yet: anything they made meanwhile would land
+/// in the browser instead of their account. Signed out, nothing waits.
+final libraryWaitsForCloudProvider = Provider<bool>((ref) {
+  if (!ref.watch(platformPolicyProvider).isWebBeta) return false;
+  final auth = ref.watch(authProvider);
+  return (auth.isLoading || auth.isAuthenticated) &&
       !ref.watch(isCloudWorkspaceAvailableProvider);
+});
+
+/// Whether My Library is a web visitor's with no account: it lives only in
+/// this browser until they log in.
+final isWebGuestProvider = Provider<bool>((ref) {
+  if (!ref.watch(platformPolicyProvider).isWebBeta) return false;
+  final auth = ref.watch(authProvider);
+  return !auth.isLoading && !auth.isAuthenticated;
 });
 
 final libraryWorkspaceProvider =

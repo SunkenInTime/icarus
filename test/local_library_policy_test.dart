@@ -46,13 +46,18 @@ void main() {
         .toBytes();
   }
 
-  group('strategy provider on the web beta', () {
+  group('strategy provider with the library hidden', () {
     late ProviderContainer container;
 
     setUp(() {
       container = ProviderContainer(
         overrides: [
-          platformPolicyProvider.overrideWithValue(PlatformPolicy.webBeta),
+          platformPolicyProvider.overrideWithValue(const PlatformPolicy(
+            isWebBeta: true,
+            allowsLocalLibrary: false,
+            desktopOnly: {},
+            comingToWebBeta: {},
+          )),
         ],
       );
     });
