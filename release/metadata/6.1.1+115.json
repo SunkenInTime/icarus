@@ -1,0 +1,41 @@
+{
+  "version": "6.1.1+115",
+  "shortVersion": 115,
+  "title": "6.1.1 Update",
+  "description": "Try Icarus in the browser without an account, better offline cloud strategies, and a lot of sync and editor fixes.",
+  "date": "2026-12-26",
+  "mandatory": false,
+  "channels": [
+    "desktop",
+    "stable"
+  ],
+  "platforms": [
+    "windows"
+  ],
+  "changes": [
+    {
+      "message": "Icarus in the browser no longer needs an account. Pick a map and start; log in later and your strategies come with you.",
+      "type": "feature"
+    },
+    {
+      "message": "Open a cloud strategy once while online and all of its pages now open offline.",
+      "type": "fix"
+    },
+    {
+      "message": "Export Library asks where to save first, then shows its progress.",
+      "type": "fix"
+    },
+    {
+      "message": "Undo now covers resizing and tag colors on text boxes and pictures.",
+      "type": "fix"
+    },
+    {
+      "message": "Syncing is clearer and steadier: Icarus says when a strategy stops syncing, shared strategies stay live, and your own deletes no longer show up as someone else's.",
+      "type": "fix"
+    },
+    {
+      "message": "The eraser no longer carries over to the next page, pasted pictures stay on the page you pasted them on, and files you double-click while Icarus is starting now open.",
+      "type": "fix"
+    }
+  ]
+}
