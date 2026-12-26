@@ -223,14 +223,12 @@ class Sunrise extends StatefulWidget {
     super.key,
     required this.onStart,
     required this.onSkip,
-    this.onLogIn,
     this.held = false,
     this.wordmarkShown = true,
   });
 
   final VoidCallback onStart;
   final VoidCallback onSkip;
-  final VoidCallback? onLogIn;
   final bool held;
   final bool wordmarkShown;
 
@@ -384,7 +382,6 @@ class _SunriseState extends State<Sunrise> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final start = widget.onLogIn ?? widget.onStart;
     return KeyCapture(
       onKey: (event) {
         final key = event.logicalKey;
@@ -393,7 +390,7 @@ class _SunriseState extends State<Sunrise> with TickerProviderStateMixin {
           return false;
         }
         if (event is KeyDownEvent && !widget.held) {
-          key == LogicalKeyboardKey.escape ? widget.onSkip() : _go(start);
+          key == LogicalKeyboardKey.escape ? widget.onSkip() : _go(widget.onStart);
         }
         return true;
       },
@@ -423,7 +420,8 @@ class _SunriseState extends State<Sunrise> with TickerProviderStateMixin {
                 ),
                 AnimatedBuilder(
                   animation: Listenable.merge([_intro, _press]),
-                  builder: (context, _) => _foreground(context, window, start),
+                  builder: (context, _) =>
+                      _foreground(context, window, widget.onStart),
                 ),
               ],
             );
@@ -523,9 +521,7 @@ class _SunriseState extends State<Sunrise> with TickerProviderStateMixin {
                           maxWidth: (window.width * 0.5).clamp(480.0, 780.0),
                         ),
                         child: Text(
-                          widget.onLogIn == null
-                              ? l10n.onboardingSunBody
-                              : l10n.onboardingSunBodyLogIn,
+                          l10n.onboardingSunBody,
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 16.5,
@@ -545,17 +541,11 @@ class _SunriseState extends State<Sunrise> with TickerProviderStateMixin {
                           offset: Offset(0, 8 * (1 - startShown)),
                           child: KeyedSubtree(
                             key: _action,
-                            child: widget.onLogIn == null
-                                ? ShadButton(
-                                    key: const ValueKey('onboarding-start'),
-                                    onPressed: () => _go(start),
-                                    child: Text(l10n.onboardingSunStart),
-                                  )
-                                : ShadButton(
-                                    key: const ValueKey('onboarding-log-in'),
-                                    onPressed: () => _go(start),
-                                    child: Text(l10n.commonLogIn),
-                                  ),
+                            child: ShadButton(
+                              key: const ValueKey('onboarding-start'),
+                              onPressed: () => _go(widget.onStart),
+                              child: Text(l10n.onboardingSunStart),
+                            ),
                           ),
                         ),
                       ),

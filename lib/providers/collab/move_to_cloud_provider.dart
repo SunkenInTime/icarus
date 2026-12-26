@@ -11,6 +11,7 @@ import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/collab/cloud_media_models.dart';
 import 'package:icarus/collab/cloud_library_copy.dart';
 import 'package:icarus/collab/collab_models.dart';
+import 'package:icarus/config/platform_policy.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
 import 'package:icarus/const/folder_icons.dart';
 import 'package:icarus/const/hive_boxes.dart';
@@ -23,6 +24,7 @@ import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_copy_scope_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
 import 'package:icarus/providers/collab/convex_connection_provider.dart';
+import 'package:icarus/providers/collab/media_bytes_source.dart';
 import 'package:icarus/providers/collab/remote_library_provider.dart';
 import 'package:icarus/providers/collab/strategy_copy_provider.dart';
 import 'package:icarus/providers/folder_provider.dart';
@@ -143,7 +145,17 @@ class MoveToCloudNotifier extends Notifier<void> {
     ref.listen<bool>(
       authProvider.select((auth) => auth.isConvexUserReady),
       (previous, ready) {
-        if (ready) unawaited(_cleanUpUnfinishedMoves());
+        if (ready) {
+          unawaited(_cleanUpUnfinishedMoves());
+          unawaited(_moveGuestLibrary());
+        }
+      },
+    );
+    // A guest who logs in from the editor keeps working; it moves once closed.
+    ref.listen<bool>(
+      strategyProvider.select(_isOpenLocal),
+      (_, open) {
+        if (!open) unawaited(_moveGuestLibrary());
       },
     );
     // Copies a past move left unfinished stay locked until cleanup removes
@@ -153,8 +165,47 @@ class MoveToCloudNotifier extends Notifier<void> {
       scheduleMicrotask(() => _markMoving({...box.keys.cast<String>()}));
     }
     if (ref.read(authProvider).isConvexUserReady) {
-      scheduleMicrotask(() => unawaited(_cleanUpUnfinishedMoves()));
+      scheduleMicrotask(() {
+        unawaited(_cleanUpUnfinishedMoves());
+        unawaited(_moveGuestLibrary());
+      });
     }
+  }
+
+  static bool _isOpenLocal(StrategyState editor) =>
+      editor.strategyId != null && editor.source == StrategySource.local;
+
+  /// On the web beta, moves what a visitor made before logging in into the
+  /// account they logged in to. Whatever can't move stays in this browser,
+  /// says so, and is tried again at the next sign-in or page load.
+  Future<void> _moveGuestLibrary() async {
+    if (!ref.read(platformPolicyProvider).isWebBeta ||
+        !ref.read(authProvider).isConvexUserReady ||
+        _isOpenLocal(ref.read(strategyProvider))) {
+      return;
+    }
+    final library = ref.read(localLibraryViewProvider);
+    final folders = [
+      for (final folder in library.folders.value)
+        if (folder.parentID == null && !_isMoving(folder.id)) folder.id,
+    ];
+    final strategies = [
+      for (final strategy in library.strategies.value)
+        if (strategy.folderId == null && !_isMoving(strategy.id)) strategy,
+    ]
+      // Oldest edit first, so "Date updated" keeps their order in the cloud.
+      ..sort((a, b) => a.lastEdited.compareTo(b.lastEdited));
+    if (folders.isEmpty && strategies.isEmpty) return;
+    final held = library.strategies.value.length;
+    await Future.wait([
+      for (final id in folders) moveFolder(id, importing: true),
+      for (final strategy in strategies)
+        moveStrategy(strategy.id, importing: true),
+    ]);
+    // A library that stopped being served reads as empty, not as moved.
+    if (!LocalLibrary.isOpen) return;
+    final moved = held - library.strategies.value.length;
+    if (moved > 0) _showMessage(_l10n.moveToCloudGuestLibraryMoved(moved));
   }
 
   /// Moves the local strategy [localId] into the cloud folder
@@ -933,6 +984,7 @@ class MoveToCloudNotifier extends Notifier<void> {
   }
 
   Future<void> _deleteStrategyFiles(String strategyId) async {
+    if (!ref.read(imageFilesOnDeviceProvider)) return;
     try {
       final root = await strategyFoldersRoot();
       await Directory(strategyFolderPath(root.path, strategyId))

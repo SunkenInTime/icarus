@@ -243,11 +243,10 @@ class StrategyView extends ConsumerStatefulWidget {
   /// web page reload inside the editor restarts on. The route name carries no
   /// strategy, so this reopens the cloud strategy the tab last had open
   /// ([openCloudStrategyId]). With nothing to reopen it returns an empty
-  /// editor only where a local library exists; elsewhere (the web beta) it
-  /// returns null, and the navigator falls back to the library.
+  /// editor only when [opensEmpty]; otherwise (the web beta) it returns null, and the navigator falls back to the library.
   static PageRoute<void>? restoredRoute({
     required String? openCloudStrategyId,
-    required bool allowsLocalLibrary,
+    required bool opensEmpty,
     required OpenSeen asked,
   }) {
     if (openCloudStrategyId != null) {
@@ -257,7 +256,7 @@ class StrategyView extends ConsumerStatefulWidget {
         initialStrategySource: StrategySource.cloud,
       );
     }
-    return allowsLocalLibrary ? _route(asked: asked) : null;
+    return opensEmpty ? _route(asked: asked) : null;
   }
 
   @override

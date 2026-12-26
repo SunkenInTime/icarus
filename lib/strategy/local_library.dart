@@ -122,11 +122,17 @@ final class LocalLibrary {
 
   Box<Folder> get _folderBox => Hive.box<Folder>(HiveBoxNames.foldersBox);
 
-  static bool hiveFilesIn(String directory) =>
-      [HiveBoxNames.strategiesBox, HiveBoxNames.foldersBox].any(
-        (box) =>
-            File('$directory${Platform.pathSeparator}$box.hive').existsSync(),
-      );
+  /// Whether Hive holds a library from before the store: files in
+  /// [directory], or, with no directory, this browser's databases.
+  static Future<bool> hiveLibraryIn(String? directory) async {
+    for (final box in [HiveBoxNames.strategiesBox, HiveBoxNames.foldersBox]) {
+      final exists = directory == null
+          ? await Hive.boxExists(box)
+          : File('$directory${Platform.pathSeparator}$box.hive').existsSync();
+      if (exists) return true;
+    }
+    return false;
+  }
 
   static Future<void> openHiveBoxes() async {
     await Hive.openBox<StrategyData>(HiveBoxNames.strategiesBox);

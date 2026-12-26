@@ -90,6 +90,9 @@ class FolderProvider extends Notifier<String?> {
       // Refuse rather than save into a library this platform keeps hidden.
       throw StateError('Folders here are created in the cloud only.');
     }
+    if (ref.read(libraryWaitsForCloudProvider)) {
+      throw StateError('New folders wait for the cloud library.');
+    }
     (await const LocalLibrary().addFolder(newFolder)).orThrow();
     return newFolder;
   }

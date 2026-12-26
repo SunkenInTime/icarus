@@ -149,6 +149,7 @@ class _CanvasPasteState extends ConsumerState<CanvasPaste> {
             ? l10n.canvasPasteOtherMap
             : l10n.canvasPasteFromMap(l10n.mapName(copiedOn)),
         PasteRefusal.picturesMissing => l10n.canvasPastePicturesMissing,
+        PasteRefusal.picturesNeedAccount => l10n.serviceMsgImagesNeedAccount,
         PasteRefusal.pageChanged => l10n.canvasPastePageChanged,
         PasteRefusal.pictureTooLarge => l10n.canvasPastePictureTooLarge,
       },

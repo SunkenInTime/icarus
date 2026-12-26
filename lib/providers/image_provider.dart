@@ -34,6 +34,15 @@ import 'package:uuid/uuid.dart';
 final placedImageProvider =
     NotifierProvider<PlacedImageProvider, ImageState>(PlacedImageProvider.new);
 
+/// Whether a picture added to the open strategy has somewhere to live: a file
+/// on this device, or the cloud. A web visitor's local strategy has neither.
+final openStrategyKeepsImagesProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(imageFilesOnDeviceProvider) ||
+      ref.watch(strategyProvider.select((open) => open.source)) !=
+          StrategySource.local,
+);
+
 class ImageState {
   ImageState({
     required this.images,

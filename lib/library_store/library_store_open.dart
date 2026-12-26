@@ -17,6 +17,13 @@ File libraryStoreFile(String hiveDirectory) =>
 
 const webLibraryStoreName = 'icarus-library';
 
+StorePlace? storePlaceOf(String? hiveDirectory) => kIsWeb
+    ? const StoreDatabase(webLibraryStoreName)
+    : switch (hiveDirectory) {
+        final String directory => StoreFile(libraryStoreFile(directory)),
+        null => null,
+      };
+
 sealed class StorePlace {
   const StorePlace();
 }

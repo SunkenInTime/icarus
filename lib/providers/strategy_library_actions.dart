@@ -132,7 +132,12 @@ class StrategyLibraryActions {
     if (isCloud && _refuseCloudChangeOffline()) {
       throw StateError(cloudNeedsConnectionMessage);
     }
-    if (!isCloud) _requireLocalLibrary('create');
+    if (!isCloud) {
+      _requireLocalLibrary('create');
+      if (_ref.read(libraryWaitsForCloudProvider)) {
+        throw StateError('New strategies wait for the cloud library.');
+      }
+    }
     final existingNames = isCloud
         ? (_ref.read(cloudStrategiesProvider).valueOrNull ?? const [])
             .map((entry) => entry.strategy.name)

@@ -7,9 +7,7 @@ import 'package:icarus/onboarding/sunrise.dart';
 import 'package:icarus/onboarding/ignite_splash.dart';
 import 'package:icarus/onboarding/launch_intro.dart';
 import 'package:icarus/onboarding/wordmark_glyphs.dart';
-import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/widgets/asset_svg.dart';
-import 'package:icarus/widgets/dialogs/auth/auth_dialog.dart';
 import 'package:icarus/widgets/folder_navigator.dart';
 
 class LaunchIntroHost extends ConsumerStatefulWidget {
@@ -58,16 +56,6 @@ class _LaunchIntroHostState extends ConsumerState<LaunchIntroHost>
     await pickMapAndOpenNewStrategy(ref: ref, context: library);
   }
 
-  Future<void> _logIn() async {
-    _finish();
-    final library = _library;
-    if (library == null || !library.mounted) return;
-    await showDialog<void>(
-      context: library,
-      builder: (_) => const AuthDialog(),
-    );
-  }
-
   Rect? _wordmarkIn(BuildContext? navigator) {
     final layer = context.findRenderObject();
     if (layer is! RenderBox || navigator == null) return null;
@@ -98,7 +86,6 @@ class _LaunchIntroHostState extends ConsumerState<LaunchIntroHost>
       if (next != null) _presence.value = 1;
     });
     final run = ref.watch(launchIntroProvider);
-    final logIn = ref.watch(librarySignInRequiredProvider) ? _logIn : null;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -122,7 +109,6 @@ class _LaunchIntroHostState extends ConsumerState<LaunchIntroHost>
                         findWordmark: _wordmarkIn,
                         onStart: _begin,
                         onSkip: _leave,
-                        onLogIn: logIn,
                       ),
                     LaunchIntro.splash => IgniteSplash(
                         findHome: () =>
@@ -147,14 +133,12 @@ class _FirstRun extends StatefulWidget {
     required this.findWordmark,
     required this.onStart,
     required this.onSkip,
-    required this.onLogIn,
   });
 
   final bool afterLoader;
   final Rect? Function(BuildContext? within) findWordmark;
   final VoidCallback onStart;
   final VoidCallback onSkip;
-  final VoidCallback? onLogIn;
 
   @override
   State<_FirstRun> createState() => _FirstRunState();
@@ -176,7 +160,6 @@ class _FirstRunState extends State<_FirstRun> {
           wordmarkShown: _splashDone,
           onStart: widget.onStart,
           onSkip: widget.onSkip,
-          onLogIn: widget.onLogIn,
         ),
         if (!_splashDone)
           IgniteSplash(

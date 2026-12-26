@@ -98,31 +98,54 @@ void main() {
       ];
 
   group('web beta', () {
-    testWidgets('signed out, My Library is one sign-in action', (tester) async {
-      final before = await localLibrary(tester);
+    testWidgets('a visitor with no account makes a strategy in this browser',
+        (tester) async {
       final app = await _pumpLibrary(
         tester,
         policy: PlatformPolicy.webBeta,
         auth: _signedOut,
       );
 
-      expect(
-        find.byKey(const ValueKey('library-sign-in-state')),
-        findsOneWidget,
-      );
-      expect(find.text('Local Plan'), findsNothing);
-      expect(find.text('Local Folder'), findsNothing);
-      // Nothing to search, sort, or create until the user is signed in.
-      expect(find.byKey(const ValueKey('library-new-strategy')), findsNothing);
-      expect(find.byKey(const ValueKey('library-sort-menu')), findsNothing);
-      expect(find.byKey(const ValueKey('library-search')), findsNothing);
+      expect(find.text('Local Plan'), findsOneWidget);
       expect(find.byKey(const ValueKey('web-beta-tag')), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('library-sign-in-action')));
+      // They're told where it lives, and how to keep it.
+      await tester.tap(find.byKey(const ValueKey('guest-library-log-in')));
       await tester.pumpAndSettle();
       expect(find.byType(AuthDialog), findsOneWidget);
+      Navigator.of(tester.element(find.byType(AuthDialog))).pop();
+      await tester.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(FolderNavigator)),
+      );
+      await tester.runAsync(
+        () => container
+            .read(strategyProvider.notifier)
+            .createNewStrategy(map: MapValue.ascent, name: 'Guest Plan'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Guest Plan'), findsOneWidget);
       expect(app.repository.calls, isEmpty);
-      expect(await localLibrary(tester), before);
+    });
+
+    testWidgets('an empty guest library offers a start, not a login',
+        (tester) async {
+      await tester.runAsync(() async {
+        await storedStrategies.delete('local-plan');
+        await storedFolders.delete('local-folder');
+      });
+      await _pumpLibrary(
+        tester,
+        policy: PlatformPolicy.webBeta,
+        auth: _signedOut,
+      );
+
+      expect(
+        find.byKey(const ValueKey('library-empty-create-strategy')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('guest-library-banner')), findsNothing);
     });
 
     testWidgets('restoring, then configuring, then ready lands on the cloud',
@@ -137,19 +160,20 @@ void main() {
 
       // No login prompt flashes at a returning user.
       expect(find.byKey(const ValueKey('cloud-loading')), findsOneWidget);
-      expect(find.byKey(const ValueKey('library-sign-in-state')), findsNothing);
+      expect(find.byKey(const ValueKey('library-empty-state')), findsNothing);
 
       app.auth.set(_configuring);
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byKey(const ValueKey('cloud-loading')), findsOneWidget);
-      expect(find.byKey(const ValueKey('library-sign-in-state')), findsNothing);
+      expect(find.byKey(const ValueKey('library-empty-state')), findsNothing);
 
       app.auth.set(_ready);
       await tester.pumpAndSettle();
       expect(app.workspace, LibraryWorkspace.cloud);
       expect(find.text('Cloud Plan'), findsOneWidget);
-      expect(find.text('Local Plan'), findsNothing);
-      expect(find.text('On this device'), findsNothing);
+      // Not in the account yet, so it says where it is.
+      expect(find.text('Local Plan'), findsOneWidget);
+      expect(find.text('On this device'), findsOneWidget);
       expect(await localLibrary(tester), before);
     });
 
@@ -189,7 +213,7 @@ void main() {
       expect(await localLibrary(tester), before);
     });
 
-    testWidgets('losing auth with the map picker open writes nothing local',
+    testWidgets('losing the cloud with the map picker open saves nothing here',
         (tester) async {
       final before = await localLibrary(tester);
       final app = await _pumpLibrary(
@@ -200,13 +224,11 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('library-new-strategy')));
       await tester.pumpAndSettle();
-      app.auth.set(_signedOut);
+      app.auth.set(_unreachable);
       await tester.pump();
-      expect(app.workspace, LibraryWorkspace.local);
 
       await tester.tap(_tileInThePool());
       await tester.pumpAndSettle();
-      // The local branch refused; the user is told, nothing is saved.
       expect(find.text("Couldn't create strategy right now."), findsOneWidget);
       await _settleToasts(tester);
 
@@ -214,7 +236,7 @@ void main() {
       expect(await localLibrary(tester), before);
     });
 
-    testWidgets('losing auth with the folder dialog open writes nothing local',
+    testWidgets('losing the cloud with the folder dialog open saves nothing here',
         (tester) async {
       final before = await localLibrary(tester);
       final app = await _pumpLibrary(
@@ -227,7 +249,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('library-new-folder')));
       await tester.pumpAndSettle();
-      app.auth.set(_signedOut);
+      app.auth.set(_unreachable);
       await tester.pump();
 
       await tester.tap(find.byKey(const ValueKey('folder-edit-submit')));
@@ -236,6 +258,30 @@ void main() {
       expect(find.byKey(const ValueKey('folder-edit-failure')), findsOneWidget);
       expect(app.repository.calls, isEmpty);
       expect(await localLibrary(tester), before);
+    });
+
+    testWidgets('logging in from inside a guest folder lands on the account',
+        (tester) async {
+      final app = await _pumpLibrary(
+        tester,
+        policy: PlatformPolicy.webBeta,
+        auth: _signedOut,
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(FolderNavigator)),
+      );
+      container.read(folderProvider.notifier).openFolder(
+            folderId: 'local-folder',
+            store: LibraryWorkspace.local,
+          );
+      await tester.pumpAndSettle();
+
+      app.auth.set(_ready);
+      await tester.pumpAndSettle();
+
+      expect(app.workspace, LibraryWorkspace.cloud);
+      expect(container.read(folderProvider), isNull);
+      expect(find.text('Cloud Plan'), findsOneWidget);
     });
 
     testWidgets('signed in without the cloud offers a retry, not a login',
@@ -252,8 +298,7 @@ void main() {
       );
       expect(find.text("Couldn't connect to cloud sync. Please retry."),
           findsOneWidget);
-      expect(
-          find.byKey(const ValueKey('library-sign-in-action')), findsNothing);
+      expect(find.byType(AuthDialog), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('library-cloud-retry')));
       await tester.pumpAndSettle();
@@ -336,7 +381,7 @@ void main() {
 
       expect(find.text('Local Plan'), findsOneWidget);
       expect(find.text('Local Folder'), findsOneWidget);
-      expect(find.byKey(const ValueKey('library-sign-in-state')), findsNothing);
+      expect(find.byKey(const ValueKey('library-empty-state')), findsNothing);
       expect(find.byKey(const ValueKey('web-beta-tag')), findsNothing);
       expect(
           find.byKey(const ValueKey('library-new-strategy')), findsOneWidget);
@@ -495,8 +540,6 @@ void main() {
         expect(PlatformPolicy.desktop.unavailableMessage(_english, feature),
             isNull);
       }
-      expect(PlatformPolicy.desktop.allowsLocalLibrary, isTrue);
-      expect(PlatformPolicy.desktop.requiresSignIn, isFalse);
     });
 
     test('web beta names the feature and why it is missing', () {
@@ -505,8 +548,6 @@ void main() {
         policy.unavailableMessage(_english, PlatformFeature.exportFiles),
         'Export is desktop-only for now.',
       );
-      expect(policy.allowsLocalLibrary, isFalse);
-      expect(policy.requiresSignIn, isTrue);
     });
 
     test('web beta adds images and lineups', () {
@@ -524,8 +565,7 @@ void main() {
     test('a feature coming to the web beta says so', () {
       const policy = PlatformPolicy(
         isWebBeta: true,
-        allowsLocalLibrary: false,
-        requiresSignIn: true,
+        allowsLocalLibrary: true,
         desktopOnly: {},
         comingToWebBeta: {PlatformFeature.addLineups},
       );

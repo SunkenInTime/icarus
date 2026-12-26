@@ -8,9 +8,10 @@ import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/local_library.dart';
 import 'package:icarus_library/icarus_library.dart';
 
+/// [oldLibraryFolder] is null in a browser, which has no folder to name.
 typedef MigrationAtStart = ({
   LibraryMigration migration,
-  String oldLibraryFolder,
+  String? oldLibraryFolder,
 });
 
 final libraryMigrationProvider = StateProvider<MigrationAtStart?>(
@@ -37,7 +38,7 @@ final class LibraryNotServed extends LibraryOnStore {
 
   final String why;
   final int tries;
-  final String oldLibraryFolder;
+  final String? oldLibraryFolder;
   final Future<void> Function() tryAgain;
 }
 
@@ -201,11 +202,10 @@ Future<Future<LibraryStoreOpened>?> moveLibraryIntoStore(
   required bool allowsLocalLibrary,
   required String build,
 }) async {
-  if (!allowsLocalLibrary || hiveDirectory == null) return null;
-  final opening = container.read(libraryStoreProvider.notifier).open(
-        StoreFile(libraryStoreFile(hiveDirectory)),
-        build: build,
-      );
+  final place = storePlaceOf(hiveDirectory);
+  if (!allowsLocalLibrary || place == null) return null;
+  final opening =
+      container.read(libraryStoreProvider.notifier).open(place, build: build);
   final migration = switch (await opening) {
     LibraryStoreReady(
       store: LibraryStore(migration: final MigrationFinished record)
@@ -228,9 +228,9 @@ Future<Future<LibraryStoreOpened>?> moveLibraryIntoStore(
 
 Future<LibraryMigration> _copyFromHive(
   LibraryStore store,
-  String hiveDirectory,
+  String? hiveDirectory,
 ) async {
-  if (!LocalLibrary.hiveFilesIn(hiveDirectory)) {
+  if (!await LocalLibrary.hiveLibraryIn(hiveDirectory)) {
     return migrateLibraryIntoStore(store, strategies: [], folders: []);
   }
   await LocalLibrary.openHiveBoxes();

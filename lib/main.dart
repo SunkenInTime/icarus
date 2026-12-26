@@ -1147,8 +1147,7 @@ class _MyAppState extends ConsumerState<MyApp> {
             ? StrategyView.restoredRoute(
                 openCloudStrategyId:
                     ref.read(openCloudStrategyStoreProvider).read(),
-                allowsLocalLibrary:
-                    ref.read(platformPolicyProvider).allowsLocalLibrary,
+                opensEmpty: !ref.read(platformPolicyProvider).isWebBeta,
                 asked: ref.read(strategyProvider.notifier).askedByTheUserNow(),
               )
             : null,

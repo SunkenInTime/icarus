@@ -163,7 +163,12 @@ class _FolderNavigatorState extends ConsumerState<FolderNavigator> {
     if (!available) return;
     if (ref.read(libraryTabProvider) != LibraryTab.library) return;
     if (ref.read(libraryWorkspaceProvider) == LibraryWorkspace.cloud) return;
-    if (ref.read(folderProvider) != null) return;
+    // On the web a guest's folder is about to move into their account, so
+    // staying in it would leave them in a folder that is gone.
+    if (ref.read(folderProvider) != null &&
+        !ref.read(platformPolicyProvider).isWebBeta) {
+      return;
+    }
     ref.read(libraryNavigationProvider).showLibrary();
   }
 
@@ -211,7 +216,7 @@ class _FolderNavigatorState extends ConsumerState<FolderNavigator> {
     final takesNewWork = ref.watch(libraryTakesNewWorkProvider);
     final canCreate = tab == LibraryTab.library &&
         takesNewWork &&
-        !ref.watch(librarySignInRequiredProvider);
+        !ref.watch(libraryWaitsForCloudProvider);
 
     Future<void> showCreateFolderDialog() async {
       if (_refusedCloudChangeOffline(ref)) return;

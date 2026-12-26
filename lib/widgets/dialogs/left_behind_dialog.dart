@@ -16,7 +16,7 @@ class LeftBehindDialog extends StatelessWidget {
   });
 
   final MigrationFinished record;
-  final String oldLibraryFolder;
+  final String? oldLibraryFolder;
 
   static bool leftAnything(MigrationFinished record) =>
       record.strategies.isNotEmpty || record.folders.isNotEmpty;
@@ -24,7 +24,7 @@ class LeftBehindDialog extends StatelessWidget {
   static Future<void> show(
     BuildContext context,
     MigrationFinished record,
-    String oldLibraryFolder,
+    String? oldLibraryFolder,
   ) =>
       showShadDialog<void>(
         context: context,
@@ -43,7 +43,10 @@ class LeftBehindDialog extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(l10n.libraryLeftBehindBody(oldLibraryFolder)),
+          Text(switch (oldLibraryFolder) {
+            final folder? => l10n.libraryLeftBehindBody(folder),
+            null => l10n.libraryLeftBehindBodyBrowser,
+          }),
           const SizedBox(height: 12),
           for (final left in record.strategies) Text(left.name),
           for (final left in record.folders)

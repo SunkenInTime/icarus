@@ -166,23 +166,6 @@ void main() {
     expect(skipped, 2);
   });
 
-  testWidgets('a visitor who must log in is offered that instead of a start',
-      (tester) async {
-    var asked = 0;
-    await _show(
-      tester,
-      Sunrise(onStart: () {}, onSkip: () {}, onLogIn: () => asked++),
-    );
-    await _play(tester, const Duration(milliseconds: 3200));
-
-    expect(find.byKey(const ValueKey('onboarding-start')), findsNothing);
-    expect(find.textContaining('Log in to pick a map'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('onboarding-log-in')));
-    await _play(tester, const Duration(milliseconds: 800));
-
-    expect(asked, 1);
-  });
-
   test('the scattered pieces keep to the sides, clear of the words', () {
     const windows = [
       (Size(1600, 900), 810.0),

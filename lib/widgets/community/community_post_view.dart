@@ -109,8 +109,8 @@ Future<void> toggleCommunityStar(
 }
 
 /// Makes the reader their own copy of [post] to change as they like: in
-/// their cloud library when signed in, this computer's when not. On the web
-/// with no account there is no library to copy into, so it asks them to
+/// their cloud library when signed in, this computer's when not. A browser
+/// can't keep the post's pictures without an account, so there it asks them to
 /// sign in. The post itself stays as it is; another copy can always be made.
 Future<void> copyCommunityPost(
   BuildContext context,
@@ -119,7 +119,7 @@ Future<void> copyCommunityPost(
 ) async {
   final l10n = context.l10n;
   final signedIn = _signedIn(ref);
-  if (!signedIn && !ref.read(platformPolicyProvider).allowsLocalLibrary) {
+  if (!signedIn && ref.read(platformPolicyProvider).isWebBeta) {
     await _askToSignIn(context);
     return;
   }

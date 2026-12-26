@@ -35,6 +35,7 @@ import 'package:icarus/widgets/ica_drop_target.dart';
 import 'package:icarus/widgets/replay/replay_library_content.dart';
 import 'package:icarus/widgets/strategy_tile/strategy_tile.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:icarus/widgets/library_banner.dart';
 import 'package:icarus/widgets/loading_spinner.dart';
 
 @visibleForTesting
@@ -144,8 +145,8 @@ class FolderContent extends ConsumerWidget {
       case LibraryTab.shared:
         return _crossFade(_buildCloudBody(context, ref));
       case LibraryTab.library:
-        if (ref.watch(librarySignInRequiredProvider)) {
-          return _crossFade(_buildSignInState(context, ref));
+        if (ref.watch(libraryWaitsForCloudProvider)) {
+          return _crossFade(_buildWaitsForCloud(context, ref));
         }
         if (folder == null) {
           return _crossFade(_buildLibraryRoot(context, ref));
@@ -181,11 +182,6 @@ class FolderContent extends ConsumerWidget {
       List<LibraryStrategyRow> strategies,
     ) builder,
   }) {
-    // Hidden, not deleted: the on-device library stays in storage for the
-    // day this platform offers it again.
-    if (!ref.watch(platformPolicyProvider).allowsLocalLibrary) {
-      return builder(const [], const []);
-    }
     final cloudAvailable = ref.watch(isCloudWorkspaceAvailableProvider);
     final library = ref.watch(localLibraryViewProvider);
     return ValueListenableBuilder<Iterable<LocalStrategySummary>>(
@@ -245,7 +241,9 @@ class FolderContent extends ConsumerWidget {
         strategies: _filterStrategies(ref, strategies),
         acceptsIcaDrops: _acceptsIcaDrops(ref),
         emptyStateTitle: context.l10n.folderEmptyTitle,
-        emptyStateSubtitle: context.l10n.folderEmptyLocalSubtitle,
+        emptyStateSubtitle: ref.watch(platformPolicyProvider).isWebBeta
+            ? context.l10n.folderLibraryEmptyGuestSubtitle
+            : context.l10n.folderEmptyLocalSubtitle,
         emptyStateAction: ShadButton(
           key: const ValueKey('folder-empty-create-strategy'),
           onPressed: onCreateStrategy,
@@ -261,6 +259,7 @@ class FolderContent extends ConsumerWidget {
   /// store.
   Widget _buildLibraryRoot(BuildContext context, WidgetRef ref) {
     final cloudAvailable = ref.watch(isCloudWorkspaceAvailableProvider);
+    final isGuest = ref.watch(isWebGuestProvider);
     // Still connecting, or out of reach: the cloud half is this computer's
     // copy of it, if it kept one.
     final showsCopy = ref.watch(cloudLibraryShowsCopyProvider);
@@ -297,8 +296,9 @@ class FolderContent extends ConsumerWidget {
           ((foldersAsync.isLoading && !foldersAsync.hasValue) ||
               (strategiesAsync.isLoading && !strategiesAsync.hasValue));
     }
-    // With no local half to fall back on, a failed cloud is the whole page.
-    if (cloudFailed && !ref.watch(platformPolicyProvider).allowsLocalLibrary) {
+    // A web user's library is their account's, so a failed cloud is the whole
+    // page.
+    if (cloudFailed && ref.watch(platformPolicyProvider).isWebBeta) {
       return KeyedSubtree(
         key: const ValueKey('cloud-error'),
         child: _buildCloudErrorState(context, ref, offerLibrary: false),
@@ -343,7 +343,11 @@ class FolderContent extends ConsumerWidget {
                       ? const _CloudUnreachableBanner()
                       : cloudLoading || connectingOverCopy
                           ? const _CloudLoadingBanner()
-                          : null;
+                          : isGuest &&
+                                  (localFolders.isNotEmpty ||
+                                      localStrategies.isNotEmpty)
+                              ? const GuestLibraryBanner()
+                              : null;
           final notServed = switch (ref.watch(libraryOnStoreProvider)) {
             final LibraryNotServed notServed => notServed,
             _ => null,
@@ -394,11 +398,12 @@ class FolderContent extends ConsumerWidget {
                     ? context.l10n.libraryNotOpenedTitle
                     : context.l10n.folderLibraryEmptyTitle,
                 emptyStateSubtitle: switch (notServed) {
-                  final notServed? => context.l10n
-                      .libraryNotOpenedBody(notServed.oldLibraryFolder),
+                  final notServed? => _notOpenedBody(context, notServed),
                   null => cloudAvailable
                       ? context.l10n.folderLibraryEmptyCloudSubtitle
-                      : context.l10n.folderLibraryEmptyLocalSubtitle,
+                      : isGuest
+                          ? context.l10n.folderLibraryEmptyGuestSubtitle
+                          : context.l10n.folderLibraryEmptyLocalSubtitle,
                 },
                 emptyStateAction: onCreateStrategy == null ? null : ShadButton(
                   key: const ValueKey('library-empty-create-strategy'),
@@ -900,11 +905,9 @@ class FolderContent extends ConsumerWidget {
     );
   }
 
-  /// My Library on a platform that needs the cloud, before the cloud is
-  /// reachable. Restoring a session holds the skeleton so the login prompt
-  /// never flashes at a returning user; a session that cannot reach the
-  /// cloud gets a retry, never a second login over the one it has.
-  Widget _buildSignInState(BuildContext context, WidgetRef ref) {
+  /// My Library for a signed-in web user before the cloud is reachable: the
+  /// skeleton while the session restores, a retry when it can't connect.
+  Widget _buildWaitsForCloud(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authProvider);
     final l10n = context.l10n;
     final restoring =
@@ -912,60 +915,37 @@ class FolderContent extends ConsumerWidget {
     if (restoring) {
       return const _LibraryLoadingSkeleton(key: ValueKey('cloud-loading'));
     }
-    if (auth.isAuthenticated) {
-      // The server refuses this build: a retry is refused like the first
-      // try, and only a reload or an update helps.
-      if (ref.watch(clientUpgradeRequiredProvider)) {
-        return KeyedSubtree(
-          key: const ValueKey('library-cloud-unreachable'),
-          child: ClientUpgradeNotice(
-            builder: (context, message, action) => _LibraryMessageState(
-              icon: LucideIcons.cloudOff,
-              iconColor: Settings.tacticalVioletTheme.destructive,
-              title: l10n.folderCloudNeedsUpgradeTitle,
-              subtitle: message,
-              actions: [if (action != null) action],
-            ),
-          ),
-        );
-      }
+    // The server refuses this build: a retry is refused like the first
+    // try, and only a reload or an update helps.
+    if (ref.watch(clientUpgradeRequiredProvider)) {
       return KeyedSubtree(
         key: const ValueKey('library-cloud-unreachable'),
-        child: _LibraryMessageState(
-          icon: LucideIcons.cloudOff,
-          iconColor: Settings.tacticalVioletTheme.destructive,
-          title: l10n.folderCloudUnreachableTitle,
-          subtitle: auth.errorMessage ?? l10n.folderCheckConnectionSubtitle,
-          actions: [
-            ShadButton(
-              key: const ValueKey('library-cloud-retry'),
-              leading: const Icon(LucideIcons.refreshCw, size: 14),
-              onPressed: () => ref
-                  .read(authProvider.notifier)
-                  .reinitializeConvexAuth(source: 'library_retry'),
-              child: Text(l10n.commonRetry),
-            ),
-          ],
+        child: ClientUpgradeNotice(
+          builder: (context, message, action) => _LibraryMessageState(
+            icon: LucideIcons.cloudOff,
+            iconColor: Settings.tacticalVioletTheme.destructive,
+            title: l10n.folderCloudNeedsUpgradeTitle,
+            subtitle: message,
+            actions: [if (action != null) action],
+          ),
         ),
       );
     }
     return KeyedSubtree(
-      key: const ValueKey('library-sign-in-state'),
+      key: const ValueKey('library-cloud-unreachable'),
       child: _LibraryMessageState(
-        icon: LucideIcons.logIn,
-        iconColor: Settings.tacticalVioletTheme.mutedForeground,
-        title: l10n.folderSignInTitle,
-        subtitle: l10n.folderSignInSubtitle,
+        icon: LucideIcons.cloudOff,
+        iconColor: Settings.tacticalVioletTheme.destructive,
+        title: l10n.folderCloudUnreachableTitle,
+        subtitle: auth.errorMessage ?? l10n.folderCheckConnectionSubtitle,
         actions: [
           ShadButton(
-            key: const ValueKey('library-sign-in-action'),
-            onPressed: () {
-              showDialog<void>(
-                context: context,
-                builder: (_) => const AuthDialog(),
-              );
-            },
-            child: Text(l10n.commonLogIn),
+            key: const ValueKey('library-cloud-retry'),
+            leading: const Icon(LucideIcons.refreshCw, size: 14),
+            onPressed: () => ref
+                .read(authProvider.notifier)
+                .reinitializeConvexAuth(source: 'library_retry'),
+            child: Text(l10n.commonRetry),
           ),
         ],
       ),
@@ -980,7 +960,7 @@ class _CloudLoadingBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _CloudBanner(
+    return LibraryBanner(
       key: const ValueKey('cloud-loading-banner'),
       leading: Padding(
         padding: const EdgeInsets.all(1.5),
@@ -1004,7 +984,7 @@ class _CloudOfflineBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _CloudBanner(
+    return LibraryBanner(
       key: const ValueKey('cloud-offline-banner'),
       leading: Icon(
         LucideIcons.cloudOff,
@@ -1053,7 +1033,7 @@ class _CloudErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _CloudBanner(
+    return LibraryBanner(
       key: const ValueKey('cloud-error-banner'),
       leading: Icon(
         LucideIcons.cloudOff,
@@ -1084,7 +1064,7 @@ class _CloudUnreachableBanner extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (ref.watch(clientUpgradeRequiredProvider)) {
       return ClientUpgradeNotice(
-        builder: (context, message, action) => _CloudBanner(
+        builder: (context, message, action) => LibraryBanner(
           key: const ValueKey('cloud-upgrade-banner'),
           leading: Icon(
             LucideIcons.cloudOff,
@@ -1100,49 +1080,6 @@ class _CloudUnreachableBanner extends ConsumerWidget {
       onRetry: () => ref
           .read(authProvider.notifier)
           .reinitializeConvexAuth(source: 'library_root_retry'),
-    );
-  }
-}
-
-/// The one slot above the My Library root that speaks for the cloud half.
-/// Its height doesn't depend on [action], so while the message fits on one
-/// line, a load that fails swaps the loading banner for the error one
-/// without moving the grid.
-class _CloudBanner extends StatelessWidget {
-  const _CloudBanner({
-    super.key,
-    required this.leading,
-    required this.message,
-    this.action,
-  });
-
-  final Widget leading;
-  final String message;
-  final Widget? action;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
-        decoration: BoxDecoration(
-          color: Settings.tacticalVioletTheme.card,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Settings.tacticalVioletTheme.border),
-        ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 28),
-          child: Row(
-            children: [
-              SizedBox.square(dimension: 16, child: leading),
-              const SizedBox(width: 10),
-              Expanded(child: Text(message)),
-              if (action case final action?) action,
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
@@ -1171,7 +1108,7 @@ class _LocalNotOpenedBannerState extends State<_LocalNotOpenedBanner> {
   @override
   Widget build(BuildContext context) {
     return StoppedFaceOnScreen(
-      child: _CloudBanner(
+      child: LibraryBanner(
         key: const ValueKey('library-not-opened-banner'),
         leading: Icon(
           LucideIcons.hardDrive,
@@ -1191,6 +1128,12 @@ class _LocalNotOpenedBannerState extends State<_LocalNotOpenedBanner> {
     );
   }
 }
+
+String _notOpenedBody(BuildContext context, LibraryNotServed notServed) =>
+    switch (notServed.oldLibraryFolder) {
+      final folder? => context.l10n.libraryNotOpenedBody(folder),
+      null => context.l10n.libraryNotOpenedBodyBrowser,
+    };
 
 class _LibraryNotOpened extends StatefulWidget {
   const _LibraryNotOpened(this.notServed);
@@ -1222,7 +1165,7 @@ class _LibraryNotOpenedState extends State<_LibraryNotOpened> {
         icon: LucideIcons.hardDrive,
         iconColor: Settings.tacticalVioletTheme.destructive,
         title: l10n.libraryNotOpenedTitle,
-        subtitle: l10n.libraryNotOpenedBody(widget.notServed.oldLibraryFolder),
+        subtitle: _notOpenedBody(context, widget.notServed),
         actions: [
           ShadButton(
             key: const ValueKey('library-not-opened-try-again'),

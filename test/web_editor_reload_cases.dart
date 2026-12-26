@@ -13,17 +13,14 @@ import 'package:icarus/share/share_link_format.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy/open_seen.dart';
 import 'package:icarus/strategy_view.dart';
-import 'package:icarus/widgets/editor_toolbar.dart';
 import 'package:icarus/widgets/global_shortcuts.dart';
-import 'package:icarus/widgets/strategy_save_icon_button.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
 
 void main() {
   group('reloading on the editor route', () {
     testWidgets('reopens the cloud strategy the tab had open', (tester) async {
       final route = StrategyView.restoredRoute(
         openCloudStrategyId: 'cloud-strategy',
-        allowsLocalLibrary: false,
+        opensEmpty: false,
         asked: const OpenSeen(null, 0),
       )! as PageRouteBuilder<void>;
 
@@ -39,11 +36,11 @@ void main() {
       expect(editor.initialStrategySource, StrategySource.cloud);
     });
 
-    test('opens an empty editor only where a local library exists', () {
+    test('opens an empty editor only where asked to', () {
       expect(
         StrategyView.restoredRoute(
           openCloudStrategyId: null,
-          allowsLocalLibrary: true,
+          opensEmpty: true,
           asked: const OpenSeen(null, 0),
         ),
         isNotNull,
@@ -51,7 +48,7 @@ void main() {
       expect(
         StrategyView.restoredRoute(
           openCloudStrategyId: null,
-          allowsLocalLibrary: false,
+          opensEmpty: false,
           asked: const OpenSeen(null, 0),
         ),
         isNull,
@@ -66,7 +63,7 @@ void main() {
         onGenerateRoute: (settings) => settings.name == Routes.strategyView
             ? StrategyView.restoredRoute(
                 openCloudStrategyId: null,
-                allowsLocalLibrary: PlatformPolicy.webBeta.allowsLocalLibrary,
+                opensEmpty: !PlatformPolicy.webBeta.isWebBeta,
                 asked: const OpenSeen(null, 0),
               )
             : null,
@@ -201,26 +198,6 @@ void main() {
     expect(heldCode.read(), waiting);
     expect(page.path, '/share/$waiting');
     expect(open.read(), 'mine');
-  });
-
-  testWidgets('the web beta toolbar never offers a local Save', (tester) async {
-    for (final (policy, expected) in [
-      (PlatformPolicy.webBeta, findsNothing),
-      (PlatformPolicy.desktop, findsOneWidget),
-    ]) {
-      final container = ProviderContainer(overrides: [
-        platformPolicyProvider.overrideWithValue(policy),
-        strategyProvider.overrideWith(_SettableStrategy.new),
-      ]);
-      await tester.pumpWidget(UncontrolledProviderScope(
-        container: container,
-        child: const ShadApp(home: Scaffold(body: EditorToolbar())),
-      ));
-
-      expect(find.byType(AutoSaveButton), expected, reason: '$policy');
-      await tester.pumpWidget(const SizedBox());
-      container.dispose();
-    }
   });
 
   testWidgets('the global shortcuts node is never part of focus traversal',

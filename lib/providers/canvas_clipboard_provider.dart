@@ -94,6 +94,9 @@ enum PasteRefusal {
   /// A picture in it is larger than a cloud strategy takes.
   pictureTooLarge,
 
+  /// It has a picture, and the open strategy has nowhere to keep one.
+  picturesNeedAccount,
+
   /// The page on screen changed while its pictures were saved.
   pageChanged,
 }
@@ -207,6 +210,9 @@ class CanvasClipboardNotifier extends Notifier<CanvasClipboard?> {
         if (!keep || (!isCloud && _gone(id, extension))) id,
     ];
     if (renew.isNotEmpty) {
+      if (!ref.read(openStrategyKeepsImagesProvider)) {
+        return PasteRefusal.picturesNeedAccount;
+      }
       final pictures = await clipboard.pictures;
       if (!stillHere()) return PasteRefusal.pageChanged;
       if (renew.any((id) => pictures[id] == null)) {
