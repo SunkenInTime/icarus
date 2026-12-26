@@ -202,6 +202,8 @@ class MoveToCloudNotifier extends Notifier<void> {
       for (final strategy in strategies)
         moveStrategy(strategy.id, importing: true),
     ]);
+    // A library that stopped being served reads as empty, not as moved.
+    if (!LocalLibrary.isOpen) return;
     final moved = held - library.strategies.value.length;
     if (moved > 0) _showMessage(_l10n.moveToCloudGuestLibraryMoved(moved));
   }
