@@ -35,6 +35,7 @@ import 'package:icarus/widgets/ica_drop_target.dart';
 import 'package:icarus/widgets/replay/replay_library_content.dart';
 import 'package:icarus/widgets/strategy_tile/strategy_tile.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:icarus/widgets/library_banner.dart';
 import 'package:icarus/widgets/loading_spinner.dart';
 
 @visibleForTesting
@@ -345,7 +346,7 @@ class FolderContent extends ConsumerWidget {
                           : isGuest &&
                                   (localFolders.isNotEmpty ||
                                       localStrategies.isNotEmpty)
-                              ? const _GuestLibraryBanner()
+                              ? const GuestLibraryBanner()
                               : null;
           final notServed = switch (ref.watch(libraryOnStoreProvider)) {
             final LibraryNotServed notServed => notServed,
@@ -959,7 +960,7 @@ class _CloudLoadingBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _CloudBanner(
+    return LibraryBanner(
       key: const ValueKey('cloud-loading-banner'),
       leading: Padding(
         padding: const EdgeInsets.all(1.5),
@@ -983,7 +984,7 @@ class _CloudOfflineBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _CloudBanner(
+    return LibraryBanner(
       key: const ValueKey('cloud-offline-banner'),
       leading: Icon(
         LucideIcons.cloudOff,
@@ -1032,7 +1033,7 @@ class _CloudErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _CloudBanner(
+    return LibraryBanner(
       key: const ValueKey('cloud-error-banner'),
       leading: Icon(
         LucideIcons.cloudOff,
@@ -1053,35 +1054,6 @@ class _CloudErrorBanner extends StatelessWidget {
   }
 }
 
-/// Shown to a web visitor with no account once they've made something:
-/// clearing the browser's data would take it.
-class _GuestLibraryBanner extends StatelessWidget {
-  const _GuestLibraryBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    return _CloudBanner(
-      key: const ValueKey('guest-library-banner'),
-      leading: Icon(
-        LucideIcons.hardDrive,
-        size: 16,
-        color: Settings.tacticalVioletTheme.mutedForeground,
-      ),
-      message: context.l10n.guestLibraryBanner,
-      action: ShadButton.ghost(
-        key: const ValueKey('guest-library-log-in'),
-        height: 28,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        onPressed: () => showDialog<void>(
-          context: context,
-          builder: (_) => const AuthDialog(),
-        ),
-        child: Text(context.l10n.commonLogIn),
-      ),
-    );
-  }
-}
-
 /// Shown above the My Library root when the session is signed in but gave up
 /// connecting to the cloud. Retry connects again, the way Settings'
 /// Reconnect does; a server that refuses this build asks for the update.
@@ -1092,7 +1064,7 @@ class _CloudUnreachableBanner extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (ref.watch(clientUpgradeRequiredProvider)) {
       return ClientUpgradeNotice(
-        builder: (context, message, action) => _CloudBanner(
+        builder: (context, message, action) => LibraryBanner(
           key: const ValueKey('cloud-upgrade-banner'),
           leading: Icon(
             LucideIcons.cloudOff,
@@ -1108,49 +1080,6 @@ class _CloudUnreachableBanner extends ConsumerWidget {
       onRetry: () => ref
           .read(authProvider.notifier)
           .reinitializeConvexAuth(source: 'library_root_retry'),
-    );
-  }
-}
-
-/// The one slot above the My Library root that speaks for the cloud half.
-/// Its height doesn't depend on [action], so while the message fits on one
-/// line, a load that fails swaps the loading banner for the error one
-/// without moving the grid.
-class _CloudBanner extends StatelessWidget {
-  const _CloudBanner({
-    super.key,
-    required this.leading,
-    required this.message,
-    this.action,
-  });
-
-  final Widget leading;
-  final String message;
-  final Widget? action;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
-        decoration: BoxDecoration(
-          color: Settings.tacticalVioletTheme.card,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Settings.tacticalVioletTheme.border),
-        ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 28),
-          child: Row(
-            children: [
-              SizedBox.square(dimension: 16, child: leading),
-              const SizedBox(width: 10),
-              Expanded(child: Text(message)),
-              if (action case final action?) action,
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
@@ -1179,7 +1108,7 @@ class _LocalNotOpenedBannerState extends State<_LocalNotOpenedBanner> {
   @override
   Widget build(BuildContext context) {
     return StoppedFaceOnScreen(
-      child: _CloudBanner(
+      child: LibraryBanner(
         key: const ValueKey('library-not-opened-banner'),
         leading: Icon(
           LucideIcons.hardDrive,
