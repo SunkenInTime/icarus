@@ -120,8 +120,8 @@ class Settings {
 
   static const Duration pressDuration = Duration(milliseconds: 100);
 
-  static const int versionNumber = 114;
-  static const String versionName = "6.1.0";
+  static const int versionNumber = 115;
+  static const String versionName = "6.1.1";
   static final Uri desktopUpdaterArchiveUrl = Uri.parse(
     'https://sunkenintime.github.io/icarus/updates/windows/stable/app-archive.json',
   );
