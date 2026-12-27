@@ -176,18 +176,21 @@ jobs:
       - name: Get Dependencies
         run: fvm flutter pub get
 
-      # Same flags as "Build Web Client" in ci.yml; only the Convex target
-      # differs. CI builds against development, the beta ships against the
-      # production deployment the server job just updated.
+      # Same flags as "Build Web Client" in ci.yml, except the Convex target
+      # and analytics. CI builds against development with analytics off; the
+      # beta ships against the production deployment the server job just
+      # updated.
       - name: Build Web Client
         env:
           ICARUS_PRODUCTION_CONVEX_DEPLOYMENT_URL: ${{ vars.ICARUS_PRODUCTION_CONVEX_DEPLOYMENT_URL }}
           ICARUS_PRODUCTION_CONVEX_CLIENT_ID: ${{ vars.ICARUS_PRODUCTION_CONVEX_CLIENT_ID }}
+          POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
         run: >-
           fvm flutter build web --no-wasm-dry-run
           --dart-define=ICARUS_CLOUD_ENVIRONMENT=production
           --dart-define=ICARUS_CONVEX_DEPLOYMENT_URL="$ICARUS_PRODUCTION_CONVEX_DEPLOYMENT_URL"
           --dart-define=ICARUS_CONVEX_CLIENT_ID="$ICARUS_PRODUCTION_CONVEX_CLIENT_ID"
+          --dart-define=POSTHOG_PROJECT_TOKEN="$POSTHOG_PROJECT_TOKEN"
 
       - name: Prepare Web Fonts
         run: fvm dart run tool/prepare_web_fonts.dart build/web

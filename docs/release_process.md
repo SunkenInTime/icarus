@@ -109,8 +109,8 @@ The new origin requires a fresh sign-in. Keep both origins in the
 
 ## Analytics
 
-Release workflows read the PostHog project token from the
-`POSTHOG_PROJECT_TOKEN` secret. It is a public ingestion token; never use a
+Release workflows and `Deploy Web` read the PostHog project token from the
+`POSTHOG_PROJECT_TOKEN` secret. Without it a build sends nothing. It is a public ingestion token; never use a
 PostHog personal API key there. The production PostHog project must keep
 **Settings > Privacy > Discard client IP data** on.
 
