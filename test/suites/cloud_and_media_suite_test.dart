@@ -11,6 +11,7 @@ import '../cloud_startup_cases.dart' as c_7;
 import '../cloud_ui_parity_helpers_cases.dart' as c_8;
 import '../collab_sync_models_cases.dart' as c_9;
 import '../community_cases.dart' as c_10;
+import '../community_picker_cases.dart' as c_26;
 import '../convex_connection_provider_cases.dart' as c_11;
 import '../convex_generated_client_cases.dart' as c_12;
 import '../image_provider_cloud_durability_cases.dart' as c_13;
@@ -38,6 +39,7 @@ void main() {
   suiteGroup('cloud_ui_parity_helpers', c_8.main);
   suiteGroup('collab_sync_models', c_9.main);
   suiteGroup('community', c_10.main);
+  suiteGroup('community_picker', c_26.main);
   suiteGroup('convex_connection_provider', c_11.main);
   suiteGroup('convex_generated_client', c_12.main);
   suiteGroup('image_provider_cloud_durability', c_13.main);
