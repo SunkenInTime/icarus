@@ -1,3 +1,4 @@
+import 'package:icarus/widgets/draggable_widgets/ability/ability_range_opacity.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/ability_widget_factory.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -20,6 +21,9 @@ import 'package:icarus/widgets/draggable_widgets/ability/rotatable_widget.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import 'pictures_drawn_support.dart';
+
+ResizableSquareWidget _artworkOf(Widget created) =>
+    (created as ScaledAbilityRangeOpacity).child as ResizableSquareWidget;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -65,12 +69,12 @@ void main() {
       expect(ability.defaultToMaxLength, isTrue);
       expect(ability.minLength, AgentData.inGameMeters);
 
-      final widget = ability.createWidget(
+      final widget = _artworkOf(ability.createWidget(
         id: 'neon',
         isAlly: true,
         mapScale: 1,
         length: 0,
-      ) as ResizableSquareWidget;
+      ));
 
       expect(widget.length, ability.height);
       expect(widget.maxLength, ability.height);
@@ -83,12 +87,12 @@ void main() {
       expect(ability.isWall, isTrue);
       expect(ability.defaultToMaxLength, isTrue);
 
-      final widget = ability.createWidget(
+      final widget = _artworkOf(ability.createWidget(
         id: 'cypher',
         isAlly: true,
         mapScale: 1,
         length: 0,
-      ) as ResizableSquareWidget;
+      ));
 
       expect(widget.length, ability.height);
       expect(widget.maxLength, ability.height);
@@ -102,12 +106,12 @@ void main() {
       expect(ability.minLength, AgentData.inGameMeters);
       expect(ability.hasTopborder, isTrue);
 
-      final widget = ability.createWidget(
+      final widget = _artworkOf(ability.createWidget(
         id: 'harbor',
         isAlly: true,
         mapScale: 1,
         length: 0,
-      ) as ResizableSquareWidget;
+      ));
 
       expect(widget.length, ability.height);
       expect(widget.maxLength, ability.height);
