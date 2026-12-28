@@ -284,7 +284,8 @@
                     "dx": 30.0,
                     "dy": -8.0
                   }
-                ]
+                ],
+                "rangeOpacityPercent": 25
               },
               {
                 "id": "page-attack-barrier-mesh",
@@ -1052,7 +1053,8 @@
                     "dx": 30.0,
                     "dy": -8.0
                   }
-                ]
+                ],
+                "rangeOpacityPercent": 25
               },
               {
                 "id": "page-attack-barrier-mesh",
@@ -1820,7 +1822,8 @@
                     "dx": 30.0,
                     "dy": -8.0
                   }
-                ]
+                ],
+                "rangeOpacityPercent": 25
               },
               {
                 "id": "page-attack-barrier-mesh",
@@ -2601,7 +2604,8 @@
                     "dx": 30.0,
                     "dy": -8.0
                   }
-                ]
+                ],
+                "rangeOpacityPercent": 25
               },
               {
                 "id": "page-attack-barrier-mesh",
@@ -3369,7 +3373,8 @@
                     "dx": 30.0,
                     "dy": -8.0
                   }
-                ]
+                ],
+                "rangeOpacityPercent": 25
               },
               {
                 "id": "page-attack-barrier-mesh",
@@ -4137,7 +4142,8 @@
                     "dx": 30.0,
                     "dy": -8.0
                   }
-                ]
+                ],
+                "rangeOpacityPercent": 25
               },
               {
                 "id": "page-attack-barrier-mesh",
@@ -5964,7 +5970,8 @@
                     "dx": 30.0,
                     "dy": -8.0
                   }
-                ]
+                ],
+                "rangeOpacityPercent": 25
               },
               {
                 "id": "page-attack-barrier-mesh",
@@ -6732,7 +6739,8 @@
                     "dx": 30.0,
                     "dy": -8.0
                   }
-                ]
+                ],
+                "rangeOpacityPercent": 25
               },
               {
                 "id": "page-attack-barrier-mesh",
@@ -7500,7 +7508,8 @@
                     "dx": 30.0,
                     "dy": -8.0
                   }
-                ]
+                ],
+                "rangeOpacityPercent": 25
               },
               {
                 "id": "page-attack-barrier-mesh",
@@ -8281,7 +8290,8 @@
                     "dx": 30.0,
                     "dy": -8.0
                   }
-                ]
+                ],
+                "rangeOpacityPercent": 25
               },
               {
                 "id": "page-attack-barrier-mesh",
@@ -9049,7 +9059,8 @@
                     "dx": 30.0,
                     "dy": -8.0
                   }
-                ]
+                ],
+                "rangeOpacityPercent": 25
               },
               {
                 "id": "page-attack-barrier-mesh",
@@ -9817,7 +9828,8 @@
                     "dx": 30.0,
                     "dy": -8.0
                   }
-                ]
+                ],
+                "rangeOpacityPercent": 25
               },
               {
                 "id": "page-attack-barrier-mesh",
@@ -10637,7 +10649,8 @@
                   "dx": 30.0,
                   "dy": -8.0
                 }
-              ]
+              ],
+              "rangeOpacityPercent": 25
             },
             {
               "id": "page-attack-barrier-mesh",
@@ -11405,7 +11418,8 @@
                   "dx": 30.0,
                   "dy": -8.0
                 }
-              ]
+              ],
+              "rangeOpacityPercent": 25
             },
             {
               "id": "page-attack-barrier-mesh",
@@ -12173,7 +12187,8 @@
                   "dx": 30.0,
                   "dy": -8.0
                 }
-              ]
+              ],
+              "rangeOpacityPercent": 25
             },
             {
               "id": "page-attack-barrier-mesh",
