@@ -19,16 +19,20 @@ import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/library_store/library_migration_start.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
+import 'package:icarus/providers/collab/media_bytes_source.dart';
 import 'package:icarus/providers/collab/remote_library_provider.dart';
 import 'package:icarus/providers/desktop_update_provider.dart';
 import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
+import 'package:icarus/providers/pinned_items_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/update_status_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/providers/welcome_tour_provider.dart';
+import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/widgets/dialogs/auth/auth_dialog.dart';
 import 'package:icarus/widgets/dialogs/strategy/create_strategy_dialog.dart';
+import 'package:icarus/widgets/dialogs/strategy/delete_strategy_alert_dialog.dart';
 import 'package:icarus/widgets/dialogs/web_beta_dialog.dart';
 import 'package:icarus/widgets/folder_navigator.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -127,6 +131,97 @@ void main() {
 
       expect(find.text('Guest Plan'), findsOneWidget);
       expect(app.repository.calls, isEmpty);
+    });
+
+    testWidgets(
+        'a visitor deletes a strategy in this browser and the dialog closes',
+        (tester) async {
+      await _pumpLibrary(
+        tester,
+        policy: PlatformPolicy.webBeta,
+        auth: _signedOut,
+        overrides: [imageFilesOnDeviceProvider.overrideWithValue(false)],
+      );
+
+      final context = tester.element(find.byType(FolderNavigator));
+      final container = ProviderScope.containerOf(context);
+      await tester.runAsync(
+        () => container.read(pinnedItemsProvider.notifier).togglePin('local-plan'),
+      );
+
+      showDialog<void>(
+        context: context,
+        builder: (_) => const DeleteStrategyAlertDialog(
+          strategyID: 'local-plan',
+          name: 'Local Plan',
+          source: StrategySource.local,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(DeleteStrategyAlertDialog), findsOneWidget);
+
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(const ValueKey('delete-strategy-confirm')));
+        for (var i = 0; i < 40; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          if (storedStrategies.get('local-plan') == null &&
+              !container.read(pinnedItemsProvider).containsKey('local-plan')) {
+            break;
+          }
+        }
+      });
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('delete-strategy-failure')), findsNothing);
+      expect(find.byType(DeleteStrategyAlertDialog), findsNothing);
+      expect(storedStrategies.get('local-plan'), isNull);
+      expect(container.read(pinnedItemsProvider), isNot(contains('local-plan')));
+    });
+
+    testWidgets(
+        'a visitor deletes a folder holding a strategy in this browser',
+        (tester) async {
+      final nested = _strategy('nested-plan', 'Nested Plan')
+          .copyWith(folderID: 'local-folder');
+      await tester.runAsync(() => storedStrategies.put(nested.id, nested));
+
+      await _pumpLibrary(
+        tester,
+        policy: PlatformPolicy.webBeta,
+        auth: _signedOut,
+        overrides: [imageFilesOnDeviceProvider.overrideWithValue(false)],
+      );
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(FolderNavigator)),
+      );
+      await tester.runAsync(() async {
+        await container
+            .read(pinnedItemsProvider.notifier)
+            .togglePin('nested-plan');
+        await container
+            .read(pinnedItemsProvider.notifier)
+            .togglePin('local-folder');
+      });
+
+      final result = await tester.runAsync(
+        () => container
+            .read(folderProvider.notifier)
+            .deleteFolder('local-folder'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(result!.didSucceed, isTrue);
+      expect(storedFolders.get('local-folder'), isNull);
+      expect(storedStrategies.get('nested-plan'), isNull);
+      expect(
+        container.read(pinnedItemsProvider),
+        isNot(contains('nested-plan')),
+      );
+      expect(
+        container.read(pinnedItemsProvider),
+        isNot(contains('local-folder')),
+      );
     });
 
     testWidgets('an empty guest library offers a start, not a login',

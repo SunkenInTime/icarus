@@ -12,6 +12,7 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
+import 'package:icarus/providers/collab/media_bytes_source.dart';
 import 'package:icarus/providers/collab/move_to_cloud_provider.dart';
 import 'package:icarus/providers/collab/remote_library_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
@@ -459,6 +460,7 @@ class StrategyLibraryActions {
 
   Future<void> forgetDeletedLocalStrategy(String strategyID) async {
     await _ref.read(pinnedItemsProvider.notifier).removePin(strategyID);
+    if (!_ref.read(imageFilesOnDeviceProvider)) return;
 
     final directory = await strategyFoldersRoot();
 
