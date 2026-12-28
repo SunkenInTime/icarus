@@ -297,7 +297,7 @@ class UpdateChecker {
       final response = await http.get(
         Uri.parse(linuxReleasesUrl),
         headers: const {'Accept': 'application/vnd.github+json'},
-      );
+      ).timeout(const Duration(seconds: 15));
       if (response.statusCode != 200) {
         AppErrorReporter.reportWarning(
           'Checking for updates failed: GitHub answered '

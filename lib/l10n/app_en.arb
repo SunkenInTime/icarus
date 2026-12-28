@@ -4868,9 +4868,9 @@
   "@updateMsgDownload": {
     "description": "Button that downloads the update: in the Windows desktop updater, and in the update dialog on Linux, where it downloads the new AppImage."
   },
-  "updateMsgLinuxDownloadHint": "Your browser downloads the new AppImage. Allow it to run as a program, start it, and use it instead of this one from now on. Your library stays where it is.",
+  "updateMsgLinuxDownloadHint": "Your browser downloads the new AppImage. Allow it to run as a program, close Icarus, then start the new file and use it from now on. Your library stays where it is.",
   "@updateMsgLinuxDownloadHint": {
-    "description": "Last line of the update dialog on Linux, where the update button (updateMsgDownload) downloads a new AppImage file in the browser instead of installing anything. The user has to mark the downloaded file as executable and start it. The library is the user's saved strategies, which the new file keeps."
+    "description": "Last line of the update dialog on Linux, where the update button (updateMsgDownload) downloads a new AppImage file in the browser instead of installing anything. The user has to mark the downloaded file as executable, close this Icarus, and start the new file: while the old one is open, starting the new one only brings the old window forward. The library is the user's saved strategies, which the new file keeps."
   },
   "updateMsgRestartToUpdate": "Restart to update",
   "@updateMsgRestartToUpdate": {

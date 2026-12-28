@@ -180,7 +180,7 @@ offering it after relaunch. Store installs update only through the Store.
   GitHub's Ubuntu runners have. Locally: `pwsh scripts/build_linux_release.ps1`,
   from `main` with the two production Convex values set.
 - It is built on Ubuntu 22.04, so it runs on any distribution with glibc 2.34
-  or newer.
+  or newer and GTK 3, which it takes from the system.
 - Every release names it `icarus-x86_64.AppImage`, like `icarus-setup.exe`, so
   `releases/latest/download/icarus-x86_64.AppImage` always points at the newest
   stable one.
