@@ -467,9 +467,19 @@ class StrategyLibraryActions {
     final customDirectory =
         Directory(strategyFolderPath(directory.path, strategyID));
 
-    if (!await customDirectory.exists()) return;
-
-    await customDirectory.delete(recursive: true);
+    // The strategy is already gone, so a file another program holds open
+    // must not make its delete look failed.
+    try {
+      if (!await customDirectory.exists()) return;
+      await customDirectory.delete(recursive: true);
+    } on FileSystemException catch (error, stackTrace) {
+      AppErrorReporter.reportWarning(
+        'Failed to delete the image folder of a deleted strategy.',
+        source: 'strategy.delete_files',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   Future<void> forgetDeletedCloudStrategy(String strategyID) async {

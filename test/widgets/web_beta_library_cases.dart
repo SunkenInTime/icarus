@@ -146,7 +146,9 @@ void main() {
       final context = tester.element(find.byType(FolderNavigator));
       final container = ProviderScope.containerOf(context);
       await tester.runAsync(
-        () => container.read(pinnedItemsProvider.notifier).togglePin('local-plan'),
+        () => container
+            .read(pinnedItemsProvider.notifier)
+            .togglePin('local-plan'),
       );
 
       showDialog<void>(
@@ -160,26 +162,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(DeleteStrategyAlertDialog), findsOneWidget);
 
-      await tester.runAsync(() async {
-        await tester.tap(find.byKey(const ValueKey('delete-strategy-confirm')));
-        for (var i = 0; i < 40; i++) {
-          await Future<void>.delayed(const Duration(milliseconds: 10));
-          if (storedStrategies.get('local-plan') == null &&
-              !container.read(pinnedItemsProvider).containsKey('local-plan')) {
-            break;
-          }
-        }
-      });
-      await tester.pumpAndSettle();
+      // The pin is written to disk, so the delete runs in real time.
+      await tester.runAsync(
+        () => tester.tap(find.byKey(const ValueKey('delete-strategy-confirm'))),
+      );
+      final failure = find.byKey(const ValueKey('delete-strategy-failure'));
+      final waited = Stopwatch()..start();
+      while (find.byType(DeleteStrategyAlertDialog).evaluate().isNotEmpty &&
+          failure.evaluate().isEmpty &&
+          waited.elapsed < const Duration(seconds: 30)) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
 
-      expect(find.byKey(const ValueKey('delete-strategy-failure')), findsNothing);
+      expect(failure, findsNothing);
       expect(find.byType(DeleteStrategyAlertDialog), findsNothing);
       expect(storedStrategies.get('local-plan'), isNull);
-      expect(container.read(pinnedItemsProvider), isNot(contains('local-plan')));
+      expect(
+          container.read(pinnedItemsProvider), isNot(contains('local-plan')));
     });
 
-    testWidgets(
-        'a visitor deletes a folder holding a strategy in this browser',
+    testWidgets('a visitor deletes a folder holding a strategy in this browser',
         (tester) async {
       final nested = _strategy('nested-plan', 'Nested Plan')
           .copyWith(folderID: 'local-folder');
