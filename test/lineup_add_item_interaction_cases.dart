@@ -265,9 +265,11 @@ void main() {
       final gap = buttonRects[index].left - buttonRects[index - 1].right;
       expect(gap, closeTo(4, 0.1));
     }
-    expect(trailingSpace, closeTo(leadingSpace, 0.1));
+    // The inset a menu item's highlight has.
+    expect(leadingSpace, closeTo(4, 0.1));
+    expect(trailingSpace, closeTo(4, 0.1));
     for (final buttonRect in buttonRects) {
-      expect(buttonRect.width, 36);
+      expect(buttonRect.width, closeTo(buttonRects.first.width, 0.1));
       expect(buttonRect.height, 36);
     }
   });

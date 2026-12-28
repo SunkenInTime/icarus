@@ -96,6 +96,7 @@ const Color _mutedEnemyBGColor = Color.fromARGB(255, 70, 50, 50);
 const Color _mutedAllyOutlineColor = Color.fromARGB(100, 100, 100, 100);
 const Color _mutedEnemyOutlineColor = Color.fromARGB(100, 120, 80, 80);
 const double _agentQuickActionSize = 36;
+const double _agentQuickActionIconSize = 24;
 const double _agentQuickActionGap = 4;
 
 class AgentWidget extends ConsumerWidget {
@@ -282,7 +283,13 @@ class AgentWidget extends ConsumerWidget {
           // Not a menu item: that is one button, so a press on any ability
           // would press the whole row.
           Padding(
-            padding: const EdgeInsets.only(bottom: _agentQuickActionGap),
+            // As wide as the highlight of the items below.
+            padding: const EdgeInsets.fromLTRB(
+              _agentQuickActionGap,
+              0,
+              _agentQuickActionGap,
+              _agentQuickActionGap,
+            ),
             child: _AgentAbilityContextMenuRow(
               agent: agent,
               isAlly: isAlly,
@@ -545,24 +552,18 @@ class _AgentAbilityContextMenuRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        minWidth: (agent.abilities.length * _agentQuickActionSize) +
-            ((agent.abilities.length + 1) * _agentQuickActionGap),
-      ),
-      child: Row(
-        spacing: _agentQuickActionGap,
-        mainAxisSize: MainAxisSize.max,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          for (final ability in agent.abilities)
-            _AgentAbilityContextMenuButton(
+    return Row(
+      spacing: _agentQuickActionGap,
+      children: [
+        for (final ability in agent.abilities)
+          Expanded(
+            child: _AgentAbilityContextMenuButton(
               ability: ability,
               isAlly: isAlly,
               mapScale: mapScale,
             ),
-        ],
-      ),
+          ),
+      ],
     );
   }
 }
@@ -659,15 +660,19 @@ class _AgentAbilityContextMenuButtonState
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 120),
               curve: Settings.easeOut,
-              width: _agentQuickActionSize,
               height: _agentQuickActionSize,
-              padding: const EdgeInsets.all(5),
+              alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: background,
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(color: borderColor),
               ),
-              child: Image.asset(ability.iconPath),
+              // Sized here, or the menu would grow to the picture's own width.
+              child: Image.asset(
+                ability.iconPath,
+                width: _agentQuickActionIconSize,
+                height: _agentQuickActionIconSize,
+              ),
             ),
           ),
         ),
