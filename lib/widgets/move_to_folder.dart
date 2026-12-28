@@ -88,8 +88,6 @@ class _MoveToFolderMenuItemState extends ConsumerState<MoveToFolderMenuItem> {
   static const _listWidth = 240.0;
   static const _rowHeight = 32.0;
 
-  late final bool _byTouch = ContextMenuRegion.openedByTouch(context);
-
   /// Where the list opens, from the item's top-left corner.
   Offset? _listAt;
 
@@ -140,7 +138,7 @@ class _MoveToFolderMenuItemState extends ConsumerState<MoveToFolderMenuItem> {
     final l10n = context.l10n;
     final places = _places(ref, widget.item, widget.currentFolderId);
     final enabled = widget.enabled && places.any((place) => place.isOpen);
-    if (_byTouch || !enabled) {
+    if (ContextMenuRegion.openedByTouch(context) || !enabled) {
       return ShadContextMenuItem(
         leading: const Icon(LucideIcons.folderInput),
         enabled: enabled,

@@ -187,4 +187,29 @@ void main() {
     toastification.dismissAll(delayForAnimation: false);
     await tester.pumpAndSettle(const Duration(seconds: 4));
   });
+
+  testWidgets('each opening goes by what opened it', (tester) async {
+    await openLibrary(tester);
+    final tile = find.byType(StrategyTile);
+    final arrow = find.byIcon(LucideIcons.chevronRight);
+
+    await tester.tap(tile,
+        kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
+    expect(arrow, findsOneWidget);
+
+    // A finger holds the same card while the mouse's menu is still open.
+    final finger = await tester
+        .startGesture(tester.getTopLeft(tile) + const Offset(40, 40));
+    await tester.pump(const Duration(milliseconds: 700));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(item, findsOneWidget);
+    expect(arrow, findsNothing);
+
+    await tester.tapAt(tester.getTopLeft(tile) + const Offset(30, 30),
+        kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
+    expect(arrow, findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 }
