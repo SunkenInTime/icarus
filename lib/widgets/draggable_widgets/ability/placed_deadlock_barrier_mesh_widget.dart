@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/abilities.dart';
+import 'package:icarus/const/ability_range_opacity.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/line_provider.dart';
@@ -18,6 +19,7 @@ import 'package:icarus/providers/screen_zoom_provider.dart';
 import 'package:icarus/providers/screenshot_provider.dart';
 import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/widgets/canvas_draggable.dart';
+import 'package:icarus/widgets/draggable_widgets/ability/ability_range_opacity.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/ability_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/deadlock_barrier_mesh_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/zoom_transform.dart';
@@ -161,17 +163,20 @@ class _PlacedDeadlockBarrierMeshWidgetState
         children: [
           Opacity(
             opacity: _isDragging ? 0 : 1,
-            child: DeadlockBarrierMeshWidget(
-              landingId: abilityRef.lineUpID,
-              iconPath: abilityRef.data.iconPath,
-              id: widget.id,
-              isAlly: abilityRef.isAlly,
-              color: barrierAbility.color,
-              mapScale: mapScale,
-              armLengthsMeters: armLengths,
-              showCenterAbility: false,
-              visualState: abilityRef.visualState,
-              watchMouse: false,
+            child: ScaledAbilityRangeOpacity(
+              opacity: abilityRef.rangeOpacity,
+              child: DeadlockBarrierMeshWidget(
+                landingId: abilityRef.lineUpID,
+                iconPath: abilityRef.data.iconPath,
+                id: widget.id,
+                isAlly: abilityRef.isAlly,
+                color: barrierAbility.color,
+                mapScale: mapScale,
+                armLengthsMeters: armLengths,
+                showCenterAbility: false,
+                visualState: abilityRef.visualState,
+                watchMouse: false,
+              ),
             ),
           ),
           Positioned(
@@ -206,16 +211,19 @@ class _PlacedDeadlockBarrierMeshWidgetState
                 child: ZoomTransform.rotated(
                   rotation: displayRotation,
                   rotationOrigin: center,
-                  child: DeadlockBarrierMeshWidget(
-                    landingId: abilityRef.lineUpID,
-                    iconPath: abilityRef.data.iconPath,
-                    id: widget.id,
-                    isAlly: abilityRef.isAlly,
-                    color: barrierAbility.color,
-                    mapScale: mapScale,
-                    armLengthsMeters: armLengths,
-                    visualState: abilityRef.visualState,
-                    watchMouse: false,
+                  child: ScaledAbilityRangeOpacity(
+                    opacity: abilityRef.rangeOpacity,
+                    child: DeadlockBarrierMeshWidget(
+                      landingId: abilityRef.lineUpID,
+                      iconPath: abilityRef.data.iconPath,
+                      id: widget.id,
+                      isAlly: abilityRef.isAlly,
+                      color: barrierAbility.color,
+                      mapScale: mapScale,
+                      armLengthsMeters: armLengths,
+                      visualState: abilityRef.visualState,
+                      watchMouse: false,
+                    ),
                   ),
                 ),
               ),

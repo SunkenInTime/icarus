@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/abilities.dart';
+import 'package:icarus/const/ability_range_opacity.dart';
 import 'package:icarus/const/ability_vision.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/weapons.dart';
@@ -208,7 +209,7 @@ class _EntryRenderer {
     final from = PageTransitionEntry.wallPathOf(entry.from);
     final to = PageTransitionEntry.wallPathOf(entry.to);
     if (from == null && to == null) return null;
-    final ability = (entry.to ?? entry.from)! as PlacedAbility;
+    final ability = entry.shownAt(t) as PlacedAbility;
     // An item alone on one page slides as it fades; its wall goes with it.
     final directionalOffset = coordinateSystem.scale(28) *
         (direction == PageTransitionDirection.forward ? 1.0 : -1.0);
@@ -258,6 +259,7 @@ class _EntryRenderer {
           width: wallStrokeWidth(mapScale),
           edge: wallStrokeEdge(),
           opacity: opacity,
+          strength: ability.rangeOpacity,
         ),
       ),
     );
@@ -411,7 +413,7 @@ class _EntryRenderer {
           key: ValueKey('move_${entry.id}'),
           previousWeapon: PageTransitionEntry.weaponOf(entry.from!),
           weaponTransitionProgress: t,
-          widget: entry.to!,
+          widget: entry.shownAt(t),
           pos: position,
           coordinatePosition: coordinatePosition,
           opacity: 1,
@@ -826,6 +828,7 @@ class PlacedWidgetPreview {
           length: length ?? w.length,
           armLengthsMeters: armLengthsMeters ?? w.armLengthsMeters,
           visualState: w.visualState,
+          rangeOpacityPercent: w.rangeOpacityPercent,
           watchMouse: false,
           forcedAbilitySize: abilitySize,
         );
@@ -842,23 +845,14 @@ class PlacedWidgetPreview {
       }
 
       switch (ability) {
-        case BaseAbility():
+        case BaseAbility() || ImageAbility():
           return ability.createWidget(
             id: w.id,
             isAlly: w.isAlly,
             mapScale: mapScale,
             rotation: visionSpec == null ? rotation ?? w.rotation : null,
             visualState: w.visualState,
-            watchMouse: false,
-            forcedAbilitySize: abilitySize,
-          );
-        case ImageAbility():
-          return ability.createWidget(
-            id: w.id,
-            isAlly: w.isAlly,
-            mapScale: mapScale,
-            rotation: visionSpec == null ? rotation ?? w.rotation : null,
-            visualState: w.visualState,
+            rangeOpacityPercent: w.rangeOpacityPercent,
             watchMouse: false,
             forcedAbilitySize: abilitySize,
           );
@@ -868,6 +862,7 @@ class PlacedWidgetPreview {
             isAlly: w.isAlly,
             mapScale: mapScale,
             visualState: w.visualState,
+            rangeOpacityPercent: w.rangeOpacityPercent,
             watchMouse: false,
             forcedAbilitySize: abilitySize,
           );
@@ -878,6 +873,7 @@ class PlacedWidgetPreview {
             mapScale: mapScale,
             rotation: rotation ?? w.rotation,
             visualState: w.visualState,
+            rangeOpacityPercent: w.rangeOpacityPercent,
             watchMouse: false,
             forcedAbilitySize: abilitySize,
           );
@@ -888,6 +884,7 @@ class PlacedWidgetPreview {
             mapScale: mapScale,
             armLengthsMeters: armLengthsMeters ?? w.armLengthsMeters,
             visualState: w.visualState,
+            rangeOpacityPercent: w.rangeOpacityPercent,
             watchMouse: false,
             forcedAbilitySize: abilitySize,
           );
@@ -899,6 +896,7 @@ class PlacedWidgetPreview {
             rotation: rotation ?? w.rotation,
             length: length ?? w.length,
             visualState: w.visualState,
+            rangeOpacityPercent: w.rangeOpacityPercent,
             watchMouse: false,
             forcedAbilitySize: abilitySize,
           );
@@ -910,6 +908,7 @@ class PlacedWidgetPreview {
             rotation: rotation ?? w.rotation,
             length: length ?? w.length,
             visualState: w.visualState,
+            rangeOpacityPercent: w.rangeOpacityPercent,
             watchMouse: false,
             forcedAbilitySize: abilitySize,
           );
@@ -920,6 +919,7 @@ class PlacedWidgetPreview {
             mapScale: mapScale,
             length: length ?? w.length,
             visualState: w.visualState,
+            rangeOpacityPercent: w.rangeOpacityPercent,
             watchMouse: false,
             forcedAbilitySize: abilitySize,
           );
@@ -1037,6 +1037,7 @@ class TemporaryWidgetBuilder extends ConsumerWidget {
                     ),
                     width: wallStrokeWidth(mapScale),
                     edge: wallStrokeEdge(),
+                    strength: widget.rangeOpacity,
                   ),
                 ),
               ),

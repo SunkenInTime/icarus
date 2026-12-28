@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/abilities.dart';
+import 'package:icarus/const/ability_range_opacity.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/maps.dart';
@@ -18,6 +19,7 @@ import 'package:icarus/widgets/draggable_widgets/ability/placed_wall.dart';
 import 'package:icarus/widgets/draggable_widgets/adjacent_page_copy_menu.dart';
 import 'package:icarus/widgets/draggable_widgets/caption_menu.dart';
 import 'package:icarus/widgets/draggable_widgets/item_menu.dart';
+import 'package:icarus/widgets/draggable_widgets/opacity_menu_items.dart';
 import 'package:icarus/config/platform_policy.dart';
 import 'package:icarus/widgets/platform_feature_toast.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -39,9 +41,28 @@ List<Widget> buildAbilityContextMenuItems(
     edit: [
       ..._buildWallItems(ref, ability),
       ...looks,
+      if (showsAbilityRange(ability)) _buildOpacityItem(ref, ability),
     ],
     copy: buildAdjacentPageCopyMenuItems(ref, ability.id),
     delete: [buildDeletePlacedMenuItem(ref, ability.id)],
+  );
+}
+
+ShadContextMenuItem _buildOpacityItem(WidgetRef ref, PlacedAbility ability) {
+  final l10n = ref.read(l10nProvider);
+  return ShadContextMenuItem(
+    leading: const Icon(LucideIcons.droplet, size: 16),
+    trailing: submenuArrow,
+    items: [
+      OpacityMenuItems(
+        steps: abilityRangeOpacitySteps,
+        current: ability.rangeOpacityPercent ?? 100,
+        onPicked: (percent) => ref
+            .read(abilityProvider.notifier)
+            .setRangeOpacity(ability.id, percent),
+      ),
+    ],
+    child: Text(l10n.shapeToolsOpacityMenu),
   );
 }
 

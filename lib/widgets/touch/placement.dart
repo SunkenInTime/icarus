@@ -60,6 +60,9 @@ class AbilityPlacement extends TouchPlacement {
           visualState: placedAbilityLook(
               ability, ref.read(appPreferencesProvider),
               isLanding: false),
+          rangeOpacityPercent: placedAbilityRangeOpacity(
+              ability, ref.read(appPreferencesProvider),
+              isLanding: false),
           wallPath: defaultWallPath(ability.abilityData,
               mapScale: scale, isAttack: map.isAttack),
         ));

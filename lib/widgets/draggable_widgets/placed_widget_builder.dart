@@ -253,16 +253,16 @@ class _PlacedWidgetBuilderState extends ConsumerState<PlacedWidgetBuilder> {
               );
               final isLanding = ref.read(interactionStateProvider) ==
                   InteractionState.lineUpPlacing;
+              final preferences = ref.read(appPreferencesProvider);
               PlacedAbility placedAbility = PlacedAbility(
                 id: uuid.v4(),
                 data: abilityInfo,
                 position: abilityPosition,
                 isAlly: isAlly,
-                visualState: placedAbilityLook(
-                  abilityInfo,
-                  ref.read(appPreferencesProvider),
-                  isLanding: isLanding,
-                ),
+                visualState: placedAbilityLook(abilityInfo, preferences,
+                    isLanding: isLanding),
+                rangeOpacityPercent: placedAbilityRangeOpacity(
+                    abilityInfo, preferences, isLanding: isLanding),
               );
 
               if (isLanding) {

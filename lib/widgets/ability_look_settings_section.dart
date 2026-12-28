@@ -345,11 +345,32 @@ class _AbilityChip extends StatelessWidget {
   }
 }
 
+/// What an ability just added to the exceptions starts as: unlike the look
+/// above it, so adding it changes something.
+AbilityLookException _firstException(
+  AbilityInfo info,
+  AppPreferences preferences,
+) {
+  if (!abilityLookExceptionsOf(info).contains(AbilityLookException.iconOnly)) {
+    return AbilityLookException.opacity50;
+  }
+  return hiddenAbilityLookParts(preferences).isEmpty
+      ? AbilityLookException.iconOnly
+      : AbilityLookException.full;
+}
+
+String _exceptionLabel(AppLocalizations l10n, AbilityLookException look) =>
+    switch (look) {
+      AbilityLookException.iconOnly => l10n.abilityLookIconOnly,
+      AbilityLookException.full => l10n.abilityLookFull,
+      AbilityLookException(:final opacityPercent) =>
+        l10n.shapeToolsOpacityPercent(opacityPercent),
+    };
+
 List<AbilityInfo> _abilitiesWithALook() => [
       for (final agent in AgentData.agents.values)
         for (final info in agent.abilities)
-          if (defaultableAbilityLookParts(info, isLanding: false).isNotEmpty)
-            info,
+          if (hasAbilityRange(info)) info,
     ];
 
 class _AbilityLookExceptions extends ConsumerStatefulWidget {
@@ -373,12 +394,10 @@ class _AbilityLookExceptionsState
   }
 
   void _add(AbilityInfo info, AppPreferences preferences) {
-    final look = hiddenAbilityLookParts(preferences).isEmpty
-        ? AbilityLookException.iconOnly
-        : AbilityLookException.full;
-    ref
-        .read(appPreferencesProvider.notifier)
-        .setAbilityLookException(abilityLookKey(info), look.name);
+    ref.read(appPreferencesProvider.notifier).setAbilityLookException(
+          abilityLookKey(info),
+          _firstException(info, preferences).name,
+        );
     _search.clear();
     setState(() {});
   }
@@ -507,8 +526,7 @@ class _AbilityLookExceptionsState
                         for (final info in results)
                           _AbilitySearchResult(
                             info: info,
-                            addsIconOnly:
-                                hiddenAbilityLookParts(preferences).isEmpty,
+                            adds: _firstException(info, preferences),
                             onTap: () => _add(info, preferences),
                           ),
                         if (query.isNotEmpty && results.isEmpty)
@@ -589,12 +607,12 @@ class _AbilitySearchField extends StatelessWidget {
 class _AbilitySearchResult extends StatelessWidget {
   const _AbilitySearchResult({
     required this.info,
-    required this.addsIconOnly,
+    required this.adds,
     required this.onTap,
   });
 
   final AbilityInfo info;
-  final bool addsIconOnly;
+  final AbilityLookException adds;
   final VoidCallback onTap;
 
   @override
@@ -638,7 +656,7 @@ class _AbilitySearchResult extends StatelessWidget {
               Icon(LucideIcons.plus, size: 13, color: theme.mutedForeground),
               const SizedBox(width: 4),
               Text(
-                addsIconOnly ? l10n.abilityLookIconOnly : l10n.abilityLookFull,
+                _exceptionLabel(l10n, adds),
                 style: muted,
               ),
             ],
@@ -660,10 +678,6 @@ class _AbilityExceptionRow extends ConsumerWidget {
     const theme = Settings.tacticalVioletTheme;
     final l10n = context.l10n;
     final key = abilityLookKey(info);
-    String label(AbilityLookException value) => switch (value) {
-          AbilityLookException.iconOnly => l10n.abilityLookIconOnly,
-          AbilityLookException.full => l10n.abilityLookFull,
-        };
     final preferences = ref.read(appPreferencesProvider.notifier);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -696,10 +710,14 @@ class _AbilityExceptionRow extends ConsumerWidget {
             key: ValueKey('ability-look-exception-$key-${look.name}'),
             initialValue: look,
             minWidth: 132,
-            selectedOptionBuilder: (context, value) => Text(label(value)),
+            selectedOptionBuilder: (context, value) =>
+                Text(_exceptionLabel(l10n, value)),
             options: [
-              for (final value in AbilityLookException.values)
-                ShadOption(value: value, child: Text(label(value))),
+              for (final value in abilityLookExceptionsOf(info))
+                ShadOption(
+                  value: value,
+                  child: Text(_exceptionLabel(l10n, value)),
+                ),
             ],
             onChanged: (value) {
               if (value == null) return;

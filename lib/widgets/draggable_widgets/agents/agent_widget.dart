@@ -641,6 +641,12 @@ class _AgentAbilityContextMenuButtonState
               isLanding: ref.watch(interactionStateProvider) ==
                   InteractionState.lineUpPlacing,
             ),
+            rangeOpacityPercent: placedAbilityRangeOpacity(
+              ability,
+              ref.watch(appPreferencesProvider),
+              isLanding: ref.watch(interactionStateProvider) ==
+                  InteractionState.lineUpPlacing,
+            ),
           ),
         ),
       ),

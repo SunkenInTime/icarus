@@ -144,8 +144,9 @@ class PlacedAgentAdapter extends TypeAdapter<PlacedAgent> {
 /// Writes the record desktop 4.6.3 writes, visual state in field 9. Cloud
 /// builds before the main merge kept it as primitives in fields 10-14 instead;
 /// reading prefers those when present. Field 15, the caption, is written only
-/// when set, and so is field 16, the wall path, so an ability with neither
-/// stays the record 4.6.3 writes. Older builds read both and ignore them.
+/// when set, and so are field 16, the wall path, and field 17, the range
+/// opacity, so an ability with none stays the record 4.6.3 writes. Older
+/// builds read them and ignore them.
 class PlacedAbilityAdapter extends TypeAdapter<PlacedAbility> {
   @override
   final typeId = placedAbilityAdapterTypeId;
@@ -181,6 +182,7 @@ class PlacedAbilityAdapter extends TypeAdapter<PlacedAbility> {
       visualState: visualState,
       armLengthsMeters: (fields[8] as List?)?.cast<double>(),
       wallPath: (fields[16] as List?)?.cast<Offset>(),
+      rangeOpacityPercent: fields[17] as int?,
     )
       ..isDeleted = fields[4] as bool
       ..caption = fields[15] as String?;
@@ -190,8 +192,12 @@ class PlacedAbilityAdapter extends TypeAdapter<PlacedAbility> {
   void write(BinaryWriter writer, PlacedAbility obj) {
     final caption = obj.caption;
     final wallPath = obj.wallPath;
+    final rangeOpacityPercent = obj.rangeOpacityPercent;
     writer
-      ..writeByte(10 + (caption == null ? 0 : 1) + (wallPath == null ? 0 : 1))
+      ..writeByte(10 +
+          (caption == null ? 0 : 1) +
+          (wallPath == null ? 0 : 1) +
+          (rangeOpacityPercent == null ? 0 : 1))
       ..writeByte(0)
       ..write(obj.data)
       ..writeByte(1)
@@ -221,6 +227,11 @@ class PlacedAbilityAdapter extends TypeAdapter<PlacedAbility> {
       writer
         ..writeByte(16)
         ..write(wallPath);
+    }
+    if (rangeOpacityPercent != null) {
+      writer
+        ..writeByte(17)
+        ..write(rangeOpacityPercent);
     }
   }
 }

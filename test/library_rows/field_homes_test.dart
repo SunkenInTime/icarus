@@ -132,6 +132,7 @@ const fieldHomes = <String, Map<String, String>>{
     'armLengthsMeters': '$_element.armLengthsMeters',
     'visualState': '$_element.visualState',
     'wallPath': '$_element.wallPath',
+    'rangeOpacityPercent': '$_element.rangeOpacityPercent',
   },
   'AbilityInfo': {
     'type': '$_element.data.type',
@@ -312,6 +313,7 @@ const payloadKeys = <String, Set<String>>{
     'visualState',
     'armLengthsMeters',
     'wallPath',
+    'rangeOpacityPercent',
   },
   'drawing freeDrawing': {
     ..._stroke,

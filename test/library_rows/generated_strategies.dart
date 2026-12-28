@@ -88,6 +88,7 @@ List<PlacedAbility> _abilities(String prefix, Optionals optionals) {
       position: const Offset(500, 500),
       wallPath:
           full ? const [Offset(0, 0), Offset(12.5, 4), Offset(30, -8)] : null,
+      rangeOpacityPercent: full ? 25 : null,
     ),
     PlacedAbility(
       id: '$prefix-barrier-mesh',

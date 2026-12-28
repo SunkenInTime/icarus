@@ -30,7 +30,20 @@ enum AbilityLookPart {
       };
 }
 
-enum AbilityLookException { iconOnly, full }
+/// How one ability starts instead of the look above it. The percents show
+/// every part, that strong. Saved by name, and a build that doesn't know a
+/// name ignores it.
+enum AbilityLookException {
+  iconOnly,
+  opacity25(25),
+  opacity50(50),
+  opacity75(75),
+  full;
+
+  const AbilityLookException([this.opacityPercent = 100]);
+
+  final int opacityPercent;
+}
 
 bool supportsAbilityInactiveState(Ability? ability) {
   return switch (ability) {
@@ -94,6 +107,37 @@ List<AbilityLookPart> defaultableAbilityLookParts(
 }) =>
     blocksSight(info) ? const [] : abilityLookParts(info, isLanding: isLanding);
 
+/// Whether [info] draws anything but its icon, so strength means something.
+bool hasAbilityRange(AbilityInfo info) => switch (info.abilityData) {
+      GuidedWallAbility() => true,
+      BaseAbility() => AbilityVisionConeSpec.forAbility(info) != null,
+      RotatableImageAbility() || null => false,
+      _ => true,
+    };
+
+/// Whether [placed] shows any of its range now.
+bool showsAbilityRange(PlacedAbility placed) {
+  final state = placed.visualState;
+  final info = placed.data;
+  return switch (info.abilityData) {
+    _ when !hasAbilityRange(info) => false,
+    GuidedWallAbility() => placed.wallPath?.isNotEmpty ?? false,
+    ImageAbility() => true,
+    final ability when supportsAbilityInactiveState(ability) => true,
+    DeadlockBarrierMeshAbility() => state.showRangeFill,
+    _ => abilityLookParts(info, isLanding: false)
+        .any((part) => part.isShownIn(state)),
+  };
+}
+
+/// The looks [info] can be given as an exception.
+List<AbilityLookException> abilityLookExceptionsOf(AbilityInfo info) => [
+      for (final look in AbilityLookException.values)
+        if (look != AbilityLookException.iconOnly ||
+            defaultableAbilityLookParts(info, isLanding: false).isNotEmpty)
+          look,
+    ];
+
 String abilityLookKey(AbilityInfo info) => '${info.type.name}/${info.index}';
 
 Set<AbilityLookPart> hiddenAbilityLookParts(AppPreferences preferences) => {
@@ -115,7 +159,7 @@ AbilityVisualState placedAbilityLook(
 }) {
   final hidden = switch (abilityLookExceptionFor(preferences, info)) {
     AbilityLookException.iconOnly => AbilityLookPart.values.toSet(),
-    AbilityLookException.full => const <AbilityLookPart>{},
+    AbilityLookException() => const <AbilityLookPart>{},
     null => hiddenAbilityLookParts(preferences),
   };
   var state = const AbilityVisualState();
@@ -123,4 +167,17 @@ AbilityVisualState placedAbilityLook(
     if (hidden.contains(part)) state = part.withShown(state, false);
   }
   return state;
+}
+
+/// The strength a newly placed [info] starts at, or null for full strength,
+/// which is saved as nothing. Not for a lineup's landing: builds already
+/// shipped rewrite lineups whole and would erase it for everyone.
+int? placedAbilityRangeOpacity(
+  AbilityInfo info,
+  AppPreferences preferences, {
+  required bool isLanding,
+}) {
+  if (isLanding || !hasAbilityRange(info)) return null;
+  final percent = abilityLookExceptionFor(preferences, info)?.opacityPercent;
+  return percent == 100 ? null : percent;
 }

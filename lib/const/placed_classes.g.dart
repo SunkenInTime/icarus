@@ -224,6 +224,7 @@ PlacedAbility _$PlacedAbilityFromJson(Map<String, dynamic> json) =>
           [10.0, 10.0, 10.0, 10.0],
       wallPath: _$JsonConverterFromJson<List<dynamic>, List<Offset>>(
           json['wallPath'], const OffsetListConverter().fromJson),
+      rangeOpacityPercent: (json['rangeOpacityPercent'] as num?)?.toInt(),
     )
       ..isDeleted = json['isDeleted'] as bool? ?? false
       ..caption = json['caption'] as String?;
@@ -245,6 +246,8 @@ Map<String, dynamic> _$PlacedAbilityToJson(PlacedAbility instance) =>
               instance.wallPath, const OffsetListConverter().toJson)
           case final value?)
         'wallPath': value,
+      if (instance.rangeOpacityPercent case final value?)
+        'rangeOpacityPercent': value,
     };
 
 Value? _$JsonConverterFromJson<Json, Value>(

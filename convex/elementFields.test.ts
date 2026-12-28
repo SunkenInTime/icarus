@@ -808,3 +808,79 @@ describe("before any caption exists", () => {
     expect(kept.data).toEqual({ id: "line" });
   });
 });
+
+describe("a faded ability and the builds that don't know it", () => {
+  const zoneBuild = { acceptsPictureIds: true, elementFieldLevel: 4 };
+  const opacityBuild = { acceptsPictureIds: true, elementFieldLevel: 5 };
+
+  function tp(fields: Record<string, unknown> = {}) {
+    return { id: "tp", position: { dx: 10, dy: 20 }, length: 0, ...fields };
+  }
+
+  function payload(data: Record<string, unknown>) {
+    return { kind: "ability", payloadVersion: 1, data };
+  }
+
+  function patchTp(
+    opId: string,
+    data: Record<string, unknown>,
+    merge?: { fields: string[] },
+  ) {
+    return { ...patch(opId, "tp", 1, data, merge), payload: payload(data) };
+  }
+
+  /// [seed]'s strategy, plus "tp", an ability at a quarter strength.
+  async function seedFaded() {
+    const seeded = await seed();
+    await send(seeded.owner, opacityBuild, "seed-faded", [
+      {
+        ...add("add-tp", tp()),
+        payload: payload(tp({ rangeOpacityPercent: 25 })),
+      },
+    ]);
+    return seeded;
+  }
+
+  test("only a build at the field's level reads it", async () => {
+    const { owner } = await seedFaded();
+
+    for (const [client, data] of [
+      [oldBuild, tp()],
+      [zoneBuild, tp()],
+      [opacityBuild, tp({ rangeOpacityPercent: 25 })],
+    ]) {
+      for (const [name, elements] of await reads(owner, client!)) {
+        expect(find(elements, "tp").payload.data, name).toEqual(data);
+      }
+    }
+  });
+
+  test("a shipped build's move and whole write both leave it", async () => {
+    for (const merge of [{ fields: ["position"] }, undefined]) {
+      const { t, owner } = await seedFaded();
+      const moved = tp({ position: { dx: 50, dy: 60 } });
+
+      const results = await send(owner, zoneBuild, "old", [
+        patchTp("edit", moved, merge),
+      ]);
+
+      expect(results[0]!.status).toBe("applied");
+      expect((await row(t, "tp"))!.payload.data).toEqual({
+        ...moved,
+        rangeOpacityPercent: 25,
+      });
+    }
+  });
+
+  test("a build at the field's level sets full strength by writing 100", async () => {
+    const { t, owner } = await seedFaded();
+
+    await send(owner, opacityBuild, "new", [
+      patchTp("full", tp({ rangeOpacityPercent: 100 }), {
+        fields: ["rangeOpacityPercent"],
+      }),
+    ]);
+
+    expect((await row(t, "tp"))!.payload.data.rangeOpacityPercent).toBe(100);
+  });
+});

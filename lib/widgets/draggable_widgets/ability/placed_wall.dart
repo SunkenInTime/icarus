@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/abilities.dart';
+import 'package:icarus/const/ability_range_opacity.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/maps.dart';
@@ -132,6 +133,7 @@ class WallPainter extends CustomPainter {
     required this.width,
     required this.edge,
     this.opacity = 1,
+    this.strength = 1,
   });
 
   /// The drawn line, on the canvas.
@@ -141,8 +143,23 @@ class WallPainter extends CustomPainter {
   final double edge;
   final double opacity;
 
+  /// The ability's own range opacity. It fades the wall as one picture:
+  /// [opacity] fades each stroke, which lets the team edge show through.
+  final double strength;
+
   @override
   void paint(Canvas canvas, Size size) {
+    if (line.isEmpty) return;
+    if (strength < 1) {
+      var bounds = Rect.fromPoints(line.first, line.first);
+      for (final point in line) {
+        bounds = bounds.expandToInclude(Rect.fromPoints(point, point));
+      }
+      canvas.saveLayer(
+        bounds.inflate(width / 2 + edge + 1),
+        Paint()..color = Color.fromRGBO(0, 0, 0, strength),
+      );
+    }
     paintWallStroke(
       canvas,
       line,
@@ -151,6 +168,7 @@ class WallPainter extends CustomPainter {
       team: team,
       opacity: opacity,
     );
+    if (strength < 1) canvas.restore();
   }
 
   @override
@@ -177,7 +195,8 @@ class WallPainter extends CustomPainter {
       oldDelegate.team != team ||
       oldDelegate.width != width ||
       oldDelegate.edge != edge ||
-      oldDelegate.opacity != opacity;
+      oldDelegate.opacity != opacity ||
+      oldDelegate.strength != strength;
 }
 
 /// The team colour of a wall, as agents' outlines take it.
@@ -410,6 +429,7 @@ class _PlacedWallState extends ConsumerState<PlacedWall>
               ),
               width: wallStrokeWidth(mapScale),
               edge: wallStrokeEdge(),
+              strength: ability.rangeOpacity,
             ),
           ),
         ),
@@ -461,6 +481,7 @@ class WallFeedback extends ConsumerWidget {
         ),
         width: wallStrokeWidth(mapScale),
         edge: wallStrokeEdge(),
+        strength: ability.rangeOpacity,
       ),
       child: child,
     );

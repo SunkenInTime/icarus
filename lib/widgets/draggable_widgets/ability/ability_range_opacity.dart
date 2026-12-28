@@ -25,3 +25,22 @@ class AbilityRangeOpacity extends InheritedWidget {
   bool updateShouldNotify(AbilityRangeOpacity oldWidget) =>
       oldWidget.opacity != opacity;
 }
+
+/// Draws the ranges of the ability in [child] at [opacity] of the strength
+/// they would have here, so a replay's faint ranges stay faint.
+class ScaledAbilityRangeOpacity extends StatelessWidget {
+  const ScaledAbilityRangeOpacity({
+    super.key,
+    required this.opacity,
+    required this.child,
+  });
+
+  final double opacity;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AbilityRangeOpacity(
+        opacity: AbilityRangeOpacity.of(context) * opacity,
+        child: child,
+      );
+}

@@ -54,21 +54,27 @@ class SimpleImageAbilityWidget extends ConsumerWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          AnimatedOpacity(
-            key: const ValueKey('image-ability-active-layer'),
-            opacity: isActive ? rangeOpacity : 0,
-            duration: abilityStateTransitionDuration,
-            curve: Settings.easeOut,
-            child: Image.asset(imagePath),
-          ),
-          if (supportsInactiveState)
-            AnimatedOpacity(
-              key: const ValueKey('image-ability-inactive-layer'),
-              opacity: isActive ? 0 : rangeOpacity,
+          Opacity(
+            opacity: rangeOpacity,
+            child: AnimatedOpacity(
+              key: const ValueKey('image-ability-active-layer'),
+              opacity: isActive ? 1 : 0,
               duration: abilityStateTransitionDuration,
               curve: Settings.easeOut,
-              child: InactiveCircleAbilityTrace(
-                color: inactiveTraceColor!,
+              child: Image.asset(imagePath),
+            ),
+          ),
+          if (supportsInactiveState)
+            Opacity(
+              opacity: rangeOpacity,
+              child: AnimatedOpacity(
+                key: const ValueKey('image-ability-inactive-layer'),
+                opacity: isActive ? 0 : 1,
+                duration: abilityStateTransitionDuration,
+                curve: Settings.easeOut,
+                child: InactiveCircleAbilityTrace(
+                  color: inactiveTraceColor!,
+                ),
               ),
             ),
           Center(

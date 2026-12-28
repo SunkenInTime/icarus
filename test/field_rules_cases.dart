@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/const/ability_range_opacity.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus_library/icarus_library.dart';
@@ -35,6 +36,16 @@ void main() {
     final read = PlacedAbility.fromJson(
         {..._json(_tide()), 'wallPath': _emptyOf('wallPath')});
     expect(read.wallPath?.isNotEmpty ?? false, isFalse);
+  });
+
+  test('an ability at full strength writes the table\'s empty value', () {
+    final item = _tide()..rangeOpacityPercent = 100;
+    expect(_json(item)['rangeOpacityPercent'], _emptyOf('rangeOpacityPercent'));
+    final read = PlacedAbility.fromJson({
+      ..._json(_tide()),
+      'rangeOpacityPercent': _emptyOf('rangeOpacityPercent'),
+    });
+    expect(read.rangeOpacity, 1);
   });
 
   test('an agent saved without a weapon reads as the table\'s default', () {

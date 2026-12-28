@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:icarus/const/abilities.dart';
+import 'package:icarus/const/ability_range_opacity.dart';
 import 'package:icarus/const/placed_classes.dart';
+import 'package:icarus/widgets/draggable_widgets/ability/ability_range_opacity.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/ability_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/center_square_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/custom_circle_widget.dart';
@@ -13,6 +15,8 @@ import 'package:icarus/widgets/draggable_widgets/ability/simple_image_ability_wi
 import 'package:icarus/widgets/context_menu_region.dart';
 
 extension AbilityWidgetCreation on Ability {
+  /// [rangeOpacityPercent] is the placement's own strength
+  /// ([PlacedAbility.rangeOpacityPercent]).
   Widget createWidget({
     String? id,
     required bool isAlly,
@@ -21,10 +25,41 @@ extension AbilityWidgetCreation on Ability {
     double? length,
     List<double>? armLengthsMeters,
     AbilityVisualState? visualState,
+    int? rangeOpacityPercent,
     String? landingId,
     bool watchMouse = true,
     ContextMenuItemsBuilder? contextMenuItems,
     double? forcedAbilitySize,
+  }) =>
+      ScaledAbilityRangeOpacity(
+        opacity: abilityRangeStrength(rangeOpacityPercent),
+        child: _artwork(
+          id: id,
+          isAlly: isAlly,
+          mapScale: mapScale,
+          rotation: rotation,
+          length: length,
+          armLengthsMeters: armLengthsMeters,
+          visualState: visualState,
+          landingId: landingId,
+          watchMouse: watchMouse,
+          contextMenuItems: contextMenuItems,
+          forcedAbilitySize: forcedAbilitySize,
+        ),
+      );
+
+  Widget _artwork({
+    required String? id,
+    required bool isAlly,
+    required double mapScale,
+    required double? rotation,
+    required double? length,
+    required List<double>? armLengthsMeters,
+    required AbilityVisualState? visualState,
+    required String? landingId,
+    required bool watchMouse,
+    required ContextMenuItemsBuilder? contextMenuItems,
+    required double? forcedAbilitySize,
   }) =>
       switch (this) {
         final BaseAbility ability => AbilityWidget(

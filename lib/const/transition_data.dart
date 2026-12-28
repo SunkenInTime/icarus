@@ -2,6 +2,7 @@ import 'package:flutter/animation.dart';
 import 'package:flutter/foundation.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/abilities.dart';
+import 'package:icarus/const/ability_range_opacity.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/weapons.dart';
@@ -460,6 +461,24 @@ class PageTransitionEntry {
     return path == null || path.isEmpty ? null : path;
   }
 
+  /// What this entry draws at [t]: its item on the page it goes to, or the
+  /// only one it has. An ability whose ranges are stronger on one page than
+  /// the other is part way between the two.
+  PlacedWidget shownAt(double t) {
+    final (from, to) = (this.from, this.to);
+    if (from is! PlacedAbility ||
+        to is! PlacedAbility ||
+        from.rangeOpacity == to.rangeOpacity) {
+      return (to ?? from)!;
+    }
+    final strength =
+        from.rangeOpacity + (to.rangeOpacity - from.rangeOpacity) * t;
+    return to.copyWith(rangeOpacityPercent: (strength * 100).round());
+  }
+
+  static double? rangeOpacityOf(PlacedWidget w) =>
+      w is PlacedAbility ? w.rangeOpacity : null;
+
   static double? scaleOf(PlacedWidget w) {
     if (w is PlacedImage) return w.scale;
     return null;
@@ -508,6 +527,7 @@ class PageTransitionEntry {
     customDiameterOf(w),
     customWidthOf(w),
     customLengthOf(w),
+    rangeOpacityOf(w),
   ];
 
   /// True when [from] and [to] differ in any tweened property, i.e. the

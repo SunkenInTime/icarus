@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:icarus/const/abilities.dart';
+import 'package:icarus/const/ability_range_opacity.dart';
 import 'package:icarus/const/ability_vision.dart';
 import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/const/placed_classes.dart';
@@ -119,6 +120,7 @@ class AbilityVisionConeComposite extends StatelessWidget {
               rotation: rotation,
               length: resolvedLength,
               worldOrigin: worldOrigin,
+              opacity: ability.rangeOpacity,
               showCenterMarker: false,
             ),
           ),
