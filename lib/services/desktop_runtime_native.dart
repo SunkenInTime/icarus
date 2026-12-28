@@ -1,17 +1,31 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart' show Size;
+import 'package:gtk/gtk.dart';
 import 'package:icarus/startup/windows_process_termination.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:windows_single_instance/windows_single_instance.dart';
 
 bool get isWindowsRuntime => Platform.isWindows;
 
+GtkApplicationNotifier? _linuxLaunches;
+
 Future<void> ensureIcarusSingleInstance(
   List<String> args, {
   required String instanceId,
   required void Function(List<String> args) openedAgain,
 }) async {
+  if (Platform.isLinux) {
+    // GApplication keeps Icarus to one instance (linux/my_application.cc):
+    // a second launch hands its arguments to this one and exits.
+    _linuxLaunches ??= GtkApplicationNotifier()
+      ..addCommandLineListener((args) {
+        openedAgain(args);
+        unawaited(_bringWindowForward());
+      });
+    return;
+  }
   if (!Platform.isWindows) {
     return;
   }
@@ -25,6 +39,13 @@ Future<void> ensureIcarusSingleInstance(
 }
 
 Future<void>? _windowShown;
+
+Future<void> _bringWindowForward() async {
+  await _windowShown;
+  if (await windowManager.isMinimized()) await windowManager.restore();
+  await windowManager.show();
+  await windowManager.focus();
+}
 
 Future<void> initializeIcarusDesktopWindow(String title) =>
     _windowShown ??= _showWindow(title);
