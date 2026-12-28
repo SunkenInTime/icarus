@@ -1,0 +1,29 @@
+{
+  "version": "6.1.2+116",
+  "shortVersion": 116,
+  "title": "6.1.2 Update",
+  "description": "Fixes for strategy deletion dialogs and canvas right-click menus.",
+  "date": "2026-12-28",
+  "mandatory": false,
+  "channels": [
+    "desktop",
+    "stable"
+  ],
+  "platforms": [
+    "windows"
+  ],
+  "changes": [
+    {
+      "message": "Deleting a strategy without logging in on the web (or on Windows while a file in its folder is open) now closes the confirmation dialog cleanly instead of showing a false error.",
+      "type": "fix"
+    },
+    {
+      "message": "Right-click menus on the canvas now follow one consistent order and always include Delete.",
+      "type": "fix"
+    },
+    {
+      "message": "Clicking an ability button in an agent's right-click menu now presses only the ability you clicked, and the buttons span the full width of the menu.",
+      "type": "fix"
+    }
+  ]
+}
