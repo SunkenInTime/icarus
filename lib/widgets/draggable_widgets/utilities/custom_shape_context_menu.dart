@@ -19,6 +19,7 @@ List<Widget> buildCustomShapeContextMenuItems(
   final currentColorValue = utility.customColorValue;
 
   return itemMenu(
+    add: buildCaptionMenuItems(context, ref, utility.id),
     edit: [
       ShadContextMenuItem(
         leading: MenuColorSwatch(
@@ -36,7 +37,6 @@ List<Widget> buildCustomShapeContextMenuItems(
         items: [_CustomShapeOpacityItems(utility: utility)],
         child: Text(context.l10n.shapeToolsOpacityMenu),
       ),
-      ...buildCaptionMenuItems(context, ref, utility.id),
     ],
     copy: buildAdjacentPageCopyMenuItems(ref, utility.id),
     delete: [buildDeletePlacedMenuItem(ref, utility.id)],

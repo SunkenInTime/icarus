@@ -35,10 +35,10 @@ List<Widget> buildAbilityContextMenuItems(
     return _buildLandingMenu(ref, landingId, looks: looks, context: context);
   }
   return itemMenu(
+    add: buildCaptionMenuItems(context, ref, ability.id),
     edit: [
       ..._buildWallItems(ref, ability),
       ...looks,
-      ...buildCaptionMenuItems(context, ref, ability.id),
     ],
     copy: buildAdjacentPageCopyMenuItems(ref, ability.id),
     delete: [buildDeletePlacedMenuItem(ref, ability.id)],

@@ -1,20 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:icarus/l10n/l10n.dart';
-import 'package:icarus/view_cone/stacked_floors.dart';
 import 'package:icarus/view_cone/svg_height_visibility.dart';
 import 'package:icarus/widgets/context_menu_region.dart';
 import 'package:icarus/widgets/draggable_widgets/item_menu.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
-
-/// Whether a cone at [origin] has an elevation worth asking about: the floors
-/// there overlap, or it already looks from a height someone picked, which they
-/// need the menu to undo.
-bool offersViewElevation(
-  SvgHeightVisibility model,
-  Offset origin,
-  double? selectedElevationCm,
-) =>
-    selectedElevationCm != null || model.hasStackedFloors(origin);
 
 ShadContextMenuItem buildSvgHeightElevationMenuItem({
   required AppLocalizations l10n,

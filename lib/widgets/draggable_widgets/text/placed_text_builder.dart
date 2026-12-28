@@ -255,7 +255,10 @@ class _PlacedTextBuilderState extends ConsumerState<PlacedTextBuilder> {
           child: EditorItemOutline(
             child: ContextMenuRegion.builder(
               itemsBuilder: (_) => itemMenu(
-                add: _buildLinkItems(draftText ?? widget.placedText.text),
+                add: [
+                  ..._buildLinkItems(draftText ?? widget.placedText.text),
+                  ...buildCaptionMenuItems(context, ref, widget.placedText.id),
+                ],
                 edit: _buildEditItems(),
                 copy: buildAdjacentPageCopyMenuItems(ref, widget.placedText.id),
                 delete: [buildDeletePlacedMenuItem(ref, widget.placedText.id)],
@@ -338,7 +341,6 @@ class _PlacedTextBuilderState extends ConsumerState<PlacedTextBuilder> {
           ref.read(strategyProvider.notifier).setUnsaved();
         },
       ),
-      ...buildCaptionMenuItems(context, ref, widget.placedText.id),
     ];
   }
 }

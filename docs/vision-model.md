@@ -71,7 +71,7 @@ These are Dara's calls and override the data.
   cones saw across half the map. Replays put no player above 13.6 m on Split
   or 9.5 m on Lotus, and no automatic surface on any map sat between 8.2 and
   10.4 m, so the line falls in a clear gap. Such surfaces stay selectable by
-  hand. `test/svg_far_support_cases.dart` holds every model to it.
+  hand in a debug build. `test/svg_far_support_cases.dart` holds every model to it.
 - **Stacked areas default to the top layer.** An agent placed on a lower
   layer by explicit elevation sees that layer's view. Explicit saved
   elevations, including ground, are never rewritten.

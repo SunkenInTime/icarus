@@ -204,26 +204,6 @@ void main() {
     expect(changed, 875);
   });
 
-  test('a cone asks for an elevation only where floors overlap', () {
-    SvgHeightVisibility bundled(String map) => SvgHeightVisibility.fromJson(
-          jsonDecode(utf8.decode(gzip.decode(
-              File('assets/maps/${map}_svg_height_attack.json.gz')
-                  .readAsBytesSync()))) as Map<String, dynamic>,
-        );
-    final haven = bundled('haven');
-    const overlapping = Offset(16, 196);
-    const oneFloor = Offset(104, 320);
-    expect(offersViewElevation(haven, overlapping, null), isTrue);
-    expect(offersViewElevation(haven, oneFloor, null), isFalse);
-    // A height someone picked keeps the way back to automatic.
-    expect(offersViewElevation(haven, oneFloor, 400), isTrue);
-    // Fracture lies over a mesh of nothing, far below, that nobody stands on.
-    expect(
-      offersViewElevation(bundled('fracture'), const Offset(108, 232), null),
-      isFalse,
-    );
-  });
-
   testWidgets(
       'mounted cone defaults to the playable top and honors saved ground',
       (tester) async {

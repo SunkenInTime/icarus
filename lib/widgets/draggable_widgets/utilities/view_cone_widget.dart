@@ -143,13 +143,10 @@ class ViewConeWidget extends ConsumerWidget {
           final sourceOrigin = SvgHeightMapTransform.forMap(currentMap)
               .sourceFromSideWorld(sideWorldOrigin, isAttack: isAttack);
           return itemMenu(
-            edit: [
-              if (svgHeightModel != null &&
-                  offersViewElevation(
-                    svgHeightModel,
-                    sourceOrigin,
-                    placed.visionElevation,
-                  ))
+            add: buildCaptionMenuItems(context, ref, placed.id),
+            copy: buildAdjacentPageCopyMenuItems(ref, placed.id),
+            debug: [
+              if (svgHeightModel != null)
                 buildSvgHeightElevationMenuItem(
                   l10n: context.l10n,
                   model: svgHeightModel,
@@ -159,9 +156,6 @@ class ViewConeWidget extends ConsumerWidget {
                       .read(utilityProvider.notifier)
                       .updateViewConeElevation(placed.id, elevation),
                 ),
-              ...buildCaptionMenuItems(context, ref, placed.id),
-            ],
-            copy: [
               buildSightlineReportMenuItem(
                 l10n: context.l10n,
                 map: currentMap,
@@ -175,7 +169,6 @@ class ViewConeWidget extends ConsumerWidget {
                 visionElevationCm: resolvedElevation,
                 blockers: SightBlockersScope.of(context),
               ),
-              ...buildAdjacentPageCopyMenuItems(ref, placed.id),
             ],
             delete: [buildDeletePlacedMenuItem(ref, placed.id)],
           );

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/const/settings.dart';
@@ -9,13 +10,16 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 /// The right-click menu of anything placed on the canvas: what [add]s or opens
 /// something, what [edit]s this item, what [copy]s it, then [delete], with a
 /// line between the groups that have anything in them (DESIGN.md, Menus).
+/// [debug] is for us: only a debug build shows it.
 List<Widget> itemMenu({
   List<Widget> add = const [],
   List<Widget> edit = const [],
   List<Widget> copy = const [],
+  List<Widget> debug = const [],
   List<Widget> delete = const [],
 }) {
-  final groups = [add, edit, copy, delete].where((group) => group.isNotEmpty);
+  final groups = [add, edit, copy, if (kDebugMode) debug, delete]
+      .where((group) => group.isNotEmpty);
   return [
     for (final (index, group) in groups.indexed) ...[
       if (index > 0) const MenuDivider(),

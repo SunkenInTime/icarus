@@ -28,6 +28,7 @@
   {"tapText": "Delete"}, {"waitStill": 30}, {"expectItem": "agent", "gone": true},
   {"tapItem": "cone", "button": "secondary"}, {"waitStill": 30}, {"shot": "{out}/cone.png"},
   {"expectText": "View elevation", "count": 0},
+  {"expectText": "Copy sightline report", "count": 0},
   {"tapText": "Delete"}, {"waitStill": 30}, {"expectItem": "cone", "gone": true},
   {"tapItem": "ability", "button": "secondary"}, {"waitStill": 30}, {"shot": "{out}/ability.png"},
   {"tapText": "Delete"}, {"waitStill": 30}, {"expectItem": "ability", "gone": true},

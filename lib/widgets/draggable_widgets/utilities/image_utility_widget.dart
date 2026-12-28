@@ -29,7 +29,7 @@ class ImageUtilityWidget extends ConsumerWidget {
           : null,
       contextMenuItems: (id?.isNotEmpty ?? false)
           ? (context) => itemMenu(
-                edit: buildCaptionMenuItems(context, ref, id!),
+                add: buildCaptionMenuItems(context, ref, id!),
                 copy: buildAdjacentPageCopyMenuItems(ref, id!),
                 delete: [buildDeletePlacedMenuItem(ref, id!)],
               )

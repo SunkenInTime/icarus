@@ -154,8 +154,10 @@ void main() {
           find.byElementPredicate((candidate) => candidate == element),
         ),
     ];
-    // The buttons, the gap below them, and the line before the next group.
-    expect(menuItemRect.top - buttonRects.first.top, 36 + 4 + 9);
+    // The buttons and the gap below them, then the caption in the same group.
+    expect(menuItemRect.top - buttonRects.first.top, 36 + 4);
+    expect(menuItemRect.contains(tester.getCenter(find.text('Create caption'))),
+        isTrue);
     final leadingSpace = buttonRects.first.left - menuItemRect.left;
     final trailingSpace = menuItemRect.right - buttonRects.last.right;
     for (var index = 1; index < buttonRects.length; index++) {

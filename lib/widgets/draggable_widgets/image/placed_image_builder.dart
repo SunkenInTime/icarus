@@ -242,6 +242,8 @@ class _PlacedImageBuilderState extends State<PlacedImageBuilder> {
             child: EditorItemOutline(
               child: ContextMenuRegion.builder(
                 itemsBuilder: (_) => itemMenu(
+                  add: buildCaptionMenuItems(
+                      context, ref, widget.placedImage.id),
                   edit: _buildEditItems(ref, colors),
                   copy: buildAdjacentPageCopyMenuItems(
                       ref, widget.placedImage.id),
@@ -290,7 +292,6 @@ class _PlacedImageBuilderState extends State<PlacedImageBuilder> {
           ref.read(strategyProvider.notifier).setUnsaved();
         },
       ),
-      ...buildCaptionMenuItems(context, ref, widget.placedImage.id),
     ];
   }
 }

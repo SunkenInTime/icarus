@@ -686,7 +686,7 @@ class SvgHeightVisibility {
   /// not buried. Ground vertices are checked inside the footprint and the
   /// reference is sampled along the footprint's edges, so a room under a
   /// bridge is found at its doorway while a void far below never matches.
-  bool meetsGround(SvgHeightSupport support) {
+  bool _meetsGround(SvgHeightSupport support) {
     final field = ground;
     if (field == null) return true;
     return _meetsGroundCache.putIfAbsent(support.id, () {
@@ -756,7 +756,7 @@ class SvgHeightVisibility {
           : support.surfaceElevationAt(point);
       if (height != null &&
           height > elevation &&
-          (height >= floorLimit || meetsGround(support)) &&
+          (height >= floorLimit || _meetsGround(support)) &&
           clearEye(height)) {
         elevation = height;
         selected = support;

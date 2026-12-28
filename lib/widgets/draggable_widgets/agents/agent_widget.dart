@@ -325,6 +325,8 @@ class AgentWidget extends ConsumerWidget {
                     .update(InteractionState.lineUpPlacing);
               },
             ),
+          if (placedAgentNode != null)
+            ...buildCaptionMenuItems(context, ref, placedAgentNode.id),
         ],
         edit: [
           if (lineUpId != null)
@@ -358,25 +360,6 @@ class AgentWidget extends ConsumerWidget {
                       .setWeapon(id!, selectedWeapon);
                 }
               },
-            ),
-          if (viewConeAgent != null &&
-              svgHeightModel != null &&
-              svgHeightOrigin != null &&
-              offersViewElevation(
-                svgHeightModel,
-                svgHeightOrigin,
-                viewConeAgent.visionElevation,
-              ))
-            buildSvgHeightElevationMenuItem(
-              l10n: l10n,
-              model: svgHeightModel,
-              origin: svgHeightOrigin,
-              selectedElevationCm: viewConeAgent.visionElevation,
-              onChanged: (elevation) =>
-                  ref.read(agentProvider.notifier).updateViewConeElevation(
-                        id: viewConeAgent.id,
-                        elevation: elevation,
-                      ),
             ),
           if (viewConeAgent != null)
             ShadContextMenuItem(
@@ -420,10 +403,29 @@ class AgentWidget extends ConsumerWidget {
                 );
               },
             ),
-          if (placedAgentNode != null)
-            ...buildCaptionMenuItems(context, ref, placedAgentNode.id),
         ],
         copy: [
+          if (lineUpId != null)
+            ...buildLineUpAdjacentPageCopyMenuItems(
+                ref, {for (final link in links) link.id})
+          else if (placedAgentNode != null)
+            ...buildAdjacentPageCopyMenuItems(ref, placedAgentNode.id),
+        ],
+        debug: [
+          if (viewConeAgent != null &&
+              svgHeightModel != null &&
+              svgHeightOrigin != null)
+            buildSvgHeightElevationMenuItem(
+              l10n: l10n,
+              model: svgHeightModel,
+              origin: svgHeightOrigin,
+              selectedElevationCm: viewConeAgent.visionElevation,
+              onChanged: (elevation) =>
+                  ref.read(agentProvider.notifier).updateViewConeElevation(
+                        id: viewConeAgent.id,
+                        elevation: elevation,
+                      ),
+            ),
           if (viewConeAgent != null && mapInfo != null)
             buildSightlineReportMenuItem(
               l10n: l10n,
@@ -444,11 +446,6 @@ class AgentWidget extends ConsumerWidget {
               visionElevationCm: viewConeAgent.visionElevation,
               blockers: SightBlockersScope.of(context),
             ),
-          if (lineUpId != null)
-            ...buildLineUpAdjacentPageCopyMenuItems(
-                ref, {for (final link in links) link.id})
-          else if (placedAgentNode != null)
-            ...buildAdjacentPageCopyMenuItems(ref, placedAgentNode.id),
         ],
         delete: [
           if (lineUpId != null)
