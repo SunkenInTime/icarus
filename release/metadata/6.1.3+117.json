@@ -1,0 +1,21 @@
+{
+  "version": "6.1.3+117",
+  "shortVersion": 117,
+  "title": "6.1.3 Update",
+  "description": "Icarus is now available for Linux.",
+  "date": "2026-12-28",
+  "mandatory": false,
+  "channels": [
+    "desktop",
+    "stable"
+  ],
+  "platforms": [
+    "windows"
+  ],
+  "changes": [
+    {
+      "message": "Icarus now runs on Linux. Download the AppImage from icarusstrats.com, allow it to run as a program, and open it. Video export needs FFmpeg installed. Thanks to xxapfelmustvxx for building it.",
+      "type": "feature"
+    }
+  ]
+}
