@@ -45,12 +45,14 @@ void main() {
     final breeze = find.text('Breeze');
     final closed = tester.getSize(bar);
     expect(breeze, findsNothing);
-    final built = tester.element(find.text('Breeze', skipOffstage: false));
+    Widget tile() => tester.widget(find.text('Breeze', skipOffstage: false));
 
     for (var round = 0; round < 2; round++) {
+      final ready = tile();
       await tester.tap(find.byKey(const ValueKey('community-search-field')));
       await tester.pumpAndSettle();
-      expect(tester.element(breeze), same(built));
+      expect(breeze, findsOneWidget);
+      expect(tile(), same(ready), reason: 'opening builds no tile');
 
       await tester.tap(breeze);
       await tester.pumpAndSettle();
