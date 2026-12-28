@@ -35,6 +35,7 @@ import 'package:icarus/widgets/draggable_widgets/utilities/svg_height_view_cone.
 import 'package:icarus/widgets/draggable_widgets/utilities/view_cone_elevation_menu.dart';
 import 'package:icarus/widgets/draggable_widgets/zoom_transform.dart';
 import 'package:icarus/widgets/mouse_watch.dart';
+import 'package:icarus/widgets/press_scale.dart';
 import 'package:icarus/config/platform_policy.dart';
 import 'package:icarus/widgets/platform_feature_toast.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -289,18 +290,14 @@ class AgentWidget extends ConsumerWidget {
       final hasContextMenuItemsBelow = canInteract &&
           (lineUpId != null || isLineUpDraft || placedAgentNode != null);
       final l10n = context.l10n;
-      return <ShadContextMenuItem>[
+      return [
         if (canInteract)
-          ShadContextMenuItem.raw(
-            variant: ShadContextMenuItemVariant.primary,
-            height: _agentQuickActionSize,
-            closeOnTap: false,
-            padding: hasContextMenuItemsBelow
-                ? const EdgeInsets.only(bottom: _agentQuickActionGap)
-                : EdgeInsets.zero,
-            insetPadding: EdgeInsets.zero,
-            backgroundColor: Colors.transparent,
-            selectedBackgroundColor: Colors.transparent,
+          // Not a menu item: that is one button, so a press on any ability
+          // would press the whole row.
+          Padding(
+            padding: EdgeInsets.only(
+              bottom: hasContextMenuItemsBelow ? _agentQuickActionGap : 0,
+            ),
             child: _AgentAbilityContextMenuRow(
               agent: agent,
               isAlly: isAlly,
@@ -674,18 +671,20 @@ class _AgentAbilityContextMenuButtonState
           onTapDown: (_) => setState(() => _isPressed = true),
           onTapCancel: () => setState(() => _isPressed = false),
           onTapUp: (_) => setState(() => _isPressed = false),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            curve: Settings.easeOut,
-            width: _agentQuickActionSize,
-            height: _agentQuickActionSize,
-            padding: const EdgeInsets.all(5),
-            decoration: BoxDecoration(
-              color: background,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: borderColor),
+          child: PressScale(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              curve: Settings.easeOut,
+              width: _agentQuickActionSize,
+              height: _agentQuickActionSize,
+              padding: const EdgeInsets.all(5),
+              decoration: BoxDecoration(
+                color: background,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: borderColor),
+              ),
+              child: Image.asset(ability.iconPath),
             ),
-            child: Image.asset(ability.iconPath),
           ),
         ),
       ),
