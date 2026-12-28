@@ -11,5 +11,8 @@ String launchArgumentPath(String argument) {
   } on UnsupportedError {
     // A file URI naming another host, which has no local path.
     return argument;
+  } on FormatException {
+    // Percent escapes that are not UTF-8.
+    return argument;
   }
 }

@@ -70,6 +70,19 @@ static gboolean uses_own_hive_store(gchar** arguments) {
   return FALSE;
 }
 
+// The open instance has its own working directory, so a relative path to a
+// file has to become absolute before it is handed over.
+static void make_file_paths_absolute(gchar** arguments) {
+  for (gchar** argument = arguments; *argument != nullptr; argument++) {
+    if (!g_path_is_absolute(*argument) &&
+        g_file_test(*argument, G_FILE_TEST_EXISTS)) {
+      gchar* absolute = g_canonicalize_filename(*argument, nullptr);
+      g_free(*argument);
+      *argument = absolute;
+    }
+  }
+}
+
 static gboolean my_application_local_command_line(GApplication* application, gchar*** arguments, int* exit_status) {
   MyApplication* self = MY_APPLICATION(application);
 
@@ -91,6 +104,7 @@ static gboolean my_application_local_command_line(GApplication* application, gch
   // launch's arguments (files to open, icarus: links) to the open instance,
   // where they arrive as its command-line signal, and then exit.
   if (g_application_get_is_remote(application)) {
+    make_file_paths_absolute(*arguments + 1);
     return FALSE;
   }
 

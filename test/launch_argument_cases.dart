@@ -18,6 +18,13 @@ void main() {
     expect(launchArgumentPath(r'C:\Users\ana\a.ica'), r'C:\Users\ana\a.ica');
   });
 
+  test('a file URI that is not UTF-8 does not stop the files beside it', () {
+    expect(
+      ['file:///tmp/%FF.ica', 'file:///tmp/a.ica'].map(launchArgumentPath),
+      ['file:///tmp/%FF.ica', '/tmp/a.ica'],
+    );
+  }, testOn: 'posix');
+
   test('a file URI naming another host is kept as it is', () {
     expect(
       launchArgumentPath('file://nas/share/a.ica'),
