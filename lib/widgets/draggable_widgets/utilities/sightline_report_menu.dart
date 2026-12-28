@@ -17,6 +17,7 @@ import 'package:icarus/view_cone/svg_height_visibility.dart';
 import 'package:icarus/view_cone/vision_occluders.dart';
 import 'package:icarus/widgets/draggable_widgets/utilities/svg_height_view_cone.dart';
 import 'package:icarus/startup/app_instance.dart';
+import 'package:icarus/widgets/draggable_widgets/item_menu.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 /// One click turns "this cone looks wrong" into everything we need to fix it:
@@ -34,7 +35,7 @@ ShadContextMenuItem buildSightlineReportMenuItem({
   required SightBlockers? blockers,
 }) {
   return ShadContextMenuItem(
-    leading: const Icon(LucideIcons.bug),
+    leading: menuIconSpace,
     onPressed: () => copySightlineReport(
       map: map,
       isAttack: isAttack,

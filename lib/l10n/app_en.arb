@@ -3198,10 +3198,6 @@
   "@mapSelectorSideTooltipMixedToDefense": {
     "description": "Tooltip on the side toggle when pages differ and a click moves them all to defense."
   },
-  "mouseWatchDeleteOrigin": "Delete origin",
-  "@mouseWatchDeleteOrigin": {
-    "description": "Context menu item on a lineup's origin (where the agent stands): deletes it."
-  },
   "newPageCopyNotSaved": "The new page couldn't be saved on this computer, so it wasn't added.",
   "newPageCopyWaitingForCloud": "The new page hasn't reached the cloud yet. It will appear once it does.",
   "newPageCopyUnsavedEdits": "Changes to the page you copied that didn't save won't be in the copy.",
@@ -3866,10 +3862,6 @@
   "agentMenuEditPlacement": "Edit placement",
   "@agentMenuEditPlacement": {
     "description": "Right-click menu entry on a lineup's agent: move the lineup's pieces on the map."
-  },
-  "agentMenuDeleteOrigin": "Delete origin",
-  "@agentMenuDeleteOrigin": {
-    "description": "Right-click menu entry on a lineup's agent: delete the throw spot and its lineups."
   },
   "agentMenuDetachViewCone": "Detach view cone",
   "@agentMenuDetachViewCone": {

@@ -21,6 +21,7 @@ import 'package:icarus/widgets/mouse_watch.dart';
 import 'package:icarus/widgets/draggable_widgets/utilities/sightline_report_menu.dart';
 import 'package:icarus/widgets/draggable_widgets/utilities/view_cone_elevation_menu.dart';
 import 'package:icarus/widgets/draggable_widgets/utilities/svg_height_view_cone.dart';
+import 'package:icarus/widgets/draggable_widgets/item_menu.dart';
 import 'package:icarus/widgets/editor_operation_scope.dart';
 
 class ViewConeWidget extends ConsumerWidget {
@@ -139,34 +140,38 @@ class ViewConeWidget extends ConsumerWidget {
       if (placedUtility case final placed?) {
         contextMenuItems = (context) {
           final svgHeightModel = runtime?.model(isAttack);
-          return [
-            if (svgHeightModel != null)
-              buildSvgHeightElevationMenuItem(
+          final sourceOrigin = SvgHeightMapTransform.forMap(currentMap)
+              .sourceFromSideWorld(sideWorldOrigin, isAttack: isAttack);
+          return itemMenu(
+            add: buildCaptionMenuItems(context, ref, placed.id),
+            copy: buildAdjacentPageCopyMenuItems(ref, placed.id),
+            debug: [
+              if (svgHeightModel != null)
+                buildSvgHeightElevationMenuItem(
+                  l10n: context.l10n,
+                  model: svgHeightModel,
+                  origin: sourceOrigin,
+                  selectedElevationCm: placed.visionElevation,
+                  onChanged: (elevation) => ref
+                      .read(utilityProvider.notifier)
+                      .updateViewConeElevation(placed.id, elevation),
+                ),
+              buildSightlineReportMenuItem(
                 l10n: context.l10n,
+                map: currentMap,
+                isAttack: isAttack,
                 model: svgHeightModel,
-                origin: SvgHeightMapTransform.forMap(currentMap)
-                    .sourceFromSideWorld(sideWorldOrigin, isAttack: isAttack),
-                selectedElevationCm: placed.visionElevation,
-                onChanged: (elevation) => ref
-                    .read(utilityProvider.notifier)
-                    .updateViewConeElevation(placed.id, elevation),
+                canonicalOrigin: resolvedWorldOrigin,
+                rotation: rotation ??
+                    coord.rotationForSide(placed.rotation, isAttack: isAttack),
+                coneAngleDegrees: angle,
+                lengthVirtual: currentLength,
+                visionElevationCm: resolvedElevation,
+                blockers: SightBlockersScope.of(context),
               ),
-            buildSightlineReportMenuItem(
-              l10n: context.l10n,
-              map: currentMap,
-              isAttack: isAttack,
-              model: svgHeightModel,
-              canonicalOrigin: resolvedWorldOrigin,
-              rotation: rotation ??
-                  coord.rotationForSide(placed.rotation, isAttack: isAttack),
-              coneAngleDegrees: angle,
-              lengthVirtual: currentLength,
-              visionElevationCm: resolvedElevation,
-              blockers: SightBlockersScope.of(context),
-            ),
-            ...buildCaptionMenuItems(context, ref, placed.id),
-            ...buildAdjacentPageCopyMenuItems(ref, placed.id),
-          ];
+            ],
+            delete: [buildDeletePlacedMenuItem(ref, placed.id)],
+          );
         };
       }
     }

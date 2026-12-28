@@ -23,6 +23,7 @@ import 'package:icarus/widgets/settings_tab.dart';
 import 'package:icarus/widgets/strip_status_icons.dart';
 import 'package:icarus/widgets/web_beta_tag.dart';
 import 'package:icarus/widgets/window_chrome.dart';
+import 'package:icarus/widgets/context_menu_region.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:icarus/widgets/loading_spinner.dart';
 
@@ -527,7 +528,7 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
                   ref.read(strategyFilterProvider.notifier).setSortBy(value);
                 },
               ),
-            const _MenuDivider(),
+            const MenuDivider(),
             _MenuItem(
               menu: _sortController,
               icon: isAscending
@@ -603,7 +604,7 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
               label: l10n.libraryNewFolder,
               onPressed: widget.onCreateFolder,
             ),
-            if (canImport || canExport) const _MenuDivider(),
+            if (canImport || canExport) const MenuDivider(),
             if (canImport) ...[
               _MenuItem(
                 menu: _newController,
@@ -759,7 +760,7 @@ class _LibraryTitleStripState extends ConsumerState<LibraryTitleStrip> {
                 ],
               ),
             ),
-            const _MenuDivider(),
+            const MenuDivider(),
             _MenuItem(
               menu: _accountController,
               key: const ValueKey('library-account-settings'),
@@ -936,18 +937,6 @@ class _MenuLabel extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _MenuDivider extends StatelessWidget {
-  const _MenuDivider();
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Divider(height: 1, color: Settings.tacticalVioletTheme.border),
     );
   }
 }

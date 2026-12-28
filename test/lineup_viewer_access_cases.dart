@@ -22,11 +22,17 @@ import 'package:icarus/providers/interaction_state_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
 import 'package:icarus/providers/pen_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
+import 'package:icarus/const/utilities.dart';
+import 'package:icarus/providers/ability_provider.dart';
+import 'package:icarus/providers/caption_lookup.dart';
+import 'package:icarus/providers/text_provider.dart';
+import 'package:icarus/providers/utility_provider.dart';
 import 'package:icarus/widgets/dialogs/create_lineup_dialog.dart';
 import 'package:icarus/widgets/dialogs/lineup_panel_dialog.dart';
 import 'package:icarus/widgets/draggable_widgets/agents/agent_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/agents/placed_lineup_agent_widget.dart';
 import 'package:icarus/widgets/line_up_media_carousel.dart';
+import 'package:icarus/widgets/mouse_watch.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:toastification/toastification.dart';
 
@@ -337,7 +343,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Delete origin'), findsNothing);
+    expect(find.text('Delete lineup'), findsNothing);
     expect(container.read(lineUpProvider), same(lineUpsBefore));
     expect(container.read(agentProvider), same(agentsBefore));
 
@@ -404,6 +410,60 @@ void main() {
       expect(find.text('Delete'), findsNothing);
     });
   });
+
+  final placed = <String, void Function(ProviderContainer)>{
+    'an ability': (container) =>
+        container.read(abilityProvider.notifier).fromHive([
+          PlacedAbility(
+            id: 'item',
+            data: AgentData.agents[AgentType.harbor]!.abilities.first,
+            position: const Offset(1000, 500),
+            isAlly: true,
+          ),
+        ]),
+    'a text box': (container) => container.read(textProvider.notifier).fromHive(
+          [PlacedText(id: 'item', position: const Offset(1000, 500))],
+        ),
+    'a spike': (container) => container.read(utilityProvider.notifier).fromHive(
+          [
+            PlacedUtility(
+              id: 'item',
+              type: UtilityType.spike,
+              position: const Offset(1000, 500),
+            ),
+          ],
+        ),
+  };
+  for (final MapEntry(key: name, value: place) in placed.entries) {
+    testWidgets("Delete ends $name's menu, and undo brings it back",
+        (tester) async {
+      final container = await _pumpMap(tester, 'editor');
+      place(container);
+      await tester.pumpAndSettle();
+      expect(placedItemById(container, 'item'), isNotNull);
+
+      await _rightClick(
+        tester,
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('entity-item')),
+              matching: find.byType(MouseWatch),
+            )
+            .first,
+      );
+      final labels = tester
+          .widgetList<ShadContextMenuItem>(find.byType(ShadContextMenuItem))
+          .map((item) => (item.child as Text).data);
+      expect(labels.last, 'Delete');
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(placedItemById(container, 'item'), isNull);
+
+      container.read(actionProvider.notifier).undoAction();
+      await tester.pumpAndSettle();
+      expect(placedItemById(container, 'item'), isNotNull);
+    });
+  }
 
   testWidgets('an editor keeps the lineup edit controls', (tester) async {
     final container = await _pumpMap(tester, 'editor');

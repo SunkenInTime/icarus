@@ -159,8 +159,7 @@ class LineUpLandingAbilityWidget extends ConsumerWidget {
               ability,
               landingId: landing.id,
               context: context,
-            ) ??
-            const []
+            )
         : null;
     final isPinned = ref.watch(
       lineUpProvider.select(

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/view_cone/svg_height_visibility.dart';
+import 'package:icarus/widgets/context_menu_region.dart';
+import 'package:icarus/widgets/draggable_widgets/item_menu.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 ShadContextMenuItem buildSvgHeightElevationMenuItem({
@@ -26,13 +28,16 @@ ShadContextMenuItem buildSvgHeightElevationMenuItem({
   final automaticSurface =
       automatic?.label ?? l10n.canvasItemViewElevationGround;
   return ShadContextMenuItem(
-    leading: const Icon(LucideIcons.layers),
-    trailing: Text(automaticSelected
-        ? (unmatched
-            ? l10n.canvasItemViewElevationAutoUnmatchedTrailing(
-                automaticSurface)
-            : l10n.canvasItemViewElevationAutoTrailing(automaticSurface))
-        : support?.label ?? l10n.canvasItemViewElevationGround),
+    leading: menuIconSpace,
+    trailing: Row(spacing: 8, children: [
+      Text(automaticSelected
+          ? (unmatched
+              ? l10n.canvasItemViewElevationAutoUnmatchedTrailing(
+                  automaticSurface)
+              : l10n.canvasItemViewElevationAutoTrailing(automaticSurface))
+          : support?.label ?? l10n.canvasItemViewElevationGround),
+      submenuArrow
+    ]),
     items: [
       _elevationItem(
         label: unmatched
@@ -78,9 +83,8 @@ ShadContextMenuItem _elevationItem({
   required VoidCallback onPressed,
 }) {
   return ShadContextMenuItem(
-    leading: Icon(
+    leading: MenuStateIcon(
       selected ? LucideIcons.circleDot : LucideIcons.circle,
-      size: 16,
     ),
     onPressed: onPressed,
     child: Text(label),

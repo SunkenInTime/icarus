@@ -241,8 +241,7 @@ class _PlacedAbilityWidgetState extends ConsumerState<PlacedAbilityWidget> {
     final ContextMenuItemsBuilder? contextMenuItems = widget.isLineUp
         ? null
         : (context) =>
-            buildAbilityContextMenuItems(ref, abilityRef, context: context) ??
-            const [];
+            buildAbilityContextMenuItems(ref, abilityRef, context: context);
     final dot = abilityRef.position +
         CoordinateSystem.virtualToWorld(
           storedAbilityAnchor(ability: abilityData, mapScale: mapScale),

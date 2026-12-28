@@ -192,7 +192,8 @@ void main() {
       selectedElevationCm: 999,
       onChanged: (value) => changed = value,
     );
-    expect((item.trailing! as Text).data, 'Upper box (auto*)');
+    final trailing = item.trailing! as Row;
+    expect((trailing.children.first as Text).data, 'Upper box (auto*)');
     expect(item.items, hasLength(3));
     final choices = item.items.cast<ShadContextMenuItem>();
     expect((choices[0].child as Text).data,

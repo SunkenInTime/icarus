@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/widgets/draggable_widgets/utilities/custom_shape_context_menu.dart';
+import 'package:icarus/widgets/context_menu_region.dart';
+import 'package:icarus/widgets/draggable_widgets/item_menu.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 /// The gray a text box or picture's tag is drawn in while it has no color
@@ -43,12 +45,13 @@ ShadContextMenuItem buildTagColorMenuItem(
     leading: MenuColorSwatch(
       color: current == null ? untaggedColor : Color(current),
     ),
+    trailing: submenuArrow,
     items: [
       for (final entry in entries)
         ShadContextMenuItem(
           leading: MenuColorSwatch(color: entry.color),
           trailing: entry.value == current
-              ? const Icon(LucideIcons.check, size: 14)
+              ? const MenuStateIcon(LucideIcons.check, size: 14)
               : null,
           onPressed: () => onPicked(entry.value),
           child: Text(entry.label),

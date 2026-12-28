@@ -7,33 +7,40 @@ import 'package:icarus/providers/utility_provider.dart';
 import 'package:icarus/widgets/draggable_widgets/adjacent_page_copy_menu.dart';
 import 'package:icarus/widgets/draggable_widgets/caption_menu.dart';
 import 'package:icarus/widgets/sidebar_widgets/color_library.dart';
+import 'package:icarus/widgets/context_menu_region.dart';
+import 'package:icarus/widgets/draggable_widgets/item_menu.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
-List<ShadContextMenuItem> buildCustomShapeContextMenuItems(
+List<Widget> buildCustomShapeContextMenuItems(
   BuildContext context,
   WidgetRef ref,
   PlacedUtility utility,
 ) {
   final currentColorValue = utility.customColorValue;
 
-  return [
-    ShadContextMenuItem(
-      leading: MenuColorSwatch(
-        color: currentColorValue == null
-            ? Colors.transparent
-            : Color(currentColorValue),
+  return itemMenu(
+    add: buildCaptionMenuItems(context, ref, utility.id),
+    edit: [
+      ShadContextMenuItem(
+        leading: MenuColorSwatch(
+          color: currentColorValue == null
+              ? Colors.transparent
+              : Color(currentColorValue),
+        ),
+        trailing: submenuArrow,
+        items: [_CustomShapeColorItems(utility: utility)],
+        child: Text(context.l10n.shapeToolsColorMenu),
       ),
-      items: [_CustomShapeColorItems(utility: utility)],
-      child: Text(context.l10n.shapeToolsColorMenu),
-    ),
-    ShadContextMenuItem(
-      leading: const Icon(LucideIcons.droplet, size: 16),
-      items: [_CustomShapeOpacityItems(utility: utility)],
-      child: Text(context.l10n.shapeToolsOpacityMenu),
-    ),
-    ...buildCaptionMenuItems(context, ref, utility.id),
-    ...buildAdjacentPageCopyMenuItems(ref, utility.id),
-  ];
+      ShadContextMenuItem(
+        leading: const Icon(LucideIcons.droplet, size: 16),
+        trailing: submenuArrow,
+        items: [_CustomShapeOpacityItems(utility: utility)],
+        child: Text(context.l10n.shapeToolsOpacityMenu),
+      ),
+    ],
+    copy: buildAdjacentPageCopyMenuItems(ref, utility.id),
+    delete: [buildDeletePlacedMenuItem(ref, utility.id)],
+  );
 }
 
 /// The strengths a placed shape can be set to, in percent: the Shapes panel's
@@ -62,7 +69,7 @@ class _CustomShapeOpacityItems extends ConsumerWidget {
         for (final percent in steps)
           ShadContextMenuItem(
             trailing: percent == current
-                ? const Icon(LucideIcons.check, size: 14)
+                ? const MenuStateIcon(LucideIcons.check, size: 14)
                 : null,
             onPressed: () {
               ref.read(utilityProvider.notifier).updateCustomShapeOpacity(
@@ -94,7 +101,7 @@ class _CustomShapeColorItems extends ConsumerWidget {
           ShadContextMenuItem(
             leading: MenuColorSwatch(color: entry.color),
             trailing: currentColorValue == entry.color.toARGB32()
-                ? const Icon(LucideIcons.check, size: 14)
+                ? const MenuStateIcon(LucideIcons.check, size: 14)
                 : null,
             onPressed: () {
               ref.read(utilityProvider.notifier).updateCustomShapeColor(
@@ -155,6 +162,8 @@ class MenuColorSwatch extends StatelessWidget {
     return Container(
       width: 12,
       height: 12,
+      // As wide as an icon, so the label lines up with the others.
+      margin: const EdgeInsets.symmetric(horizontal: 2),
       decoration: BoxDecoration(
         color: color,
         shape: BoxShape.circle,

@@ -5,6 +5,7 @@ import 'package:icarus/const/coordinate_system.dart';
 import 'package:icarus/providers/hovered_delete_target_provider.dart';
 import 'package:icarus/widgets/draggable_widgets/adjacent_page_copy_menu.dart';
 import 'package:icarus/widgets/draggable_widgets/caption_menu.dart';
+import 'package:icarus/widgets/draggable_widgets/item_menu.dart';
 import 'package:icarus/widgets/mouse_watch.dart';
 
 class ImageUtilityWidget extends ConsumerWidget {
@@ -27,10 +28,11 @@ class ImageUtilityWidget extends ConsumerWidget {
           ? HoveredDeleteTarget.utility(id: id!, ownerToken: Object())
           : null,
       contextMenuItems: (id?.isNotEmpty ?? false)
-          ? (context) => [
-                ...buildCaptionMenuItems(context, ref, id!),
-                ...buildAdjacentPageCopyMenuItems(ref, id!),
-              ]
+          ? (context) => itemMenu(
+                add: buildCaptionMenuItems(context, ref, id!),
+                copy: buildAdjacentPageCopyMenuItems(ref, id!),
+                delete: [buildDeletePlacedMenuItem(ref, id!)],
+              )
           : null,
       child: AssetSvg(
         imagePath,
