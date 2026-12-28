@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/material.dart' show Divider;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:icarus/const/form_factor.dart';
 import 'package:icarus/widgets/right_click_detector.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -47,6 +49,17 @@ class ContextMenuRegion extends StatefulWidget {
     _ContextMenuRegionState._closes += 1;
     _ContextMenuRegionState._open?.hide();
   }
+
+  /// Whether a finger or a pencil opened the menu [context] is in, rather
+  /// than a mouse.
+  static bool openedByTouch(BuildContext context) =>
+      switch (context
+          .findAncestorStateOfType<_ContextMenuRegionState>()
+          ?._pressedWith) {
+        PointerDeviceKind.mouse || PointerDeviceKind.trackpad => false,
+        null => FormFactor.of(context).isTouch,
+        _ => true,
+      };
 }
 
 class _ContextMenuRegionState extends State<ContextMenuRegion> {
@@ -66,6 +79,9 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   Offset? _pointer;
 
   Offset? _longPressAt;
+
+  /// What last pressed [child]. Null until something does.
+  PointerDeviceKind? _pressedWith;
 
   final _browserMenuWasOff = kIsWeb && !BrowserContextMenu.enabled;
 
@@ -160,7 +176,10 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     final onButtonUp = defaultTargetPlatform == TargetPlatform.windows;
 
     return Listener(
-      onPointerDown: (_) => _closeOtherMenu(),
+      onPointerDown: (event) {
+        _pressedWith = event.kind;
+        _closeOtherMenu();
+      },
       child: OverlayPortal(
         controller: _pointerLayer,
         overlayChildBuilder: (_) => Positioned.fill(
