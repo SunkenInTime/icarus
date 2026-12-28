@@ -43,11 +43,11 @@ class ContextMenuRegion extends StatefulWidget {
   final ShadContextMenuController? controller;
 
   @override
-  State<ContextMenuRegion> createState() => _ContextMenuRegionState();
+  State<ContextMenuRegion> createState() => ContextMenuRegionState();
 
   static void closeOpen() {
-    _ContextMenuRegionState._closes += 1;
-    _ContextMenuRegionState._open?.hide();
+    ContextMenuRegionState._closes += 1;
+    ContextMenuRegionState._open?.hide();
   }
 
   /// Whether a finger or a pencil opened the menu [context] is in, rather
@@ -60,7 +60,7 @@ class ContextMenuRegion extends StatefulWidget {
       };
 }
 
-class _ContextMenuRegionState extends State<ContextMenuRegion> {
+class ContextMenuRegionState extends State<ContextMenuRegion> {
   static ShadContextMenuController? _open;
   static var _closes = 0;
 
@@ -146,7 +146,9 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     if (!identical(_open, _controller)) _open?.hide();
   }
 
-  void _openAt(Offset pointer) {
+  /// Opens the menu with its top-left corner at [pointer], in global
+  /// coordinates, as a right-click or long press there does.
+  void openAt(Offset pointer) {
     // Frees the controller from a menu already showing, below [child] or at
     // an earlier point.
     _controller.hide();
@@ -202,7 +204,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
             onLongPressStart: longPress
                 ? (details) => _longPressAt = details.globalPosition
                 : null,
-            onLongPress: longPress ? () => _openAt(_longPressAt!) : null,
+            onLongPress: longPress ? () => openAt(_longPressAt!) : null,
             child: RightClickDetector(
               behavior: HitTestBehavior.opaque,
               onDown: (details) async {
@@ -210,10 +212,10 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
                   _browserMenuOff = true;
                   await BrowserContextMenu.disableContextMenu();
                 }
-                if (!onButtonUp) _openAt(details.globalPosition);
+                if (!onButtonUp) openAt(details.globalPosition);
               },
               onUp: (details) async {
-                if (onButtonUp) _openAt(details.globalPosition);
+                if (onButtonUp) openAt(details.globalPosition);
                 await Future<void>.delayed(Duration.zero);
                 await _offerBrowserMenu();
               },
