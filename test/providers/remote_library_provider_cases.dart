@@ -269,7 +269,10 @@ void main() {
 
   for (final (name, provider) in [
     ('folder tree', cloudFolderTreeProvider),
-    ('strategy list', cloudStrategiesProvider),
+    (
+      'strategy list',
+      cloudStrategyListProvider(const CloudStrategyListing.owned(null)),
+    ),
   ]) {
     test('the $name rebuilt and dropped before it starts raises nothing',
         () async {

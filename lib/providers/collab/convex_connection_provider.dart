@@ -26,3 +26,22 @@ final convexConnectionProvider = StreamProvider<bool>((ref) async* {
     yield state == WebSocketConnectionState.connected;
   }
 });
+
+/// When a connection that was up dropped, until it is back; null while it
+/// holds. What was read live matched the server until then.
+final cloudDroppedAtProvider =
+    NotifierProvider<CloudDroppedAt, DateTime?>(CloudDroppedAt.new);
+
+class CloudDroppedAt extends Notifier<DateTime?> {
+  @override
+  DateTime? build() {
+    ref.listen(convexConnectionProvider, (was, now) {
+      if (now.valueOrNull ?? false) {
+        state = null;
+      } else if (was?.valueOrNull ?? false) {
+        state = DateTime.now();
+      }
+    });
+    return null;
+  }
+}

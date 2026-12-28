@@ -12,6 +12,7 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/client_upgrade_required_provider.dart';
+import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/remote_library_provider.dart';
 import 'package:icarus/providers/collab/strategy_capabilities_provider.dart';
 import 'package:icarus/providers/folder_provider.dart';
@@ -36,6 +37,7 @@ import 'package:icarus/widgets/replay/replay_library_content.dart';
 import 'package:icarus/widgets/strategy_tile/strategy_tile.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:icarus/widgets/library_banner.dart';
+import 'package:icarus/widgets/library_loading_skeleton.dart';
 import 'package:icarus/widgets/loading_spinner.dart';
 
 @visibleForTesting
@@ -290,6 +292,8 @@ class FolderContent extends ConsumerWidget {
       cloudLoading = signedIn && outcome == null;
       cloudUnreachable = signedIn && outcome == false;
     } else {
+      // The live lists stay up when the connection drops; say since when.
+      offlineCopyMatchedAt = ref.watch(cloudDroppedAtProvider);
       // Only the very first fetch counts; dependency changes keep the
       // previous value.
       cloudLoading = !cloudFailed &&
@@ -337,7 +341,7 @@ class FolderContent extends ConsumerWidget {
           );
           final cloudBanner = cloudFailed
               ? _CloudErrorBanner(onRetry: () => _retryCloud(ref))
-              : offlineCopyMatchedAt != null
+              : offlineCopyMatchedAt != null && !cloudLoading
                   ? _CloudOfflineBanner(matchedAt: offlineCopyMatchedAt)
                   : cloudUnreachable
                       ? const _CloudUnreachableBanner()
@@ -363,7 +367,7 @@ class FolderContent extends ConsumerWidget {
           // call the library empty.
           if (cloudLoading && folders.isEmpty && strategies.isEmpty) {
             const skeleton =
-                _LibraryLoadingSkeleton(key: ValueKey('cloud-loading'));
+                LibraryLoadingSkeleton(key: ValueKey('cloud-loading'));
             return _crossFade(switch (notServed) {
               null => skeleton,
               final notServed => Column(
@@ -485,7 +489,7 @@ class FolderContent extends ConsumerWidget {
 
   void _retryCloud(WidgetRef ref) {
     ref.invalidate(cloudFolderTreeProvider);
-    ref.invalidate(cloudStrategiesProvider);
+    ref.invalidate(cloudStrategyListProvider);
   }
 
   /// A cloud folder, or the Shared tab.
@@ -509,11 +513,13 @@ class FolderContent extends ConsumerWidget {
                 key: const ValueKey('cloud-not-kept'),
                 child: _buildNotKeptState(context, ref),
               )
-            : const _LibraryLoadingSkeleton(key: ValueKey('cloud-loading'));
+            : const LibraryLoadingSkeleton(key: ValueKey('cloud-loading'));
       }
       banner = offline
           ? _CloudOfflineBanner(matchedAt: copyMatchedAt)
           : const _CloudLoadingBanner();
+    } else if (ref.watch(cloudDroppedAtProvider) case final droppedAt?) {
+      banner = _CloudOfflineBanner(matchedAt: droppedAt);
     }
     final foldersAsync = ref.watch(cloudFoldersProvider);
     final strategiesAsync = ref.watch(cloudStrategiesProvider);
@@ -527,7 +533,7 @@ class FolderContent extends ConsumerWidget {
         (foldersAsync.isLoading && !foldersAsync.hasValue) ||
             (strategiesAsync.isLoading && !strategiesAsync.hasValue);
     if (isInitialLoading) {
-      return const _LibraryLoadingSkeleton(
+      return const LibraryLoadingSkeleton(
         key: ValueKey('cloud-loading'),
       );
     }
@@ -913,7 +919,7 @@ class FolderContent extends ConsumerWidget {
     final restoring =
         auth.isLoading || auth.convexAuthStatus == ConvexAuthStatus.configuring;
     if (restoring) {
-      return const _LibraryLoadingSkeleton(key: ValueKey('cloud-loading'));
+      return const LibraryLoadingSkeleton(key: ValueKey('cloud-loading'));
     }
     // The server refuses this build: a retry is refused like the first
     // try, and only a reload or an update helps.
@@ -1243,128 +1249,6 @@ class _LibraryMessageState extends StatelessWidget {
                   ],
                 ),
               ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Pulsing placeholder shown while the cloud library streams its first
-/// snapshot — previously the grid rendered the empty state during fetch.
-class _LibraryLoadingSkeleton extends StatefulWidget {
-  const _LibraryLoadingSkeleton({super.key});
-
-  @override
-  State<_LibraryLoadingSkeleton> createState() =>
-      _LibraryLoadingSkeletonState();
-}
-
-class _LibraryLoadingSkeletonState extends State<_LibraryLoadingSkeleton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 800),
-    );
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.of(context).disableAnimations) {
-      _controller.stop();
-      _controller.value = 1;
-    } else if (!_controller.isAnimating) {
-      _controller.repeat(reverse: true);
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final placeholderColor =
-        Settings.tacticalVioletTheme.muted.withValues(alpha: 0.35);
-    return Stack(
-      children: [
-        const Positioned.fill(
-          child: Padding(
-            padding: EdgeInsets.all(4.0),
-            child: HoverDotGrid(),
-          ),
-        ),
-        Positioned.fill(
-          child: FadeTransition(
-            opacity: Tween<double>(begin: 0.45, end: 0.9).animate(
-              CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
-            ),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                const double minTileWidth = 250;
-                const double spacing = 20;
-                const double padding = 32;
-                final crossAxisCount = math.max(
-                  1,
-                  ((constraints.maxWidth - padding + spacing) /
-                          (minTileWidth + spacing))
-                      .floor(),
-                );
-                final tileCount = crossAxisCount * 2;
-
-                return Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        children: [
-                          for (var i = 0; i < 3; i++)
-                            Container(
-                              width: 128,
-                              height: 44,
-                              decoration: BoxDecoration(
-                                color: placeholderColor,
-                                borderRadius: BorderRadius.circular(22),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 20),
-                      Expanded(
-                        child: GridView.builder(
-                          physics: const NeverScrollableScrollPhysics(),
-                          gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: crossAxisCount,
-                            mainAxisExtent: 250,
-                            crossAxisSpacing: 20,
-                            mainAxisSpacing: 20,
-                          ),
-                          itemCount: tileCount,
-                          itemBuilder: (context, index) => DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: placeholderColor,
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
             ),
           ),
         ),
