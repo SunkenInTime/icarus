@@ -17,6 +17,7 @@ import '../library_export_contents_cases.dart' as c_14;
 import '../shipped_library_backup_cases.dart' as c_22;
 import '../library_navigation_provider_cases.dart' as c_15;
 import '../library_tab_lists_cases.dart' as c_23;
+import '../library_touch_drag_cases.dart' as c_24;
 import '../library_under_editor_coordinates_cases.dart' as c_16;
 import '../library_workspace_provider_cases.dart' as c_17;
 import '../new_strategy_open_cases.dart' as c_18;
@@ -42,6 +43,7 @@ void main() {
   suiteGroup('shipped_library_backup', c_22.main);
   suiteGroup('library_navigation_provider', c_15.main);
   suiteGroup('library_tab_lists', c_23.main);
+  suiteGroup('library_touch_drag', c_24.main);
   suiteGroup('library_under_editor_coordinates', c_16.main);
   suiteGroup('library_workspace_provider', c_17.main);
   suiteGroup('new_strategy_open', c_18.main);

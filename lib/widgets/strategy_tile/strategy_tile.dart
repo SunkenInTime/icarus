@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/collab/cloud_library_models.dart';
 import 'package:icarus/const/maps.dart';
-import 'package:icarus/const/form_factor.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/community_provider.dart';
@@ -27,9 +26,9 @@ import 'package:icarus/widgets/dialogs/community/post_to_community_dialog.dart';
 import 'package:icarus/widgets/dialogs/share_links_dialog.dart';
 import 'package:icarus/widgets/dialogs/strategy/delete_strategy_alert_dialog.dart';
 import 'package:icarus/widgets/dialogs/strategy/rename_strategy_dialog.dart';
-import 'package:icarus/widgets/drag_tilt_feedback.dart';
 import 'package:icarus/widgets/drop_insertion_indicator.dart';
 import 'package:icarus/widgets/folder_navigator.dart';
+import 'package:icarus/widgets/library_draggable.dart';
 import 'package:icarus/widgets/role_badge.dart';
 import 'package:icarus/widgets/store_sync_words.dart';
 import 'package:icarus/widgets/strategy_tile/strategy_tile_sections.dart';
@@ -151,7 +150,7 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
       ShadContextMenuController();
   final ShadContextMenuController _rightClickMenuController =
       ShadContextMenuController();
-  final DragTiltController _dragTiltController = DragTiltController();
+  final _menuKey = GlobalKey<ContextMenuRegionState>();
 
   bool get _isCloud => widget.cloudStrategy != null;
   bool get _canShare => _isCloud && widget.cloudStrategy?.role == 'owner';
@@ -284,22 +283,13 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
 
         return Padding(
           padding: const EdgeInsets.all(strategyTileGutterOutset),
-          child: Draggable<GridItem>(
+          child: LibraryDraggable(
             data: _isCloud
                 ? StrategyItem.cloud(_strategyId)
                 : StrategyItem.local(_strategyId),
-            // A finger on a card scrolls the library; it never picks the card up.
-            maxSimultaneousDrags:
-                widget.canMove && !isMoving && !FormFactor.of(context).isTouch
-                    ? null
-                    : 0,
-            dragAnchorStrategy: pointerDragAnchorStrategy,
-            onDragUpdate: (details) =>
-                _dragTiltController.addDelta(details.delta.dx),
-            feedback: TiltDragFeedback(
-              controller: _dragTiltController,
-              child: StrategyTileDragPreview(data: viewData),
-            ),
+            enabled: widget.canMove && !isMoving,
+            feedback: StrategyTileDragPreview(data: viewData),
+            onHold: (at) => _menuKey.currentState?.openAt(at),
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
               onEnter: (_) => setState(() => _isHovered = true),
@@ -307,6 +297,7 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
               child: AbsorbPointer(
                 absorbing: _isLoading || isMoving,
                 child: ContextMenuRegion(
+                  key: _menuKey,
                   controller: _rightClickMenuController,
                   items: menuItems,
                   child: GestureDetector(

@@ -4,7 +4,6 @@ import 'package:icarus/strategy/local_library_view.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/folder_icons.dart';
 import 'package:icarus/const/maps.dart';
-import 'package:icarus/const/form_factor.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/collab/move_to_cloud_provider.dart';
@@ -21,10 +20,10 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/library_export_incomplete.dart';
 import 'package:icarus/widgets/dialogs/delete_folder_alert_dialog.dart';
-import 'package:icarus/widgets/drag_tilt_feedback.dart';
 import 'package:icarus/widgets/drop_insertion_indicator.dart';
 import 'package:icarus/widgets/folder_edit_dialog.dart';
 import 'package:icarus/widgets/folder_navigator.dart';
+import 'package:icarus/widgets/library_draggable.dart';
 import 'package:icarus/widgets/overflow_tooltip_text.dart';
 import 'package:icarus/widgets/role_badge.dart';
 import 'package:icarus/config/platform_policy.dart';
@@ -175,7 +174,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
       ShadContextMenuController();
   final ShadContextMenuController _rightClickMenuController =
       ShadContextMenuController();
-  final DragTiltController _dragTiltController = DragTiltController();
+  final _menuKey = GlobalKey<ContextMenuRegionState>();
 
   Folder get _folder => widget.data.folder;
   bool get _isCloud => widget.store == LibraryWorkspace.cloud;
@@ -390,19 +389,12 @@ class _FolderCardState extends ConsumerState<FolderCard>
         child: Padding(
           padding:
               const EdgeInsets.symmetric(horizontal: folderCardGutterOutset),
-          child: Draggable<GridItem>(
-            feedback: TiltDragFeedback(
-              controller: _dragTiltController,
-              opacity: 0.9,
-              child: _buildDragFeedback(),
-            ),
-            dragAnchorStrategy: pointerDragAnchorStrategy,
-            onDragUpdate: (details) =>
-                _dragTiltController.addDelta(details.delta.dx),
+          child: LibraryDraggable(
             data: FolderItem(_folder, store: widget.store),
-            // A finger on a card scrolls the library; it never picks the card up.
-            maxSimultaneousDrags:
-                _isMovingToCloud || FormFactor.of(context).isTouch ? 0 : null,
+            enabled: !_isMovingToCloud,
+            feedback: _buildDragFeedback(),
+            feedbackOpacity: 0.9,
+            onHold: (at) => _menuKey.currentState?.openAt(at),
             child: AbsorbPointer(
               absorbing: _isMovingToCloud,
               child: MouseRegion(
@@ -416,6 +408,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
                 },
                 cursor: SystemMouseCursors.click,
                 child: ContextMenuRegion(
+                  key: _menuKey,
                   controller: _rightClickMenuController,
                   items: menuItems,
                   child: GestureDetector(
