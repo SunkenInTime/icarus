@@ -5,67 +5,44 @@ import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
-import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/ability_bar_provider.dart';
 import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/interaction_state_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
+import 'package:icarus/widgets/context_menu_region.dart';
 import 'package:icarus/widgets/dialogs/create_lineup_dialog.dart';
 import 'package:icarus/widgets/dialogs/lineup_panel_dialog.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/ability_look.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/placed_wall.dart';
 import 'package:icarus/widgets/draggable_widgets/adjacent_page_copy_menu.dart';
 import 'package:icarus/widgets/draggable_widgets/caption_menu.dart';
+import 'package:icarus/widgets/draggable_widgets/item_menu.dart';
 import 'package:icarus/config/platform_policy.dart';
 import 'package:icarus/widgets/platform_feature_toast.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 /// Context menu for a placed ability. With [landingId] the ability is a
-/// lineup landing spot and gets the lineup actions; [context] is needed for
-/// the ones that open dialogs.
-List<ShadContextMenuItem>? buildAbilityContextMenuItems(
+/// lineup landing spot and gets the lineup actions.
+List<Widget> buildAbilityContextMenuItems(
   WidgetRef ref,
   PlacedAbility ability, {
   String? landingId,
-  BuildContext? context,
+  required BuildContext context,
 }) {
-  final visibilityItems = _buildVisibilityItems(
-    ref,
-    ability,
-    landingId: landingId,
-  );
-  final adjacentPageItems = landingId == null
-      ? buildAdjacentPageCopyMenuItems(ref, ability.id)
-      : buildLineUpAdjacentPageCopyMenuItems(ref, {
-          for (final link in ref.read(lineUpProvider).linksToLanding(landingId))
-            link.id,
-        });
-  final lineUpItems = landingId == null
-      ? const <ShadContextMenuItem>[]
-      : buildLandingLineUpMenuItems(ref, landingId, context: context);
-  final captionItems = landingId == null && context != null
-      ? buildCaptionMenuItems(context, ref, ability.id)
-      : const <ShadContextMenuItem>[];
-  final wallItems = landingId == null
-      ? _buildWallItems(ref, ability)
-      : const <ShadContextMenuItem>[];
-
-  if (visibilityItems.isEmpty &&
-      wallItems.isEmpty &&
-      captionItems.isEmpty &&
-      adjacentPageItems.isEmpty &&
-      lineUpItems.isEmpty) {
-    return null;
+  final looks = _buildVisibilityItems(ref, ability, landingId: landingId);
+  if (landingId != null) {
+    return _buildLandingMenu(ref, landingId, looks: looks, context: context);
   }
-
-  return [
-    ...lineUpItems,
-    ...visibilityItems,
-    ...wallItems,
-    ...captionItems,
-    ...adjacentPageItems,
-  ];
+  return itemMenu(
+    edit: [
+      ..._buildWallItems(ref, ability),
+      ...looks,
+      ...buildCaptionMenuItems(context, ref, ability.id),
+    ],
+    copy: buildAdjacentPageCopyMenuItems(ref, ability.id),
+    delete: [buildDeletePlacedMenuItem(ref, ability.id)],
+  );
 }
 
 /// "Draw wall" on a guided wall that has none, "Remove wall" on one that has.
@@ -76,12 +53,9 @@ List<ShadContextMenuItem> _buildWallItems(WidgetRef ref, PlacedAbility ability) 
   final l10n = ref.read(l10nProvider);
   return [
     ShadContextMenuItem(
-      leading: Icon(
-        hasWall ? LucideIcons.eraser : LucideIcons.waves,
-        size: 16,
-      ),
-      child: Text(
-          hasWall ? l10n.abilityMenuRemoveWall : l10n.abilityMenuDrawWall),
+      leading: menuIconSpace,
+      child:
+          Text(hasWall ? l10n.abilityMenuRemoveWall : l10n.abilityMenuDrawWall),
       onPressed: () {
         final map = ref.read(mapProvider);
         ref.read(abilityProvider.notifier).setWallPath(
@@ -100,75 +74,81 @@ List<ShadContextMenuItem> _buildWallItems(WidgetRef ref, PlacedAbility ability) 
 }
 
 /// Lineup actions for a landing spot: add another lineup into it from a new
-/// throw spot, edit its media or placement, delete.
-List<ShadContextMenuItem> buildLandingLineUpMenuItems(
+/// throw spot, edit its media, placement or [looks], delete.
+List<Widget> _buildLandingMenu(
   WidgetRef ref,
   String landingId, {
-  BuildContext? context,
+  required List<Widget> looks,
+  required BuildContext context,
 }) {
   final state = ref.read(lineUpProvider);
   final links = state.linksToLanding(landingId);
   final landing = state.landingById(landingId);
   final l10n = ref.read(l10nProvider);
 
-  return [
-    ShadContextMenuItem(
-      leading: const Icon(LucideIcons.plus, size: 16),
-      child: Text(l10n.abilityMenuAddLineupHere),
-      onPressed: () {
-        if (landing == null) return;
-        if (!ensureFeatureAvailable(ref, PlatformFeature.addLineups)) return;
-        ref
-            .read(abilityBarProvider.notifier)
-            .updateData(AgentData.agents[landing.ability.data.type]!);
-        ref.read(lineUpProvider.notifier).startToLanding(landingId);
-        ref
-            .read(interactionStateProvider.notifier)
-            .update(InteractionState.lineUpPlacing);
-      },
-    ),
-    ShadContextMenuItem(
-      leading: const Icon(LucideIcons.pencil, size: 16),
-      child: Text(links.length > 1
-          ? l10n.abilityMenuShowLineups
-          : l10n.abilityMenuEditMedia),
-      onPressed: () {
-        if (context == null) return;
-        if (links.length == 1) {
-          showDialog(
+  return itemMenu(
+    add: [
+      ShadContextMenuItem(
+        leading: const Icon(LucideIcons.plus, size: 16),
+        child: Text(l10n.abilityMenuAddLineupHere),
+        onPressed: () {
+          if (landing == null) return;
+          if (!ensureFeatureAvailable(ref, PlatformFeature.addLineups)) return;
+          ref
+              .read(abilityBarProvider.notifier)
+              .updateData(AgentData.agents[landing.ability.data.type]!);
+          ref.read(lineUpProvider.notifier).startToLanding(landingId);
+          ref
+              .read(interactionStateProvider.notifier)
+              .update(InteractionState.lineUpPlacing);
+        },
+      ),
+      if (links.length > 1)
+        ShadContextMenuItem(
+          leading: menuIconSpace,
+          child: Text(l10n.abilityMenuShowLineups),
+          onPressed: () => showLineUpPanel(context, landingId: landingId),
+        ),
+    ],
+    edit: [
+      if (links.length == 1)
+        ShadContextMenuItem(
+          leading: const Icon(LucideIcons.image, size: 16),
+          child: Text(l10n.abilityMenuEditMedia),
+          onPressed: () => showDialog(
             context: context,
             builder: (context) => CreateLineupDialog(linkId: links.single.id),
-          );
-        } else {
-          showLineUpPanel(context, landingId: landingId);
-        }
-      },
-    ),
-    ShadContextMenuItem(
-      leading: const Icon(LucideIcons.move, size: 16),
-      child: Text(l10n.abilityMenuEditPlacement),
-      onPressed: () {
-        if (links.isEmpty) return;
-        ref
-            .read(interactionStateProvider.notifier)
-            .editLineUpPlacement(links.first.id);
-      },
-    ),
-    ShadContextMenuItem(
-      leading: Icon(
-        LucideIcons.trash2,
-        size: 16,
-        color: Settings.tacticalVioletTheme.destructive,
+          ),
+        ),
+      ShadContextMenuItem(
+        leading: const Icon(LucideIcons.move, size: 16),
+        child: Text(l10n.abilityMenuEditPlacement),
+        onPressed: () {
+          if (links.isEmpty) return;
+          ref
+              .read(interactionStateProvider.notifier)
+              .editLineUpPlacement(links.first.id);
+        },
       ),
-      child: Text(links.length > 1
-          ? l10n.abilityMenuDeleteSpot
-          : l10n.abilityMenuDeleteLineup),
-      onPressed: () {
-        ref.read(lineUpProvider.notifier).deleteLanding(landingId);
-      },
-    ),
-  ];
+      ...looks,
+    ],
+    copy: buildLineUpAdjacentPageCopyMenuItems(ref, {
+      for (final link in links) link.id,
+    }),
+    delete: [
+      buildDeleteMenuItem(
+        label: deleteLineUpEndLabel(l10n, links.length),
+        onPressed: () =>
+            ref.read(lineUpProvider.notifier).deleteLanding(landingId),
+      ),
+    ],
+  );
 }
+
+/// What Delete says on a throw or landing spot with [lineUps] lineups, which
+/// all go with it.
+String deleteLineUpEndLabel(AppLocalizations l10n, int lineUps) =>
+    lineUps > 1 ? l10n.abilityMenuDeleteSpot : l10n.abilityMenuDeleteLineup;
 
 List<ShadContextMenuItem> _buildVisibilityItems(
   WidgetRef ref,
@@ -255,9 +235,8 @@ ShadContextMenuItem _buildToggleItem({
 }) {
   return ShadContextMenuItem(
     onPressed: onPressed,
-    leading: Icon(
+    leading: MenuStateIcon(
       isEnabled ? LucideIcons.squareCheck : LucideIcons.square,
-      size: 16,
     ),
     // The box glyph is the only sign of the state; this says it to a screen
     // reader. It merges into the item's node.

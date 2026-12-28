@@ -4,6 +4,7 @@ import 'package:icarus/providers/hovered_delete_target_provider.dart';
 import 'package:icarus/widgets/draggable_widgets/adjacent_page_copy_menu.dart';
 import 'package:icarus/widgets/draggable_widgets/caption_menu.dart';
 import 'package:icarus/widgets/draggable_widgets/shared/framed_ability_icon_shell.dart';
+import 'package:icarus/widgets/draggable_widgets/item_menu.dart';
 import 'package:icarus/widgets/mouse_watch.dart';
 
 class RoleIconUtilityWidget extends ConsumerWidget {
@@ -28,10 +29,11 @@ class RoleIconUtilityWidget extends ConsumerWidget {
           ? HoveredDeleteTarget.utility(id: id!, ownerToken: Object())
           : null,
       contextMenuItems: (id?.isNotEmpty ?? false)
-          ? (context) => [
-                ...buildCaptionMenuItems(context, ref, id!),
-                ...buildAdjacentPageCopyMenuItems(ref, id!),
-              ]
+          ? (context) => itemMenu(
+                edit: buildCaptionMenuItems(context, ref, id!),
+                copy: buildAdjacentPageCopyMenuItems(ref, id!),
+                delete: [buildDeletePlacedMenuItem(ref, id!)],
+              )
           : null,
       child: FramedAbilityIconShell(
         size: size,

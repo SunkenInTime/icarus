@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/material.dart' show Divider;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:icarus/widgets/right_click_detector.dart';
@@ -171,7 +172,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
         ),
         child: ShadContextMenu(
           controller: pointer == null ? _controller : _idle,
-          items: items,
+          items: _quiet(items),
           // Not ShadGestureDetector: it gives positions in the nearest
           // Navigator's overlay, and [ContextMenuAtPoint] takes global ones.
           child: GestureDetector(
@@ -220,6 +221,64 @@ class _ItemsBuiltOnOpen extends StatelessWidget {
       );
 }
 
+List<Widget> _quiet(List<Widget> items) =>
+    [for (final item in items) _QuietIcons(child: item)];
+
+/// Draws the icons of menu items, and of their submenus, muted until the item
+/// is hovered (DESIGN.md, Icons). An icon with a color of its own keeps it.
+class _QuietIcons extends StatelessWidget {
+  const _QuietIcons({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = ShadTheme.of(context);
+    return ShadTheme(
+      // A menu item is a ghost button, and its text has a color of its own.
+      data: theme.copyWith(
+        ghostButtonTheme: theme.ghostButtonTheme.copyWith(
+          foregroundColor: theme.colorScheme.mutedForeground,
+          hoverForegroundColor: theme.colorScheme.foreground,
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// A menu icon that shows a state, like a tick or a checkbox, so it is as
+/// bright as the label.
+class MenuStateIcon extends StatelessWidget {
+  const MenuStateIcon(this.icon, {super.key, this.size = 16});
+
+  final IconData icon;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Icon(
+        icon,
+        size: size,
+        color: ShadTheme.of(context).colorScheme.foreground,
+      );
+}
+
+/// The line between two groups of menu items.
+class MenuDivider extends StatelessWidget {
+  const MenuDivider({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Divider(
+        height: 1,
+        color: ShadTheme.of(context).colorScheme.border,
+      ),
+    );
+  }
+}
+
 /// A context menu with its top-left corner at [position], a point in global
 /// coordinates, the way desktop menus open. Near the bottom of the window it
 /// opens upward from the point, and near the right edge it moves left until
@@ -254,7 +313,7 @@ class ContextMenuAtPoint extends StatelessWidget {
         followerAnchor: Alignment.bottomRight,
         offset: overlay.globalToLocal(position),
       ),
-      items: items,
+      items: _quiet(items),
       child: const SizedBox.expand(),
     );
   }

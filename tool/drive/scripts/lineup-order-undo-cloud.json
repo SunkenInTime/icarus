@@ -51,7 +51,7 @@
 
   {"tapAt": [300, 560], "button": "secondary"},
   {"wait": 1},
-  {"tapText": "Delete origin"},
+  {"tapText": "Delete spot"},
   {"wait": 1},
   {"waitSettled": 60},
   {"logLineups": "deleted"},

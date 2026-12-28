@@ -732,9 +732,7 @@ class SvgHeightVisibility {
     var elevation = requiresPhysicalGround
         ? ground?.standingHeightAt(point) ?? double.negativeInfinity
         : ground?.heightAt(point) ?? 0.0;
-    final localWalls = walls.where((wall) => wall.contains(point)).toList();
-    bool clearEye(double floor) => !localWalls
-        .any((wall) => wall.blocks(floor + defaultCameraHeightMeters));
+    final clearEye = _clearEyeAt(point);
     // Interpolated ground can cross a raised wall at a stacked passage. That
     // blocked height must not hide a verified physical floor beneath it.
     if (ground != null && !clearEye(elevation)) {
@@ -763,6 +761,38 @@ class SvgHeightVisibility {
       }
     }
     return selected;
+  }
+
+  /// Whether an eye standing on a floor at [point] is outside every wall.
+  bool Function(double floor) _clearEyeAt(Offset point) {
+    final localWalls = walls.where((wall) => wall.contains(point)).toList();
+    return (floor) => !localWalls
+        .any((wall) => wall.blocks(floor + defaultCameraHeightMeters));
+  }
+
+  /// Room for a player between two floors. Closer than this, two surfaces are
+  /// one floor measured twice, or a step.
+  static const double stackedFloorMeters = 2;
+
+  /// Whether a player at [point] could be on one floor or on another above
+  /// it, so the map alone can't say which one they look from.
+  bool hasStackedFloors(Offset point) {
+    final clearEye = _clearEyeAt(point);
+    final reference = ground?.heightAt(point);
+    final onGround = reference != null && clearEye(reference);
+    var lowest = onGround ? reference : double.infinity;
+    var highest = onGround ? reference : double.negativeInfinity;
+    for (final support in supportsAt(point)) {
+      final height = support.surfaceElevationAt(point);
+      if (height == null || !clearEye(height)) continue;
+      // The same buried surfaces [automaticSupportAt] passes over.
+      if (onGround &&
+          height < reference - buriedSupportMeters &&
+          !_meetsGround(support)) continue;
+      lowest = math.min(lowest, height);
+      highest = math.max(highest, height);
+    }
+    return highest - lowest >= stackedFloorMeters;
   }
 
   double? groundEyeElevationAt(Offset point) {

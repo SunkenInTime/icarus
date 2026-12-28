@@ -154,7 +154,8 @@ void main() {
           find.byElementPredicate((candidate) => candidate == element),
         ),
     ];
-    expect(menuItemRect.top - buttonRects.first.top, 40);
+    // The buttons, the gap below them, and the line before the next group.
+    expect(menuItemRect.top - buttonRects.first.top, 36 + 4 + 9);
     final leadingSpace = buttonRects.first.left - menuItemRect.left;
     final trailingSpace = menuItemRect.right - buttonRects.last.right;
     for (var index = 1; index < buttonRects.length; index++) {

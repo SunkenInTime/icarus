@@ -22,6 +22,7 @@ import 'package:icarus/widgets/draggable_widgets/tag_color_menu.dart';
 import 'package:icarus/widgets/draggable_widgets/utilities/custom_shape_context_menu.dart';
 import 'package:icarus/widgets/draggable_widgets/zoom_transform.dart';
 import 'package:icarus/widgets/mouse_watch.dart';
+import 'package:icarus/widgets/draggable_widgets/item_menu.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:icarus/widgets/editor_operation_scope.dart';
 
@@ -240,7 +241,12 @@ class _PlacedImageBuilderState extends State<PlacedImageBuilder> {
             },
             child: EditorItemOutline(
               child: ContextMenuRegion.builder(
-                itemsBuilder: (_) => _buildTagColorItems(ref, colors),
+                itemsBuilder: (_) => itemMenu(
+                  edit: _buildEditItems(ref, colors),
+                  copy: buildAdjacentPageCopyMenuItems(
+                      ref, widget.placedImage.id),
+                  delete: [buildDeletePlacedMenuItem(ref, widget.placedImage.id)],
+                ),
                 child: MouseWatch(
                   cursor: SystemMouseCursors.click,
                   deleteTarget: HoveredDeleteTarget.image(
@@ -264,7 +270,7 @@ class _PlacedImageBuilderState extends State<PlacedImageBuilder> {
     });
   }
 
-  List<ShadContextMenuItem> _buildTagColorItems(
+  List<ShadContextMenuItem> _buildEditItems(
     WidgetRef ref,
     List<ColorLibraryEntry> colors,
   ) {
@@ -285,7 +291,6 @@ class _PlacedImageBuilderState extends State<PlacedImageBuilder> {
         },
       ),
       ...buildCaptionMenuItems(context, ref, widget.placedImage.id),
-      ...buildAdjacentPageCopyMenuItems(ref, widget.placedImage.id),
     ];
   }
 }

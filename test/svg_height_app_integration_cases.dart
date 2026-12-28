@@ -192,7 +192,8 @@ void main() {
       selectedElevationCm: 999,
       onChanged: (value) => changed = value,
     );
-    expect((item.trailing! as Text).data, 'Upper box (auto*)');
+    final trailing = item.trailing! as Row;
+    expect((trailing.children.first as Text).data, 'Upper box (auto*)');
     expect(item.items, hasLength(3));
     final choices = item.items.cast<ShadContextMenuItem>();
     expect((choices[0].child as Text).data,
@@ -201,6 +202,26 @@ void main() {
     expect((choices[2].child as Text).data, 'Upper box (+8.75 m)');
     choices[2].onPressed!();
     expect(changed, 875);
+  });
+
+  test('a cone asks for an elevation only where floors overlap', () {
+    SvgHeightVisibility bundled(String map) => SvgHeightVisibility.fromJson(
+          jsonDecode(utf8.decode(gzip.decode(
+              File('assets/maps/${map}_svg_height_attack.json.gz')
+                  .readAsBytesSync()))) as Map<String, dynamic>,
+        );
+    final haven = bundled('haven');
+    const overlapping = Offset(16, 196);
+    const oneFloor = Offset(104, 320);
+    expect(offersViewElevation(haven, overlapping, null), isTrue);
+    expect(offersViewElevation(haven, oneFloor, null), isFalse);
+    // A height someone picked keeps the way back to automatic.
+    expect(offersViewElevation(haven, oneFloor, 400), isTrue);
+    // Fracture lies over a mesh of nothing, far below, that nobody stands on.
+    expect(
+      offersViewElevation(bundled('fracture'), const Offset(108, 232), null),
+      isFalse,
+    );
   });
 
   testWidgets(

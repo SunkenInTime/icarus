@@ -29,7 +29,7 @@ Future<LineUpAbilityStackCandidate?> showLineUpAbilityStackSelector({
 Future<void> showLineUpAbilityContextMenu({
   required BuildContext context,
   required Offset globalPosition,
-  required List<ShadContextMenuItem> items,
+  required List<Widget> items,
 }) {
   return showGeneralDialog<void>(
     context: context,
@@ -269,7 +269,7 @@ class _LineUpAbilityContextMenuDialog extends StatefulWidget {
   });
 
   final Offset globalPosition;
-  final List<ShadContextMenuItem> items;
+  final List<Widget> items;
 
   @override
   State<_LineUpAbilityContextMenuDialog> createState() =>
@@ -362,7 +362,8 @@ class _LineUpAbilityContextMenuDialogState
         controller: _controller,
         position: widget.globalPosition,
         items: [
-          for (final item in widget.items) _wrapItem(item),
+          for (final item in widget.items)
+            if (item is ShadContextMenuItem) _wrapItem(item) else item,
         ],
       ),
     );

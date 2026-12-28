@@ -4,6 +4,7 @@ import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/agent_provider.dart';
 import 'package:icarus/providers/canvas_selection_provider.dart';
+import 'package:icarus/providers/caption_lookup.dart';
 import 'package:icarus/providers/hovered_delete_target_provider.dart';
 import 'package:icarus/providers/image_provider.dart';
 import 'package:icarus/providers/interaction_state_provider.dart';
@@ -38,16 +39,17 @@ void deleteHoveredTarget(WidgetRef ref, HoveredDeleteTarget target) {
   }
 }
 
-/// The Delete in a placed agent's menu. An agent in the selection goes with
-/// the rest of it, as the delete key does; any other agent goes alone, since
-/// the menu was opened on it, and the selection stays.
-void deleteAgentFromMenu(WidgetRef ref, String id) {
-  final selection = ref.read(canvasSelectionProvider);
-  if (selection.contains((kind: SelectableKind.agent, id: id))) {
+/// The Delete in a placed item's menu. An item in the selection goes with the
+/// rest of it, as the delete key does; any other item goes alone, since the
+/// menu was opened on it, and the selection stays.
+void deleteFromMenu(WidgetRef ref, String id) {
+  if (ref.read(canvasSelectionProvider).any((item) => item.id == id)) {
     ref.read(canvasSelectionProvider.notifier).deleteSelected();
     return;
   }
-  ref.read(agentProvider.notifier).removeAgentAsAction(id);
+  final container = ProviderScope.containerOf(ref.context, listen: false);
+  final placed = placedItemById(container, id);
+  if (placed != null) deletePlacedWidget(ref, placed);
 }
 
 void deletePlacedWidget(WidgetRef ref, PlacedWidget placedData) {

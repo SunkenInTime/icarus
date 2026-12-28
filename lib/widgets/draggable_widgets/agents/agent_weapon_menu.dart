@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:icarus/const/weapons.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/widgets/draggable_widgets/agents/weapon_icon.dart';
+import 'package:icarus/widgets/context_menu_region.dart';
+import 'package:icarus/widgets/draggable_widgets/item_menu.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 /// One "Weapon" entry whose submenu holds the categories. "None" leads the
@@ -17,14 +19,14 @@ List<ShadContextMenuItem> buildAgentWeaponMenu({
         width: 16,
         height: 16,
         child: selectedWeapon == weapon
-            ? const Icon(LucideIcons.check, size: 16)
+            ? const MenuStateIcon(LucideIcons.check)
             : null,
       );
 
   return [
     ShadContextMenuItem(
       leading: const Icon(LucideIcons.crosshair),
-      trailing: const Icon(LucideIcons.chevronRight, size: 16),
+      trailing: submenuArrow,
       items: [
         if (equipped)
           ShadContextMenuItem(
@@ -33,7 +35,7 @@ List<ShadContextMenuItem> buildAgentWeaponMenu({
           ),
         for (final category in WeaponCategory.values)
           ShadContextMenuItem(
-            trailing: const Icon(LucideIcons.chevronRight, size: 16),
+            trailing: submenuArrow,
             items: [
               for (final weapon in category.weapons)
                 ShadContextMenuItem(

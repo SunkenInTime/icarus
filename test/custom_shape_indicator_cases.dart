@@ -19,6 +19,7 @@ import 'package:icarus/providers/screenshot_provider.dart';
 import 'package:icarus/providers/svg_height_runtime_provider.dart';
 import 'package:icarus/providers/utility_provider.dart';
 import 'package:icarus/widgets/draggable_widgets/placed_widget_builder.dart';
+import 'package:icarus/widgets/context_menu_region.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:icarus/widgets/draggable_widgets/utilities/custom_circle_utility_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/utilities/custom_rectangle_utility_widget.dart';
@@ -883,7 +884,7 @@ void main() {
         .firstWhere(
           (item) => item.child is Text && (item.child as Text).data == 'Red',
         );
-    expect(selectedRedItem.trailing, isA<Icon>());
+    expect(selectedRedItem.trailing, isA<MenuStateIcon>());
 
     await tester.tap(find.text('Custom color…'));
     await tester.pumpAndSettle();

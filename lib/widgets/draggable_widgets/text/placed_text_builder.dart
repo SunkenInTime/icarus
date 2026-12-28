@@ -20,6 +20,7 @@ import 'package:icarus/widgets/draggable_widgets/text/text_scale_controller.dart
 import 'package:icarus/widgets/draggable_widgets/text/text_widget.dart';
 import 'package:icarus/widgets/draggable_widgets/zoom_transform.dart';
 import 'package:icarus/widgets/mouse_watch.dart';
+import 'package:icarus/widgets/draggable_widgets/item_menu.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:icarus/widgets/editor_operation_scope.dart';
 
@@ -253,10 +254,12 @@ class _PlacedTextBuilderState extends ConsumerState<PlacedTextBuilder> {
           },
           child: EditorItemOutline(
             child: ContextMenuRegion.builder(
-              itemsBuilder: (_) => [
-                ..._buildLinkItems(draftText ?? widget.placedText.text),
-                ..._buildTagColorItems(),
-              ],
+              itemsBuilder: (_) => itemMenu(
+                add: _buildLinkItems(draftText ?? widget.placedText.text),
+                edit: _buildEditItems(),
+                copy: buildAdjacentPageCopyMenuItems(ref, widget.placedText.id),
+                delete: [buildDeletePlacedMenuItem(ref, widget.placedText.id)],
+              ),
               child: MouseWatch(
                 cursor: SystemMouseCursors.click,
                 deleteTarget: HoveredDeleteTarget.text(
@@ -315,7 +318,7 @@ class _PlacedTextBuilderState extends ConsumerState<PlacedTextBuilder> {
     return address.startsWith('www.') ? address.substring(4) : address;
   }
 
-  List<ShadContextMenuItem> _buildTagColorItems() {
+  List<ShadContextMenuItem> _buildEditItems() {
     final l10n = context.l10n;
     return [
       buildTagColorMenuItem(
@@ -336,7 +339,6 @@ class _PlacedTextBuilderState extends ConsumerState<PlacedTextBuilder> {
         },
       ),
       ...buildCaptionMenuItems(context, ref, widget.placedText.id),
-      ...buildAdjacentPageCopyMenuItems(ref, widget.placedText.id),
     ];
   }
 }

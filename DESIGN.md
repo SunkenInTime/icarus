@@ -27,6 +27,13 @@ Icarus is a tactical workbench: dark, dense, map-first. The canvas and its tacti
 
 Toolbar and tool glyphs are 18-22px, menu and inline glyphs 16px. Icons rest in muted foreground and rise to foreground on hover.
 
+## Menus
+
+- A right-click menu on the canvas runs in one order: add or open, edit this item, copy, delete, with a line between. `itemMenu` in `lib/widgets/draggable_widgets/item_menu.dart` holds the order, so a menu only says which group an item is in.
+- Everything a user can place has Delete, last and red.
+- A menu item gets an icon only if you would know what it does with the label covered. Otherwise its leading is `menuIconSpace`, so labels still line up. A state (a color, a tick, a checkbox) is always shown, as bright as the label.
+- An item that opens a submenu ends in `submenuArrow`.
+
 ## Things that stay consistent
 
 **One Command Color.** Violet marks the current action, selection, focus and primary commands, nothing else. Violet on something not actionable or active is wrong.
