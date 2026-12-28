@@ -196,6 +196,7 @@ class StrategyView extends ConsumerStatefulWidget {
           EasedRouteTransition(
         animation: animation,
         scaleFrom: 0.98,
+        leavesAsLastSeen: true,
         child: child,
       ),
     );
@@ -234,6 +235,7 @@ class StrategyView extends ConsumerStatefulWidget {
           EasedRouteTransition(
         animation: animation,
         scaleFrom: 0.96,
+        leavesAsLastSeen: true,
         child: child,
       ),
     );
