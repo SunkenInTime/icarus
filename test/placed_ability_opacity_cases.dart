@@ -1,12 +1,9 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:cross_file/cross_file.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
@@ -20,7 +17,6 @@ import 'package:icarus/const/ability_range_opacity.dart';
 import 'package:icarus/const/agents.dart';
 import 'package:icarus/const/app_provider_container.dart';
 import 'package:icarus/const/coordinate_system.dart';
-import 'package:icarus/const/hive_boxes.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
 import 'package:icarus/const/settings.dart';
@@ -29,13 +25,8 @@ import 'package:icarus/hive/hive_registration.dart';
 import 'package:icarus/providers/ability_provider.dart';
 import 'package:icarus/providers/action_history_models.dart';
 import 'package:icarus/providers/action_provider.dart';
-import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/map_provider.dart';
-import 'package:icarus/providers/strategy_page.dart';
-import 'package:icarus/providers/strategy_provider.dart';
-import 'package:icarus/providers/strategy_settings_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
-import 'package:icarus/strategy/strategy_import_export.dart';
 import 'package:icarus/widgets/context_menu_region.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/ability_look.dart';
 import 'package:icarus/widgets/draggable_widgets/ability/ability_range_opacity.dart';
@@ -48,17 +39,6 @@ import 'package:icarus/widgets/page_transition_overlay.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import 'desktop_4_6_3_adapters_test_support.dart';
-import 'library_store/unit_harness.dart'
-    show
-        closeStoreLibraries,
-        reloadStoreLibrary,
-        storedStrategies,
-        useStoreLibrary;
-
-class _SignedOut extends AuthProvider {
-  @override
-  AppAuthState build() => AppAuthState.fromSession(null);
-}
 
 class _TestActionProvider extends ActionProvider {
   @override
@@ -120,43 +100,6 @@ Uint8List _bytes(HiveImpl registry, Object value) =>
 
 T _across<T extends Object>(HiveImpl from, HiveImpl to, T value) =>
     BinaryReaderImpl(_bytes(from, value), to).read() as T;
-
-StrategyData _strategy() => StrategyData(
-      id: 'opacity-strategy',
-      name: 'Opacity',
-      mapData: MapValue.ascent,
-      versionNumber: Settings.versionNumber,
-      lastEdited: DateTime.utc(2026, 12, 1),
-      folderID: null,
-      pages: [
-        StrategyPage(
-          id: 'page',
-          name: 'Page 1',
-          sortIndex: 0,
-          isAttack: true,
-          drawingData: const [],
-          agentData: const [],
-          abilityData: [
-            _placed('faint', percent: 25, visualState: _fillOff),
-            _placed('untouched', data: _info(AgentType.fade, 2)),
-          ],
-          textData: const [],
-          imageData: const [],
-          utilityData: const [],
-          settings: StrategySettings(),
-        ),
-      ],
-    );
-
-void _expectStrengths(StrategyData strategy) {
-  final abilities = strategy.pages.single.abilityData;
-  expect(abilities, hasLength(2));
-  final faint = abilities.singleWhere((a) => a.data.type == AgentType.chamber);
-  expect(faint.rangeOpacityPercent, 25);
-  expect(faint.visualState.showRangeFill, isFalse);
-  final haunt = abilities.singleWhere((a) => a.data.type == AgentType.fade);
-  expect(haunt.rangeOpacityPercent, isNull);
-}
 
 Widget _harness(ProviderContainer container, Widget child) =>
     UncontrolledProviderScope(
@@ -221,47 +164,6 @@ void main() {
       );
       expect(opened.wallPath, wall);
       expect(opened.rangeOpacityPercent, 50);
-    });
-
-    test('a library reload and a real .ica keep it', () async {
-      final directory = await Directory.systemTemp.createTemp('icarus-faint-');
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(
-          _pathProvider, (_) async => directory.path);
-      addTearDown(
-          () => messenger.setMockMethodCallHandler(_pathProvider, null));
-      Hive.init(directory.path);
-      final container = ProviderContainer(
-        overrides: [authProvider.overrideWith(_SignedOut.new)],
-      );
-      addTearDown(() async {
-        container.dispose();
-        await closeStoreLibraries();
-        await Hive.close();
-        await directory.delete(recursive: true);
-      });
-      await Hive.openBox<MapThemeProfile>(HiveBoxNames.mapThemeProfilesBox);
-      await Hive.openBox<AppPreferences>(HiveBoxNames.appPreferencesBox);
-      await Hive.openBox<bool>(HiveBoxNames.favoriteAgentsBox);
-      await useStoreLibrary();
-      const box = storedStrategies;
-      await MapThemeProfilesProvider.bootstrap();
-      await box.put('opacity-strategy', _strategy());
-      await reloadStoreLibrary();
-      _expectStrengths(box.get('opacity-strategy')!);
-
-      final service = StrategyImportExportService(container);
-      final exported = await service.zipStrategy(
-        id: 'opacity-strategy',
-        saveDir: directory,
-      );
-      final result = await service.loadFromFileDrop([XFile(exported)]);
-
-      expect(result.issues, isEmpty);
-      expect(result.strategiesImported, 1);
-      expect(box.length, 2);
-      box.values.forEach(_expectStrengths);
     });
   });
 
@@ -587,15 +489,16 @@ void main() {
     });
 
     // Builds already shipped rewrite a lineup whole and would erase it.
-    test('never put a strength on a lineup landing', () {
+    test('never put a strength, or its full range, on a lineup landing', () {
       final rendezvous = _info(AgentType.chamber, 2);
+      final saved = preferences(rendezvous, AbilityLookException.opacity25);
       expect(
-        placedAbilityRangeOpacity(
-          rendezvous,
-          preferences(rendezvous, AbilityLookException.opacity25),
-          isLanding: true,
-        ),
+        placedAbilityRangeOpacity(rendezvous, saved, isLanding: true),
         isNull,
+      );
+      expect(
+        placedAbilityLook(rendezvous, saved, isLanding: true).showRangeFill,
+        isFalse,
       );
     });
 
@@ -607,5 +510,3 @@ void main() {
     });
   });
 }
-
-const _pathProvider = MethodChannel('plugins.flutter.io/path_provider');

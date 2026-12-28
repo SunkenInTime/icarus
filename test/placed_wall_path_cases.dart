@@ -103,7 +103,7 @@ Uint8List _bytes(HiveImpl registry, Object value) =>
 T _across<T extends Object>(HiveImpl from, HiveImpl to, T value) =>
     BinaryReaderImpl(_bytes(from, value), to).read() as T;
 
-/// One High Tide with a wall and one that never had one.
+/// One High Tide with a faded wall and one that never had one.
 StrategyData _strategy() => StrategyData(
       id: 'wall-strategy',
       name: 'Walls',
@@ -119,7 +119,10 @@ StrategyData _strategy() => StrategyData(
           isAttack: true,
           drawingData: const [],
           agentData: const [],
-          abilityData: [_tide('walled', wallPath: _wall), _tide('icon')],
+          abilityData: [
+            _tide('walled', wallPath: _wall)..rangeOpacityPercent = 25,
+            _tide('icon'),
+          ],
           textData: const [],
           imageData: const [],
           utilityData: const [],
@@ -133,8 +136,10 @@ void _expectWalls(StrategyData strategy) {
   expect(abilities, hasLength(2));
   final walled = abilities.singleWhere((a) => a.wallPath != null);
   expect(walled.wallPath, _wall);
+  expect(walled.rangeOpacityPercent, 25);
   expect(walled.position, const Offset(30, 40));
   final icon = abilities.singleWhere((a) => a.wallPath == null);
+  expect(icon.rangeOpacityPercent, isNull);
   expect(icon.position, const Offset(30, 40));
 }
 

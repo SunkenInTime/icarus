@@ -159,8 +159,11 @@ AbilityVisualState placedAbilityLook(
 }) {
   final hidden = switch (abilityLookExceptionFor(preferences, info)) {
     AbilityLookException.iconOnly => AbilityLookPart.values.toSet(),
-    AbilityLookException() => const <AbilityLookPart>{},
-    null => hiddenAbilityLookParts(preferences),
+    AbilityLookException.full => const <AbilityLookPart>{},
+    // A landing can't carry the strength (see [placedAbilityRangeOpacity]), so
+    // it doesn't take the full range that goes with it either.
+    AbilityLookException() when !isLanding => const <AbilityLookPart>{},
+    _ => hiddenAbilityLookParts(preferences),
   };
   var state = const AbilityVisualState();
   for (final part in defaultableAbilityLookParts(info, isLanding: isLanding)) {
