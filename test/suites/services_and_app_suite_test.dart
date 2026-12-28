@@ -1,5 +1,6 @@
 import 'suite_isolation.dart';
 
+import '../eased_route_transition_cases.dart' as c_17;
 import '../onboarding/intro_screens_cases.dart' as c_0;
 import '../onboarding/launch_intro_cases.dart' as c_1;
 import '../onboarding/splash_without_wordmark_cases.dart' as c_2;
@@ -18,6 +19,7 @@ import '../startup_watch_cases.dart' as c_15;
 import '../startup/second_instance_args_cases.dart' as c_16;
 
 void main() {
+  suiteGroup('eased_route_transition', c_17.main);
   suiteGroup('splash_without_wordmark', c_2.main);
   suiteGroup('intro_screens', c_0.main);
   suiteGroup('launch_intro', c_1.main);
