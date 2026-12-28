@@ -12,6 +12,7 @@ import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/auth_provider.dart';
 import 'package:icarus/providers/collab/cloud_media_upload_queue_provider.dart';
+import 'package:icarus/providers/collab/media_bytes_source.dart';
 import 'package:icarus/providers/collab/move_to_cloud_provider.dart';
 import 'package:icarus/providers/collab/remote_library_provider.dart';
 import 'package:icarus/providers/collab/remote_strategy_snapshot_provider.dart';
@@ -459,15 +460,26 @@ class StrategyLibraryActions {
 
   Future<void> forgetDeletedLocalStrategy(String strategyID) async {
     await _ref.read(pinnedItemsProvider.notifier).removePin(strategyID);
+    if (!_ref.read(imageFilesOnDeviceProvider)) return;
 
     final directory = await strategyFoldersRoot();
 
     final customDirectory =
         Directory(strategyFolderPath(directory.path, strategyID));
 
-    if (!await customDirectory.exists()) return;
-
-    await customDirectory.delete(recursive: true);
+    // The strategy is already gone, so a file another program holds open
+    // must not make its delete look failed.
+    try {
+      if (!await customDirectory.exists()) return;
+      await customDirectory.delete(recursive: true);
+    } on FileSystemException catch (error, stackTrace) {
+      AppErrorReporter.reportWarning(
+        'Failed to delete the image folder of a deleted strategy.',
+        source: 'strategy.delete_files',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   Future<void> forgetDeletedCloudStrategy(String strategyID) async {

@@ -118,6 +118,26 @@ void main() {
     expect(container.read(pinnedItemsProvider), isEmpty);
   });
 
+  test('a picture another program holds open does not fail the delete',
+      () async {
+    await folder('maps');
+    await strategy('held', folder: 'maps');
+    await strategy('free', folder: 'maps');
+    await container.read(pinnedItemsProvider.notifier).togglePin('maps');
+
+    final result = await IOOverrides.runWithIOOverrides(
+      () => container
+          .read(folderProvider.notifier)
+          .deleteFolder('maps', workspace: LibraryWorkspace.local),
+      _HeldFolder(path.join(dir.path, 'held')),
+    );
+
+    expect(result.didSucceed, isTrue);
+    expect(strategies().keys, isEmpty);
+    expect(hasImages('free'), isFalse);
+    expect(container.read(pinnedItemsProvider), isEmpty);
+  });
+
   test('what goes is decided at once; changes made meanwhile are kept',
       () async {
     await folder('maps');
@@ -159,6 +179,27 @@ void main() {
     expect(hasImages('bind-exec'), isTrue);
     expect(hasImages('later-exec'), isTrue);
   });
+}
+
+/// Refuses to delete the folder at [held], as Windows does while another
+/// program has a file in it open.
+final class _HeldFolder extends IOOverrides {
+  _HeldFolder(this.held);
+
+  final String held;
+
+  @override
+  Directory createDirectory(String path) =>
+      path == held ? _UndeletableFolder() : super.createDirectory(path);
+}
+
+class _UndeletableFolder extends Fake implements Directory {
+  @override
+  Future<bool> exists() async => true;
+
+  @override
+  Future<FileSystemEntity> delete({bool recursive = false}) async =>
+      throw const FileSystemException('Deletion failed');
 }
 
 /// Holds the removal of the first deleted strategy's files until [resume]
