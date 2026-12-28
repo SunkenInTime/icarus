@@ -25,7 +25,10 @@ class CommunityTab extends ConsumerStatefulWidget {
 
 class _CommunityTabState extends ConsumerState<CommunityTab> {
   final _scroll = ScrollController();
-  bool _panelOpen = false;
+
+  /// Its own listenable: opening the panel dims the cards without building
+  /// them again in the frame its motion starts.
+  final _panelOpen = ValueNotifier(false);
 
   /// Set while a card's post is read before it opens, so a second click
   /// doesn't open it twice.
@@ -62,6 +65,7 @@ class _CommunityTabState extends ConsumerState<CommunityTab> {
   void dispose() {
     _lifecycle.dispose();
     _scroll.dispose();
+    _panelOpen.dispose();
     super.dispose();
   }
 
@@ -110,16 +114,19 @@ class _CommunityTabState extends ConsumerState<CommunityTab> {
             // The cards step back while the bar is open, and a click on
             // them only closes the bar (the bar closes on any click outside).
             Positioned.fill(
-              child: IgnorePointer(
-                ignoring: !_panelOpen,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {},
-                  child: AnimatedOpacity(
-                    duration: const Duration(milliseconds: 200),
-                    curve: Settings.easeOut,
-                    opacity: _panelOpen ? 1 : 0,
-                    child: const ColoredBox(color: Color(0x8C09090B)),
+              child: ValueListenableBuilder(
+                valueListenable: _panelOpen,
+                builder: (context, panelOpen, _) => IgnorePointer(
+                  ignoring: !panelOpen,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {},
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 200),
+                      curve: Settings.easeOut,
+                      opacity: panelOpen ? 1 : 0,
+                      child: const ColoredBox(color: Color(0x8C09090B)),
+                    ),
                   ),
                 ),
               ),
@@ -133,7 +140,7 @@ class _CommunityTabState extends ConsumerState<CommunityTab> {
                   width: barWidth,
                   child: CommunitySearchBar(
                     maxPanelHeight: constraints.maxHeight - 48,
-                    onPanelChanged: (open) => setState(() => _panelOpen = open),
+                    onPanelChanged: (open) => _panelOpen.value = open,
                   ),
                 ),
               ),
