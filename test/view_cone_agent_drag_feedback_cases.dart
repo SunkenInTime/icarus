@@ -143,7 +143,7 @@ void main() {
     expect(find.text('Sidearms'), findsOneWidget);
     // "None" only leads the submenu while a weapon is equipped.
     expect(find.text('None'), findsNothing);
-    expect(tester.getSize(find.byType(ShadContextMenuItem).first).height, 40);
+    // Every menu item spans the menu, so the first one gives its edges.
     final menuItemRect = tester.getRect(find.byType(ShadContextMenuItem).first);
     final abilityButtons = find.byWidgetPredicate(
       (widget) => widget is Draggable<DraggedAbilityData>,
@@ -154,6 +154,7 @@ void main() {
           find.byElementPredicate((candidate) => candidate == element),
         ),
     ];
+    expect(menuItemRect.top - buttonRects.first.top, 40);
     final leadingSpace = buttonRects.first.left - menuItemRect.left;
     final trailingSpace = menuItemRect.right - buttonRects.last.right;
     for (var index = 1; index < buttonRects.length; index++) {

@@ -9,6 +9,7 @@ import 'package:icarus/const/line_provider.dart';
 import 'package:icarus/const/map_lines.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/placed_classes.dart';
+import 'package:icarus/const/settings.dart';
 import 'package:icarus/const/transition_data.dart';
 import 'package:icarus/providers/ability_bar_provider.dart';
 import 'package:icarus/providers/action_provider.dart';
@@ -26,6 +27,7 @@ import 'package:icarus/widgets/current_line_up_painter.dart';
 import 'package:icarus/widgets/line_up_placement_editor.dart';
 import 'package:icarus/widgets/line_up_placer.dart';
 import 'package:icarus/widgets/lineup_control_buttons.dart';
+import 'package:icarus/widgets/press_scale.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:toastification/toastification.dart';
 
@@ -239,6 +241,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // Every menu item spans the menu, so the first one gives its edges.
     final menuItemRect = tester.getRect(
       find.byType(ShadContextMenuItem).first,
     );
@@ -267,6 +270,61 @@ void main() {
       expect(buttonRect.width, 36);
       expect(buttonRect.height, 36);
     }
+  });
+
+  testWidgets('a press on one ability in the agent menu moves only that button',
+      (tester) async {
+    final container = _createContainer();
+    final group = _breachGroup();
+    container
+        .read(lineUpProvider.notifier)
+        .fromHive(LineUpGraph.fromLegacyGroups([group]));
+
+    await _pumpHarness(
+      tester,
+      container: container,
+      // The press main.dart gives every Shad button, menu items included.
+      child: ShadButtonWrapper(
+        wrap: pressScaleButton,
+        child: Center(
+          child: AgentWidget(
+            lineUpId: group.id,
+            id: group.agent.id,
+            isAlly: group.agent.isAlly,
+            agent: AgentData.agents[group.agent.type]!,
+          ),
+        ),
+      ),
+    );
+    await tester.tapAt(
+      tester.getCenter(find.byType(AgentWidget)),
+      buttons: kSecondaryButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+
+    final icons = find.descendant(
+      of: find.byWidgetPredicate(
+        (widget) => widget is Draggable<DraggedAbilityData>,
+      ),
+      matching: find.byType(Image),
+    );
+    List<Rect> painted() => [
+          for (var i = 0; i < icons.evaluate().length; i++)
+            tester.getRect(icons.at(i)),
+        ];
+    final rest = painted();
+
+    final press = await tester.startGesture(rest[1].center);
+    await tester.pump();
+    await tester.pump(Settings.pressDuration);
+    final held = painted();
+    expect(held[1].width, lessThan(rest[1].width));
+    expect([held[0], ...held.skip(2)], [rest[0], ...rest.skip(2)]);
+
+    await press.up();
+    await tester.pumpAndSettle();
+    expect(painted(), rest);
   });
 
   testWidgets('pinned origin renders as a non-draggable ringed agent',
