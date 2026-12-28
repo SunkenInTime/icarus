@@ -47,9 +47,7 @@ script exercises.
   engine's teardown about half the time, after the save has finished. On
   Linux such a script proves what was saved, not a clean exit; judge the exit
   on Windows, and read the reopening run's log for what was saved.
-- The app draws system cursors instead of its custom ones, because the
-  vendored `custom_mouse_cursor` has no Linux code. Shots don't include the
-  cursor.
+- Shots don't include the cursor.
 - The `clipboard` step and scripts that use it are Windows only. MP4 export
   needs `ffmpeg` on PATH.
 
