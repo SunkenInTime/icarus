@@ -22,6 +22,7 @@ import 'package:icarus/strategy/strategy_import_export.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/strategy_view.dart';
 import 'package:icarus/widgets/context_menu_region.dart';
+import 'package:icarus/widgets/move_to_folder.dart';
 import 'package:icarus/widgets/community/community_link.dart';
 import 'package:icarus/widgets/dialogs/community/post_to_community_dialog.dart';
 import 'package:icarus/widgets/dialogs/share_links_dialog.dart';
@@ -164,6 +165,12 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
       widget.localStrategy?.id ?? widget.cloudStrategy!.strategy.id;
   String get _strategyName =>
       widget.localStrategy?.name ?? widget.cloudStrategy!.strategy.name;
+  String? get _folderId => _isCloud
+      ? widget.cloudStrategy!.strategy.folderID
+      : widget.localStrategy!.folderId;
+  GridItem get _gridItem => _isCloud
+      ? StrategyItem.cloud(_strategyId)
+      : StrategyItem.local(_strategyId);
   MapValue? get _mapValue =>
       widget.localStrategy?.mapData ?? widget.cloudStrategy?.strategy.mapData;
   bool get _isAttack {
@@ -470,7 +477,7 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
         ref.read(cloudLibraryShowsCopyProvider),
       );
 
-  List<ShadContextMenuItem> _buildMenuItems({required bool isPinned}) {
+  List<Widget> _buildMenuItems({required bool isPinned}) {
     final l10n = context.l10n;
     final id = _strategyId;
     return [
@@ -505,6 +512,14 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
               }
             : null,
         child: Text(l10n.strategyTileDuplicate),
+      ),
+      MoveToFolderMenuItem(
+        item: _gridItem,
+        name: _strategyName,
+        currentFolderId: _folderId,
+        enabled: widget.canMove,
+        closeMenus: _closeMenus,
+        refusedOffline: _refusedOffline,
       ),
       // Signed in, a strategy on this device can join the cloud library.
       if (widget.showDeviceBadge)

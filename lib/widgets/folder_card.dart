@@ -10,14 +10,13 @@ import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/collab/move_to_cloud_provider.dart';
 import 'package:icarus/providers/folder_provider.dart';
 import 'package:icarus/widgets/context_menu_region.dart';
+import 'package:icarus/widgets/move_to_folder.dart';
 import 'package:icarus/widgets/dialogs/share_links_dialog.dart';
-import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:icarus/providers/collab/remote_library_provider.dart';
 import 'package:icarus/providers/library_export_provider.dart';
 import 'package:icarus/providers/library_workspace_provider.dart';
 import 'package:icarus/services/cloud_needs_connection.dart';
 import 'package:icarus/providers/pinned_items_provider.dart';
-import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/strategy/library_export_incomplete.dart';
 import 'package:icarus/widgets/dialogs/delete_folder_alert_dialog.dart';
@@ -335,32 +334,12 @@ class _FolderCardState extends ConsumerState<FolderCard>
         return;
       }
 
-      if (_movesToCloud(item)) {
-        final moves = ref.read(moveToCloudProvider.notifier);
-        switch (item) {
-          case StrategyItem(:final strategyId):
-            await moves.moveStrategy(strategyId, cloudFolderId: _folder.id);
-          case FolderItem(:final folder):
-            await moves.moveFolder(folder.id, cloudParentId: _folder.id);
-        }
-        return;
-      }
-
-      if (item is StrategyItem) {
-        await ref.read(strategyProvider.notifier).moveToFolder(
-              strategyID: item.strategyId,
-              parentID: _folder.id,
-              source: item.store == LibraryWorkspace.cloud
-                  ? StrategySource.cloud
-                  : StrategySource.local,
-            );
-      } else if (item is FolderItem) {
-        await ref.read(folderProvider.notifier).moveToFolder(
-              folderID: item.folder.id,
-              parentID: _folder.id,
-              workspace: widget.store,
-            );
-      }
+      await moveLibraryItem(
+        ref,
+        item,
+        folderId: _folder.id,
+        store: widget.store,
+      );
     }, builder: (context, candidateData, rejectedData) {
       final pinned = ref.read(pinnedItemsProvider);
       final isPinnedDropTarget = candidateData.any(
@@ -487,7 +466,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
 
   Widget _buildFolderLabel({
     required bool isPinned,
-    required List<ShadContextMenuItem> menuItems,
+    required List<Widget> menuItems,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -624,7 +603,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
 
   Widget _buildNameRow({
     required bool isPinned,
-    required List<ShadContextMenuItem> menuItems,
+    required List<Widget> menuItems,
   }) {
     return Row(
       children: [
@@ -721,7 +700,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
     );
   }
 
-  Widget _buildMenuButton(List<ShadContextMenuItem> menuItems) {
+  Widget _buildMenuButton(List<Widget> menuItems) {
     final backgroundAlpha = _isMenuButtonHovered ? 0.16 : 0.04;
     final iconAlpha = _isMenuButtonHovered ? 0.96 : 0.74;
 
@@ -784,7 +763,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
         ref.read(cloudLibraryShowsCopyProvider),
       );
 
-  List<ShadContextMenuItem> _buildMenuItems({required bool isPinned}) {
+  List<Widget> _buildMenuItems({required bool isPinned}) {
     final id = _folder.id;
     final l10n = context.l10n;
     return [
@@ -836,6 +815,14 @@ class _FolderCardState extends ConsumerState<FolderCard>
                 );
               },
         child: Text(l10n.commonEdit),
+      ),
+      MoveToFolderMenuItem(
+        item: FolderItem(_folder, store: widget.store),
+        name: _folder.name,
+        currentFolderId: _folder.parentID,
+        enabled: _canManage && !widget.isDemo,
+        closeMenus: _closeMenus,
+        refusedOffline: _refusedOffline,
       ),
       if (_isCloud && widget.cloudRole == 'owner')
         ShadContextMenuItem(

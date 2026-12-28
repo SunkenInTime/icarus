@@ -19,6 +19,7 @@ import '../library_navigation_provider_cases.dart' as c_15;
 import '../library_tab_lists_cases.dart' as c_23;
 import '../library_under_editor_coordinates_cases.dart' as c_16;
 import '../library_workspace_provider_cases.dart' as c_17;
+import '../move_to_folder_cases.dart' as c_25;
 import '../new_strategy_open_cases.dart' as c_18;
 import '../open_as_asked_cases.dart' as c_19;
 import '../open_attempt_cases.dart' as c_20;
@@ -44,6 +45,7 @@ void main() {
   suiteGroup('library_tab_lists', c_23.main);
   suiteGroup('library_under_editor_coordinates', c_16.main);
   suiteGroup('library_workspace_provider', c_17.main);
+  suiteGroup('move_to_folder', c_25.main);
   suiteGroup('new_strategy_open', c_18.main);
   suiteGroup('open_as_asked', c_19.main);
   suiteGroup('open_attempt', c_20.main);

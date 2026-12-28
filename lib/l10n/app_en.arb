@@ -2201,6 +2201,23 @@
   "@folderCardUnpin": {
     "description": "Folder menu item: stop keeping this folder at the top."
   },
+  "moveToFolder": "Move to folder",
+  "@moveToFolder": {
+    "description": "Strategy and folder menu item, and the title of the dialog it opens on touch screens: pick a folder to put this in."
+  },
+  "moveToFolderHere": "Here now",
+  "@moveToFolderHere": {
+    "description": "Beside a folder in the Move to folder list: the item is in this one already. Short."
+  },
+  "moveToFolderDone": "Moved to {folderName}",
+  "@moveToFolderDone": {
+    "description": "Toast after a strategy or folder moved. folderName is the folder it's in now, or My Library.",
+    "placeholders": {
+      "folderName": {
+        "type": "String"
+      }
+    }
+  },
   "folderCardMoveToCloud": "Move to cloud",
   "@folderCardMoveToCloud": {
     "description": "Folder menu item: move this folder from this computer into the cloud library."
