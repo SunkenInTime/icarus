@@ -1,5 +1,7 @@
 import 'suite_isolation.dart';
 
+import '../launch_argument_cases.dart' as c_41;
+import '../linux_desktop_handler_cases.dart' as c_42;
 import '../lost_edit_access_theme_cases.dart' as c_1;
 import '../map_theme_editor_preview_cases.dart' as c_40;
 import '../lotus_moss_builtin_cases.dart' as c_2;
@@ -41,6 +43,8 @@ import '../world_based_media_sizing_cases.dart' as c_38;
 import '../youtube_handler_cases.dart' as c_39;
 
 void main() {
+  suiteGroup('launch_argument', c_41.main);
+  suiteGroup('linux_desktop_handler', c_42.main);
   suiteGroup('lost_edit_access_theme', c_1.main);
   suiteGroup('map_theme_editor_preview', c_40.main);
   suiteGroup('lotus_moss_builtin', c_2.main);
