@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:icarus/strategy/open_seen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icarus/collab/cloud_library_copy.dart';
 import 'package:icarus/config/platform_policy.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/settings.dart';
@@ -12,6 +13,7 @@ import 'package:icarus/const/update_checker.dart';
 import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/onboarding/launch_intro.dart';
 import 'package:icarus/main.dart';
+import 'package:icarus/providers/collab/convex_connection_provider.dart';
 import 'package:icarus/providers/collab/remote_library_provider.dart';
 import 'package:icarus/providers/desktop_update_provider.dart';
 import 'package:icarus/providers/folder_provider.dart';
@@ -51,6 +53,7 @@ class FolderNavigator extends ConsumerStatefulWidget {
 class _FolderNavigatorState extends ConsumerState<FolderNavigator> {
   bool _warnedOnce = false;
   bool _hasPromptedUpdateDialog = false;
+  bool _sharedWasOpened = false;
   final ShadContextMenuController _backgroundMenuController =
       ShadContextMenuController();
 
@@ -172,6 +175,30 @@ class _FolderNavigatorState extends ConsumerState<FolderNavigator> {
     ref.read(libraryNavigationProvider).showLibrary();
   }
 
+  /// Keeps the tabs' own lists live while another tab is open, so coming back
+  /// shows them as they are now instead of loading them again. Only while the
+  /// cloud can be browsed: signing out lets them go.
+  void _keepTabListsLive(LibraryTab tab) {
+    if (!ref.watch(isCloudLibraryBrowsableProvider)) {
+      _sharedWasOpened = false;
+      return;
+    }
+    if (tab == LibraryTab.shared) _sharedWasOpened = true;
+    // Told from the drop itself, whichever tab is open then.
+    ref.listen(cloudDroppedAtProvider, (_, __) {});
+    ref.listen(cloudFolderTreeProvider, (_, __) {});
+    ref.listen(
+      cloudStrategyListProvider(const CloudStrategyListing.owned(null)),
+      (_, __) {},
+    );
+    if (_sharedWasOpened) {
+      ref.listen(
+        cloudStrategyListProvider(const CloudStrategyListing.shared(null)),
+        (_, __) {},
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen<bool>(
@@ -200,6 +227,7 @@ class _FolderNavigatorState extends ConsumerState<FolderNavigator> {
     final desktopUpdateController = ref.watch(desktopUpdateControllerProvider);
 
     final tab = ref.watch(libraryTabProvider);
+    _keepTabListsLive(tab);
     final workspace = ref.watch(libraryWorkspaceProvider);
     final isCloudWorkspace = workspace == LibraryWorkspace.cloud;
     final currentFolderId = ref.watch(folderProvider);

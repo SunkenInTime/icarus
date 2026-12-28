@@ -504,8 +504,8 @@ Widget _cloudApp(
       cloudFolderTreeProvider.overrideWith(
         (_) => folders ?? Stream.value(const <CloudFolderEntry>[]),
       ),
-      cloudStrategiesProvider.overrideWith(
-        (_) => strategies ?? Stream.value(const <CloudStrategyEntry>[]),
+      cloudStrategyListProvider.overrideWith(
+        (_, __) => strategies ?? Stream.value(const <CloudStrategyEntry>[]),
       ),
     ],
     child: ShadApp(home: Scaffold(body: child)),

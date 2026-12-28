@@ -656,7 +656,7 @@ class MoveToCloudNotifier extends Notifier<void> {
       await _report('remove_moved_original', error, stackTrace);
       return _Outcome.movedLocalKept;
     } finally {
-      ref.invalidate(cloudStrategiesProvider);
+      ref.invalidate(cloudStrategyListProvider);
       // Last, so it never holds the original's removal back.
       if (verified != null) await _keepOffline(verified);
     }

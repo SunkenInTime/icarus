@@ -196,13 +196,21 @@ final cloudStrategyListingProvider = Provider<CloudStrategyListing>((ref) {
       : CloudStrategyListing.owned(folderId);
 });
 
+/// The open strategy list. Each list is its own, so opening one never shows
+/// another's strategies while it loads.
 final cloudStrategiesProvider =
-    StreamProvider.autoDispose<List<CloudStrategyEntry>>((ref) {
+    Provider.autoDispose<AsyncValue<List<CloudStrategyEntry>>>(
+  (ref) => ref.watch(
+    cloudStrategyListProvider(ref.watch(cloudStrategyListingProvider)),
+  ),
+);
+
+final cloudStrategyListProvider = StreamProvider.autoDispose
+    .family<List<CloudStrategyEntry>, CloudStrategyListing>((ref, listing) {
   final isCloud = ref.watch(isCloudCollabEnabledProvider);
   final auth = ref.watch(authProvider);
   final store = ref.watch(cloudLibraryCopyStoreProvider);
   final scope = ref.watch(cloudCopyScopeProvider);
-  final listing = ref.watch(cloudStrategyListingProvider);
   if (!isCloud || auth.hasActiveAuthIncident) {
     if (ref.watch(cloudLibraryShowsCopyProvider) && scope != null) {
       return Stream.value(
@@ -282,7 +290,8 @@ final cloudLibraryCopyMatchedAtProvider =
       : strategies.matchedAt;
 });
 
-final cloudStrategyNamesProvider = Provider<Map<String, String>>((ref) {
+final cloudStrategyNamesProvider =
+    Provider.autoDispose<Map<String, String>>((ref) {
   final strategies = ref.watch(cloudStrategiesProvider).valueOrNull;
   if (strategies == null) return const <String, String>{};
   return <String, String>{

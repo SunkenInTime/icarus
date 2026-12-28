@@ -212,7 +212,7 @@ class StrategyLibraryActions {
         }
         rethrow;
       }
-      _ref.invalidate(cloudStrategiesProvider);
+      _ref.invalidate(cloudStrategyListProvider);
       _ref.invalidate(cloudFolderTreeProvider);
       unawaited(AnalyticsService.instance.capture('strategy_created'));
       return newStrategy;
@@ -261,7 +261,7 @@ class StrategyLibraryActions {
         onRenamed?.call(newName);
         await _ref.read(remoteEditorSnapshotProvider.notifier).refresh();
       } else {
-        _ref.invalidate(cloudStrategiesProvider);
+        _ref.invalidate(cloudStrategyListProvider);
       }
       return const StrategyRenamed();
     }
@@ -334,7 +334,7 @@ class StrategyLibraryActions {
                 ),
       );
       if (result.didSucceed) {
-        _ref.invalidate(cloudStrategiesProvider);
+        _ref.invalidate(cloudStrategyListProvider);
       }
       return;
     }
@@ -490,7 +490,7 @@ class StrategyLibraryActions {
         .read(cloudMediaUploadQueueProvider.notifier)
         .clearJobsForStrategy(strategyID);
     await _ref.read(pinnedItemsProvider.notifier).removePin(strategyID);
-    _ref.invalidate(cloudStrategiesProvider);
+    _ref.invalidate(cloudStrategyListProvider);
   }
 
   Future<CloudLibraryActionResult> moveToFolder({
@@ -527,7 +527,7 @@ class StrategyLibraryActions {
           );
       if (!result.didSucceed) return result;
 
-      _ref.invalidate(cloudStrategiesProvider);
+      _ref.invalidate(cloudStrategyListProvider);
       return result;
     }
     if (_ref.read(localLibraryViewProvider).strategy(strategyID) != null) {

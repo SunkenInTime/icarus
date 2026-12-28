@@ -19,6 +19,7 @@ import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/widgets/context_menu_region.dart';
 import 'package:icarus/widgets/dialogs/confirm_alert_dialog.dart';
 import 'package:icarus/widgets/hover_dot_grid.dart';
+import 'package:icarus/widgets/library_loading_skeleton.dart';
 import 'package:icarus/widgets/replay/replay_failure_text.dart';
 import 'package:icarus/widgets/strategy_tile/strategy_tile.dart';
 import 'package:icarus/widgets/strategy_tile/strategy_tile_sections.dart';
@@ -33,6 +34,11 @@ class ReplayLibraryContent extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final listings = ref.watch(replayLibraryProvider);
+    if (listings.isLoading && !listings.hasValue && !listings.hasError) {
+      return const ReplayDropTarget(
+        child: LibraryLoadingSkeleton(folders: false),
+      );
+    }
     return ReplayDropTarget(
       child: Stack(
         children: [

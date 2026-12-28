@@ -10,7 +10,7 @@ import 'package:icarus/providers/user_preferences_provider.dart';
 
 /// A shader-driven replacement for [DotGrid] that reacts to the cursor:
 /// dots near the mouse brighten and swell while the rest of the field dims.
-/// Falls back to nothing while the shader is loading (a single frame).
+/// Falls back to nothing while the shader loads, once per run.
 /// Both colors scale with the user's background dot opacity.
 class HoverDotGrid extends ConsumerStatefulWidget {
   const HoverDotGrid({
@@ -36,9 +36,12 @@ class HoverDotGrid extends ConsumerStatefulWidget {
 
   static Future<ui.FragmentProgram>? _programFuture;
 
+  static ui.FragmentProgram? _program;
+
   static Future<ui.FragmentProgram> _loadProgram() {
     return _programFuture ??=
-        ui.FragmentProgram.fromAsset('shaders/dot_grid.frag');
+        ui.FragmentProgram.fromAsset('shaders/dot_grid.frag')
+            .then((program) => _program = program);
   }
 
   @override
@@ -66,6 +69,10 @@ class _HoverDotGridState extends ConsumerState<HoverDotGrid>
     // hit test, so a local MouseRegion would never see hover events. Listen
     // on the global route instead and convert to local coordinates.
     GestureBinding.instance.pointerRouter.addGlobalRoute(_handleGlobalPointer);
+    if (HoverDotGrid._program case final loaded?) {
+      _shader = loaded.fragmentShader();
+      return;
+    }
     HoverDotGrid._loadProgram().then((program) {
       if (!mounted) return;
       setState(() => _shader = program.fragmentShader());

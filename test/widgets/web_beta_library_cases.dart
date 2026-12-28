@@ -768,8 +768,8 @@ Future<_Library> _pumpLibrary(
         cloudFolderTreeProvider.overrideWith(
           (_) => Stream.value(const <CloudFolderEntry>[]),
         ),
-        cloudStrategiesProvider.overrideWith(
-          (_) => Stream.value([
+        cloudStrategyListProvider.overrideWith(
+          (_, __) => Stream.value([
             (
               strategy: _strategy('cloud-plan', 'Cloud Plan'),
               revision: 1,

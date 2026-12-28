@@ -139,7 +139,7 @@ void main() {
       else
         ...uploadQueue,
       strategyProvider.overrideWith(editor ?? _ClosedStrategy.new),
-      cloudStrategiesProvider.overrideWith((ref) => const Stream.empty()),
+      cloudStrategyListProvider.overrideWith((ref, _) => const Stream.empty()),
       cloudFolderTreeProvider.overrideWith((ref) => const Stream.empty()),
       moveToCloudMessageProvider.overrideWithValue(
         (message, {failed = false}) => messages.add((message, failed)),

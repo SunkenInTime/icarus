@@ -127,7 +127,7 @@ ProviderContainer _createContainer(
       authProvider.overrideWith(_ReadyAuthProvider.new),
       cloudFoldersProvider.overrideWith((_) => const AsyncData([])),
       cloudAllFoldersProvider.overrideWith((_) => Stream.value(const [])),
-      cloudStrategiesProvider.overrideWith((_) => Stream.value(const [])),
+      cloudStrategyListProvider.overrideWith((_, __) => Stream.value(const [])),
     ],
   );
 }

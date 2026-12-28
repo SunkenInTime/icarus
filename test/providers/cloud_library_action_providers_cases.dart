@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
+import 'package:icarus/collab/cloud_library_copy.dart';
 import 'package:icarus/collab/cloud_library_models.dart';
 import 'package:icarus/collab/collab_models.dart';
 import 'package:icarus/collab/convex_strategy_repository.dart';
@@ -69,7 +70,10 @@ void main() {
     expect(harness.container.read(pinnedItemsProvider), contains('folder-1'));
     expect(harness.cloudFolderBuilds, 1);
     expect(harness.allCloudFolderBuilds, 1);
-    expect(harness.cloudStrategyBuilds, 1);
+    expect(harness.cloudStrategyReads, const [
+      CloudStrategyListing.owned(null),
+      CloudStrategyListing.owned('folder-1'),
+    ]);
     expect(harness.messages, isEmpty);
   });
 
@@ -98,7 +102,12 @@ void main() {
     );
     expect(harness.cloudFolderBuilds, 2);
     expect(harness.allCloudFolderBuilds, 2);
-    expect(harness.cloudStrategyBuilds, 2);
+    // The list it was in, then the top level's once it had gone.
+    expect(
+      harness.cloudStrategyReads.last,
+      const CloudStrategyListing.owned(null),
+    );
+    expect(harness.cloudStrategyBuilds, greaterThan(2));
   });
 
   test('cloud folder update is awaitable and invalidates only after success',
@@ -369,8 +378,8 @@ class _Harness {
           allCloudFolderBuilds += 1;
           return Stream.value(const []);
         }),
-        cloudStrategiesProvider.overrideWith((_) {
-          cloudStrategyBuilds += 1;
+        cloudStrategyListProvider.overrideWith((_, listing) {
+          cloudStrategyReads.add(listing);
           return Stream.value(const []);
         }),
       ],
@@ -394,7 +403,8 @@ class _Harness {
   late final ProviderContainer container;
   int cloudFolderBuilds = 0;
   int allCloudFolderBuilds = 0;
-  int cloudStrategyBuilds = 0;
+  final cloudStrategyReads = <CloudStrategyListing>[];
+  int get cloudStrategyBuilds => cloudStrategyReads.length;
 
   void dispose() => container.dispose();
 }
