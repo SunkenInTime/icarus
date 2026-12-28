@@ -41,8 +41,6 @@ script exercises.
 
 ## Linux caveats
 
-- Growing the window to 2400x1350 (`spawn-barriers-all-maps`) crashes the
-  Linux app with SIGSEGV. Up to 1600x900 works.
 - A script that closes the window (`closeWindow`) crashes in the Linux
   engine's teardown about half the time, after the save has finished. On
   Linux such a script proves what was saved, not a clean exit; judge the exit
