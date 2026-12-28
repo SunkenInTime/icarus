@@ -1065,6 +1065,7 @@
   "updateMsgNewVersionAvailable": "{appName} {version}が利用可能です",
   "updateMsgNewVersionLong": "デスクトップ版のアップデートの準備ができました。ダウンロードするファイルは{size} MBです。",
   "updateMsgDownload": "アップデートをダウンロード",
+  "updateMsgLinuxDownloadHint": "ブラウザで新しいAppImageがダウンロードされます。プログラムとして実行できるように設定し、Icarusを閉じてから新しいファイルを起動して、今後はそちらを使ってください。ライブラリはそのまま残ります。",
   "updateMsgRestartToUpdate": "再起動してアップデート",
   "updateMsgLater": "後で",
   "updateMsgRestartRequiredTitle": "再起動が必要です",

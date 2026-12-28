@@ -2,8 +2,8 @@
 
 Two Windows desktop channels, kept separate: the direct installer (updates
 in-app through `desktop_updater`) and the Microsoft Store. A stable direct
-release also ships the web beta. Run only the workflow for the channel you
-mean to publish.
+release also ships the web beta and the Linux AppImage. Run only the workflow
+for the channel you mean to publish.
 
 There is no prerelease, so never suggest one as a safety step. A finished
 change ships in the next stable release. The prerelease channel existed only to
@@ -116,15 +116,16 @@ PostHog personal API key there. The production PostHog project must keep
 
 ## Releasing web and desktop together
 
-`Release Desktop` with `publish_pages=true` runs, in
-order: `build` (build, sign, upgrade and rollback test, push the version
-commit), `web / server` (Deploy Server from the tip of `main`), `web / web`
-(Pages deploy from the version commit), then `publish` (GitHub Release,
-installer, then the updater manifest). Nothing is public until `build` passes.
-Web goes first because it is easier to roll back.
+`Release Desktop` with `publish_pages=true` runs, in order: `build` (build,
+sign, upgrade and rollback test, push the version commit), `linux` (the
+AppImage, from the version commit), `web / server` (Deploy Server from the tip
+of `main`), `web / web` (Pages deploy from the version commit), then `publish`
+(GitHub Release, installer and AppImage, then the updater manifest). Nothing
+is public until `build` and `linux` pass. Web goes first because it is easier
+to roll back.
 
-A `publish_pages=false` run stops after `build`: web is untouched and there is
-no version commit.
+A `publish_pages=false` run stops after `build` and `linux`: web is untouched
+and there is no version commit.
 
 ### When a release fails
 
@@ -141,6 +142,7 @@ progress.
 | --- | --- | --- |
 | `build`, before the version commit | Nothing changed | Fix it and start a new run. |
 | Version commit push (`main` moved) | Nothing changed | Start a new run. |
+| `linux` | Nothing changed, but `main` has the version commit | `Re-run failed jobs`, or abandon the run; the next release skips this version. |
 | `web / server` or `web / web` | Usually nothing, but `main` has the version commit, and web may be new if the job failed after upload | Check `https://app.icarusstrats.com/version.json`, then `Re-run failed jobs`. If web never went live you can abandon the run; the next release skips this version. If it did, treat it as the next row. |
 | `publish`, before the installer went public | New web, old desktop | `Re-run failed jobs`. Failing that, a new run with `version_bump=none` rebuilds from `main` and redeploys web. |
 | `publish`, after the installer went public | New web and installer, no update offered | `Re-run failed jobs` only. A `version_bump=none` run is refused, since a rebuild can't match public bytes. |
@@ -157,6 +159,8 @@ Stable:
   holds the expected version and notes.
 - `https://github.com/SunkenInTime/icarus/releases/latest/download/icarus-setup.exe`
   downloads the new installer.
+- `https://github.com/SunkenInTime/icarus/releases/latest/download/icarus-x86_64.AppImage`
+  downloads the new AppImage, and it starts.
 - `https://app.icarusstrats.com/version.json` reports the same version.
 - An installed older build offers the update, downloads all of it and restarts,
   and a second cold launch still shows the new version.
@@ -168,6 +172,21 @@ package to the flight, and confirm the app reports the Store update check as
 supported, shows the update, opens the Store page, applies it, and stops
 offering it after relaunch. Store installs update only through the Store.
 
+## Linux AppImage
+
+- `scripts/build_linux_release.ps1` builds it with the same cloud configuration
+  and analytics settings as the Windows build, then packs it with
+  `scripts/package_linux_appimage.sh`. It needs Linux and PowerShell 7, which
+  GitHub's Ubuntu runners have. Locally: `pwsh scripts/build_linux_release.ps1`,
+  from `main` with the two production Convex values set.
+- It is built on Ubuntu 22.04, so it runs on any distribution with glibc 2.34
+  or newer and GTK 3, which it takes from the system.
+- Every release names it `icarus-x86_64.AppImage`, like `icarus-setup.exe`, so
+  `releases/latest/download/icarus-x86_64.AppImage` always points at the newest
+  stable one.
+- `publish_installer_release.ps1` refuses to create a release without it, and
+  uploads it together with the installer before the release goes public.
+
 ## Notes
 
 - Installers are GitHub Release assets because they exceed Git's 100 MiB blob
@@ -178,6 +197,9 @@ offering it after relaunch. Store installs update only through the Store.
   refuse an unsigned build.
 - A green PR check does not prove Azure login, signing permissions or an
   end-to-end signed release.
+- Linux builds have no in-app updater. They ask the GitHub Releases API for the
+  newest release that carries `icarus-x86_64.AppImage`, and the update dialog
+  opens its download. A release without that asset is never offered to Linux.
 
 ## Azure signing
 
