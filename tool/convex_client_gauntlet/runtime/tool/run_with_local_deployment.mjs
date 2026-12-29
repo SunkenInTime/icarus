@@ -37,25 +37,23 @@
 //                         convex_flutter cargo release directory)
 
 import { spawn, spawnSync } from "node:child_process";
-import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { deploy, startBackend } from "../../../convex_cost/lib/backend.mjs";
+import { makeIssuer, makeProject, mintToken } from "../../../convex_cost/lib/local_auth.mjs";
 
 const runtimeDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoDir = path.resolve(runtimeDir, "../../..");
 const seeds = Number(process.env.GAUNTLET_SEEDS ?? 3);
 const port = Number(process.env.GAUNTLET_PORT ?? 3410);
 const adapter = process.env.GAUNTLET_ADAPTER ?? "";
-const accountSubject = "gauntlet-user";
 const flutter = (process.env.FLUTTER ?? "flutter").split(" ").filter(Boolean);
 const nativeLibDir =
   process.env.FRB_DART_LOAD_EXTERNAL_LIBRARY_NATIVE_LIB_DIR ??
   path.join(repoDir, "third_party/convex_flutter/rust/target/release");
-const issuer = "https://gauntlet.icarus.invalid";
 const deploymentUrl = `http://127.0.0.1:${port}`;
 
 const workDir = fs.mkdtempSync(
@@ -69,16 +67,16 @@ let logs = null;
 let backendLog = "";
 
 try {
-  const { privateKey, jwks } = makeIssuerKey();
-  makeProject(jwks);
+  const issuer = makeIssuer("https://gauntlet.icarus.invalid");
+  makeProject({ repoDir, workDir, issuer });
   backend = await startBackend({ port });
   deploy({ url: backend.url, adminKey: backend.adminKey, projectDir: workDir });
   logs = tailLogs(backend);
   console.log(`Local deployment ready at ${deploymentUrl}`);
-  const tokens = [mintToken(privateKey), mintToken(privateKey)];
+  const tokens = [gauntletToken(issuer), gauntletToken(issuer)];
   if (adapter === "") {
     await runTimedResults(tokens[0]);
-    await runStampedTransport(tokens[0], privateKey);
+    await runStampedTransport(tokens[0], issuer);
   } else {
     const report = await runGauntlet(tokens);
     if (process.env.GAUNTLET_REPORT) {
@@ -100,63 +98,8 @@ try {
   fs.rmSync(workDir, { recursive: true, force: true });
 }
 
-function makeIssuerKey() {
-  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
-  const jwk = { ...publicKey.export({ format: "jwk" }), kid: "gauntlet", alg: "ES256", use: "sig" };
-  return { privateKey, jwks: JSON.stringify({ keys: [jwk] }) };
-}
-
-function makeProject(jwks) {
-  const projectConvex = path.join(workDir, "convex");
-  fs.cpSync(path.join(repoDir, "convex"), projectConvex, { recursive: true });
-  fs.copyFileSync(path.join(repoDir, "package.json"), path.join(workDir, "package.json"));
-  // What convex/ imports from outside itself: its packages, and the presence
-  // pass it signs and verifies.
-  for (const name of ["node_modules", "presence"]) {
-    fs.symlinkSync(path.join(repoDir, name), path.join(workDir, name), "junction");
-  }
-  const jwksUri = `data:text/plain;charset=utf-8;base64,${Buffer.from(jwks).toString("base64")}`;
-  fs.writeFileSync(
-    path.join(projectConvex, "auth.config.ts"),
-    [
-      "// Written by run_with_local_deployment.mjs for one throwaway local deployment.",
-      "export default {",
-      "  providers: [",
-      "    {",
-      '      type: "customJwt",',
-      '      applicationID: "authenticated",',
-      `      issuer: ${JSON.stringify(issuer)},`,
-      `      jwks: ${JSON.stringify(jwksUri)},`,
-      '      algorithm: "ES256",',
-      "    },",
-      "  ],",
-      "};",
-      "",
-    ].join("\n"),
-  );
-}
-
-// One account, the same claims a Supabase access token carries. Each token is
-// distinct, so the runner sees its refresh return a new one.
-function mintToken(privateKey, lifetimeSeconds = 2 * 60 * 60) {
-  const now = Math.floor(Date.now() / 1000);
-  const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  const header = encode({ alg: "ES256", typ: "JWT", kid: "gauntlet" });
-  const payload = encode({
-    iss: issuer,
-    sub: accountSubject,
-    aud: "authenticated",
-    role: "authenticated",
-    email: "gauntlet@icarus.invalid",
-    iat: now,
-    exp: now + lifetimeSeconds,
-    jti: randomUUID(),
-  });
-  const signature = sign("sha256", Buffer.from(`${header}.${payload}`), {
-    key: privateKey,
-    dsaEncoding: "ieee-p1363",
-  }).toString("base64url");
-  return `${header}.${payload}.${signature}`;
+function gauntletToken(issuer, lifetimeSeconds) {
+  return mintToken(issuer, { subject: "gauntlet-user", email: "gauntlet@icarus.invalid", lifetimeSeconds });
 }
 
 // Streams the deployment's function logs into [backendLog] for the whole run.
@@ -272,14 +215,14 @@ async function runTimedResults(accessToken) {
   console.log(`Timed results check passed in ${((Date.now() - started) / 1000).toFixed(1)} s`);
 }
 
-async function runStampedTransport(accessToken, privateKey) {
+async function runStampedTransport(accessToken, issuer) {
   const bundle = fs.readFileSync(path.join(repoDir, "web", "convex.browser.bundle.js"));
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, "http://127.0.0.1");
     if (url.pathname === "/token") {
       const seconds = Number(url.searchParams.get("seconds") ?? 7200);
       response.writeHead(200, { "content-type": "text/plain", "access-control-allow-origin": "*" });
-      response.end(mintToken(privateKey, seconds));
+      response.end(gauntletToken(issuer, seconds));
       return;
     }
     response.writeHead(200, { "content-type": "text/javascript", "access-control-allow-origin": "*" });

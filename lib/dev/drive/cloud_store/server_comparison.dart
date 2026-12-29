@@ -6,7 +6,7 @@ Future<List<CloudStoreLine>> _compareWithServer(
   required String when,
   required List<ExpectedStrategy> expected,
   required List<LaggingRow> lagging,
-  int comparedEarlier = 0,
+  bool mayNameNone = false,
 }) async {
   final signedIn = switch (c.read(authProvider).user?.id) {
     final String id when id.isNotEmpty => Account(id),
@@ -52,7 +52,7 @@ Future<List<CloudStoreLine>> _compareWithServer(
     held: held,
     expected: expected,
     lagging: lagging,
-    comparedEarlier: comparedEarlier,
+    mayNameNone: mayNameNone,
   );
 }
 
@@ -304,15 +304,16 @@ List<CloudStoreLine> comparisonLines({
   required List<ServerComparison> held,
   required List<ExpectedStrategy> expected,
   required List<LaggingRow> lagging,
-  int comparedEarlier = 0,
+  bool mayNameNone = false,
 }) {
   bool names(ExpectedStrategy wanted, ServerComparison comparison) =>
       comparison.strategyId == wanted.id;
   return [
-    if (expected.isEmpty && comparedEarlier == 0)
+    if (expected.isEmpty && !mayNameNone)
       CloudStoreLine(
         'CLOUDSTORE compared $when: the script names no strategy it expects '
-        'the store to hold',
+        'the store to hold; add {"storeExpect": true} while one is open, or '
+        '{"storeExpect": "nothing"} if the script only looks',
         problem: true,
       ),
     for (final wanted in expected)
