@@ -16,7 +16,6 @@ import 'package:icarus/providers/action_provider.dart';
 import 'package:icarus/providers/collab/active_page_live_sync_provider.dart';
 import 'package:icarus/providers/strategy_page_session_provider.dart';
 import 'package:icarus/providers/strategy_provider.dart';
-import 'package:icarus/strategy/remote_page_merge.dart';
 import 'package:icarus/strategy/strategy_page_models.dart';
 import 'package:json_annotation/json_annotation.dart';
 import 'package:uuid/uuid.dart';
@@ -1730,10 +1729,9 @@ class LineUpProvider extends Notifier<LineUpState> {
     if (droppedMoves) _toastDroppedEdit();
   }
 
-  /// Takes [graph] as the server's lineups merged with the ones the user
-  /// holds (see mergeHeldLineups). Held objects stay the ones on screen.
+  /// Takes the lineups mergeHeldLineups merged; held ones stay as they are.
   void mergeRemote(LineUpGraph graph) {
-    if (savesTheSame(state.graph, graph)) return;
+    if (jsonEncode(state.graph) == jsonEncode(graph)) return;
     state = state.copyWith(
       origins: [...graph.origins],
       landings: [...graph.landings],
