@@ -30,7 +30,7 @@ run     Loads your edits and plays a driver script (default
         one has an empty library. The default, player, has the library
         seedLibrary makes. A {"signIn": "second"} step signs in as "second".
         Each run starts with nothing stored on the device. --keep starts
-        with what the last run left there.
+        with what the last run left there, until down.
         Exits 0 when the script ends CLEAN, 1 when it doesn't.
 status  Says whether it is up and which build it runs. Look here first when a
         run surprises you.
@@ -47,8 +47,11 @@ const stateFile = path.join(home, "state.json");
 const daemonLog = path.join(home, "daemon.log");
 const appLog = path.join(home, "app.log");
 const next = path.join(home, "next.json");
-const store = path.join(home, "store");
-const session = path.join(home, "session.json");
+// The server's data and what the app stores. All of it is throwaway, so it
+// stays in memory, where another job's disk work can't hold it up.
+const scratch = `/dev/shm/icarus-drive-local-${createHash("sha256").update(repo).digest("hex").slice(0, 12)}`;
+const store = path.join(scratch, "store");
+const session = path.join(scratch, "session.json");
 const bucket = "pictures";
 const idleLimit = 20 * 60 * 1000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -107,6 +110,7 @@ async function start() {
   if (!fs.existsSync(path.join(repo, "node_modules/convex"))) throw new Error("Run npm ci first.");
   stopLeftovers();
   fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(scratch, { mode: 0o700 });
   const log = fs.openSync(daemonLog, "w");
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "serve"], {
     detached: true,
@@ -155,6 +159,7 @@ function stopLeftovers() {
       // Someone else's process, or one that just ended.
     }
   }
+  fs.rmSync(scratch, { recursive: true, force: true });
   fs.rmSync(stateFile, { force: true });
 }
 
@@ -166,7 +171,8 @@ async function serve() {
   const backendPort = port + 1;
   const secret = randomBytes(16).toString("hex");
   const issuer = makeIssuer("https://local.icarus.invalid");
-  const project = path.join(home, "project");
+  process.env.TMPDIR = scratch;
+  const project = path.join(scratch, "project");
   const children = [];
   const objects = new Map();
   let backend = null;
@@ -201,7 +207,7 @@ async function serve() {
       } catch {}
     }
     await backend?.stop();
-    fs.rmSync(project, { recursive: true, force: true });
+    fs.rmSync(scratch, { recursive: true, force: true });
     fs.rmSync(stateFile, { force: true });
     process.exit(0);
   }
@@ -245,7 +251,15 @@ async function serve() {
     const [flutter, ...flutterArgs] = (process.env.FLUTTER ?? "fvm flutter").split(" ");
     const log = fs.createWriteStream(appLog);
     const screen = launch("Xvfb", ["-displayfd", "1", "-screen", "0", "2560x1440x24", "-nolisten", "tcp", "-noreset"]);
-    const instance = { output: "", exited: false, launched: Date.now() };
+    const instance = { output: "", exited: false };
+    // Before the app has a screen, the screen ending is the app ending.
+    const screenEnded = (why) => {
+      if (instance.process !== undefined) return;
+      instance.output += `Xvfb did not start (${why}). Install it with: sudo apt-get install -y xvfb`;
+      instance.exited = true;
+    };
+    screen.once("error", (error) => screenEnded(error.message));
+    screen.once("exit", (code) => screenEnded(`exit ${code}`));
     screen.stdout.once("data", (number) => {
       const child = launch(
         flutter,
@@ -263,6 +277,8 @@ async function serve() {
         ],
         {
           env: {
+            // The build keeps large files there.
+            TMPDIR: undefined,
             DISPLAY: `:${String(number).trim()}`,
             GDK_BACKEND: "x11",
             WAYLAND_DISPLAY: "",
