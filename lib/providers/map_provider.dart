@@ -75,6 +75,7 @@ class MapProvider extends Notifier<MapState> {
   }
 
   void fromHive(MapValue map, bool isAttack) {
+    if (state.currentMap == map && state.isAttack == isAttack) return;
     state = state.copyWith(currentMap: map, isAttack: isAttack);
   }
 

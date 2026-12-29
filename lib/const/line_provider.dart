@@ -1729,9 +1729,9 @@ class LineUpProvider extends Notifier<LineUpState> {
     if (droppedMoves) _toastDroppedEdit();
   }
 
-  /// Takes [graph] as the server's lineups merged with the ones the user
-  /// holds (see mergeHeldLineups). Held objects stay the ones on screen.
+  /// Takes the lineups mergeHeldLineups merged; held ones stay as they are.
   void mergeRemote(LineUpGraph graph) {
+    if (jsonEncode(state.graph) == jsonEncode(graph)) return;
     state = state.copyWith(
       origins: [...graph.origins],
       landings: [...graph.landings],

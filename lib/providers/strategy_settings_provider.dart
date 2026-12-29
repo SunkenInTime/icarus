@@ -32,6 +32,11 @@ class StrategySettings extends HiveObject {
     );
   }
 
+  bool sameAs(StrategySettings other) =>
+      agentSize == other.agentSize &&
+      abilitySize == other.abilitySize &&
+      useNeutralTeamColors == other.useNeutralTeamColors;
+
   factory StrategySettings.fromJson(Map<String, dynamic> json) =>
       _$StrategySettingsFromJson(json);
   Map<String, dynamic> toJson() => _$StrategySettingsToJson(this);
@@ -48,6 +53,7 @@ class StrategySettingsProvider extends Notifier<StrategySettings> {
   }
 
   void fromHive(StrategySettings settings) {
+    if (state.sameAs(settings)) return;
     state = settings;
   }
 

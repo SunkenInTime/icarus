@@ -420,6 +420,7 @@ class UtilityProvider extends Notifier<List<PlacedUtility>> {
       incoming: incoming,
       idOf: (utility) => utility.id,
       keep: keep,
+      savedForm: (utility) => utility.toJson(),
     );
   }
 

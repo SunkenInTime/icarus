@@ -339,6 +339,7 @@ class TextProvider extends Notifier<List<PlacedText>> {
       incoming: incoming.map(loadedText).toList(),
       idOf: (text) => text.id,
       keep: keep,
+      savedForm: (text) => text.toJson(),
     );
   }
 

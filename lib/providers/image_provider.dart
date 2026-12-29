@@ -748,14 +748,15 @@ class PlacedImageProvider extends Notifier<ImageState> {
   /// Takes the server's copy of every item but those [keep] names; see
   /// [mergeRemoteItems].
   void mergeRemote(List<PlacedImage> incoming, bool Function(String id) keep) {
-    state = state.copyWith(
-      images: mergeRemoteItems(
-        current: state.images,
-        incoming: incoming.map(loadedImage).toList(),
-        idOf: (image) => image.id,
-        keep: keep,
-      ),
+    final merged = mergeRemoteItems(
+      current: state.images,
+      incoming: incoming.map(loadedImage).toList(),
+      idOf: (image) => image.id,
+      keep: keep,
+      savedForm: (image) => image.toJson(),
     );
+    if (identical(merged, state.images)) return;
+    state = state.copyWith(images: merged);
   }
 
   void clearAll() {
