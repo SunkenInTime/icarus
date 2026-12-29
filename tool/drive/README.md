@@ -1,5 +1,29 @@
 # Driver runs
 
+## Seeing your change while you work (Linux)
+
+    node tool/drive/local.mjs run [SCRIPT]
+
+This opens Icarus signed in, with a filled cloud library, against a throwaway
+server on this machine. No account, password or preview is involved. The first
+run in a checkout builds the app. After that the app stays open, and a run
+loads your edits, `convex/` included, in seconds. `--help` has the rest.
+
+- **Look with a throwaway script.** Copy `scripts/signed-in.json` to `/tmp`,
+  add the few steps that reach your change, and take a `shot` before and after
+  the action. Commit a script only when `acceptance.json` will run it nightly.
+- **Go the way a user goes:** `tapText`, `tapKey`, `dragAgent`, `key`. Steps
+  that write to a provider or the store, such as `addAgent` and `storeAdd`, are
+  for setting the scene, not for the change you are proving.
+- **Look at the shot.** CLEAN means nothing the driver checks went wrong, not
+  that the screen looks right.
+- When a run surprises you, ask `status` first, then read the log it names.
+
+It has no live presence and one app at a time. For two people at once, web,
+or a final check on Windows, use the runs below.
+
+## Every other run
+
 A driver build is the desktop or web app with `lib/dev/drive/drive.dart`
 compiled in. It plays a JSON script from `scripts/` the way a user would and
 writes a log ending in `SUMMARY ... CLEAN` or `SUMMARY ... PROBLEMS`. Each

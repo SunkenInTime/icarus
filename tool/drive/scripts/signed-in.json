@@ -1,0 +1,16 @@
+[
+  {"waitAppReady": 60},
+  {"tapIcon": "x", "optional": true},
+  {"resize": [1600, 900]},
+  {"signIn": true},
+  {"waitText": "Executes", "seconds": 30},
+  {"waitStill": 10},
+  {"shot": "{out}/library.png"},
+  {"tapText": "Full board"},
+  {"waitEditor": "Full board"},
+  {"tapIcon": "x", "optional": true},
+  {"storeExpect": true},
+  {"waitStill": 10},
+  {"shot": "{out}/editor.png"},
+  {"exit": 1}
+]

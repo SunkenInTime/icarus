@@ -1,0 +1,545 @@
+#!/usr/bin/env node
+// Icarus signed in, on this machine alone. See usage below.
+
+import { spawn } from "node:child_process";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import net from "node:net";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { deploy, setEnvironment, startBackend } from "../convex_cost/lib/backend.mjs";
+import { elementAdds, seeded } from "../convex_cost/lib/content.mjs";
+import { makeIssuer, makeProject, mintToken } from "../convex_cost/lib/local_auth.mjs";
+
+const usage = `
+Runs Icarus signed in to a throwaway server on this machine (Linux only). It
+needs no secrets, test accounts or preview, and never touches dev or
+production. The app stays open between runs, so a run after an edit takes
+seconds.
+
+  node tool/drive/local.mjs run [SCRIPT] [--account NAME] [--keep] [--timeout S]
+  node tool/drive/local.mjs status
+  node tool/drive/local.mjs down
+
+run     Loads your edits and plays a driver script (default
+        scripts/signed-in.json: sign in, open a strategy, a shot of each).
+        Starts everything first when it isn't up. Changes in convex/ are
+        deployed before the script plays.
+        --account NAME signs in as someone else; any name works, and a new
+        one has an empty library. The default, player, has the library
+        seedLibrary makes. A {"signIn": "second"} step signs in as "second".
+        Each run starts with nothing stored on the device. --keep starts
+        with what the last run left there.
+        Exits 0 when the script ends CLEAN, 1 when it doesn't.
+status  Says whether it is up and which build it runs. Look here first when a
+        run surprises you.
+down    Stops what it started. Logs and shots stay in build/drive-local/runs.
+
+After changing a plugin, native code or pubspec.yaml: down, then run. It holds
+about 3.5 GB of memory, so it goes down by itself after 20 minutes without a
+run. Everything the server holds goes with it.
+`;
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const home = path.join(repo, "build", "drive-local");
+const stateFile = path.join(home, "state.json");
+const daemonLog = path.join(home, "daemon.log");
+const appLog = path.join(home, "app.log");
+const next = path.join(home, "next.json");
+const store = path.join(home, "store");
+const session = path.join(home, "session.json");
+const bucket = "pictures";
+const idleLimit = 20 * 60 * 1000;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// ---- The commands ----
+
+function readState() {
+  try {
+    return JSON.parse(fs.readFileSync(stateFile, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/// Asks the running daemon; null when there is none.
+async function ask(what, body = {}) {
+  const state = readState();
+  if (state === null) return null;
+  return new Promise((resolve, reject) => {
+    const request = http.request(
+      { host: "127.0.0.1", port: state.port, path: `/control/${what}`, method: "POST", headers: { "x-control": state.secret } },
+      (response) => {
+        let text = "";
+        response.on("data", (chunk) => (text += chunk));
+        response.on("end", () => (response.statusCode === 200 ? resolve(JSON.parse(text)) : reject(new Error(text))));
+      },
+    );
+    request.on("error", (error) => (error.code === "ECONNREFUSED" ? resolve(null) : reject(error)));
+    request.end(JSON.stringify(body));
+  });
+}
+
+async function run(args) {
+  const options = { script: path.join(repo, "tool/drive/scripts/signed-in.json"), account: "player", keep: false, timeout: 300 };
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--keep") options.keep = true;
+    else if (args[i] === "--account") options.account = args[++i];
+    else if (args[i] === "--timeout") options.timeout = Number(args[++i]);
+    else if (args[i].startsWith("--")) throw new Error(`No option ${args[i]}`);
+    else options.script = path.resolve(args[i]);
+  }
+  JSON.parse(fs.readFileSync(options.script, "utf8"));
+  const started = Date.now();
+  if ((await ask("status")) === null) await start();
+  const result = await ask("run", options);
+  if (result === null) throw new Error(`It went down; see ${daemonLog}`);
+  for (const line of result.lines) console.log(line);
+  for (const shot of result.shots) console.log(`shot ${shot}`);
+  console.log(`log  ${result.log}`);
+  console.log(`${result.clean ? "CLEAN" : "PROBLEMS"} in ${((Date.now() - started) / 1000).toFixed(1)} s (${result.timing})`);
+  return result.clean ? 0 : 1;
+}
+
+async function start() {
+  if (process.platform !== "linux") throw new Error("local.mjs runs on Linux only.");
+  if (!fs.existsSync(path.join(repo, "node_modules/convex"))) throw new Error("Run npm ci first.");
+  await stopLeftovers();
+  fs.mkdirSync(home, { recursive: true });
+  const log = fs.openSync(daemonLog, "w");
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "serve"], { detached: true, stdio: ["ignore", log, log] });
+  child.unref();
+  console.log("Starting the server and the app. A checkout's first start builds the app, which takes minutes.");
+  while ((await ask("status")) === null) {
+    if (child.exitCode !== null) throw new Error(`It did not start:\n${fs.readFileSync(daemonLog, "utf8").slice(-3000)}`);
+    await sleep(200);
+  }
+}
+
+async function status() {
+  const now = await ask("status");
+  console.log(now === null ? "down" : JSON.stringify(now, null, 2));
+  return now === null ? 1 : 0;
+}
+
+async function down() {
+  const pid = readState()?.daemon;
+  if ((await ask("down")) !== null) while (alive(pid)) await sleep(100);
+  await stopLeftovers();
+  console.log("down");
+}
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/// Stops what a daemon that was killed left running. A process counts as ours
+/// only while its environment names this checkout's run folder.
+async function stopLeftovers() {
+  for (const pid of readState()?.children ?? []) {
+    let environment = "";
+    try {
+      environment = fs.readFileSync(`/proc/${pid}/environ`, "utf8");
+    } catch {}
+    if (environment.split("\0").includes(`ICARUS_DRIVE_NEXT=${next}`)) process.kill(-pid, "SIGKILL");
+  }
+  fs.rmSync(stateFile, { force: true });
+}
+
+// ---- The daemon ----
+
+async function serve() {
+  const started = Date.now();
+  const port = await freePorts();
+  const backendPort = port + 1;
+  const secret = randomBytes(16).toString("hex");
+  const issuer = makeIssuer("https://local.icarus.invalid");
+  const project = path.join(home, "project");
+  const children = [];
+  const objects = new Map();
+  let backend = null;
+  let app = null;
+  let busy = false;
+  let lastUse = Date.now();
+  let deployed = "";
+  let lastRun = null;
+
+  const saveState = () =>
+    fs.writeFileSync(stateFile, JSON.stringify({ daemon: process.pid, port, secret, children: children.map((c) => c.pid) }), { mode: 0o600 });
+
+  function launch(program, args, options = {}) {
+    const child = spawn(program, args, {
+      cwd: repo,
+      detached: true,
+      stdio: ["pipe", "pipe", "pipe"],
+      ...options,
+      env: { ...process.env, ICARUS_DRIVE_NEXT: next, ...options.env },
+    });
+    children.push(child);
+    saveState();
+    return child;
+  }
+
+  async function stop() {
+    for (const child of children) {
+      try {
+        process.kill(-child.pid, "SIGTERM");
+      } catch {}
+    }
+    await Promise.race([Promise.all(children.map((c) => c.exitCode ?? c.signalCode ?? new Promise((r) => c.once("exit", r)))), sleep(5000)]);
+    for (const child of children) {
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {}
+    }
+    await backend?.stop();
+    fs.rmSync(project, { recursive: true, force: true });
+    fs.rmSync(stateFile, { force: true });
+    process.exit(0);
+  }
+  process.on("SIGTERM", stop);
+  process.on("SIGINT", stop);
+  setInterval(() => !busy && Date.now() - lastUse > idleLimit && stop(), 60_000);
+
+  // ---- Server ----
+
+  function deployIfChanged() {
+    const now = fingerprint(path.join(repo, "convex"));
+    if (now === deployed) return false;
+    makeProject({ repoDir: repo, workDir: project, issuer });
+    deploy({ url: backend.url, adminKey: backend.adminKey, projectDir: project });
+    deployed = now;
+    return true;
+  }
+
+  const serverReady = (async () => {
+    fs.mkdirSync(project, { recursive: true });
+    backend = await startBackend({ port: backendPort });
+    await setEnvironment({
+      backend,
+      values: {
+        R2_ACCOUNT_ID: "local",
+        R2_BUCKET: bucket,
+        R2_ACCESS_KEY_ID: "local",
+        R2_SECRET_ACCESS_KEY: "local",
+        R2_S3_ENDPOINT: `http://127.0.0.1:${port}`,
+        R2_PUBLIC_BASE_URL: `http://127.0.0.1:${port}/${bucket}`,
+      },
+    });
+    deployIfChanged();
+    await seedLibrary(backend, issuer);
+    console.log(`server ready after ${Date.now() - started} ms`);
+  })();
+
+  // ---- App ----
+
+  function startApp() {
+    const [flutter, ...flutterArgs] = (process.env.FLUTTER ?? "fvm flutter").split(" ");
+    const log = fs.createWriteStream(appLog);
+    const screen = launch("Xvfb", ["-displayfd", "1", "-screen", "0", "2560x1440x24", "-nolisten", "tcp", "-noreset"]);
+    const instance = { output: "", exited: false, launched: Date.now() };
+    screen.stdout.once("data", (number) => {
+      const child = launch(
+        flutter,
+        [
+          ...flutterArgs,
+          "run",
+          "--device-id=linux",
+          "--debug",
+          "--dart-define=ICARUS_DRIVE=true",
+          "--dart-define=ICARUS_CLOUD_ENVIRONMENT=development",
+          `--dart-define=ICARUS_CONVEX_DEPLOYMENT_URL=http://127.0.0.1:${backendPort}`,
+          "--dart-define=ICARUS_CONVEX_CLIENT_ID=dev:local-1",
+          `--dart-define=ICARUS_DRIVE_AUTH_URL=http://127.0.0.1:${port}`,
+          `--dart-entrypoint-args=--hive-store-dir=${store}`,
+        ],
+        {
+          env: {
+            DISPLAY: `:${String(number).trim()}`,
+            GDK_BACKEND: "x11",
+            WAYLAND_DISPLAY: "",
+            NO_AT_BRIDGE: "1",
+            XDG_DATA_HOME: path.join(home, "home/data"),
+            XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+            ICARUS_DRIVE_SESSION: session,
+          },
+        },
+      );
+      instance.process = child;
+      for (const stream of [child.stdout, child.stderr]) {
+        stream.on("data", (chunk) => {
+          instance.output += chunk;
+          log.write(chunk);
+        });
+      }
+      child.once("exit", () => {
+        instance.exited = true;
+        try {
+          process.kill(-screen.pid, "SIGTERM");
+        } catch {}
+      });
+    });
+    return instance;
+  }
+
+  async function play({ script, account, keep, timeout }) {
+    const begun = Date.now();
+    const timing = [];
+    const lap = (what, since) => timing.push(`${what} ${((Date.now() - since) / 1000).toFixed(1)} s`);
+    const id = randomBytes(4).toString("hex");
+    const out = path.join(home, "runs", `${new Date().toISOString().slice(0, 19).replaceAll(":", "")}-${id}`);
+    const log = path.join(out, "main.log");
+    fs.mkdirSync(path.join(out, "signals"), { recursive: true });
+    fs.writeFileSync(
+      next,
+      JSON.stringify({
+        ICARUS_DRIVE_SCRIPT: script,
+        ICARUS_DRIVE_RUN: id,
+        ICARUS_DRIVE_OUT: out,
+        ICARUS_DRIVE_LOG: log,
+        ICARUS_DRIVE_SIGNALS: path.join(out, "signals"),
+        ICARUS_DRIVE_EMAIL: emailOf(account),
+        ICARUS_DRIVE_PASSWORD: "local",
+        ICARUS_DRIVE_EMAIL_2: emailOf("second"),
+        ICARUS_DRIVE_PASSWORD_2: "local",
+      }),
+    );
+    const cold = app === null || app.exited;
+    if (!keep) {
+      fs.rmSync(store, { recursive: true, force: true });
+      fs.rmSync(session, { force: true });
+    }
+    if (cold) app = startApp();
+    await serverReady;
+    if (deployIfChanged()) lap("convex deploy", begun);
+    const loading = Date.now();
+    if (!cold) {
+      app.output = "";
+      app.process.stdin.write("R");
+    }
+    const lines = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n") : []);
+    const summary = () => lines().find((line) => / SUMMARY /.test(line));
+    let loaded = false;
+    let problem = null;
+    let timedOut = false;
+    let deadline = Infinity;
+    while (summary() === undefined && problem === null) {
+      if (!loaded && /Restarted application in|Flutter run key commands/.test(app.output)) {
+        loaded = true;
+        deadline = Date.now() + timeout * 1000;
+        lap(cold ? "app start" : "reload", loading);
+      }
+      if (/Try again after fixing the above error/.test(app.output)) problem = "Your edit doesn't compile:";
+      else if (app.exited) problem = "The app stopped:";
+      else if (Date.now() > deadline) {
+        timedOut = true;
+        problem = `No SUMMARY after ${timeout} s; the last lines:`;
+      }
+      await sleep(50);
+    }
+    lap("total", begun);
+    const end = summary();
+    return {
+      clean: end !== undefined && end.endsWith(" CLEAN"),
+      lines: [
+        ...lines().filter((line) => / (FAIL|FLUTTER-ERROR|MISPLACED) /.test(line)),
+        ...(problem === null ? [end] : [problem, ...(timedOut ? lines().slice(-6) : [appWords(app.output)])]),
+      ],
+      shots: fs.readdirSync(out).filter((name) => name.endsWith(".png")).map((name) => path.join(out, name)),
+      log,
+      timing: timing.join(", "),
+    };
+  }
+
+  // ---- Sign-in, pictures and control, on one port ----
+
+  const server = http.createServer(async (request, response) => {
+    const url = new URL(request.url, "http://127.0.0.1");
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const body = Buffer.concat(chunks);
+    const reply = (code, value) => {
+      response.writeHead(code, { "content-type": "application/json" });
+      response.end(value === undefined ? "" : JSON.stringify(value));
+    };
+    try {
+      if (url.pathname.startsWith("/control/")) {
+        if (request.headers["x-control"] !== secret) return reply(403, "not yours");
+        const what = url.pathname.slice("/control/".length);
+        lastUse = Date.now();
+        if (what === "status") {
+          return reply(200, {
+            up: true,
+            checkout: repo,
+            app: app === null ? "not started" : app.exited ? "stopped; the next run starts it" : "running",
+            busy,
+            convexDeployed: deployed === fingerprint(path.join(repo, "convex")) ? "current" : "older than convex/; the next run deploys it",
+            lastRun,
+            logs: { app: appLog, server: daemonLog },
+          });
+        }
+        if (what === "down") {
+          reply(200, {});
+          return void stop();
+        }
+        if (busy) return reply(409, "Another run is playing in this checkout.");
+        busy = true;
+        try {
+          const result = await play(JSON.parse(body));
+          lastRun = { log: result.log, clean: result.clean };
+          return reply(200, result);
+        } finally {
+          busy = false;
+          lastUse = Date.now();
+        }
+      }
+      if (url.pathname.startsWith(`/${bucket}/`)) return pictures(request, response, url.pathname, body, objects);
+      return signInServer(request, url, body, issuer, reply);
+    } catch (error) {
+      console.error(error);
+      reply(500, String(error.stack ?? error));
+    }
+  });
+  await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
+  saveState();
+  serverReady.catch((error) => {
+    console.error(error);
+  });
+}
+
+/// Three ports in a row: this one, the backend and its site proxy. They come
+/// from the checkout's path, so they stay the same between starts and the
+/// built app, which holds them, is still good.
+async function freePorts() {
+  const from = createHash("sha256").update(repo).digest().readUInt32BE() % 3000;
+  for (let i = 0; i < 3000; i++) {
+    const port = 20000 + ((from + i) % 3000) * 4;
+    const free = await Promise.all([port, port + 1, port + 2].map(isFree));
+    if (free.every(Boolean)) return port;
+  }
+  throw new Error("No free ports");
+}
+
+const isFree = (port) =>
+  new Promise((resolve) => {
+    const probe = net.createServer().once("error", () => resolve(false));
+    probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(true)));
+  });
+
+/// The end of what flutter and the app printed, without the Convex client's
+/// own chatter.
+const appWords = (output) =>
+  output
+    .split("\n")
+    .filter((line) => !/^(RUST:|===)|available\)$/.test(line))
+    .join("\n")
+    .slice(-3000);
+
+function fingerprint(folder) {
+  const hash = createHash("sha256");
+  for (const entry of fs.readdirSync(folder, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || entry.name.endsWith(".test.ts")) continue;
+    const file = path.join(entry.parentPath, entry.name);
+    hash.update(file).update(fs.readFileSync(file));
+  }
+  return hash.digest("hex");
+}
+
+// ---- What stands in for Supabase and R2 ----
+
+const emailOf = (account) => `${account}@icarus.invalid`;
+const subjectOf = (email) => `local-${email.split("@")[0]}`;
+
+/// The part of Supabase Auth the app uses. Any email and password sign in.
+function signInServer(request, url, body, issuer, reply) {
+  const userOf = (email) => ({
+    id: subjectOf(email),
+    aud: "authenticated",
+    role: "authenticated",
+    email,
+    app_metadata: { provider: "email" },
+    user_metadata: { full_name: email.split("@")[0] },
+    created_at: "2026-01-01T00:00:00Z",
+  });
+  if (url.pathname === "/auth/v1/token") {
+    const sent = JSON.parse(body);
+    // A refresh token names its account.
+    const email = sent.email ?? sent.refresh_token.split(" ")[0];
+    return reply(200, {
+      access_token: mintToken(issuer, { subject: subjectOf(email), email }),
+      token_type: "bearer",
+      expires_in: 7200,
+      refresh_token: `${email} ${randomUUID()}`,
+      user: userOf(email),
+    });
+  }
+  if (url.pathname === "/auth/v1/logout") return reply(204);
+  if (url.pathname === "/auth/v1/user") {
+    const claims = JSON.parse(Buffer.from(request.headers.authorization.split(".")[1], "base64url"));
+    return reply(200, userOf(claims.email));
+  }
+  console.error(`No stand-in for ${request.method} ${url.pathname}`);
+  return reply(404, { message: `tool/drive/local.mjs has no stand-in for ${url.pathname}` });
+}
+
+function pictures(request, response, key, body, objects) {
+  if (request.method === "PUT") {
+    objects.set(key, { body, type: request.headers["content-type"] ?? "application/octet-stream" });
+    return response.writeHead(200, { etag: `"${createHash("md5").update(body).digest("hex")}"` }).end();
+  }
+  if (request.method === "DELETE") {
+    objects.delete(key);
+    return response.writeHead(204).end();
+  }
+  const object = objects.get(key);
+  if (object === undefined) return response.writeHead(404).end();
+  response.writeHead(200, { "content-type": object.type, "content-length": object.body.length });
+  response.end(request.method === "HEAD" ? undefined : object.body);
+}
+
+/// The library "player" starts with: two folders and eight strategies, one of
+/// them with three full pages.
+async function seedLibrary(backend, issuer) {
+  const { Device, createStrategy, loadSpec, protocolVersion } = await import("../convex_cost/lib/scenarios.mjs");
+  const env = { url: backend.url, adminKey: backend.adminKey, spec: loadSpec(repo), protocol: protocolVersion(repo) };
+  const device = new Device(env, { subject: subjectOf(emailOf("player")), issuer: issuer.url, name: "player" });
+  const rng = seeded(1);
+  await device.mutation("users:ensureCurrentUser", {});
+  const folders = [];
+  for (const name of ["Executes", "Retakes"]) {
+    const publicId = rng.uuid();
+    await device.mutation("folders:create", { publicId, name });
+    folders.push(publicId);
+  }
+  const strategies = [
+    ["Full board", undefined, 3, 30],
+    ["A split", undefined, 1, 8],
+    ["Mid control", undefined, 1, 8],
+    ["Blank", undefined, 1, 0],
+    ["B rush", folders[0], 1, 8],
+    ["A slow", folders[0], 2, 8],
+    ["A retake", folders[1], 1, 8],
+    ["B retake", folders[1], 1, 8],
+  ];
+  for (const [name, folderPublicId, pageCount, items] of strategies) {
+    const { publicId, pages } = await createStrategy(device, rng, { name, folderPublicId, pageCount });
+    for (const page of items === 0 ? [] : pages) await device.applyBatch(publicId, rng.uuid(), elementAdds(page, items, rng));
+  }
+  await device.close();
+}
+
+const [command = "--help", ...rest] = process.argv.slice(2);
+if (command === "run") process.exitCode = await run(rest);
+else if (command === "status") process.exitCode = await status();
+else if (command === "down") await down();
+else if (command === "serve") await serve();
+else {
+  console.log(usage);
+  process.exitCode = command === "--help" ? 0 : 2;
+}

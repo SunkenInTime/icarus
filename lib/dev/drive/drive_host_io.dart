@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -13,7 +14,16 @@ final class DriveHost {
   static const desktop = true;
 
   static DriveHost? open() {
-    final env = Platform.environment;
+    final next = Platform.environment['ICARUS_DRIVE_NEXT'];
+    if (next != null && !File(next).existsSync()) return null;
+    final env = <String, String>{
+      ...Platform.environment,
+      // A process that stays up between runs reads each run's settings here,
+      // because its environment can't change.
+      if (next != null)
+        ...(jsonDecode(File(next).readAsStringSync()) as Map)
+            .cast<String, String>(),
+    };
     final script = env['ICARUS_DRIVE_SCRIPT'];
     return script == null ? null : DriveHost._(script, env);
   }
@@ -70,5 +80,7 @@ final class DriveHost {
       ? _env['ICARUS_DRIVE_PASSWORD_2']!
       : _env['ICARUS_DRIVE_PASSWORD']!;
 
-  void quit(int code) => exit(code);
+  void quit(int code) {
+    if (_env['ICARUS_DRIVE_NEXT'] == null) exit(code);
+  }
 }

@@ -1,3 +1,5 @@
+import 'package:icarus/config/drive_build.dart';
+
 const String developmentConvexDeploymentUrl =
     'https://majestic-eel-413.convex.cloud';
 const String developmentConvexClientId = 'dev:majestic-eel-413';
@@ -121,6 +123,9 @@ class CloudBuildConfig {
 
   static void _requireHttpsUrl(String value) {
     final uri = Uri.tryParse(value);
+    // tool/drive/local.mjs runs a driver build against a backend on this
+    // machine.
+    if (driveBuild && uri?.scheme == 'http' && uri?.host == '127.0.0.1') return;
     if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
       throw StateError('Convex deployment URL must be an absolute HTTPS URL.');
     }
