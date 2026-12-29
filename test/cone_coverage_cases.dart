@@ -229,7 +229,20 @@ void main() {
       camera.value = Matrix4.diagonal3Values(scale, scale, 1)
         ..setTranslationRaw(-corner.dx * scale, -corner.dy * scale, 0);
       await tester.pump();
-      expect(near.area!.width, lessThanOrEqualTo(1.51 * view.width / scale));
+      final widest = 1.51 * view.width / scale;
+      final cones =
+          tester.renderObject(find.byType(ConeCoverageLayer)).debugLayer!;
+      expect(
+          (cones as ClipRectLayer).clipRect!.width, lessThanOrEqualTo(widest));
+      if (scale > 1) {
+        expect(
+          find.byType(PaintedNearView),
+          paints
+            ..something((method, arguments) =>
+                method == #clipRect &&
+                (arguments.first as Rect).width <= widest),
+        );
+      }
 
       final pixels = _pixels(tester);
       for (final (x, y) in const [(2, 2), (97, 2), (2, 97), (97, 97)]) {

@@ -393,7 +393,7 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
         _controller
           ..world = Size(worldWidth, height)
           ..viewport = viewport;
-        _near.view = viewport;
+        _near.view = constraints.biggest;
         if (_lastViewport != viewport) {
           _lastViewport = viewport;
           _controller.place(Matrix4.identity()
