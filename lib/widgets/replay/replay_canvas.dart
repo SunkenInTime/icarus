@@ -23,6 +23,7 @@ import 'package:icarus/widgets/draggable_widgets/ability/ability_range_opacity.d
 import 'package:icarus/widgets/map_door_layer.dart';
 import 'package:icarus/widgets/map_svg_color_mapper.dart';
 import 'package:icarus/widgets/draggable_widgets/utilities/svg_height_view_cone.dart';
+import 'package:icarus/view_cone/near_view.dart';
 import 'package:icarus/widgets/page_transition_overlay.dart';
 import 'package:icarus/widgets/replay/replay_cones.dart';
 import 'package:icarus/widgets/replay/replay_drawing_layer.dart';
@@ -182,6 +183,7 @@ class _MapCamera extends TransformationController {
 class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
     with SingleTickerProviderStateMixin, CanvasCoordinates {
   final _controller = _MapCamera();
+  late final _near = NearView(_controller);
   Size? _lastViewport;
 
   /// The agents' own cones, while no worker cuts them (it is starting, or
@@ -244,6 +246,7 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
     widget.playback.removeListener(_playbackChanged);
     _approach.dispose();
     widget.drawing.removeListener(_drawingChanged);
+    _near.dispose();
     _controller.dispose();
     _cones.dispose();
     super.dispose();
@@ -390,6 +393,7 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
         _controller
           ..world = Size(worldWidth, height)
           ..viewport = viewport;
+        _near.view = constraints.biggest;
         if (_lastViewport != viewport) {
           _lastViewport = viewport;
           _controller.place(Matrix4.identity()
@@ -493,14 +497,18 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
                         top: 0,
                         width: mapWidth,
                         height: height,
-                        child: CanonicalMapArtwork(
-                          map: widget.map,
-                          isAttack: isAttack,
-                          child: AssetSvg(
-                            'assets/maps/${mapName}_map'
-                            '${isAttack ? '' : '_defense'}.svg',
-                            colorMapper: MapSvgColorMapper.revealed(palette),
-                            fit: BoxFit.contain,
+                        child: PaintedNearView(
+                          near: _near,
+                          at: Offset(mapLeft, 0),
+                          child: CanonicalMapArtwork(
+                            map: widget.map,
+                            isAttack: isAttack,
+                            child: AssetSvg(
+                              'assets/maps/${mapName}_map'
+                              '${isAttack ? '' : '_defense'}.svg',
+                              colorMapper: MapSvgColorMapper.revealed(palette),
+                              fit: BoxFit.contain,
+                            ),
                           ),
                         ),
                       ),
@@ -509,10 +517,16 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
                   return Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      const Positioned.fill(
+                      Positioned.fill(
                         child: Padding(
-                          padding: EdgeInsets.all(4),
-                          child: RepaintBoundary(child: DotGrid()),
+                          padding: const EdgeInsets.all(4),
+                          child: RepaintBoundary(
+                            child: PaintedNearView(
+                              near: _near,
+                              at: const Offset(4, 4),
+                              child: const DotGrid(),
+                            ),
+                          ),
                         ),
                       ),
                       Positioned(
@@ -521,14 +535,19 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
                         width: mapWidth,
                         height: height,
                         child: RepaintBoundary(
-                          child: CanonicalMapArtwork(
-                            map: widget.map,
-                            isAttack: isAttack,
-                            child: AssetSvg(
-                              'assets/maps/${mapName}_map'
-                              '${isAttack ? '' : '_defense'}.svg',
-                              colorMapper: MapSvgColorMapper.forPalette(palette),
-                              fit: BoxFit.contain,
+                          child: PaintedNearView(
+                            near: _near,
+                            at: Offset(mapLeft, 0),
+                            child: CanonicalMapArtwork(
+                              map: widget.map,
+                              isAttack: isAttack,
+                              child: AssetSvg(
+                                'assets/maps/${mapName}_map'
+                                '${isAttack ? '' : '_defense'}.svg',
+                                colorMapper:
+                                    MapSvgColorMapper.forPalette(palette),
+                                fit: BoxFit.contain,
+                              ),
                             ),
                           ),
                         ),
@@ -541,6 +560,7 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
                         child: IgnorePointer(
                           child: switch (cuts) {
                             final cuts? => RevealedFloor(
+                                near: _near,
                                 opacity: preferences.viewConeOpacity,
                                 cones: ReplayConesPainter(
                                   cones: frame.cones.values,
@@ -552,8 +572,7 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
                                   isAttack: isAttack,
                                   apertureDegrees: cuts.apertureDegrees,
                                 ),
-                                floor: SvgHeightMapTransform.forMap(
-                                        widget.map)
+                                floor: SvgHeightMapTransform.forMap(widget.map)
                                     .floorOnScreen(
                                   isAttack
                                       ? cuts.attackModel
@@ -563,6 +582,7 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
                                 child: revealedMap,
                               ),
                             null => ConeCoverageLayer(
+                                near: _near,
                                 coverage: _cones,
                                 opacity: preferences.viewConeOpacity,
                                 child: revealedMap,
@@ -682,39 +702,39 @@ class _ReplayCanvasState extends ConsumerState<ReplayCanvas>
                           abilitySize: abilitySize,
                         ),
                       for (final placed in agents) ...[
-                          cuts == null
-                              ? ConeCoverageScope(
-                                  key: ValueKey(placed.id),
-                                  coverage: _cones,
-                                  child: _steppedBack(
-                                      view(placed), opacityOf(placed)),
-                                )
-                              : ViewConesDrawnElsewhere(
-                                  key: ValueKey(placed.id),
-                                  child: _steppedBack(
-                                      view(placed), opacityOf(placed)),
-                                ),
-                          // Washed with its agent, under any stacked above.
-                          if (flashed[placed.id] case final flash?)
-                            Positioned.fill(
-                              key: ValueKey('flash-${placed.id}'),
-                              child: IgnorePointer(
+                        cuts == null
+                            ? ConeCoverageScope(
+                                key: ValueKey(placed.id),
+                                coverage: _cones,
                                 child: _steppedBack(
-                                  CustomPaint(
-                                    painter: ReplayFlashPainter(
-                                      flash: flash,
-                                      isAttack: isAttack,
-                                      agentSize: agentSize,
-                                      neutralTeamColors: ref
-                                          .watch(strategySettingsProvider)
-                                          .useNeutralTeamColors,
-                                    ),
+                                    view(placed), opacityOf(placed)),
+                              )
+                            : ViewConesDrawnElsewhere(
+                                key: ValueKey(placed.id),
+                                child: _steppedBack(
+                                    view(placed), opacityOf(placed)),
+                              ),
+                        // Washed with its agent, under any stacked above.
+                        if (flashed[placed.id] case final flash?)
+                          Positioned.fill(
+                            key: ValueKey('flash-${placed.id}'),
+                            child: IgnorePointer(
+                              child: _steppedBack(
+                                CustomPaint(
+                                  painter: ReplayFlashPainter(
+                                    flash: flash,
+                                    isAttack: isAttack,
+                                    agentSize: agentSize,
+                                    neutralTeamColors: ref
+                                        .watch(strategySettingsProvider)
+                                        .useNeutralTeamColors,
                                   ),
-                                  opacityOf(placed),
                                 ),
+                                opacityOf(placed),
                               ),
                             ),
-                        ],
+                          ),
+                      ],
                       Positioned(
                         left: mapLeft,
                         top: 0,

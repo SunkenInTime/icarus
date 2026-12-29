@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/view_cone/vision_occluders.dart';
+import 'package:icarus/view_cone/near_view.dart';
 
 /// View cones as a revealed floor: the floor under any cone turns one
 /// lighter shade of itself, however many cones cover it, and walls, sites and
@@ -271,18 +272,18 @@ ClipRectLayer? _paintRevealed(
   PaintingContext context,
   bool needsCompositing,
   Offset offset,
-  Size size,
+  Rect area,
   RenderBox child,
   ClipRectLayer? oldLayer,
   void Function(Canvas canvas) mask, {
   ColorFilter? maskFilter,
 }) {
-  return context.pushClipRect(needsCompositing, offset, Offset.zero & size,
+  return context.pushClipRect(needsCompositing, offset, area,
       (context, offset) {
     context.paintChild(child, offset);
     final canvas = context.canvas;
     canvas.saveLayer(
-      offset & size,
+      area.shift(offset),
       Paint()
         ..blendMode = BlendMode.dstIn
         ..colorFilter = maskFilter,
@@ -300,12 +301,15 @@ class ConeCoverageLayer extends SingleChildRenderObjectWidget {
     super.key,
     required this.coverage,
     this.opacity = 1,
+    this.near,
     Path? floor,
     required Widget child,
   })  : clipsToFloor = floor != null,
         super(child: _cachedMap(floor, child));
 
   final ConeCoverage coverage;
+
+  final NearView? near;
 
   /// Whether the revealed map is clipped to the floor here, once, so cones
   /// need not each clip themselves.
@@ -321,7 +325,7 @@ class ConeCoverageLayer extends SingleChildRenderObjectWidget {
         coverage: coverage,
         opacity: opacity,
         clipsToFloor: clipsToFloor,
-      );
+      )..near = near;
 
   @override
   void updateRenderObject(
@@ -331,11 +335,12 @@ class ConeCoverageLayer extends SingleChildRenderObjectWidget {
     renderObject
       ..coverage = coverage
       ..opacity = opacity
-      ..clipsToFloor = clipsToFloor;
+      ..clipsToFloor = clipsToFloor
+      ..near = near;
   }
 }
 
-class RenderConeCoverageLayer extends RenderProxyBox {
+class RenderConeCoverageLayer extends RenderProxyBox with PaintsNearView {
   RenderConeCoverageLayer({
     required ConeCoverage coverage,
     required double opacity,
@@ -398,8 +403,12 @@ class RenderConeCoverageLayer extends RenderProxyBox {
       return;
     }
     layer = _paintRevealed(
-        context, needsCompositing, offset, size, child, layer as ClipRectLayer?,
-        (canvas) {
+        context,
+        needsCompositing,
+        offset,
+        partNearView(Offset.zero & size),
+        child,
+        layer as ClipRectLayer?, (canvas) {
       // Each cone's strength as an opaque grey on black (an edge pixel it
       // half covers is half as grey), lightened together: wherever cones
       // overlap, the strongest one counts, in any order. The grey then
@@ -451,6 +460,7 @@ class RevealedFloor extends SingleChildRenderObjectWidget {
     super.key,
     required this.cones,
     this.opacity = 1,
+    this.near,
     Path? floor,
     required Widget child,
   }) : super(child: _cachedMap(floor, child));
@@ -459,9 +469,11 @@ class RevealedFloor extends SingleChildRenderObjectWidget {
 
   final double opacity;
 
+  final NearView? near;
+
   @override
   RenderRevealedFloor createRenderObject(BuildContext context) =>
-      RenderRevealedFloor(cones, opacity);
+      RenderRevealedFloor(cones, opacity)..near = near;
 
   @override
   void updateRenderObject(
@@ -470,11 +482,12 @@ class RevealedFloor extends SingleChildRenderObjectWidget {
   ) {
     renderObject
       ..cones = cones
-      ..opacity = opacity;
+      ..opacity = opacity
+      ..near = near;
   }
 }
 
-class RenderRevealedFloor extends RenderProxyBox {
+class RenderRevealedFloor extends RenderProxyBox with PaintsNearView {
   RenderRevealedFloor(this._cones, this._opacity);
 
   CustomPainter _cones;
@@ -508,7 +521,12 @@ class RenderRevealedFloor extends RenderProxyBox {
       layer = null;
       return;
     }
-    layer = _paintRevealed(context, needsCompositing, offset, size, child,
+    layer = _paintRevealed(
+        context,
+        needsCompositing,
+        offset,
+        partNearView(Offset.zero & size),
+        child,
         layer as ClipRectLayer?, (canvas) {
       if (_opacity >= 1) {
         _cones.paint(canvas, size);

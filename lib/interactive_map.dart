@@ -33,6 +33,7 @@ import 'package:icarus/widgets/draggable_widgets/placed_widget_builder.dart';
 import 'package:icarus/widgets/delete_area.dart';
 import 'package:icarus/widgets/hovered_map_item_name_card.dart';
 import 'package:icarus/widgets/lineup_control_buttons.dart';
+import 'package:icarus/view_cone/near_view.dart';
 import 'package:icarus/widgets/page_transition_overlay.dart';
 import 'package:icarus/widgets/image_drop_target.dart';
 import 'package:icarus/widgets/line_up_placement_editor.dart';
@@ -138,6 +139,8 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
   /// The page's view cones, painted together on the map art.
   final _cones = ConeCoverage();
 
+  late final _near = NearView(controller);
+
   @override
   void initState() {
     super.initState();
@@ -147,6 +150,7 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
   @override
   void dispose() {
     controller.removeListener(_scheduleZoomSync);
+    _near.dispose();
     controller.dispose();
     _cones.dispose();
     super.dispose();
@@ -216,6 +220,7 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
         final double viewportWidth = (constraints.maxWidth - sideBarWidth)
             .clamp(0.0, constraints.maxWidth);
         final viewportSize = Size(viewportWidth, height);
+        _near.view = viewportSize;
         final dimensionsChanged = _lastViewportSize != viewportSize ||
             _lastPlayAreaSize != playAreaSize;
         final sideChanged = _lastIsAttack != isAttack;
@@ -373,12 +378,18 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                           },
                                           child: widget.dotsBeyondMap
                                               ? const SizedBox.expand()
-                                              : const Padding(
-                                                  padding: EdgeInsets.all(4.0),
+                                              : Padding(
+                                                  padding:
+                                                      const EdgeInsets.all(4.0),
                                                   child: RepaintBoundary(
-                                                      child: DotGrid(
+                                                    child: PaintedNearView(
+                                                      near: _near,
+                                                      at: const Offset(4, 4),
+                                                      child: const DotGrid(
                                                           followsEditorZoom:
-                                                              true)),
+                                                              true),
+                                                    ),
+                                                  ),
                                                 ),
                                         ),
                                       ),
@@ -396,17 +407,21 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                                 .updateData(null);
                                           },
                                           child: RepaintBoundary(
-                                            child: CanonicalMapArtwork(
-                                              map: ref
-                                                  .watch(mapProvider)
-                                                  .currentMap,
-                                              isAttack: isAttack,
-                                              child: AssetSvg(
-                                                assetName,
-                                                colorMapper: mapColorMapper,
-                                                semanticsLabel: context.l10n
-                                                    .strategyViewMapSemanticLabel,
-                                                fit: BoxFit.contain,
+                                            child: PaintedNearView(
+                                              near: _near,
+                                              at: Offset(mapLeft, 0),
+                                              child: CanonicalMapArtwork(
+                                                map: ref
+                                                    .watch(mapProvider)
+                                                    .currentMap,
+                                                isAttack: isAttack,
+                                                child: AssetSvg(
+                                                  assetName,
+                                                  colorMapper: mapColorMapper,
+                                                  semanticsLabel: context.l10n
+                                                      .strategyViewMapSemanticLabel,
+                                                  fit: BoxFit.contain,
+                                                ),
                                               ),
                                             ),
                                           ),
@@ -419,6 +434,7 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                           child: RepaintBoundary(
                                             child: ConeCoverageLayer(
                                               coverage: _cones,
+                                              near: _near,
                                               floor: _revealedFloor(isAttack),
                                               opacity: ref.watch(
                                                     appPreferencesProvider
@@ -436,18 +452,23 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                                     top: 0,
                                                     width: mapWidth,
                                                     height: height,
-                                                    child: CanonicalMapArtwork(
-                                                      map: ref
-                                                          .watch(mapProvider)
-                                                          .currentMap,
-                                                      isAttack: isAttack,
-                                                      child: AssetSvg(
-                                                        assetName,
-                                                        colorMapper:
-                                                            MapSvgColorMapper
-                                                                .revealed(
-                                                                    effectivePalette),
-                                                        fit: BoxFit.contain,
+                                                    child: PaintedNearView(
+                                                      near: _near,
+                                                      at: Offset(mapLeft, 0),
+                                                      child:
+                                                          CanonicalMapArtwork(
+                                                        map: ref
+                                                            .watch(mapProvider)
+                                                            .currentMap,
+                                                        isAttack: isAttack,
+                                                        child: AssetSvg(
+                                                          assetName,
+                                                          colorMapper:
+                                                              MapSvgColorMapper
+                                                                  .revealed(
+                                                                      effectivePalette),
+                                                          fit: BoxFit.contain,
+                                                        ),
                                                       ),
                                                     ),
                                                   ),

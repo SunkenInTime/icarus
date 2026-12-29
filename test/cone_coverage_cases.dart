@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/view_cone/cone_coverage.dart';
 import 'package:icarus/widgets/map_svg_color_mapper.dart';
+import 'package:icarus/view_cone/near_view.dart';
 
 /// Fills its whole box, as a cone fills its lit area.
 class _BoxCone extends CustomPainter implements ConeAreaPainter {
@@ -164,6 +165,97 @@ class ByteDataHolder {
 }
 
 void main() {
+  testWidgets('zoomed in, only the map near the view is drawn, and all of it',
+      (tester) async {
+    const view = Size(100, 100);
+    final camera = TransformationController();
+    final near = NearView(camera)..view = view;
+    final coverage = ConeCoverage();
+    addTearDown(() {
+      near.dispose();
+      camera.dispose();
+      coverage.dispose();
+    });
+    await tester.pumpWidget(Directionality(
+      textDirection: TextDirection.ltr,
+      child: Center(
+        child: RepaintBoundary(
+          key: const ValueKey('page'),
+          child: SizedBox.fromSize(
+            size: view,
+            child: InteractiveViewer(
+              transformationController: camera,
+              maxScale: 20,
+              child: Stack(children: [
+                Positioned.fill(
+                  child: PaintedNearView(
+                    near: near,
+                    child: const ColoredBox(color: _floor),
+                  ),
+                ),
+                Positioned.fill(
+                  child: ConeCoverageLayer(
+                    coverage: coverage,
+                    near: near,
+                    child: const ColoredBox(color: _revealed),
+                  ),
+                ),
+                Positioned(
+                  left: 50,
+                  top: 0,
+                  child: ConeCoverageScope(
+                    coverage: coverage,
+                    child: ConeArea(
+                      size: const Size(50, 100),
+                      painter: _BoxCone(),
+                      fallback: _BoxCone(),
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    ));
+
+    for (final (scale, corner) in const [
+      (10.0, Offset(20, 30)),
+      (10.0, Offset(21, 30)),
+      (10.0, Offset(75, 85)),
+      (4.0, Offset(40, 0)),
+      (1.0, Offset.zero),
+    ]) {
+      camera.value = Matrix4.diagonal3Values(scale, scale, 1)
+        ..setTranslationRaw(-corner.dx * scale, -corner.dy * scale, 0);
+      await tester.pump();
+      final widest = 1.51 * view.width / scale;
+      final cones =
+          tester.renderObject(find.byType(ConeCoverageLayer)).debugLayer!;
+      expect(
+          (cones as ClipRectLayer).clipRect!.width, lessThanOrEqualTo(widest));
+      if (scale > 1) {
+        expect(
+          find.byType(PaintedNearView),
+          paints
+            ..something((method, arguments) =>
+                method == #clipRect &&
+                (arguments.first as Rect).width <= widest),
+        );
+      }
+
+      final pixels = _pixels(tester);
+      for (final (x, y) in const [(2, 2), (97, 2), (2, 97), (97, 97)]) {
+        final sceneX = corner.dx + x / scale;
+        expect(
+          await pixels(x, y),
+          sceneX > 50 ? _revealed : _floor,
+          reason: 'at $x, $y of the view, zoomed $scale from $corner',
+        );
+      }
+    }
+  });
+
   testWidgets('overlapping cones lift the floor once, to one colour',
       (tester) async {
     final coverage = ConeCoverage();
