@@ -266,6 +266,35 @@ void main() {
     await finishToasts(tester);
   });
 
+  testWidgets('in a narrow window the actions wrap below the title',
+      (tester) async {
+    container.read(strategyProvider.notifier).setFromState(
+          const StrategyState(
+            strategyId: 'strategy-id',
+            strategyName: 'Split execute',
+            storageDirectory: null,
+            isOpen: true,
+          ),
+        );
+    container.read(strategyThemeProvider.notifier).setOverride(havenDusk);
+    await pumpSection(tester);
+    tester.view.physicalSize = const Size(400, 900);
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    for (final action in [
+      'Save as profile',
+      'Customize',
+      'Import profile code',
+    ]) {
+      expect(tester.getTopRight(find.text(action)).dx, lessThanOrEqualTo(400));
+      expect(
+        tester.getTopLeft(find.text(action)).dy,
+        greaterThan(tester.getBottomLeft(find.text('Map theme')).dy),
+      );
+    }
+  });
+
   testWidgets('Use it still applies the profile after Settings closes',
       (tester) async {
     // Applying a theme marks the strategy unsaved; this test has no

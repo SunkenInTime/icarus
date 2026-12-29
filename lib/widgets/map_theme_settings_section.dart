@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icarus/widgets/edit_refused_words.dart';
 import 'package:icarus/widgets/asset_svg.dart';
 import 'package:icarus/const/app_navigator.dart';
-import 'package:icarus/const/form_factor.dart';
 import 'package:icarus/const/maps.dart';
 import 'package:icarus/const/settings.dart';
 import 'package:icarus/l10n/l10n.dart';
@@ -30,6 +29,9 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 class MapThemeSettingsSection extends ConsumerWidget {
   const MapThemeSettingsSection({super.key});
 
+  /// Narrower than this, the actions wrap below the title.
+  static const double _actionsBesideTitleWidth = 600;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
@@ -50,113 +52,117 @@ class MapThemeSettingsSection extends ConsumerWidget {
     final canCreate =
         customCount < MapThemeProfilesProvider.customProfilesSoftCap;
 
-    final actions = [
-      if (overridePalette != null)
-        _SectionAction(
-          icon: LucideIcons.plus,
-          label: l10n.mapThemeSaveAsProfile,
-          onPressed: canCreate
-              ? () => showMapThemeEditorDialog(
-                    context,
-                    mode: MapThemeEditorMode.createProfile,
-                    initialPalette: overridePalette,
-                  )
-              : null,
-        ),
-      if (hasActiveStrategy)
-        _SectionAction(
-          icon: LucideIcons.palette,
-          label: l10n.mapThemeCustomize,
-          onPressed: () => showMapThemeEditorDialog(
-            context,
-            mode: MapThemeEditorMode.customizeStrategy,
-            initialPalette: ref.read(effectiveMapThemePaletteProvider),
+    return LayoutBuilder(builder: (context, constraints) {
+      final beside = constraints.maxWidth >= _actionsBesideTitleWidth;
+      final actions = [
+        if (overridePalette != null)
+          _SectionAction(
+            besideTitle: beside,
+            icon: LucideIcons.plus,
+            label: l10n.mapThemeSaveAsProfile,
+            onPressed: canCreate
+                ? () => showMapThemeEditorDialog(
+                      context,
+                      mode: MapThemeEditorMode.createProfile,
+                      initialPalette: overridePalette,
+                    )
+                : null,
           ),
+        if (hasActiveStrategy)
+          _SectionAction(
+            besideTitle: beside,
+            icon: LucideIcons.palette,
+            label: l10n.mapThemeCustomize,
+            onPressed: () => showMapThemeEditorDialog(
+              context,
+              mode: MapThemeEditorMode.customizeStrategy,
+              initialPalette: ref.read(effectiveMapThemePaletteProvider),
+            ),
+          ),
+        _SectionAction(
+          besideTitle: beside,
+          icon: LucideIcons.clipboardPaste,
+          label: l10n.mapThemeImportProfileCodeAction,
+          onPressed: canCreate ? () => _importProfileCode(context, ref) : null,
         ),
-      _SectionAction(
-        icon: LucideIcons.clipboardPaste,
-        label: l10n.mapThemeImportProfileCodeAction,
-        onPressed: canCreate ? () => _importProfileCode(context, ref) : null,
-      ),
-    ];
-    final isPhone = FormFactor.of(context) == FormFactor.phone;
-
-    return SettingsScopeCard(
-      title: l10n.mapThemeTitle,
-      description: hasActiveStrategy
-          ? l10n.mapThemeStrategyDescription
-          : l10n.mapThemeLibraryDescription,
-      trailing: isPhone
-          ? null
-          : Row(mainAxisSize: MainAxisSize.min, children: actions),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (isPhone) ...[
-            const SizedBox(height: 8),
-            Wrap(children: actions),
-          ],
-          const SizedBox(height: 16),
-          MapThemeTileGrid(
-            children: [
-              if (overridePalette != null)
-                MapThemeTile(
-                  key: const ValueKey('map-theme-this-strategy'),
-                  name: l10n.mapThemeThisStrategyOnlyTag,
-                  palette: overridePalette,
-                  isSelected: true,
-                  onTap: null,
-                ),
-              for (final profile in profilesState.profiles)
-                MapThemeTile(
-                  key: ValueKey('map-theme-${profile.id}'),
-                  name: profile.name,
-                  palette: profile.palette,
-                  isSelected: selectedId == profile.id,
-                  onTap: selectedId == profile.id
-                      ? null
-                      : hasActiveStrategy
-                          ? () => _selectProfile(
-                                context,
-                                ref,
-                                profile: profile,
-                                hasOverride: overridePalette != null,
-                              )
-                          : () => ref
-                              .read(mapThemeProfilesProvider.notifier)
-                              .setDefaultProfileForNewStrategies(profile.id),
-                  menu: profile.isBuiltIn &&
-                          (!hasActiveStrategy || profile.id == defaultId)
-                      ? null
-                      : _ProfileContextMenuButton(
-                          profile: profile,
-                          offersNewStrategies:
-                              hasActiveStrategy && profile.id != defaultId,
-                        ),
-                ),
-              NewMapThemeTile(
-                key: const ValueKey('map-theme-new'),
-                label: l10n.mapThemeNewProfile,
-                note: canCreate
-                    ? null
-                    : l10n.mapThemeCustomCount(
-                        customCount,
-                        MapThemeProfilesProvider.customProfilesSoftCap,
-                      ),
-                onTap: canCreate
-                    ? () => showMapThemeEditorDialog(
-                          context,
-                          mode: MapThemeEditorMode.createProfile,
-                          initialPalette:
-                              ref.read(effectiveMapThemePaletteProvider),
-                        )
-                    : null,
-              ),
+      ];
+      return SettingsScopeCard(
+        title: l10n.mapThemeTitle,
+        description: hasActiveStrategy
+            ? l10n.mapThemeStrategyDescription
+            : l10n.mapThemeLibraryDescription,
+        trailing: beside
+            ? Row(mainAxisSize: MainAxisSize.min, children: actions)
+            : null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!beside) ...[
+              const SizedBox(height: 8),
+              Wrap(children: actions),
             ],
-          ),
-        ],
-      ),
-    );
+            const SizedBox(height: 16),
+            MapThemeTileGrid(
+              children: [
+                if (overridePalette != null)
+                  MapThemeTile(
+                    key: const ValueKey('map-theme-this-strategy'),
+                    name: l10n.mapThemeThisStrategyOnlyTag,
+                    palette: overridePalette,
+                    isSelected: true,
+                    onTap: null,
+                  ),
+                for (final profile in profilesState.profiles)
+                  MapThemeTile(
+                    key: ValueKey('map-theme-${profile.id}'),
+                    name: profile.name,
+                    palette: profile.palette,
+                    isSelected: selectedId == profile.id,
+                    onTap: selectedId == profile.id
+                        ? null
+                        : hasActiveStrategy
+                            ? () => _selectProfile(
+                                  context,
+                                  ref,
+                                  profile: profile,
+                                  hasOverride: overridePalette != null,
+                                )
+                            : () => ref
+                                .read(mapThemeProfilesProvider.notifier)
+                                .setDefaultProfileForNewStrategies(profile.id),
+                    menu: profile.isBuiltIn &&
+                            (!hasActiveStrategy || profile.id == defaultId)
+                        ? null
+                        : _ProfileContextMenuButton(
+                            profile: profile,
+                            offersNewStrategies:
+                                hasActiveStrategy && profile.id != defaultId,
+                          ),
+                  ),
+                NewMapThemeTile(
+                  key: const ValueKey('map-theme-new'),
+                  label: l10n.mapThemeNewProfile,
+                  note: canCreate
+                      ? null
+                      : l10n.mapThemeCustomCount(
+                          customCount,
+                          MapThemeProfilesProvider.customProfilesSoftCap,
+                        ),
+                  onTap: canCreate
+                      ? () => showMapThemeEditorDialog(
+                            context,
+                            mode: MapThemeEditorMode.createProfile,
+                            initialPalette:
+                                ref.read(effectiveMapThemePaletteProvider),
+                          )
+                      : null,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    });
   }
 
   Future<void> _importProfileCode(BuildContext context, WidgetRef ref) async {
@@ -201,31 +207,32 @@ class _SectionAction extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onPressed,
+    required this.besideTitle,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback? onPressed;
+  final bool besideTitle;
 
   @override
   Widget build(BuildContext context) {
     const theme = Settings.tacticalVioletTheme;
-    final isPhone = FormFactor.of(context) == FormFactor.phone;
     return ShadButton.ghost(
       // Beside the title, no taller than it, so this title sits where the
       // others do.
-      height: isPhone ? 36 : 22,
+      height: besideTitle ? 22 : 36,
       // Nothing on the outer side, so the row lines up with the tiles.
-      padding: isPhone
-          ? const EdgeInsets.only(right: 16)
-          : const EdgeInsets.only(left: 16),
+      padding: besideTitle
+          ? const EdgeInsets.only(left: 16)
+          : const EdgeInsets.only(right: 16),
       foregroundColor: theme.mutedForeground,
       hoverForegroundColor: theme.foreground,
       hoverBackgroundColor: Colors.transparent,
-      leading: Icon(icon, size: 15),
+      leading: Icon(icon, size: 16),
       enabled: onPressed != null,
       onPressed: onPressed,
-      child: Text(label, style: const TextStyle(fontSize: 13)),
+      child: Text(label),
     );
   }
 }
