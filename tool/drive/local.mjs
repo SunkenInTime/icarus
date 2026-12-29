@@ -105,10 +105,14 @@ async function run(args) {
 async function start() {
   if (process.platform !== "linux") throw new Error("local.mjs runs on Linux only.");
   if (!fs.existsSync(path.join(repo, "node_modules/convex"))) throw new Error("Run npm ci first.");
-  await stopLeftovers();
+  stopLeftovers();
   fs.mkdirSync(home, { recursive: true });
   const log = fs.openSync(daemonLog, "w");
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "serve"], { detached: true, stdio: ["ignore", log, log] });
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "serve"], {
+    detached: true,
+    stdio: ["ignore", log, log],
+    env: { ...process.env, ICARUS_DRIVE_NEXT: next },
+  });
   child.unref();
   console.log("Starting the server and the app. A checkout's first start builds the app, which takes minutes.");
   while ((await ask("status")) === null) {
@@ -126,7 +130,7 @@ async function status() {
 async function down() {
   const pid = readState()?.daemon;
   if ((await ask("down")) !== null) while (alive(pid)) await sleep(100);
-  await stopLeftovers();
+  stopLeftovers();
   console.log("down");
 }
 
@@ -139,15 +143,17 @@ function alive(pid) {
   }
 }
 
-/// Stops what a daemon that was killed left running. A process counts as ours
-/// only while its environment names this checkout's run folder.
-async function stopLeftovers() {
-  for (const pid of readState()?.children ?? []) {
-    let environment = "";
+/// Stops what a daemon that was killed left running. The daemon marks its
+/// environment, and everything it starts inherits the mark, which names this
+/// checkout.
+function stopLeftovers() {
+  for (const pid of fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
     try {
-      environment = fs.readFileSync(`/proc/${pid}/environ`, "utf8");
-    } catch {}
-    if (environment.split("\0").includes(`ICARUS_DRIVE_NEXT=${next}`)) process.kill(-pid, "SIGKILL");
+      if (!fs.readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").includes(`ICARUS_DRIVE_NEXT=${next}`)) continue;
+      process.kill(Number(pid), "SIGKILL");
+    } catch {
+      // Someone else's process, or one that just ended.
+    }
   }
   fs.rmSync(stateFile, { force: true });
 }
@@ -170,19 +176,15 @@ async function serve() {
   let deployed = "";
   let lastRun = null;
 
-  const saveState = () =>
-    fs.writeFileSync(stateFile, JSON.stringify({ daemon: process.pid, port, secret, children: children.map((c) => c.pid) }), { mode: 0o600 });
-
   function launch(program, args, options = {}) {
     const child = spawn(program, args, {
       cwd: repo,
       detached: true,
       stdio: ["pipe", "pipe", "pipe"],
       ...options,
-      env: { ...process.env, ICARUS_DRIVE_NEXT: next, ...options.env },
+      env: { ...process.env, ...options.env },
     });
     children.push(child);
-    saveState();
     return child;
   }
 
@@ -407,7 +409,7 @@ async function serve() {
     }
   });
   await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
-  saveState();
+  fs.writeFileSync(stateFile, JSON.stringify({ daemon: process.pid, port, secret }), { mode: 0o600 });
   serverReady.catch((error) => {
     console.error(error);
   });

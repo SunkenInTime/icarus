@@ -273,7 +273,12 @@ Offset? _mouseAt;
 
 void _addMouse(int pointer, Offset at) {
   final binding = GestureBinding.instance;
-  final previous = _mouseAt;
+  // The machine's own mouse may have entered the window before the script
+  // began. It is the same device, and a debug build asserts on adding it twice.
+  final previous = _mouseAt ??
+      (RendererBinding.instance.mouseTracker.mouseIsConnected
+          ? Offset.zero
+          : null);
   if (previous != null) {
     binding.handlePointerEvent(
       PointerRemovedEvent(kind: PointerDeviceKind.mouse, position: previous),
@@ -524,6 +529,7 @@ void _ignoreOsFocus() {
   binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   binding.platformDispatcher.onViewFocusChange = (_) {};
   SystemChannels.lifecycle.setMessageHandler((_) async => null);
+  if (kDebugMode) binding.platformDispatcher.onPointerDataPacket = (_) {};
 }
 
 Future<void> _expectKeyFocus() async {
