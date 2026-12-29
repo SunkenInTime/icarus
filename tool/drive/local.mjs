@@ -76,7 +76,7 @@ async function ask(what, body = {}) {
       (response) => {
         let text = "";
         response.on("data", (chunk) => (text += chunk));
-        response.on("end", () => (response.statusCode === 200 ? resolve(JSON.parse(text)) : reject(new Error(text))));
+        response.on("end", () => (response.statusCode === 200 ? resolve(JSON.parse(text)) : reject(new Error(JSON.parse(text)))));
       },
     );
     request.on("error", (error) => (error.code === "ECONNREFUSED" ? resolve(null) : reject(error)));
@@ -85,13 +85,17 @@ async function ask(what, body = {}) {
 }
 
 async function run(args) {
-  const options = { script: path.join(repo, "tool/drive/scripts/signed-in.json"), account: "player", keep: false, timeout: 300 };
+  const signedIn = path.join(repo, "tool/drive/scripts/signed-in.json");
+  const options = { script: signedIn, account: "player", keep: false, timeout: 300 };
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--keep") options.keep = true;
     else if (args[i] === "--account") options.account = args[++i];
     else if (args[i] === "--timeout") options.timeout = Number(args[++i]);
     else if (args[i].startsWith("--")) throw new Error(`No option ${args[i]}`);
     else options.script = path.resolve(args[i]);
+  }
+  if (options.script === signedIn && options.account !== "player") {
+    throw new Error("signed-in.json opens a strategy only player has; give --account a script of its own.");
   }
   JSON.parse(fs.readFileSync(options.script, "utf8"));
   const started = Date.now();
@@ -334,7 +338,13 @@ async function serve() {
       fs.rmSync(session, { force: true });
     }
     if (cold) app = startApp();
-    await serverReady;
+    try {
+      await serverReady;
+    } catch (error) {
+      // Nothing to keep: the next run starts over with the edit that fixes it.
+      setTimeout(stop, 100);
+      throw error;
+    }
     if (deployIfChanged()) lap("convex deploy", begun);
     const loading = Date.now();
     if (!cold) {
@@ -424,14 +434,12 @@ async function serve() {
       return signInServer(request, url, body, issuer, reply);
     } catch (error) {
       console.error(error);
-      reply(500, String(error.stack ?? error));
+      reply(500, error.message ?? String(error));
     }
   });
   await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
   fs.writeFileSync(stateFile, JSON.stringify({ daemon: process.pid, port, secret }), { mode: 0o600 });
-  serverReady.catch((error) => {
-    console.error(error);
-  });
+  serverReady.catch((error) => console.error(error));
 }
 
 /// Three ports in a row: this one, the backend and its site proxy. They come
@@ -556,8 +564,12 @@ async function seedLibrary(backend, issuer) {
 }
 
 const [command = "--help", ...rest] = process.argv.slice(2);
-if (command === "run") process.exitCode = await run(rest);
-else if (command === "status") process.exitCode = await status();
+if (command === "run") {
+  process.exitCode = await run(rest).catch((error) => {
+    console.error(error.message);
+    return 1;
+  });
+} else if (command === "status") process.exitCode = await status();
 else if (command === "down") await down();
 else if (command === "serve") await serve();
 else {

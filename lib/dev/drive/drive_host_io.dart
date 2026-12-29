@@ -81,6 +81,7 @@ final class DriveHost {
       : _env['ICARUS_DRIVE_PASSWORD']!;
 
   void quit(int code) {
-    if (_env['ICARUS_DRIVE_NEXT'] == null) exit(code);
+    // Finishing a script leaves the app up for the next one; killNow doesn't.
+    if (code != 0 || _env['ICARUS_DRIVE_NEXT'] == null) exit(code);
   }
 }
