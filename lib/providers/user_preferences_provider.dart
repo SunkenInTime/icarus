@@ -948,6 +948,10 @@ class StrategyThemeProvider extends Notifier<StrategyThemeState> {
     String? profileId,
     MapThemePalette? overridePalette,
   }) {
+    if (state.profileId == profileId &&
+        state.overridePalette == overridePalette) {
+      return;
+    }
     state = StrategyThemeState(
       profileId: profileId,
       overridePalette: overridePalette,

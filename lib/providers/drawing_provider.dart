@@ -891,6 +891,7 @@ class DrawingProvider extends Notifier<DrawingState> {
       incoming: incoming,
       idOf: (drawing) => drawing.id,
       keep: keep,
+      savedForm: _serializeDrawingElement,
     );
     final onScreen = {
       for (final drawing in state.elements)
@@ -909,6 +910,7 @@ class DrawingProvider extends Notifier<DrawingState> {
         drawing.rebuildPath(coordinateSystem);
       }
     }
+    if (identical(merged, state.elements)) return;
     _set(elements: merged, current: state.currentElement);
   }
 

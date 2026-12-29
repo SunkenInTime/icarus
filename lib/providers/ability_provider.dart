@@ -401,6 +401,7 @@ class AbilityProvider extends Notifier<List<PlacedAbility>> {
       incoming: incoming,
       idOf: (ability) => ability.id,
       keep: keep,
+      savedForm: (ability) => ability.toJson(),
     );
   }
 
