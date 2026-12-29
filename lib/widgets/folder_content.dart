@@ -34,6 +34,7 @@ import 'package:icarus/widgets/folder_card.dart';
 import 'package:icarus/widgets/hover_dot_grid.dart';
 import 'package:icarus/widgets/ica_drop_target.dart';
 import 'package:icarus/widgets/replay/replay_library_content.dart';
+import 'package:icarus/widgets/still_while_covered.dart';
 import 'package:icarus/widgets/strategy_tile/strategy_tile.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:icarus/widgets/library_banner.dart';
@@ -785,7 +786,7 @@ class FolderContent extends ConsumerWidget {
                         )
                       : KeyedSubtree(
                           key: const ValueKey('library-content'),
-                          child: wrappedContent,
+                          child: StillWhileCovered(child: wrappedContent),
                         ),
                 ),
               ),
