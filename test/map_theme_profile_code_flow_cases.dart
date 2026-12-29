@@ -12,8 +12,12 @@ import 'package:icarus/providers/strategy_provider.dart';
 import 'package:icarus/providers/user_preferences_provider.dart';
 import 'package:icarus/services/map_theme_profile_code.dart';
 import 'package:icarus/widgets/map_theme_settings_section.dart';
+import 'package:icarus/widgets/map_theme_tile.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:toastification/toastification.dart';
+
+Finder _tile(String name) =>
+    find.ancestor(of: find.text(name), matching: find.byType(MapThemeTile));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -136,6 +140,29 @@ void main() {
         }
       });
 
+  /// The default is a write to disk, so it needs real time to finish, and a
+  /// menu item only runs once frames have closed its menu.
+  Future<void> tapUntilNewStrategiesUse(
+    WidgetTester tester,
+    Finder target,
+    String name,
+  ) async {
+    bool used() {
+      final state = container.read(mapThemeProfilesProvider);
+      return state.profiles.any((profile) =>
+          profile.name == name &&
+          profile.id == state.defaultProfileIdForNewStrategies);
+    }
+
+    await tester.runAsync(() async {
+      await tester.tap(target);
+      for (var i = 0; i < 400 && !used(); i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+  }
+
   Future<void> finishToasts(WidgetTester tester) async {
     await tester.pump(const Duration(seconds: 4));
     await tester.pumpAndSettle();
@@ -181,10 +208,91 @@ void main() {
     expect(find.text('Haven Dusk added'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 500));
     expect(
-      tester.getTopLeft(find.text('Haven Dusk')).dy,
-      greaterThan(tester.getTopLeft(find.text('Night Market')).dy),
+      tester.widgetList<MapThemeTile>(find.byType(MapThemeTile)).last.name,
+      'Haven Dusk',
     );
     await finishToasts(tester);
+  });
+
+  testWidgets('in the library, clicking a theme starts new strategies with it',
+      (tester) async {
+    await pumpSection(tester);
+    expect(
+      find.text('New strategies start with the one you pick. '
+          'Strategies you already have keep theirs.'),
+      findsOneWidget,
+    );
+
+    await tapUntilNewStrategiesUse(
+        tester, find.text('Night Market'), 'Night Market');
+    await settle(tester);
+
+    final state = container.read(mapThemeProfilesProvider);
+    final picked = state.profiles.singleWhere((p) => p.name == 'Night Market');
+    expect(state.defaultProfileIdForNewStrategies, picked.id);
+    expect(tester.widget<MapThemeTile>(_tile('Night Market')).isSelected, true);
+    expect(tester.widget<MapThemeTile>(_tile('Default')).isSelected, false);
+  });
+
+  testWidgets(
+      'with a strategy open, Use for new strategies leaves the open one alone',
+      (tester) async {
+    container.read(strategyProvider.notifier).setFromState(
+          const StrategyState(
+            strategyId: 'strategy-id',
+            strategyName: 'Split execute',
+            storageDirectory: null,
+            isOpen: true,
+          ),
+        );
+    await pumpSection(tester);
+    final before = container.read(strategyThemeProvider).profileId;
+
+    await tester.tap(find.descendant(
+      of: _tile('Night Market'),
+      matching: find.byIcon(LucideIcons.ellipsisVertical),
+    ));
+    await tester.pumpAndSettle();
+    await tapUntilNewStrategiesUse(
+        tester, find.text('Use for new strategies'), 'Night Market');
+    await settle(tester);
+
+    final state = container.read(mapThemeProfilesProvider);
+    final picked = state.profiles.singleWhere((p) => p.name == 'Night Market');
+    expect(state.defaultProfileIdForNewStrategies, picked.id);
+    expect(container.read(strategyThemeProvider).profileId, before);
+    expect(tester.widget<MapThemeTile>(_tile('Default')).isSelected, true);
+    toastification.dismissAll(delayForAnimation: false);
+    await finishToasts(tester);
+  });
+
+  testWidgets('in a narrow window the actions wrap below the title',
+      (tester) async {
+    container.read(strategyProvider.notifier).setFromState(
+          const StrategyState(
+            strategyId: 'strategy-id',
+            strategyName: 'Split execute',
+            storageDirectory: null,
+            isOpen: true,
+          ),
+        );
+    container.read(strategyThemeProvider.notifier).setOverride(havenDusk);
+    await pumpSection(tester);
+    tester.view.physicalSize = const Size(400, 900);
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    for (final action in [
+      'Save as profile',
+      'Customize',
+      'Import profile code',
+    ]) {
+      expect(tester.getTopRight(find.text(action)).dx, lessThanOrEqualTo(400));
+      expect(
+        tester.getTopLeft(find.text(action)).dy,
+        greaterThan(tester.getBottomLeft(find.text('Map theme')).dy),
+      );
+    }
   });
 
   testWidgets('Use it still applies the profile after Settings closes',
