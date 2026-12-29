@@ -33,6 +33,7 @@ import 'package:icarus/widgets/draggable_widgets/utilities/custom_rectangle_util
 import 'package:icarus/view_cone/cone_coverage.dart';
 import 'package:icarus/view_cone/page_occluders.dart';
 import 'package:icarus/view_cone/vision_occluders.dart';
+import 'package:icarus/widgets/still_transition_items.dart';
 
 Offset _overlayScreenPosition({
   required PlacedWidget widget,
@@ -136,7 +137,9 @@ class TransitionEntriesLayer extends ConsumerWidget {
             if (renderer.buildWall(entry, neutralTeamColors: neutralTeamColors)
                 case final wall?)
               wall,
-          for (final entry in orderedEntries) renderer.shownEntry(entry),
+          for (final entry in orderedEntries)
+            drawnOnceIfStill(entry, (agentSize, abilitySize, mapScale, isAttack),
+                renderer.drawnEntry),
           LineUpOverlay(
             transitionSizes: (agent: agentSize, ability: abilitySize),
           ),
@@ -261,25 +264,6 @@ class _EntryRenderer {
         ),
       ),
     );
-  }
-
-  static final _standingStill = Expando<({Object look, Widget view})>();
-
-  Widget shownEntry(PageTransitionEntry entry) {
-    if (entry.kind != TransitionKind.none) return drawnEntry(entry);
-    final look = (
-      agentSize,
-      abilitySize,
-      mapScale,
-      isAttack,
-      coordinateSystem.effectiveSize,
-    );
-    if (_standingStill[entry] case final drawn? when drawn.look == look) {
-      return drawn.view;
-    }
-    final view = drawnEntry(entry);
-    _standingStill[entry] = (look: look, view: view);
-    return view;
   }
 
   bool get _pastHalfway => t >= 0.5;
@@ -1121,7 +1105,7 @@ Widget staticPlacedWidgetView({
       displayRotation != null &&
       displayRotation != 0) {
     return Positioned(
-      key: ValueKey(widget.id),
+    key: ValueKey(widget.id),
       left: scaledPosition.dx,
       top: scaledPosition.dy,
       child: Transform.rotate(
@@ -1154,7 +1138,7 @@ Widget staticPlacedWidgetView({
           AbilityVisionConeSpec.forAbility(widget.data) != null) &&
       isRotatable(widget.data.abilityData!)) {
     return Positioned(
-      key: ValueKey(widget.id),
+    key: ValueKey(widget.id),
       left: scaledPosition.dx,
       top: scaledPosition.dy,
       child: Transform.rotate(
@@ -1178,7 +1162,7 @@ Widget staticPlacedWidgetView({
     );
   } else if (widget is PlacedText || widget is PlacedImage) {
     return CanonicalPositionedBox(
-      key: ValueKey(widget.id),
+    key: ValueKey(widget.id),
       attackScreenPosition: scaledPosition,
       isAttack: isAttack,
       child: PlacedWidgetPreview.build(
@@ -1194,7 +1178,7 @@ Widget staticPlacedWidgetView({
     );
   } else {
     return Positioned(
-      key: ValueKey(widget.id),
+    key: ValueKey(widget.id),
       left: scaledPosition.dx,
       top: scaledPosition.dy,
       child: PlacedWidgetPreview.build(
