@@ -33,6 +33,7 @@ import 'package:icarus/widgets/draggable_widgets/utilities/custom_rectangle_util
 import 'package:icarus/view_cone/cone_coverage.dart';
 import 'package:icarus/view_cone/page_occluders.dart';
 import 'package:icarus/view_cone/vision_occluders.dart';
+import 'package:icarus/widgets/still_transition_items.dart';
 
 Offset _overlayScreenPosition({
   required PlacedWidget widget,
@@ -136,7 +137,9 @@ class TransitionEntriesLayer extends ConsumerWidget {
             if (renderer.buildWall(entry, neutralTeamColors: neutralTeamColors)
                 case final wall?)
               wall,
-          for (final entry in orderedEntries) renderer.drawnEntry(entry),
+          for (final entry in orderedEntries)
+            drawnOnceIfStill(entry, (agentSize, abilitySize, mapScale, isAttack),
+                renderer.drawnEntry),
           LineUpOverlay(
             transitionSizes: (agent: agentSize, ability: abilitySize),
           ),

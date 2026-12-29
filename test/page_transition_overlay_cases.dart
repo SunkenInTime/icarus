@@ -489,6 +489,54 @@ void main() {
     await tester.pump();
   });
 
+  testWidgets('a page switch builds an item that stands still only once',
+      (tester) async {
+    final container = _createContainer();
+    addTearDown(container.dispose);
+    PlacedAgent agent(String id, double x) => PlacedAgent(
+          id: id,
+          type: AgentType.jett,
+          position: Offset(x, 200),
+        );
+    final still = PageTransitionEntry.none(to: agent('still', 300));
+    final moving = PageTransitionEntry.move(
+      from: agent('moving', 400),
+      to: agent('moving', 600),
+    );
+    Future<(Widget, Widget)> at(double t, {double agentSize = 35}) async {
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: ShadApp(
+          home: Scaffold(
+            body: TransitionEntriesLayer(
+              entries: [still, moving],
+              agentPaths: const {},
+              t: t,
+              direction: PageTransitionDirection.forward,
+              agentSize: agentSize,
+              abilitySize: 40,
+            ),
+          ),
+        ),
+      ));
+      return (
+        tester.widget(find.byKey(const ValueKey('none_still'))),
+        tester.widget(find.byKey(const ValueKey('move_moving'))),
+      );
+    }
+
+    final early = await at(0.2);
+    final late = await at(0.6);
+    expect(late.$1, same(early.$1));
+    expect(late.$2, isNot(same(early.$2)));
+
+    final before = tester.getSize(find.byType(AgentWidget).first);
+    final resized = await at(0.6, agentSize: 45);
+    expect(resized.$1, isNot(same(late.$1)));
+    expect(tester.getSize(find.byType(AgentWidget).first), isNot(before));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   for (final attack in [true, false]) {
     testWidgets('animated cone and marker follow the path center, side=$attack',
         (tester) async {
