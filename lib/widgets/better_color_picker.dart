@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'dart:ui' show FontFeature;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart' as material;
 import 'package:flutter/services.dart';
@@ -1738,53 +1738,38 @@ class _HSVColorSliderPainter extends material.CustomPainter {
 
     switch (sliderType) {
       case _HSVSliderType.satVal:
-        final width = size.width / 100;
-        final height = size.height / 100;
-        for (var i = 0; i < 100; i++) {
-          for (var j = 0; j < 100; j++) {
-            paint.color = material.HSVColor.fromAHSV(
-              1,
-              color.hue,
-              reverse ? i / 100 : j / 100,
-              reverse ? j / 100 : i / 100,
-            ).toColor();
-            canvas.drawRect(
-              material.Rect.fromLTWH(i * width, j * height, width, height),
-              paint,
-            );
-          }
-        }
+        final area = material.Offset.zero & size;
+        final (saturationEnd, valueEnd) = reverse
+            ? (area.topRight, area.bottomLeft)
+            : (area.bottomLeft, area.topRight);
+        paint.shader = ui.Gradient.linear(area.topLeft, saturationEnd, [
+          material.Colors.white,
+          material.HSVColor.fromAHSV(1, color.hue, 1, 1).toColor(),
+        ]);
+        canvas.drawRect(area, paint);
+        paint.shader = ui.Gradient.linear(area.topLeft, valueEnd, const [
+          material.Color(0xFF000000),
+          material.Color(0x00000000),
+        ]);
+        canvas.drawRect(area, paint);
         break;
       case _HSVSliderType.hue:
-        if (reverse) {
-          final width = size.width / 360;
-          for (var i = 0; i < 360; i++) {
-            paint.color = material.HSVColor.fromAHSV(
-              1,
-              i.toDouble(),
-              color.saturation,
-              color.value,
-            ).toColor();
-            canvas.drawRect(
-              material.Rect.fromLTWH(i * width, 0, width, size.height),
-              paint,
-            );
-          }
-        } else {
-          final height = size.height / 360;
-          for (var i = 0; i < 360; i++) {
-            paint.color = material.HSVColor.fromAHSV(
-              1,
-              i.toDouble(),
-              color.saturation,
-              color.value,
-            ).toColor();
-            canvas.drawRect(
-              material.Rect.fromLTWH(0, i * height, size.width, height),
-              paint,
-            );
-          }
-        }
+        final area = material.Offset.zero & size;
+        paint.shader = ui.Gradient.linear(
+          area.topLeft,
+          reverse ? area.topRight : area.bottomLeft,
+          [
+            for (var hue = 0; hue <= 360; hue += 60)
+              material.HSVColor.fromAHSV(
+                1,
+                hue.toDouble(),
+                color.saturation,
+                color.value,
+              ).toColor(),
+          ],
+          [for (var hue = 0; hue <= 360; hue += 60) hue / 360],
+        );
+        canvas.drawRect(area, paint);
         break;
       case _HSVSliderType.alpha:
         final opaque = material.Color.fromARGB(
@@ -1835,25 +1820,40 @@ class _HSLColorSliderPainter extends material.CustomPainter {
 
   @override
   void paint(material.Canvas canvas, material.Size size) {
-    final paint = material.Paint()
-      ..isAntiAlias = false
-      ..style = material.PaintingStyle.fill;
-    final width = size.width / 100;
-    final height = size.height / 100;
-    for (var i = 0; i < 100; i++) {
-      for (var j = 0; j < 100; j++) {
-        paint.color = material.HSLColor.fromAHSL(
+    final area = material.Offset.zero & size;
+    final paint = material.Paint()..isAntiAlias = false;
+    canvas.drawRect(
+      area,
+      paint
+        ..shader = ui.Gradient.linear(area.topLeft, area.topRight, [
+          material.Colors.black,
+          material.HSLColor.fromAHSL(1, color.hue, 1, 0.5).toColor(),
+          material.Colors.white,
+        ], const [
+          0,
+          0.5,
           1,
-          color.hue,
-          j / 100,
-          i / 100,
-        ).toColor();
-        canvas.drawRect(
-          material.Rect.fromLTWH(i * width, j * height, width, height),
-          paint,
-        );
-      }
-    }
+        ]),
+    );
+    canvas.saveLayer(area, material.Paint());
+    canvas.drawRect(
+      area,
+      paint
+        ..shader = ui.Gradient.linear(area.topLeft, area.topRight, const [
+          material.Colors.black,
+          material.Colors.white,
+        ]),
+    );
+    canvas.drawRect(
+      area,
+      paint
+        ..blendMode = material.BlendMode.dstIn
+        ..shader = ui.Gradient.linear(area.topLeft, area.bottomLeft, const [
+          material.Color(0xFF000000),
+          material.Color(0x00000000),
+        ]),
+    );
+    canvas.restore();
   }
 
   @override
@@ -1958,7 +1958,7 @@ material.TextStyle _monoTextStyle(
       _textStyle(
         context,
         style,
-      ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+      ).copyWith(fontFeatures: const [ui.FontFeature.tabularFigures()]);
 }
 
 material.Color? _tryParseHex(String value) {
