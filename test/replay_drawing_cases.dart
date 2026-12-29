@@ -355,6 +355,30 @@ void main() {
       await tester.pump();
     }
 
+    testWidgets('a paused replay draws no frames, and plays on when asked',
+        (tester) async {
+      await openReplay(tester);
+      final playback = canvas(tester).playback..pause();
+      await tester.pumpAndSettle();
+      expect(tester.binding.hasScheduledFrame, isFalse);
+
+      final paused = playback.timeMs;
+      playback.play();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(playback.timeMs, paused + 100);
+
+      playback.pause();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      playback.play();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(playback.timeMs, paused + 200);
+      playback.pause();
+      await tester.pumpAndSettle();
+    });
+
     testWidgets(
         "The editor's Draw key (Q) and the pen button take the pen out and "
         'pause; Esc and Q put it away', (tester) async {
