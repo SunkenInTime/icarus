@@ -350,7 +350,10 @@ async function serve() {
     return {
       clean: end !== undefined && end.endsWith(" CLEAN"),
       lines: [
-        ...lines().filter((line) => / (FAIL|FLUTTER-ERROR|MISPLACED) /.test(line)),
+        // REPORT ERROR doesn't fail a run, but the app usually shows it.
+        ...lines()
+          .filter((line) => / (FAIL|FLUTTER-ERROR|MISPLACED|REPORT ERROR) /.test(line))
+          .map((line) => line.slice(0, 600)),
         ...(problem === null ? [end] : [problem, ...(timedOut ? lines().slice(-6) : [appWords(app.output)])]),
       ],
       shots: fs.readdirSync(out).filter((name) => name.endsWith(".png")).map((name) => path.join(out, name)),
