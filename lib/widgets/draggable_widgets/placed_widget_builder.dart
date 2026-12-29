@@ -120,8 +120,8 @@ class _PlacedWidgetBuilderState extends ConsumerState<PlacedWidgetBuilder> {
   @override
   Widget build(BuildContext context) {
     final coordinateSystem = CoordinateSystem.instance;
-    final (mapScale, isAttack) = ref.watch(mapProvider.select(
-        (map) => (Maps.mapScale[map.currentMap] ?? 1.0, map.isAttack)));
+    final (mapScale, isAttack) = ref.watch(mapProvider
+        .select((map) => (Maps.mapScale[map.currentMap] ?? 1.0, map.isAttack)));
 
     final strategySettings = ref.watch(strategySettingsProvider);
     final agentSize = strategySettings.agentSize;
@@ -134,12 +134,15 @@ class _PlacedWidgetBuilderState extends ConsumerState<PlacedWidgetBuilder> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final interactionState = ref.watch(interactionStateProvider);
         return DragTarget<DraggableData>(
           builder: (context, candidateData, rejectedData) {
             return RepaintBoundary(
-              child: IgnorePointer(
-                ignoring: !interactionState.itemsInReach,
+              child: Consumer(
+                builder: (context, ref, child) => IgnorePointer(
+                  ignoring: !ref.watch(interactionStateProvider
+                      .select((state) => state.itemsInReach)),
+                  child: child,
+                ),
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
@@ -912,8 +915,8 @@ class _ViewConeUtilityList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final utilities =
         ref.watch(utilityProvider).where(PageLayering.isViewConeUtility);
-    final (mapScale, isAttack) = ref.watch(mapProvider.select(
-        (map) => (Maps.mapScale[map.currentMap] ?? 1.0, map.isAttack)));
+    final (mapScale, isAttack) = ref.watch(mapProvider
+        .select((map) => (Maps.mapScale[map.currentMap] ?? 1.0, map.isAttack)));
     final settings = ref.watch(strategySettingsProvider);
 
     return Stack(

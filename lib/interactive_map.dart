@@ -184,9 +184,12 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
       ),
     );
     final viewOnly = ref.watch(isViewOnlyStrategyProvider);
+    final isLineUpMode = ref.watch(
+      interactionStateProvider.select((state) => state.isLineUpMode),
+    );
     final showCaptionMarkers = !transitionPresentation.hideView &&
         !transitionPresentation.active &&
-        !ref.watch(interactionStateProvider).isLineUpMode &&
+        !isLineUpMode &&
         ref.watch(
           appPreferencesProvider.select((p) => p.showCaptions),
         );
@@ -317,19 +320,22 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                       Positioned.fill(
                         child: viewport(
                           child: EditorCanvasRegion(
-                            child: CanvasSelectionLayer(
-                              view: () => Rect.fromPoints(
-                                controller.toScene(Offset.zero),
-                                controller.toScene(
-                                  viewportSize.bottomRight(Offset.zero),
+                            child: Consumer(
+                              builder: (context, ref, child) =>
+                                  CanvasSelectionLayer(
+                                view: () => Rect.fromPoints(
+                                  controller.toScene(Offset.zero),
+                                  controller.toScene(
+                                    viewportSize.bottomRight(Offset.zero),
+                                  ),
                                 ),
+                                enabled: widget.touch == null &&
+                                    canEditPages &&
+                                    !transitionPresentation.active &&
+                                    !ref.watch(interactionStateProvider.select(
+                                        (state) => state.takesCanvasDrags)),
+                                child: child!,
                               ),
-                              enabled: widget.touch == null &&
-                                  canEditPages &&
-                                  !transitionPresentation.active &&
-                                  !ref
-                                      .watch(interactionStateProvider)
-                                      .takesCanvasDrags,
                               child: MapFloor(
                                 map: ref.watch(mapProvider).currentMap,
                                 isAttack: isAttack,
@@ -422,12 +428,7 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                                               .viewConeOpacity,
                                                     ),
                                                   ) *
-                                                  (ref
-                                                          .watch(
-                                                              interactionStateProvider)
-                                                          .isLineUpMode
-                                                      ? 0.2
-                                                      : 1.0),
+                                                  (isLineUpMode ? 0.2 : 1.0),
                                               child: Stack(
                                                 children: [
                                                   Positioned(
@@ -522,12 +523,8 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                           child: transitionPresentation.hideView
                                               ? SizedBox.shrink()
                                               : Opacity(
-                                                  opacity: ref
-                                                          .watch(
-                                                              interactionStateProvider)
-                                                          .isLineUpMode
-                                                      ? 0.2
-                                                      : 1.0,
+                                                  opacity:
+                                                      isLineUpMode ? 0.2 : 1.0,
                                                   child: ConeCoverageScope(
                                                       coverage: _cones,
                                                       child:
@@ -582,12 +579,8 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                             final transitionOpacity = ref.watch(
                                               drawingsTransitionOpacityProvider,
                                             );
-                                            final lineUpOpacity = ref
-                                                    .watch(
-                                                        interactionStateProvider)
-                                                    .isLineUpMode
-                                                ? 0.2
-                                                : 1.0;
+                                            final lineUpOpacity =
+                                                isLineUpMode ? 0.2 : 1.0;
                                             return IgnorePointer(
                                               key: const ValueKey(
                                                 'strategy-canvas-drawing-editor',
@@ -607,16 +600,20 @@ class _InteractiveMapState extends ConsumerState<InteractiveMap>
                                           },
                                         ),
                                       ),
-                                      if (ref.watch(interactionStateProvider) ==
-                                          InteractionState.lineUpPlacing)
+                                      if (ref.watch(interactionStateProvider
+                                          .select((state) =>
+                                              state ==
+                                              InteractionState.lineUpPlacing)))
                                         Positioned.fill(
                                           child: IgnorePointer(
                                             ignoring: !canEditPages,
                                             child: const LineupPositionWidget(),
                                           ),
                                         ),
-                                      if (ref.watch(interactionStateProvider) ==
-                                          InteractionState.lineUpEditing)
+                                      if (ref.watch(interactionStateProvider
+                                          .select((state) =>
+                                              state ==
+                                              InteractionState.lineUpEditing)))
                                         Positioned.fill(
                                           child: IgnorePointer(
                                             ignoring: !canEditPages,
