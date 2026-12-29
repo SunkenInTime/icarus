@@ -146,10 +146,6 @@ class _PlacedWidgetBuilderState extends ConsumerState<PlacedWidgetBuilder> {
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    // Align(
-                    //   alignment: Alignment.topRight,
-                    //   child: const DeleteArea(),
-                    // ),
                     // A viewer can't touch what is placed, but lineups stay
                     // live: opening one is how its media is seen.
                     Positioned.fill(
