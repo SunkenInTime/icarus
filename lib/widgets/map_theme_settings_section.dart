@@ -29,7 +29,7 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 class MapThemeSettingsSection extends ConsumerWidget {
   const MapThemeSettingsSection({super.key});
 
-  /// Narrower than this, the actions wrap below the title.
+  /// Narrower than this at normal text size, the actions wrap below the title.
   static const double _actionsBesideTitleWidth = 600;
 
   @override
@@ -53,7 +53,8 @@ class MapThemeSettingsSection extends ConsumerWidget {
         customCount < MapThemeProfilesProvider.customProfilesSoftCap;
 
     return LayoutBuilder(builder: (context, constraints) {
-      final beside = constraints.maxWidth >= _actionsBesideTitleWidth;
+      final beside = constraints.maxWidth >=
+          MediaQuery.textScalerOf(context).scale(_actionsBesideTitleWidth);
       final actions = [
         if (overridePalette != null)
           _SectionAction(
