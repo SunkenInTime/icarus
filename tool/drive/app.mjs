@@ -300,7 +300,8 @@ async function inspect(args) {
   if (screen.closes) say(`         tap ${screen.closes} closes it`);
   if (screen.focus) say(`focus    ${quoted(screen.focus)}`);
   say(`sync     ${sync.status}  queued ${sync.queued}  attention ${sync.attention}  media ${sync.media}  session ${sync.session}  store ${sync.store}${sync.unsaved ? "  unsaved" : ""}`);
-  if (`${sync.unknown}` === "status" && screen.route !== "editor") say("         nothing on this screen has used the sync status yet, which is normal");
+  if (sync.why) say(`         ${sync.why}`);
+  else if (`${sync.unknown}` === "status" && screen.route !== "editor") say("         nothing on this screen has used the sync status yet, which is normal");
   else if (sync.unknown.length > 0) say(`         could not read: ${sync.unknown.join(", ")}`);
   if (tool) say(`tool     ${tool}`);
   if (selection.length > 0) say(`selected ${selection.map(quoted).join("  ")}`);

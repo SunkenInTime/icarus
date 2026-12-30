@@ -159,9 +159,13 @@ List<PlacedWidget> _placedItems() {
   ];
 }
 
+const _whySyncMayBeOld = 'an error at sign-in can leave the status as it was; '
+    'it is right again once the queue changes or the app restarts';
+
 bool _settled() {
   final c = appProviderContainer;
-  return c.read(cloudMediaUploadQueueProvider).jobs.isEmpty &&
+  return !_syncMayBeOld &&
+      c.read(cloudMediaUploadQueueProvider).jobs.isEmpty &&
       c.read(cloudSyncStatusProvider) == CloudSyncStatus.synced;
 }
 
@@ -278,7 +282,9 @@ String _probe() {
       for (final job in c.read(cloudMediaUploadQueueProvider).jobs)
         '${job.assetPublicId}:${_jobPhase(job)}',
     ],
-    'syncStatus': c.read(cloudSyncStatusProvider).name,
+    'syncStatus': _syncMayBeOld
+        ? 'unknown: $_whySyncMayBeOld'
+        : c.read(cloudSyncStatusProvider).name,
     'unsaved': c.read(strategySaveStateProvider).unsaved,
     'canLeave': c.read(strategySaveStateProvider).canLeaveSafely,
     'deletedPage': c.read(strategyPageSessionProvider).deletedPage?.name,

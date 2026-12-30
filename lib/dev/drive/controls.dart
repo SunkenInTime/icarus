@@ -943,6 +943,7 @@ Map<String, Object?> _inspect({bool texts = false}) {
     ),
     'unsaved': fact('unsaved', () => made(strategySaveStateProvider)?.unsaved),
   };
+  if (_syncMayBeOld && !unknown.contains('status')) unknown.add('status');
   if (unknown.isNotEmpty) sync['status'] = 'unknown';
   final selected = {
     for (final item in made(canvasSelectionProvider) ?? <SelectedItem>{})
@@ -991,7 +992,11 @@ Map<String, Object?> _inspect({bool texts = false}) {
           .firstOrNull
           ?.name,
     },
-    'sync': {...sync, 'unknown': unknown},
+    'sync': {
+      ...sync,
+      'unknown': unknown,
+      if (_syncMayBeOld) 'why': _whySyncMayBeOld,
+    },
     'tool': open ? made(interactionStateProvider)?.name : null,
     'selection': [
       for (final item in screen.items)

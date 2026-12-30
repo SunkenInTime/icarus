@@ -309,6 +309,23 @@ String _lines(String text, int count, String joiner) =>
 var _reports = 0;
 final _reportsSeen = <String, int>{};
 
+/// Set by an error debug builds can log at sign-in. The sync status then keeps
+/// what it said until the queue next changes.
+var _syncMayBeOld = false;
+
+void _noteOldSync(ProviderContainer c, DebugLogEntry entry) {
+  if (_syncMayBeOld ||
+      !'${entry.errorText}'.contains('_debugCurrentlyBuildingElement')) {
+    return;
+  }
+  _syncMayBeOld = true;
+  late final ProviderSubscription<Object?> queue;
+  queue = c.listen<Object?>(strategyOpQueueProvider, (_, __) {
+    _syncMayBeOld = false;
+    queue.close();
+  });
+}
+
 void _logReports(ProviderContainer c) {
   void take(List<DebugLogEntry> entries) {
     final before = _reports;
@@ -321,6 +338,7 @@ void _logReports(ProviderContainer c) {
       _reportsSeen[key] = entry.repeatCount;
       _reports += entry.repeatCount - seen;
       if (seen > 0) continue;
+      _noteOldSync(c, entry);
       _log(
         'REPORT ${entry.levelLabel} ${entry.source ?? '-'}: ${entry.message}'
         '${entry.errorText == null ? '' : ' (${entry.errorText})'}'
