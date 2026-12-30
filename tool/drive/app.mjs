@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { makeFilm, present } from "./pictures.mjs";
+import { makeFilm, onlyLooked, present } from "./pictures.mjs";
 import { breaks } from "./live_session.mjs";
 import { ask, down, repo, sessions, start } from "./local.mjs";
 
@@ -179,6 +179,7 @@ async function replay(args) {
   else say(`CLEAN, and equal to the server's copy: ${verdicts.map(({ name, left }) => `${quoted(name)}${left ? ` (${left})` : ""}`).join(", ")}`);
   if (now.why) say(`  ${now.why}: ${now.recording}`);
   for (const words of wrong) say(`  ${words}`);
+  if (now.idle) say(`  ${onlyLooked(now.idle)}`);
   tellEach(now.errors.untold, (error) => `  ${breaks(error) ? "error" : "message"} `);
   const count = (n, one, many) => (n === 0 ? `no ${many}` : n === 1 ? `1 ${one}` : `${n} ${many}`);
   say(`  ${played} of ${steps} steps from a new account, ${count(seen.setup, "set-up step", "set-up steps")}, ${count(seen.jump, "jump", "jumps")}`);
@@ -204,14 +205,14 @@ async function replay(args) {
 
 /// Makes the pictures for a pull request, and says where they are. Whatever
 /// goes wrong here, the verdict stands.
-function tellPictures({ shots, withMain, filmed, out, start, opened, recording, why }, clean) {
+function tellPictures({ shots, withMain, filmed, out, start, opened, recording, why, idle }, clean) {
   const film = filmed ? makeFilm(filmed, out) : null;
   if (shots.length === 0) say("  no pictures: no step is a look");
   else if (withMain.problem) say(`  no before and after: ${withMain.problem}`);
   else if (!withMain.edited) say("  no before and after: the code is still main's");
   else {
     try {
-      const { sheets, same, alone, markdown } = present({ out, looks: shots, film: film?.file, verdict: clean ? "CLEAN" : "PROBLEMS", start, opened, recording, why });
+      const { sheets, same, alone, markdown } = present({ out, looks: shots, film: film?.file, verdict: clean ? "CLEAN" : "PROBLEMS", start, opened, recording, why, idle });
       say("pictures for the pull request:");
       for (const { file, pairs } of sheets) {
         say(`  changed    ${pairs.map(({ name }) => name).join(", ")}: ${file}`);

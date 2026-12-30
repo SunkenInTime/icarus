@@ -42,18 +42,21 @@ proof. When the change touches a strategy, open it in one of the steps: the line
 then ends `equal to the server's copy: 'Full board'`.
 
 Each look that changed is put next to its before picture, cropped to the change,
-all in one picture as long as it stays readable. Open it and look at them. A line below one names a message or tooltip that
-only one side has: decide whether that is your edit. `evidence.md` has it all as
-Markdown, with paths on this machine. Nothing is uploaded, because that publishes
-it. `replay --film` also makes a short film of the steps, for a change that
-moves.
+all in one picture as long as that stays readable. Open it and look at it. A line
+below names a message or tooltip that only one side has: decide whether that is
+your edit. `evidence.md` has it all as Markdown, with paths on this machine.
+Nothing is uploaded, because that publishes it. `replay --film` also makes a short
+film of the steps, for a change that moves.
 
 **The next task** needs no reset. After a replay the app opens again behind you,
 with a new library and nothing recorded. As long as you do nothing there,
-`replay` plays the last recording again, and says so. When your files are back at main's code before you
-have done anything there, the app starts again with them by itself, and the next
-command says so: so go to the new branch first, then `look`. The replay prints
-how to see the library as it left it. Finish with `tool/drive/app down`.
+`replay` plays the last recording again, and says so. Once you take a step, even
+one more `look`, it plays only what you took since.
+
+When your files are back at main's code before you have done anything there, the
+app starts again with them by itself, and the next command says so: so go to the
+new branch first, then `look`. The replay prints how to see the library as it left
+it. Finish with `tool/drive/app down`.
 
 **To explore,** or when the old code can't do the steps yet, load your edits into
 the open app. The screen stays as it is, and a look takes a second:
@@ -118,6 +121,14 @@ over with `up --fresh`, before you edit.
   like that skip the screen, so `replay` counts them as set-up.
 - **Someone has to look at the pictures.** CLEAN means nothing the driver
   checks went wrong. A label cut off to three pixels is CLEAN too.
+- **It proves nothing about a short animation.** This is a debug build, and it
+  can jump over one: the editor's 150 ms fade is drawn in a single frame here,
+  so neither a picture nor a film shows what happens in it. Look at such a change
+  in a release build.
+- **The library looks used:** twelve folders, some inside another, two dozen
+  strategies on eight maps, names that don't fit, and "Every round of the final"
+  with 14 pages. Menus and lists that have to scroll or open the other way do so
+  here. For an empty library, sign in as someone new: `up --as NAME`.
 
 It has no live presence and one app at a time. For two people at once, web,
 or a final check on Windows, use the runs below.
@@ -130,6 +141,11 @@ plays a script on the same server, in seconds once the app is up. Without
 SCRIPT it signs in, opens a strategy and takes a shot of each. It doesn't run
 while a live session is open. Commit a script only when `acceptance.json` will
 run it nightly.
+
+It is the better choice when you already have one and need no before pictures: a
+single pass through the editor takes it about a second less than a replay, which
+moves the mouse for real. For anything else the live session is quicker, most of
+all for a second look or the next task.
 
 ## Every other run
 
