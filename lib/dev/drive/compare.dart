@@ -11,11 +11,13 @@ Future<Map<String, Object?>> _changeSince(
   ui.Image now,
   List<List<Object?>> ages,
 ) async {
+  ui.Image? was;
   try {
     final codec = await ui.instantiateImageCodec(
       await File(before['path'] as String).readAsBytes(),
     );
-    final was = (await codec.getNextFrame()).image;
+    was = (await codec.getNextFrame()).image;
+    codec.dispose();
     if (was.width != now.width || was.height != now.height) {
       return {'was': '${was.width}x${was.height}'};
     }
@@ -45,6 +47,8 @@ Future<Map<String, Object?>> _changeSince(
     };
   } catch (error) {
     return {'problem': _lines('$error', 1, '')};
+  } finally {
+    was?.dispose();
   }
 }
 
