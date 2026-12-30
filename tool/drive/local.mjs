@@ -14,6 +14,7 @@ import { makeIssuer, makeProject, mintToken } from "../convex_cost/lib/local_aut
 import { followFlutter, partly } from "./flutter_machine.mjs";
 import { flutterCommand } from "./flutter_sdk.mjs";
 import { liveSession } from "./live_session.mjs";
+import { comparedWithMain } from "./pictures.mjs";
 import { nativeBuild, nativeSources } from "./native_build.mjs";
 
 const usage = `
@@ -229,6 +230,8 @@ async function serve() {
   let busy = null;
   let lastUse = Date.now();
   let deployed = "";
+  // Whether what the server runs is another code than main's.
+  let serverDiffers = false;
   let lastRun = null;
 
   function launch(program, args, options = {}) {
@@ -271,7 +274,11 @@ async function serve() {
   function deployIfChanged() {
     const now = fingerprint(path.join(repo, "convex"));
     if (now === deployed) return false;
+    // Asked before and after the files are copied: one can be saved just then.
+    const differs = () => comparedWithMain(repo).changed?.some((name) => name.startsWith("convex/")) ?? true;
+    const before = differs();
     makeProject({ repoDir: repo, workDir: project, issuer });
+    serverDiffers = before || differs();
     deploy({ url: backend.url, adminKey: backend.adminKey, projectDir: project });
     deployed = now;
     return true;
@@ -536,15 +543,18 @@ async function serve() {
   let copies = 1;
   let spare = null;
   function freshCopy(account) {
-    const copy = account === "player" && spare !== null ? spare : makeCopy(account);
-    if (copy === spare) spare = null;
-    return copy;
+    const ready = account === "player" ? spare : null;
+    // An account that other server code made would hide what this code does. What
+    // is put in it can't have changed: that is this launcher's own code.
+    if (ready !== null) spare = null;
+    return ready?.server === fingerprint(path.join(repo, "convex")) ? ready : makeCopy(account);
   }
 
-  /// Fills the next new account while nobody waits for it.
+  /// Fills the next new account while nobody waits for it, with the server as it
+  /// is: edits get there only when somebody asks for something.
   function prepareCopy() {
-    if (spare !== null) return;
-    const made = (spare = makeCopy("player"));
+    if (spare !== null || fingerprint(path.join(repo, "convex")) !== deployed) return;
+    const made = (spare = { ...makeCopy("player"), server: deployed });
     made.filled.catch(() => spare === made && (spare = null));
   }
 
@@ -568,7 +578,7 @@ async function serve() {
     return found.map((file) => [fs.statSync(file).mtimeMs, file]).sort(([a], [b]) => b - a)[0]?.[1] ?? null;
   }
 
-  const live = liveSession({ repo, scratch, load, markMissed, builtFrom, deploy: () => deployIfChanged(), newRun, settingsFor, firstUse, freshCopy, newestRecording, prepareCopy, keepDevice, keptFrom: () => returning?.code ?? null, app: () => app, words: () => appWords(app.output) });
+  const live = liveSession({ repo, scratch, load, markMissed, builtFrom, deploy: () => deployIfChanged(), serverDiffers: () => serverDiffers, newRun, settingsFor, firstUse, freshCopy, newestRecording, prepareCopy, keepDevice, keptFrom: () => returning?.code ?? null, app: () => app, words: () => appWords(app.output) });
 
   async function play({ script, account, keep, timeout }) {
     const begun = Date.now();

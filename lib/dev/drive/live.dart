@@ -209,6 +209,7 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
     }
   }
   if (request['opening'] case final List<dynamic> steps) {
+    _saidAtOpening.clear();
     failed = await _openWith(steps.cast());
   }
   if (settles) await _settle(const Duration(seconds: 2));
@@ -227,6 +228,7 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
     },
     'ended': ended,
     'notes': [..._notes],
+    if (request['opening'] != null) 'said': [..._saidAtOpening],
     if (request['steps'] == true) 'steps': [..._stepHandlers.keys],
     'size': [size.width.round(), size.height.round()],
     if (_look case final look?) 'look': look,
@@ -237,13 +239,45 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
   };
 }
 
+/// As before the first step that uses the mouse: it is over nothing. Nobody else
+/// gets to do this, because the next press would arrive without a way there.
+Future<void> _takeMouseAway() async {
+  if (_mouseAt case final at?) {
+    GestureBinding.instance.handlePointerEvent(
+      PointerRemovedEvent(kind: PointerDeviceKind.mouse, position: at),
+    );
+    _mouseAt = null;
+  }
+  await _frames(2);
+}
+
+/// What the app said while it opened. It would be in the first picture, so that
+/// waits until it is gone, and the answer tells it.
+final _saidAtOpening = <String>{};
+
+Future<void> _untilNoToast(Duration longest) async {
+  final waited = Stopwatch()..start();
+  while (waited.elapsed < longest &&
+      _countOf((w) => '${w.runtimeType}' == 'ToastHolderWidget') > 0) {
+    _saidAtOpening.addAll(_readScreen().messages);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+  }
+}
+
 /// Takes the launcher's own [steps] to where the work begins, all in one
 /// request. It isn't a step, so nothing anybody records can hide in it. Answers
 /// what went wrong, or null.
 Future<String?> _openWith(List<Map<String, dynamic>> steps) async {
   for (final step in steps) {
     try {
-      await _run(step);
+      switch (step.keys.first) {
+        case 'mouseAway':
+          await _takeMouseAway();
+        case 'untilNoToast':
+          await _untilNoToast(Duration(seconds: step['untilNoToast'] as int));
+        default:
+          await _run(step);
+      }
       _log('ok opening ${jsonEncode(step)}');
     } catch (error) {
       _log('${step['optional'] == true ? 'SKIP' : 'FAIL'} opening '

@@ -28,16 +28,6 @@ final Map<String, _StepHandler> _inputSteps = {
       markAtRelease: step['mark'] as String?,
     );
   },
-  // As before the first step that uses the mouse: it is over nothing.
-  'mouseAway': (c, step, value, nth) async {
-    if (_mouseAt case final at?) {
-      GestureBinding.instance.handlePointerEvent(
-        PointerRemovedEvent(kind: PointerDeviceKind.mouse, position: at),
-      );
-      _mouseAt = null;
-    }
-    await _frames(2);
-  },
   'tapIcon': (c, step, value, nth) async {
     final icon = _icons[value as String]!;
     await _tap(clickableCenterOf(
