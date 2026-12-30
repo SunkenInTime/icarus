@@ -611,7 +611,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     }
     // Someone who looks once more after a replay, and replays again, would take
     // CLEAN for the whole task.
-    const idle = !asked.steps.some(acts) && worked !== null && worked !== recording ? { before: worked, looks: asked.steps.some((entry) => "look" in entry) } : null;
+    const idle = !asked.steps.some(acts) && worked !== null && worked !== recording ? worked : null;
     if (asked.steps.some(acts)) worked = recording;
     if (app() !== null && !app().exited) {
       const rebuild = changed(app().builtFrom, builtFrom());

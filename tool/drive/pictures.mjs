@@ -50,8 +50,7 @@ export function present({ out, looks, film, verdict, start, opened, recording, w
 
 /// What a recording in which nobody did anything proves, and where the one before
 /// it is.
-export const onlyLooked = ({ before, looks }) =>
-  `${looks ? "This recording only looks, so it proves nothing about what you did before" : "This recording has no steps"}. To play the one before it: tool/drive/app replay ${before}`;
+export const onlyLooked = (before) => `This recording does nothing in the app, so it proves nothing about what you did before. To play the one before it: tool/drive/app replay ${before}`;
 
 /// Makes the GIF of what was [filmed] in [out]. Answers { file } or { problem }.
 export function makeFilm(filmed, out) {
