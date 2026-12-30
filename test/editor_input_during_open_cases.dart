@@ -417,14 +417,13 @@ void main() {
       addTearDown(() => folder.deleteSync(recursive: true));
       final file = File('${folder.path}/smokes.png')
         ..writeAsBytesSync(const [137, 80, 78, 71, 13, 10, 26, 10]);
-      await tester.runAsync(() async {
-        target.onDragDone!(DropDoneDetails(
-          files: [DropItemFile(file.path)],
-          localPosition: const Offset(200, 200),
-          globalPosition: const Offset(200, 200),
-        ));
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-      });
+      final imported =
+          target.onDragDone! as Future<void> Function(DropDoneDetails);
+      await tester.runAsync(() => imported(DropDoneDetails(
+            files: [DropItemFile(file.path)],
+            localPosition: const Offset(200, 200),
+            globalPosition: const Offset(200, 200),
+          )));
       await tester.pump();
     }
 
