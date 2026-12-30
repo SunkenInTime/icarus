@@ -32,10 +32,10 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
   String? failed;
   String? skipped;
   if (request['step'] case final Map<String, dynamic> step) {
+    _notes.clear();
     failed = _refusal(step);
     if (failed == null) {
       final from = _entries.length;
-      _notes.clear();
       await _take(step);
       failed = _said('FAIL', step, from);
       skipped = _said('SKIP', step, from);
