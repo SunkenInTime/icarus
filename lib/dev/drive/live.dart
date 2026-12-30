@@ -125,11 +125,21 @@ Map<String, Object?>? _lookNow() {
 }
 
 /// Waits until what passes is as it was in [before], for as long as a message
-/// stays.
-Future<void> _waitUntilPassed(List<String> before) async {
+/// stays. One that isn't among what was [seen] then is new, so it isn't waited
+/// out: the picture is there to show it.
+Future<void> _waitUntilPassed(List<String> before, Set<String> seen) async {
   final waited = Stopwatch()..start();
+  final added = Stopwatch();
   while (waited.elapsed < const Duration(seconds: 4) &&
-      !listEquals(_passing(), before)) {
+      added.elapsed < const Duration(seconds: 1)) {
+    final now = _passing();
+    if (listEquals(now, before)) break;
+    if (now.any((one) =>
+        RegExp('^the (message|tooltip)').hasMatch(one) &&
+        !before.contains(one) &&
+        !seen.contains(one))) {
+      added.start();
+    }
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
   await _settle(const Duration(seconds: 2));
@@ -178,8 +188,9 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
         _notes.add('this step jumps the mouse; tap, hover and drag move it as '
             'a hand does');
       }
-      if (request['passing'] case final List<dynamic> before) {
-        await _waitUntilPassed(before.cast<String>());
+      if (request
+          case {'passing': final List<dynamic> before, 'seen': final List seen}) {
+        await _waitUntilPassed(before.cast<String>(), {...seen.cast<String>()});
       }
       _looking = request['look'] == true;
       try {

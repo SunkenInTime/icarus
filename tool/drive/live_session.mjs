@@ -82,7 +82,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       { keep: false },
     );
     if (problem !== null) return { problem: `${problem}\n${words()}`, next: "fix it, then tool/drive/app up" };
-    live = { ...run, old: stillAs(loaded, old), account, login, from, recording: null, taken: null, size: null, loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "start", doubts: [], restarts: 0, errors: [], told: 0, crash: null, broken: null, stuck: null, shots: 0, shotsTaken: [] };
+    live = { ...run, old: stillAs(loaded, old), account, login, from, recording: null, taken: null, size: null, loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "start", doubts: [], restarts: 0, errors: [], told: 0, crash: null, broken: null, stuck: null, shots: 0, shotsTaken: [], seen: new Set() };
     lap("restart");
     const opened = await open(size ?? [1600, 900], filled).catch((error) => ({ problem: `The app opened, but signing in failed: ${error.message}`, next: anew }));
     lap("sign-in");
@@ -314,6 +314,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     live.size = answer.size;
     const before = live.screen;
     live.screen = answer.inspect;
+    for (const words of [...(answer.inspect?.messages ?? []).map((message) => `the message "${message}"`), ...(answer.look?.passing ?? [])]) live.seen.add(words);
     return { failed: answer.failed, skipped: answer.skipped, look: answer.look, notes: answer.notes ?? [], shortcut: answer.shortcut, errors: [...(asked === null ? own : []), ...keep(answer.errors, said)], busy: answer.busy, changed: changes(before, answer.inspect) };
   }
 
@@ -394,7 +395,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     if (edits.length > 0) return { notBefore: `the app already ran code that differs from main when it was taken, in ${edits[0]}${edits.length > 1 ? ` and ${edits.length - 1} more` : ""}`, exploring: true };
     if (live.from !== "seed") return { notBefore: "the recording didn't begin with a new library, so what was done before it may show" };
     if (live.astray) return { notBefore: `a step before it failed or was skipped after something had changed, and isn't repeated: ${live.astray}` };
-    return { before: shot, of: base, after: madeOf(live.taken ?? []), ...look };
+    return { before: shot, of: base, after: madeOf(live.taken ?? []), ...look, seen: [...live.seen] };
   }
 
   /// The app stopped and nobody asked it to. During a step, the step says so.
@@ -504,7 +505,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const { of, ages: wasAges, passing: wasPassing, exploring } = entry;
     const moved = of !== undefined && of !== live.old.base;
     const before = moved ? undefined : entry.before;
-    const look = shot === null ? {} : { look: true, passing: before && wasPassing };
+    const look = shot === null ? {} : { look: true, passing: before && wasPassing, seen: entry.seen };
     const result = await step(shot === null ? entry : { shot }, wordsFor(entry), { ...blind, patience: 10, still: !waits, settle: false, compare: !waits, ...look });
     if (shot !== null && result.failed === null) {
       const notBefore = moved ? `it is of ${of.slice(0, 9)}, and this branch has a newer main in it now` : (entry.notBefore ?? "the recording doesn't say what code it was taken of");
