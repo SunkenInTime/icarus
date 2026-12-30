@@ -110,7 +110,8 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       { ...settingsFor({ ...run, account: login }), ICARUS_DRIVE_LIVE: "1" },
       { keep: false, signedIn: signedIn ? login : null },
     );
-    // The restart is on its way before this.
+    // The restart is on its way before this. A failure is told below.
+    loading.catch(() => {});
     await sleep(0);
     keys = stableKeys(atRestart);
     const { problem, native } = await loading;
