@@ -653,7 +653,10 @@ void _nameControls(_Screen screen) {
   for (final control in all) {
     final names = _namesOf(control, screen);
     control.name = names.firstWhere(
-      (name) => _matching(name, screen).length == 1,
+      (name) => switch (_matching(name, screen)) {
+        [final only] => identical(only, control),
+        _ => false,
+      },
       orElse: () {
         if (names.isEmpty) {
           return 'at:${control.at.dx.round()},${control.at.dy.round()}';
@@ -772,9 +775,6 @@ Offset _find(String name, {_Screen? on}) {
       return control.at;
     case [_, _, ...] && final several:
       throw StateError(_several(name, [for (final c in several) c.name]));
-  }
-  if (name.startsWith('key:')) {
-    return clickableCenterOf((w) => _hasKey(w, name.substring(4)), what: name);
   }
   if (_pick(name, screen, screen.covered) case [final control, ...]) {
     throw StateError(
