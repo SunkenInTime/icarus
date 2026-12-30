@@ -112,9 +112,11 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
         return { refused: `Flutter can't put this into a running app; it still runs the previous code\n${message}`, next: "tool/drive/app reload --restart" };
       }
       if (!restart) {
+        const now = dartSources();
+        keys = stableKeys(now);
         live.loaded = loaded;
         live.loadedBy = "reload";
-        live.doubts = [...reloadDoubts(live.atRestart, dartSources(), scratch), ...assetDoubts(loaded)];
+        live.doubts = [...reloadDoubts(live.atRestart, now, scratch), ...assetDoubts(loaded)];
         const { failed, busy } = await step(null, "reload");
         if (live.crash !== null) return { crash: live.crash };
         if (failed) return { problem: failed, next: anew };
@@ -244,6 +246,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     if ("error" in answer) return { problem: live.stuck ?? `The app didn't answer: ${answer.error}`, next: live.stuck ? anew : "tool/drive/app status" };
     keep([...answer.earlier, ...answer.errors], between);
     if (answer.inspect === null) return { problem: `The screen couldn't be read: ${live.errors.at(-1).text}`, next: "tool/drive/app look" };
+    live.screen = answer.inspect;
     const { v, ...screen } = answer.inspect;
     const untold = live.errors.length - live.told;
     return { v, code: { loadedBy: live.loadedBy, ...code() }, ...screen, errors: live.errors, untold };
@@ -311,9 +314,9 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     if (!("error" in answer)) keep([...answer.earlier, ...answer.errors], between);
   }
 
-  /// Remembers that someone was shown [errors], from an answer.
-  function shown(errors) {
-    if (live !== null && errors !== undefined) live.told = Math.max(live.told, errors.count ?? errors.length);
+  /// Remembers that someone was shown the first [count] errors.
+  function shown(count) {
+    if (live !== null) live.told = Math.max(live.told, count);
   }
 
   function status() {
