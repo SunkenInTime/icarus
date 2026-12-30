@@ -310,20 +310,33 @@ var _reports = 0;
 final _reportsSeen = <String, int>{};
 
 /// Set by an error debug builds can log at sign-in. The sync status then keeps
-/// what it said until the queue next changes.
+/// what it said until it is worked out again.
 var _syncMayBeOld = false;
 
 void _noteOldSync(ProviderContainer c, DebugLogEntry entry) {
-  if (_syncMayBeOld ||
-      !'${entry.errorText}'.contains('_debugCurrentlyBuildingElement')) {
-    return;
+  if ('${entry.errorText}'.contains('_debugCurrentlyBuildingElement')) {
+    _doubtSync(c);
   }
+}
+
+void _doubtSync(ProviderContainer c) {
+  if (_syncMayBeOld) return;
   _syncMayBeOld = true;
-  late final ProviderSubscription<Object?> queue;
-  queue = c.listen<Object?>(strategyOpQueueProvider, (_, __) {
+  final until = <ProviderSubscription<Object?>>[];
+  void settled(Object? _, Object? __) {
     _syncMayBeOld = false;
-    queue.close();
-  });
+    for (final one in until) {
+      one.close();
+    }
+  }
+
+  // Opening a strategy works it out from what is true then.
+  until
+    ..add(c.listen<Object?>(strategyOpQueueProvider, settled))
+    ..add(c.listen<Object?>(
+      strategySaveStateProvider.select((state) => state.storeOwned != null),
+      settled,
+    ));
 }
 
 void _logReports(ProviderContainer c) {
@@ -574,7 +587,6 @@ Future<PageTransitionState> _shot(String path) async {
   await _host.writeBytes(path, bytes!.buffer.asUint8List());
   return transition;
 }
-
 
 typedef _StepHandler = FutureOr<void> Function(
   ProviderContainer c,

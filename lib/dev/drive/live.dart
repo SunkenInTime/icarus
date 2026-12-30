@@ -102,6 +102,10 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
       if (request['still'] == true) await _settle(const Duration(seconds: 2));
       final from = _entries.length;
       _patience = Duration(seconds: (request['patience'] ?? 0) as int);
+      if (_shortcut(step) == 'jump' && step['path'] != 'jump') {
+        _notes.add('this step jumps the mouse; tap, hover and drag move it as '
+            'a hand does');
+      }
       await _take(step);
       failed = _said('FAIL', step, from);
       skipped = _said('SKIP', step, from);

@@ -140,7 +140,7 @@ Future<Offset> _goTo(String name, _Route route,
   var at = found;
   _noteTwins(name, before);
   if (secondary) _noteNoMenu(name, before);
-  if (route.touch) return at;
+  if (route.touch) return _clearOfTooltips(name);
   final set = _mouseAt;
   final way = set == null || route.way == _Way.jump
       ? const <Offset>[]
@@ -245,9 +245,22 @@ Future<void> _pressOnName(String name, _Route route,
   await _pressHere(secondary: secondary, times: times);
 }
 
-Future<void> _dragHere(Offset to) async {
+/// Drags what is under the mouse to [to]. With an [onto], where it lets go is
+/// looked up again first, because picking something up can move the rest.
+Future<void> _dragHere(Offset to, {String? onto}) async {
   final pointer = _pointer++;
   final binding = GestureBinding.instance;
+  Future<void> carry(Offset to) => _move(
+        _along([_mouseAt!, to]),
+        (at, by) => PointerMoveEvent(
+          timeStamp: _pointerClock.elapsed,
+          pointer: pointer,
+          kind: PointerDeviceKind.mouse,
+          buttons: kPrimaryMouseButton,
+          position: at,
+          delta: by,
+        ),
+      );
   binding.handlePointerEvent(
     PointerDownEvent(
       timeStamp: _pointerClock.elapsed,
@@ -257,30 +270,75 @@ Future<void> _dragHere(Offset to) async {
       position: _mouseAt!,
     ),
   );
+  var dropped = false;
   try {
     await _frames(2);
-    await _move(
-      _along([_mouseAt!, to]),
-      (at, by) => PointerMoveEvent(
-        timeStamp: _pointerClock.elapsed,
-        pointer: pointer,
-        kind: PointerDeviceKind.mouse,
-        buttons: kPrimaryMouseButton,
-        position: at,
-        delta: by,
-      ),
-    );
-    await Future<void>.delayed(const Duration(milliseconds: 200));
+    if (onto == null) {
+      await carry(to);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    } else {
+      // Picking it up can move everything else.
+      final way = to - _mouseAt!;
+      await carry(_mouseAt! + way * math.min(1, 24 / way.distance));
+      await _frames();
+      var (:at, :size) = _dropPlace(onto);
+      for (var tries = 0;; tries++) {
+        await carry(at);
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        final now = _dropPlace(onto).at;
+        // A row of a list steps aside for what is held over it.
+        final moved = now - at;
+        if (moved.dx.abs() <= size.width &&
+            moved.dy.abs() <= size.height * 1.2) {
+          break;
+        }
+        if (tries == 2) throw StateError('$onto keeps moving away');
+        at = now;
+      }
+    }
+    dropped = true;
+  } on StateError catch (error) {
+    throw StateError('nothing was dropped: ${error.message}');
   } finally {
+    // Letting go in the wrong place would still do something there.
     binding.handlePointerEvent(
-      PointerUpEvent(
-        timeStamp: _pointerClock.elapsed,
-        pointer: pointer,
-        kind: PointerDeviceKind.mouse,
-        position: _mouseAt!,
-      ),
+      dropped
+          ? PointerUpEvent(
+              timeStamp: _pointerClock.elapsed,
+              pointer: pointer,
+              kind: PointerDeviceKind.mouse,
+              position: _mouseAt!,
+            )
+          : PointerCancelEvent(
+              timeStamp: _pointerClock.elapsed,
+              pointer: pointer,
+              kind: PointerDeviceKind.mouse,
+              position: _mouseAt!,
+            ),
     );
   }
   await Future<void>.delayed(const Duration(milliseconds: 100));
   await _frames();
+}
+
+/// Where to let go over [name], and how big it is. While something is held, a
+/// list takes no presses, and what is held can cover the target, so it only has
+/// to be there.
+({Offset at, Size size}) _dropPlace(String name) {
+  final screen = _readScreen();
+  for (final item in screen.items) {
+    if (item.name != name) continue;
+    if (item.at case final at?) return (at: at, size: const Size(40, 40));
+  }
+  for (final control in [
+    ..._matching(name, screen),
+    ..._pick(name, screen, screen.covered),
+  ]) {
+    if (control.sight == _Sight.away) continue;
+    return (at: control.at, size: control.rect.size);
+  }
+  if (RegExp(r'^(at|map):').hasMatch(name)) {
+    return (at: _find(name, on: screen), size: Size.zero);
+  }
+  throw StateError('$name was there, and went away once something was held');
 }

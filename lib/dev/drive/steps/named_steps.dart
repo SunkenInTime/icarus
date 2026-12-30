@@ -17,10 +17,10 @@ final Map<String, _StepHandler> _namedSteps = {
   },
   'drag': (c, step, value, nth) async {
     final from = await _goTo(value as String, _routeOf(step));
+    final onto = step['to'] as String?;
     await _dragHere(
-      step['to'] == null
-          ? from + _point(step, 'by')
-          : (await _lookFor(step['to'] as String)).$2,
+      onto == null ? from + _point(step, 'by') : (await _lookFor(onto)).$2,
+      onto: onto,
     );
   },
   'scroll': (c, step, value, nth) async {
