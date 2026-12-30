@@ -22,10 +22,13 @@ do      Takes steps in order and stops at the first that fails or breaks
         something, and prints what changed. A STEP is one of:
           tap NAME | rtap NAME | dtap NAME | hover NAME
           drag NAME to NAME | drag NAME by X,Y | scroll NAME DY
-          type TEXT | key COMBO (ctrl+z, escape)
+          type TEXT | key COMBO (ctrl+z, escape, enter)
           wait shows NAME | wait gone NAME | wait still | wait synced
           wait editor | look [LABEL]
           a driver step in JSON, from the tables in lib/dev/drive/steps/
+        The mouse travels to NAME, sideways first, and what it crosses can
+        react. --straight and --via X,Y take another way, --touch presses
+        with a finger, and --jump skips the way: for setting up only.
         wait takes --for SECONDS, 10 without it. A toast is gone after 3
         seconds: wait for it in the same call as what caused it.
 look    Takes a shot and prints its path. Its name says OLD-CODE when you
@@ -108,7 +111,7 @@ async function room() {
 const quoted = (name) => (/^[\w@%+=:,./-]+$/.test(name) ? name : `'${name.replaceAll("'", `'\\''`)}'`);
 
 const held = { ctrl: "controlLeft", shift: "shiftLeft", alt: "altLeft" };
-const keyNames = { left: "arrowLeft", right: "arrowRight", esc: "escape" };
+const keyNames = { left: "arrowLeft", right: "arrowRight", up: "arrowUp", down: "arrowDown", esc: "escape", return: "enter" };
 
 function keyStep(combo) {
   const names = combo.split("+").map((key) => {
@@ -120,23 +123,46 @@ function keyStep(combo) {
   return names.length === 1 ? { key: names[0] } : { keyCombo: names };
 }
 
+const takesRoute = ["tap", "rtap", "dtap", "hover", "drag", "scroll"];
+
+/// Takes what [words] say about the mouse's way out of them. Null when it
+/// makes no sense.
+function routeOf(words) {
+  const route = {};
+  const via = words.indexOf("--via");
+  if (via >= 0) {
+    const [, point] = words.splice(via, 2);
+    if (!/^-?[\d.]+,-?[\d.]+$/.test(point ?? "")) return null;
+    route.via = point.split(",").map(Number);
+  }
+  for (const [flag, says] of [["--straight", { path: "straight" }], ["--jump", { path: "jump" }], ["--touch", { touch: true }]]) {
+    const at = words.indexOf(flag);
+    if (at < 0) continue;
+    words.splice(at, 1);
+    Object.assign(route, says);
+  }
+  return route;
+}
+
 /// Turns the words of one step into a driver step, or null.
 function stepOf([verb, ...words]) {
   let seconds = 10;
   const limit = words.indexOf("--for");
   if (verb === "wait" && limit >= 0) [, seconds] = words.splice(limit, 2).map(Number);
+  const route = takesRoute.includes(verb) ? routeOf(words) : {};
+  if (route === null) return null;
   const [first, second, third] = words;
   const one = words.length === 1;
   const point = /^(-?[\d.]+),(-?[\d.]+)$/.exec(third ?? "");
   if (verb?.startsWith("{") && words.length === 0) return JSON.parse(verb);
   if (verb === "look" && words.length < 2 && /^[\w-]*$/.test(first ?? "")) return { look: first ?? "" };
-  if (["tap", "rtap", "hover"].includes(verb) && one) return { [verb]: first };
-  if (verb === "dtap" && one) return { tap: first, times: 2 };
+  if (["tap", "rtap", "hover"].includes(verb) && one) return { [verb]: first, ...route };
+  if (verb === "dtap" && one) return { tap: first, times: 2, ...route };
   if (verb === "type" && one) return { type: first };
   if (verb === "key" && one) return keyStep(first);
-  if (verb === "scroll" && words.length === 2 && Number(second)) return { scroll: first, by: Number(second) };
-  if (verb === "drag" && words.length === 3 && second === "to") return { drag: first, to: third };
-  if (verb === "drag" && words.length === 3 && second === "by" && point) return { drag: first, by: [Number(point[1]), Number(point[2])] };
+  if (verb === "scroll" && words.length === 2 && Number(second)) return { scroll: first, by: Number(second), ...route };
+  if (verb === "drag" && words.length === 3 && second === "to") return { drag: first, to: third, ...route };
+  if (verb === "drag" && words.length === 3 && second === "by" && point) return { drag: first, by: [Number(point[1]), Number(point[2])], ...route };
   if (verb !== "wait" || !(seconds > 0)) return null;
   if (first === "shows" && words.length === 2) return { waitShows: second, seconds };
   if (first === "gone" && words.length === 2) return { waitGone: second, seconds };

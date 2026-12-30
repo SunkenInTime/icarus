@@ -179,6 +179,7 @@ export 'package:icarus/dev/drive/drive_guard.dart' show refuseUnsafeDriveBuild;
 
 part 'controls.dart';
 part 'live.dart';
+part 'pointer.dart';
 part 'steps/editor_steps.dart';
 part 'steps/expect_steps.dart';
 part 'steps/fakes.dart';
