@@ -77,8 +77,9 @@ function placeOf(file, lines, i) {
   const { top, line, member } = around(lines, i);
   const inside = /^(abstract |base |final |sealed |interface |mixin )*(class|mixin|extension|enum)\b/.test(top);
   const says = member.trim();
-  // A field with a value, whatever its type. A getter has none of its own.
-  const isValue = /^(?!.*\bget\b)[^=(]*\w\s*=(?![=>])/.test(says.replace(/Function\([^)]*\)/, ""));
+  // A name with a value, whatever its type. A getter has none of its own.
+  const holds = (line) => /^(?!.*\bget\b)[^=(]*\w\s*=(?![=>])/.test(line.replace(/Function\([^)]*\)/, ""));
+  const isValue = holds(says);
   const alive = /extends \w*State<|extends Render\w+|Notifier\b/.test(top);
   const isMember = inside && member !== "";
   const name = nameOf(isMember ? member : top);
@@ -90,7 +91,7 @@ function placeOf(file, lines, i) {
   };
   const once = (why, keeps = false) => ({ ...place, once: why, keeps });
   if (file.startsWith("lib/startup/") || (file === "lib/main.dart" && /^(Future<void>|void) main\(/.test(top))) return once("code that runs at startup");
-  if (!inside && /^(late |final |var )/.test(top)) return once(/Provider/.test(top) ? "a provider, made once" : "a value made once", true);
+  if (!inside && !/^(const|typedef)\b/.test(top) && (holds(top) || /^(late |final |var )/.test(top))) return once(/Provider/.test(top) ? "a provider, made once" : "a value made once", true);
   if (!inside) return place;
   if (/^static (?!const\b)/.test(says) && isValue) return once("a value made once", true);
   if (/\b(initState|didChangeDependencies)\(/.test(says)) return once("initState, already run");
