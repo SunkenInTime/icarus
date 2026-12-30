@@ -86,23 +86,27 @@ over with `up --fresh`, before you edit.
 
 ### Good to know
 
-- **A replay starts signed in,** with the welcome tour done, as a returning
-  player does. It goes through both when your edit touches a file that decides
-  how the app starts or stores things, or that reads who is signed in. If
-  something else you changed can matter there, add `--full-start`. The result
-  and `evidence.md` say which start it was. They also name any message the app
-  showed while it opened: no picture has it, because the first one waits for it
+- **CLEAN means nothing the driver checks went wrong** in what the steps did. A
+  label cut off to three pixels is CLEAN too, so someone has to look at the
+  pictures. It proves nothing about a short animation: this debug build draws the
+  editor's 150 ms fade in a single frame, so neither a picture nor a film shows
+  it. Look at such a change in a release build.
+- **"Unchanged" means to the pixel.** Only rounding is let through: fewer than 20
+  pixels that are one step of 255 off.
+- **A replay starts signed in,** with the welcome tour done. It goes through both
+  when your edit touches a file that decides how the app starts or stores things,
+  or that reads who is signed in. If something else you changed can matter there,
+  add `--full-start`. The result and `evidence.md` say which start it was, and
+  name any message the app showed while it opened: the first picture waits for it
   to go.
 - **Believe the warnings.** A picture named `OLD-CODE` or `DOUBTFUL` may not
   show all of your edit. After a reload, what had already run hasn't run again:
-  a provider's `build`, `initState`, the first value of a global, or a helper
-  those called. Neither does a function an open dialog is using: close it and
-  open it again. The check reads the source by its names and indents, so it
-  can't find everything, such as an import switched to another file or an edited
-  translation already copied: **only a restart or a replay is proof.** After a
-  plugin or native change, `reload` asks for a new build. For final proof of a
-  plugin change, delete `build/linux/x64/debug` first or use a new checkout,
-  because a build on top of an earlier one can keep the old plugin.
+  a provider's `build`, `initState`, the first value of a global. Neither does a
+  function an open dialog is using: close it and open it again. The check can't
+  find everything: **only a restart or a replay is proof.** After a plugin or
+  native change, `reload` asks for a new build. For final proof of a plugin
+  change, delete `build/linux/x64/debug` first or use a new checkout, because a
+  build on top of an earlier one can keep the old plugin.
 - **The mouse travels, so a menu can close on the way,** as it would for a
   player. When a control is gone on arrival, try `--straight` or `--via X,Y`.
   If no path works, a player can't reach it either: that is a bug. `--jump`
@@ -114,18 +118,11 @@ over with `up --fresh`, before you edit.
   enters the queues that sync watches. Wait for what the player would see, in
   the same `do` as the step that causes it: a message is gone after 3 seconds.
 - **`wait gone` means out of sight,** so something scrolled or moved away is
-  gone too. To prove a delete, keep its place on screen. Text under a panel
-  with a gradient or a picture behind it still counts as shown.
+  gone too. To prove a delete, keep its place on screen.
 - **Use the screen for what you are proving.** `do` also takes any script step
   as JSON, such as `'{"addAgent":"mine","agent":"jett","at":[400,400]}'`. Steps
   like that skip the screen, so `replay` counts them as set-up.
-- **Someone has to look at the pictures.** CLEAN means nothing the driver
-  checks went wrong. A label cut off to three pixels is CLEAN too.
-- **It proves nothing about a short animation.** This is a debug build, and it
-  can jump over one: the editor's 150 ms fade is drawn in a single frame here,
-  so neither a picture nor a film shows what happens in it. Look at such a change
-  in a release build.
-- **The library looks used:** twelve folders, some inside another, two dozen
+- **The library looks used:** 14 folders, two of them inside others, 29
   strategies on eight maps, names that don't fit, and "Every round of the final"
   with 14 pages. Menus and lists that have to scroll or open the other way do so
   here. For an empty library, sign in as someone new: `up --as NAME`.
@@ -143,9 +140,9 @@ while a live session is open. Commit a script only when `acceptance.json` will
 run it nightly.
 
 It is the better choice when you already have one and need no before pictures: a
-single pass through the editor takes it about a second less than a replay, which
-moves the mouse for real. For anything else the live session is quicker, most of
-all for a second look or the next task.
+single pass through the editor takes it about two seconds less than a replay,
+which moves the mouse for real. For anything else the live session is quicker,
+most of all for a second look or the next task.
 
 ## Every other run
 

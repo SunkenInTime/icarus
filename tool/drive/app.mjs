@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { makeFilm, onlyLooked, present } from "./pictures.mjs";
+import { makeFilm, notProven, onlyLooked, present } from "./pictures.mjs";
 import { breaks } from "./live_session.mjs";
 import { ask, down, repo, sessions, start } from "./local.mjs";
 
@@ -177,6 +177,7 @@ async function replay(args) {
   if (!clean) say("PROBLEMS");
   else if (verdicts.length === 0) say(`CLEAN, but no strategy was compared with the server${none}`);
   else say(`CLEAN, and equal to the server's copy: ${verdicts.map(({ name, left }) => `${quoted(name)}${left ? ` (${left})` : ""}`).join(", ")}`);
+  if (clean) say(`  ${notProven}`);
   if (now.why) say(`  ${now.why}: ${now.recording}`);
   for (const words of wrong) say(`  ${words}`);
   if (now.idle) say(`  ${onlyLooked(now.idle)}`);
@@ -218,7 +219,7 @@ function tellPictures({ shots, withMain, filmed, out, start, opened, recording, 
         say(`  changed    ${pairs.map(({ name }) => name).join(", ")}: ${file}`);
         for (const { name, notes } of pairs) for (const note of notes) say(`    ${name}: ${note}`);
       }
-      for (const { name, ages } of same) say(`  unchanged  ${name}${ages ? ", apart from how long ago it says something was" : ""}`);
+      for (const { name, ages, notes } of same) for (const words of [`  unchanged  ${name}${ages ? ", apart from how long ago it says something was" : ""}`, ...notes.map((note) => `    ${name}: ${note}`)]) say(words);
       for (const { name, why } of alone) say(`  NO BEFORE  ${name}: ${why}`);
       say(`  paste      ${markdown}`);
     } catch (error) {

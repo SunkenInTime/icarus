@@ -38,7 +38,7 @@ export function present({ out, looks, film, verdict, start, opened, recording, w
     else if (!change) without.push({ ...look, why: "the app couldn't read its own screen" });
     else if (change.problem) without.push({ ...look, why: `the two couldn't be compared: ${change.problem}` });
     else if (change.was) without.push({ ...look, why: `the window was ${change.was} then and another size now` });
-    else if (change.box === null) same.push({ name, ages: change.onlyAges });
+    else if (change.box === null) same.push({ name, ages: change.onlyAges, notes: look.missed?.length > 0 ? doubtsAbout({ ...look, stepsEdited: false }) : [] });
     else pairs.push({ ...look, notes: doubtsAbout(look) });
   }
   const sheets = join(pairs, out);
@@ -47,6 +47,9 @@ export function present({ out, looks, film, verdict, start, opened, recording, w
   const base = looks.find(({ of }) => of)?.of;
   return { sheets, same, alone, markdown: markdown({ out, base, sheets, same, alone, film, verdict, start, opened, recording, why, idle }) };
 }
+
+/// What a reader of CLEAN could take it for.
+export const notProven = "CLEAN covers only what the steps did. Someone has to look at the pictures, and an animation under about 200 ms isn't covered at all.";
 
 /// What a recording in which nobody did anything proves, and where the one before
 /// it is.
@@ -65,13 +68,14 @@ export function makeFilm(filmed, out) {
 }
 
 /// What besides the edit can make a pair differ.
-function doubtsAbout({ passing, wasPassing, stepsEdited }) {
+function doubtsAbout({ passing, wasPassing, missed = [], stepsEdited }) {
   const only = (some, others) => some.filter((one) => !others.includes(one)).join(" and ");
   const [was, is] = passing && wasPassing ? [only(wasPassing, passing), only(passing, wasPassing)] : ["", ""];
   const notes = [];
   if (!passing || !wasPassing) notes.push("It isn't known whether a message or tooltip was showing in one of them.");
   if (was) notes.push(`Only Before has ${was}. That can be the edit, or only when it was taken.`);
   if (is) notes.push(`Only After has ${is}. That can be the edit, or only when it was taken.`);
+  if (missed.length > 0) notes.push(`${missed.join(" and ")} showed just before, and was gone when After was taken.`.replace(/^t/, "T"));
   if (stepsEdited) notes.push("The steps before it were edited by hand after the before picture was taken.");
   return notes;
 }
@@ -133,9 +137,11 @@ function markdown({ out, base, sheets, same, alone, film, verdict, start, opened
   }
   if (film) lines.push(`![The steps in the app](${film})`, "");
   if (same.length > 0) lines.push(`Unchanged: ${same.map(({ name }) => `\`${name}\``).join(", ")}.`, "");
+  for (const { name, notes } of same) for (const note of notes) lines.push(`\`${name}\`: ${note}`, "");
   for (const { name, file, why } of alone) lines.push(`![After: ${name}](${file})`, "", `No before picture of \`${name}\`: ${why}.`, "");
   if (opened.length > 0) lines.push(`While the app opened, before the first picture, it said: ${opened.map((words) => `"${words}"`).join(", ")}.`, "");
   lines.push(`Replayed from a new account: ${verdict}.${base ? ` Before is \`${base.slice(0, 9)}\`.` : ""} ${start.signedIn ? "The app started signed in, so the welcome tour and the sign-in aren't covered." : "The start went through the welcome tour and the sign-in."}`, "", `Played: \`${recording}\`.${why ? ` ${why[0].toUpperCase()}${why.slice(1)}.` : ""}`);
+  if (verdict === "CLEAN") lines.push("", notProven);
   if (idle) lines.push("", `**${onlyLooked(idle)}**`);
   const file = path.join(out, "evidence.md");
   fs.writeFileSync(file, `${lines.join("\n")}\n`);
