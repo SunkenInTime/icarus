@@ -140,7 +140,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const opening = [
       { waitAppReady: 60 },
       // The welcome tour covers a new player's library.
-      ...(signedIn ? [] : [{ tapIcon: "x", optional: true }]),
+      ...(signedIn ? [] : [{ tapIcon: "x", optional: true }, { mouseAway: true }]),
       { signIn: true },
       ...(live.account === "player" ? [{ waitText: "Executes", seconds: 30 }] : []),
       // An error at sign-in would be in the first picture.
