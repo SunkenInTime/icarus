@@ -675,9 +675,9 @@ String _asLabel(String label) =>
     _otherForm.hasMatch(label) ? 'label:$label' : label;
 
 /// The row a control inside one belongs to.
-_Control? _rowOf(_Control control, List<_Control> all) {
+_Control? _rowOf(_Control control, _Screen screen) {
   if (control.row) return null;
-  for (final row in all) {
+  for (final row in [...screen.controls, ...screen.covered]) {
     if (row.row && isWithin(control.box, row.box) && row.label != null) {
       return row;
     }
@@ -765,7 +765,7 @@ List<_Control> _pick(String name, _Screen screen, List<_Control> from) {
     final inside = scope.startsWith('row:')
         ? [
             for (final control in from)
-              if (_rowOf(control, screen.controls) case final row?
+              if (_rowOf(control, screen) case final row?
                   when row.label == scope.substring(4))
                 control,
           ]
@@ -803,7 +803,7 @@ Offset _find(String name, {_Screen? on}) {
     if (box == null || at == null) {
       throw StateError('$name is on the page but not drawn');
     }
-    if (_reaches(box, at)) return at;
+    if (_reaches(box, at) || _underTooltip(at, screen)) return at;
     final over = [
       for (final other in screen.items)
         if (other.box case final box? when _reaches(box, at)) other.name,
@@ -1003,7 +1003,7 @@ Map<String, Object?> _inspect({bool texts = false}) {
 }
 
 String? _scopeOf(_Control control, _Screen screen) => switch (control.scope) {
-      null || '' => switch (_rowOf(control, screen.controls)) {
+      null || '' => switch (_rowOf(control, screen)) {
           final row? => 'row:${row.label}',
           null => null,
         },

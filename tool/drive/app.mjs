@@ -295,7 +295,8 @@ function tellCode(code) {
     say(`CODE OLDER THAN YOUR EDITS  ${code.edited.slice(0, 3).join(", ")}${more}`);
     return say("next: tool/drive/app reload");
   }
-  say("SOME OF YOUR EDIT IS NOT RUNNING. What you see there may be the old behavior:");
+  const unknown = code.doubts.every(({ why }) => why.startsWith("outside"));
+  say(unknown ? "LOADED, BUT NOT ALL OF IT MAY HAVE RUN AGAIN. If the old behavior still shows, this is why:" : "SOME OF YOUR EDIT IS NOT RUNNING. What you see there may be the old behavior:");
   for (const { file, line, why } of code.doubts.slice(0, 5)) say(`  ${file}:${line}  ${why}`);
   if (code.doubts.length > 5) say(`  and ${code.doubts.length - 5} more`);
   say("next: tool/drive/app reload --restart");
