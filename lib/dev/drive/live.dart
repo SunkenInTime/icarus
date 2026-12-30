@@ -283,9 +283,10 @@ Future<String?> _openWith(List<Map<String, dynamic>> steps) async {
       _log('${step['optional'] == true ? 'SKIP' : 'FAIL'} opening '
           '${jsonEncode(step)}: $error');
       if (step['optional'] != true) return '${step.keys.first}: $error';
+    } finally {
+      await _flush();
     }
   }
-  await _flush();
   return null;
 }
 

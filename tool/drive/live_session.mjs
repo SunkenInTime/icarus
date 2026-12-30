@@ -112,6 +112,9 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       if (problem !== null) return problem;
     }
     const { login, filled } = fresh ? freshCopy(account) : { login: account };
+    // An app that is signed in from the start would show what there is so far.
+    const incomplete = fresh ? await complete(filled) : null;
+    if (incomplete !== null) return ((live = null), incomplete);
     const from = firstUse(login) ? "seed" : "used";
     markMissed();
     const run = newRun(folder);
@@ -122,9 +125,6 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const startsWith = startCode(atRestart);
     const why = full ? "you asked for it" : !fresh ? "it is the first of this session" : needsFullStart(old, startsWith);
     const signedIn = why === null;
-    // An app that is signed in from the start would show what there is so far.
-    const incomplete = fresh ? await complete(filled) : null;
-    if (incomplete !== null) return incomplete;
     const loading = load(
       { ...settingsFor({ ...run, account: login }), ICARUS_DRIVE_LIVE: "1" },
       { keep: false, signedIn: signedIn ? login : null },
@@ -139,7 +139,8 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     lap("restart");
     const opened = await open(size ?? [1600, 900], { signedIn }).catch((error) => ({ problem: `The app opened, but signing in failed: ${error.message}`, next: anew }));
     lap("opening");
-    if (opened === null && !signedIn) keepDevice(startsWith);
+    // Not when the start was edited meanwhile: then it isn't known which wrote it.
+    if (opened === null && !signedIn && startCode(dartSources()) === startsWith) keepDevice(startsWith);
     if (folder === "-live") prepareCopy();
     // The first step is compared with this.
     if (opened === null && folder === "-live") {

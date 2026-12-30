@@ -232,6 +232,8 @@ async function serve() {
   let deployed = "";
   // Whether what the server runs is another code than main's.
   let serverDiffers = false;
+  // The next new account, filled while nobody waits for it.
+  let spare = null;
   let lastRun = null;
 
   function launch(program, args, options = {}) {
@@ -281,6 +283,8 @@ async function serve() {
     serverDiffers = before || differs();
     deploy({ url: backend.url, adminKey: backend.adminKey, projectDir: project });
     deployed = now;
+    // Also one that is still being filled: the rest would come from this code.
+    spare = null;
     return true;
   }
 
@@ -541,7 +545,6 @@ async function serve() {
   /// A new account, by its login, which is [filled] with the library
   /// [account] starts with while the app starts.
   let copies = 1;
-  let spare = null;
   function freshCopy(account) {
     const ready = account === "player" ? spare : null;
     // An account that other server code made would hide what this code does. What
@@ -554,16 +557,16 @@ async function serve() {
   /// is: edits get there only when somebody asks for something.
   function prepareCopy() {
     if (spare !== null || fingerprint(path.join(repo, "convex")) !== deployed) return;
-    const made = (spare = { ...makeCopy("player"), server: deployed });
+    const made = (spare = { ...makeCopy("player", { deploys: false }), server: deployed });
     made.filled.catch(() => spare === made && (spare = null));
   }
 
-  function makeCopy(account) {
+  function makeCopy(account, { deploys = true } = {}) {
     const n = ++copies;
     const login = `${account}+${n}`;
     const fill = async () => {
       await serverReady;
-      deployIfChanged();
+      if (deploys) deployIfChanged();
       if (account === "player") await seedLibrary(backend, issuer, login, n);
     };
     const filled = fill();
