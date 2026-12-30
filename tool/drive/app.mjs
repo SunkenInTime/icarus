@@ -131,7 +131,7 @@ function stepOf([verb, ...words]) {
   if (verb === "scroll" && words.length === 2 && Number(second)) return { scroll: first, by: Number(second) };
   if (verb === "drag" && words.length === 3 && second === "to") return { drag: first, to: third };
   if (verb === "drag" && words.length === 3 && second === "by" && point) return { drag: first, by: [Number(point[1]), Number(point[2])] };
-  if (verb !== "wait" || !(seconds > 0)) return null;
+  if (verb !== "wait" || !(seconds > 0 && Number.isFinite(seconds))) return null;
   if (first === "shows" && words.length === 2) return { waitShows: second, seconds };
   if (first === "gone" && words.length === 2) return { waitGone: second, seconds };
   if (first === "still" && one) return { waitStill: seconds };

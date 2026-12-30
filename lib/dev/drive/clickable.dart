@@ -119,16 +119,35 @@ _Press _pressOn(RenderObject match, Offset at) {
 bool takesTheTap(RenderObject match, Offset at) =>
     _pressOn(match, at) == _Press.taken;
 
-/// Whether a press at [at] gets to [match] past layers that let it through,
+/// Whether [node] takes a tap away from what is under it, though the press
+/// goes on to both: Flutter gives a tap to the topmost thing that wants one.
+bool _winsTaps(RenderObject node) {
+  if (node is! RenderPointerListener ||
+      node.behavior != HitTestBehavior.translucent) {
+    return true;
+  }
+  final creator = node.debugCreator;
+  if (creator is! DebugCreator) return true;
+  var wins = false;
+  // A gesture detector may keep its semantics between it and its listener.
+  var above = 0;
+  creator.element.visitAncestorElements((element) {
+    if (element.widget case RawGestureDetector(:final gestures)) {
+      wins = gestures.keys.any((recognizer) => '$recognizer'.contains('Tap'));
+      return false;
+    }
+    return ++above < 2;
+  });
+  return wins;
+}
+
+/// Whether a tap at [at] gets to [match] past layers that let it through,
 /// such as one over the map that only watches the pointer.
 bool takesTheTapBelow(RenderObject match, Offset at) {
   if (!insideTheWindow(at)) return false;
   for (final node in _hitAt(at).where(_takesTapsBelow(_rootOverlay()))) {
     if (_within(node, match)) return true;
-    if (node is! RenderPointerListener ||
-        node.behavior != HitTestBehavior.translucent) {
-      return false;
-    }
+    if (_winsTaps(node)) return false;
   }
   return false;
 }

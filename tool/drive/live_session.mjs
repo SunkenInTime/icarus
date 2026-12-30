@@ -143,6 +143,7 @@ export function liveSession({ repo, load, builtFrom, newRun, settingsFor, app, w
     if ("error" in answer) return { problem: live.stuck ?? `The app didn't answer: ${answer.error}`, next: live.stuck ? anew : "tool/drive/app status" };
     keep([...answer.earlier, ...answer.errors], between);
     if (answer.inspect === null) return { problem: `The screen couldn't be read: ${live.errors.at(-1).text}`, next: "tool/drive/app look" };
+    live.screen = answer.inspect;
     const { v, ...screen } = answer.inspect;
     const untold = live.errors.length - live.told;
     return { v, code: { state: code().state, loadedBy: "restart", doubts: [] }, ...screen, errors: live.errors, untold };
@@ -207,9 +208,9 @@ export function liveSession({ repo, load, builtFrom, newRun, settingsFor, app, w
     if (!("error" in answer)) keep([...answer.earlier, ...answer.errors], between);
   }
 
-  /// Remembers that someone was shown [errors], from an answer.
-  function shown(errors) {
-    if (live !== null && errors !== undefined) live.told = Math.max(live.told, errors.count ?? errors.length);
+  /// Remembers that someone was shown the first [count] errors.
+  function shown(count) {
+    if (live !== null) live.told = Math.max(live.told, count);
   }
 
   function status() {
