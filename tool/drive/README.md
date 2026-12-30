@@ -51,10 +51,12 @@ film of the steps, for a change that moves.
 **The next task** needs no reset. After a replay the app opens again behind you,
 with a new library and nothing recorded. As long as you do nothing there,
 `replay` plays the last recording again, and says so. Once you take a step, even
-one more `look`, it plays only what you took since. When your files are back at main's code before you
-have done anything there, the app starts again with them by itself, and the next
-command says so: so go to the new branch first, then `look`. The replay prints
-how to see the library as it left it. Finish with `tool/drive/app down`.
+one more `look`, it plays only what you took since.
+
+When your files are back at main's code before you have done anything there, the
+app starts again with them by itself, and the next command says so: so go to the
+new branch first, then `look`. The replay prints how to see the library as it left
+it. Finish with `tool/drive/app down`.
 
 **To explore,** or when the old code can't do the steps yet, load your edits into
 the open app. The screen stays as it is, and a look takes a second:
