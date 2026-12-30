@@ -265,6 +265,8 @@ async function serve() {
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
   setInterval(() => busy === null && Date.now() - lastUse > idleLimit && stop(), 60_000);
+  const index = path.resolve(repo, execFileSync("git", ["-C", repo, "rev-parse", "--git-path", "index"], { encoding: "utf8" }).trim());
+  setInterval(() => busy === null && live.look(index), 500);
 
   // ---- Server ----
 
@@ -534,18 +536,18 @@ async function serve() {
   /// A new account, by its login, which is [filled] with the library
   /// [account] starts with while the app starts.
   let copies = 1;
-  let spare = null;
-  function freshCopy(account) {
-    const copy = account === "player" && spare !== null ? spare : makeCopy(account);
-    if (copy === spare) spare = null;
-    return copy;
-  }
+  const spares = [];
+  const freshCopy = (account) => (account === "player" && spares.length > 0 ? spares.shift() : makeCopy(account));
 
-  /// Fills the next new account while nobody waits for it.
-  function prepareCopy() {
-    if (spare !== null) return;
-    const made = (spare = makeCopy("player"));
-    made.filled.catch(() => spare === made && (spare = null));
+  /// Fills the next new accounts while nobody waits for them: one for a replay,
+  /// and one for the session after it.
+  async function prepareCopy() {
+    while (spares.length < 2) {
+      const made = makeCopy("player");
+      spares.push(made);
+      const kept = await made.filled.then(() => true, () => false);
+      if (!kept) return void spares.splice(spares.indexOf(made), spares.includes(made) ? 1 : 0);
+    }
   }
 
   function makeCopy(account) {
@@ -568,7 +570,7 @@ async function serve() {
     return found.map((file) => [fs.statSync(file).mtimeMs, file]).sort(([a], [b]) => b - a)[0]?.[1] ?? null;
   }
 
-  const live = liveSession({ repo, scratch, load, markMissed, builtFrom, deploy: () => deployIfChanged(), newRun, settingsFor, firstUse, freshCopy, newestRecording, prepareCopy, keepDevice, keptFrom: () => returning?.code ?? null, app: () => app, words: () => appWords(app.output) });
+  const live = liveSession({ repo, scratch, load, markMissed, builtFrom, deploy: () => deployIfChanged(), newRun, settingsFor, firstUse, freshCopy, newestRecording, prepareCopy, isUsed: (login) => used.has(login), keepDevice, keptFrom: () => returning?.code ?? null, app: () => app, words: () => appWords(app.output) });
 
   async function play({ script, account, keep, timeout }) {
     const begun = Date.now();

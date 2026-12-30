@@ -114,6 +114,7 @@ async function up(args) {
   if (now.native) say(now.native);
   say(`up  signed in as ${now.account}  ${now.size.join("x")}${now.code.state === "current" ? `  ${codeFound(now.code)}` : ""}`);
   if (asked.fresh) say(`    ${startOf(now)}`);
+  if (now.notice) say(`note: ${now.notice}`);
   if (now.code.state !== "current") tellCode(now.code);
   tellErrors(now);
   return worked;
@@ -188,7 +189,10 @@ async function replay(args) {
   tellPictures(now, clean);
   if (now.stopped && now.crash) return crashed(now.crash);
   if (now.stuck) return stuck();
-  say(now.reopening ? "the app is opening again, at the library with these steps done; the next command waits for it" : "the session is where the replay stopped");
+  if (now.reopening) {
+    say("the app is opening again with a new library and nothing recorded, ready for the next task");
+    say(`to see the library as this replay left it: tool/drive/app up --as ${now.login}`);
+  } else say("the session is where the replay stopped");
   return clean ? worked : failed;
 }
 
@@ -335,12 +339,13 @@ async function inspect(args) {
   if (now.problem) throw new Refused(unusable, now.problem, now.next);
   if (now.crash) return crashed(now.crash);
   if (scope) now.controls = now.controls.filter((control) => control.scope === scope);
-  const { untold, ...contract } = now;
+  const { untold, notice, ...contract } = now;
   if (flags.includes("--json")) {
     say(JSON.stringify(contract));
     return worked;
   }
   const { window, screen, sync, tool, selection, items, messages, errors, controls } = now;
+  if (notice) say(`note     ${notice}`);
   if (now.code.state === "current") say(`code     ${codeFound(now.code)}`);
   else tellCode(now.code);
   say(`window   ${window.w}x${window.h}  ${window.still ? "still" : `moving: ${window.busy}`}`);
@@ -376,6 +381,7 @@ async function act(args) {
   if (done === null) throw new Refused(unusable, "no session is up in this checkout", "tool/drive/app up");
   if (done.problem) throw new Refused(unusable, done.problem, done.next);
   if (done.results === undefined) return crashed(done.crash);
+  if (done.notice) say(`note: ${done.notice}`);
   tellEach(done.earlier, (error) => `earlier ${breaks(error) ? "error" : "message"} `);
   for (const { said, failed: why, skipped, notes = [], errors, shot, busy, changed, ms } of done.results) {
     say(`${why !== null ? "FAILED" : skipped ? "skipped" : "ok  "}  ${said}  ${(ms / 1000).toFixed(1)} s`);
@@ -474,7 +480,7 @@ async function status(args) {
     say(`screen ${live.display}, for looking only: input goes through do`);
     tellErrors(live);
     say(`shots  ${live.out}`);
-    say(live.taken > 0 ? `steps  ${live.taken} recorded since ${{ seed: "the first up", used: "up", restart: "the last restart", replay: "the last replay", here: "record" }[live.from]}  ${live.recording}` : "steps  none recorded yet");
+    say(live.taken > 0 ? `steps  ${live.taken} recorded since ${{ seed: "the session began", used: "up", restart: "the last restart", replay: "the last replay", here: "record" }[live.from]}  ${live.recording}` : "steps  none recorded yet");
     if (live.reopening) say("the app is opening again after the replay; the next command waits for it");
     say(`logs   ${live.log}  ${now.logs.app}`);
     if (live.broken) say("next: fix it, then tool/drive/app reload --restart");
