@@ -13,12 +13,14 @@ import { elementAdds, seeded } from "../convex_cost/lib/content.mjs";
 import { makeIssuer, makeProject, mintToken } from "../convex_cost/lib/local_auth.mjs";
 import { followFlutter } from "./flutter_machine.mjs";
 import { flutterCommand } from "./flutter_sdk.mjs";
+import { nativeBuild } from "./native_build.mjs";
 
 const usage = `
 Runs Icarus signed in to a throwaway server on this machine (Linux only). It
 needs no secrets, test accounts or preview, and never touches dev or
 production. The app stays open between runs, so a run after an edit takes
-seconds.
+seconds. A first start borrows the app's native program from another checkout
+when their native sources are the same.
 
   node tool/drive/local.mjs run [SCRIPT] [--account NAME] [--keep] [--timeout S]
   node tool/drive/local.mjs status
@@ -104,6 +106,7 @@ async function run(args) {
   if ((await ask("status")) === null) await start();
   const result = await ask("run", options);
   if (result === null) throw new Error(`It went down; see ${daemonLog}`);
+  if (result.native) console.log(result.native);
   for (const line of result.lines) console.log(line);
   for (const shot of result.shots) console.log(`shot ${shot}`);
   console.log(`log  ${result.log}`);
@@ -254,7 +257,7 @@ async function serve() {
   // ---- App ----
 
   function startApp() {
-    const [flutter, ...flutterArgs] = flutterCommand(repo);
+    const flutter = flutterCommand(repo);
     const log = fs.createWriteStream(appLog);
     const screen = launch("Xvfb", ["-displayfd", "1", "-screen", "0", "2560x1440x24", "-nolisten", "tcp", "-noreset"]);
     const instance = { output: "", exited: false };
@@ -266,59 +269,88 @@ async function serve() {
     };
     screen.once("error", (error) => screenEnded(error.message));
     screen.once("exit", (code) => screenEnded(`exit ${code}`));
+    const text = (chunk) => {
+      instance.output += chunk;
+      log.write(chunk);
+    };
+    const ended = () => {
+      instance.exited = true;
+      try {
+        process.kill(-screen.pid, "SIGTERM");
+      } catch {}
+    };
     screen.stdout.once("data", (number) => {
+      startOn(`:${String(number).trim()}`).catch((error) => {
+        text(`${error.stack}\n`);
+        ended();
+      });
+    });
+    return instance;
+
+    async function startOn(display) {
+      const env = {
+        // The build keeps large files there.
+        TMPDIR: undefined,
+        // flutter is a bash script, and bash runs this file before any
+        // script. An agent's machine can use it to set DISPLAY again.
+        BASH_ENV: undefined,
+        DISPLAY: display,
+        GDK_BACKEND: "x11",
+        WAYLAND_DISPLAY: "",
+        NO_AT_BRIDGE: "1",
+        XDG_DATA_HOME: path.join(home, "home/data"),
+        XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+        ICARUS_DRIVE_SESSION: session,
+      };
+      const defines = [
+        "ICARUS_DRIVE=true",
+        "ICARUS_CLOUD_ENVIRONMENT=development",
+        `ICARUS_CONVEX_DEPLOYMENT_URL=http://127.0.0.1:${backendPort}`,
+        "ICARUS_CONVEX_CLIENT_ID=dev:local-1",
+        `ICARUS_DRIVE_AUTH_URL=http://127.0.0.1:${port}`,
+      ];
+      const run = (program, args, { quiet = false } = {}) =>
+        new Promise((resolve) => {
+          const child = launch(program, args, { env });
+          let printed = "";
+          for (const stream of [child.stdout, child.stderr]) {
+            stream.setEncoding("utf8").on("data", (chunk) => (quiet ? (printed += chunk) : text(chunk)));
+          }
+          child.once("error", () => {
+            children.splice(children.indexOf(child), 1);
+            resolve({ code: 127, text: "" });
+          });
+          child.once("close", (code) => resolve({ code, text: printed }));
+        });
+      const native = await nativeBuild({ repo, home, flutter, defines, run });
+      if (native === null) return ended();
+      instance.native = native.said;
       const child = launch(
-        flutter,
+        flutter[0],
         [
-          ...flutterArgs,
+          ...flutter.slice(1),
           "run",
           "--machine",
+          ...native.args,
           "--device-id=linux",
           "--debug",
-          "--dart-define=ICARUS_DRIVE=true",
-          "--dart-define=ICARUS_CLOUD_ENVIRONMENT=development",
-          `--dart-define=ICARUS_CONVEX_DEPLOYMENT_URL=http://127.0.0.1:${backendPort}`,
-          "--dart-define=ICARUS_CONVEX_CLIENT_ID=dev:local-1",
-          `--dart-define=ICARUS_DRIVE_AUTH_URL=http://127.0.0.1:${port}`,
+          ...defines.map((define) => `--dart-define=${define}`),
           `--dart-entrypoint-args=--hive-store-dir=${store}`,
         ],
-        {
-          env: {
-            // The build keeps large files there.
-            TMPDIR: undefined,
-            // flutter is a bash script, and bash runs this file before any
-            // script. An agent's machine can use it to set DISPLAY again.
-            BASH_ENV: undefined,
-            DISPLAY: `:${String(number).trim()}`,
-            GDK_BACKEND: "x11",
-            WAYLAND_DISPLAY: "",
-            NO_AT_BRIDGE: "1",
-            XDG_DATA_HOME: path.join(home, "home/data"),
-            XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
-            ICARUS_DRIVE_SESSION: session,
-          },
-        },
+        { env },
       );
       instance.process = child;
       instance.flutter = followFlutter(child, {
-        onText: (text) => {
-          instance.output += text;
-          log.write(text);
-        },
+        onText: text,
+        onStarted: () => native.started?.().catch((error) => console.error("native build not stored:", error)),
         onStop: () => {
           try {
             process.kill(-child.pid, "SIGTERM");
           } catch {}
         },
       });
-      child.once("exit", () => {
-        instance.exited = true;
-        try {
-          process.kill(-screen.pid, "SIGTERM");
-        } catch {}
-      });
-    });
-    return instance;
+      child.once("exit", ended);
+    }
   }
 
   async function play({ script, account, keep, timeout }) {
@@ -400,6 +432,7 @@ async function serve() {
       ],
       shots: fs.readdirSync(out).filter((name) => name.endsWith(".png")).map((name) => path.join(out, name)),
       log,
+      native: cold ? app.native : undefined,
       timing: timing.join(", "),
     };
   }
