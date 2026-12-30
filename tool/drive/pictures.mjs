@@ -48,6 +48,9 @@ export function present({ out, looks, film, verdict, start, opened, recording, w
   return { sheets, same, alone, markdown: markdown({ out, base, sheets, same, alone, film, verdict, start, opened, recording, why, idle }) };
 }
 
+/// What a reader of CLEAN could take it for.
+export const notProven = "CLEAN covers only what the steps did. Someone has to look at the pictures, and an animation under about 200 ms isn't covered at all.";
+
 /// What a recording in which nobody did anything proves, and where the one before
 /// it is.
 export const onlyLooked = (before) => `This recording does nothing in the app, so it proves nothing about what you did before. To play the one before it: tool/drive/app replay ${before}`;
@@ -136,6 +139,7 @@ function markdown({ out, base, sheets, same, alone, film, verdict, start, opened
   for (const { name, file, why } of alone) lines.push(`![After: ${name}](${file})`, "", `No before picture of \`${name}\`: ${why}.`, "");
   if (opened.length > 0) lines.push(`While the app opened, before the first picture, it said: ${opened.map((words) => `"${words}"`).join(", ")}.`, "");
   lines.push(`Replayed from a new account: ${verdict}.${base ? ` Before is \`${base.slice(0, 9)}\`.` : ""} ${start.signedIn ? "The app started signed in, so the welcome tour and the sign-in aren't covered." : "The start went through the welcome tour and the sign-in."}`, "", `Played: \`${recording}\`.${why ? ` ${why[0].toUpperCase()}${why.slice(1)}.` : ""}`);
+  if (verdict === "CLEAN") lines.push("", notProven);
   if (idle) lines.push("", `**${onlyLooked(idle)}**`);
   const file = path.join(out, "evidence.md");
   fs.writeFileSync(file, `${lines.join("\n")}\n`);

@@ -811,8 +811,8 @@ function pictures(request, response, key, body, objects) {
   response.end(request.method === "HEAD" ? undefined : object.body);
 }
 
-/// The library "player" starts with: two folders and eight strategies, one of
-/// them with three full pages. Copy [n], for the account [login], differs only
+/// The library "player" starts with: 14 folders, two of them inside others, and
+/// 29 strategies, one of them with 14 pages. Copy [n], for the account [login], differs only
 /// in its ids, because the server refuses an id another strategy has.
 async function seedLibrary(backend, issuer, login = "player", n = 1) {
   const { Device, createStrategy, loadSpec, protocolVersion } = await import("../convex_cost/lib/scenarios.mjs");

@@ -116,6 +116,9 @@ List<String> _passing() {
 /// compared with and what was told about that one, when there is one.
 Map<String, dynamic>? _looking;
 
+/// Whether the wait for stillness before this step ran out.
+var _restless = false;
+
 /// What is told about the frame a look is taken of.
 Map<String, Object?>? _look;
 
@@ -123,8 +126,10 @@ Map<String, Object?>? _look;
 /// didn't then, or the other way round, waits for it and reads again.
 Future<void> _readLook(Map<String, dynamic>? before) async {
   // A message on its way out is there in words, and looks different each time.
-  if (_notStill() != null) {
-    await _settle(const Duration(seconds: 2));
+  // Where something never stops, such as a spinner, one wait is enough: during
+  // more of them a message could come and go.
+  if (!_restless && _notStill() != null) {
+    _restless = !await _settle(const Duration(seconds: 2));
     await _frames();
   }
   _look = _lookNow();
@@ -165,11 +170,13 @@ Future<void> _waitUntilPassed(List<String> before, Set<String> seen) async {
         RegExp('^the (message|tooltip)').hasMatch(one) &&
         !before.contains(one) &&
         !seen.contains(one))) {
+      // The second is for the rest of the screen to come to rest.
+      if (_restless) break;
       added.start();
     }
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
-  await _settle(const Duration(seconds: 2));
+  if (!_restless) await _settle(const Duration(seconds: 2));
 }
 
 /// The log lines already told to the launcher.
@@ -208,7 +215,8 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
     failed = _refusal(step);
     if (failed == null) {
       settles = request['settle'] != false;
-      if (request['still'] == true) await _settle(const Duration(seconds: 2));
+      _restless = request['still'] == true &&
+          !await _settle(const Duration(seconds: 2));
       final from = _entries.length;
       _patience = Duration(seconds: (request['patience'] ?? 0) as int);
       if (_shortcut(step) == 'jump' && step['path'] != 'jump') {
@@ -472,9 +480,11 @@ List<Map<String, String>> _untold() {
 String _withoutStack(String line) => line.split(RegExp(r' @ (?:#0\s|$)')).first;
 
 /// Waits until nothing moves, or [longest] has passed.
-Future<void> _settle(Duration longest) async {
+Future<bool> _settle(Duration longest) async {
   final waited = Stopwatch()..start();
-  while (_notStill() != null && waited.elapsed < longest) {
+  while (_notStill() != null) {
+    if (waited.elapsed >= longest) return false;
     await Future<void>.delayed(const Duration(milliseconds: 30));
   }
+  return true;
 }

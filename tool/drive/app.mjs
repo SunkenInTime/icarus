@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { makeFilm, onlyLooked, present } from "./pictures.mjs";
+import { makeFilm, notProven, onlyLooked, present } from "./pictures.mjs";
 import { breaks } from "./live_session.mjs";
 import { ask, down, repo, sessions, start } from "./local.mjs";
 
@@ -177,6 +177,7 @@ async function replay(args) {
   if (!clean) say("PROBLEMS");
   else if (verdicts.length === 0) say(`CLEAN, but no strategy was compared with the server${none}`);
   else say(`CLEAN, and equal to the server's copy: ${verdicts.map(({ name, left }) => `${quoted(name)}${left ? ` (${left})` : ""}`).join(", ")}`);
+  if (clean) say(`  ${notProven}`);
   if (now.why) say(`  ${now.why}: ${now.recording}`);
   for (const words of wrong) say(`  ${words}`);
   if (now.idle) say(`  ${onlyLooked(now.idle)}`);
