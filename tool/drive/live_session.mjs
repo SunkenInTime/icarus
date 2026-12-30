@@ -90,7 +90,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
 
   /// Does the same while nobody waits for it, once git has touched the files.
   let touched = null;
-  function look(index) {
+  function watch(index) {
     if (reopening !== null) return;
     const now = fs.statSync(index, { throwIfNoEntry: false })?.mtimeMs;
     if (now === touched) return;
@@ -728,7 +728,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     return { ...status() };
   }
 
-  return { up, take, inspect, reload, replay, forget, refresh, shown, status, ended, look };
+  return { up, take, inspect, reload, replay, forget, refresh, shown, status, ended, watch };
 }
 
 /// What a player would notice between two looks at the screen.

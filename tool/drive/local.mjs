@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Icarus signed in, on this machine alone. See usage below.
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -266,7 +266,7 @@ async function serve() {
   process.on("SIGINT", stop);
   setInterval(() => busy === null && Date.now() - lastUse > idleLimit && stop(), 60_000);
   const index = path.resolve(repo, execFileSync("git", ["-C", repo, "rev-parse", "--git-path", "index"], { encoding: "utf8" }).trim());
-  setInterval(() => busy === null && live.look(index), 500);
+  setInterval(() => busy === null && live.watch(index), 500);
 
   // ---- Server ----
 
