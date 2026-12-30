@@ -14,7 +14,7 @@ Keeps Icarus open and signed in, against a throwaway server on this machine
   tool/drive/app look [LABEL]
   tool/drive/app reload [--restart]
   tool/drive/app record
-  tool/drive/app replay [FILE]
+  tool/drive/app replay [FILE] [--film]
   tool/drive/app status [--all]
   tool/drive/app down
 
@@ -51,9 +51,14 @@ record  Forgets the steps so far and starts a new recording here. Recording
         is always on; up --fresh and reload --restart start a new one too.
         Every other step you take is in it, also those before a plain reload.
 replay  Plays the recording from a fresh start, with the checks a script ends
-        with. This is the final proof. FILE
-        is a recording, plain JSON to read and edit; without it, the newest.
+        with. This is the final proof. FILE is a recording, plain JSON to read
+        and edit; without it, the newest.
         A step that fails or is skipped is never CLEAN.
+        A look taken on main's code before you edited is put next to the same
+        look now, and evidence.md holds the pairs for the pull request. It says
+        NO BEFORE, and why, when the earlier picture isn't of main's code.
+        --film adds a film of the steps, about a second slower. Nothing is
+        uploaded.
 status  How the session is, even while a command runs. --all: every session
         on this machine.
 down    Closes it. Shots, logs and recordings stay in build/drive-local/runs.

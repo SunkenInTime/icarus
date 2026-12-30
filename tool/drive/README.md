@@ -31,10 +31,17 @@ Edit `_rowHeight` in `lib/widgets/move_to_folder.dart`. Then:
 
     CLEAN, but no strategy was compared with the server: none was opened
       8 of 8 steps from a new account, no set-up steps, no jumps
+    pictures for the pull request:
+      changed    .../pair-1-menu.png
+      unchanged  moved
+      paste      .../evidence.md
 
 It does every step again on your new code, from a fresh start, and then checks
 what a script checks. So its pictures are the after pictures, and CLEAN is the
-proof. Open the pictures and look at them. When the change touches a strategy,
+proof. Each look that changed is put next to its before picture, cropped to the
+change: open these and look at them. `evidence.md` has them ready for the PR.
+Nothing is uploaded: upload the pictures yourself and put in their links.
+`replay --film` also makes a short film of the steps, for a change that moves. When the change touches a strategy,
 open it in one of the steps: the line then ends
 `equal to the server's copy: 'Full board'`. Finish with `tool/drive/app down`.
 
@@ -56,7 +63,7 @@ Replay repeats those steps too. When you have wandered, go back to the library,
 | `do STEP then STEP` | `tap`, `rtap`, `dtap`, `hover`, `drag A to B`, `scroll`, `type`, `key`, `wait`, `look`. Stops at the first failure. |
 | `look NAME` | A picture. Take one before you edit. |
 | `reload` | Load your edits, to explore. `--restart` when it says some of them aren't running. |
-| `replay` | Every step in the recording on your code, from a fresh start: the after pictures and the proof. `status` says how many steps there are and since when. |
+| `replay` | Every step in the recording on your code, from a fresh start: the proof, and before and after pictures. `--film` films it. `status` says how many steps there are and since when. |
 | `record` | Forget the steps so far, and record from here. |
 | `status`, `down` | How it is, and close it. |
 
