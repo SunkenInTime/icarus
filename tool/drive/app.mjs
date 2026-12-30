@@ -8,19 +8,22 @@ const usage = `
 Keeps Icarus open and signed in, against a throwaway server on this machine
 (Linux only), and takes one step at a time.
 
-  tool/drive/app up [--fresh] [--as NAME] [--size WxH]
+  tool/drive/app up [--fresh] [--full-start] [--as NAME] [--size WxH]
   tool/drive/app inspect [SCOPE] [--text] [--json]
   tool/drive/app do STEP [then STEP ...]
   tool/drive/app look [LABEL]
   tool/drive/app reload [--restart]
   tool/drive/app record
-  tool/drive/app replay [FILE] [--film]
+  tool/drive/app replay [FILE] [--film] [--full-start]
   tool/drive/app status [--all]
   tool/drive/app down
 
 up      Opens the session, or says how the open one is. One per checkout.
-        --fresh starts it over with a new copy of the starting library and
-        nothing stored on the device.
+        --fresh starts it over with a new account that has a copy of the
+        starting library. The first start of a session goes through the welcome
+        tour and the sign-in. Later ones begin as a player who has done both,
+        with nothing else on the device, unless --full-start asks for it or
+        your edit touches startup, sign-in, the tour or stored formats.
 inspect What is on screen, by the names do takes, already quoted. SCOPE shows
         only what is in menu, submenu, dialog or a row.
 do      Takes steps in order and stops at the first that fails or breaks
