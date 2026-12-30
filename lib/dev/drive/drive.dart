@@ -410,7 +410,8 @@ Future<bool> _take(Object? raw) async {
     _failedSteps++;
     _log('FAIL checking items: $error');
   }
-  _logScreensIfChanged('step $_steps');
+  // Whoever steers a live session has inspect for this.
+  if (!_host.live) _logScreensIfChanged('step $_steps');
   _logCloudStore(_cloudStore.drain(appProviderContainer));
   await _flush();
   return true;

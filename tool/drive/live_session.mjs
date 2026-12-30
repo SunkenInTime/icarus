@@ -74,7 +74,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
   async function open(size, filled) {
     const ready = Date.now() + 60_000;
     let first;
-    while ("error" in (first = await call({ steps: true }))) {
+    while ("error" in (first = await call({ steps: true, keys }))) {
       if (app().exited || Date.now() > ready) return { problem: `The app never answered:\n${words()}`, next: anew };
       await sleep(100);
     }
@@ -145,7 +145,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
         live.loaded = loaded;
         live.loadedBy = "reload";
         live.doubts = [...reloadDoubts(live.atRestart, now, scratch), ...assetDoubts(loaded)];
-        const { failed, busy } = await step(null, "reload");
+        const { failed, busy } = await step(null, "reload", { keys });
         if (live.crash !== null) return { crash: live.crash };
         if (failed) return { problem: failed, next: anew };
         if (live.taken !== null) record({ note: "reload" });
@@ -177,7 +177,8 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     if (live.broken) return null;
     const closed = await call({ close: true });
     if (app().exited) return { crash: (live.crash = { during: "a restart", words: words() }) };
-    return "error" in closed ? { problem: live.stuck ?? `The library couldn't be closed, so the app wasn't restarted: ${closed.error}`, next: anew } : null;
+    const why = closed.error ?? closed.failed;
+    return why ? { problem: live.stuck ?? `The library couldn't be closed, so the app wasn't restarted: ${why}`, next: anew } : null;
   }
 
   async function restarted(before, size) {
@@ -218,7 +219,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
   /// [longest] isn't over. Then the session is stuck until the answer comes.
   async function call(request, { longest = 60_000, during = between } = {}) {
     const mine = live;
-    const send = (asked) => app().flutter.extension("ext.icarus.drive", { request: JSON.stringify({ keys, ...asked }) });
+    const send = (asked) => app().flutter.extension("ext.icarus.drive", { request: JSON.stringify(asked) });
     const answering = send(request).then((answer) => ("error" in answer ? answer : answer.result));
     const end = Date.now() + longest;
     const silent = `The app isn't answering${request.step === undefined ? "" : `. It was taking ${during}`}`;

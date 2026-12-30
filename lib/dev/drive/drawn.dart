@@ -36,7 +36,10 @@ final class _Drawn {
         _solid.add((order, over));
       }
     }
+    var i = 0;
     node.visitChildren((child) {
+      // It keeps all of its children and shows one.
+      if (node is RenderIndexedStack && i++ != node.index) return;
       var inner = clip;
       if (node.describeApproximatePaintClip(child) case final own?) {
         inner = clip.intersect(

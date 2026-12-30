@@ -55,16 +55,18 @@ touches a strategy, open it: the line then ends
 | `do STEP then STEP` | `tap`, `rtap`, `dtap`, `hover`, `drag A to B`, `scroll`, `type`, `key`, `wait`, `look`. Stops at the first failure. |
 | `look NAME` | A picture. |
 | `reload` | Load your edits. `--restart` when it says some of them aren't running. |
-| `replay` | Everything since the session last started, from a fresh start. |
+| `replay` | Every step in the recording, from a fresh start. `status` says how many there are and since when. |
+| `record` | Forget the steps so far, and record from here. |
 | `status`, `down` | How it is, and close it. |
 
 `--help` has the details. It exits 0 only when everything worked.
 
 ### Good to know
 
-- **Believe the warnings.** A picture named `OLD-CODE` or `DOUBTFUL` doesn't
+- **Believe the warnings.** A picture named `OLD-CODE` or `DOUBTFUL` may not
   show all of your edit. After a reload, what had already run hasn't run again:
-  a provider's `build`, `initState`, the first value of a global. After a
+  a provider's `build`, `initState`, the first value of a global, or a helper
+  those called. For an edit outside a widget it often can't be told. After a
   plugin or native change, `reload` asks for a new build. For final proof of a
   plugin change, delete `build/linux/x64/debug` first or use a new checkout,
   because a build on top of an earlier one can keep the old plugin.
@@ -78,11 +80,14 @@ touches a strategy, open it: the line then ends
 - **Synced and still don't mean done.** Moving a strategy to a folder never
   enters the queues that sync watches. Wait for what the player would see, in
   the same `do` as the step that causes it: a message is gone after 3 seconds.
+- **`wait gone` means out of sight,** so something scrolled or moved away is
+  gone too. To prove a delete, keep its place on screen. Text under a panel
+  with a gradient or a picture behind it still counts as shown.
 - **Use the screen for what you are proving.** `do` also takes any script step
   as JSON, such as `'{"addAgent":"mine","agent":"jett","at":[400,400]}'`. Steps
   like that skip the screen, so `replay` counts them as set-up.
-- **CLEAN means nothing the driver checks went wrong,** not that the screen
-  looks right. Look at the pictures.
+- **Someone has to look at the pictures.** CLEAN means nothing the driver
+  checks went wrong. A label cut off to three pixels is CLEAN too.
 
 It has no live presence and one app at a time. For two people at once, web,
 or a final check on Windows, use the runs below.
