@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const DEFAULT_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const SIZE_CAP_LINES = 1200;
+const NEAR_LIMIT_LINES = 20;
 const SIZE_BASELINE_PATH = "tool/file_size_baseline.json";
 const ENTRYPOINT_BASELINE_PATH = "tool/test_entrypoints_baseline.json";
 
@@ -317,6 +318,18 @@ export function checkFileSizes(root = DEFAULT_ROOT) {
     }
   }
   return violations;
+}
+
+function warnNearSizeLimit(changedFiles, root = DEFAULT_ROOT) {
+  const baseline = JSON.parse(readFileSync(join(root, SIZE_BASELINE_PATH), "utf8"));
+  for (const rel of changedFiles) {
+    if (!isSizeTracked(rel) || !existsSync(join(root, rel))) continue;
+    const limit = baseline[rel] ?? SIZE_CAP_LINES;
+    const left = limit - lineCount(readFileSync(join(root, rel), "utf8"));
+    if (left >= 0 && left <= NEAR_LIMIT_LINES) {
+      console.warn(`Warning: ${rel} has ${left} lines left before its limit of ${limit}.`);
+    }
+  }
 }
 
 export function computeTestEntrypointCounts(root = DEFAULT_ROOT) {
@@ -1018,6 +1031,10 @@ function main() {
   if (cmd !== "check") {
     console.error(`Unknown command: ${cmd}`);
     process.exit(2);
+  }
+  // The pre-push hook passes --changed with a file listing what the push changes.
+  if (process.argv[3] === "--changed") {
+    warnNearSizeLimit(readFileSync(process.argv[4], "utf8").split("\n"));
   }
   const violations = runAllChecks(DEFAULT_ROOT);
   if (violations.length > 0) {

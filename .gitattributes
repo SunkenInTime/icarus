@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# sh cannot read a hook with Windows line endings
+.githooks/* text eol=lf

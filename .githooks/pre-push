@@ -1,0 +1,25 @@
+#!/bin/sh
+# Runs the repo policy check CI runs, on each commit being pushed, so
+# uncommitted files neither block a push nor hide a problem in it.
+# Turned on once per clone with: git config core.hooksPath .githooks
+if ! command -v node >/dev/null 2>&1; then
+  echo "pre-push: node is not on PATH, so the repo policy check did not run." >&2
+  exit 0
+fi
+
+tree=$(mktemp -d) || exit 1
+trap 'rm -rf "$tree"' EXIT
+
+while read -r _ commit _ _; do
+  # A deleted branch, or a commit from before the check.
+  git cat-file -e "$commit:tool/repo_policy.mjs" 2>/dev/null || continue
+  rm -rf "$tree/repo" && mkdir "$tree/repo" || exit 1
+  git archive "$commit" | tar -x -C "$tree/repo" || exit 1
+  : >"$tree/changed"
+  base=$(git merge-base "$commit" origin/main 2>/dev/null) &&
+    git diff --name-only "$base" "$commit" >"$tree/changed"
+  if ! node "$tree/repo/tool/repo_policy.mjs" check --changed "$tree/changed" >&2; then
+    echo "pre-push: not pushed. CI's comments job would fail on the above." >&2
+    exit 1
+  fi
+done
