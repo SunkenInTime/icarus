@@ -408,7 +408,7 @@ async function serve() {
         problem =
           restarted.message === "DevFS synchronization failed"
             ? "Your edit doesn't compile:"
-            : `Flutter couldn't restart the app: ${restarted.message}`;
+            : `Flutter couldn't restart the app: ${restarted.message.split("\n")[0]}`;
       } else if (app.exited) problem = "The app stopped:";
       else if (!cold && Date.now() - loading > 180_000) problem = "The app isn't answering; down, then start again:";
       await sleep(50);
