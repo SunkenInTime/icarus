@@ -6,7 +6,7 @@ const debugAddress = /(VM Service|DevTools|Tooling Daemon).*\b(http|ws)s?:/i;
 /// Hands everything that isn't a message of Flutter's to [onText], a line at
 /// a time, and calls [onStop] when Flutter gives up on the app: after a failed
 /// build it says so and then waits for good.
-export function followFlutter(child, { onText, onStop }) {
+export function followFlutter(child, { onText, onStarted, onStop }) {
   const waiting = new Map();
   let appId = null;
   let lastId = 0;
@@ -34,8 +34,10 @@ export function followFlutter(child, { onText, onStop }) {
       waiting.delete(sent.id);
       answer("error" in sent ? { code: 1, message: String(sent.error) } : sent.result);
     } else if (sent.event === "app.start") appId = sent.params.appId;
-    else if (sent.event === "app.started") flutter.started = true;
-    else if (sent.event === "app.stop") {
+    else if (sent.event === "app.started") {
+      flutter.started = true;
+      onStarted();
+    } else if (sent.event === "app.stop") {
       if (sent.params.error !== undefined) onText(`${sent.params.error}\n`);
       onStop();
     }
