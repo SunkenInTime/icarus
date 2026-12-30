@@ -13,7 +13,8 @@ import { elementAdds, seeded } from "../convex_cost/lib/content.mjs";
 import { makeIssuer, makeProject, mintToken } from "../convex_cost/lib/local_auth.mjs";
 import { followFlutter } from "./flutter_machine.mjs";
 import { flutterCommand } from "./flutter_sdk.mjs";
-import { nativeBuild } from "./native_build.mjs";
+import { liveSession } from "./live_session.mjs";
+import { nativeBuild, nativeSources } from "./native_build.mjs";
 
 const usage = `
 Runs Icarus signed in to a throwaway server on this machine (Linux only). It
@@ -45,8 +46,9 @@ about 3.5 GB of memory, so it goes down by itself after 20 minutes without a
 run. Everything the server holds goes with it.
 `;
 
-const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const home = path.join(repo, "build", "drive-local");
+export const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const homeOf = (checkout) => path.join(checkout, "build", "drive-local");
+const home = homeOf(repo);
 const stateFile = path.join(home, "state.json");
 const daemonLog = path.join(home, "daemon.log");
 const appLog = path.join(home, "app.log");
@@ -62,17 +64,19 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // ---- The commands ----
 
-function readState() {
+function readState(checkout = repo) {
   try {
-    return JSON.parse(fs.readFileSync(stateFile, "utf8"));
+    return JSON.parse(fs.readFileSync(path.join(homeOf(checkout), "state.json"), "utf8"));
   } catch {
     return null;
   }
 }
 
-/// Asks the running daemon; null when there is none.
-async function ask(what, body = {}) {
-  const state = readState();
+/// Asks the daemon running in [checkout]; null when there is none. A refusal
+/// is thrown, with the answer's status. One that doesn't know the secret
+/// belongs to another checkout, and got the port after this one's was killed.
+export async function ask(what, body = {}, checkout = repo) {
+  const state = readState(checkout);
   if (state === null) return null;
   return new Promise((resolve, reject) => {
     const request = http.request(
@@ -80,7 +84,7 @@ async function ask(what, body = {}) {
       (response) => {
         let text = "";
         response.on("data", (chunk) => (text += chunk));
-        response.on("end", () => (response.statusCode === 200 ? resolve(JSON.parse(text)) : reject(new Error(JSON.parse(text)))));
+        response.on("end", () => (response.statusCode === 200 ? resolve(JSON.parse(text)) : response.statusCode === 403 ? resolve(null) : reject(Object.assign(new Error(JSON.parse(text)), { status: response.statusCode }))));
       },
     );
     request.on("error", (error) => (error.code === "ECONNREFUSED" ? resolve(null) : reject(error)));
@@ -114,7 +118,7 @@ async function run(args) {
   return result.clean ? 0 : 1;
 }
 
-async function start() {
+export async function start() {
   if (process.platform !== "linux") throw new Error("local.mjs runs on Linux only.");
   if (!fs.existsSync(path.join(repo, "node_modules/convex"))) throw new Error("Run npm ci first.");
   stopLeftovers();
@@ -140,7 +144,7 @@ async function status() {
   return now === null ? 1 : 0;
 }
 
-async function down() {
+export async function down() {
   const pid = readState()?.daemon;
   if ((await ask("down")) !== null) while (alive(pid)) await sleep(100);
   stopLeftovers();
@@ -186,7 +190,7 @@ async function serve() {
   const objects = new Map();
   let backend = null;
   let app = null;
-  let busy = false;
+  let busy = null;
   let lastUse = Date.now();
   let deployed = "";
   let lastRun = null;
@@ -215,14 +219,15 @@ async function serve() {
         process.kill(-child.pid, "SIGKILL");
       } catch {}
     }
-    await backend?.stop();
+    // It waits for good when something else ended the server.
+    await Promise.race([backend?.stop(), sleep(3000)]);
     fs.rmSync(scratch, { recursive: true, force: true });
     fs.rmSync(stateFile, { force: true });
     process.exit(0);
   }
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
-  setInterval(() => !busy && Date.now() - lastUse > idleLimit && stop(), 60_000);
+  setInterval(() => busy === null && Date.now() - lastUse > idleLimit && stop(), 60_000);
 
   // ---- Server ----
 
@@ -324,7 +329,9 @@ async function serve() {
         });
       const native = await nativeBuild({ repo, home, flutter, defines, run });
       if (native === null) return ended();
+      instance.builtFrom = builtFrom();
       instance.native = native.said;
+      instance.display = display;
       const child = launch(
         flutter[0],
         [
@@ -353,28 +360,16 @@ async function serve() {
     }
   }
 
-  async function play({ script, account, keep, timeout }) {
+  /// What the files hold that only a new build picks up.
+  function builtFrom() {
+    return nativeSources(repo, ["pubspec.yaml"]);
+  }
+
+  /// Starts the app, or restarts it with the edits, on [settings]. Answers
+  /// why it couldn't, or null.
+  async function load(settings, { keep, lap = () => {} }) {
     const begun = Date.now();
-    const timing = [];
-    const lap = (what, since) => timing.push(`${what} ${((Date.now() - since) / 1000).toFixed(1)} s`);
-    const id = randomBytes(4).toString("hex");
-    const out = path.join(home, "runs", `${new Date().toISOString().slice(0, 19).replaceAll(":", "")}-${id}`);
-    const log = path.join(out, "main.log");
-    fs.mkdirSync(path.join(out, "signals"), { recursive: true });
-    fs.writeFileSync(
-      next,
-      JSON.stringify({
-        ICARUS_DRIVE_SCRIPT: script,
-        ICARUS_DRIVE_RUN: id,
-        ICARUS_DRIVE_OUT: out,
-        ICARUS_DRIVE_LOG: log,
-        ICARUS_DRIVE_SIGNALS: path.join(out, "signals"),
-        ICARUS_DRIVE_EMAIL: emailOf(account),
-        ICARUS_DRIVE_PASSWORD: "local",
-        ICARUS_DRIVE_EMAIL_2: emailOf("second"),
-        ICARUS_DRIVE_PASSWORD_2: "local",
-      }),
-    );
+    fs.writeFileSync(next, JSON.stringify(settings));
     const cold = app === null || app.exited;
     if (!keep) {
       fs.rmSync(store, { recursive: true, force: true });
@@ -395,24 +390,55 @@ async function serve() {
       app.output = "";
       app.flutter.restart().then((answer) => (restarted = answer));
     }
-    const lines = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n") : []);
-    const summary = () => lines().find((line) => / SUMMARY /.test(line));
-    let loaded = false;
     let problem = null;
-    let timedOut = false;
-    let deadline = Infinity;
-    while (summary() === undefined && problem === null) {
-      if (!loaded && (cold ? app.flutter?.started : restarted?.code === 0)) {
-        loaded = true;
-        deadline = Date.now() + timeout * 1000;
-        lap(cold ? "app start" : "reload", loading);
-      }
-      if (restarted !== null && restarted.code !== 0) {
+    while (problem === null && !(cold ? app.flutter?.started : restarted?.code === 0)) {
+      if (restarted !== null) {
         problem =
           restarted.message === "DevFS synchronization failed"
             ? "Your edit doesn't compile:"
             : `Flutter couldn't restart the app: ${restarted.message}`;
       } else if (app.exited) problem = "The app stopped:";
+      else if (!cold && Date.now() - loading > 180_000) problem = "The app isn't answering; down, then start again:";
+      await sleep(50);
+    }
+    if (problem === null) lap(cold ? "app start" : "reload", loading);
+    return { problem, native: cold ? app.native : undefined };
+  }
+
+  const settingsFor = ({ id, out, log, account }) => ({
+    ICARUS_DRIVE_RUN: id,
+    ICARUS_DRIVE_OUT: out,
+    ICARUS_DRIVE_LOG: log,
+    ICARUS_DRIVE_SIGNALS: path.join(out, "signals"),
+    ICARUS_DRIVE_EMAIL: emailOf(account),
+    ICARUS_DRIVE_PASSWORD: "local",
+    ICARUS_DRIVE_EMAIL_2: emailOf("second"),
+    ICARUS_DRIVE_PASSWORD_2: "local",
+  });
+
+  /// A new folder for one run's log and shots.
+  function newRun(suffix = "") {
+    const id = randomBytes(4).toString("hex");
+    const out = path.join(home, "runs", `${new Date().toISOString().slice(0, 19).replaceAll(":", "")}-${id}${suffix}`);
+    fs.mkdirSync(path.join(out, "signals"), { recursive: true });
+    return { id, out, log: path.join(out, "main.log") };
+  }
+
+  const live = liveSession({ repo, load, builtFrom, newRun, settingsFor, app: () => app, words: () => appWords(app.output) });
+
+  async function play({ script, account, keep, timeout }) {
+    const begun = Date.now();
+    const timing = [];
+    const lap = (what, since) => timing.push(`${what} ${((Date.now() - since) / 1000).toFixed(1)} s`);
+    const { id, out, log } = newRun();
+    const settings = { ...settingsFor({ id, out, log, account }), ICARUS_DRIVE_SCRIPT: script };
+    let { problem, native } = await load(settings, { keep, lap });
+    const deadline = Date.now() + timeout * 1000;
+    const lines = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n") : []);
+    const summary = () => lines().find((line) => / SUMMARY /.test(line));
+    let timedOut = false;
+    while (summary() === undefined && problem === null) {
+      if (app.exited) problem = "The app stopped:";
       else if (Date.now() > deadline) {
         timedOut = true;
         problem = `No SUMMARY after ${timeout} s; the last lines:`;
@@ -432,7 +458,7 @@ async function serve() {
       ],
       shots: fs.readdirSync(out).filter((name) => name.endsWith(".png")).map((name) => path.join(out, name)),
       log,
-      native: cold ? app.native : undefined,
+      native,
       timing: timing.join(", "),
     };
   }
@@ -452,13 +478,18 @@ async function serve() {
       if (url.pathname.startsWith("/control/")) {
         if (request.headers["x-control"] !== secret) return reply(403, "not yours");
         const what = url.pathname.slice("/control/".length);
-        lastUse = Date.now();
+        if (what !== "status") lastUse = Date.now();
         if (what === "status") {
+          const { tell } = JSON.parse(body);
+          if (busy === null) await live.refresh();
           return reply(200, {
             up: true,
             checkout: repo,
             app: app === null ? "not started" : app.exited ? "stopped; the next run starts it" : "running",
-            busy,
+            busy: busy !== null,
+            running: busy,
+            idleSeconds: Math.round((Date.now() - lastUse) / 1000),
+            live: live.status(tell === true && busy === null),
             convexDeployed: deployed === fingerprint(path.join(repo, "convex")) ? "current" : "older than convex/; the next run deploys it",
             lastRun,
             logs: { app: appLog, server: daemonLog },
@@ -468,14 +499,20 @@ async function serve() {
           reply(200, {});
           return void stop();
         }
-        if (busy) return reply(409, "Another run is playing in this checkout.");
-        busy = true;
+        if (busy !== null) return reply(409, `Another command is running in this checkout: ${busy}`);
+        if (what === "run" && live.status() !== null) {
+          return reply(423, "A live session is up in this checkout. Use tool/drive/app, or end it with tool/drive/app down.");
+        }
+        const asked = JSON.parse(body);
+        busy = asked.said ?? what;
         try {
-          const result = await play(JSON.parse(body));
+          if (what === "up") return reply(200, await live.up(asked));
+          if (what === "do") return reply(200, await live.take(asked));
+          const result = await play(asked);
           lastRun = { log: result.log, clean: result.clean };
           return reply(200, result);
         } finally {
-          busy = false;
+          busy = null;
           lastUse = Date.now();
         }
       }
@@ -612,8 +649,24 @@ async function seedLibrary(backend, issuer) {
   await device.close();
 }
 
+/// The checkouts with a daemon on this machine.
+export function sessions() {
+  const found = new Set();
+  for (const pid of fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
+    try {
+      const [, script, command] = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+      if (script?.endsWith("/tool/drive/local.mjs") && command === "serve") found.add(path.resolve(path.dirname(script), "../.."));
+    } catch {
+      // It just ended.
+    }
+  }
+  return [...found];
+}
+
 const [command = "--help", ...rest] = process.argv.slice(2);
-if (command === "run") {
+if (process.argv[1] !== fileURLToPath(import.meta.url)) {
+  // tool/drive/app uses what is exported here.
+} else if (command === "run") {
   process.exitCode = await run(rest).catch((error) => {
     console.error(error.message);
     return 1;

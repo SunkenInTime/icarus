@@ -10,7 +10,7 @@ export function followFlutter(child, { onText, onStarted, onStop }) {
   const waiting = new Map();
   let appId = null;
   let lastId = 0;
-  const flutter = { started: false, restart };
+  const flutter = { started: false, restart, extension };
 
   function message(line) {
     if (!line.startsWith("[{") || !line.endsWith("}]")) return null;
@@ -32,7 +32,7 @@ export function followFlutter(child, { onText, onStarted, onStop }) {
     if (sent.event === undefined) {
       const answer = waiting.get(sent.id);
       waiting.delete(sent.id);
-      answer("error" in sent ? { code: 1, message: String(sent.error) } : sent.result);
+      answer(sent);
     } else if (sent.event === "app.start") appId = sent.params.appId;
     else if (sent.event === "app.started") {
       flutter.started = true;
@@ -54,15 +54,30 @@ export function followFlutter(child, { onText, onStarted, onStop }) {
     stream.on("end", () => rest !== "" && take(rest));
   }
 
-  /// Loads the edits. Answers { code, message }; code 0 is success.
-  function restart() {
-    if (appId === null) return Promise.resolve({ code: 1, message: "Flutter hasn't started the app yet" });
+  child.once("exit", () => {
+    for (const answer of waiting.values()) answer({ error: "the app is gone" });
+    waiting.clear();
+  });
+
+  /// Answers { result } or { error }.
+  function ask(method, params) {
+    if (appId === null) return Promise.resolve({ error: "Flutter hasn't started the app yet" });
     const id = ++lastId;
-    const request = { id, method: "app.restart", params: { appId, fullRestart: true, reason: "manual" } };
     return new Promise((resolve) => {
       waiting.set(id, resolve);
-      child.stdin.write(`[${JSON.stringify(request)}]\n`);
+      child.stdin.write(`[${JSON.stringify({ id, method, params: { appId, ...params } })}]\n`);
     });
+  }
+
+  /// Loads the edits. Answers { code, message }; code 0 is success.
+  async function restart() {
+    const { result, error } = await ask("app.restart", { fullRestart: true, reason: "manual" });
+    return result ?? { code: 1, message: String(error) };
+  }
+
+  /// Calls [methodName] in the app.
+  function extension(methodName, params) {
+    return ask("app.callServiceExtension", { methodName, params });
   }
 
   return flutter;
