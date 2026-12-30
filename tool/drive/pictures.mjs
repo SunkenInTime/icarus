@@ -97,7 +97,7 @@ function join(pairs, out) {
   return sheets.map(({ pairs }, i) => {
     const file = path.join(out, `before-after${i === 0 ? "" : `-${i + 1}`}.png`);
     const side = (picture, label, [x, y, w, h]) => [
-      "(", "-background", "#18181b", "-fill", "#e4e4e7", "-pointsize", "18", `label: ${label} `,
+      "(", "-gravity", "West", "-background", "#18181b", "-fill", "#e4e4e7", "-pointsize", "18", `label: ${label} `,
       "(", picture, "-gravity", "NorthWest", "-crop", `${w}x${h}+${x}+${y}`, "+repage", ")", "-gravity", "West", "-append", "-bordercolor", "#18181b", "-border", "8", ")",
     ];
     const rows = pairs.flatMap(({ name, before, file: after, crop, beside }) => ["(", ...side(before, `Before: ${name}`, crop), ...side(after, `After: ${name}`, crop), "-gravity", "NorthWest", beside ? "+append" : "-append", ")"]);
