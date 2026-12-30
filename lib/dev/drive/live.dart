@@ -43,12 +43,12 @@ Future<Map<String, Object?>> _followPointer(bool on) async {
   };
 }
 
-/// Where the words are that say how long ago something was, what they say and
-/// how they look: they change by themselves. Leaves out what is covered, except
-/// by what dims the screen behind a dialog.
-List<List<Object>> _agesOnScreen() {
+/// Where the words are that say how long ago something was, what they say, how
+/// they look, and where they begin or end to show when a dialog covers the rest:
+/// they change by themselves. What only dims the screen covers nothing.
+List<List<Object?>> _agesOnScreen() {
   final age = RegExp(r'^(Just now|\d+ ?\w+ ago)$');
-  final texts = <(RenderBox, List<Object>)>[];
+  final texts = <(RenderBox, RichText)>[];
   final dims = <RenderObject>[];
   void visit(Element element) {
     if (element.widget is ModalBarrier) {
@@ -56,27 +56,14 @@ List<List<Object>> _agesOnScreen() {
     }
     if (element.widget case final RichText words
         when age.hasMatch(words.text.toPlainText().trim())) {
-      if (_boxOf(element) case final box?) {
-        final Rect(:left, :top, :width, :height) = _rectOf(box).inflate(2);
-        texts.add((
-          box,
-          [
-            left.floor(),
-            top.floor(),
-            width.ceil(),
-            height.ceil(),
-            words.text.toPlainText(),
-            '${words.text.style}',
-          ],
-        ));
-      }
+      if (_boxOf(element) case final box?) texts.add((box, words));
       return;
     }
     element.visitChildElements(visit);
   }
 
   WidgetsBinding.instance.rootElement?.visitChildElements(visit);
-  bool clear(RenderBox box, Offset at) {
+  bool shows(RenderBox box, Offset at) {
     final first = hitAt(at).firstOrNull;
     return first != null &&
         (isWithin(first, box) ||
@@ -84,15 +71,26 @@ List<List<Object>> _agesOnScreen() {
             dims.any((dim) => isWithin(first, dim)));
   }
 
-  return [
-    for (final (box, age) in texts)
-      if ([
-        _rectOf(box).center,
-        _rectOf(box).deflate(1).topLeft,
-        _rectOf(box).deflate(1).bottomRight,
-      ].every((at) => clear(box, at)))
-        age,
-  ];
+  final found = <List<Object?>>[];
+  for (final (box, words) in texts) {
+    final rect = _rectOf(box);
+    final seen = [
+      for (var x = rect.left + 0.5; x < rect.right; x++)
+        if (shows(box, Offset(x, rect.center.dy))) x,
+    ];
+    if (seen.isEmpty) continue;
+    found.add([
+      rect.left,
+      rect.top,
+      rect.width,
+      rect.height,
+      words.text.toPlainText(),
+      '${words.text.style}',
+      seen.first < rect.left + 1 ? null : seen.first.ceil(),
+      seen.last > rect.right - 1.5 ? null : seen.last.floor(),
+    ]);
+  }
+  return found;
 }
 
 /// The log lines already told to the launcher.

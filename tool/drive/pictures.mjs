@@ -61,7 +61,7 @@ export function present({ out, looks, filmed, verdict }) {
 function compare({ before, file, ages, wasAges }) {
   const [width, height] = sizeOf(file);
   const measure = (hidden) => {
-    const cover = hidden.flatMap(([x, y, w, h]) => ["-draw", `rectangle ${x},${y} ${x + w},${y + h}`]);
+    const cover = hidden.flatMap(([left, top, right, bottom]) => ["-draw", `rectangle ${left},${top} ${right},${bottom}`]);
     const picture = (one) => ["(", one, "-fill", "black", ...cover, ")"];
     // Any difference counts, in any color. The border is for %@, which takes
     // the corners for what is around the change.
@@ -85,13 +85,19 @@ function compare({ before, file, ages, wasAges }) {
 }
 
 /// The places in both pictures where only the age itself is another: the words
-/// differ, and not where they are or how they look.
-const aged = (before, now) =>
-  before.flatMap((was) => {
-    const [x, y, w, h, words, style] = was;
-    const is = now.find((one) => one[1] === y && one[3] === h && one[5] === style && (one[0] === x || one[0] + one[2] === x + w));
-    return is && is[4] !== words ? [was, is] : [];
+/// differ, and not where they are or how they look. Each is the left, top, right
+/// and bottom of what shows of it in both.
+const aged = (before, now) => {
+  const near = (a, b) => Math.abs(a - b) < 0.1;
+  return before.flatMap(([x, y, w, h, words, style, from, to]) => {
+    const is = now.find((one) => near(one[1], y) && near(one[3], h) && one[5] === style && (near(one[0], x) || near(one[0] + one[2], x + w)));
+    if (!is || is[4] === words) return [];
+    // Around both, up to what covers either.
+    const left = Math.max(Math.min(x, is[0]) - 2, from ?? 0, is[6] ?? 0);
+    const right = Math.min(Math.max(x + w, is[0] + is[2]) + 2, to ?? Infinity, is[7] ?? Infinity);
+    return left < right ? [[left, y, right, y + h].map(Math.round)] : [];
   });
+};
 
 const sizeOf = (file) => run("identify", ["-format", "%w %h", file]).split(" ").map(Number);
 
