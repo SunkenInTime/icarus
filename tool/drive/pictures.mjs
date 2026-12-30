@@ -20,11 +20,17 @@ export function comparedWithMain(repo) {
   return { base: base.stdout.trim(), changed: `${edited.stdout}${added.stdout}`.split("\n").filter(Boolean) };
 }
 
+/// Whether the app is the same in two commits. Main can move on without it.
+export const sameApp = (repo, one, other) => one === other || spawnSync("git", ["-C", repo, "diff", "--quiet", one, other, "--", ...shipped]).status === 0;
+
+/// What [name] held in [commit]: nothing when it wasn't there.
+export const textAt = (repo, commit, name) => spawnSync("git", ["-C", repo, "show", `${commit}:${name}`], { encoding: "utf8", maxBuffer: 1 << 26 }).stdout ?? "";
+
 /// Sorts [looks], { name, file, before, of, change, passing, wasPassing,
 /// notBefore, exploring, stepsEdited }, by what the app found when it compared
 /// each with its before picture. Writes the pictures and the Markdown, with the
 /// [film] when there is one, to [out].
-export function present({ out, looks, film, verdict }) {
+export function present({ out, looks, film, verdict, start, opened }) {
   const [pairs, same, without] = [[], [], []];
   for (const look of looks) {
     const { name, change } = look;
@@ -39,7 +45,7 @@ export function present({ out, looks, film, verdict }) {
   // A look again after the edit has its before in the first of that name.
   const alone = without.filter(({ name, exploring }) => !exploring || ![...pairs, ...same].some((one) => one.name === name));
   const base = looks.find(({ of }) => of)?.of;
-  return { sheets, same, alone, markdown: markdown({ out, base, sheets, same, alone, film, verdict }) };
+  return { sheets, same, alone, markdown: markdown({ out, base, sheets, same, alone, film, verdict, start, opened }) };
 }
 
 /// Makes the GIF of what was [filmed] in [out]. Answers { file } or { problem }.
@@ -97,7 +103,7 @@ function join(pairs, out) {
   return sheets.map(({ pairs }, i) => {
     const file = path.join(out, `before-after${i === 0 ? "" : `-${i + 1}`}.png`);
     const side = (picture, label, [x, y, w, h]) => [
-      "(", "-background", "#18181b", "-fill", "#e4e4e7", "-pointsize", "18", `label: ${label} `,
+      "(", "-gravity", "West", "-background", "#18181b", "-fill", "#e4e4e7", "-pointsize", "18", `label: ${label} `,
       "(", picture, "-gravity", "NorthWest", "-crop", `${w}x${h}+${x}+${y}`, "+repage", ")", "-gravity", "West", "-append", "-bordercolor", "#18181b", "-border", "8", ")",
     ];
     const rows = pairs.flatMap(({ name, before, file: after, crop, beside }) => ["(", ...side(before, `Before: ${name}`, crop), ...side(after, `After: ${name}`, crop), "-gravity", "NorthWest", beside ? "+append" : "-append", ")"]);
@@ -115,7 +121,7 @@ function sizeOf(file) {
   return [start.readUInt32BE(16), start.readUInt32BE(20)];
 }
 
-function markdown({ out, base, sheets, same, alone, film, verdict }) {
+function markdown({ out, base, sheets, same, alone, film, verdict, start, opened }) {
   const lines = [];
   for (const { file, pairs } of sheets) {
     lines.push(`![Before and after: ${pairs.map(({ name }) => name).join(", ")}](${file})`, "");
@@ -124,7 +130,8 @@ function markdown({ out, base, sheets, same, alone, film, verdict }) {
   if (film) lines.push(`![The steps in the app](${film})`, "");
   if (same.length > 0) lines.push(`Unchanged: ${same.map(({ name }) => `\`${name}\``).join(", ")}.`, "");
   for (const { name, file, why } of alone) lines.push(`![After: ${name}](${file})`, "", `No before picture of \`${name}\`: ${why}.`, "");
-  lines.push(`Replayed from a new account: ${verdict}.${base ? ` Before is \`${base.slice(0, 9)}\`.` : ""}`);
+  if (opened.length > 0) lines.push(`While the app opened, before the first picture, it said: ${opened.map((words) => `"${words}"`).join(", ")}.`, "");
+  lines.push(`Replayed from a new account: ${verdict}.${base ? ` Before is \`${base.slice(0, 9)}\`.` : ""} ${start.signedIn ? "The app started signed in, so the welcome tour and the sign-in aren't covered." : "The start went through the welcome tour and the sign-in."}`);
   const file = path.join(out, "evidence.md");
   fs.writeFileSync(file, `${lines.join("\n")}\n`);
   return file;

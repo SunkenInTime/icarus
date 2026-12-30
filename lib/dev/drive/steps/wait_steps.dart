@@ -46,12 +46,6 @@ final Map<String, _StepHandler> _waitSteps = {
   'waitStill': (c, step, value, nth) async {
     await _waitUntilReady(_notStill, value as num);
   },
-  'waitNoToast': (c, step, value, nth) async {
-    await _waitFor(
-      () => _countOf((w) => '${w.runtimeType}' == 'ToastHolderWidget') == 0,
-      value as num,
-    );
-  },
   'waitFile': (c, step, value, nth) async {
     await _waitUntil(
       () => _host.exists(value as String),

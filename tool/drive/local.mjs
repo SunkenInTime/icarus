@@ -14,6 +14,7 @@ import { makeIssuer, makeProject, mintToken } from "../convex_cost/lib/local_aut
 import { followFlutter, partly } from "./flutter_machine.mjs";
 import { flutterCommand } from "./flutter_sdk.mjs";
 import { liveSession } from "./live_session.mjs";
+import { comparedWithMain } from "./pictures.mjs";
 import { nativeBuild, nativeSources } from "./native_build.mjs";
 
 const usage = `
@@ -229,6 +230,10 @@ async function serve() {
   let busy = null;
   let lastUse = Date.now();
   let deployed = "";
+  // Whether what the server runs is another code than main's.
+  let serverDiffers = false;
+  // The next new accounts, filled while nobody waits for them.
+  const spares = [];
   let lastRun = null;
 
   function launch(program, args, options = {}) {
@@ -273,9 +278,15 @@ async function serve() {
   function deployIfChanged() {
     const now = fingerprint(path.join(repo, "convex"));
     if (now === deployed) return false;
+    // Asked before and after the files are copied: one can be saved just then.
+    const differs = () => comparedWithMain(repo).changed?.some((name) => name.startsWith("convex/")) ?? true;
+    const before = differs();
     makeProject({ repoDir: repo, workDir: project, issuer });
+    serverDiffers = before || differs();
     deploy({ url: backend.url, adminKey: backend.adminKey, projectDir: project });
     deployed = now;
+    // Also those still being filled: the rest would come from this code.
+    spares.length = 0;
     return true;
   }
 
@@ -536,32 +547,42 @@ async function serve() {
   /// A new account, by its login, which is [filled] with the library
   /// [account] starts with while the app starts.
   let copies = 1;
-  const spares = [];
-  const freshCopy = (account) => (account === "player" && spares.length > 0 ? spares.shift() : makeCopy(account));
+  function freshCopy(account) {
+    const ready = account === "player" ? spares.shift() : undefined;
+    // An account that other server code made would hide what this code does. What
+    // is put in it can't have changed: that is this launcher's own code.
+    return ready?.fits() ? ready : makeCopy(account);
+  }
 
-  /// Fills the next new accounts while nobody waits for them: one for a replay,
-  /// and one for the session after it.
+  /// Fills the next new accounts while nobody waits for them, one for a replay
+  /// and one for the session after it, with the server as it is: edits get there
+  /// only when somebody asks for something.
   async function prepareCopy() {
-    while (spares.length < 2) {
-      const made = makeCopy("player");
+    while (spares.length < 2 && fingerprint(path.join(repo, "convex")) === deployed) {
+      const made = makeCopy("player", { deploys: false });
       spares.push(made);
-      const kept = await made.filled.then(() => true, () => false);
-      if (!kept) return void spares.splice(spares.indexOf(made), spares.includes(made) ? 1 : 0);
+      if (await made.filled.then(() => true, () => false)) continue;
+      if (spares.includes(made)) spares.splice(spares.indexOf(made), 1);
+      return;
     }
   }
 
-  function makeCopy(account) {
+  function makeCopy(account, { deploys = true } = {}) {
     const n = ++copies;
     const login = `${account}+${n}`;
+    // The server code that fills it, and whether that is still the code here.
+    let server = null;
+    const fits = () => server === fingerprint(path.join(repo, "convex"));
     const fill = async () => {
       await serverReady;
-      deployIfChanged();
+      if (deploys) deployIfChanged();
+      server = deployed;
       if (account === "player") await seedLibrary(backend, issuer, login, n);
     };
     const filled = fill();
     // Whoever waits for it hears of a failure.
     filled.catch(() => {});
-    return { login, filled };
+    return { login, filled, fits };
   }
 
   function newestRecording() {
@@ -570,7 +591,7 @@ async function serve() {
     return found.map((file) => [fs.statSync(file).mtimeMs, file]).sort(([a], [b]) => b - a)[0]?.[1] ?? null;
   }
 
-  const live = liveSession({ repo, scratch, load, markMissed, builtFrom, deploy: () => deployIfChanged(), newRun, settingsFor, firstUse, freshCopy, newestRecording, prepareCopy, isUsed: (login) => used.has(login), keepDevice, keptFrom: () => returning?.code ?? null, app: () => app, words: () => appWords(app.output) });
+  const live = liveSession({ repo, scratch, load, markMissed, builtFrom, deploy: () => deployIfChanged(), serverDiffers: () => serverDiffers, newRun, settingsFor, firstUse, freshCopy, newestRecording, prepareCopy, isUsed: (login) => used.has(login), keepDevice, keptFrom: () => returning?.code ?? null, app: () => app, words: () => appWords(app.output) });
 
   async function play({ script, account, keep, timeout }) {
     const begun = Date.now();
