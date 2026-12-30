@@ -433,13 +433,38 @@ async function serve() {
     return { id, out, log: path.join(out, "main.log") };
   }
 
-  const live = liveSession({ repo, scratch, load, builtFrom, deploy: () => deployIfChanged(), newRun, settingsFor, app: () => app, words: () => appWords(app.output) });
+  /// The accounts anyone has signed in to, whose libraries may have changed.
+  const used = new Set();
+  function firstUse(login) {
+    const first = !used.has(login);
+    used.add(login);
+    return first;
+  }
+
+  /// A new account with the library [account] starts with, by its login.
+  let copies = 1;
+  async function freshCopy(account) {
+    const login = `${account}+${++copies}`;
+    await serverReady;
+    deployIfChanged();
+    if (account === "player") await seedLibrary(backend, issuer, login, copies);
+    return login;
+  }
+
+  function newestRecording() {
+    const runs = path.join(home, "runs");
+    const found = fs.existsSync(runs) ? fs.readdirSync(runs).flatMap((run) => fs.readdirSync(path.join(runs, run)).filter((name) => /^recording(-\d+)?\.json$/.test(name)).map((name) => path.join(runs, run, name))) : [];
+    return found.map((file) => [fs.statSync(file).mtimeMs, file]).sort(([a], [b]) => b - a)[0]?.[1] ?? null;
+  }
+
+  const live = liveSession({ repo, scratch, load, builtFrom, deploy: () => deployIfChanged(), newRun, settingsFor, firstUse, freshCopy, newestRecording, app: () => app, words: () => appWords(app.output) });
 
   async function play({ script, account, keep, timeout }) {
     const begun = Date.now();
     const timing = [];
     const lap = (what, since) => timing.push(`${what} ${((Date.now() - since) / 1000).toFixed(1)} s`);
     const { id, out, log } = newRun();
+    firstUse(account);
     const settings = { ...settingsFor({ id, out, log, account }), ICARUS_DRIVE_SCRIPT: script };
     let { problem, native } = await load(settings, { keep, lap });
     const deadline = Date.now() + timeout * 1000;
@@ -518,6 +543,7 @@ async function serve() {
           if (what === "up") return reply(200, await live.up(asked));
           if (what === "do") return reply(200, await live.take(asked));
           if (what === "reload") return reply(200, await live.reload(asked));
+          if (what === "replay") return reply(200, await live.replay(asked));
           if (what === "inspect") return reply(200, await live.inspect(asked));
           const result = await play(asked);
           lastRun = { log: result.log, clean: result.clean };
@@ -590,7 +616,8 @@ function signInServer(request, url, body, issuer, reply) {
     role: "authenticated",
     email,
     app_metadata: { provider: "email" },
-    user_metadata: { full_name: email.split("@")[0] },
+    // A fresh copy of an account shows the same name.
+    user_metadata: { full_name: email.split(/[+@]/)[0] },
     created_at: "2026-01-01T00:00:00Z",
   });
   if (url.pathname === "/auth/v1/token") {
@@ -630,12 +657,15 @@ function pictures(request, response, key, body, objects) {
 }
 
 /// The library "player" starts with: two folders and eight strategies, one of
-/// them with three full pages.
-async function seedLibrary(backend, issuer) {
+/// them with three full pages. Copy [n], for the account [login], differs only
+/// in its ids, because the server refuses an id another strategy has.
+async function seedLibrary(backend, issuer, login = "player", n = 1) {
   const { Device, createStrategy, loadSpec, protocolVersion } = await import("../convex_cost/lib/scenarios.mjs");
   const env = { url: backend.url, adminKey: backend.adminKey, spec: loadSpec(repo), protocol: protocolVersion(repo) };
-  const device = new Device(env, { subject: subjectOf(emailOf("player")), issuer: issuer.url, name: "player" });
-  const rng = seeded(1);
+  const device = new Device(env, { subject: subjectOf(emailOf(login)), issuer: issuer.url, name: "player" });
+  const content = seeded(1);
+  const ids = seeded(n);
+  const rng = { ...content, uuid: () => (content.uuid(), ids.uuid()) };
   await device.mutation("users:ensureCurrentUser", {});
   const folders = [];
   for (const name of ["Executes", "Retakes"]) {

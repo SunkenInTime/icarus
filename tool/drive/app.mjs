@@ -7,15 +7,18 @@ const usage = `
 Keeps Icarus open and signed in, against a throwaway server on this machine
 (Linux only), and takes one step at a time.
 
-  tool/drive/app up [--as NAME] [--size WxH]
+  tool/drive/app up [--fresh] [--as NAME] [--size WxH]
   tool/drive/app inspect [SCOPE] [--text] [--json]
   tool/drive/app do STEP [then STEP ...]
   tool/drive/app look [LABEL]
   tool/drive/app reload [--restart]
+  tool/drive/app replay [FILE]
   tool/drive/app status [--all]
   tool/drive/app down
 
 up      Opens the session, or says how the open one is. One per checkout.
+        --fresh starts it over with a new copy of the starting library and
+        nothing stored on the device.
 inspect What is on screen, by the names do takes, already quoted. SCOPE shows
         only what is in menu, submenu, dialog or a row.
 do      Takes steps in order and stops at the first that fails or breaks
@@ -41,9 +44,13 @@ reload  Loads your edits and keeps the screen as it is. What already ran, such
         every later result say so until a restart. --restart starts the app
         over, signed in, with the same device and server. Changes in convex/
         are deployed to the local server first.
+replay  Plays what you did since the session last started, from a fresh start
+        and with the checks a script ends with. This is the final proof. FILE
+        is a recording, plain JSON to read and edit; without it, the newest.
+        A step that fails or is skipped is never CLEAN.
 status  How the session is, even while a command runs. --all: every session
         on this machine.
-down    Closes it. Shots and logs stay in build/drive-local/runs.
+down    Closes it. Shots, logs and recordings stay in build/drive-local/runs.
 
 Exits 0 when it worked; 1 when a step failed, or worked and broke something; 2
 for a command it doesn't know; 3 when there is no usable session, or its app
@@ -61,7 +68,7 @@ class Refused extends Error {
 }
 
 export async function main([command = "--help", ...args]) {
-  const commands = { up, inspect, do: act, look: (words) => act(["look", ...words]), reload, status, down: close };
+  const commands = { up, inspect, do: act, look: (words) => act(["look", ...words]), reload, replay, status, down: close };
   try {
     if (command === "--help" || command === "-h") say(usage);
     else if (commands[command] === undefined) throw new Refused(unknown, `no command called ${command}`, "tool/drive/app --help");
@@ -75,26 +82,67 @@ export async function main([command = "--help", ...args]) {
 
 async function up(args) {
   const asked = {};
+  if (args.includes("--fresh")) {
+    asked.fresh = true;
+    args = args.filter((word) => word !== "--fresh");
+  }
   for (let i = 0; i < args.length; i += 2) {
     const size = /^(\d+)x(\d+)$/.exec(args[i + 1] ?? "");
     if (args[i] === "--as" && args[i + 1]) asked.account = args[i + 1];
     else if (args[i] === "--size" && size) asked.size = [Number(size[1]), Number(size[2])];
     else throw new Refused(unknown, `up doesn't take ${args.slice(i, i + 2).join(" ")}`, "tool/drive/app --help");
   }
-  if ((await ask("status")) === null) {
-    await room();
-    await start();
-  }
-  const begun = Date.now();
-  const told = setInterval(() => say(`still starting, ${Math.round((Date.now() - begun) / 1000)} s`), 15_000);
-  const now = await ask("up", asked).finally(() => clearInterval(told));
-  if (now === null) throw new Refused(unusable, "it went down while starting", "tool/drive/app up");
+  const now = await starting("up", asked, "still starting");
+  if (now.crash) return crashed(now.crash);
   if (now.problem) throw new Refused(unusable, now.problem, now.next);
   if (now.native) say(now.native);
   say(`up  signed in as ${now.account}  ${now.size.join("x")}${now.code.state === "current" ? "  code current" : ""}`);
   if (now.code.state !== "current") tellCode(now.code);
   tellErrors(now);
   return worked;
+}
+
+/// Asks for something that starts the app, and the daemon first when there is
+/// none.
+async function starting(what, asked, still) {
+  if ((await ask("status")) === null) {
+    await room();
+    await start();
+  }
+  const begun = Date.now();
+  const told = setInterval(() => say(`${still}, ${Math.round((Date.now() - begun) / 1000)} s`), 15_000);
+  const now = await ask(what, asked).finally(() => clearInterval(told));
+  if (now === null) throw new Refused(unusable, "it went down while starting", "tool/drive/app up");
+  return now;
+}
+
+async function replay(args) {
+  if (args.length > 1 || args[0]?.startsWith("--")) throw new Refused(unknown, `replay takes one FILE, not ${args.join(" ")}`, "tool/drive/app --help");
+  const now = await starting("replay", { file: args[0] && path.resolve(args[0]), said: "replay" }, "still playing");
+  if (now.refused) throw new Refused(failed, now.refused, now.next);
+  if (now.crash && now.wrong === undefined) return crashed(now.crash);
+  if (now.problem) throw new Refused(unusable, now.problem, now.next);
+  const { clean, compared = [], unjudged, played, steps, seen, wrong, failedThen } = now;
+  const verdicts = compared.filter(({ pages }) => pages !== null);
+  const none = compared.length === 0 ? ": none was opened" : "";
+  if (!clean) say("PROBLEMS");
+  else if (verdicts.length === 0) say(`CLEAN, but no strategy was compared with the server${none}`);
+  else say(`CLEAN, and equal to the server's copy: ${verdicts.map(({ name, left }) => `${quoted(name)}${left ? ` (${left})` : ""}`).join(", ")}`);
+  for (const words of wrong) say(`  ${words}`);
+  tellEach(now.errors.untold, (error) => `  ${breaks(error) ? "error" : "message"} `);
+  const count = (n, one, many) => (n === 0 ? `no ${many}` : n === 1 ? `1 ${one}` : `${n} ${many}`);
+  say(`  ${played} of ${steps} steps from a new account, ${count(seen.setup, "set-up step", "set-up steps")}, ${count(seen.jump, "jump", "jumps")}`);
+  if (unjudged > 0) say(`  ${count(unjudged, "page was", "pages were")} never compared with the server`);
+  if (failedThen > 0) say(`  ${count(failedThen, "step", "steps")} failed while recording, and ${failedThen === 1 ? "isn't" : "aren't"} repeated`);
+  if (now.from !== "seed") say(`  ${{ used: "the recording began in a library that had been used before", restart: "the recording began after a restart", replay: "the recording began after a replay" }[now.from] ?? "it isn't known what the recording began from"}; earlier changes are not in it`);
+  for (const shot of now.shots) say(`  shot       ${shot}`);
+  say(`  recording  ${now.recording}`);
+  say(`  log        ${now.log}`);
+  if (now.stopped && now.crash) return crashed(now.crash);
+  if (now.stuck) return stuck();
+  if (now.again) throw new Refused(unusable, `The app didn't start again after it: ${now.again}`, "tool/drive/app up");
+  say(played < steps ? "the session is at the step where it stopped" : "live again, at the library, with these steps done");
+  return clean ? worked : failed;
 }
 
 /// Each session holds about 3.5 GB.
@@ -340,6 +388,7 @@ async function status(args) {
     say(`screen ${live.display}, for looking only: input goes through do`);
     tellErrors(live);
     say(`shots  ${live.out}`);
+    if (live.recording) say(`steps  ${live.recording}`);
     say(`logs   ${live.log}  ${now.logs.app}`);
     if (live.broken) say("next: fix it, then tool/drive/app reload --restart");
     else if (live.stuck) stuck();

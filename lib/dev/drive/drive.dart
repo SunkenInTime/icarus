@@ -355,15 +355,18 @@ Future<void> _play(DriveHost host) async {
       if (!await _take(raw)) break;
     }
   } finally {
-    if (HeldReads.holding) {
-      final waiting = HeldReads.waiting;
-      HeldReads.release();
-      _log('CLOUDSTORE reads still held when the steps ended were released: '
-          '$waiting waiting live results go in');
-    }
+    _releaseHeldReads();
   }
   await _end();
   if (steps.any((step) => step is Map && step['exit'] != null)) host.quit(0);
+}
+
+void _releaseHeldReads() {
+  if (!HeldReads.holding) return;
+  final waiting = HeldReads.waiting;
+  HeldReads.release();
+  _log('CLOUDSTORE reads still held when the steps ended were released: '
+      '$waiting waiting live results go in');
 }
 
 Future<void> _begin(DriveHost host) async {

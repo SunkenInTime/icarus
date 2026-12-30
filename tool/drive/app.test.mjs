@@ -41,6 +41,7 @@ test("a password isn't kept when the app dies before it can refuse", async () =>
     load: async () => ({ problem: null }),
     newRun: () => ({ id: "run", out: "out", log: "log" }),
     settingsFor: () => ({}),
+    firstUse: () => true,
     words: () => "",
   });
   assert.equal((await live.up({})).problem, undefined);
