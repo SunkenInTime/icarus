@@ -20,14 +20,7 @@ export function flutterCommand(repo) {
     fs.mkdirSync(path.dirname(remembered), { recursive: true });
     fs.writeFileSync(remembered, `${sdk}\n`);
   }
-  const flutter = path.join(sdk, "bin", "flutter");
-  // Another shell's Flutter may have resolved the packages last. The build
-  // reads Flutter's own sources from wherever they point.
-  const packages = path.join(repo, ".dart_tool", "package_config.json");
-  if (fs.existsSync(packages) && !fs.readFileSync(packages, "utf8").includes(`"file://${sdk}/packages/flutter"`)) {
-    spawnSync(flutter, ["pub", "get"], { cwd: repo });
-  }
-  return [flutter];
+  return [path.join(sdk, "bin", "flutter")];
 }
 
 const holdsFlutter = (sdk) => sdk !== "" && fs.existsSync(path.join(sdk, "bin", "flutter"));

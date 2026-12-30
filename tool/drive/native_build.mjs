@@ -15,7 +15,8 @@ const kept = 3;
 /// and the Rust toolchains by files in these folders.
 const sources = [
   "pubspec.lock", "pubspec_overrides.yaml", ".fvmrc", "linux", "native", "third_party",
-  "packages/*/linux/**", "packages/*/src/**", "packages/*/hook/**", "packages/*/pubspec.yaml",
+  // Without :(glob), git's * would cross into packages/*/lib too.
+  ":(glob)packages/*/linux/**", ":(glob)packages/*/hook/**", ":(glob)packages/*/pubspec.yaml",
 ];
 const tools = [
   "clang --version", "cmake --version", "rustc +stable -vV", "pkg-config --modversion gtk+-3.0 epoxy glib-2.0",
@@ -62,6 +63,7 @@ export async function nativeBuild({ repo, home, flutter, defines, run }) {
     inputs["Flutter's engine"] = version.engineRevision;
     inputs["Flutter itself"] = version.frameworkRevision;
     inputs.machine = process.arch;
+    inputs["how it was built"] = "from an empty folder";
     return { inputs, name: hash(JSON.stringify(inputs)).slice(0, 24), times: times.join("\n") };
   }
 
@@ -71,10 +73,14 @@ export async function nativeBuild({ repo, home, flutter, defines, run }) {
   const app = path.join(home, "app");
   const stored = fs.existsSync(entry);
   if (!stored || !(await borrow(entry, app, must))) {
+    const lendable = startsEmpty(built);
     return {
-      said: `native build: built here, because ${stored ? "the stored one isn't whole" : difference(before.inputs)}`,
+      said:
+        `native build: built here, because ${stored ? "the stored one isn't whole" : difference(before.inputs)}` +
+        (lendable ? "" : "; not stored, because this checkout had built before"),
       args: [],
       async started() {
+        if (!lendable) return;
         const after = await look();
         if (after.name !== before.name || after.times !== before.times) {
           return console.log("native build not stored: its sources changed while it was building");
@@ -153,6 +159,16 @@ export async function nativeBuild({ repo, home, flutter, defines, run }) {
     }
     prune();
   }
+}
+
+/// Whether the build about to run makes everything itself. A build on top of an
+/// earlier one goes by file dates, and can keep a plugin's old version after
+/// pubspec.lock changes, so it is never lent.
+function startsEmpty(built) {
+  const holds = fs.existsSync(built) ? fs.readdirSync(built) : [];
+  // Borrowing leaves only the compilers behind.
+  if (holds.length === 1 && holds[0] === "CMakeCache.txt") fs.rmSync(built, { recursive: true });
+  return !fs.existsSync(built) || fs.readdirSync(built).length === 0;
 }
 
 /// Copies [entry] to [app]. False when there is none, or it isn't whole.
