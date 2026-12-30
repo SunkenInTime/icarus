@@ -12,6 +12,7 @@ import { deploy, setEnvironment, startBackend } from "../convex_cost/lib/backend
 import { elementAdds, seeded } from "../convex_cost/lib/content.mjs";
 import { makeIssuer, makeProject, mintToken } from "../convex_cost/lib/local_auth.mjs";
 import { followFlutter } from "./flutter_machine.mjs";
+import { flutterCommand } from "./flutter_sdk.mjs";
 
 const usage = `
 Runs Icarus signed in to a throwaway server on this machine (Linux only). It
@@ -253,7 +254,7 @@ async function serve() {
   // ---- App ----
 
   function startApp() {
-    const [flutter, ...flutterArgs] = (process.env.FLUTTER ?? "fvm flutter").split(" ");
+    const [flutter, ...flutterArgs] = flutterCommand(repo);
     const log = fs.createWriteStream(appLog);
     const screen = launch("Xvfb", ["-displayfd", "1", "-screen", "0", "2560x1440x24", "-nolisten", "tcp", "-noreset"]);
     const instance = { output: "", exited: false };
