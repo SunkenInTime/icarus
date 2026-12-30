@@ -20,11 +20,14 @@ export function comparedWithMain(repo) {
   return { base: base.stdout.trim(), changed: `${edited.stdout}${added.stdout}`.split("\n").filter(Boolean) };
 }
 
+/// What [name] held in [commit]: nothing when it wasn't there.
+export const textAt = (repo, commit, name) => spawnSync("git", ["-C", repo, "show", `${commit}:${name}`], { encoding: "utf8", maxBuffer: 1 << 26 }).stdout ?? "";
+
 /// Pairs each of [looks], { name, file, before, of, ages, wasAges, passing,
 /// wasPassing, notBefore, exploring, stepsEdited }, with what it showed on the
 /// old code, and writes the pictures and the Markdown, with the [film] when
 /// there is one, to [out].
-export function present({ out, looks, film, verdict }) {
+export function present({ out, looks, film, verdict, start, opened }) {
   const [pairs, same, without] = [[], [], []];
   for (const look of looks) {
     if (look.before === undefined || !fs.existsSync(look.before)) {
@@ -48,7 +51,7 @@ export function present({ out, looks, film, verdict }) {
   // A look again after the edit has its before in the first of that name.
   const alone = without.filter(({ name, exploring }) => !exploring || ![...pairs, ...same].some((one) => one.name === name));
   const base = looks.find(({ of }) => of)?.of;
-  return { pairs, same, alone, markdown: markdown({ out, base, pairs, same, alone, film, verdict }) };
+  return { pairs, same, alone, markdown: markdown({ out, base, pairs, same, alone, film, verdict, start, opened }) };
 }
 
 /// Makes the GIF of what was [filmed] in [out]. Answers { file } or { problem }.
@@ -130,13 +133,14 @@ function join(before, after, { x, y, width, height }, to) {
   run("convert", ["-background", "#18181b", ...side(before, "Before"), ...side(after, "After"), "-gravity", "NorthWest", width <= 780 ? "+append" : "-append", to]);
 }
 
-function markdown({ out, base, pairs, same, alone, film, verdict }) {
+function markdown({ out, base, pairs, same, alone, film, verdict, start, opened }) {
   const lines = [];
   for (const { name, file, notes } of pairs) lines.push(`![Before and after: ${name}](${file})`, "", ...notes.flatMap((note) => [note, ""]));
   if (film) lines.push(`![The steps in the app](${film})`, "");
   if (same.length > 0) lines.push(`Unchanged: ${same.map(({ name }) => `\`${name}\``).join(", ")}.`, "");
   for (const { name, file, why } of alone) lines.push(`![After: ${name}](${file})`, "", `No before picture of \`${name}\`: ${why}.`, "");
-  lines.push(`Replayed from a new account: ${verdict}.${base ? ` Before is \`${base.slice(0, 9)}\`.` : ""}`);
+  if (opened.length > 0) lines.push(`While the app opened, before the first picture, it said: ${opened.map((words) => `"${words}"`).join(", ")}.`, "");
+  lines.push(`Replayed from a new account: ${verdict}.${base ? ` Before is \`${base.slice(0, 9)}\`.` : ""} ${start.signedIn ? "The app started signed in, so the welcome tour and the sign-in aren't covered." : "The start went through the welcome tour and the sign-in."}`);
   const file = path.join(out, "evidence.md");
   fs.writeFileSync(file, `${lines.join("\n")}\n`);
   return file;

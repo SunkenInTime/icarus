@@ -8,19 +8,22 @@ const usage = `
 Keeps Icarus open and signed in, against a throwaway server on this machine
 (Linux only), and takes one step at a time.
 
-  tool/drive/app up [--fresh] [--as NAME] [--size WxH]
+  tool/drive/app up [--fresh] [--full-start] [--as NAME] [--size WxH]
   tool/drive/app inspect [SCOPE] [--text] [--json]
   tool/drive/app do STEP [then STEP ...]
   tool/drive/app look [LABEL]
   tool/drive/app reload [--restart]
   tool/drive/app record
-  tool/drive/app replay [FILE] [--film]
+  tool/drive/app replay [FILE] [--film] [--full-start]
   tool/drive/app status [--all]
   tool/drive/app down
 
 up      Opens the session, or says how the open one is. One per checkout.
-        --fresh starts it over with a new copy of the starting library and
-        nothing stored on the device.
+        --fresh starts it over with a new account that has a copy of the
+        starting library. The first start of a session goes through the welcome
+        tour and the sign-in. Later ones begin as a player who has done both,
+        with nothing else on the device, unless --full-start asks for it or
+        your edit touches startup, sign-in, the tour or stored formats.
 inspect What is on screen, by the names do takes, already quoted. SCOPE shows
         only what is in menu, submenu, dialog or a row.
 do      Takes steps in order and stops at the first that fails or breaks
@@ -96,10 +99,9 @@ export async function main([command = "--help", ...args]) {
 
 async function up(args) {
   const asked = {};
-  if (args.includes("--fresh")) {
-    asked.fresh = true;
-    args = args.filter((word) => word !== "--fresh");
-  }
+  if (args.includes("--fresh")) asked.fresh = true;
+  if (args.includes("--full-start")) asked.fresh = asked.full = true;
+  args = args.filter((word) => !["--fresh", "--full-start"].includes(word));
   for (let i = 0; i < args.length; i += 2) {
     const size = /^(\d+)x(\d+)$/.exec(args[i + 1] ?? "");
     if (args[i] === "--as" && args[i + 1]) asked.account = args[i + 1];
@@ -111,10 +113,15 @@ async function up(args) {
   if (now.problem) throw new Refused(unusable, now.problem, now.next);
   if (now.native) say(now.native);
   say(`up  signed in as ${now.account}  ${now.size.join("x")}${now.code.state === "current" ? `  ${codeFound(now.code)}` : ""}`);
+  if (asked.fresh) say(`    ${startOf(now)}`);
   if (now.code.state !== "current") tellCode(now.code);
   tellErrors(now);
   return worked;
 }
+
+/// How the app started, since only one way covers the tour and the sign-in.
+const startOf = ({ start: { signedIn, why } }) =>
+  signedIn ? "started signed in, without the welcome tour; --full-start goes through both" : `started with the welcome tour and the sign-in: ${why}`;
 
 /// Asks for something that starts the app, and the daemon first when there is
 /// none.
@@ -151,9 +158,10 @@ async function record() {
 
 async function replay(args) {
   const filmed = args.includes("--film");
-  args = args.filter((word) => word !== "--film");
+  const full = args.includes("--full-start");
+  args = args.filter((word) => !["--film", "--full-start"].includes(word));
   if (args.length > 1 || args[0]?.startsWith("--")) throw new Refused(unknown, `replay takes one FILE, not ${args.join(" ")}`, "tool/drive/app --help");
-  const now = await starting("replay", { file: args[0] && path.resolve(args[0]), filmed, said: "replay" }, "still playing");
+  const now = await starting("replay", { file: args[0] && path.resolve(args[0]), filmed, full, said: "replay" }, "still playing");
   if (now.refused) throw new Refused(failed, now.refused, now.next);
   if (now.crash && now.wrong === undefined) return crashed(now.crash);
   if (now.problem) throw new Refused(unusable, now.problem, now.next);
@@ -167,6 +175,7 @@ async function replay(args) {
   tellEach(now.errors.untold, (error) => `  ${breaks(error) ? "error" : "message"} `);
   const count = (n, one, many) => (n === 0 ? `no ${many}` : n === 1 ? `1 ${one}` : `${n} ${many}`);
   say(`  ${played} of ${steps} steps from a new account, ${count(seen.setup, "set-up step", "set-up steps")}, ${count(seen.jump, "jump", "jumps")}`);
+  say(`  ${startOf(now)}`);
   if (unjudged > 0) say(`  ${count(unjudged, "page was", "pages were")} never compared with the server`);
   const uncompared = compared.filter(({ pages }) => pages === null);
   if (uncompared.length > 0) say(`  not compared with the server: ${uncompared.map(({ name }) => quoted(name)).join(", ")}`);
@@ -185,14 +194,14 @@ async function replay(args) {
 
 /// Makes the pictures for a pull request, and says where they are. Whatever
 /// goes wrong here, the verdict stands.
-function tellPictures({ shots, withMain, filmed, out }, clean) {
+function tellPictures({ shots, withMain, filmed, out, start, opened }, clean) {
   const film = filmed ? makeFilm(filmed, out) : null;
   if (shots.length === 0) say("  no pictures: no step is a look");
   else if (withMain.problem) say(`  no before and after: ${withMain.problem}`);
   else if (!withMain.edited) say("  no before and after: the code is still main's");
   else {
     try {
-      const { pairs, same, alone, markdown } = present({ out, looks: shots, film: film?.file, verdict: clean ? "CLEAN" : "PROBLEMS" });
+      const { pairs, same, alone, markdown } = present({ out, looks: shots, film: film?.file, verdict: clean ? "CLEAN" : "PROBLEMS", start, opened });
       say("pictures for the pull request:");
       for (const { file, notes } of pairs) for (const words of [`  changed    ${file}`, ...notes.map((note) => `    ${note}`)]) say(words);
       for (const { name, ages } of same) say(`  unchanged  ${name}${ages ? ", apart from how long ago it says something was" : ""}`);
