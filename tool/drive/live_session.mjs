@@ -321,7 +321,12 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     if (!recording) return { refused: "nothing has been recorded since the session last started", next: "take some steps with tool/drive/app do" };
     let asked;
     try {
-      asked = JSON.parse(fs.readFileSync(recording, "utf8"));
+      const text = fs.readFileSync(recording, "utf8");
+      try {
+        asked = JSON.parse(text);
+      } catch {
+        throw new Error("it isn't valid JSON");
+      }
       if (!Array.isArray(asked.steps)) throw new Error("it has no list of steps");
     } catch (error) {
       return { refused: `${recording} can't be played: ${error.message}`, next: "tool/drive/app replay, for the newest recording" };
@@ -374,7 +379,8 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
   /// it names may still be on its way.
   async function repeat(entry) {
     const names = ["tap", "rtap", "hover", "drag", "scroll"].filter((verb) => verb in entry).flatMap((verb) => [entry[verb], ...(verb === "drag" && entry.to ? [entry.to] : [])]);
-    for (const name of names) {
+    // map:X,Y and at:X,Y are places, not controls that show.
+    for (const name of names.filter((name) => !/^(map|at):-?[\d.]+,/.test(name))) {
       const { failed } = await step({ waitShows: name, seconds: 10 });
       if (failed !== null) return { failed };
     }
