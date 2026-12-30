@@ -160,7 +160,7 @@ List<PlacedWidget> _placedItems() {
 }
 
 const _whySyncMayBeOld = 'an error at sign-in can leave the status as it was; '
-    'it is right again once the queue changes or the app restarts';
+    'it is right again once a strategy opens or the app restarts';
 
 bool _settled() {
   final c = appProviderContainer;
@@ -346,4 +346,3 @@ Future<void> _waitUntil(Future<bool> Function() condition, num seconds) async {
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
 }
-
