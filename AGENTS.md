@@ -38,6 +38,7 @@ Waiting on tests is Dara's time. The suite already has thousands.
 
 ## Working rules
 
+- Before every push, run `node tool/repo_policy.mjs check` (about 3 seconds, nothing to install). CI runs the same command on your branch merged with main, so merge `origin/main` first if you are behind.
 - Never edit `*.g.dart` or `convex/_generated/`. Regenerate with `fvm dart run build_runner build --delete-conflicting-outputs` or `npx convex dev`.
 - See changes in a running build, signed in: `node tool/drive/local.mjs run` on Linux, seconds after the first build. Other machines and two-player runs: `tool/drive/README.md`.
 - Test accounts live outside the repo, in `~/.agents/secrets/icarus/test-accounts.md` on Dara's Windows PC. Never copy a password into the repo, a PR or a report.
