@@ -22,7 +22,7 @@ while read -r _ commit _ _; do
   # A deleted branch, or a commit from before the check.
   git cat-file -e "$commit:tool/repo_policy.mjs" 2>/dev/null || continue
   rm -rf "$work/pushed" && mkdir "$work/pushed"
-  git archive "$commit" | tar -x -C "$work/pushed" || skip "the pushed commit could not be read"
+  GIT_LFS_SKIP_SMUDGE=1 git archive "$commit" | tar -x -C "$work/pushed" || skip "the pushed commit could not be read"
   # A link could lead the check to files outside the commit.
   find "$work/pushed" -type l -exec rm -f {} +
   base=$(git merge-base "$commit" "$main" 2>/dev/null) || base=$commit
