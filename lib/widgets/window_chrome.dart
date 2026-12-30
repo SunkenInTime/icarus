@@ -153,22 +153,26 @@ class _WindowCaptionButtonsState extends State<WindowCaptionButtons>
       mainAxisSize: MainAxisSize.min,
       children: [
         WindowCaptionButton.minimize(
+          key: const ValueKey('window-minimize'),
           brightness: Brightness.dark,
           onPressed: windowManager.minimize,
         ),
         if (_maximized)
           WindowCaptionButton.unmaximize(
+            key: const ValueKey('window-unmaximize'),
             brightness: Brightness.dark,
             onPressed: windowManager.unmaximize,
           )
         else
           WindowCaptionButton.maximize(
+            key: const ValueKey('window-maximize'),
             brightness: Brightness.dark,
             onPressed: windowManager.maximize,
           ),
         // Goes through window_manager so the editor's unsaved-changes guard
         // (setPreventClose) still runs.
         WindowCaptionButton.close(
+          key: const ValueKey('window-close'),
           brightness: Brightness.dark,
           onPressed: windowManager.close,
         ),

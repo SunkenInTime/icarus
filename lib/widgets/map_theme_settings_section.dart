@@ -272,6 +272,7 @@ class _ProfileContextMenuButtonState
       controller: _contextMenuController,
       items: _buildMenuItems(),
       child: ShadIconButton.ghost(
+        key: const ValueKey('map-theme-menu'),
         width: _menuButtonSize,
         height: _menuButtonSize,
         icon: Icon(

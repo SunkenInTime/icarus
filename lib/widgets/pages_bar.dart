@@ -657,6 +657,7 @@ class _CollapsedPill extends StatelessWidget {
             ),
           ),
           ShadIconButton.ghost(
+            key: const ValueKey('pages-bar-toggle'),
             width: _pagesBarControlSize,
             height: _pagesBarControlSize,
             padding: EdgeInsets.zero,
@@ -874,6 +875,7 @@ class _ExpandedPanel extends ConsumerWidget {
                     builder: (context) =>
                         Text(context.l10n.pagesBarRecentlyDeletedTooltip),
                     child: ShadIconButton.ghost(
+                      key: const ValueKey('pages-bar-deleted'),
                       width: _pagesBarControlSize,
                       height: _pagesBarControlSize,
                       padding: EdgeInsets.zero,
@@ -892,6 +894,7 @@ class _ExpandedPanel extends ConsumerWidget {
                     ),
                   ),
                 ShadIconButton.ghost(
+                  key: const ValueKey('pages-bar-toggle'),
                   width: _pagesBarControlSize,
                   height: _pagesBarControlSize,
                   padding: EdgeInsets.zero,
@@ -948,6 +951,7 @@ class _ResizeHandle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _ResizeHandleStateful(
+      key: ValueKey('pages-bar-resize-${axis.name}'),
       height: height,
       width: width,
       axis: axis,
@@ -961,6 +965,7 @@ class _ResizeHandle extends StatelessWidget {
 
 class _ResizeHandleStateful extends StatefulWidget {
   const _ResizeHandleStateful({
+    super.key,
     this.height,
     this.width,
     required this.axis,
@@ -1173,6 +1178,7 @@ class _PageRowState extends State<_PageRow> {
                               builder: (context) =>
                                   Text(context.l10n.commonRename),
                               child: ShadIconButton.ghost(
+                                key: const ValueKey('page-rename'),
                                 width: 24,
                                 enabled: widget.canRename,
                                 hoverBackgroundColor: Colors.transparent,
@@ -1192,6 +1198,7 @@ class _PageRowState extends State<_PageRow> {
                               // a violet row the trash lights up as a red
                               // button instead.
                               child: ShadIconButton.ghost(
+                                key: const ValueKey('page-delete'),
                                 width: 24,
                                 height: onViolet ? 24 : null,
                                 enabled: !widget.disableDelete,

@@ -51,6 +51,7 @@ class LibraryBreadcrumb extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           ShadIconButton.ghost(
+            key: const ValueKey('folder-back'),
             width: 28,
             height: 28,
             foregroundColor: Settings.tacticalVioletTheme.mutedForeground,

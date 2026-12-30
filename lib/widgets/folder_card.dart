@@ -718,6 +718,7 @@ class _FolderCardState extends ConsumerState<FolderCard>
               _menuButtonWasOpenOnPointerDown = _contextMenuController.isOpen;
             },
             child: InkWell(
+              key: const ValueKey('card-menu'),
               borderRadius: BorderRadius.circular(6),
               mouseCursor: SystemMouseCursors.click,
               hoverColor: Colors.transparent,

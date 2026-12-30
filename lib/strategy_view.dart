@@ -996,6 +996,7 @@ class _LeaveButton extends StatelessWidget {
         backTooltip ?? context.l10n.strategyViewBackToLibraryTooltip,
       ),
       child: ShadIconButton.ghost(
+        key: const ValueKey('editor-back'),
         width: 28,
         height: 28,
         foregroundColor: Settings.tacticalVioletTheme.mutedForeground,
