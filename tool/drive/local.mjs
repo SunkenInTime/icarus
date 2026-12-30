@@ -133,7 +133,7 @@ export async function start() {
     env: { ...process.env, ICARUS_DRIVE_NEXT: next },
   });
   child.unref();
-  console.log("Starting the server and the app. A checkout's first start builds the app, which takes minutes.");
+  console.log(`Starting the server and the app.${fs.existsSync(path.join(repo, "build/flutter_assets")) ? "" : " A checkout's first start builds the app, which can take minutes."}`);
   while ((await ask("status")) === null) {
     if (child.exitCode !== null) throw new Error(`It did not start:\n${fs.readFileSync(daemonLog, "utf8").slice(-3000)}`);
     await sleep(200);
