@@ -44,10 +44,11 @@ const startFiles =
 /// signed in or how far that is, or opens the tour. What passes an account's id
 /// on doesn't.
 const startWords = {
-  "lib/": /\bauthProvider\b|isConvexUserReady|[cC]onvexAuth|currentSession|[Ss]upabase|[Ww]elcomeTour|setCurrentAccount|onAuthStateChange/,
-  "convex/": /ctx\.auth|getUserIdentity|tokenIdentifier|[eE]xternalId/,
+  "lib/": ["authProvider", "isConvexUserReady", "onvexAuth", "currentSession", "upabase", "elcomeTour", "setCurrentAccount", "onAuthStateChange"],
+  "convex/": ["ctx.auth", "getUserIdentity", "tokenIdentifier", "xternalId"],
 };
-const readsSignIn = (name, text) => !/^lib\/dev\/|\/generated\/|\/_generated\/|\.test\.ts$/.test(name) && Object.entries(startWords).some(([folder, words]) => name.startsWith(folder) && words.test(text));
+const readsSignIn = (name, text) =>
+  !/^lib\/dev\/|\/generated\/|\/_generated\/|\.test\.ts$/.test(name) && Object.entries(startWords).some(([folder, words]) => name.startsWith(folder) && words.some((word) => text.includes(word)));
 
 export function liveSession({ repo, scratch, load, markMissed = () => {}, builtFrom, deploy, serverDiffers = () => false, newRun, settingsFor, firstUse, freshCopy, prepareCopy = () => {}, isUsed = () => false, keepDevice = () => {}, keptFrom = () => null, newestRecording, app, words }) {
   let live = null;
