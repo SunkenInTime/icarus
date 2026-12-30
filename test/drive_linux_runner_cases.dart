@@ -1,6 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/const/app_provider_container.dart';
+import 'package:icarus/dev/drive/drive.dart';
 import 'package:icarus/dev/drive/drive_guard.dart';
 
 import '../tool/drive/linux.dart';
@@ -50,6 +55,41 @@ void main() {
     expect(why(preview, authUrl: auth, staysUp: true), isNotNull);
     expect(why(local, staysUp: true), isNotNull);
     expect(why(local, authUrl: auth, staysUp: true, debug: false), isNotNull);
+  });
+
+  testWidgets('a live session never types into a password field',
+      (tester) async {
+    appProviderContainer = ProviderContainer();
+    addTearDown(() => appProviderContainer.dispose());
+    final field = TextEditingController();
+    addTearDown(field.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child:
+              TextField(controller: field, obscureText: true, autofocus: true),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    for (final step in [
+      {'typeText': 'secret'},
+      {'typeInFocused': 'secret'},
+      {
+        'path': [
+          [1, 1],
+          {'typeText': 'secret'},
+        ],
+      },
+    ]) {
+      Map<String, Object?>? answer;
+      unawaited(answerLive({'step': step}).then((given) => answer = given));
+      await tester.pump();
+      expect(answer?['failed'], contains('password field'));
+      expect('$answer', isNot(contains('secret')));
+    }
+    expect(field.text, isEmpty);
   });
 
   test('a password is read from its own row only', () {

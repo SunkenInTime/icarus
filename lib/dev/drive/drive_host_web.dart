@@ -11,6 +11,7 @@ final class DriveHost {
 
   static const desktop = false;
   static const staysUp = false;
+  final live = false;
   final out = '/out';
   final here = '/here';
 

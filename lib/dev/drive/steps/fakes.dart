@@ -33,6 +33,49 @@ class _FakeSaver extends FilePicker {
   }
 }
 
+/// A real file dialog opens outside the app, where nothing can answer it.
+class _NoDialog extends FilePicker {
+  Never _refuse() => throw StateError('the app asked for a file dialog, which '
+      'a live session cannot reach; take a fakePick or fakeSaveDir step first');
+
+  @override
+  Future<String?> saveFile({
+    String? dialogTitle,
+    String? fileName,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Uint8List? bytes,
+    bool lockParentWindow = false,
+  }) async =>
+      _refuse();
+
+  @override
+  Future<String?> getDirectoryPath({
+    String? dialogTitle,
+    bool lockParentWindow = false,
+    String? initialDirectory,
+  }) async =>
+      _refuse();
+
+  @override
+  Future<FilePickerResult?> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = true,
+    int compressionQuality = 0,
+    bool allowMultiple = false,
+    bool withData = false,
+    bool withReadStream = false,
+    bool lockParentWindow = false,
+    bool readSequential = false,
+  }) async =>
+      _refuse();
+}
+
 class _FakeOpener extends FilePicker {
   _FakeOpener(this.filePath);
   final String filePath;

@@ -22,6 +22,7 @@
 // A step with "optional": true that fails is logged and not counted.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' show ServiceExtensionResponse, registerExtension;
 import 'dart:math' as math;
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -158,6 +159,7 @@ import 'package:icarus/dev/drive/drive_host.dart';
 
 export 'package:icarus/dev/drive/drive_guard.dart' show refuseUnsafeDriveBuild;
 
+part 'live.dart';
 part 'steps/editor_steps.dart';
 part 'steps/expect_steps.dart';
 part 'steps/fakes.dart';
@@ -190,7 +192,7 @@ void startDrive() {
   };
   _runFrames.start();
   host.saveLogWhenAsked(_flush);
-  unawaited(_play(host));
+  unawaited(host.live ? _live(host) : _play(host));
 }
 
 final _runFrames = RunFrames();
