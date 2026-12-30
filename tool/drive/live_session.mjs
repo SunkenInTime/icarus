@@ -42,7 +42,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
       { keep: false },
     );
     if (problem !== null) return { problem: `${problem}\n${words()}`, next: "fix it, then tool/drive/app up" };
-    live = { ...run, account: account ?? "player", size: null, loaded, loadedAtRestart: loaded, atRestart, loadedBy: "start", doubts: [], restarts: 0, errors: [], told: 0, crash: null, broken: null, stuck: null, shots: 0 };
+    live = { ...run, account: account ?? "player", size: null, loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "start", doubts: [], restarts: 0, errors: [], told: 0, crash: null, broken: null, stuck: null, shots: 0 };
     const opened = await open(size ?? [1600, 900]);
     if (opened === null) return { native, ...status() };
     live = null;
@@ -96,6 +96,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     const before = live.errors.length;
     if (!live.broken) {
       const loaded = sources();
+      const text = dartSources();
       app().output = "";
       const loading = app().flutter.restart({ full: false });
       const done = await Promise.race([loading, sleep(180_000)]);
@@ -112,17 +113,20 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
       if (result !== 0 && !restart) {
         return { refused: `Flutter can't put this into a running app; it still runs the previous code\n${message}`, next: "tool/drive/app reload --restart" };
       }
-      if (!restart) {
-        const now = dartSources();
-        keys = stableKeys(now);
+      let added = [];
+      if (result === 0) {
+        keys = stableKeys(text);
         live.loaded = loaded;
         live.loadedBy = "reload";
         // What an edit made stays, also when the edit is taken back.
-        const found = [...reloadDoubts(live.atRestart, now, scratch), ...assetDoubts(loaded), ...live.doubts];
         const known = live.doubts;
-        live.doubts = found.filter(({ file, why }, i) => found.findIndex((one) => one.file === file && one.why === why) === i);
-        const added = live.doubts.filter(({ file, why }) => !known.some((one) => one.file === file && one.why === why));
-        for (const [file, text] of now) if (!live.atRestart.has(file)) live.atRestart.set(file, text);
+        const same = (a) => (b) => a.file === b.file && a.why === b.why;
+        const found = [...reloadDoubts(live.atRestart, text, scratch), ...reloadDoubts(live.lastLoaded, text, scratch), ...assetDoubts(loaded), ...known];
+        live.doubts = found.filter((doubt, i) => found.findIndex(same(doubt)) === i);
+        added = live.doubts.filter((doubt) => !known.some(same(doubt)));
+        live.lastLoaded = text;
+      }
+      if (!restart) {
         const { failed, busy } = await step(null, "reload");
         if (live.crash !== null) return { crash: live.crash };
         if (failed) return { problem: failed, next: anew };
@@ -160,7 +164,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
       return unusable();
     }
     keys = stableKeys(atRestart);
-    Object.assign(live, { loaded, loadedAtRestart: loaded, atRestart, loadedBy: "restart", doubts: [], broken: null, screen: undefined });
+    Object.assign(live, { loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "restart", doubts: [], broken: null, screen: undefined });
     const opened = await open(size);
     if (opened !== null) {
       live.broken = `The last restart failed. ${opened.problem}`;

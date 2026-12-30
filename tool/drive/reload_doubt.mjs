@@ -85,7 +85,7 @@ function placeOf(file, lines, i) {
   const inside = /^(abstract |base |final |sealed |interface |mixin )*(class|mixin|extension|enum)\b/.test(top);
   const says = member.trim();
   // A name with a value, whatever its type. A getter has none of its own.
-  const holds = (line) => /^(?!.*\bget\b)[^=(]*\w\s*=(?![=>])/.test(line.replace(/Function\([^)]*\)|^(late |final |static )*\([^=]*\)(?=\??\s+\w+\s*=)/, ""));
+  const holds = (line) => /^(?![^=]*\bget\b)[^=(]*\w\s*=(?![=>])/.test(line.replace(/Function\([^)]*\)|^(late |final |static )*\([^=]*\)(?=\??\s+\w+\s*=)/, ""));
   const isValue = holds(says);
   // A plain object may be kept by whatever made it.
   const alive = /extends \w*State<|extends Render\w+|Notifier\b|\bmixin\b/.test(top) || !drawn.test(top);
