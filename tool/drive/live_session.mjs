@@ -60,7 +60,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     if (live !== null && live.crash === null && !app().exited) {
       if (account !== undefined && account !== live.account && live.taken === null) return begin({ account, size: size ?? live.size });
       if (account !== undefined && account !== live.account) {
-        return { problem: `The session here is signed in as ${live.account}.`, next: "tool/drive/app down, then up again" };
+        return { problem: `The session here is signed in as ${live.account}, and has steps you took.`, next: `tool/drive/app up --fresh, which ends it, then up --as ${account}` };
       }
       await refresh();
       if (live.stuck !== null) return { problem: live.stuck, next: anew };
