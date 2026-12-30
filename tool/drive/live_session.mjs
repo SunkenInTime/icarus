@@ -109,8 +109,12 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     if (reopening !== null) return;
     const now = fs.statSync(index, { throwIfNoEntry: false })?.mtimeMs;
     if (now === touched) return;
-    touched = now;
-    if (backToMain()) ready().catch(() => {});
+    try {
+      if (backToMain()) ready().catch(() => {});
+      touched = now;
+    } catch {
+      // A file went away while git was changing them. It looks again.
+    }
   }
 
   /// Opens a new session behind whoever asked last: at the library of a new
@@ -249,7 +253,8 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       // The welcome tour covers a new player's library.
       ...(signedIn ? [] : [{ tapIcon: "x", optional: true }, { mouseAway: true }]),
       { signIn: true },
-      ...(live.library === "player" ? [{ waitText: "Executes", seconds: 30 }] : []),
+      // In a library that somebody changed it can be gone.
+      ...(live.library === "player" ? [{ waitText: "Executes", ...(live.from === "seed" ? { seconds: 30 } : { seconds: 5, optional: true }) }] : []),
       // An error at sign-in would be in the first picture.
       { untilNoToast: 15 },
       { waitStill: 10 },

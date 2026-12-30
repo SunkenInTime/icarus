@@ -558,6 +558,15 @@ async function serve() {
   /// and one for the session after it, with the server as it is: edits get there
   /// only when somebody asks for something.
   async function prepareCopy() {
+    try {
+      await fillSpares();
+    } catch {
+      // A file in convex/ went away while git was changing them. Whoever needs an
+      // account next fills one.
+    }
+  }
+
+  async function fillSpares() {
     while (spares.length < 2 && fingerprint(path.join(repo, "convex")) === deployed) {
       const made = makeCopy("player", { deploys: false });
       spares.push(made);
