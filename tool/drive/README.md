@@ -2,58 +2,108 @@
 
 ## Seeing your change while you work (Linux)
 
-    node tool/drive/local.mjs run [SCRIPT]
+`tool/drive/app` keeps Icarus open and signed in, with a filled library, against
+a throwaway server on this machine. It needs no account or password. Run
+`npm ci` once in a new checkout. The first `up` can take a few minutes to build.
 
-This opens Icarus signed in, with a filled cloud library, against a throwaway
-server on this machine. No account, password or preview is involved. The first
-run in a checkout builds the app. After that the app stays open, and a run
-loads your edits, `convex/` included, in seconds. `--help` has the rest.
+### A small change, from start to evidence
 
-- **To explore, keep the app where you are.** `tool/drive/app up` opens it
-  signed in. `inspect` prints what is on screen by name, and `do` uses those
-  names and prints what changed, in about a second a step:
+The task: taller rows in the "Move to folder" menu. The order is what saves
+time: use it, take pictures, **then** edit, then replay.
 
-      tool/drive/app do rtap 'row:A split' then hover 'menu::Move to folder' then look menu
+    tool/drive/app up
+    tool/drive/app inspect
 
-  `--help` has every step. It never runs the closing checks, so a script is
-  still the final proof.
-- **`tool/drive/app reload` loads your edits and keeps the screen.** What has
-  already run doesn't run again: a provider's `build`, `initState`, the first
-  value of a global, or a helper those called. Neither does a function an open
-  dialog is using: close it and open it again. The output and the shot's name
-  say so until `reload --restart`. The check reads the source by its names and
-  indents, so it can't find everything: **only a restart or a script is proof.**
-  It doesn't notice, for example, an import switched to another file, an edited
-  translation that something already copied, or old values kept by a package. After a plugin or native change it
-  asks for a new build. For final proof of a plugin change, delete
-  `build/linux/x64/debug` first or use a new checkout, because a build on top of
-  an earlier one can keep the old plugin.
+`inspect` prints what is on screen by name, ready to paste. Now use what you are
+about to change, as a player would, with a `look` where the change will show. End
+on something that proves it worked:
+
+    tool/drive/app do rtap 'row:A split' then hover 'menu::Move to folder' then look menu
+    tool/drive/app do tap submenu::Executes then wait shows 'Moved to Executes'
+    tool/drive/app do tap row:Executes then wait shows 'row:A split' then look moved
+
+Every step prints what changed, so the names for the next one are already there.
+`look` prints the picture's path. These are the before pictures.
+
+Edit `_rowHeight` in `lib/widgets/move_to_folder.dart`. Then:
+
+    tool/drive/app replay
+
+    CLEAN, but no strategy was compared with the server: none was opened
+      8 of 8 steps from a new account, no set-up steps, no jumps
+
+It does every step again on your new code, from a fresh start, and then checks
+what a script checks. So its pictures are the after pictures, and CLEAN is the
+proof. Open the pictures and look at them. When the change touches a strategy,
+open it in one of the steps: the line then ends
+`equal to the server's copy: 'Full board'`. Finish with `tool/drive/app down`.
+
+**To explore,** or when the old code can't do the steps yet, load your edits into
+the open app. The screen stays as it is, and a look takes a second:
+
+    tool/drive/app reload
+    tool/drive/app do look try
+
+Replay repeats those steps too. When you have wandered, go back to the library,
+`record`, and do only the steps you want proven.
+
+### Commands
+
+| | |
+|---|---|
+| `up` | Open it. `--fresh` starts over with a new copy of the library. |
+| `inspect` | What is on screen. `inspect menu` for one part. |
+| `do STEP then STEP` | `tap`, `rtap`, `dtap`, `hover`, `drag A to B`, `scroll`, `type`, `key`, `wait`, `look`. Stops at the first failure. |
+| `look NAME` | A picture. Take one before you edit. |
+| `reload` | Load your edits, to explore. `--restart` when it says some of them aren't running. |
+| `replay` | Every step in the recording on your code, from a fresh start: the after pictures and the proof. `status` says how many steps there are and since when. |
+| `record` | Forget the steps so far, and record from here. |
+| `status`, `down` | How it is, and close it. |
+
+`--help` has the details. It exits 0 only when everything worked.
+
+### Good to know
+
+- **Believe the warnings.** A picture named `OLD-CODE` or `DOUBTFUL` may not
+  show all of your edit. After a reload, what had already run hasn't run again:
+  a provider's `build`, `initState`, the first value of a global, or a helper
+  those called. Neither does a function an open dialog is using: close it and
+  open it again. The check reads the source by its names and indents, so it
+  can't find everything, such as an import switched to another file or an edited
+  translation already copied: **only a restart or a replay is proof.** After a
+  plugin or native change, `reload` asks for a new build. For final proof of a
+  plugin change, delete `build/linux/x64/debug` first or use a new checkout,
+  because a build on top of an earlier one can keep the old plugin.
 - **The mouse travels, so a menu can close on the way,** as it would for a
   player. When a control is gone on arrival, try `--straight` or `--via X,Y`.
   If no path works, a player can't reach it either: that is a bug. `--jump`
   skips the way, so use it to set up, never as proof.
-- **When a control has no name,** `inspect` shows it as `at:X,Y`. Give it a
-  `ValueKey` in the app, written out in full, `reload`, and use `key:...`. A
-  key with an id in it isn't offered, because it changes with every clean run.
+- **A control without a name** is listed as `at:X,Y`. Give it a `ValueKey` in
+  the app, written out in full, and use `key:...`. A key with an id in it isn't
+  offered, because it changes with every clean run.
 - **Synced and still don't mean done.** Moving a strategy to a folder never
-  enters the queues that sync watches. Wait for what the player would see:
-  `tap submenu::Executes then wait shows 'Moved to Executes'`, in one `do`,
-  because the message is gone after 3 seconds.
+  enters the queues that sync watches. Wait for what the player would see, in
+  the same `do` as the step that causes it: a message is gone after 3 seconds.
 - **`wait gone` means out of sight,** so something scrolled or moved away is
   gone too. To prove a delete, keep its place on screen. Text under a panel
   with a gradient or a picture behind it still counts as shown.
-- **Look with a throwaway script.** Copy `scripts/signed-in.json` to `/tmp`,
-  add the few steps that reach your change, and take a `shot` before and after
-  the action. Commit a script only when `acceptance.json` will run it nightly.
-- **Go the way a user goes:** `tapText`, `tapKey`, `dragAgent`, `key`. Steps
-  that write to a provider or the store, such as `addAgent` and `storeAdd`, are
-  for setting the scene, not for the change you are proving.
-- **Look at the shot.** CLEAN means nothing the driver checks went wrong, not
-  that the screen looks right.
-- When a run surprises you, ask `status` first, then read the log it names.
+- **Use the screen for what you are proving.** `do` also takes any script step
+  as JSON, such as `'{"addAgent":"mine","agent":"jett","at":[400,400]}'`. Steps
+  like that skip the screen, so `replay` counts them as set-up.
+- **Someone has to look at the pictures.** CLEAN means nothing the driver
+  checks went wrong. A label cut off to three pixels is CLEAN too.
 
 It has no live presence and one app at a time. For two people at once, web,
 or a final check on Windows, use the runs below.
+
+### A script
+
+    node tool/drive/local.mjs run [SCRIPT]
+
+plays a script on the same server, in seconds once the app is up. Without
+SCRIPT it signs in, opens a strategy and takes a shot of each. It doesn't run
+while a live session is open. Commit a script only when `acceptance.json` will
+run it nightly.
 
 ## Every other run
 

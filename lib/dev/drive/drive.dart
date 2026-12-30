@@ -309,6 +309,36 @@ String _lines(String text, int count, String joiner) =>
 var _reports = 0;
 final _reportsSeen = <String, int>{};
 
+/// Set by an error debug builds can log at sign-in. The sync status then keeps
+/// what it said until it is worked out again.
+var _syncMayBeOld = false;
+
+void _noteOldSync(ProviderContainer c, DebugLogEntry entry) {
+  if ('${entry.errorText}'.contains('_debugCurrentlyBuildingElement')) {
+    _doubtSync(c);
+  }
+}
+
+void _doubtSync(ProviderContainer c) {
+  if (_syncMayBeOld) return;
+  _syncMayBeOld = true;
+  final until = <ProviderSubscription<Object?>>[];
+  void settled(Object? _, Object? __) {
+    _syncMayBeOld = false;
+    for (final one in until) {
+      one.close();
+    }
+  }
+
+  // Opening a strategy works it out from what is true then.
+  until
+    ..add(c.listen<Object?>(strategyOpQueueProvider, settled))
+    ..add(c.listen<Object?>(
+      strategySaveStateProvider.select((state) => state.storeOwned != null),
+      settled,
+    ));
+}
+
 void _logReports(ProviderContainer c) {
   void take(List<DebugLogEntry> entries) {
     final before = _reports;
@@ -321,6 +351,7 @@ void _logReports(ProviderContainer c) {
       _reportsSeen[key] = entry.repeatCount;
       _reports += entry.repeatCount - seen;
       if (seen > 0) continue;
+      _noteOldSync(c, entry);
       _log(
         'REPORT ${entry.levelLabel} ${entry.source ?? '-'}: ${entry.message}'
         '${entry.errorText == null ? '' : ' (${entry.errorText})'}'
@@ -356,15 +387,18 @@ Future<void> _play(DriveHost host) async {
       if (!await _take(raw)) break;
     }
   } finally {
-    if (HeldReads.holding) {
-      final waiting = HeldReads.waiting;
-      HeldReads.release();
-      _log('CLOUDSTORE reads still held when the steps ended were released: '
-          '$waiting waiting live results go in');
-    }
+    _releaseHeldReads();
   }
   await _end();
   if (steps.any((step) => step is Map && step['exit'] != null)) host.quit(0);
+}
+
+void _releaseHeldReads() {
+  if (!HeldReads.holding) return;
+  final waiting = HeldReads.waiting;
+  HeldReads.release();
+  _log('CLOUDSTORE reads still held when the steps ended were released: '
+      '$waiting waiting live results go in');
 }
 
 Future<void> _begin(DriveHost host) async {
@@ -407,7 +441,8 @@ Future<bool> _take(Object? raw) async {
     _failedSteps++;
     _log('FAIL checking items: $error');
   }
-  _logScreensIfChanged('step $_steps');
+  // Whoever steers a live session has inspect for this.
+  if (!_host.live) _logScreensIfChanged('step $_steps');
   _logCloudStore(_cloudStore.drain(appProviderContainer));
   await _flush();
   return true;
@@ -538,6 +573,11 @@ Future<void> _checkItems() async {
 }
 
 Future<PageTransitionState> _shot(String path) async {
+  // Someone may have its path, as proof of what the app showed then.
+  if (_host.live && await _host.exists(path)) {
+    throw StateError('$path is there already, and a picture is never replaced: '
+        'use another name');
+  }
   await _frames();
   final transition = appProviderContainer.read(transitionProvider);
   final view = RendererBinding.instance.renderViews.first;
@@ -552,7 +592,6 @@ Future<PageTransitionState> _shot(String path) async {
   await _host.writeBytes(path, bytes!.buffer.asUint8List());
   return transition;
 }
-
 
 typedef _StepHandler = FutureOr<void> Function(
   ProviderContainer c,

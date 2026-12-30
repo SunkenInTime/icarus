@@ -8,18 +8,30 @@ export const breaks = ({ kind }) => kind !== "report";
 
 const between = "between commands";
 const anew = "tool/drive/app down, then up";
+/// For a step after which nobody asks what is on screen.
+const blind = { inspect: undefined };
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms, value) => new Promise((resolve) => setTimeout(resolve, ms, value));
+
+/// A line in a recording that only tells something. A step can have a note too.
+const onlyNote = (entry) => Object.keys(entry).length === 1 && "note" in entry;
+
+/// [entry] as the app takes it, without someone's note.
+const withoutNote = ({ note, ...step }) => (Object.keys(step).length === 0 ? { note } : step);
 
 /// The daemon's side of tool/drive/app: one app that stays open and takes
 /// steps, and what went wrong in it since it opened.
-export function liveSession({ repo, scratch, load, markMissed = () => {}, builtFrom, deploy, newRun, settingsFor, app, words }) {
+export function liveSession({ repo, scratch, load, markMissed = () => {}, builtFrom, deploy, newRun, settingsFor, firstUse, freshCopy, newestRecording, app, words }) {
   let live = null;
   let keys = null;
   let known = new Set();
+  let reopening = null;
 
-  /// Opens the session signed in, or answers how the open one is.
-  async function up({ account, size }) {
+  /// Opens the session signed in, or answers how the open one is. A [fresh]
+  /// one always starts over.
+  async function up({ account, size, fresh }) {
+    await reopening;
+    if (fresh) return begin({ account: account ?? live?.account, size: size ?? live?.size, fresh });
     // With the app gone too, starting over is the only way on.
     if (live?.broken && !app().exited) return unusable();
     if (live !== null && live.crash === null && !app().exited) {
@@ -30,37 +42,55 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       if (live.stuck !== null) return { problem: live.stuck, next: anew };
       const problem = size === undefined ? null : await resize(size);
       if (problem !== null) return { problem, next: live.crash === null ? "tool/drive/app status" : "tool/drive/app up" };
+      if (size !== undefined) record({ resize: size });
       return status();
     }
+    return begin({ account, size });
+  }
+
+  /// Starts the app on an empty device, signed in as [account]. A [fresh]
+  /// start uses a new account with a copy of its first library, because the
+  /// server keeps what earlier sessions changed.
+  async function begin({ account = "player", size, fresh = false, folder = "-live", lap = () => {} }) {
+    if (live !== null && live.crash === null && !app().exited) {
+      if (live.stuck !== null) return { problem: live.stuck, next: anew };
+      const problem = await closeLibrary();
+      if (problem !== null) return problem;
+    }
+    const { login, filled } = fresh ? freshCopy(account) : { login: account };
+    const from = firstUse(login) ? "seed" : "used";
     markMissed();
-    const run = newRun("-live");
+    const run = newRun(folder);
     live = null;
     const loaded = sources();
     const atRestart = dartSources();
     keys = stableKeys(atRestart);
     const { problem, native } = await load(
-      { ...settingsFor({ ...run, account: account ?? "player" }), ICARUS_DRIVE_LIVE: "1" },
+      { ...settingsFor({ ...run, account: login }), ICARUS_DRIVE_LIVE: "1" },
       { keep: false },
     );
     if (problem !== null) return { problem: `${problem}\n${words()}`, next: "fix it, then tool/drive/app up" };
-    live = { ...run, account: account ?? "player", size: null, loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "start", doubts: [], restarts: 0, errors: [], told: 0, crash: null, broken: null, stuck: null, shots: 0 };
-    const opened = await open(size ?? [1600, 900]);
+    live = { ...run, account, login, from, recording: null, taken: null, size: null, loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "start", doubts: [], restarts: 0, errors: [], told: 0, crash: null, broken: null, stuck: null, shots: 0, shotsTaken: [] };
+    lap("restart");
+    const opened = await open(size ?? [1600, 900], filled).catch((error) => ({ problem: `The app opened, but signing in failed: ${error.message}`, next: anew }));
+    lap("sign-in");
     if (opened === null) return { native, ...status() };
     live = null;
     return opened;
   }
 
-  /// Waits for a new app, makes its window [size], and signs in. Answers what
-  /// went wrong, or null.
-  async function open(size) {
+  /// Waits for a new app, makes its window [size], and signs in once the
+  /// account is [filled]. Answers what went wrong, or null.
+  async function open(size, filled) {
     const ready = Date.now() + 60_000;
     let first;
-    while ("error" in (first = await call({ steps: true }))) {
+    while ("error" in (first = await call({ steps: true, keys }))) {
       if (app().exited || Date.now() > ready) return { problem: `The app never answered:\n${words()}`, next: anew };
       await sleep(100);
     }
     keep([...first.earlier, ...first.errors], "starting");
     known = new Set(["look", ...first.steps]);
+    live.size = first.size;
     for (const opening of [
       { waitAppReady: 60 },
       // The welcome tour covers a new player's library.
@@ -70,9 +100,14 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       ...(live.account === "player" ? [{ waitText: "Executes", seconds: 30 }] : []),
       { waitStill: 10 },
     ]) {
-      const failed = "resize" in opening ? await resize(opening.resize) : (await step(opening)).failed;
+      if ("resize" in opening && `${live.size}` === `${size}`) continue;
+      if ("signIn" in opening && filled !== undefined && (await Promise.race([filled, sleep(60_000, "late")])) === "late") {
+        return { problem: "The local server hasn't made a new account after 60 s.", next: anew };
+      }
+      const failed = "resize" in opening ? await resize(opening.resize) : (await step(opening, undefined, { ...blind, settle: false })).failed;
       if (failed !== null) return { problem: `The app opened, but ${failed}`, next: `read ${live.log}` };
     }
+    live.openedAt = size;
     return null;
   }
 
@@ -80,6 +115,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
 
   /// Loads the edits: into the app as it stands, or with a [restart].
   async function reload({ restart }) {
+    await reopening;
     if (live === null) return { problem: "No live session is up in this checkout.", next: "tool/drive/app up" };
     if (live.crash !== null || app().exited) return { crash: live.crash ?? { during: "nothing; it stopped between commands", words: words() } };
     if (live.broken && !restart) return unusable();
@@ -129,9 +165,10 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
         live.lastLoaded = text;
       }
       if (!restart) {
-        const { failed, busy } = await step(null, "reload");
+        const { failed, busy } = await step(null, "reload", { keys });
         if (live.crash !== null) return { crash: live.crash };
         if (failed) return { problem: failed, next: anew };
+        if (live.taken !== null) record({ note: "reload" });
         return { edited, deployed, busy, added, ...reloaded(before) };
       }
     }
@@ -149,25 +186,36 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
   /// Restarts the app on the same device and server.
   async function startAgain(before) {
     const size = live.size;
-    // The library's file is locked to whoever has it open.
-    if (!live.broken) {
-      const closed = await call({ close: true });
-      if (app().exited) return { crash: (live.crash = { during: "reload --restart", words: words() }) };
-      const why = closed.error ?? closed.failed;
-      if (why) return { problem: live.stuck ?? `The library couldn't be closed, so the app wasn't restarted: ${why}`, next: anew };
-    }
+    const problem = await closeLibrary();
+    if (problem !== null) return problem;
+    return restarted(before, size);
+  }
+
+  /// The library's file is locked to whoever has it open, so it is closed
+  /// before a restart. Answers what went wrong, or null.
+  async function closeLibrary() {
+    if (live.broken) return null;
+    const closed = await call({ close: true });
+    if (app().exited) return { crash: (live.crash = { during: "a restart", words: words() }) };
+    const why = closed.error ?? closed.failed;
+    return why ? { problem: live.stuck ?? `The library couldn't be closed, so the app wasn't restarted: ${why}`, next: anew } : null;
+  }
+
+  /// Its shots and logs go to the folder [out], or stay where they were.
+  async function restarted(before, size, out = live.out) {
+    live.out = out;
     markMissed();
     const loaded = sources();
     const atRestart = dartSources();
     live.restarts++;
     live.log = path.join(live.out, `main-${live.restarts + 1}.log`);
-    const { problem } = await load({ ...settingsFor(live), ICARUS_DRIVE_LIVE: "1" }, { keep: true });
+    const { problem } = await load({ ...settingsFor({ ...live, account: live.login }), ICARUS_DRIVE_LIVE: "1" }, { keep: true });
     if (problem !== null) {
       live.broken = `The last restart failed, so nothing is running:\n${problem}\n${words()}`;
       return unusable();
     }
     keys = stableKeys(atRestart);
-    Object.assign(live, { loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "restart", doubts: [], broken: null, screen: undefined });
+    Object.assign(live, { loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "restart", doubts: [], broken: null, screen: undefined, recording: null, taken: null, from: "restart" });
     const opened = await open(size);
     if (opened !== null) {
       live.broken = `The last restart failed. ${opened.problem}`;
@@ -194,7 +242,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
   /// [longest] isn't over. Then the session is stuck until the answer comes.
   async function call(request, { longest = 60_000, during = between } = {}) {
     const mine = live;
-    const send = (asked) => app().flutter.extension("ext.icarus.drive", { request: JSON.stringify({ keys, ...asked }) });
+    const send = (asked) => app().flutter.extension("ext.icarus.drive", { request: JSON.stringify(asked) });
     const answering = send(request).then((answer) => ("error" in answer ? answer : answer.result));
     const end = Date.now() + longest;
     const silent = `The app isn't answering${request.step === undefined ? "" : `. It was taking ${during}`}`;
@@ -233,25 +281,26 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     return /^\w/.test(words) ? `${words.split(" ")[0]} …` : safe;
   }
 
-  async function step(asked, said = wordsFor(asked)) {
-    const request = asked === null ? { settle: true } : { step: asked };
-    const answer = await call({ ...request, inspect: "all" }, { longest: patience(asked), during: said });
+  async function step(asked, said = wordsFor(asked), also = {}) {
+    const request = { ...(asked === null ? { settle: true } : { step: asked }), ...also };
+    const answer = await call({ inspect: "all", ...request }, { longest: patience(asked), during: said });
     if ("error" in answer) {
       for (let waited = 0; live.stuck === null && waited < 3000 && !app().exited; waited += 50) await sleep(50);
-      if (!app().exited) return { failed: live.stuck ?? `the app didn't answer: ${answer.error}`, errors: [] };
+      if (!app().exited) return { failed: live.stuck ?? `the app didn't answer: ${answer.error}`, unsure: true, errors: [] };
       live.crash = { during: said, words: words() };
-      return { failed: "the app stopped", errors: [] };
+      return { failed: "the app stopped", unsure: true, errors: [] };
     }
     // What came before the answer to a reload came from the reload.
     const own = keep(answer.earlier, asked === null ? said : between);
     live.size = answer.size;
     const before = live.screen;
     live.screen = answer.inspect;
-    return { failed: answer.failed, skipped: answer.skipped, notes: answer.notes ?? [], errors: [...(asked === null ? own : []), ...keep(answer.errors, said)], busy: answer.busy, changed: changes(before, answer.inspect) };
+    return { failed: answer.failed, skipped: answer.skipped, notes: answer.notes ?? [], shortcut: answer.shortcut, errors: [...(asked === null ? own : []), ...keep(answer.errors, said)], busy: answer.busy, changed: changes(before, answer.inspect) };
   }
 
   /// What is on screen, by the frozen contract: version 1.
   async function inspect({ texts }) {
+    await reopening;
     if (live === null) return { problem: "No live session is up in this checkout.", next: "tool/drive/app up" };
     if (live.crash !== null || app().exited) return { crash: live.crash ?? { during: "nothing; it stopped between commands", words: words() } };
     if (live.broken) return unusable();
@@ -269,6 +318,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
   /// Takes [steps] in order. Stops at the first that fails or breaks
   /// something.
   async function take({ steps }) {
+    await reopening;
     if (live === null) return { problem: "No live session is up in this checkout.", next: "tool/drive/app up" };
     if (live.crash === null && app().exited) live.crash = { during: "nothing; it stopped between commands", words: words() };
     if (live.crash !== null) return { crash: live.crash, next: "tool/drive/app up" };
@@ -276,11 +326,19 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     await refresh(20_000);
     if (live.stuck !== null) return { problem: `${live.stuck}. No step was taken.`, next: anew };
     const results = [];
-    for (const { step: asked, said: words } of steps) {
+    for (const { step: noted, said: words } of steps) {
+      const asked = withoutNote(noted);
       const said = wordsFor(asked, words);
       const begun = Date.now();
       const shot = "look" in asked ? shotPath(asked.look) : null;
+      live.stepping = true;
       const result = await step(shot === null ? asked : { shot }, said);
+      live.stepping = false;
+      if (result.unsure) record({ unknown: said, why: result.failed });
+      else if (result.failed !== null) record({ note: `failed, and isn't repeated: ${said}` });
+      else if (result.skipped) record({ note: `skipped, and isn't repeated: ${said}` });
+      else record(noted);
+      if (!result.unsure && app().exited) ended();
       results.push({ said, ...result, shot: shot !== null && result.failed === null ? shot : null, ms: Date.now() - begun });
       if (result.failed !== null || result.errors.some(breaks)) break;
     }
@@ -289,11 +347,122 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     return { results, earlier: now.errors.untold.filter((error) => !own.has(error)), untried: steps.length - results.length, ...now };
   }
 
+  /// The app stopped and nobody asked it to. During a step, the step says so.
+  function ended() {
+    if (live !== null && live.taken !== null && !live.stepping) record({ unknown: "the app stopped by itself" });
+  }
+
+  /// Adds [entry] to the recording of what was done since the last start. A
+  /// step is as it was taken; one the app refused, such as typing a password,
+  /// never gets here.
+  function record(entry) {
+    live.taken ??= [];
+    live.taken.push(entry);
+    live.recording = path.join(live.out, `recording${live.restarts + (live.recordings ?? 0) > 0 ? `-${live.restarts + (live.recordings ?? 0) + 1}` : ""}.json`);
+    const { account, from } = live;
+    const lines = live.taken.map((taken) => `    ${JSON.stringify(taken)}`).join(",\n");
+    fs.writeFileSync(live.recording, `{\n  "account": ${JSON.stringify(account)},\n  "size": ${JSON.stringify(live.openedAt)},\n  "from": ${JSON.stringify(from)},\n  "steps": [\n${lines}\n  ]\n}\n`);
+  }
+
+  /// Plays a recording from a clean start, with the closing checks. Stops at
+  /// the first step that can't be repeated and leaves the app there.
+  async function replay({ file }) {
+    await reopening;
+    const recording = file ?? (live === null ? newestRecording() : live.recording);
+    if (!recording) return { refused: "nothing has been recorded since the session last started", next: "take some steps with tool/drive/app do" };
+    let asked;
+    try {
+      const text = fs.readFileSync(recording, "utf8");
+      try {
+        asked = JSON.parse(text);
+      } catch {
+        throw new Error("it isn't valid JSON");
+      }
+      if (!Array.isArray(asked.steps)) throw new Error("it has no list of steps");
+    } catch (error) {
+      return { refused: `${recording} can't be played: ${error.message}`, next: "tool/drive/app replay, for the newest recording" };
+    }
+    if (app() !== null && !app().exited) {
+      const rebuild = changed(app().builtFrom, builtFrom());
+      if (rebuild.length > 0) return { refused: `needs a rebuild: ${rebuild.slice(0, 3).join(", ")} changed`, next: `tool/drive/app down, then replay ${recording}` };
+    }
+    const timing = [];
+    let since = Date.now();
+    const lap = (what) => {
+      timing.push(`${what} ${((Date.now() - since) / 1000).toFixed(1)} s`);
+      since = Date.now();
+    };
+    const begun = await begin({ account: asked.account, size: asked.size, fresh: true, folder: "-replay", lap });
+    if (begun.problem || begun.crash) return begun;
+    Object.assign(live, { recording, from: "replay" });
+    const steps = asked.steps.filter((entry) => !onlyNote(entry)).map(withoutNote);
+    const wrong = [];
+    const seen = { setup: 0, jump: 0 };
+    let played = 0;
+    for (const entry of steps) {
+      if ("unknown" in entry) {
+        if (entry.why) wrong.push(`step ${played + 1} can't be repeated, because it isn't known how it went: ${entry.unknown} (${entry.why})`);
+        else wrong.push(`${entry.unknown} after step ${played} while this was recorded`);
+        break;
+      }
+      const result = await repeat(entry);
+      const said = wordsFor(entry);
+      if (result.failed !== null) wrong.push(`step ${played + 1} failed: ${said}\n  ${result.failed}`);
+      else if (result.skipped) wrong.push(`step ${played + 1} was skipped: ${said}\n  ${result.skipped}`);
+      else played++;
+      if (result.shortcut) seen[result.shortcut]++;
+      if (wrong.length > 0 || live.errors.some(breaks)) break;
+    }
+    lap("steps");
+    const told = () => ({ timing, recording, from: asked.from, steps: steps.length, played, seen, leftOut: asked.steps.filter((entry) => onlyNote(entry) && /^(failed|skipped),/.test(entry.note)).length, wrong, shots: live.shotsTaken });
+    if (steps.length === 0) wrong.push("the recording has no steps");
+    if (played < steps.length || wrong.length > 0) return { ...status(), ...told(), clean: false };
+    // What the last step set going can still go wrong.
+    const { failed } = await step(null, "the last step", blind);
+    if (failed) return { ...status(), ...told(), clean: false, wrong: [failed] };
+
+    const answer = await call({ compare: true, end: true }, { longest: 330_000, during: "the closing checks" });
+    if (app().exited) live.crash = { during: "the closing checks", words: words() };
+    if ("error" in answer) return { ...status(), ...told(), clean: false, wrong: [live.stuck ?? `the closing checks gave no answer: ${answer.error}`] };
+    keep([...answer.earlier, ...answer.errors], "the closing checks");
+    lap("checks");
+    const { compared, unjudged } = answer.ended;
+    if (code().state !== "current") wrong.push(`files changed while it played: ${code().edited.slice(0, 3).join(", ")}`);
+    if (!answer.ended.clean && !live.errors.some(breaks)) wrong.push("the closing checks found a problem; the log has it");
+    const errors = live.errors.filter(breaks);
+    const result = { clean: answer.ended.clean && wrong.length === 0 && errors.length === 0, compared, unjudged, ...told(), log: live.log };
+    const answered = { ...status(), ...result, reopening: true };
+    // The checks closed the library, so the app starts over. Whoever asked
+    // has the verdict and needn't wait for that; the next command does. What
+    // is in the replay's folder is its evidence, so the session gets another.
+    reopening = restarted(live.errors.length, live.openedAt, newRun("-live").out)
+      .catch((error) => (live.broken = `The app didn't open again after the replay: ${error.message}`))
+      .finally(() => {
+        reopening = null;
+        Object.assign(live, { recording, from: "replay" });
+      });
+    return answered;
+  }
+
+  /// Takes one recorded step. What moves is waited for before each picture and
+  /// press, and not after each step: a wait has its own condition and limit.
+  async function repeat(entry) {
+    const waits = Object.keys(entry).some((key) => /^wait[A-Z]/.test(key));
+    const shot = "look" in entry ? shotPath(entry.look) : null;
+    const result = await step(shot === null ? entry : { shot }, wordsFor(entry), { ...blind, patience: 10, still: !waits, settle: false, compare: !waits });
+    if (shot !== null && result.failed === null) live.shotsTaken.push(shot);
+    return result;
+  }
+
   /// A shot that may not show all of the code on disk says so in its name.
   function shotPath(label) {
     const name = label || `shot-${++live.shots}`;
     const mark = { current: "", edited: ".OLD-CODE", doubtful: ".DOUBTFUL" }[code().state];
-    return path.join(live.out, `${name}${mark}.png`);
+    // A picture is never replaced: someone may have its path.
+    for (let n = 1; ; n++) {
+      const file = path.join(live.out, `${name}${n === 1 ? "" : `-${n}`}${mark}.png`);
+      if (!fs.existsSync(file)) return file;
+    }
   }
 
   function code() {
@@ -323,7 +492,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
   /// Collects what went wrong since the last command, from an app that
   /// answers within [longest].
   async function refresh(longest = 3000) {
-    if (live === null || live.crash !== null || live.stuck !== null || live.broken !== null || app().exited) return;
+    if (live === null || reopening !== null || live.crash !== null || live.stuck !== null || live.broken !== null || app().exited) return;
     const answer = await call({}, { longest });
     if (!("error" in answer)) keep([...answer.earlier, ...answer.errors], between);
   }
@@ -335,10 +504,10 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
 
   function status() {
     if (live === null) return null;
-    const { account, size, errors, crash, broken, stuck, out, log } = live;
+    const { account, size, errors, crash, broken, stuck, out, log, recording, from } = live;
     const stopped = crash !== null || app().exited;
     const untold = errors.slice(live.told);
-    return { account, size, code: code(), display: app().display, errors: { count: errors.length, last: errors.slice(-3), untold }, stopped, stuck, crash, broken, out, log };
+    return { account, size, code: code(), display: app().display, errors: { count: errors.length, last: errors.slice(-3), untold }, stopped, stuck, crash, broken, out, log, recording, taken: live.taken?.length ?? 0, from, reopening: reopening !== null };
   }
 
   /// The widget keys that are the same in every clean run: written out in
@@ -366,7 +535,18 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     return new Map(names.map((name) => [name, fs.readFileSync(path.join(repo, name), "utf8")]));
   }
 
-  return { up, take, inspect, reload, refresh, shown, status };
+  /// Starts a new recording from the library as it is now.
+  async function forget() {
+    await reopening;
+    const now = await inspect({});
+    if (now.problem || now.crash) return now;
+    if (now.screen.route !== "library") return { refused: `a replay starts at the library, and this is the ${now.screen.route}`, next: "go back to the library first, then tool/drive/app record" };
+    Object.assign(live, { recording: null, taken: null, openedAt: live.size, from: live.taken === null ? live.from : "here" });
+    live.recordings = (live.recordings ?? 0) + 1;
+    return { ...status() };
+  }
+
+  return { up, take, inspect, reload, replay, forget, refresh, shown, status, ended };
 }
 
 /// What a player would notice between two looks at the screen.
@@ -375,7 +555,11 @@ function changes(before, now) {
   const names = ({ controls }) => controls.map(({ name }) => name);
   const only = (some, others) => some.filter((name) => !others.includes(name));
   const place = ({ screen }) => [screen.route, screen.strategy?.name, screen.strategy?.page].filter(Boolean).join(" › ");
+  // Where the mouse is and what still moves don't count.
+  const all = ({ window, ...seen }) => JSON.stringify(seen);
   const changed = {
+    nothing: all(before) === all(now),
+    closes: now.screen.closes,
     screen: place(before) === place(now) ? null : place(now),
     came: only(names(now), names(before)),
     went: only(names(before), names(now)),

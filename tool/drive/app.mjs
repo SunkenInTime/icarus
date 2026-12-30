@@ -7,15 +7,19 @@ const usage = `
 Keeps Icarus open and signed in, against a throwaway server on this machine
 (Linux only), and takes one step at a time.
 
-  tool/drive/app up [--as NAME] [--size WxH]
+  tool/drive/app up [--fresh] [--as NAME] [--size WxH]
   tool/drive/app inspect [SCOPE] [--text] [--json]
   tool/drive/app do STEP [then STEP ...]
   tool/drive/app look [LABEL]
   tool/drive/app reload [--restart]
+  tool/drive/app record
+  tool/drive/app replay [FILE]
   tool/drive/app status [--all]
   tool/drive/app down
 
 up      Opens the session, or says how the open one is. One per checkout.
+        --fresh starts it over with a new copy of the starting library and
+        nothing stored on the device.
 inspect What is on screen, by the names do takes, already quoted. SCOPE shows
         only what is in menu, submenu, dialog or a row.
 do      Takes steps in order and stops at the first that fails or breaks
@@ -33,7 +37,8 @@ do      Takes steps in order and stops at the first that fails or breaks
         a finger, and --jump skips the way: for setting up only.
         wait takes --for SECONDS, 10 without it. A toast is gone after 3
         seconds: wait for it in the same call as what caused it.
-look    Takes a shot and prints its path. Its name says OLD-CODE when you
+look    Takes a shot and prints its path. Take one before you edit: replay
+        takes it again on your code. Its name says OLD-CODE when you
         have edited files the app hasn't loaded, and DOUBTFUL when a reload
         left some of your edit not running.
 reload  Loads your edits and keeps the screen as it is. What already ran, such
@@ -41,9 +46,16 @@ reload  Loads your edits and keeps the screen as it is. What already ran, such
         every later result say so until a restart. --restart starts the app
         over, signed in, with the same device and server. Changes in convex/
         are deployed to the local server first.
+record  Forgets the steps so far and starts a new recording here. Recording
+        is always on; up --fresh and reload --restart start a new one too.
+        Every other step you take is in it, also those before a plain reload.
+replay  Plays the recording from a fresh start, with the checks a script ends
+        with. This is the final proof. FILE
+        is a recording, plain JSON to read and edit; without it, the newest.
+        A step that fails or is skipped is never CLEAN.
 status  How the session is, even while a command runs. --all: every session
         on this machine.
-down    Closes it. Shots and logs stay in build/drive-local/runs.
+down    Closes it. Shots, logs and recordings stay in build/drive-local/runs.
 
 Exits 0 when it worked; 1 when a step failed, or worked and broke something; 2
 for a command it doesn't know; 3 when there is no usable session, or its app
@@ -61,7 +73,7 @@ class Refused extends Error {
 }
 
 export async function main([command = "--help", ...args]) {
-  const commands = { up, inspect, do: act, look: (words) => act(["look", ...words]), reload, status, down: close };
+  const commands = { up, inspect, do: act, look: (words) => act(["look", ...words]), reload, record, replay, status, down: close };
   try {
     if (command === "--help" || command === "-h") say(usage);
     else if (commands[command] === undefined) throw new Refused(unknown, `no command called ${command}`, "tool/drive/app --help");
@@ -75,26 +87,88 @@ export async function main([command = "--help", ...args]) {
 
 async function up(args) {
   const asked = {};
+  if (args.includes("--fresh")) {
+    asked.fresh = true;
+    args = args.filter((word) => word !== "--fresh");
+  }
   for (let i = 0; i < args.length; i += 2) {
     const size = /^(\d+)x(\d+)$/.exec(args[i + 1] ?? "");
     if (args[i] === "--as" && args[i + 1]) asked.account = args[i + 1];
     else if (args[i] === "--size" && size) asked.size = [Number(size[1]), Number(size[2])];
     else throw new Refused(unknown, `up doesn't take ${args.slice(i, i + 2).join(" ")}`, "tool/drive/app --help");
   }
-  if ((await ask("status")) === null) {
-    await room();
-    await start();
-  }
-  const begun = Date.now();
-  const told = setInterval(() => say(`still starting, ${Math.round((Date.now() - begun) / 1000)} s`), 15_000);
-  const now = await ask("up", asked).finally(() => clearInterval(told));
-  if (now === null) throw new Refused(unusable, "it went down while starting", "tool/drive/app up");
+  const now = await starting("up", asked, "still starting");
+  if (now.crash) return crashed(now.crash);
   if (now.problem) throw new Refused(unusable, now.problem, now.next);
   if (now.native) say(now.native);
   say(`up  signed in as ${now.account}  ${now.size.join("x")}${now.code.state === "current" ? `  ${codeFound(now.code)}` : ""}`);
   if (now.code.state !== "current") tellCode(now.code);
   tellErrors(now);
   return worked;
+}
+
+/// Asks for something that starts the app, and the daemon first when there is
+/// none.
+async function starting(what, asked, still) {
+  if ((await ask("status")) === null) {
+    await room();
+    await start();
+  }
+  const begun = Date.now();
+  const told = setInterval(() => say(`${still}, ${Math.round((Date.now() - begun) / 1000)} s`), 15_000);
+  const now = await asking(what, asked).finally(() => clearInterval(told));
+  if (now === null) throw new Refused(unusable, "it went down while starting", "tool/drive/app up");
+  return now;
+}
+
+/// Asks for something, and says why when it has to wait for the app.
+async function asking(what, body) {
+  const late = setTimeout(async () => {
+    const now = await ask("status").catch(() => null);
+    if (now?.live?.reopening) say("waiting: the app is opening again after the replay");
+  }, 700);
+  return ask(what, body).finally(() => clearTimeout(late));
+}
+
+async function record() {
+  const now = await asking("record", { said: "record" });
+  if (now === null) throw new Refused(unusable, "no session is up in this checkout", "tool/drive/app up");
+  if (now.refused) throw new Refused(failed, now.refused, now.next);
+  if (now.crash) return crashed(now.crash);
+  if (now.problem) throw new Refused(unusable, now.problem, now.next);
+  say("a new recording starts here");
+  return worked;
+}
+
+async function replay(args) {
+  if (args.length > 1 || args[0]?.startsWith("--")) throw new Refused(unknown, `replay takes one FILE, not ${args.join(" ")}`, "tool/drive/app --help");
+  const now = await starting("replay", { file: args[0] && path.resolve(args[0]), said: "replay" }, "still playing");
+  if (now.refused) throw new Refused(failed, now.refused, now.next);
+  if (now.crash && now.wrong === undefined) return crashed(now.crash);
+  if (now.problem) throw new Refused(unusable, now.problem, now.next);
+  const { clean, compared = [], unjudged, played, steps, seen, wrong, leftOut } = now;
+  const verdicts = compared.filter(({ pages }) => pages !== null);
+  const none = compared.length === 0 ? ": none was opened" : "";
+  if (!clean) say("PROBLEMS");
+  else if (verdicts.length === 0) say(`CLEAN, but no strategy was compared with the server${none}`);
+  else say(`CLEAN, and equal to the server's copy: ${verdicts.map(({ name, left }) => `${quoted(name)}${left ? ` (${left})` : ""}`).join(", ")}`);
+  for (const words of wrong) say(`  ${words}`);
+  tellEach(now.errors.untold, (error) => `  ${breaks(error) ? "error" : "message"} `);
+  const count = (n, one, many) => (n === 0 ? `no ${many}` : n === 1 ? `1 ${one}` : `${n} ${many}`);
+  say(`  ${played} of ${steps} steps from a new account, ${count(seen.setup, "set-up step", "set-up steps")}, ${count(seen.jump, "jump", "jumps")}`);
+  if (unjudged > 0) say(`  ${count(unjudged, "page was", "pages were")} never compared with the server`);
+  const uncompared = compared.filter(({ pages }) => pages === null);
+  if (uncompared.length > 0) say(`  not compared with the server: ${uncompared.map(({ name }) => quoted(name)).join(", ")}`);
+  if (leftOut > 0) say(`  ${count(leftOut, "step", "steps")} failed or ${leftOut === 1 ? "was" : "were"} skipped while recording, and ${leftOut === 1 ? "isn't" : "aren't"} repeated`);
+  if (now.from !== "seed") say(`  ${{ here: "the recording began in the middle of a session", used: "the recording began in a library that had been used before", restart: "the recording began after a restart", replay: "the recording began after a replay" }[now.from] ?? "it isn't known what the recording began from"}; earlier changes are not in it`);
+  for (const shot of now.shots) say(`  shot       ${shot}`);
+  say(`  recording  ${now.recording}`);
+  say(`  log        ${now.log}`);
+  say(`  took       ${now.timing.join(", ")}`);
+  if (now.stopped && now.crash) return crashed(now.crash);
+  if (now.stuck) return stuck();
+  say(now.reopening ? "the app is opening again, at the library with these steps done; the next command waits for it" : "the session is where the replay stopped");
+  return clean ? worked : failed;
 }
 
 /// Each session holds about 3.5 GB.
@@ -192,7 +266,8 @@ function parse(args) {
   });
 }
 
-function tellChanges({ screen, came, went, messages, selection, tool, sync }) {
+/// Prints what a step changed. [acts] is a step that should change something.
+function tellChanges({ nothing, closes, screen, came, went, messages, selection, tool, sync }, acts) {
   const list = (names) => names.slice(0, 14).map(quoted).join("  ") + (names.length > 14 ? `  and ${names.length - 14} more` : "");
   if (screen) say(`    now on   ${screen}`);
   for (const message of messages) say(`    says     ${message}`);
@@ -201,6 +276,7 @@ function tellChanges({ screen, came, went, messages, selection, tool, sync }) {
   if (selection) say(`    selected ${selection.map(quoted).join("  ") || "nothing"}`);
   if (tool) say(`    tool     ${tool}`);
   if (sync) say(`    sync     ${sync}`);
+  if (nothing && acts) say(`    nothing changed that inspect can see${closes ? `; tap ${closes} closes what is open` : ""}`);
 }
 
 async function inspect(args) {
@@ -208,7 +284,7 @@ async function inspect(args) {
   const [scope, ...more] = args.filter((word) => !word.startsWith("--"));
   const odd = flags.find((flag) => !["--text", "--json"].includes(flag)) ?? more[0];
   if (odd) throw new Refused(unknown, `inspect doesn't take ${odd}`, "tool/drive/app --help");
-  const now = await ask("inspect", { texts: flags.includes("--text"), said: "inspect" });
+  const now = await asking("inspect", { texts: flags.includes("--text"), said: "inspect" });
   if (now === null) throw new Refused(unusable, "no session is up in this checkout", "tool/drive/app up");
   if (now.problem) throw new Refused(unusable, now.problem, now.next);
   if (now.crash) return crashed(now.crash);
@@ -225,9 +301,11 @@ async function inspect(args) {
   const { strategy } = screen;
   say(`screen   ${screen.route}${strategy ? `  ${quoted(strategy.name)}  ${strategy.page}  ${strategy.map}${strategy.canEdit ? "" : "  view only"}` : ""}`);
   if (screen.scopes.length > 0) say(`open     ${screen.scopes.join("  ")}`);
+  if (screen.closes) say(`         tap ${screen.closes} closes it`);
   if (screen.focus) say(`focus    ${quoted(screen.focus)}`);
   say(`sync     ${sync.status}  queued ${sync.queued}  attention ${sync.attention}  media ${sync.media}  session ${sync.session}  store ${sync.store}${sync.unsaved ? "  unsaved" : ""}`);
-  if (`${sync.unknown}` === "status" && screen.route !== "editor") say("         nothing on this screen has used the sync status yet, which is normal");
+  if (sync.why) say(`         ${sync.why}`);
+  else if (`${sync.unknown}` === "status" && screen.route !== "editor") say("         nothing on this screen has used the sync status yet, which is normal");
   else if (sync.unknown.length > 0) say(`         could not read: ${sync.unknown.join(", ")}`);
   if (tool) say(`tool     ${tool}`);
   if (selection.length > 0) say(`selected ${selection.map(quoted).join("  ")}`);
@@ -248,7 +326,7 @@ async function inspect(args) {
 
 async function act(args) {
   const steps = parse(args);
-  const done = await ask("do", { steps, said: `do ${steps.map(({ step }) => Object.keys(step)[0]).join(", ")}` });
+  const done = await asking("do", { steps, said: `do ${steps.map(({ step }) => Object.keys(step)[0]).join(", ")}` });
   if (done === null) throw new Refused(unusable, "no session is up in this checkout", "tool/drive/app up");
   if (done.problem) throw new Refused(unusable, done.problem, done.next);
   if (done.results === undefined) return crashed(done.crash);
@@ -258,7 +336,7 @@ async function act(args) {
     if (why ?? skipped) say(`  ${why ?? skipped}`);
     for (const note of notes) say(`  note: ${note}`);
     if (shot) say(`  ${shot}`);
-    if (changed) tellChanges(changed);
+    if (changed) tellChanges(changed, /^(tap|rtap|dtap|key|scroll|type|drag) /.test(said));
     if (busy) say(`  still moving: ${busy}`);
     tellEach(errors, (error) => `  new ${breaks(error) ? "error" : "message"} `);
   }
@@ -273,7 +351,7 @@ async function act(args) {
 async function reload(args) {
   if (args.length > 1 || (args[0] ?? "--restart") !== "--restart") throw new Refused(unknown, `reload doesn't take ${args.join(" ")}`, "tool/drive/app --help");
   const restart = args.length === 1;
-  const now = await ask("reload", { restart, said: "reload" });
+  const now = await asking("reload", { restart, said: "reload" });
   if (now === null) throw new Refused(unusable, "no session is up in this checkout", "tool/drive/app up");
   if (now.crash) return crashed(now.crash);
   if (now.refused) throw new Refused(failed, now.refused, now.next);
@@ -298,7 +376,7 @@ function tellCode(code, doubts = []) {
   if (code.state === "edited") {
     const more = code.edited.length > 3 ? ` and ${code.edited.length - 3} more` : "";
     say(`CODE OLDER THAN YOUR EDITS  ${code.edited.slice(0, 3).join(", ")}${more}`);
-    return say("next: tool/drive/app reload");
+    return say("next: tool/drive/app replay, for the after pictures and the proof; or reload, to look around");
   }
   if (doubts.length === 0) return say(`code doubtful (${code.doubts.length}), reload --restart clears it`);
   const unknown = doubts.every(({ why }) => why.startsWith("outside"));
@@ -350,6 +428,8 @@ async function status(args) {
     say(`screen ${live.display}, for looking only: input goes through do`);
     tellErrors(live);
     say(`shots  ${live.out}`);
+    say(live.taken > 0 ? `steps  ${live.taken} recorded since ${{ seed: "the first up", used: "up", restart: "the last restart", replay: "the last replay", here: "record" }[live.from]}  ${live.recording}` : "steps  none recorded yet");
+    if (live.reopening) say("the app is opening again after the replay; the next command waits for it");
     say(`logs   ${live.log}  ${now.logs.app}`);
     if (live.broken) say("next: fix it, then tool/drive/app reload --restart");
     else if (live.stuck) stuck();
@@ -369,7 +449,7 @@ function tellEach(errors, before) {
     if (same(error, errors[at - 1])) return;
     const next = errors.findIndex((other, later) => later > at && !same(other, error));
     const times = (next < 0 ? errors.length : next) - at;
-    say(`${before(error)}${error.n} ${error.kind}: ${error.text.replace(/\s*\n\s*/g, " / ").slice(0, 500)}`);
+    say(`${before(error)}${error.n} ${error.kind}: ${error.text.replace(/\s*\n\s*/g, " / ").slice(0, 500)}${/did not apply an event: SameResult$/.test(error.text) ? " (harmless: the app already had this result from the server)" : ""}`);
     say(`    during ${error.during}${times > 1 ? `; ${times} times in a row` : ""}`);
   });
 }

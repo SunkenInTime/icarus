@@ -35,6 +35,11 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
     };
   }
   final earlier = _untold();
+  Map<String, Object?>? ended;
+  // A strategy is named before anything can close it, and once the waits for
+  // it are over.
+  if (request['compare'] == true) await _nameTheOpenStrategy();
+  if (request['end'] == true) ended = await _endLive();
   String? failed;
   String? skipped;
   var settles = request['settle'] == true;
@@ -42,8 +47,14 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
     _notes.clear();
     failed = _refusal(step);
     if (failed == null) {
-      settles = true;
+      settles = request['settle'] != false;
+      if (request['still'] == true) await _settle(const Duration(seconds: 2));
       final from = _entries.length;
+      _patience = Duration(seconds: (request['patience'] ?? 0) as int);
+      if (_shortcut(step) == 'jump' && step['path'] != 'jump') {
+        _notes.add('this step jumps the mouse; tap, hover and drag move it as '
+            'a hand does');
+      }
       await _take(step);
       failed = _said('FAIL', step, from);
       skipped = _said('SKIP', step, from);
@@ -59,6 +70,11 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
   return {
     'failed': failed,
     'skipped': skipped,
+    'shortcut': switch (request['step']) {
+      final Map<String, dynamic> step => _shortcut(step),
+      _ => null,
+    },
+    'ended': ended,
     'notes': [..._notes],
     if (request['steps'] == true) 'steps': [..._stepHandlers.keys],
     'size': [size.width.round(), size.height.round()],
@@ -66,6 +82,84 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
     'errors': _untold(),
     'busy': _notStill(),
     'inspect': shown,
+  };
+}
+
+/// What [step] does that no player can: it changes something without the
+/// screen, or its mouse jumps.
+String? _shortcut(Map<String, dynamic> step) {
+  final name = step.keys.first;
+  if (_editorSteps.containsKey(name) ||
+      _timingSteps.containsKey(name) ||
+      _storeSteps.containsKey(name) ||
+      const {'dropFiles', 'fakePick', 'clipboard'}.contains(name)) {
+    return RegExp('^(expect|storeExpect|wait|storeWait)').hasMatch(name)
+        ? null
+        : 'setup';
+  }
+  return step['path'] == 'jump' ||
+          _inputSteps.containsKey(name) &&
+              RegExp('^(tap|hover|drag|path|scroll|pan)').hasMatch(name)
+      ? 'jump'
+      : null;
+}
+
+/// Has the closing checks compare the strategy that is open with the
+/// server's copy. A strategy this fails for would look compared, so it counts
+/// as a failure.
+Future<void> _nameTheOpenStrategy() async {
+  final c = appProviderContainer;
+  if (!c.exists(strategyProvider)) return;
+  final open = c.read(strategyProvider);
+  if (open.strategyId == null || open.source != StrategySource.cloud) return;
+  if (_cloudStore.expected.any((named) => named.id == open.strategyId)) return;
+  try {
+    await _waitFor(
+      () =>
+          c
+              .read(remoteEditorSnapshotProvider)
+              .valueOrNull
+              ?.shell
+              .header
+              .publicId ==
+          open.strategyId,
+      30,
+    );
+    _cloudStore.expected
+        .add(await expectStrategy(c, true, const Duration(seconds: 60)));
+  } catch (error) {
+    _failedSteps++;
+    _log('FAIL naming "${open.strategyName}" for the comparison with the '
+        'server: $error');
+  }
+}
+
+/// Takes the closing checks and says how they went. The app is no use
+/// afterwards.
+Future<Map<String, Object?>> _endLive() async {
+  _releaseHeldReads();
+  _cloudStore.onlyLooks = _cloudStore.expected.isEmpty;
+  final from = _entries.length;
+  await _end();
+  final lines = _entries.skip(from).join('\n');
+  return {
+    'clean': lines.contains(RegExp(r' SUMMARY .* CLEAN')),
+    'compared': [
+      for (final (:id, :name) in _cloudStore.expected)
+        {
+          'name': name,
+          'pages': RegExp(
+            'CLOUDSTORE compared [^\n]*: $id '
+            "(?:equal to[^\n]*, (\\d+) pages|the (\\d+) pages compared equal)",
+          )
+              .allMatches(lines)
+              .map((match) => int.parse(match[1] ?? match[2]!))
+              .fold<int?>(null, (least, n) => math.min(least ?? n, n)),
+          'left': RegExp('$id [^\n]*?(\\d+ of \\d+ pages not compared)')
+              .firstMatch(lines)?[1],
+        },
+    ],
+    'unjudged': _unjudgedPages.length,
   };
 }
 

@@ -133,7 +133,7 @@ export async function start() {
     env: { ...process.env, ICARUS_DRIVE_NEXT: next },
   });
   child.unref();
-  console.log("Starting the server and the app. A checkout's first start builds the app, which takes minutes.");
+  console.log(`Starting the server and the app.${fs.existsSync(path.join(repo, "build/flutter_assets")) ? "" : " A checkout's first start builds the app, which can take minutes."}`);
   while ((await ask("status")) === null) {
     if (child.exitCode !== null) throw new Error(`It did not start:\n${fs.readFileSync(daemonLog, "utf8").slice(-3000)}`);
     await sleep(200);
@@ -216,7 +216,9 @@ async function serve() {
     return child;
   }
 
+  let stopping = false;
   async function stop() {
+    stopping = true;
     for (const child of children) {
       try {
         process.kill(-child.pid, "SIGTERM");
@@ -290,6 +292,7 @@ async function serve() {
     };
     const ended = () => {
       instance.exited = true;
+      if (!stopping) live.ended();
       try {
         process.kill(-screen.pid, "SIGTERM");
       } catch {}
@@ -437,7 +440,7 @@ async function serve() {
         problem =
           restarted.message === "DevFS synchronization failed"
             ? "Your edit doesn't compile:"
-            : `Flutter couldn't restart the app: ${restarted.message}`;
+            : `Flutter couldn't restart the app: ${restarted.message.split("\n")[0]}`;
       } else if (app.exited) problem = "The app stopped:";
       else if (!cold && Date.now() - loading > 180_000) problem = "The app isn't answering; down, then start again:";
       await sleep(50);
@@ -465,13 +468,45 @@ async function serve() {
     return { id, out, log: path.join(out, "main.log") };
   }
 
-  const live = liveSession({ repo, scratch, load, markMissed, builtFrom, deploy: () => deployIfChanged(), newRun, settingsFor, app: () => app, words: () => appWords(app.output) });
+  /// The accounts anyone has signed in to, whose libraries may have changed.
+  const used = new Set();
+  function firstUse(login) {
+    const first = !used.has(login);
+    used.add(login);
+    return first;
+  }
+
+  /// A new account, by its login, which is [filled] with the library
+  /// [account] starts with while the app starts.
+  let copies = 1;
+  function freshCopy(account) {
+    const n = ++copies;
+    const login = `${account}+${n}`;
+    const fill = async () => {
+      await serverReady;
+      deployIfChanged();
+      if (account === "player") await seedLibrary(backend, issuer, login, n);
+    };
+    const filled = fill();
+    // Whoever waits for it hears of a failure.
+    filled.catch(() => {});
+    return { login, filled };
+  }
+
+  function newestRecording() {
+    const runs = path.join(home, "runs");
+    const found = fs.existsSync(runs) ? fs.readdirSync(runs).flatMap((run) => fs.readdirSync(path.join(runs, run)).filter((name) => /^recording(-\d+)?\.json$/.test(name)).map((name) => path.join(runs, run, name))) : [];
+    return found.map((file) => [fs.statSync(file).mtimeMs, file]).sort(([a], [b]) => b - a)[0]?.[1] ?? null;
+  }
+
+  const live = liveSession({ repo, scratch, load, markMissed, builtFrom, deploy: () => deployIfChanged(), newRun, settingsFor, firstUse, freshCopy, newestRecording, app: () => app, words: () => appWords(app.output) });
 
   async function play({ script, account, keep, timeout }) {
     const begun = Date.now();
     const timing = [];
     const lap = (what, since) => timing.push(`${what} ${((Date.now() - since) / 1000).toFixed(1)} s`);
     const { id, out, log } = newRun();
+    firstUse(account);
     const settings = { ...settingsFor({ id, out, log, account }), ICARUS_DRIVE_SCRIPT: script };
     markMissed();
     let { problem, native } = await load(settings, { keep, lap });
@@ -558,6 +593,8 @@ async function serve() {
           if (what === "up") return replyShown(await live.up(asked));
           if (what === "do") return replyShown(await live.take(asked));
           if (what === "reload") return replyShown(await live.reload(asked));
+          if (what === "replay") return replyShown(await live.replay(asked));
+          if (what === "record") return reply(200, await live.forget());
           if (what === "inspect") return replyShown(await live.inspect(asked));
           const result = await play(asked);
           lastRun = { log: result.log, clean: result.clean };
@@ -630,7 +667,8 @@ function signInServer(request, url, body, issuer, reply) {
     role: "authenticated",
     email,
     app_metadata: { provider: "email" },
-    user_metadata: { full_name: email.split("@")[0] },
+    // A fresh copy of an account shows the same name.
+    user_metadata: { full_name: email.split(/[+@]/)[0] },
     created_at: "2026-01-01T00:00:00Z",
   });
   if (url.pathname === "/auth/v1/token") {
@@ -670,12 +708,15 @@ function pictures(request, response, key, body, objects) {
 }
 
 /// The library "player" starts with: two folders and eight strategies, one of
-/// them with three full pages.
-async function seedLibrary(backend, issuer) {
+/// them with three full pages. Copy [n], for the account [login], differs only
+/// in its ids, because the server refuses an id another strategy has.
+async function seedLibrary(backend, issuer, login = "player", n = 1) {
   const { Device, createStrategy, loadSpec, protocolVersion } = await import("../convex_cost/lib/scenarios.mjs");
   const env = { url: backend.url, adminKey: backend.adminKey, spec: loadSpec(repo), protocol: protocolVersion(repo) };
-  const device = new Device(env, { subject: subjectOf(emailOf("player")), issuer: issuer.url, name: "player" });
-  const rng = seeded(1);
+  const device = new Device(env, { subject: subjectOf(emailOf(login)), issuer: issuer.url, name: "player" });
+  const content = seeded(1);
+  const ids = seeded(n);
+  const rng = { ...content, uuid: () => (content.uuid(), ids.uuid()) };
   await device.mutation("users:ensureCurrentUser", {});
   const folders = [];
   for (const name of ["Executes", "Retakes"]) {
