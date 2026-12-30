@@ -19,12 +19,15 @@ loads your edits, `convex/` included, in seconds. `--help` has the rest.
   still the final proof.
 - **`tool/drive/app reload` loads your edits and keeps the screen.** What has
   already run doesn't run again: a provider's `build`, `initState`, the first
-  value of a global, or a helper those called. The output, every later result
-  and the shot's name say so until `reload --restart`. For an edit outside a
-  widget it often can't be told, and it says that too. After a plugin or native change it asks for a new
-  build. For final proof of a plugin change, delete `build/linux/x64/debug`
-  first or use a new checkout, because a build on top of an earlier one can
-  keep the old plugin.
+  value of a global, or a helper those called. Neither does a function an open
+  dialog is using: close it and open it again. The output and the shot's name
+  say so until `reload --restart`. The check reads the source by its names and
+  indents, so it can't find everything: **only a restart or a script is proof.**
+  It doesn't notice, for example, an import switched to another file, an edited
+  translation that something already copied, or old values kept by a package. After a plugin or native change it
+  asks for a new build. For final proof of a plugin change, delete
+  `build/linux/x64/debug` first or use a new checkout, because a build on top of
+  an earlier one can keep the old plugin.
 - **The mouse travels, so a menu can close on the way,** as it would for a
   player. When a control is gone on arrival, try `--straight` or `--via X,Y`.
   If no path works, a player can't reach it either: that is a bug. `--jump`
