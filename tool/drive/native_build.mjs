@@ -31,8 +31,11 @@ export async function nativeBuild({ repo, home, flutter, defines, run }) {
   const at = (...parts) => path.join(repo, ...parts);
   const built = at("build/linux/x64/debug");
   const compilers = path.join(built, "CMakeCache.txt");
-  const sdk = flutter.length === 1 ? path.dirname(path.dirname(flutter[0])) : null;
-  if (sdk === null) return { said: "native build: built here, because FLUTTER names its own command", args: [] };
+  // Only a Flutter found by flutterCommand is known by its folder.
+  if (process.env.FLUTTER || flutter.length > 1) {
+    return { said: "native build: built here, because it isn't known which Flutter this is", args: [] };
+  }
+  const sdk = path.dirname(path.dirname(flutter[0]));
   const version = JSON.parse(fs.readFileSync(path.join(sdk, "bin/cache/flutter.version.json"), "utf8"));
 
   async function must(program, args) {
