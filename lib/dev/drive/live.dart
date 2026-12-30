@@ -28,20 +28,28 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
     _stableKeys =
         _StableKeys({...fixed.cast<String>()}, patterns.cast<String>());
   }
+  if (request['close'] == true) {
+    final line = await closeStoreLine(appProviderContainer);
+    return {
+      if (line != null && line.startsWith('FAIL')) 'failed': line.substring(5),
+    };
+  }
   final earlier = _untold();
   String? failed;
   String? skipped;
+  var settles = request['settle'] == true;
   if (request['step'] case final Map<String, dynamic> step) {
     _notes.clear();
     failed = _refusal(step);
     if (failed == null) {
+      settles = true;
       final from = _entries.length;
       await _take(step);
       failed = _said('FAIL', step, from);
       skipped = _said('SKIP', step, from);
-      await _settle(const Duration(seconds: 2));
     }
   }
+  if (settles) await _settle(const Duration(seconds: 2));
   final shown = switch (request['inspect']) {
     null => null,
     final asked => _screenNow(texts: asked == 'text'),

@@ -17,14 +17,27 @@ loads your edits, `convex/` included, in seconds. `--help` has the rest.
 
   `--help` has every step. It never runs the closing checks, so a script is
   still the final proof.
+- **`tool/drive/app reload` loads your edits and keeps the screen.** What has
+  already run doesn't run again: a provider's `build`, `initState`, the first
+  value of a global, or a helper those called. Neither does a function an open
+  dialog is using: close it and open it again. The output and the shot's name
+  say so until `reload --restart`. The check reads the source by its names and
+  indents, so it can't find everything: **only a restart or a script is proof.**
+  It doesn't notice, for example, an import switched to another file, an edited
+  translation that something already copied, or old values kept by a package. After a plugin or native change it
+  asks for a new build. For final proof of a plugin change, delete
+  `build/linux/x64/debug` first or use a new checkout, because a build on top of
+  an earlier one can keep the old plugin.
 - **When a control has no name,** `inspect` shows it as `at:X,Y`. Give it a
-  `ValueKey` in the app, written out in full, run `down` and `up`, and use
-  `key:...`. A key with an
-  id in it isn't offered, because it changes with every clean run.
+  `ValueKey` in the app, written out in full, `reload`, and use `key:...`. A
+  key with an id in it isn't offered, because it changes with every clean run.
 - **Synced and still don't mean done.** Moving a strategy to a folder never
   enters the queues that sync watches. Wait for what the player would see:
   `tap submenu::Executes then wait shows 'Moved to Executes'`, in one `do`,
   because the message is gone after 3 seconds.
+- **`wait gone` means out of sight,** so something scrolled or moved away is
+  gone too. To prove a delete, keep its place on screen. Text under a panel
+  with a gradient or a picture behind it still counts as shown.
 - **Look with a throwaway script.** Copy `scripts/signed-in.json` to `/tmp`,
   add the few steps that reach your change, and take a `shot` before and after
   the action. Commit a script only when `acceptance.json` will run it nightly.
