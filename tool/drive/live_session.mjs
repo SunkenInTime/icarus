@@ -11,7 +11,7 @@ const anew = "tool/drive/app down, then up";
 /// For a step after which nobody asks what is on screen.
 const blind = { inspect: undefined };
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms, value) => new Promise((resolve) => setTimeout(resolve, ms, value));
 
 /// The daemon's side of tool/drive/app: one app that stays open and takes
 /// steps, and what went wrong in it since it opened.
@@ -517,7 +517,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const now = await inspect({});
     if (now.problem || now.crash) return now;
     if (now.screen.route !== "library") return { refused: `a replay starts at the library, and this is the ${now.screen.route}`, next: "go back to the library first, then tool/drive/app record" };
-    Object.assign(live, { recording: null, taken: null, from: live.taken === null ? live.from : "here" });
+    Object.assign(live, { recording: null, taken: null, openedAt: live.size, from: live.taken === null ? live.from : "here" });
     live.recordings = (live.recordings ?? 0) + 1;
     return { ...status() };
   }
