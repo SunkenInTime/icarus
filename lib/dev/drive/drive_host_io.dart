@@ -30,12 +30,18 @@ final class DriveHost {
         ...(jsonDecode(File(next).readAsStringSync()) as Map)
             .cast<String, String>(),
     };
-    final script = env['ICARUS_DRIVE_SCRIPT'];
+    final script =
+        env['ICARUS_DRIVE_LIVE'] == null ? env['ICARUS_DRIVE_SCRIPT'] : _live;
     return script == null ? null : DriveHost._(script, env);
   }
 
+  static const _live = 'live';
+
   final Map<String, String> _env;
   final String script;
+
+  /// Takes steps as they are asked for, instead of playing a script.
+  bool get live => script == _live;
   final String run;
   final String out;
   final String here;

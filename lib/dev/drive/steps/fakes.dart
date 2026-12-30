@@ -33,6 +33,49 @@ class _FakeSaver extends FilePicker {
   }
 }
 
+/// A real file dialog opens outside the app, where nothing can answer it.
+class _NoDialog extends FilePicker {
+  Never _refuse() => throw StateError('the app asked for a file dialog, which '
+      'a live session cannot reach; take a fakePick or fakeSaveDir step first');
+
+  @override
+  Future<String?> saveFile({
+    String? dialogTitle,
+    String? fileName,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Uint8List? bytes,
+    bool lockParentWindow = false,
+  }) async =>
+      _refuse();
+
+  @override
+  Future<String?> getDirectoryPath({
+    String? dialogTitle,
+    bool lockParentWindow = false,
+    String? initialDirectory,
+  }) async =>
+      _refuse();
+
+  @override
+  Future<FilePickerResult?> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = true,
+    int compressionQuality = 0,
+    bool allowMultiple = false,
+    bool withData = false,
+    bool withReadStream = false,
+    bool lockParentWindow = false,
+    bool readSequential = false,
+  }) async =>
+      _refuse();
+}
+
 class _FakeOpener extends FilePicker {
   _FakeOpener(this.filePath);
   final String filePath;
@@ -135,11 +178,13 @@ String? _notStill() {
   if (c.read(strategyPageSessionProvider).isApplyingPage) {
     return 'a page is still being applied';
   }
-  if (scheduler.transientCallbackCount > 0) {
-    return '${scheduler.transientCallbackCount} animations are running';
-  }
-  if (scheduler.hasScheduledFrame) return 'a frame is waiting to be drawn';
-  return null;
+  // An animation always asks for the next frame. An open overlay only waits
+  // for one, so callbacks alone don't mean anything moves.
+  if (!scheduler.hasScheduledFrame) return null;
+  final running = scheduler.transientCallbackCount;
+  return running > 0
+      ? '$running animations are running'
+      : 'a frame is waiting to be drawn';
 }
 
 String? _appNotReady() {

@@ -271,6 +271,7 @@ jobs:
       - name: Check Repo Policy
         run: |
           node --test tool/comments.test.mjs
+          node --test tool/drive/app.test.mjs
           node --test tool/repo_policy.test.mjs
           node tool/repo_policy.mjs check
 

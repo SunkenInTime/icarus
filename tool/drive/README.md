@@ -9,6 +9,10 @@ server on this machine. No account, password or preview is involved. The first
 run in a checkout builds the app. After that the app stays open, and a run
 loads your edits, `convex/` included, in seconds. `--help` has the rest.
 
+- **To explore, keep the app where you are.** `tool/drive/app up` opens it
+  signed in, and `tool/drive/app do STEP then look` takes a step and a shot in
+  about a second, with the same steps scripts use. `--help` has the rest. It
+  never runs the closing checks, so a script is still the final proof.
 - **Look with a throwaway script.** Copy `scripts/signed-in.json` to `/tmp`,
   add the few steps that reach your change, and take a `shot` before and after
   the action. Commit a script only when `acceptance.json` will run it nightly.

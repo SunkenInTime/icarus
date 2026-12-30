@@ -1022,6 +1022,15 @@ void mainForShard(int shard, int shards) {
     await leaveEditors(tester, container);
   });
 
+  Future<void> settleUntilSaid(WidgetTester tester) async {
+    await settleWithDisk(
+      tester,
+      until: () => find.text('Could not load strategy.').evaluate().isNotEmpty,
+    );
+    // The editor it failed in may still be sliding away.
+    await settleWithDisk(tester);
+  }
+
   testOnScreen(
       'a cloud editor whose open fails after it put the strategy on screen '
       'closes it, leaves and says it could not load', (tester) async {
@@ -1038,7 +1047,7 @@ void mainForShard(int shard, int shards) {
       ),
       isA<Pushed>(),
     );
-    await settleWithDisk(tester);
+    await settleUntilSaid(tester);
 
     expect(find.byType(StrategyView, skipOffstage: false), findsNothing);
     expect(find.text('Could not load strategy.'), findsOneWidget);
@@ -1227,15 +1236,6 @@ void mainForShard(int shard, int shards) {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.text(id));
-  }
-
-  Future<void> settleUntilSaid(WidgetTester tester) async {
-    await settleWithDisk(
-      tester,
-      until: () => find.text('Could not load strategy.').evaluate().isNotEmpty,
-    );
-    // The editor it failed in may still be sliding away.
-    await settleWithDisk(tester);
   }
 
   Future<void> openClean(WidgetTester tester, String id) async {
@@ -1713,6 +1713,7 @@ void mainForShard(int shard, int shards) {
     await confirmSignOutInSettings(tester);
     read.complete();
     endSignOut(signedOut: true);
+    await settleUntilOpen(tester, container, 'local-a');
     await settleWithDisk(tester);
 
     expect(editor.isActive, isTrue);
