@@ -156,6 +156,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:icarus/dev/drive/drive_desktop_steps.dart';
 import 'package:icarus/dev/drive/drive_host.dart';
 
+export 'package:icarus/dev/drive/drive_guard.dart' show refuseUnsafeDriveBuild;
 
 part 'steps/editor_steps.dart';
 part 'steps/expect_steps.dart';
@@ -325,46 +326,10 @@ Future<void> _play(DriveHost host) async {
     host.quit(0);
     return;
   }
-  _log('RUN $_runId ${host.script} mode=${kReleaseMode ? 'release' : 'debug'}');
-  _logReports(appProviderContainer);
-  if (DriveHost.desktop) windowManager.addListener(_CloseAsked());
-  _countLibraryBoxEvents();
-  _log(await firstFrameLine(appProviderContainer));
+  await _begin(host);
   try {
     for (final raw in steps) {
-      if (raw is! Map<String, dynamic> || raw.isEmpty) {
-        _failedSteps++;
-        _log('FAIL not a step: ${jsonEncode(raw)}');
-        continue;
-      }
-      final step = _expand(raw) as Map<String, dynamic>;
-      if (step['exit'] != null) break;
-      final started = DateTime.now();
-      _steps++;
-      try {
-        await _run(step);
-        _log(
-          'ok ${jsonEncode(step)} '
-          '(${DateTime.now().difference(started).inMilliseconds} ms)',
-        );
-      } catch (error, stack) {
-        if (step['optional'] == true) {
-          _log('SKIP ${jsonEncode(step)}: $error');
-        } else {
-          _failedSteps++;
-          _log(
-              'FAIL ${jsonEncode(step)}: $error @ ${_lines('$stack', 8, ' | ')}');
-        }
-      }
-      try {
-        await _checkItems();
-      } catch (error) {
-        _failedSteps++;
-        _log('FAIL checking items: $error');
-      }
-      _logScreensIfChanged('step $_steps');
-      _logCloudStore(_cloudStore.drain(appProviderContainer));
-      await _flush();
+      if (!await _take(raw)) break;
     }
   } finally {
     if (HeldReads.holding) {
@@ -374,6 +339,59 @@ Future<void> _play(DriveHost host) async {
           '$waiting waiting live results go in');
     }
   }
+  await _end();
+  if (steps.any((step) => step is Map && step['exit'] != null)) host.quit(0);
+}
+
+Future<void> _begin(DriveHost host) async {
+  _log('RUN $_runId ${host.script} mode=${kReleaseMode ? 'release' : 'debug'}');
+  _logReports(appProviderContainer);
+  if (DriveHost.desktop) windowManager.addListener(_CloseAsked());
+  _countLibraryBoxEvents();
+  _log(await firstFrameLine(appProviderContainer));
+}
+
+/// Takes one step and checks what a user would notice after it. False means
+/// the script ends here.
+Future<bool> _take(Object? raw) async {
+  if (raw is! Map<String, dynamic> || raw.isEmpty) {
+    _failedSteps++;
+    _log('FAIL not a step: ${jsonEncode(raw)}');
+    return true;
+  }
+  final step = _expand(raw) as Map<String, dynamic>;
+  if (step['exit'] != null) return false;
+  final started = DateTime.now();
+  _steps++;
+  try {
+    await _run(step);
+    _log(
+      'ok ${jsonEncode(step)} '
+      '(${DateTime.now().difference(started).inMilliseconds} ms)',
+    );
+  } catch (error, stack) {
+    if (step['optional'] == true) {
+      _log('SKIP ${jsonEncode(step)}: $error');
+    } else {
+      _failedSteps++;
+      _log('FAIL ${jsonEncode(step)}: $error @ ${_lines('$stack', 8, ' | ')}');
+    }
+  }
+  try {
+    await _checkItems();
+  } catch (error) {
+    _failedSteps++;
+    _log('FAIL checking items: $error');
+  }
+  _logScreensIfChanged('step $_steps');
+  _logCloudStore(_cloudStore.drain(appProviderContainer));
+  await _flush();
+  return true;
+}
+
+/// The closing checks. They stop cloud sending and close the library store,
+/// so nothing can be done in the app afterwards.
+Future<void> _end() async {
   final cloudEnd =
       _cloudStore.end(appProviderContainer, lastStep: DateTime.now());
   await Future.wait(_pictureWatches);
@@ -425,7 +443,6 @@ Future<void> _play(DriveHost host) async {
     '${problems == 0 ? 'CLEAN' : 'PROBLEMS'}',
   );
   await _flush();
-  if (steps.any((step) => step is Map && step['exit'] != null)) host.quit(0);
 }
 
 var _libraryLogged = <String>[];

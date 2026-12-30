@@ -13,8 +13,14 @@ final class DriveHost {
 
   static const desktop = true;
 
+  /// Whether tool/drive/local.mjs started this app, to keep it up between
+  /// runs.
+  static bool get staysUp => _next != null;
+
+  static String? get _next => Platform.environment['ICARUS_DRIVE_NEXT'];
+
   static DriveHost? open() {
-    final next = Platform.environment['ICARUS_DRIVE_NEXT'];
+    final next = _next;
     if (next != null && !File(next).existsSync()) return null;
     final env = <String, String>{
       ...Platform.environment,

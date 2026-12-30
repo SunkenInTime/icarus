@@ -10,6 +10,7 @@ final class DriveHost {
   DriveHost._(this._root, this._instance, this.run);
 
   static const desktop = false;
+  static const staysUp = false;
   final out = '/out';
   final here = '/here';
 
