@@ -550,29 +550,33 @@ async function serve() {
     // An account that other server code made would hide what this code does. What
     // is put in it can't have changed: that is this launcher's own code.
     if (ready !== null) spare = null;
-    return ready?.server === fingerprint(path.join(repo, "convex")) ? ready : makeCopy(account);
+    return ready?.fits() ? ready : makeCopy(account);
   }
 
   /// Fills the next new account while nobody waits for it, with the server as it
   /// is: edits get there only when somebody asks for something.
   function prepareCopy() {
     if (spare !== null || fingerprint(path.join(repo, "convex")) !== deployed) return;
-    const made = (spare = { ...makeCopy("player", { deploys: false }), server: deployed });
+    const made = (spare = makeCopy("player", { deploys: false }));
     made.filled.catch(() => spare === made && (spare = null));
   }
 
   function makeCopy(account, { deploys = true } = {}) {
     const n = ++copies;
     const login = `${account}+${n}`;
+    // The server code that fills it, and whether that is still the code here.
+    let server = null;
+    const fits = () => server === fingerprint(path.join(repo, "convex"));
     const fill = async () => {
       await serverReady;
       if (deploys) deployIfChanged();
+      server = deployed;
       if (account === "player") await seedLibrary(backend, issuer, login, n);
     };
     const filled = fill();
     // Whoever waits for it hears of a failure.
     filled.catch(() => {});
-    return { login, filled };
+    return { login, filled, fits };
   }
 
   function newestRecording() {
