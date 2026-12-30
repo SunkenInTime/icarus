@@ -38,14 +38,15 @@ Edit `_rowHeight` in `lib/widgets/move_to_folder.dart`. Then:
 
 It does every step again on your new code, from a fresh start, and then checks
 what a script checks. So its pictures are the after pictures, and CLEAN is the
-proof. Each look that changed is put next to its before picture, cropped to the
-change: open these and look at them. A line below a picture names a message or
-tooltip that only one side has: decide whether that is your edit. `evidence.md` has them ready for the PR.
-Nothing is uploaded, because that publishes them: `evidence.md` has their paths
-on this machine.
-`replay --film` also makes a short film of the steps, for a change that moves. When the change touches a strategy,
-open it in one of the steps: the line then ends
-`equal to the server's copy: 'Full board'`. Finish with `tool/drive/app down`.
+proof. When the change touches a strategy, open it in one of the steps: the line
+then ends `equal to the server's copy: 'Full board'`.
+
+Each look that changed is put next to its before picture, cropped to the change.
+Open these and look at them. A line below one names a message or tooltip that
+only one side has: decide whether that is your edit. `evidence.md` has it all as
+Markdown, with paths on this machine. Nothing is uploaded, because that publishes
+it. `replay --film` also makes a short film of the steps, for a change that
+moves. Finish with `tool/drive/app down`.
 
 **To explore,** or when the old code can't do the steps yet, load your edits into
 the open app. The screen stays as it is, and a look takes a second:
