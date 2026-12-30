@@ -135,11 +135,13 @@ String? _notStill() {
   if (c.read(strategyPageSessionProvider).isApplyingPage) {
     return 'a page is still being applied';
   }
-  if (scheduler.transientCallbackCount > 0) {
-    return '${scheduler.transientCallbackCount} animations are running';
-  }
-  if (scheduler.hasScheduledFrame) return 'a frame is waiting to be drawn';
-  return null;
+  // An animation always asks for the next frame. An open overlay only waits
+  // for one, so callbacks alone don't mean anything moves.
+  if (!scheduler.hasScheduledFrame) return null;
+  final running = scheduler.transientCallbackCount;
+  return running > 0
+      ? '$running animations are running'
+      : 'a frame is waiting to be drawn';
 }
 
 String? _appNotReady() {
