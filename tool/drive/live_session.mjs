@@ -170,15 +170,24 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const library = account.replace(/\+\d+$/, "");
     if (fresh) account = library;
     lost = null;
-    const { login, filled } = fresh ? freshCopy(account) : { login: account };
-    // An app that is signed in from the start would show what there is so far.
-    const incomplete = fresh ? await complete(filled) : null;
-    if (incomplete !== null) return ((live = null), incomplete);
+    let copy = { login: account, filled: null, fits: () => true };
+    let loaded;
+    for (let tries = 0; ; tries++) {
+      if (fresh) copy = freshCopy(account);
+      // An app that is signed in from the start would show what there is so far.
+      const incomplete = fresh ? await complete(copy.filled) : null;
+      if (incomplete !== null) return ((live = null), incomplete);
+      markMissed();
+      loaded = sources();
+      // A server edit saved meanwhile would get an account that older code made.
+      // One saved after this is a file that changed since.
+      if (copy.fits()) break;
+      if (tries === 3) return ((live = null), { problem: "convex/ kept changing while a new account was made.", next: anew });
+    }
+    const { login } = copy;
     const from = firstUse(login) ? "seed" : "used";
-    markMissed();
     const run = newRun(folder);
     live = null;
-    const loaded = sources();
     const atRestart = dartSources();
     const old = comparedWithMain(repo);
     const startsWith = startCode(atRestart);
