@@ -100,21 +100,31 @@ function placeOf(file, lines, i) {
   const once = (why, keeps = false) => ({ ...place, once: why, keeps });
   if (file.startsWith("lib/startup/") || (file === "lib/main.dart" && /^(Future<void>|void) main\(/.test(top))) return once("code that runs at startup");
   if (!inside && !/^(const|typedef)\b/.test(top) && (holds(top) || /^(late |final |var )/.test(top))) return once(/Provider/.test(top) ? "a provider, made once" : "a value made once", true);
-  if (!inside) return place;
+  const held = holderOf(lines, i, isMember ? [member, line] : [line]);
+  if (!inside) return held ? once(held) : place;
   if (/^static (?!const\b)/.test(says) && isValue) return once("a value made once", true);
   if (/\b(initState|didChangeDependencies)\(/.test(says)) return once("initState, already run");
   if (/\b(createState|createRenderObject|createElement)\(/.test(says)) return once("it made what is still there");
   if (/Notifier\b/.test(top) && /\bbuild\(/.test(says)) return once("a provider's build, already run");
   if (inside && alive && isValue && !/^static\b/.test(says)) return once("a field of something already made", true);
-  if (/\bbuilder: *\(/.test(lines[i]) && keepsOpen.test(lines[i])) return once(open);
-  for (let j = i, depth = lines[i].search(/\S/); j >= 0 && lines[j] !== member && lines[j] !== line; j--) {
-    const indent = lines[j - 1]?.search(/\S/) ?? -1;
+  return held ? once(held) : place;
+}
+
+/// Why line [i] may be in a function that something still holds, or null. The
+/// lines around it are found by their indents, up to its [declaration].
+function holderOf(lines, i, declaration) {
+  const holds = (code) => (keepsOpen.test(code) ? open : keepsWaiting.test(code) ? "in a function that may already be waiting to run" : null);
+  if (/\bbuilder: *\(/.test(lines[i]) && keepsOpen.test(lines[i])) return open;
+  for (let j = i, depth = lines[i].search(/\S/); j > 0 && !declaration.includes(lines[j]); j--) {
+    const around = lines[j - 1];
+    const indent = around.search(/\S/);
     if (indent < 0 || indent >= depth) continue;
     depth = indent;
-    if (keepsOpen.test(lines[j - 1])) return once(open);
-    if (keepsWaiting.test(lines[j - 1])) return once("in a function that may already be waiting to run");
+    // A function named show... isn't a call of one.
+    const held = holds(declaration.includes(around) ? (around.split("=>")[1] ?? "") : around);
+    if (held) return held;
   }
-  return place;
+  return null;
 }
 
 /// Why, for what an open dialog, page or overlay may be showing.
