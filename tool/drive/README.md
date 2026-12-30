@@ -116,6 +116,14 @@ over with `up --fresh`, before you edit.
   like that skip the screen, so `replay` counts them as set-up.
 - **Someone has to look at the pictures.** CLEAN means nothing the driver
   checks went wrong. A label cut off to three pixels is CLEAN too.
+- **It proves nothing about a short animation.** This is a debug build, and it
+  can jump over one: the editor's 150 ms fade is drawn in a single frame here,
+  so neither a picture nor a film shows what happens in it. Look at such a change
+  in a release build.
+- **The library looks used:** twelve folders, some inside another, two dozen
+  strategies on eight maps, names that don't fit, and "Every round of the final"
+  with 14 pages. Menus and lists that have to scroll or open the other way do so
+  here. For an empty library, sign in as someone new: `up --as NAME`.
 
 It has no live presence and one app at a time. For two people at once, web,
 or a final check on Windows, use the runs below.
