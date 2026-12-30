@@ -111,12 +111,34 @@ Future<void> _travel(Offset to, _Route route) async {
   await _frames(1);
 }
 
+/// How long a control may take to show. A replay is quicker than whoever
+/// recorded it, who had looked before pressing.
+Duration _patience = Duration.zero;
+
+Future<(_Screen, Offset)> _lookFor(String name) async {
+  final waited = Stopwatch()..start();
+  while (true) {
+    final screen = _readScreen();
+    try {
+      return (screen, _find(name, on: screen));
+    } on StateError catch (error) {
+      if (waited.elapsed >= _patience) {
+        if (_patience == Duration.zero) rethrow;
+        throw StateError('${error.message}, after ${_patience.inSeconds} s');
+      }
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+}
+
 /// Takes the mouse to [name] and looks again: it may have moved, or closed
 /// because of what the mouse crossed.
-Future<Offset> _goTo(String name, _Route route) async {
-  final before = _readScreen();
-  var at = _find(name, on: before);
+Future<Offset> _goTo(String name, _Route route,
+    {bool secondary = false}) async {
+  final (before, found) = await _lookFor(name);
+  var at = found;
   _noteTwins(name, before);
+  if (secondary) _noteNoMenu(name, before);
   if (route.touch) return at;
   final set = _mouseAt;
   final way = set == null || route.way == _Way.jump
@@ -125,6 +147,15 @@ Future<Offset> _goTo(String name, _Route route) async {
   for (var tries = 0; tries < 3; tries++) {
     await _travel(
         at, tries == 0 ? route : (way: route.way, via: null, touch: false));
+    // Where it was and still taking the press there, it is what was found.
+    if (_matching(name, before) case [final control]
+        when tries == 0 &&
+            control.element.mounted &&
+            (control.at - at).distance < 4 &&
+            !_underTooltip(at, before) &&
+            _pressAt(control)) {
+      return at;
+    }
     final Offset now;
     try {
       now = await _clearOfTooltips(name);
@@ -206,7 +237,7 @@ Future<void> _pressHere({bool secondary = false, int times = 1}) async {
 
 Future<void> _pressOnName(String name, _Route route,
     {bool secondary = false, int times = 1}) async {
-  final at = await _goTo(name, route);
+  final at = await _goTo(name, route, secondary: secondary);
   if (route.touch) {
     if (secondary) throw StateError('a finger has no right button');
     return _tap(at, touch: true, times: times);

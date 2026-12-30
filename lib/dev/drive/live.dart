@@ -34,6 +34,9 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
   }
   final earlier = _untold();
   Map<String, Object?>? ended;
+  // A strategy is named before anything can close it, and once the waits for
+  // it are over.
+  if (request['compare'] == true) await _nameTheOpenStrategy();
   if (request['end'] == true) ended = await _endLive();
   String? failed;
   String? skipped;
@@ -45,13 +48,13 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
       settles = request['settle'] != false;
       if (request['still'] == true) await _settle(const Duration(seconds: 2));
       final from = _entries.length;
-      if (await _awaited(request['awaits'], step)) await _take(step);
+      _patience = Duration(seconds: (request['patience'] ?? 0) as int);
+      await _take(step);
       failed = _said('FAIL', step, from);
       skipped = _said('SKIP', step, from);
     }
   }
   if (settles) await _settle(const Duration(seconds: 2));
-  if (request['compare'] == true) await _nameTheOpenStrategy();
   final shown = switch (request['inspect']) {
     null => null,
     final asked => _screenNow(texts: asked == 'text'),
@@ -74,21 +77,6 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
     'busy': _notStill(),
     'inspect': shown,
   };
-}
-
-/// Waits for the [names] that [step] uses. A replay is quicker than whoever
-/// recorded it, who had looked before pressing.
-Future<bool> _awaited(Object? names, Map<String, dynamic> step) async {
-  try {
-    for (final name in names as List? ?? const []) {
-      await _waitShows(name as String, 10);
-    }
-    return true;
-  } catch (error) {
-    _failedSteps++;
-    _log('FAIL ${jsonEncode(_expand(step))}: $error');
-    return false;
-  }
 }
 
 /// What [step] does that no player can: it changes something without the

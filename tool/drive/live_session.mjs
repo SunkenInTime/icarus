@@ -94,7 +94,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
       if ("signIn" in opening && filled !== undefined && (await Promise.race([filled, sleep(60_000, "late")])) === "late") {
         return { problem: "The local server hasn't made a new account after 60 s.", next: anew };
       }
-      const failed = "resize" in opening ? await resize(opening.resize) : (await step(opening, undefined, blind)).failed;
+      const failed = "resize" in opening ? await resize(opening.resize) : (await step(opening, undefined, { ...blind, settle: false })).failed;
       if (failed !== null) return { problem: `The app opened, but ${failed}`, next: `read ${live.log}` };
     }
     live.openedAt = size;
@@ -379,7 +379,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     const { failed } = await step(null, "the last step", blind);
     if (failed) return { ...status(), ...told(), clean: false, wrong: [failed] };
 
-    const answer = await call({ end: true }, { longest: 330_000, during: "the closing checks" });
+    const answer = await call({ compare: true, end: true }, { longest: 330_000, during: "the closing checks" });
     if (app().exited) live.crash = { during: "the closing checks", words: words() };
     if ("error" in answer) return { ...status(), ...told(), clean: false, wrong: [live.stuck ?? `the closing checks gave no answer: ${answer.error}`] };
     keep([...answer.earlier, ...answer.errors], "the closing checks");
@@ -403,12 +403,9 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
   /// Takes one recorded step. What moves is waited for before each picture and
   /// press, and not after each step: a wait has its own condition and limit.
   async function repeat(entry) {
-    const names = ["tap", "rtap", "hover", "drag", "scroll"].filter((verb) => verb in entry).flatMap((verb) => [entry[verb], ...(verb === "drag" && entry.to ? [entry.to] : [])]);
-    // map:X,Y and at:X,Y are places, not controls that show.
-    const awaits = names.filter((name) => !/^(map|at):-?[\d.]+,/.test(name));
     const waits = Object.keys(entry).some((key) => /^wait[A-Z]/.test(key));
     const shot = "look" in entry ? shotPath(entry.look) : null;
-    const result = await step(shot === null ? entry : { shot }, wordsFor(entry), { ...blind, awaits, still: !waits, settle: false, compare: true });
+    const result = await step(shot === null ? entry : { shot }, wordsFor(entry), { ...blind, patience: 10, still: !waits, settle: false, compare: !waits });
     if (shot !== null && result.failed === null) live.shotsTaken.push(shot);
     return result;
   }

@@ -10,8 +10,7 @@ final Map<String, _StepHandler> _namedSteps = {
     );
   },
   'rtap': (c, step, value, nth) async {
-    _noteNoMenu(value as String);
-    await _pressOnName(value, _routeOf(step), secondary: true);
+    await _pressOnName(value as String, _routeOf(step), secondary: true);
   },
   'hover': (c, step, value, nth) async {
     await _goTo(value as String, _routeOf(step));
@@ -21,7 +20,7 @@ final Map<String, _StepHandler> _namedSteps = {
     await _dragHere(
       step['to'] == null
           ? from + _point(step, 'by')
-          : _find(step['to'] as String),
+          : (await _lookFor(step['to'] as String)).$2,
     );
   },
   'scroll': (c, step, value, nth) async {

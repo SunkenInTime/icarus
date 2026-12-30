@@ -573,8 +573,8 @@ final _notes = <String>{};
 
 /// Whether a right click on [name] opens nothing, as far as the widgets around
 /// it say.
-void _noteNoMenu(String name) {
-  final control = _matching(name, _readScreen()).singleOrNull;
+void _noteNoMenu(String name, _Screen screen) {
+  final control = _matching(name, screen).singleOrNull;
   if (control == null || control.can.contains('rtap')) return;
   var menu = false;
   control.element.visitAncestorElements((element) {
