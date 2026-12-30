@@ -29,8 +29,10 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
         _StableKeys({...fixed.cast<String>()}, patterns.cast<String>());
   }
   if (request['close'] == true) {
-    await closeStoreLine(appProviderContainer);
-    return {};
+    final line = await closeStoreLine(appProviderContainer);
+    return {
+      if (line != null && line.startsWith('FAIL')) 'failed': line.substring(5),
+    };
   }
   final earlier = _untold();
   String? failed;

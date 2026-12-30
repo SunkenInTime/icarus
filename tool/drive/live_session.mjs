@@ -141,7 +141,8 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     if (!live.broken) {
       const closed = await call({ close: true });
       if (app().exited) return { crash: (live.crash = { during: "reload --restart", words: words() }) };
-      if ("error" in closed) return { problem: live.stuck ?? `The library couldn't be closed, so the app wasn't restarted: ${closed.error}`, next: anew };
+      const why = closed.error ?? closed.failed;
+      if (why) return { problem: live.stuck ?? `The library couldn't be closed, so the app wasn't restarted: ${why}`, next: anew };
     }
     const loaded = sources();
     const atRestart = dartSources();

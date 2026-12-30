@@ -69,7 +69,7 @@ function around(lines, i) {
 }
 
 const drawn = /\bextends\s+(?:\w+\.)?(\w*(Widget|Painter|Clipper|Delegate)\b|\w*State<|Render\w+)/;
-const everyFrame = /\b(build|paint|performLayout|shouldRepaint|createState|createRenderObject|updateRenderObject|didUpdateWidget|dispose|hitTest\w*)\(/;
+const everyFrame = /\b(build|paint|performLayout|shouldRepaint|updateRenderObject|didUpdateWidget|dispose|hitTest\w*)\(/;
 
 /// What line [i] belongs to: its declaration, the name others use for it, and
 /// why it has already run, when it has.
@@ -77,8 +77,9 @@ function placeOf(file, lines, i) {
   const { top, line, member } = around(lines, i);
   const inside = /^(abstract |base |final |sealed |interface |mixin )*(class|mixin|extension|enum)\b/.test(top);
   const says = member.trim();
-  const isValue = /=/.test(says) && !says.split("=")[0].includes("(");
-  const alive = /extends \w*State<|Notifier\b/.test(top);
+  // A field with a value, whatever its type. A getter has none of its own.
+  const isValue = /^(?!.*\bget\b)[^=(]*\w\s*=(?![=>])/.test(says.replace(/Function\([^)]*\)/, ""));
+  const alive = /extends \w*State<|extends Render\w+|Notifier\b/.test(top);
   const isMember = inside && member !== "";
   const name = nameOf(isMember ? member : top);
   const place = {
@@ -93,8 +94,9 @@ function placeOf(file, lines, i) {
   if (!inside) return place;
   if (/^static (?!const\b)/.test(says) && isValue) return once("a value made once", true);
   if (/\b(initState|didChangeDependencies)\(/.test(says)) return once("initState, already run");
+  if (/\b(createState|createRenderObject|createElement)\(/.test(says)) return once("it made what is still there");
   if (/Notifier\b/.test(top) && /\bbuild\(/.test(says)) return once("a provider's build, already run");
-  if (alive && isValue && /^(late |final |var |[A-Z_]\w*(<.*>)?\?? \w+ =)/.test(says)) return once("a field of something already made", true);
+  if (alive && isValue && !/^static\b/.test(says)) return once("a field of something already made", true);
   return place;
 }
 
