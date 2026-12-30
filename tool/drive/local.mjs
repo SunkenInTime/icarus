@@ -387,14 +387,16 @@ async function serve() {
     const [from, to] = app?.loading ?? [];
     if (from === undefined) return;
     app.loading = undefined;
-    const now = new Date();
+    // Not quite now, so that it is before the load that comes next.
+    const now = new Date(Date.now() - 50);
+    const inside = fs.realpathSync(repo) + path.sep;
     for (const folder of ["lib", "third_party/convex_flutter/lib", ...fs.readdirSync(path.join(repo, "packages")).map((name) => `packages/${name}/lib`)]) {
       if (!fs.existsSync(path.join(repo, folder))) continue;
       for (const entry of fs.readdirSync(path.join(repo, folder), { recursive: true, withFileTypes: true })) {
         const file = path.join(entry.parentPath, entry.name);
         const saved = entry.isFile() && file.endsWith(".dart") ? fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs : undefined;
-        // Marking one too many only compiles it again.
-        if (saved >= from - 1000 && saved <= to) fs.utimesSync(file, now, now);
+        // A file system's clock can be a few milliseconds behind.
+        if (saved >= from - 10 && saved <= to && fs.realpathSync(file).startsWith(inside)) fs.utimesSync(file, now, now);
       }
     }
   }
