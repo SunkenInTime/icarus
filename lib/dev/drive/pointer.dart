@@ -327,7 +327,7 @@ Future<void> _dragHere(Offset to, {String? onto}) async {
 ({Offset at, Size size}) _dropPlace(String name) {
   final screen = _readScreen();
   for (final item in screen.items) {
-    if (item.name != name) continue;
+    if (item.name != name && 'item:${item.id}' != name) continue;
     if (item.at case final at?) return (at: at, size: const Size(40, 40));
   }
   for (final control in [
