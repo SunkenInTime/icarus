@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { film } from "./film.mjs";
 import { partly } from "./flutter_machine.mjs";
-import { comparedWithMain, textAt } from "./pictures.mjs";
+import { comparedWithMain, sameApp, textAt } from "./pictures.mjs";
 import { reloadDoubts } from "./reload_doubt.mjs";
 
 /// Whether [error] fails the step it came with. What the app only logged
@@ -651,7 +651,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const waits = Object.keys(entry).some((key) => /^wait[A-Z]/.test(key));
     const shot = "look" in entry ? shotPath(entry.look) : null;
     const { of, ages = [], passing: wasPassing, seen = [], exploring } = entry;
-    const moved = of !== undefined && of !== live.old.base;
+    const moved = of !== undefined && !sameApp(repo, of, live.old.base);
     const gone = entry.before !== undefined && !fs.existsSync(entry.before);
     const before = moved || gone ? undefined : entry.before;
     const look = shot === null ? {} : { look: before ? { before: { path: before, ages, passing: wasPassing ?? [], seen } } : {} };

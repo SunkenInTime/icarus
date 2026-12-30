@@ -20,6 +20,9 @@ export function comparedWithMain(repo) {
   return { base: base.stdout.trim(), changed: `${edited.stdout}${added.stdout}`.split("\n").filter(Boolean) };
 }
 
+/// Whether the app is the same in two commits. Main can move on without it.
+export const sameApp = (repo, one, other) => one === other || spawnSync("git", ["-C", repo, "diff", "--quiet", one, other, "--", ...shipped]).status === 0;
+
 /// What [name] held in [commit]: nothing when it wasn't there.
 export const textAt = (repo, commit, name) => spawnSync("git", ["-C", repo, "show", `${commit}:${name}`], { encoding: "utf8", maxBuffer: 1 << 26 }).stdout ?? "";
 
