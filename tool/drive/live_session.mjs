@@ -87,7 +87,11 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const opened = await open(size ?? [1600, 900], filled).catch((error) => ({ problem: `The app opened, but signing in failed: ${error.message}`, next: anew }));
     lap("sign-in");
     // The first step is compared with this.
-    if (opened === null && folder === "-live") live.screen = (await call({ inspect: "all" })).inspect ?? undefined;
+    if (opened === null && folder === "-live") {
+      const { inspect: screen, earlier = [], errors = [] } = await call({ inspect: "all" });
+      keep([...earlier, ...errors], "starting");
+      live.screen = screen ?? undefined;
+    }
     if (opened === null) return { native, ...status() };
     live = null;
     return opened;

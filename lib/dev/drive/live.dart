@@ -190,7 +190,13 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
       }
       if (request
           case {'passing': final List<dynamic> before, 'seen': final List seen}) {
-        await _waitUntilPassed(before.cast<String>(), {...seen.cast<String>()});
+        try {
+          await _waitUntilPassed(
+              before.cast<String>(), {...seen.cast<String>()});
+        } catch (error) {
+          // The picture is taken without it, and says what it couldn't tell.
+          _log('LOOK not awaited: ${_lines('$error', 1, '')}');
+        }
       }
       _looking = request['look'] == true;
       try {
