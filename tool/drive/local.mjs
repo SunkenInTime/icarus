@@ -336,9 +336,10 @@ async function serve() {
           });
           child.once("close", (code) => resolve({ code, text: printed }));
         });
+      // An edit made while it builds may have missed the build.
+      instance.builtFrom = builtFrom();
       const native = await nativeBuild({ repo, home, flutter, defines, run });
       if (native === null) return ended();
-      instance.builtFrom = builtFrom();
       instance.native = native.said;
       instance.display = display;
       const child = launch(
@@ -508,6 +509,14 @@ async function serve() {
       response.writeHead(code, { "content-type": "application/json" });
       response.end(value === undefined ? "" : JSON.stringify(value));
     };
+    let gone = false;
+    response.once("close", () => (gone = !response.writableFinished));
+    /// Replies to someone who shows the errors in [value]. They don't count
+    /// as shown when that command was killed before it got the answer.
+    const replyShown = (value) => {
+      reply(200, value);
+      if (!gone) live.shown(value.errors ?? value.live?.errors);
+    };
     try {
       if (url.pathname.startsWith("/control/")) {
         if (request.headers["x-control"] !== secret) return reply(403, "not yours");
@@ -516,14 +525,14 @@ async function serve() {
         if (what === "status") {
           const { tell } = JSON.parse(body);
           if (busy === null) await live.refresh();
-          return reply(200, {
+          return (tell === true && busy === null ? replyShown : (value) => reply(200, value))({
             up: true,
             checkout: repo,
             app: app === null ? "not started" : app.exited ? "stopped; the next run starts it" : "running",
             busy: busy !== null,
             running: busy,
             idleSeconds: Math.round((Date.now() - lastUse) / 1000),
-            live: live.status(tell === true && busy === null),
+            live: live.status(),
             convexDeployed: deployed === fingerprint(path.join(repo, "convex")) ? "current" : "older than convex/; the next run deploys it",
             lastRun,
             logs: { app: appLog, server: daemonLog },
@@ -540,11 +549,11 @@ async function serve() {
         const asked = JSON.parse(body);
         busy = asked.said ?? what;
         try {
-          if (what === "up") return reply(200, await live.up(asked));
-          if (what === "do") return reply(200, await live.take(asked));
-          if (what === "reload") return reply(200, await live.reload(asked));
-          if (what === "replay") return reply(200, await live.replay(asked));
-          if (what === "inspect") return reply(200, await live.inspect(asked));
+          if (what === "up") return replyShown(await live.up(asked));
+          if (what === "do") return replyShown(await live.take(asked));
+          if (what === "reload") return replyShown(await live.reload(asked));
+          if (what === "replay") return replyShown(await live.replay(asked));
+          if (what === "inspect") return replyShown(await live.inspect(asked));
           const result = await play(asked);
           lastRun = { log: result.log, clean: result.clean };
           return reply(200, result);

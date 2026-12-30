@@ -159,7 +159,7 @@ class _WindowCaptionButtonsState extends State<WindowCaptionButtons>
         ),
         if (_maximized)
           WindowCaptionButton.unmaximize(
-            key: const ValueKey('window-unmaximize'),
+            key: const ValueKey('window-maximize'),
             brightness: Brightness.dark,
             onPressed: windowManager.unmaximize,
           )
