@@ -92,6 +92,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
       const failed = "resize" in opening ? await resize(opening.resize) : (await step(opening)).failed;
       if (failed !== null) return { problem: `The app opened, but ${failed}`, next: `read ${live.log}` };
     }
+    live.openedAt = size;
     return null;
   }
 
@@ -318,7 +319,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     live.recording = path.join(live.out, `recording${live.restarts > 0 ? `-${live.restarts + 1}` : ""}.json`);
     const { account, from } = live;
     const lines = live.taken.map((taken) => `    ${JSON.stringify(taken)}`).join(",\n");
-    fs.writeFileSync(live.recording, `{\n  "account": ${JSON.stringify(account)},\n  "size": ${JSON.stringify(live.size)},\n  "from": ${JSON.stringify(from)},\n  "steps": [\n${lines}\n  ]\n}\n`);
+    fs.writeFileSync(live.recording, `{\n  "account": ${JSON.stringify(account)},\n  "size": ${JSON.stringify(live.openedAt)},\n  "from": ${JSON.stringify(from)},\n  "steps": [\n${lines}\n  ]\n}\n`);
   }
 
   /// Plays a recording from a clean start, with the closing checks. Stops at
