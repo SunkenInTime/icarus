@@ -188,6 +188,7 @@ class ToolGrid extends ConsumerWidget {
               ShadTooltip(
                 builder: (context) => Text(l10n.sidebarAddImageTooltip),
                 child: ShadIconButton.secondary(
+                  key: const ValueKey('add-image'),
                   onPressed: () async {
                     if (!ensureFeatureAvailable(
                       ref,

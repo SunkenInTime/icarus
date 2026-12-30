@@ -415,6 +415,7 @@ class _StrategyTileState extends ConsumerState<StrategyTile> {
                                           _menuButtonController.isOpen;
                                     },
                                     child: ShadIconButton.secondary(
+                                      key: const ValueKey('card-menu'),
                                       width: 28,
                                       height: 28,
                                       onPressed: _handleMenuButtonPressed,

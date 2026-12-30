@@ -10,9 +10,21 @@ run in a checkout builds the app. After that the app stays open, and a run
 loads your edits, `convex/` included, in seconds. `--help` has the rest.
 
 - **To explore, keep the app where you are.** `tool/drive/app up` opens it
-  signed in, and `tool/drive/app do STEP then look` takes a step and a shot in
-  about a second, with the same steps scripts use. `--help` has the rest. It
-  never runs the closing checks, so a script is still the final proof.
+  signed in. `inspect` prints what is on screen by name, and `do` uses those
+  names and prints what changed, in about a second a step:
+
+      tool/drive/app do rtap 'row:A split' then hover 'menu::Move to folder' then look menu
+
+  `--help` has every step. It never runs the closing checks, so a script is
+  still the final proof.
+- **When a control has no name,** `inspect` shows it as `at:X,Y`. Give it a
+  `ValueKey` in the app, written out in full, run `down` and `up`, and use
+  `key:...`. A key with an
+  id in it isn't offered, because it changes with every clean run.
+- **Synced and still don't mean done.** Moving a strategy to a folder never
+  enters the queues that sync watches. Wait for what the player would see:
+  `tap submenu::Executes then wait shows 'Moved to Executes'`, in one `do`,
+  because the message is gone after 3 seconds.
 - **Look with a throwaway script.** Copy `scripts/signed-in.json` to `/tmp`,
   add the few steps that reach your change, and take a `shot` before and after
   the action. Commit a script only when `acceptance.json` will run it nightly.

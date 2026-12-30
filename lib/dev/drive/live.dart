@@ -23,10 +23,16 @@ var _told = 0;
 @visibleForTesting
 Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
   if (request['alive'] == true) return {};
+  if (request['keys']
+      case {'fixed': final List fixed, 'patterns': final List patterns}) {
+    _stableKeys =
+        _StableKeys({...fixed.cast<String>()}, patterns.cast<String>());
+  }
   final earlier = _untold();
   String? failed;
   String? skipped;
   if (request['step'] case final Map<String, dynamic> step) {
+    _notes.clear();
     failed = _refusal(step);
     if (failed == null) {
       final from = _entries.length;
@@ -36,16 +42,34 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
       await _settle(const Duration(seconds: 2));
     }
   }
+  final shown = switch (request['inspect']) {
+    null => null,
+    final asked => _screenNow(texts: asked == 'text'),
+  };
   final view = PlatformDispatcher.instance.implicitView!;
   final size = view.physicalSize / view.devicePixelRatio;
   return {
     'failed': failed,
     'skipped': skipped,
+    'notes': [..._notes],
+    if (request['steps'] == true) 'steps': [..._stepHandlers.keys],
     'size': [size.width.round(), size.height.round()],
     'earlier': earlier,
     'errors': _untold(),
     'busy': _notStill(),
+    'inspect': shown,
   };
+}
+
+/// What is on screen. A screen that can't be read is an error like any other,
+/// so the answer still says how the step went.
+Map<String, Object?>? _screenNow({required bool texts}) {
+  try {
+    return _inspect(texts: texts);
+  } catch (error, stack) {
+    _log('FAIL reading the screen: $error @ ${_lines('$stack', 8, ' | ')}');
+    return null;
+  }
 }
 
 /// Why a live session never takes [step]. Nothing about it is logged.
@@ -61,6 +85,11 @@ String? _refusal(Map<String, dynamic> step) {
   if (_types(step) && _passwordOnScreen()) {
     return 'a password field is on screen, and what is typed gets logged; '
         'sign in with {"signIn": true}';
+  }
+  // It could be a misspelled step that types, so it isn't logged.
+  if (step.keys.firstOrNull case final name?
+      when !_stepHandlers.containsKey(name)) {
+    return 'no step called $name';
   }
   return null;
 }

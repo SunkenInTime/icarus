@@ -31,6 +31,7 @@ class RolePicker extends ConsumerWidget {
                     width: 36,
                     height: 36,
                     child: IconButton(
+                      key: ValueKey('agent-role-${role.name}'),
                       style: IconButton.styleFrom(
                         backgroundColor: role ==
                                 ref.watch(agentFilterProvider).currentRole

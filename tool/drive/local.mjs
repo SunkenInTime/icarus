@@ -56,6 +56,8 @@ const next = path.join(home, "next.json");
 // The server's data and what the app stores. All of it is throwaway, so it
 // stays in memory, where another job's disk work can't hold it up.
 const scratch = `/dev/shm/icarus-drive-local-${createHash("sha256").update(repo).digest("hex").slice(0, 12)}`;
+// Flutter copies the app here for every run and leaves it when it is killed.
+const temporary = path.join(home, "tmp");
 const store = path.join(scratch, "store");
 const session = path.join(scratch, "session.json");
 const bucket = "pictures";
@@ -167,12 +169,19 @@ function stopLeftovers() {
   for (const pid of fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
     try {
       if (!fs.readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").includes(`ICARUS_DRIVE_NEXT=${next}`)) continue;
-      process.kill(Number(pid), "SIGKILL");
+      // Killed outright, Xvfb leaves its lock and socket in /tmp.
+      const screen = path.basename(fs.readlinkSync(`/proc/${pid}/exe`)) === "Xvfb";
+      process.kill(Number(pid), screen ? "SIGTERM" : "SIGKILL");
     } catch {
       // Someone else's process, or one that just ended.
     }
   }
-  fs.rmSync(scratch, { recursive: true, force: true });
+  clear();
+}
+
+/// Removes what only a running daemon needs.
+function clear() {
+  for (const folder of [scratch, temporary]) fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   fs.rmSync(stateFile, { force: true });
 }
 
@@ -221,8 +230,7 @@ async function serve() {
     }
     // It waits for good when something else ended the server.
     await Promise.race([backend?.stop(), sleep(3000)]);
-    fs.rmSync(scratch, { recursive: true, force: true });
-    fs.rmSync(stateFile, { force: true });
+    clear();
     process.exit(0);
   }
   process.on("SIGTERM", stop);
@@ -262,6 +270,8 @@ async function serve() {
   // ---- App ----
 
   function startApp() {
+    fs.rmSync(temporary, { recursive: true, force: true });
+    fs.mkdirSync(temporary, { recursive: true });
     const flutter = flutterCommand(repo);
     const log = fs.createWriteStream(appLog);
     const screen = launch("Xvfb", ["-displayfd", "1", "-screen", "0", "2560x1440x24", "-nolisten", "tcp", "-noreset"]);
@@ -294,8 +304,7 @@ async function serve() {
 
     async function startOn(display) {
       const env = {
-        // The build keeps large files there.
-        TMPDIR: undefined,
+        TMPDIR: temporary,
         // flutter is a bash script, and bash runs this file before any
         // script. An agent's machine can use it to set DISPLAY again.
         BASH_ENV: undefined,
@@ -327,9 +336,12 @@ async function serve() {
           });
           child.once("close", (code) => resolve({ code, text: printed }));
         });
+      // An edit made while it builds may have missed the build.
+      instance.builtFrom = builtFrom();
       const native = await nativeBuild({ repo, home, flutter, defines, run });
       if (native === null) return ended();
-      instance.builtFrom = builtFrom();
+      // Getting the packages may have brought it up to date with pubspec.yaml.
+      instance.builtFrom.set("pubspec.lock", builtFrom().get("pubspec.lock"));
       instance.native = native.said;
       instance.display = display;
       const child = launch(
@@ -474,6 +486,13 @@ async function serve() {
       response.writeHead(code, { "content-type": "application/json" });
       response.end(value === undefined ? "" : JSON.stringify(value));
     };
+    /// Replies to someone who shows the errors in [value]. They don't count
+    /// as shown when that command was killed before it got the answer.
+    const replyShown = (value) => {
+      const { count, length } = value.errors ?? value.live?.errors ?? { count: 0 };
+      response.once("finish", () => live.shown(count ?? length));
+      reply(200, value);
+    };
     try {
       if (url.pathname.startsWith("/control/")) {
         if (request.headers["x-control"] !== secret) return reply(403, "not yours");
@@ -482,14 +501,14 @@ async function serve() {
         if (what === "status") {
           const { tell } = JSON.parse(body);
           if (busy === null) await live.refresh();
-          return reply(200, {
+          return (tell === true && busy === null ? replyShown : (value) => reply(200, value))({
             up: true,
             checkout: repo,
             app: app === null ? "not started" : app.exited ? "stopped; the next run starts it" : "running",
             busy: busy !== null,
             running: busy,
             idleSeconds: Math.round((Date.now() - lastUse) / 1000),
-            live: live.status(tell === true && busy === null),
+            live: live.status(),
             convexDeployed: deployed === fingerprint(path.join(repo, "convex")) ? "current" : "older than convex/; the next run deploys it",
             lastRun,
             logs: { app: appLog, server: daemonLog },
@@ -506,8 +525,9 @@ async function serve() {
         const asked = JSON.parse(body);
         busy = asked.said ?? what;
         try {
-          if (what === "up") return reply(200, await live.up(asked));
-          if (what === "do") return reply(200, await live.take(asked));
+          if (what === "up") return replyShown(await live.up(asked));
+          if (what === "do") return replyShown(await live.take(asked));
+          if (what === "inspect") return replyShown(await live.inspect(asked));
           const result = await play(asked);
           lastRun = { log: result.log, clean: result.clean };
           return reply(200, result);

@@ -99,6 +99,7 @@ class _SideBarUIState extends ConsumerState<SideBarUI> {
                                             .sidebarShowFavoriteAgentsTooltip,
                                   ),
                                   child: SelectableIconButton(
+                                    key: const ValueKey('favorites-only'),
                                     isSelected: filterState.favoritesOnly,
                                     hoverBackgroundColor:
                                         filterState.favoritesOnly
