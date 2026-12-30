@@ -46,7 +46,11 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
       const problem = await closeLibrary();
       if (problem !== null) return problem;
     }
-    const login = fresh ? await freshCopy(account) : account;
+    const login = fresh ? await Promise.race([freshCopy(account), sleep(60_000)]) : account;
+    if (login === undefined) {
+      live = null;
+      return { problem: "The local server hasn't made a new account after 60 s.", next: anew };
+    }
     const from = firstUse(login) ? "seed" : "used";
     const run = newRun(folder);
     live = null;

@@ -2,50 +2,99 @@
 
 ## Seeing your change while you work (Linux)
 
-    node tool/drive/local.mjs run [SCRIPT]
+`tool/drive/app` keeps Icarus open and signed in, with a filled library, against
+a throwaway server on this machine. It needs no account or password. Run
+`npm ci` once in a new checkout. The first `up` can take a few minutes to build.
 
-This opens Icarus signed in, with a filled cloud library, against a throwaway
-server on this machine. No account, password or preview is involved. The first
-run in a checkout builds the app. After that the app stays open, and a run
-loads your edits, `convex/` included, in seconds. `--help` has the rest.
+### A small change, from start to evidence
 
-- **To explore, keep the app where you are.** `tool/drive/app up` opens it
-  signed in. `inspect` prints what is on screen by name, and `do` uses those
-  names and prints what changed, in about a second a step:
+The task: taller rows in the "Move to folder" menu.
 
-      tool/drive/app do rtap 'row:A split' then hover 'menu::Move to folder' then look menu
+    tool/drive/app up
+    tool/drive/app inspect
 
-  `--help` has every step. It never runs the closing checks, so a script is
-  still the final proof.
-- **`tool/drive/app reload` loads your edits and keeps the screen.** What has
-  already run doesn't run again: a provider's `build`, `initState`, the first
-  value of a global. The output, every later result and the shot's name say so
-  until `reload --restart`. After a plugin or native change it asks for a new
-  build. For final proof of a plugin change, delete `build/linux/x64/debug`
-  first or use a new checkout, because a build on top of an earlier one can
-  keep the old plugin.
+`inspect` prints what is on screen by name, ready to paste. Walk to the place
+and take the before picture, before you edit:
+
+    tool/drive/app do rtap 'row:A split' then hover 'menu::Move to folder' then look before
+
+Every step prints what changed, so the names for the next step are already
+there: `submenu::Executes`, `submenu::Retakes`. `look` prints the picture's
+path. Open it and look at it.
+
+Edit `_rowHeight` in `lib/widgets/move_to_folder.dart`, then load the edit. The
+menu stays open:
+
+    tool/drive/app reload
+    tool/drive/app do look after
+
+Now use it as a player would, and end on something that shows it worked:
+
+    tool/drive/app do tap submenu::Executes then wait shows 'Moved to Executes'
+    tool/drive/app do tap row:Executes then wait shows 'row:A split' then look moved
+
+Last, the proof. `replay` does all of it again from a fresh start, then checks
+what a script checks:
+
+    tool/drive/app replay
+
+    CLEAN, but no strategy was compared with the server: none was opened
+      9 of 9 steps from a new account, no set-up steps, no jumps
+
+For the PR you have `before.png` and `after.png` from the live session, and the
+CLEAN line. The replay's own `before` shows your new code. When the change
+touches a strategy, open it: the line then ends
+`equal to the server's copy: 'Full board'`. Finish with `tool/drive/app down`.
+
+### Commands
+
+| | |
+|---|---|
+| `up` | Open it. `--fresh` starts over with a new copy of the library. |
+| `inspect` | What is on screen. `inspect menu` for one part. |
+| `do STEP then STEP` | `tap`, `rtap`, `dtap`, `hover`, `drag A to B`, `scroll`, `type`, `key`, `wait`, `look`. Stops at the first failure. |
+| `look NAME` | A picture. |
+| `reload` | Load your edits. `--restart` when it says some of them aren't running. |
+| `replay` | Everything since the session last started, from a fresh start. |
+| `status`, `down` | How it is, and close it. |
+
+`--help` has the details. It exits 0 only when everything worked.
+
+### Good to know
+
+- **Believe the warnings.** A picture named `OLD-CODE` or `DOUBTFUL` doesn't
+  show all of your edit. After a reload, what had already run hasn't run again:
+  a provider's `build`, `initState`, the first value of a global. After a
+  plugin or native change, `reload` asks for a new build. For final proof of a
+  plugin change, delete `build/linux/x64/debug` first or use a new checkout,
+  because a build on top of an earlier one can keep the old plugin.
 - **The mouse travels, so a menu can close on the way,** as it would for a
   player. When a control is gone on arrival, try `--straight` or `--via X,Y`.
   If no path works, a player can't reach it either: that is a bug. `--jump`
   skips the way, so use it to set up, never as proof.
-- **When a control has no name,** `inspect` shows it as `at:X,Y`. Give it a
-  `ValueKey` in the app, written out in full, and use `key:...`. A key with an
-  id in it isn't offered, because it changes with every clean run.
+- **A control without a name** is listed as `at:X,Y`. Give it a `ValueKey` in
+  the app, written out in full, and use `key:...`. A key with an id in it isn't
+  offered, because it changes with every clean run.
 - **Synced and still don't mean done.** Moving a strategy to a folder never
-  enters the queues that sync watches. Wait for what the player would see:
-  `wait shows 'Moved to Executes'`.
-- **Look with a throwaway script.** Copy `scripts/signed-in.json` to `/tmp`,
-  add the few steps that reach your change, and take a `shot` before and after
-  the action. Commit a script only when `acceptance.json` will run it nightly.
-- **Go the way a user goes:** `tapText`, `tapKey`, `dragAgent`, `key`. Steps
-  that write to a provider or the store, such as `addAgent` and `storeAdd`, are
-  for setting the scene, not for the change you are proving.
-- **Look at the shot.** CLEAN means nothing the driver checks went wrong, not
-  that the screen looks right.
-- When a run surprises you, ask `status` first, then read the log it names.
+  enters the queues that sync watches. Wait for what the player would see, in
+  the same `do` as the step that causes it: a message is gone after 3 seconds.
+- **Use the screen for what you are proving.** `do` also takes any script step
+  as JSON, such as `'{"addAgent":"mine","agent":"jett","at":[400,400]}'`. Steps like that skip
+  the screen, so `replay` counts them as set-up.
+- **CLEAN means nothing the driver checks went wrong,** not that the screen
+  looks right. Look at the pictures.
 
 It has no live presence and one app at a time. For two people at once, web,
 or a final check on Windows, use the runs below.
+
+### A script
+
+    node tool/drive/local.mjs run [SCRIPT]
+
+plays a script on the same server, in seconds once the app is up. Without
+SCRIPT it signs in, opens a strategy and takes a shot of each. It doesn't run
+while a live session is open. Commit a script only when `acceptance.json` will
+run it nightly.
 
 ## Every other run
 
