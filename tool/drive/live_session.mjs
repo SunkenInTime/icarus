@@ -50,7 +50,7 @@ const startWords = {
 const readsSignIn = (name, text) =>
   !/^lib\/dev\/|\/generated\/|\/_generated\/|\.test\.ts$/.test(name) && Object.entries(startWords).some(([folder, words]) => name.startsWith(folder) && words.some((word) => text.includes(word)));
 
-export function liveSession({ repo, scratch, load, markMissed = () => {}, builtFrom, deploy, serverDiffers = () => false, newRun, settingsFor, firstUse, freshCopy, prepareCopy = () => {}, isUsed = () => false, keepDevice = () => {}, keptFrom = () => null, newestRecording, app, words }) {
+export function liveSession({ repo, scratch, load, markMissed = () => {}, builtFrom, deploy, serverDiffers = () => false, newRun, settingsFor, firstUse, freshCopy, prepareCopy = () => {}, isUsed = () => false, keepDevice = () => {}, keptFrom = () => null, newestRecording, seed = null, app, words }) {
   let live = null;
   let keys = null;
   let known = new Set();
@@ -59,7 +59,6 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
   // why the next one didn't open.
   let last = null;
   let lost = null;
-  let lastPlayed = null;
 
   /// Opens the session signed in, or answers how the open one is. A [fresh]
   /// one always starts over.
@@ -69,9 +68,10 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     // With the app gone too, starting over is the only way on.
     if (live?.broken && !app().exited) return unusable();
     if (live !== null && live.crash === null && !app().exited) {
-      if (account !== undefined && account !== live.account && live.taken === null && ["seed", "used"].includes(live.from)) return begin({ account, size: size ?? live.size });
-      if (account !== undefined && account !== live.account) {
-        return { problem: `The session here is signed in as ${live.account}, and has steps you took.`, next: `tool/drive/app up --fresh, which ends it, then up --as ${account}` };
+      const another = account !== undefined && account !== live.login;
+      if (another && live.taken === null && ["seed", "used"].includes(live.from)) return begin({ account, size: size ?? live.size });
+      if (another) {
+        return { problem: `The session here is signed in as ${live.login}, and has steps you took.`, next: `tool/drive/app up --fresh, which ends it, then up --as ${account}` };
       }
       await refresh();
       if (live.stuck !== null) return { problem: live.stuck, next: anew };
@@ -80,8 +80,10 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       if (size !== undefined) record({ resize: size });
       return { ...status(), notice: takeNotice() };
     }
-    // What earlier sessions did is still in the first account.
-    return begin({ account, size, fresh: account === undefined && isUsed("player") });
+    if (account !== undefined || !isUsed("player")) return begin({ account, size });
+    // What earlier sessions did stays in their accounts.
+    const left = (live ?? last)?.login;
+    return { ...(await begin({ size, fresh: true })), left };
   }
 
   /// Waits until the app is open, and opens it anew when nobody has done
@@ -89,7 +91,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
   /// what it shows can be a before picture.
   async function ready() {
     await reopening;
-    if (backToMain()) openAnew("your files are main's code again and nothing was done here yet, so the app has started again with them");
+    if (backToMain()) openAnew({ notice: "your files are main's code again and nothing was done here yet, so the app has started again with them" });
     await reopening;
   }
 
@@ -112,13 +114,13 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
   }
 
   /// Opens a new session behind whoever asked last: at the library of a new
-  /// account, with nothing recorded.
-  function openAnew(notice = null) {
+  /// account, with nothing recorded. After a replay it knows what was [played].
+  function openAnew({ notice = null, played = null }) {
     last = status();
     lost = null;
     reopening = begin({ account: live.account, size: live.openedAt, fresh: true })
       .then(({ problem, crash }) => {
-        if (live !== null) live.notice = notice;
+        if (live !== null) Object.assign(live, { notice, played });
         if (problem || crash) lost = `The app didn't open again: ${problem ?? crash.words}`;
       })
       .catch((error) => (lost = `The app didn't open again: ${error.message}`))
@@ -386,7 +388,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       return unusable();
     }
     keys = stableKeys(atRestart);
-    Object.assign(live, { old: stillAs(loaded, old), loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "restart", doubts: [], broken: null, screen: undefined, recording: null, taken: null, astray: null, from: "restart" });
+    Object.assign(live, { old: stillAs(loaded, old), loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "restart", doubts: [], broken: null, screen: undefined, recording: null, taken: null, played: null, astray: null, from: "restart" });
     const opened = await open(size);
     if (opened !== null) {
       live.broken = `The last restart failed. ${opened.problem}`;
@@ -548,7 +550,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     if (edits.length > 0) return { notBefore: `the app already ran code that differs from main when it was taken, in ${edits[0]}${edits.length > 1 ? ` and ${edits.length - 1} more` : ""}`, exploring: true };
     if (live.from !== "seed") return { notBefore: "the recording didn't begin with a new library, so what was done before it may show" };
     if (live.astray) return { notBefore: `a step before it failed or was skipped after something had changed, and isn't repeated: ${live.astray}` };
-    return { before: shot, of: base, after: madeOf(live.taken ?? []), ...look, seen: [...live.seen] };
+    return { before: shot, of: base, seed, after: madeOf(live.taken ?? []), ...look, seen: [...live.seen] };
   }
 
   /// The app stopped and nobody asked it to. During a step, the step says so.
@@ -572,9 +574,16 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
   /// the first step that can't be repeated and leaves the app there.
   async function replay({ file, filmed = false, full = false }) {
     await reopening;
-    const recording = file ?? live?.recording ?? lastPlayed ?? newestRecording();
-    lastPlayed = recording ?? null;
-    if (!recording) return { refused: "nothing has been recorded since the session last started", next: "take some steps with tool/drive/app do" };
+    // What was played last is played again only where a replay left off and
+    // nobody did anything since. Anywhere else it could be another task's, and
+    // CLEAN would say nothing about this one.
+    const again = live !== null && live.recording === null && live.taken === null ? live.played : null;
+    const recording = file ?? live?.recording ?? again;
+    const why = !file && again ? "nothing was done since the last replay, so this played its recording again" : null;
+    if (!recording) {
+      const old = newestRecording();
+      return { refused: "nothing has been recorded since this session or recording began", next: `take some steps with tool/drive/app do${old ? `. An earlier recording plays with tool/drive/app replay ${old}` : ""}` };
+    }
     let asked;
     try {
       const text = fs.readFileSync(recording, "utf8");
@@ -585,7 +594,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       }
       if (!Array.isArray(asked.steps)) throw new Error("it has no list of steps");
     } catch (error) {
-      return { refused: `${recording} can't be played: ${error.message}`, next: "tool/drive/app replay, for the newest recording" };
+      return { refused: `${recording} can't be played: ${error.message}`, next: "tool/drive/app replay, for what this session recorded" };
     }
     if (app() !== null && !app().exited) {
       const rebuild = changed(app().builtFrom, builtFrom());
@@ -599,7 +608,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     };
     const begun = await begin({ account: asked.account, size: asked.size, fresh: true, full, folder: "-replay", lap });
     if (begun.problem || begun.crash) return begun;
-    Object.assign(live, { recording, from: "replay" });
+    Object.assign(live, { played: recording, from: "replay" });
     const steps = asked.steps.filter((entry) => !onlyNote(entry)).map(withoutNote);
     const wrong = [];
     const seen = { setup: 0, jump: 0 };
@@ -621,7 +630,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     }
     const reel = filmed ? await (camera?.stop() ?? { problem: "the recording has no steps" }) : undefined;
     lap("steps");
-    const told = () => ({ filmed: reel, withMain: { problem: live.old.problem, edited: (live.old.changed ?? []).length > 0 }, timing, recording, from: asked.from, steps: steps.length, played, seen, leftOut: asked.steps.filter((entry) => onlyNote(entry) && /^(failed|skipped),/.test(entry.note)).length, wrong, shots: live.shotsTaken });
+    const told = () => ({ filmed: reel, withMain: { problem: live.old.problem, edited: (live.old.changed ?? []).length > 0 }, timing, recording, why, from: asked.from, steps: steps.length, played, seen, leftOut: asked.steps.filter((entry) => onlyNote(entry) && /^(failed|skipped),/.test(entry.note)).length, wrong, shots: live.shotsTaken });
     if (steps.length === 0) wrong.push("the recording has no steps");
     if (played < steps.length || wrong.length > 0) return { ...status(), ...told(), clean: false };
     // What the last step set going can still go wrong.
@@ -644,7 +653,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     // task. Whoever asked has the verdict and needn't wait for that; the next
     // command does. What is in the replay's folder is its evidence, so the
     // session gets another.
-    openAnew();
+    openAnew({ played: recording });
     return answered;
   }
 
@@ -656,11 +665,12 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const { of, ages = [], passing: wasPassing, seen = [], exploring } = entry;
     const moved = of !== undefined && !sameApp(repo, of, live.old.base);
     const gone = entry.before !== undefined && !fs.existsSync(entry.before);
-    const before = moved || gone ? undefined : entry.before;
+    const refilled = entry.before !== undefined && entry.seed !== seed;
+    const before = moved || gone || refilled ? undefined : entry.before;
     const look = shot === null ? {} : { look: before ? { before: { path: before, ages, passing: wasPassing ?? [], seen } } : {} };
     const result = await step(shot === null ? entry : { shot }, wordsFor(entry), { ...blind, patience: 10, still: !waits, settle: false, compare: !waits, ...look });
     if (shot !== null && result.failed === null) {
-      const notBefore = moved ? `it is of ${of.slice(0, 9)}, and this branch has a newer main in it now` : gone ? "its before picture is gone" : (entry.notBefore ?? "the recording doesn't say what code it was taken of");
+      const notBefore = moved ? `it is of ${of.slice(0, 9)}, and this branch has a newer main in it now` : gone ? "its before picture is gone" : refilled ? "it was taken with another version of the sample library" : (entry.notBefore ?? "the recording doesn't say what code it was taken of");
       live.shotsTaken.push({ exploring, name: entry.look || path.basename(shot).replace(/(\.OLD-CODE|\.DOUBTFUL)?\.png$/, ""), file: shot, before, of, ...result.look, wasPassing, notBefore, stepsEdited: entry.after !== madeOf(earlier) });
     }
     return result;
@@ -768,9 +778,9 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const now = await inspect({});
     if (now.problem || now.crash) return now;
     if (now.screen.route !== "library") return { refused: `a replay starts at the library, and this is the ${now.screen.route}`, next: "go back to the library first, then tool/drive/app record" };
-    Object.assign(live, { recording: null, taken: null, openedAt: live.size, from: live.taken === null ? live.from : "here" });
+    Object.assign(live, { recording: null, taken: null, played: null, openedAt: live.size, from: live.taken === null ? live.from : "here" });
     live.recordings = (live.recordings ?? 0) + 1;
-    return { ...status() };
+    return { ...status(), notice: now.notice };
   }
 
   return { up, take, inspect, reload, replay, forget, refresh, shown, status, ended, watch };

@@ -55,7 +55,8 @@ record  Forgets the steps so far and starts a new recording here. Recording
         Every other step you take is in it, also those before a plain reload.
 replay  Plays the recording from a fresh start, with the checks a script ends
         with. This is the final proof. FILE is a recording, plain JSON to read
-        and edit; without it, the newest.
+        and edit; without it, what this session recorded, or the last replay's
+        again when nothing was done since.
         A step that fails or is skipped is never CLEAN.
         A look taken on main's code before you edited is put next to the same
         look now, all in one picture if it stays readable, and evidence.md
@@ -117,6 +118,7 @@ async function up(args) {
   say(`up  signed in as ${now.account}  ${now.size.join("x")}${now.code.state === "current" ? `  ${codeFound(now.code)}` : ""}`);
   if (asked.fresh) say(`    ${startOf(now)}`);
   if (now.notice) say(`note: ${now.notice}`);
+  if (now.left) say(`note: this is a new library, because the last session had ended. What was done there is in the old one: tool/drive/app up --as ${now.left}`);
   if (now.code.state !== "current") tellCode(now.code);
   tellErrors(now);
   return worked;
@@ -155,6 +157,7 @@ async function record() {
   if (now.refused) throw new Refused(failed, now.refused, now.next);
   if (now.crash) return crashed(now.crash);
   if (now.problem) throw new Refused(unusable, now.problem, now.next);
+  if (now.notice) say(`note: ${now.notice}`);
   say("a new recording starts here");
   return worked;
 }
@@ -174,6 +177,7 @@ async function replay(args) {
   if (!clean) say("PROBLEMS");
   else if (verdicts.length === 0) say(`CLEAN, but no strategy was compared with the server${none}`);
   else say(`CLEAN, and equal to the server's copy: ${verdicts.map(({ name, left }) => `${quoted(name)}${left ? ` (${left})` : ""}`).join(", ")}`);
+  if (now.why) say(`  ${now.why}: ${now.recording}`);
   for (const words of wrong) say(`  ${words}`);
   tellEach(now.errors.untold, (error) => `  ${breaks(error) ? "error" : "message"} `);
   const count = (n, one, many) => (n === 0 ? `no ${many}` : n === 1 ? `1 ${one}` : `${n} ${many}`);
@@ -200,14 +204,14 @@ async function replay(args) {
 
 /// Makes the pictures for a pull request, and says where they are. Whatever
 /// goes wrong here, the verdict stands.
-function tellPictures({ shots, withMain, filmed, out, start, opened }, clean) {
+function tellPictures({ shots, withMain, filmed, out, start, opened, recording, why }, clean) {
   const film = filmed ? makeFilm(filmed, out) : null;
   if (shots.length === 0) say("  no pictures: no step is a look");
   else if (withMain.problem) say(`  no before and after: ${withMain.problem}`);
   else if (!withMain.edited) say("  no before and after: the code is still main's");
   else {
     try {
-      const { sheets, same, alone, markdown } = present({ out, looks: shots, film: film?.file, verdict: clean ? "CLEAN" : "PROBLEMS", start, opened });
+      const { sheets, same, alone, markdown } = present({ out, looks: shots, film: film?.file, verdict: clean ? "CLEAN" : "PROBLEMS", start, opened, recording, why });
       say("pictures for the pull request:");
       for (const { file, pairs } of sheets) {
         say(`  changed    ${pairs.map(({ name }) => name).join(", ")}: ${file}`);

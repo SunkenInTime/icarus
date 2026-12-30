@@ -49,8 +49,8 @@ Nothing is uploaded, because that publishes it. `replay --film` also makes a sho
 film of the steps, for a change that moves.
 
 **The next task** needs no reset. After a replay the app opens again behind you,
-with a new library and nothing recorded. `replay` still plays the last recording
-until you take a new step. When your files are back at main's code before you
+with a new library and nothing recorded. As long as you do nothing there,
+`replay` plays the last recording again, and says so. When your files are back at main's code before you
 have done anything there, the app starts again with them by itself, and the next
 command says so: so go to the new branch first, then `look`. The replay prints
 how to see the library as it left it. Finish with `tool/drive/app down`.
