@@ -2,12 +2,16 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icarus/const/app_navigator.dart';
 import 'package:icarus/const/settings.dart';
+import 'package:icarus/l10n/l10n.dart';
 import 'package:icarus/providers/in_app_debug_provider.dart';
 import 'package:icarus/services/app_error_reporter.dart';
 import 'package:icarus/services/debug_breadcrumb_sources.dart';
 import 'package:icarus/services/debug_breadcrumbs.dart';
 import 'package:icarus/services/text_input_trace.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:toastification/toastification.dart';
 
 const _codec = JSONMethodCodec();
 
@@ -341,5 +345,56 @@ void main() {
       expect(searchFocus, startsWith('TextField "Search" at 0,'));
       expect(searchFocus, isNot(contains('Ascent')));
     });
+  });
+
+  testWidgets(
+      'a widget failing beside others still gets its toast, and so does the '
+      'next message', (tester) async {
+    final others = ValueNotifier(0);
+    addTearDown(others.dispose);
+    Widget rebuilds(Widget Function() build) => ValueListenableBuilder(
+          valueListenable: others,
+          builder: (_, __, ___) => build(),
+        );
+    await tester.pumpWidget(ToastificationWrapper(
+      child: ShadApp(
+        navigatorKey: appNavigatorKey,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Column(children: [
+          rebuilds(() => Text('${others.value}')),
+          SizedBox(
+            height: 50,
+            child: rebuilds(() =>
+                others.value == 0 ? const Text('fine') : throw StateError('x')),
+          ),
+        ]),
+      ),
+    ));
+
+    Future<void> frames() async {
+      for (var frame = 0; frame < 5; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    final testHandler = FlutterError.onError;
+    FlutterError.onError = (details) => AppErrorReporter.reportError(
+          AppErrorReporter.describeFlutterError(details),
+          error: details.exception,
+          toastMessage: 'A UI error occurred.',
+        );
+    try {
+      others.value = 1;
+      await frames();
+    } finally {
+      FlutterError.onError = testHandler;
+    }
+    expect(find.text('A UI error occurred.'), findsOneWidget);
+
+    Settings.showToast(message: 'Saved', backgroundColor: Colors.black);
+    await frames();
+    expect(find.text('Saved'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
   });
 }

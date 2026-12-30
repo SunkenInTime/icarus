@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart'
         kProfileMode,
         kReleaseMode,
         visibleForTesting;
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/widgets.dart' show BuildContext;
 import 'package:icarus/const/app_navigator.dart';
 import 'package:icarus/const/app_provider_container.dart';
@@ -230,8 +231,7 @@ class AppErrorReporter {
 
     try {
       appProviderContainer.read(inAppDebugProvider.notifier).addEntry(entry);
-    } catch (_) {
-    }
+    } catch (_) {}
     _queuePersistedLogWrite(entry);
     return entry;
   }
@@ -451,17 +451,31 @@ class AppErrorReporter {
     _interactiveNotificationStates[entry.dedupeKey] =
         (existingState ?? _InteractiveNotificationState())..lastSeenAt = now;
 
-    Settings.showToast(
-      message: toastMessage ?? entry.message,
-      backgroundColor: Settings.tacticalVioletTheme.destructive,
-      actionLabel: (appNavigatorKey.currentContext ??
-              appNavigatorKey.currentState!.overlay!.context)
-          .l10n
-          .serviceMsgOpenLogs,
-      onActionPressed: () {
-        unawaited(openDebugLog());
-      },
-    );
+    void show() {
+      Settings.showToast(
+        message: toastMessage ?? entry.message,
+        backgroundColor: Settings.tacticalVioletTheme.destructive,
+        actionLabel: (appNavigatorKey.currentContext ??
+                appNavigatorKey.currentState!.overlay!.context)
+            .l10n
+            .serviceMsgOpenLogs,
+        onActionPressed: () {
+          unawaited(openDebugLog());
+        },
+      );
+      // Beside a toast already up, a new one only shows on the next frame.
+      SchedulerBinding.instance.ensureVisualUpdate();
+    }
+
+    // A widget that fails gets here in the middle of Flutter's build. A toast
+    // added then can jam the overlay: no toast or drag preview shows again
+    // until a page or dialog opens. So that one waits for the build to end.
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      scheduleMicrotask(show);
+    } else {
+      show();
+    }
   }
 
   static void _pruneInteractiveNotificationStates(DateTime now) {
