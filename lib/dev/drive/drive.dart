@@ -156,6 +156,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:icarus/dev/drive/drive_desktop_steps.dart';
 import 'package:icarus/dev/drive/drive_host.dart';
 
+export 'package:icarus/dev/drive/drive_guard.dart' show refuseUnsafeDriveBuild;
 
 part 'steps/editor_steps.dart';
 part 'steps/expect_steps.dart';
