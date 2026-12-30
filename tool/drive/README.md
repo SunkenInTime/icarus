@@ -25,8 +25,7 @@ loads your edits, `convex/` included, in seconds. `--help` has the rest.
   first or use a new checkout, because a build on top of an earlier one can
   keep the old plugin.
 - **When a control has no name,** `inspect` shows it as `at:X,Y`. Give it a
-  `ValueKey` in the app, written out in full, run `down` and `up`, and use
-  `key:...`. A key with an
+  `ValueKey` in the app, written out in full, `reload`, and use `key:...`. A key with an
   id in it isn't offered, because it changes with every clean run.
 - **Synced and still don't mean done.** Moving a strategy to a folder never
   enters the queues that sync watches. Wait for what the player would see:

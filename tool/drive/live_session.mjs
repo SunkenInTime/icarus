@@ -112,9 +112,11 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
         return { refused: `Flutter can't put this into a running app; it still runs the previous code\n${message}`, next: "tool/drive/app reload --restart" };
       }
       if (!restart) {
+        const now = dartSources();
+        keys = stableKeys(now);
         live.loaded = loaded;
         live.loadedBy = "reload";
-        live.doubts = [...reloadDoubts(live.atRestart, dartSources(), scratch), ...assetDoubts(loaded)];
+        live.doubts = [...reloadDoubts(live.atRestart, now, scratch), ...assetDoubts(loaded)];
         const { failed, busy } = await step(null, "reload");
         if (live.crash !== null) return { crash: live.crash };
         if (failed) return { problem: failed, next: anew };
