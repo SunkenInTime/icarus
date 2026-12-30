@@ -5,6 +5,8 @@ part of 'drive.dart';
 Future<void> _live(DriveHost host) async {
   if (!kDebugMode || !DriveHost.staysUp) return;
   FilePicker.platform = _NoDialog();
+  // A blinking cursor would make two pictures of the same thing differ.
+  EditableText.debugDeterministicCursor = true;
   await _begin(host);
   registerExtension('ext.icarus.drive', (_, parameters) async {
     final request = jsonDecode(parameters['request']!) as Map<String, dynamic>;
@@ -12,6 +14,54 @@ Future<void> _live(DriveHost host) async {
       jsonEncode(await answerLive(request)),
     );
   });
+}
+
+/// Where the pointer has been: when, x, y and whether it was pressed.
+final _track = <List<Object>>[];
+
+void _trackPointer(PointerEvent event) => _track.add([
+      DateTime.now().millisecondsSinceEpoch,
+      event.position.dx.round(),
+      event.position.dy.round(),
+      event.down,
+    ]);
+
+/// Starts or stops following the pointer for a film. Answers where it has
+/// been, and where the window is on the screen.
+Future<Map<String, Object?>> _followPointer(bool on) async {
+  final router = GestureBinding.instance.pointerRouter;
+  if (on) {
+    _track.clear();
+    router.addGlobalRoute(_trackPointer);
+  } else {
+    router.removeGlobalRoute(_trackPointer);
+  }
+  final window = await windowManager.getPosition();
+  return {
+    'track': _track,
+    'window': [window.dx.round(), window.dy.round()],
+  };
+}
+
+/// Where the words are that say how long ago something was: they change by
+/// themselves.
+List<List<int>> _agesOnScreen() {
+  final age = RegExp(r'^(Just now|\d+ ?\w+ ago)$');
+  final found = <List<int>>[];
+  void visit(Element element) {
+    if (element.widget case final RichText words
+        when age.hasMatch(words.text.toPlainText().trim())) {
+      if (_boxOf(element) case final box?) {
+        final Rect(:left, :top, :width, :height) = _rectOf(box).inflate(2);
+        found.add([left.floor(), top.floor(), width.ceil(), height.ceil()]);
+      }
+      return;
+    }
+    element.visitChildElements(visit);
+  }
+
+  WidgetsBinding.instance.rootElement?.visitChildElements(visit);
+  return found;
 }
 
 /// The log lines already told to the launcher.
@@ -23,6 +73,7 @@ var _told = 0;
 @visibleForTesting
 Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
   if (request['alive'] == true) return {};
+  if (request['track'] case final bool on) return _followPointer(on);
   if (request['keys']
       case {'fixed': final List fixed, 'patterns': final List patterns}) {
     _stableKeys =
@@ -74,6 +125,7 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
     'notes': [..._notes],
     if (request['steps'] == true) 'steps': [..._stepHandlers.keys],
     'size': [size.width.round(), size.height.round()],
+    if (request['ages'] == true) 'ages': _agesOnScreen(),
     'earlier': earlier,
     'errors': _untold(),
     'busy': _notStill(),

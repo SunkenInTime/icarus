@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { present } from "./pictures.mjs";
 import { breaks } from "./live_session.mjs";
 import { ask, down, repo, sessions, start } from "./local.mjs";
 
@@ -141,8 +142,10 @@ async function record() {
 }
 
 async function replay(args) {
+  const filmed = args.includes("--film");
+  args = args.filter((word) => word !== "--film");
   if (args.length > 1 || args[0]?.startsWith("--")) throw new Refused(unknown, `replay takes one FILE, not ${args.join(" ")}`, "tool/drive/app --help");
-  const now = await starting("replay", { file: args[0] && path.resolve(args[0]), said: "replay" }, "still playing");
+  const now = await starting("replay", { file: args[0] && path.resolve(args[0]), filmed, said: "replay" }, "still playing");
   if (now.refused) throw new Refused(failed, now.refused, now.next);
   if (now.crash && now.wrong === undefined) return crashed(now.crash);
   if (now.problem) throw new Refused(unusable, now.problem, now.next);
@@ -159,14 +162,33 @@ async function replay(args) {
   if (unjudged > 0) say(`  ${count(unjudged, "page was", "pages were")} never compared with the server`);
   if (failedThen > 0) say(`  ${count(failedThen, "step", "steps")} failed while recording, and ${failedThen === 1 ? "isn't" : "aren't"} repeated`);
   if (now.from !== "seed") say(`  ${{ here: "the recording began in the middle of a session", used: "the recording began in a library that had been used before", restart: "the recording began after a restart", replay: "the recording began after a replay" }[now.from] ?? "it isn't known what the recording began from"}; earlier changes are not in it`);
-  for (const shot of now.shots) say(`  shot       ${shot}`);
+  for (const { file } of now.shots) say(`  shot       ${file}`);
   say(`  recording  ${now.recording}`);
   say(`  log        ${now.log}`);
   say(`  took       ${now.timing.join(", ")}`);
+  tellPictures(now, clean);
   if (now.stopped && now.crash) return crashed(now.crash);
   if (now.stuck) return stuck();
   say(now.reopening ? "the app is opening again, at the library with these steps done; the next command waits for it" : "the session is where the replay stopped");
   return clean ? worked : failed;
+}
+
+/// Makes the pictures for a pull request, and says where they are.
+function tellPictures({ shots, edited, filmed, out }, clean) {
+  if (shots.length === 0) return say("  no pictures: no step is a look");
+  if (!edited) return say("  no before and after: the code is still main's");
+  try {
+    const { pairs, same, alone, film, markdown } = present({ out, looks: shots, filmed, verdict: clean ? "CLEAN" : "PROBLEMS" });
+    say("pictures for the pull request:");
+    for (const { file } of pairs) say(`  changed    ${file}`);
+    for (const { name, ages } of same) say(`  unchanged  ${name}${ages ? ', apart from how long ago it says something was' : ""}`);
+    for (const { name, why } of alone) say(`  NO BEFORE  ${name}: ${why}`);
+    if (film) say(`  film       ${film}`);
+    else if (filmed) say(`  no film: ${filmed.problem}`);
+    say(`  paste      ${markdown}`);
+  } catch (error) {
+    say(`  no pictures: ${error.message}`);
+  }
 }
 
 /// Each session holds about 3.5 GB.
