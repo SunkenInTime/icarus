@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { film } from "./film.mjs";
 import { partly } from "./flutter_machine.mjs";
-import { comparedWithMain } from "./pictures.mjs";
+import { comparedWithMain, textAt } from "./pictures.mjs";
 import { reloadDoubts } from "./reload_doubt.mjs";
 
 /// Whether [error] fails the step it came with. What the app only logged
@@ -34,12 +34,21 @@ const withoutNote = ({ note, ...step }) => (Object.keys(step).length === 0 ? { n
 /// The daemon's side of tool/drive/app: one app that stays open and takes
 /// steps, and what went wrong in it since it opened.
 /// Files that decide how the app starts, signs in, shows the welcome tour or
-/// stores things on the device, by their names. What else they use isn't
-/// followed. A changed stored field changes the adapters in lib/hive/ too.
+/// stores things on the device, by their names. A changed stored field changes
+/// the adapters in lib/hive/ too.
 const startFiles =
   /^(lib\/(main\.dart|config\/|onboarding\/|startup\/|hive\/|migrations\/|const\/hive_boxes|library_store\/(library_store|library_migration|store_startup|hive_naming)|providers\/(auth|sign_in|signing_out|welcome_tour|user_preferences)|services\/auth|widgets\/(startup_screen|dialogs\/(auth|welcome_tour)\/))|convex\/(auth|users)|pubspec|third_party\/|native\/|linux\/|\.fvmrc)/;
 
-export function liveSession({ repo, scratch, load, markMissed = () => {}, builtFrom, deploy, newRun, settingsFor, firstUse, freshCopy, prepareCopy = () => {}, isUsed = () => false, keepDevice = () => {}, keptFrom = () => null, newestRecording, app, words }) {
+/// The words of every other file that takes part in a sign-in: it reads who is
+/// signed in or how far that is, or opens the tour. What passes an account's id
+/// on doesn't.
+const startWords = {
+  "lib/": /\bauthProvider\b|isConvexUserReady|[cC]onvexAuth|currentSession|[Ss]upabase|[Ww]elcomeTour|setCurrentAccount|onAuthStateChange/,
+  "convex/": /ctx\.auth|getUserIdentity|tokenIdentifier|[eE]xternalId/,
+};
+const readsSignIn = (name, text) => !/^lib\/dev\/|\/generated\/|\/_generated\/|\.test\.ts$/.test(name) && Object.entries(startWords).some(([folder, words]) => name.startsWith(folder) && words.test(text));
+
+export function liveSession({ repo, scratch, load, markMissed = () => {}, builtFrom, deploy, serverDiffers = () => false, newRun, settingsFor, firstUse, freshCopy, prepareCopy = () => {}, isUsed = () => false, keepDevice = () => {}, keptFrom = () => null, newestRecording, app, words }) {
   let live = null;
   let keys = null;
   let known = new Set();
@@ -122,18 +131,26 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
   }
 
   /// Why a start has to go through the welcome tour and the sign-in, or null.
-  function needsFullStart({ changed: files = [], problem }, code) {
+  function needsFullStart({ base, changed: files = [], problem }, code) {
     if (keptFrom() === null) return "it is the first of this session";
     if (problem) return "it can't be told what changed";
     const file = files.find((name) => startFiles.test(name));
     if (file) return `${file} is part of the start`;
+    // What it read before the edit counts too.
+    const texts = (name) => [fs.existsSync(path.join(repo, name)) ? fs.readFileSync(path.join(repo, name), "utf8") : "", textAt(repo, base, name)];
+    const reader = files.find((name) => /\.(dart|ts)$/.test(name) && texts(name).some((text) => readsSignIn(name, text)));
+    if (reader) return `${reader} takes part in the sign-in`;
     return keptFrom() === code ? null : "code that is part of it has changed since the last one";
   }
 
-  /// The code a start goes through, as it is now.
-  function startCode() {
+  /// The code a start goes through, as it is now. [dart] has the app's files.
+  function startCode(dart) {
     const hash = createHash("sha256");
-    for (const name of [...sources().keys()].filter((name) => startFiles.test(name)).sort()) hash.update(name).update(fs.readFileSync(path.join(repo, name)));
+    const read = (name) => dart.get(name) ?? fs.readFileSync(path.join(repo, name), "utf8");
+    for (const name of [...sources().keys()].filter((name) => /^(lib|convex)\//.test(name) || startFiles.test(name)).sort()) {
+      const text = read(name);
+      if (startFiles.test(name) || readsSignIn(name, text)) hash.update(name).update(text);
+    }
     // What only a new build picks up can change between two builds of a session.
     for (const [name, content] of [...builtFrom()].filter(([name]) => startFiles.test(name))) hash.update(name).update(String(content));
     return hash.digest("hex");
@@ -154,6 +171,9 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     if (fresh) account = library;
     lost = null;
     const { login, filled } = fresh ? freshCopy(account) : { login: account };
+    // An app that is signed in from the start would show what there is so far.
+    const incomplete = fresh ? await complete(filled) : null;
+    if (incomplete !== null) return ((live = null), incomplete);
     const from = firstUse(login) ? "seed" : "used";
     markMissed();
     const run = newRun(folder);
@@ -161,12 +181,9 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const loaded = sources();
     const atRestart = dartSources();
     const old = comparedWithMain(repo);
-    const startsWith = startCode();
+    const startsWith = startCode(atRestart);
     const why = full ? "you asked for it" : !fresh ? "it is the first of this session" : needsFullStart(old, startsWith);
     const signedIn = why === null;
-    // An app that is signed in from the start would show what there is so far.
-    const incomplete = fresh ? await complete(filled) : null;
-    if (incomplete !== null) return incomplete;
     const loading = load(
       { ...settingsFor({ ...run, account: login }), ICARUS_DRIVE_LIVE: "1" },
       { keep: false, signedIn: signedIn ? login : null },
@@ -181,7 +198,8 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     lap("restart");
     const opened = await open(size ?? [1600, 900], { signedIn }).catch((error) => ({ problem: `The app opened, but signing in failed: ${error.message}`, next: anew }));
     lap("opening");
-    if (opened === null && !signedIn) keepDevice(startsWith);
+    // Not when the start was edited meanwhile: then it isn't known which wrote it.
+    if (opened === null && !signedIn && startCode(dartSources()) === startsWith) keepDevice(startsWith);
     if (folder === "-live") prepareCopy();
     // The first step is compared with this.
     if (opened === null && folder === "-live") {
@@ -218,11 +236,14 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       { signIn: true },
       ...(live.library === "player" ? [{ waitText: "Executes", seconds: 30 }] : []),
       // An error at sign-in would be in the first picture.
-      { waitNoToast: 15, optional: true },
+      { untilNoToast: 15 },
       { waitStill: 10 },
     ];
-    const { failed } = await step(null, "the way to the library", { ...blind, settle: false, opening });
+    const { failed, said } = await step(null, "the way to the library", { ...blind, settle: false, opening });
     if (failed !== null) return wrong(failed);
+    // No picture has it, because the first one waits for it to go.
+    live.opened = said;
+    if (said.length > 0) keep([{ kind: "report", text: `while the app opened, it said: ${said.join(" / ")}` }], "the way to the library");
     live.openedAt = size;
     return null;
   }
@@ -433,7 +454,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const before = live.screen;
     live.screen = answer.inspect;
     for (const words of [...(answer.inspect?.messages ?? []).map((message) => `the message "${message}"`), ...(answer.look?.passing ?? [])]) live.seen.add(words);
-    return { failed: answer.failed, skipped: answer.skipped, look: answer.look, notes: answer.notes ?? [], shortcut: answer.shortcut, errors: [...(asked === null ? own : []), ...keep(answer.errors, said)], busy: answer.busy, changed: changes(before, answer.inspect) };
+    return { failed: answer.failed, skipped: answer.skipped, look: answer.look, notes: answer.notes ?? [], said: answer.said ?? [], shortcut: answer.shortcut, errors: [...(asked === null ? own : []), ...keep(answer.errors, said)], busy: answer.busy, changed: changes(before, answer.inspect) };
   }
 
   /// What is on screen, by the frozen contract: version 1.
@@ -510,6 +531,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
   function asBefore(shot, look) {
     const { base, changed: edits, problem } = live.old;
     if (problem) return { notBefore: problem };
+    if (serverDiffers()) return { notBefore: "the local server already ran code that differs from main when it was taken, in convex/", exploring: true };
     if (edits.length > 0) return { notBefore: `the app already ran code that differs from main when it was taken, in ${edits[0]}${edits.length > 1 ? ` and ${edits.length - 1} more` : ""}`, exploring: true };
     if (live.from !== "seed") return { notBefore: "the recording didn't begin with a new library, so what was done before it may show" };
     if (live.astray) return { notBefore: `a step before it failed or was skipped after something had changed, and isn't repeated: ${live.astray}` };
@@ -699,7 +721,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const { account, login, size, errors, crash, broken, stuck, out, log, recording, from } = live;
     const stopped = crash !== null || app().exited;
     const untold = errors.slice(live.told);
-    return { account, login, size, code: code(), display: app().display, errors: { count: errors.length, last: errors.slice(-3), untold }, stopped, stuck, crash, broken, out, log, recording, taken: live.taken?.length ?? 0, from, start: live.start, reopening: reopening !== null };
+    return { account, login, size, code: code(), display: app().display, errors: { count: errors.length, last: errors.slice(-3), untold }, stopped, stuck, crash, broken, out, log, recording, taken: live.taken?.length ?? 0, from, start: live.start, opened: live.opened ?? [], reopening: reopening !== null };
   }
 
   /// The widget keys that are the same in every clean run: written out in

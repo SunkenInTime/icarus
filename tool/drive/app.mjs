@@ -200,14 +200,14 @@ async function replay(args) {
 
 /// Makes the pictures for a pull request, and says where they are. Whatever
 /// goes wrong here, the verdict stands.
-function tellPictures({ shots, withMain, filmed, out }, clean) {
+function tellPictures({ shots, withMain, filmed, out, start, opened }, clean) {
   const film = filmed ? makeFilm(filmed, out) : null;
   if (shots.length === 0) say("  no pictures: no step is a look");
   else if (withMain.problem) say(`  no before and after: ${withMain.problem}`);
   else if (!withMain.edited) say("  no before and after: the code is still main's");
   else {
     try {
-      const { sheets, same, alone, markdown } = present({ out, looks: shots, film: film?.file, verdict: clean ? "CLEAN" : "PROBLEMS" });
+      const { sheets, same, alone, markdown } = present({ out, looks: shots, film: film?.file, verdict: clean ? "CLEAN" : "PROBLEMS", start, opened });
       say("pictures for the pull request:");
       for (const { file, pairs } of sheets) {
         say(`  changed    ${pairs.map(({ name }) => name).join(", ")}: ${file}`);
