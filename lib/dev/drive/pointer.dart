@@ -176,10 +176,13 @@ Future<Offset> _goTo(String name, _Route route,
 String _crossed(List<Offset> way, _Screen before, String name) {
   const other = '. Another path may work: --straight or --via X,Y. If none '
       'does, nobody can reach it with a mouse';
+  final list = _matching(name, before).firstOrNull?.scope;
   for (final at in way.reversed) {
     for (final control in before.controls) {
       if (control.name == name ||
           control.row ||
+          // One in the same list didn't close it.
+          (list != null && list != '' && control.scope == list) ||
           !control.wasAt.contains(at) ||
           // What the mouse was in all along isn't what it crossed.
           control.wasAt.contains(way.first)) {
