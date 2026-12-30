@@ -29,8 +29,8 @@ do      Takes steps in order and stops at the first that fails or breaks
           wait editor | look [LABEL]
           a driver step in JSON, from the tables in lib/dev/drive/steps/
         The mouse travels to NAME, sideways first, and what it crosses can
-        react. --straight and --via X,Y take another way, --touch presses
-        with a finger, and --jump skips the way: for setting up only.
+        react. --straight and --via X,Y take another way, --touch taps with
+        a finger, and --jump skips the way: for setting up only.
         wait takes --for SECONDS, 10 without it. A toast is gone after 3
         seconds: wait for it in the same call as what caused it.
 look    Takes a shot and prints its path. Its name says OLD-CODE when you
@@ -152,7 +152,7 @@ function stepOf([verb, ...words]) {
   const limit = words.indexOf("--for");
   if (verb === "wait" && limit >= 0) [, seconds] = words.splice(limit, 2).map(Number);
   const route = takesRoute.includes(verb) ? routeOf(words) : {};
-  if (route === null) return null;
+  if (route === null || (route.touch && !["tap", "dtap"].includes(verb))) return null;
   const [first, second, third] = words;
   const one = words.length === 1;
   const point = /^(-?[\d.]+),(-?[\d.]+)$/.exec(third ?? "");

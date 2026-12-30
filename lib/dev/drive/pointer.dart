@@ -206,7 +206,10 @@ Future<void> _pressHere({bool secondary = false, int times = 1}) async {
 Future<void> _pressOnName(String name, _Route route,
     {bool secondary = false, int times = 1}) async {
   final at = await _goTo(name, route);
-  if (route.touch) return _tap(at, touch: true, times: times);
+  if (route.touch) {
+    if (secondary) throw StateError('a finger has no right button');
+    return _tap(at, touch: true, times: times);
+  }
   await _pressHere(secondary: secondary, times: times);
 }
 
