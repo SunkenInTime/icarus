@@ -28,6 +28,9 @@ const madeOf = (steps) =>
     .digest("hex")
     .slice(0, 12);
 
+/// Whether [entry] does something in the app, and doesn't only watch it.
+const acts = (entry) => !onlyNote(entry) && !Object.keys(entry).some((key) => ["look", "resize", "unknown"].includes(key) || /^wait/.test(key));
+
 /// [entry] as the app takes it, without someone's note.
 const withoutNote = ({ note, ...step }) => (Object.keys(step).length === 0 ? { note } : step);
 
@@ -59,6 +62,8 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
   // why the next one didn't open.
   let last = null;
   let lost = null;
+  // The newest recording in which something was done.
+  let worked = null;
 
   /// Opens the session signed in, or answers how the open one is. A [fresh]
   /// one always starts over.
@@ -575,6 +580,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const { account, from } = live;
     const lines = live.taken.map((taken) => `    ${JSON.stringify(taken)}`).join(",\n");
     fs.writeFileSync(live.recording, `{\n  "account": ${JSON.stringify(account)},\n  "size": ${JSON.stringify(live.openedAt)},\n  "from": ${JSON.stringify(from)},\n  "steps": [\n${lines}\n  ]\n}\n`);
+    if (acts(entry)) worked = live.recording;
   }
 
   /// Plays a recording from a clean start, with the closing checks. Stops at
@@ -603,6 +609,10 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     } catch (error) {
       return { refused: `${recording} can't be played: ${error.message}`, next: "tool/drive/app replay, for what this session recorded" };
     }
+    // Someone who looks once more after a replay, and replays again, would take
+    // CLEAN for the whole task.
+    const idle = !asked.steps.some(acts) && worked !== null && worked !== recording ? { before: worked, looks: asked.steps.some((entry) => "look" in entry) } : null;
+    if (asked.steps.some(acts)) worked = recording;
     if (app() !== null && !app().exited) {
       const rebuild = changed(app().builtFrom, builtFrom());
       if (rebuild.length > 0) return { refused: `needs a rebuild: ${rebuild.slice(0, 3).join(", ")} changed`, next: `tool/drive/app down, then replay ${recording}` };
@@ -637,7 +647,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     }
     const reel = filmed ? await (camera?.stop() ?? { problem: "the recording has no steps" }) : undefined;
     lap("steps");
-    const told = () => ({ filmed: reel, withMain: { problem: live.old.problem, edited: (live.old.changed ?? []).length > 0 }, timing, recording, why, from: asked.from, steps: steps.length, played, seen, leftOut: asked.steps.filter((entry) => onlyNote(entry) && /^(failed|skipped),/.test(entry.note)).length, wrong, shots: live.shotsTaken });
+    const told = () => ({ filmed: reel, withMain: { problem: live.old.problem, edited: (live.old.changed ?? []).length > 0 }, timing, recording, why, idle, from: asked.from, steps: steps.length, played, seen, leftOut: asked.steps.filter((entry) => onlyNote(entry) && /^(failed|skipped),/.test(entry.note)).length, wrong, shots: live.shotsTaken });
     if (steps.length === 0) wrong.push("the recording has no steps");
     if (played < steps.length || wrong.length > 0) return { ...status(), ...told(), clean: false };
     // What the last step set going can still go wrong.

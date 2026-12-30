@@ -30,7 +30,7 @@ export const textAt = (repo, commit, name) => spawnSync("git", ["-C", repo, "sho
 /// notBefore, exploring, stepsEdited }, by what the app found when it compared
 /// each with its before picture. Writes the pictures and the Markdown, with the
 /// [film] when there is one, to [out].
-export function present({ out, looks, film, verdict, start, opened, recording, why }) {
+export function present({ out, looks, film, verdict, start, opened, recording, why, idle }) {
   const [pairs, same, without] = [[], [], []];
   for (const look of looks) {
     const { name, change } = look;
@@ -45,8 +45,13 @@ export function present({ out, looks, film, verdict, start, opened, recording, w
   // A look again after the edit has its before in the first of that name.
   const alone = without.filter(({ name, exploring }) => !exploring || ![...pairs, ...same].some((one) => one.name === name));
   const base = looks.find(({ of }) => of)?.of;
-  return { sheets, same, alone, markdown: markdown({ out, base, sheets, same, alone, film, verdict, start, opened, recording, why }) };
+  return { sheets, same, alone, markdown: markdown({ out, base, sheets, same, alone, film, verdict, start, opened, recording, why, idle }) };
 }
+
+/// What a recording in which nobody did anything proves, and where the one before
+/// it is.
+export const onlyLooked = ({ before, looks }) =>
+  `${looks ? "This recording only looks, so it proves nothing about what you did before" : "This recording has no steps"}. To play the one before it: tool/drive/app replay ${before}`;
 
 /// Makes the GIF of what was [filmed] in [out]. Answers { file } or { problem }.
 export function makeFilm(filmed, out) {
@@ -121,7 +126,7 @@ function sizeOf(file) {
   return [start.readUInt32BE(16), start.readUInt32BE(20)];
 }
 
-function markdown({ out, base, sheets, same, alone, film, verdict, start, opened, recording, why }) {
+function markdown({ out, base, sheets, same, alone, film, verdict, start, opened, recording, why, idle }) {
   const lines = [];
   for (const { file, pairs } of sheets) {
     lines.push(`![Before and after: ${pairs.map(({ name }) => name).join(", ")}](${file})`, "");
@@ -132,6 +137,7 @@ function markdown({ out, base, sheets, same, alone, film, verdict, start, opened
   for (const { name, file, why } of alone) lines.push(`![After: ${name}](${file})`, "", `No before picture of \`${name}\`: ${why}.`, "");
   if (opened.length > 0) lines.push(`While the app opened, before the first picture, it said: ${opened.map((words) => `"${words}"`).join(", ")}.`, "");
   lines.push(`Replayed from a new account: ${verdict}.${base ? ` Before is \`${base.slice(0, 9)}\`.` : ""} ${start.signedIn ? "The app started signed in, so the welcome tour and the sign-in aren't covered." : "The start went through the welcome tour and the sign-in."}`, "", `Played: \`${recording}\`.${why ? ` ${why[0].toUpperCase()}${why.slice(1)}.` : ""}`);
+  if (idle) lines.push("", `**${onlyLooked(idle)}**`);
   const file = path.join(out, "evidence.md");
   fs.writeFileSync(file, `${lines.join("\n")}\n`);
   return file;
