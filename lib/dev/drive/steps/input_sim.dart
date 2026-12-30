@@ -455,7 +455,7 @@ Future<void> _drag(
             delta: at - last,
           ),
         );
-        last = at;
+        _mouseAt = last = at;
         await _frames(1);
       }
       for (final held in stepsAt[leg + 1] ?? const []) {
