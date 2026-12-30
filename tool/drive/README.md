@@ -77,9 +77,11 @@ library as well, so for those start over with `up --fresh`, before you edit.
 
 - **A replay starts signed in,** with the welcome tour done, as a returning
   player does. It goes through both when your edit touches a file that decides
-  how the app starts, signs in or stores things, which it knows by the file's
-  name. If something else you changed can matter there, add `--full-start`. The
-  result says which start it was.
+  how the app starts or stores things, or that reads who is signed in. If
+  something else you changed can matter there, add `--full-start`. The result
+  and `evidence.md` say which start it was. They also name any message the app
+  showed while it opened: no picture has it, because the first one waits for it
+  to go.
 - **Believe the warnings.** A picture named `OLD-CODE` or `DOUBTFUL` may not
   show all of your edit. After a reload, what had already run hasn't run again:
   a provider's `build`, `initState`, the first value of a global, or a helper
