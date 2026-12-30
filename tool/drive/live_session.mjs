@@ -75,7 +75,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     return null;
   }
 
-  const unusable = () => ({ problem: live.broken, next: "fix it, then tool/drive/app reload --restart" });
+  const unusable = () => ({ problem: live.broken, next: `fix it, then tool/drive/app ${app().exited ? "up" : "reload --restart"}` });
 
   /// Loads the edits: into the app as it stands, or with a [restart].
   async function reload({ restart }) {
@@ -119,12 +119,14 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
         live.loadedBy = "reload";
         // What an edit made stays, also when the edit is taken back.
         const found = [...reloadDoubts(live.atRestart, now, scratch), ...assetDoubts(loaded), ...live.doubts];
+        const known = live.doubts;
         live.doubts = found.filter(({ file, why }, i) => found.findIndex((one) => one.file === file && one.why === why) === i);
+        const added = live.doubts.filter(({ file, why }) => !known.some((one) => one.file === file && one.why === why));
         for (const [file, text] of now) if (!live.atRestart.has(file)) live.atRestart.set(file, text);
         const { failed, busy } = await step(null, "reload");
         if (live.crash !== null) return { crash: live.crash };
         if (failed) return { problem: failed, next: anew };
-        return { edited, deployed, busy, ...reloaded(before) };
+        return { edited, deployed, busy, added, ...reloaded(before) };
       }
     }
     return { edited, deployed, ...(await startAgain(before)) };
@@ -254,7 +256,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
     live.screen = answer.inspect;
     const { v, ...screen } = answer.inspect;
     const untold = live.errors.length - live.told;
-    return { v, code: { loadedBy: live.loadedBy, ...code() }, ...screen, errors: live.errors, untold };
+    return { v, code: code(), ...screen, errors: live.errors, untold };
   }
 
   /// Takes [steps] in order. Stops at the first that fails or breaks
@@ -289,7 +291,7 @@ export function liveSession({ repo, scratch, load, builtFrom, deploy, newRun, se
 
   function code() {
     const edited = [...new Set([...changed(app().builtFrom, builtFrom()), ...changed(live.loaded, sources())])];
-    return { state: edited.length > 0 ? "edited" : live.doubts.length > 0 ? "doubtful" : "current", edited, doubts: live.doubts };
+    return { state: edited.length > 0 ? "edited" : live.doubts.length > 0 ? "doubtful" : "current", edited, doubts: live.doubts, loadedBy: live.loadedBy };
   }
 
   const changed = (before, now) => [...new Set([...now.keys(), ...before.keys()])].filter((name) => now.get(name) !== before.get(name));

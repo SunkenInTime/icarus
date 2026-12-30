@@ -1,7 +1,9 @@
 // What a hot reload leaves running as it was. Flutter runs every build method
 // again, and edited methods take effect, but nothing that has already run
 // does: a provider's build, initState, main, or the first value of a global.
-// Neither does what those called.
+// Neither does what those called, and a function that is already in use, such
+// as an open dialog's, keeps its old code. This reads the source by its
+// indents and names, so it finds what is common and can't find everything.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -11,7 +13,7 @@ import path from "node:path";
 /// may not be running until a restart: { file, line, why }. [scratch] is a
 /// folder to compare in.
 export function reloadDoubts(before, now, scratch) {
-  const doubts = [];
+  const doubts = [...before.keys()].filter((file) => !now.has(file)).map((file) => ({ file, line: 1, why: "removed, but what it made may still be there" }));
   for (const [file, text] of now) {
     const old = before.get(file);
     if (old === text || old === undefined) continue;
@@ -33,7 +35,7 @@ export function reloadDoubts(before, now, scratch) {
       const why = place.once ?? reach(place, is);
       if (why === null) continue;
       const at = is.indexOf(place.declared) + 1;
-      found.set(place.declared, { file, line: at || line, why });
+      found.set(place.declared, { file, line: why === open ? line : at || line, why });
     }
     doubts.push(...found.values());
   }
@@ -68,7 +70,12 @@ function around(lines, i) {
   return { top: "", line: "", member };
 }
 
-const drawn = /\bextends\s+(?:\w+\.)?(\w*(Widget|Painter|Clipper|Delegate)\b|\w*State<|Render\w+)/;
+const unsure = "outside a widget, so it can't be told whether it has run again";
+const drawn = /\bextends\s+(?:\w+\.)?(\w*(Widget|Painter|Clipper|Delegate)\b|\w*State<|Render\w+)|\bmixin\b.*\bon\s+\w*State\b/;
+/// What keeps the functions given to it: a dialog or page that is open, and
+/// whatever runs later.
+const keepsOpen = /\b(show(?!Toast)\w*|OverlayEntry|\w*Route(Builder)?)(<.*>)?\(/;
+const keepsWaiting = /(\bTimer(\.periodic)?|(?<!\bref)\.(listen|listenManual|addListener))(<.*>)?\(/;
 const everyFrame = /\b(build|paint|performLayout|shouldRepaint|updateRenderObject|didUpdateWidget|dispose|hitTest\w*)\(/;
 
 /// What line [i] belongs to: its declaration, the name others use for it, and
@@ -78,15 +85,16 @@ function placeOf(file, lines, i) {
   const inside = /^(abstract |base |final |sealed |interface |mixin )*(class|mixin|extension|enum)\b/.test(top);
   const says = member.trim();
   // A name with a value, whatever its type. A getter has none of its own.
-  const holds = (line) => /^(?!.*\bget\b)[^=(]*\w\s*=(?![=>])/.test(line.replace(/Function\([^)]*\)/, ""));
+  const holds = (line) => /^(?!.*\bget\b)[^=(]*\w\s*=(?![=>])/.test(line.replace(/Function\([^)]*\)|^(late |final |static )*\([^=]*\)(?=\??\s+\w+\s*=)/, ""));
   const isValue = holds(says);
-  const alive = /extends \w*State<|extends Render\w+|Notifier\b/.test(top);
+  // A plain object may be kept by whatever made it.
+  const alive = /extends \w*State<|extends Render\w+|Notifier\b|\bmixin\b/.test(top) || !drawn.test(top);
   const isMember = inside && member !== "";
   const name = nameOf(isMember ? member : top);
   const place = {
     file, name, declared: isMember ? member : line, shown: isMember ? `${nameOf(top)}.${name}` : name, once: null, keeps: false,
-    // Others can call a static method of a widget at any time.
-    widget: drawn.test(top) && !/^static (?!const\b)/.test(says),
+    // Others can use what is static in a widget at any time.
+    widget: drawn.test(top) && !/^static\b/.test(says),
     redrawn: drawn.test(top) && (!isMember || everyFrame.test(says)),
   };
   const once = (why, keeps = false) => ({ ...place, once: why, keeps });
@@ -97,9 +105,20 @@ function placeOf(file, lines, i) {
   if (/\b(initState|didChangeDependencies)\(/.test(says)) return once("initState, already run");
   if (/\b(createState|createRenderObject|createElement)\(/.test(says)) return once("it made what is still there");
   if (/Notifier\b/.test(top) && /\bbuild\(/.test(says)) return once("a provider's build, already run");
-  if (alive && isValue && !/^static\b/.test(says)) return once("a field of something already made", true);
+  if (inside && alive && isValue && !/^static\b/.test(says)) return once("a field of something already made", true);
+  if (/\bbuilder: *\(/.test(lines[i]) && keepsOpen.test(lines[i])) return once(open);
+  for (let j = i, depth = lines[i].search(/\S/); j >= 0 && lines[j] !== member && lines[j] !== line; j--) {
+    const indent = lines[j - 1]?.search(/\S/) ?? -1;
+    if (indent < 0 || indent >= depth) continue;
+    depth = indent;
+    if (keepsOpen.test(lines[j - 1])) return once(open);
+    if (keepsWaiting.test(lines[j - 1])) return once("in a function that may already be waiting to run");
+  }
   return place;
 }
+
+/// Why, for what an open dialog, page or overlay may be showing.
+export const open = "in a function that something open may still be using";
 
 /// The name a declaration is used by.
 function nameOf(line) {
@@ -116,8 +135,10 @@ function reach(start, lines) {
   if (start.redrawn) return null;
   const asked = new Set();
   const queue = [start];
+  // The parts of a file share their private names.
+  const parts = lines.some((line) => /^part /.test(line));
   for (const place of queue) {
-    if (!place.widget && !place.name.startsWith("_")) return "outside a widget, so it can't be told whether it has run again";
+    if (parts || (!place.widget && !place.name.startsWith("_"))) return unsure;
     if (asked.has(place.name)) continue;
     asked.add(place.name);
     const word = new RegExp(`(?<![\\w$])${place.name}(?![\\w$])`);
