@@ -218,7 +218,8 @@ async function serve() {
         process.kill(-child.pid, "SIGKILL");
       } catch {}
     }
-    await backend?.stop();
+    // It waits for the server to end, for good if something else ended it.
+    await Promise.race([backend?.stop(), sleep(3000)]);
     fs.rmSync(scratch, { recursive: true, force: true });
     fs.rmSync(stateFile, { force: true });
     process.exit(0);
@@ -415,7 +416,7 @@ async function serve() {
     return { id, out, log: path.join(out, "main.log") };
   }
 
-  const live = liveSession({ repo, load, newRun, settingsFor, app: () => app, words: () => appWords(app.output) });
+  const live = liveSession({ repo, scratch, load, deploy: () => deployIfChanged(), newRun, settingsFor, app: () => app, words: () => appWords(app.output) });
 
   async function play({ script, account, keep, timeout }) {
     const begun = Date.now();
@@ -498,6 +499,7 @@ async function serve() {
         try {
           if (what === "up") return reply(200, await live.up(asked));
           if (what === "do") return reply(200, await live.take(asked));
+          if (what === "reload") return reply(200, await live.reload(asked));
           if (what === "inspect") return reply(200, await live.inspect(asked));
           const result = await play(asked);
           lastRun = { log: result.log, clean: result.clean };
@@ -543,7 +545,7 @@ const isFree = (port) =>
 const appWords = (output) =>
   output
     .split("\n")
-    .filter((line) => !/^(RUST:|===)|available\)$/.test(line))
+    .filter((line) => !/^(RUST:|===|Restarted application in)|available\)$/.test(line))
     .join("\n")
     .slice(-3000);
 

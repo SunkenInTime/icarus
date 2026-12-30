@@ -17,6 +17,13 @@ loads your edits, `convex/` included, in seconds. `--help` has the rest.
 
   `--help` has every step. It never runs the closing checks, so a script is
   still the final proof.
+- **`tool/drive/app reload` loads your edits and keeps the screen.** What has
+  already run doesn't run again: a provider's `build`, `initState`, the first
+  value of a global. The output, every later result and the shot's name say so
+  until `reload --restart`. After a plugin or native change it asks for a new
+  build. For final proof of a plugin change, delete `build/linux/x64/debug`
+  first or use a new checkout, because a build on top of an earlier one can
+  keep the old plugin.
 - **When a control has no name,** `inspect` shows it as `at:X,Y`. Give it a
   `ValueKey` in the app, written out in full, and use `key:...`. A key with an
   id in it isn't offered, because it changes with every clean run.

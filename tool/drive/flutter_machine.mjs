@@ -69,9 +69,10 @@ export function followFlutter(child, { onText, onStarted, onStop }) {
     });
   }
 
-  /// Loads the edits. Answers { code, message }; code 0 is success.
-  async function restart() {
-    const { result, error } = await ask("app.restart", { fullRestart: true, reason: "manual" });
+  /// Loads the edits, by a [full] restart or into the app as it stands.
+  /// Answers { code, message }; code 0 is success.
+  async function restart({ full = true } = {}) {
+    const { result, error } = await ask("app.restart", { fullRestart: full, reason: "manual" });
     return result ?? { code: 1, message: String(error) };
   }
 

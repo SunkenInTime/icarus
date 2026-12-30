@@ -11,6 +11,7 @@ Keeps Icarus open and signed in, against a throwaway server on this machine
   tool/drive/app inspect [SCOPE] [--text] [--json]
   tool/drive/app do STEP [then STEP ...]
   tool/drive/app look [LABEL]
+  tool/drive/app reload [--restart]
   tool/drive/app status [--all]
   tool/drive/app down
 
@@ -28,7 +29,13 @@ do      Takes steps in order and stops at the first that fails or breaks
         wait takes --for SECONDS, 10 without it. A toast is gone after 3
         seconds: wait for it in the same call as what caused it.
 look    Takes a shot and prints its path. Its name says OLD-CODE when you
-        have edited files the app hasn't loaded.
+        have edited files the app hasn't loaded, and DOUBTFUL when a reload
+        left some of your edit not running.
+reload  Loads your edits and keeps the screen as it is. What already ran, such
+        as a provider's build or initState, doesn't run again: the output and
+        every later result say so until a restart. --restart starts the app
+        over, signed in, with the same device and server. Changes in convex/
+        are deployed to the local server first.
 status  How the session is, even while a command runs. --all: every session
         on this machine.
 down    Closes it. Shots and logs stay in build/drive-local/runs.
@@ -49,7 +56,7 @@ class Refused extends Error {
 }
 
 export async function main([command = "--help", ...args]) {
-  const commands = { up, inspect, do: act, look: (words) => act(["look", ...words]), status, down: close };
+  const commands = { up, inspect, do: act, look: (words) => act(["look", ...words]), reload, status, down: close };
   try {
     if (command === "--help" || command === "-h") say(usage);
     else if (commands[command] === undefined) throw new Refused(unknown, `no command called ${command}`, "tool/drive/app --help");
@@ -79,7 +86,8 @@ async function up(args) {
   if (now === null) throw new Refused(unusable, "it went down while starting", "tool/drive/app up");
   if (now.problem) throw new Refused(unusable, now.problem, now.next);
   if (now.native) say(now.native);
-  say(`up  signed in as ${now.account}  ${now.size.join("x")}  ${codeWords(now.code)}`);
+  say(`up  signed in as ${now.account}  ${now.size.join("x")}${now.code.state === "current" ? "  code current" : ""}`);
+  if (now.code.state !== "current") tellCode(now.code);
   tellErrors(now);
   return worked;
 }
@@ -180,14 +188,16 @@ async function inspect(args) {
     return worked;
   }
   const { window, screen, sync, tool, selection, items, messages, errors, controls } = now;
-  say(`code     ${now.code.state}`);
+  if (now.code.state === "current") say("code     current");
+  else tellCode(now.code);
   say(`window   ${window.w}x${window.h}  ${window.still ? "still" : `moving: ${window.busy}`}`);
   const { strategy } = screen;
   say(`screen   ${screen.route}${strategy ? `  ${quoted(strategy.name)}  ${strategy.page}  ${strategy.map}${strategy.canEdit ? "" : "  view only"}` : ""}`);
   if (screen.scopes.length > 0) say(`open     ${screen.scopes.join("  ")}`);
   if (screen.focus) say(`focus    ${quoted(screen.focus)}`);
   say(`sync     ${sync.status}  queued ${sync.queued}  attention ${sync.attention}  media ${sync.media}  session ${sync.session}  store ${sync.store}${sync.unsaved ? "  unsaved" : ""}`);
-  if (sync.unknown.length > 0) say(`         could not read: ${sync.unknown.join(", ")}`);
+  if (`${sync.unknown}` === "status" && screen.route !== "editor") say("         nothing on this screen has used the sync status yet, which is normal");
+  else if (sync.unknown.length > 0) say(`         could not read: ${sync.unknown.join(", ")}`);
   if (tool) say(`tool     ${tool}`);
   if (selection.length > 0) say(`selected ${selection.map(quoted).join("  ")}`);
   for (const message of messages) say(`says     ${message}`);
@@ -219,9 +229,39 @@ async function act(args) {
     for (const error of errors) say(`  new ${breaks(error) ? "error" : "message"} ${errorWords(error)}`);
   }
   if (done.untried > 0) say(`not tried: ${done.untried} more`);
-  if (done.code.state !== "current") say(codeWords(done.code));
+  if (done.code.state !== "current") tellCode(done.code);
   if (done.stopped) return crashed(done.crash);
   return done.results.every(({ failed: why, errors }) => why === null && !errors.some(breaks)) ? worked : failed;
+}
+
+async function reload(args) {
+  if (args.length > 1 || (args[0] ?? "--restart") !== "--restart") throw new Refused(unknown, `reload doesn't take ${args.join(" ")}`, "tool/drive/app --help");
+  const restart = args.length === 1;
+  const now = await ask("reload", { restart, said: "reload" });
+  if (now === null) throw new Refused(unusable, "no session is up in this checkout", "tool/drive/app up");
+  if (now.crash) return crashed(now.crash);
+  if (now.refused) throw new Refused(failed, now.refused, now.next);
+  if (now.problem) throw new Refused(unusable, now.problem, now.next);
+  if (restart) say("restarted  back at the library, running everything on disk");
+  else say(`reloaded  ${now.edited.length === 0 ? "nothing had changed" : `${now.edited.length} file${now.edited.length === 1 ? "" : "s"}`}`);
+  if (now.deployed) say("also deployed convex/ to the local server");
+  if (now.code.state !== "current") tellCode(now.code);
+  if (now.busy) say(`still moving: ${now.busy}`);
+  for (const error of now.fresh) say(`new ${breaks(error) ? "error" : "message"} ${errorWords(error)}`);
+  return now.fresh.some(breaks) ? failed : worked;
+}
+
+/// Says that what is on screen may not be the code on disk.
+function tellCode(code) {
+  if (code.state === "edited") {
+    const more = code.edited.length > 3 ? ` and ${code.edited.length - 3} more` : "";
+    say(`CODE OLDER THAN YOUR EDITS  ${code.edited.slice(0, 3).join(", ")}${more}`);
+    return say("next: tool/drive/app reload");
+  }
+  say("SOME OF YOUR EDIT IS NOT RUNNING. What you see there may be the old behavior:");
+  for (const { file, line, why } of code.doubts.slice(0, 5)) say(`  ${file}:${line}  ${why}`);
+  if (code.doubts.length > 5) say(`  and ${code.doubts.length - 5} more`);
+  say("next: tool/drive/app reload --restart");
 }
 
 function crashed({ during, words }) {
@@ -253,7 +293,9 @@ async function status(args) {
     if (!live.stopped) up++;
     say(`${path.basename(checkout)}  ${live.stopped ? "CRASHED" : `up, signed in as ${live.account}`}  ${idle}`);
     if (args[0] === "--all") continue;
-    say(codeWords(live.code));
+    if (live.broken) say("the last restart failed; fix it, then tool/drive/app reload --restart");
+    else if (live.code.state === "current") say("code current");
+    else tellCode(live.code);
     say(`screen ${live.display}, for looking only: input goes through do`);
     tellErrors(live);
     say(`shots  ${live.out}`);
@@ -265,12 +307,6 @@ async function status(args) {
 async function close() {
   await down();
   return worked;
-}
-
-function codeWords({ state, edited }) {
-  if (state === "current") return "code current";
-  const more = edited.length > 3 ? ` and ${edited.length - 3} more` : "";
-  return `CODE OLDER THAN YOUR EDITS  ${edited.slice(0, 3).join(", ")}${more}`;
 }
 
 const errorWords = ({ n, kind, text, during }) => `${n} ${kind}: ${text.slice(0, 500)}\n    during ${during}`;

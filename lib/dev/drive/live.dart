@@ -26,6 +26,10 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
     _stableKeys =
         _StableKeys({...fixed.cast<String>()}, patterns.cast<String>());
   }
+  if (request['close'] == true) {
+    await closeStoreLine(appProviderContainer);
+    return {};
+  }
   final earlier = _untold();
   String? failed;
   var refused = false;
@@ -36,8 +40,10 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
       final failedBefore = _failedSteps;
       await _take(step);
       if (_failedSteps > failedBefore) failed = _stepFailure(step);
-      await _settle(const Duration(seconds: 2));
     }
+  }
+  if (!refused && (request['step'] != null || request['settle'] == true)) {
+    await _settle(const Duration(seconds: 2));
   }
   return {
     'failed': failed,
