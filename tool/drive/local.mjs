@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Icarus signed in, on this machine alone. See usage below.
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -232,8 +232,8 @@ async function serve() {
   let deployed = "";
   // Whether what the server runs is another code than main's.
   let serverDiffers = false;
-  // The next new account, filled while nobody waits for it.
-  let spare = null;
+  // The next new accounts, filled while nobody waits for them.
+  const spares = [];
   let lastRun = null;
 
   function launch(program, args, options = {}) {
@@ -270,6 +270,8 @@ async function serve() {
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
   setInterval(() => busy === null && Date.now() - lastUse > idleLimit && stop(), 60_000);
+  const index = path.resolve(repo, execFileSync("git", ["-C", repo, "rev-parse", "--git-path", "index"], { encoding: "utf8" }).trim());
+  setInterval(() => busy === null && live.watch(index), 500);
 
   // ---- Server ----
 
@@ -283,8 +285,8 @@ async function serve() {
     serverDiffers = before || differs();
     deploy({ url: backend.url, adminKey: backend.adminKey, projectDir: project });
     deployed = now;
-    // Also one that is still being filled: the rest would come from this code.
-    spare = null;
+    // Also those still being filled: the rest would come from this code.
+    spares.length = 0;
     return true;
   }
 
@@ -546,19 +548,32 @@ async function serve() {
   /// [account] starts with while the app starts.
   let copies = 1;
   function freshCopy(account) {
-    const ready = account === "player" ? spare : null;
+    const ready = account === "player" ? spares.shift() : undefined;
     // An account that other server code made would hide what this code does. What
     // is put in it can't have changed: that is this launcher's own code.
-    if (ready !== null) spare = null;
     return ready?.fits() ? ready : makeCopy(account);
   }
 
-  /// Fills the next new account while nobody waits for it, with the server as it
-  /// is: edits get there only when somebody asks for something.
-  function prepareCopy() {
-    if (spare !== null || fingerprint(path.join(repo, "convex")) !== deployed) return;
-    const made = (spare = makeCopy("player", { deploys: false }));
-    made.filled.catch(() => spare === made && (spare = null));
+  /// Fills the next new accounts while nobody waits for them, one for a replay
+  /// and one for the session after it, with the server as it is: edits get there
+  /// only when somebody asks for something.
+  async function prepareCopy() {
+    try {
+      await fillSpares();
+    } catch {
+      // A file in convex/ went away while git was changing them. Whoever needs an
+      // account next fills one.
+    }
+  }
+
+  async function fillSpares() {
+    while (spares.length < 2 && fingerprint(path.join(repo, "convex")) === deployed) {
+      const made = makeCopy("player", { deploys: false });
+      spares.push(made);
+      if (await made.filled.then(() => true, () => false)) continue;
+      if (spares.includes(made)) spares.splice(spares.indexOf(made), 1);
+      return;
+    }
   }
 
   function makeCopy(account, { deploys = true } = {}) {
@@ -585,7 +600,7 @@ async function serve() {
     return found.map((file) => [fs.statSync(file).mtimeMs, file]).sort(([a], [b]) => b - a)[0]?.[1] ?? null;
   }
 
-  const live = liveSession({ repo, scratch, load, markMissed, builtFrom, deploy: () => deployIfChanged(), serverDiffers: () => serverDiffers, newRun, settingsFor, firstUse, freshCopy, newestRecording, prepareCopy, keepDevice, keptFrom: () => returning?.code ?? null, app: () => app, words: () => appWords(app.output) });
+  const live = liveSession({ repo, scratch, load, markMissed, builtFrom, deploy: () => deployIfChanged(), serverDiffers: () => serverDiffers, newRun, settingsFor, firstUse, freshCopy, newestRecording, seed: fingerprint(path.join(repo, "tool/convex_cost/lib")) + createHash("sha256").update(fs.readFileSync(fileURLToPath(import.meta.url))).digest("hex").slice(0, 12), prepareCopy, isUsed: (login) => used.has(login), keepDevice, keptFrom: () => returning?.code ?? null, app: () => app, words: () => appWords(app.output) });
 
   async function play({ script, account, keep, timeout }) {
     const begun = Date.now();

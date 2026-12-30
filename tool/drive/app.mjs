@@ -55,14 +55,17 @@ record  Forgets the steps so far and starts a new recording here. Recording
         Every other step you take is in it, also those before a plain reload.
 replay  Plays the recording from a fresh start, with the checks a script ends
         with. This is the final proof. FILE is a recording, plain JSON to read
-        and edit; without it, the newest.
+        and edit; without it, what this session recorded, or the last replay's
+        again when nothing was done since.
         A step that fails or is skipped is never CLEAN.
         A look taken on main's code before you edited is put next to the same
-        look now, and evidence.md holds the pairs for the pull request. It says
+        look now, all in one picture if it stays readable, and evidence.md
+        holds it for the pull request. It says
         NO BEFORE, and why, when the earlier picture isn't of main's code, or
         of another state: the recording must begin with up or up --fresh.
         Before a look, it waits up to 4 seconds for messages and tooltips to be
         as they were, and names those that still aren't.
+        Afterwards the app opens again with a new library and nothing recorded.
         --film adds a film of the steps, about a second slower. Nothing is
         uploaded.
 status  How the session is, even while a command runs. --all: every session
@@ -114,6 +117,8 @@ async function up(args) {
   if (now.native) say(now.native);
   say(`up  signed in as ${now.account}  ${now.size.join("x")}${now.code.state === "current" ? `  ${codeFound(now.code)}` : ""}`);
   if (asked.fresh) say(`    ${startOf(now)}`);
+  if (now.notice) say(`note: ${now.notice}`);
+  if (now.left) say(`note: this is a new library, because the last session had ended. What was done there is in the old one: tool/drive/app up --as ${now.left}`);
   if (now.code.state !== "current") tellCode(now.code);
   tellErrors(now);
   return worked;
@@ -152,6 +157,7 @@ async function record() {
   if (now.refused) throw new Refused(failed, now.refused, now.next);
   if (now.crash) return crashed(now.crash);
   if (now.problem) throw new Refused(unusable, now.problem, now.next);
+  if (now.notice) say(`note: ${now.notice}`);
   say("a new recording starts here");
   return worked;
 }
@@ -171,6 +177,7 @@ async function replay(args) {
   if (!clean) say("PROBLEMS");
   else if (verdicts.length === 0) say(`CLEAN, but no strategy was compared with the server${none}`);
   else say(`CLEAN, and equal to the server's copy: ${verdicts.map(({ name, left }) => `${quoted(name)}${left ? ` (${left})` : ""}`).join(", ")}`);
+  if (now.why) say(`  ${now.why}: ${now.recording}`);
   for (const words of wrong) say(`  ${words}`);
   tellEach(now.errors.untold, (error) => `  ${breaks(error) ? "error" : "message"} `);
   const count = (n, one, many) => (n === 0 ? `no ${many}` : n === 1 ? `1 ${one}` : `${n} ${many}`);
@@ -188,22 +195,28 @@ async function replay(args) {
   tellPictures(now, clean);
   if (now.stopped && now.crash) return crashed(now.crash);
   if (now.stuck) return stuck();
-  say(now.reopening ? "the app is opening again, at the library with these steps done; the next command waits for it" : "the session is where the replay stopped");
+  if (now.reopening) {
+    say("the app is opening again with a new library and nothing recorded, ready for the next task");
+    say(`to see the library as this replay left it: tool/drive/app up --as ${now.login}`);
+  } else say("the session is where the replay stopped");
   return clean ? worked : failed;
 }
 
 /// Makes the pictures for a pull request, and says where they are. Whatever
 /// goes wrong here, the verdict stands.
-function tellPictures({ shots, withMain, filmed, out, start, opened }, clean) {
+function tellPictures({ shots, withMain, filmed, out, start, opened, recording, why }, clean) {
   const film = filmed ? makeFilm(filmed, out) : null;
   if (shots.length === 0) say("  no pictures: no step is a look");
   else if (withMain.problem) say(`  no before and after: ${withMain.problem}`);
   else if (!withMain.edited) say("  no before and after: the code is still main's");
   else {
     try {
-      const { pairs, same, alone, markdown } = present({ out, looks: shots, film: film?.file, verdict: clean ? "CLEAN" : "PROBLEMS", start, opened });
+      const { sheets, same, alone, markdown } = present({ out, looks: shots, film: film?.file, verdict: clean ? "CLEAN" : "PROBLEMS", start, opened, recording, why });
       say("pictures for the pull request:");
-      for (const { file, notes } of pairs) for (const words of [`  changed    ${file}`, ...notes.map((note) => `    ${note}`)]) say(words);
+      for (const { file, pairs } of sheets) {
+        say(`  changed    ${pairs.map(({ name }) => name).join(", ")}: ${file}`);
+        for (const { name, notes } of pairs) for (const note of notes) say(`    ${name}: ${note}`);
+      }
       for (const { name, ages } of same) say(`  unchanged  ${name}${ages ? ", apart from how long ago it says something was" : ""}`);
       for (const { name, why } of alone) say(`  NO BEFORE  ${name}: ${why}`);
       say(`  paste      ${markdown}`);
@@ -332,12 +345,13 @@ async function inspect(args) {
   if (now.problem) throw new Refused(unusable, now.problem, now.next);
   if (now.crash) return crashed(now.crash);
   if (scope) now.controls = now.controls.filter((control) => control.scope === scope);
-  const { untold, ...contract } = now;
+  const { untold, notice, ...contract } = now;
   if (flags.includes("--json")) {
     say(JSON.stringify(contract));
     return worked;
   }
   const { window, screen, sync, tool, selection, items, messages, errors, controls } = now;
+  if (notice) say(`note     ${notice}`);
   if (now.code.state === "current") say(`code     ${codeFound(now.code)}`);
   else tellCode(now.code);
   say(`window   ${window.w}x${window.h}  ${window.still ? "still" : `moving: ${window.busy}`}`);
@@ -373,6 +387,7 @@ async function act(args) {
   if (done === null) throw new Refused(unusable, "no session is up in this checkout", "tool/drive/app up");
   if (done.problem) throw new Refused(unusable, done.problem, done.next);
   if (done.results === undefined) return crashed(done.crash);
+  if (done.notice) say(`note: ${done.notice}`);
   tellEach(done.earlier, (error) => `earlier ${breaks(error) ? "error" : "message"} `);
   for (const { said, failed: why, skipped, notes = [], errors, shot, busy, changed, ms } of done.results) {
     say(`${why !== null ? "FAILED" : skipped ? "skipped" : "ok  "}  ${said}  ${(ms / 1000).toFixed(1)} s`);
@@ -471,7 +486,7 @@ async function status(args) {
     say(`screen ${live.display}, for looking only: input goes through do`);
     tellErrors(live);
     say(`shots  ${live.out}`);
-    say(live.taken > 0 ? `steps  ${live.taken} recorded since ${{ seed: "the first up", used: "up", restart: "the last restart", replay: "the last replay", here: "record" }[live.from]}  ${live.recording}` : "steps  none recorded yet");
+    say(live.taken > 0 ? `steps  ${live.taken} recorded since ${{ seed: "the session began", used: "up", restart: "the last restart", replay: "the last replay", here: "record" }[live.from]}  ${live.recording}` : "steps  none recorded yet");
     if (live.reopening) say("the app is opening again after the replay; the next command waits for it");
     say(`logs   ${live.log}  ${now.logs.app}`);
     if (live.broken) say("next: fix it, then tool/drive/app reload --restart");
