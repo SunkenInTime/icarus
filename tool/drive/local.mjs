@@ -55,9 +55,13 @@ const appLog = path.join(home, "app.log");
 const next = path.join(home, "next.json");
 // The server's data and what the app stores. All of it is throwaway, so it
 // stays in memory, where another job's disk work can't hold it up.
-const scratch = `/dev/shm/icarus-drive-local-${createHash("sha256").update(repo).digest("hex").slice(0, 12)}`;
-// Flutter copies the app here for every run and leaves it when it is killed.
+const memory = "/dev/shm";
+const scratch = `${memory}/icarus-drive-local-${createHash("sha256").update(repo).digest("hex").slice(0, 12)}`;
+// Flutter writes the app here for every run, about 540 MB, and leaves it when
+// it is killed. In memory a restart is twice as fast; on disk when memory is
+// short.
 const temporary = path.join(home, "tmp");
+const temporaryInMemory = path.join(scratch, "tmp");
 const store = path.join(scratch, "store");
 const session = path.join(scratch, "session.json");
 const bucket = "pictures";
@@ -185,6 +189,27 @@ function clear() {
   fs.rmSync(stateFile, { force: true });
 }
 
+/// Frees the memory of daemons that were killed, in any checkout.
+function clearOthers() {
+  for (const name of fs.readdirSync(memory).filter((name) => name.startsWith("icarus-drive-local-"))) {
+    const folder = path.join(memory, name);
+    try {
+      const owner = fs.readFileSync(path.join(folder, "owner"), "utf8");
+      if (!alive(Number(owner))) fs.rmSync(folder, { recursive: true, force: true });
+    } catch {
+      // From before daemons left their name, or just being made or removed.
+    }
+  }
+}
+
+/// Whether Flutter's files fit in memory next to a session, which holds about
+/// 3.5 GB, and leave something for whatever else runs here.
+function memoryToSpare() {
+  const free = Number(/MemAvailable:\s+(\d+)/.exec(fs.readFileSync("/proc/meminfo", "utf8"))[1]) * 1024;
+  const { bavail, bsize } = fs.statfsSync(memory);
+  return free > 8e9 && bavail * bsize > 2e9;
+}
+
 // ---- The daemon ----
 
 async function serve() {
@@ -194,6 +219,8 @@ async function serve() {
   const secret = randomBytes(16).toString("hex");
   const issuer = makeIssuer("https://local.icarus.invalid");
   process.env.TMPDIR = scratch;
+  fs.writeFileSync(path.join(scratch, "owner"), String(process.pid));
+  clearOthers();
   const project = path.join(scratch, "project");
   const children = [];
   const objects = new Map();
@@ -272,8 +299,9 @@ async function serve() {
   // ---- App ----
 
   function startApp() {
-    fs.rmSync(temporary, { recursive: true, force: true });
-    fs.mkdirSync(temporary, { recursive: true });
+    for (const folder of [temporary, temporaryInMemory]) fs.rmSync(folder, { recursive: true, force: true });
+    const files = memoryToSpare() ? temporaryInMemory : temporary;
+    fs.mkdirSync(files, { recursive: true });
     const flutter = flutterCommand(repo);
     const log = fs.createWriteStream(appLog);
     const screen = launch("Xvfb", ["-displayfd", "1", "-screen", "0", "2560x1440x24", "-nolisten", "tcp", "-noreset"]);
@@ -292,6 +320,7 @@ async function serve() {
     };
     const ended = () => {
       instance.exited = true;
+      fs.rmSync(files, { recursive: true, force: true });
       if (!stopping) live.ended();
       try {
         process.kill(-screen.pid, "SIGTERM");
@@ -307,7 +336,7 @@ async function serve() {
 
     async function startOn(display) {
       const env = {
-        TMPDIR: temporary,
+        TMPDIR: files,
         // flutter is a bash script, and bash runs this file before any
         // script. An agent's machine can use it to set DISPLAY again.
         BASH_ENV: undefined,
@@ -412,15 +441,34 @@ async function serve() {
     return nativeSources(repo, ["pubspec.yaml"]);
   }
 
-  /// Starts the app, or restarts it with the edits, on [settings]. Answers
-  /// why it couldn't, or null.
-  async function load(settings, { keep, lap = () => {} }) {
+  /// What the app left on the device after the welcome tour and a sign-in.
+  let returning = null;
+  function keepDevice() {
+    const preferences = path.join(store, "app_preferences_box.hive");
+    if (fs.existsSync(preferences) && fs.existsSync(session)) returning = { preferences: fs.readFileSync(preferences), session: JSON.parse(fs.readFileSync(session, "utf8")) };
+  }
+
+  /// Leaves the device as someone does who closed the tour, signed in to
+  /// [login] and quit: the app's own files, with that account's tokens.
+  function signInOnDevice(login) {
+    const email = emailOf(login);
+    const answer = signInAnswer(issuer, email);
+    fs.mkdirSync(store, { recursive: true });
+    fs.writeFileSync(path.join(store, "app_preferences_box.hive"), returning.preferences);
+    fs.writeFileSync(session, JSON.stringify({ ...returning.session, ...answer, expires_at: Math.floor(Date.now() / 1000) + answer.expires_in, user: { ...returning.session.user, ...answer.user } }));
+  }
+
+  /// Starts the app, or restarts it with the edits, on [settings]: on an empty
+  /// device unless it is to [keep] what is there or start [signedIn] as someone.
+  /// Answers why it couldn't, or null.
+  async function load(settings, { keep, signedIn, lap = () => {} }) {
     const begun = Date.now();
     fs.writeFileSync(next, JSON.stringify(settings));
     const cold = app === null || app.exited;
     if (!keep) {
       fs.rmSync(store, { recursive: true, force: true });
       fs.rmSync(session, { force: true });
+      if (signedIn) signInOnDevice(signedIn);
     }
     if (cold) app = startApp();
     try {
@@ -446,7 +494,7 @@ async function serve() {
             : `Flutter couldn't restart the app: ${restarted.message.split("\n")[0]}`;
       } else if (app.exited) problem = "The app stopped:";
       else if (!cold && Date.now() - loading > 180_000) problem = "The app isn't answering; down, then start again:";
-      await sleep(50);
+      await sleep(10);
     }
     if (problem === null) lap(cold ? "app start" : "reload", loading);
     return { problem, native: cold ? app.native : undefined };
@@ -482,7 +530,21 @@ async function serve() {
   /// A new account, by its login, which is [filled] with the library
   /// [account] starts with while the app starts.
   let copies = 1;
+  let spare = null;
   function freshCopy(account) {
+    const copy = account === "player" && spare !== null ? spare : makeCopy(account);
+    if (copy === spare) spare = null;
+    return copy;
+  }
+
+  /// Fills the next new account while nobody waits for it.
+  function prepareCopy() {
+    if (spare !== null) return;
+    const made = (spare = makeCopy("player"));
+    made.filled.catch(() => spare === made && (spare = null));
+  }
+
+  function makeCopy(account) {
     const n = ++copies;
     const login = `${account}+${n}`;
     const fill = async () => {
@@ -502,7 +564,7 @@ async function serve() {
     return found.map((file) => [fs.statSync(file).mtimeMs, file]).sort(([a], [b]) => b - a)[0]?.[1] ?? null;
   }
 
-  const live = liveSession({ repo, scratch, load, markMissed, builtFrom, deploy: () => deployIfChanged(), newRun, settingsFor, firstUse, freshCopy, newestRecording, app: () => app, words: () => appWords(app.output) });
+  const live = liveSession({ repo, scratch, load, markMissed, builtFrom, deploy: () => deployIfChanged(), newRun, settingsFor, firstUse, freshCopy, newestRecording, prepareCopy, keepDevice, canStartSignedIn: () => returning !== null, app: () => app, words: () => appWords(app.output) });
 
   async function play({ script, account, keep, timeout }) {
     const begun = Date.now();
@@ -662,29 +724,32 @@ function fingerprint(folder) {
 const emailOf = (account) => `${account}@icarus.invalid`;
 const subjectOf = (email) => `local-${email.split("@")[0]}`;
 
+const userOf = (email) => ({
+  id: subjectOf(email),
+  aud: "authenticated",
+  role: "authenticated",
+  email,
+  app_metadata: { provider: "email" },
+  // A fresh copy of an account shows the same name.
+  user_metadata: { full_name: email.split(/[+@]/)[0] },
+  created_at: "2026-01-01T00:00:00Z",
+});
+
+const signInAnswer = (issuer, email) => ({
+  access_token: mintToken(issuer, { subject: subjectOf(email), email }),
+  token_type: "bearer",
+  expires_in: 7200,
+  refresh_token: `${email} ${randomUUID()}`,
+  user: userOf(email),
+});
+
 /// The part of Supabase Auth the app uses. Any email and password sign in.
 function signInServer(request, url, body, issuer, reply) {
-  const userOf = (email) => ({
-    id: subjectOf(email),
-    aud: "authenticated",
-    role: "authenticated",
-    email,
-    app_metadata: { provider: "email" },
-    // A fresh copy of an account shows the same name.
-    user_metadata: { full_name: email.split(/[+@]/)[0] },
-    created_at: "2026-01-01T00:00:00Z",
-  });
   if (url.pathname === "/auth/v1/token") {
     const sent = JSON.parse(body);
     // A refresh token names its account.
     const email = sent.email ?? sent.refresh_token.split(" ")[0];
-    return reply(200, {
-      access_token: mintToken(issuer, { subject: subjectOf(email), email }),
-      token_type: "bearer",
-      expires_in: 7200,
-      refresh_token: `${email} ${randomUUID()}`,
-      user: userOf(email),
-    });
+    return reply(200, signInAnswer(issuer, email));
   }
   if (url.pathname === "/auth/v1/logout") return reply(204);
   if (url.pathname === "/auth/v1/user") {

@@ -32,7 +32,12 @@ const withoutNote = ({ note, ...step }) => (Object.keys(step).length === 0 ? { n
 
 /// The daemon's side of tool/drive/app: one app that stays open and takes
 /// steps, and what went wrong in it since it opened.
-export function liveSession({ repo, scratch, load, markMissed = () => {}, builtFrom, deploy, newRun, settingsFor, firstUse, freshCopy, newestRecording, app, words }) {
+/// Files that decide how the app starts, signs in or shows the welcome tour, by
+/// their names. What else they use isn't followed.
+const startFiles =
+  /^(lib\/(main\.dart|config\/|onboarding\/|startup\/|hive\/|migrations\/|library_store\/store_startup|providers\/(auth|sign_in|signing_out|welcome_tour|user_preferences)|services\/auth|widgets\/(startup_screen|dialogs\/(auth|welcome_tour)\/))|convex\/(auth|users)|pubspec|third_party\/|native\/|linux\/|\.fvmrc)/;
+
+export function liveSession({ repo, scratch, load, markMissed = () => {}, builtFrom, deploy, newRun, settingsFor, firstUse, freshCopy, prepareCopy = () => {}, keepDevice = () => {}, canStartSignedIn = () => false, newestRecording, app, words }) {
   let live = null;
   let keys = null;
   let known = new Set();
@@ -40,9 +45,9 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
 
   /// Opens the session signed in, or answers how the open one is. A [fresh]
   /// one always starts over.
-  async function up({ account, size, fresh }) {
+  async function up({ account, size, fresh, full }) {
     await reopening;
-    if (fresh) return begin({ account: account ?? live?.account, size: size ?? live?.size, fresh });
+    if (fresh) return begin({ account: account ?? live?.account, size: size ?? live?.size, fresh, full });
     // With the app gone too, starting over is the only way on.
     if (live?.broken && !app().exited) return unusable();
     if (live !== null && live.crash === null && !app().exited) {
@@ -59,10 +64,18 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     return begin({ account, size });
   }
 
+  /// Why a start has to go through the welcome tour and the sign-in, or null.
+  function needsFullStart({ changed: files = [], problem }) {
+    if (problem) return "it can't be told what changed";
+    const file = files.find((name) => startFiles.test(name));
+    return file ? `${file} is part of the start` : null;
+  }
+
   /// Starts the app on an empty device, signed in as [account]. A [fresh]
   /// start uses a new account with a copy of its first library, because the
-  /// server keeps what earlier sessions changed.
-  async function begin({ account = "player", size, fresh = false, folder = "-live", lap = () => {} }) {
+  /// server keeps what earlier sessions changed. Unless it is to be [full], it
+  /// is also the start of someone who has closed the tour and signed in before.
+  async function begin({ account = "player", size, fresh = false, full = false, folder = "-live", lap = () => {} }) {
     if (live !== null && live.crash === null && !app().exited) {
       if (live.stuck !== null) return { problem: live.stuck, next: anew };
       const problem = await closeLibrary();
@@ -76,16 +89,26 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const loaded = sources();
     const atRestart = dartSources();
     const old = comparedWithMain(repo);
-    keys = stableKeys(atRestart);
-    const { problem, native } = await load(
+    const why = full ? "you asked for it" : !fresh || !canStartSignedIn() ? "it is the first of this session" : needsFullStart(old);
+    const signedIn = why === null;
+    // An app that is signed in from the start would show what there is so far.
+    const incomplete = fresh ? await complete(filled) : null;
+    if (incomplete !== null) return incomplete;
+    const loading = load(
       { ...settingsFor({ ...run, account: login }), ICARUS_DRIVE_LIVE: "1" },
-      { keep: false },
+      { keep: false, signedIn: signedIn ? login : null },
     );
+    // The restart is on its way before this.
+    await sleep(0);
+    keys = stableKeys(atRestart);
+    const { problem, native } = await loading;
     if (problem !== null) return { problem: `${problem}\n${words()}`, next: "fix it, then tool/drive/app up" };
-    live = { ...run, old: stillAs(loaded, old), account, login, from, recording: null, taken: null, size: null, loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "start", doubts: [], restarts: 0, errors: [], told: 0, crash: null, broken: null, stuck: null, shots: 0, shotsTaken: [], seen: new Set() };
+    live = { ...run, old: stillAs(loaded, old), account, login, from, recording: null, taken: null, size: null, loaded, loadedAtRestart: loaded, atRestart, lastLoaded: atRestart, loadedBy: "start", doubts: [], restarts: 0, errors: [], told: 0, crash: null, broken: null, stuck: null, shots: 0, shotsTaken: [], seen: new Set(), start: { signedIn, why } };
     lap("restart");
-    const opened = await open(size ?? [1600, 900], filled).catch((error) => ({ problem: `The app opened, but signing in failed: ${error.message}`, next: anew }));
+    const opened = await open(size ?? [1600, 900], { signedIn }).catch((error) => ({ problem: `The app opened, but signing in failed: ${error.message}`, next: anew }));
     lap("sign-in");
+    if (opened === null && !signedIn) keepDevice();
+    if (folder === "-live") prepareCopy();
     // The first step is compared with this.
     if (opened === null && folder === "-live") {
       const { inspect: screen, earlier = [], errors = [] } = await call({ inspect: "all" });
@@ -97,36 +120,44 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     return opened;
   }
 
-  /// Waits for a new app, makes its window [size], and signs in once the
-  /// account is [filled]. Answers what went wrong, or null.
-  async function open(size, filled) {
+  /// Waits for a new app, makes its window [size], and signs in, unless the app
+  /// started [signedIn]. Answers what went wrong, or null.
+  async function open(size, { signedIn = false } = {}) {
     const ready = Date.now() + 60_000;
     let first;
     while ("error" in (first = await call({ steps: true, keys }))) {
       if (app().exited || Date.now() > ready) return { problem: `The app never answered:\n${words()}`, next: anew };
-      await sleep(100);
+      await sleep(20);
     }
     keep([...first.earlier, ...first.errors], "starting");
     known = new Set(["look", ...first.steps]);
     live.size = first.size;
-    for (const opening of [
+    const wrong = (failed) => ({ problem: `The app opened, but ${failed}`, next: `read ${live.log}` });
+    if (`${live.size}` !== `${size}`) {
+      const failed = (await step({ waitAppReady: 60 }, undefined, { ...blind, settle: false })).failed ?? (await resize(size));
+      if (failed !== null) return wrong(failed);
+    }
+    const opening = [
       { waitAppReady: 60 },
       // The welcome tour covers a new player's library.
-      { tapIcon: "x", optional: true },
-      { resize: size },
+      ...(signedIn ? [] : [{ tapIcon: "x", optional: true }]),
       { signIn: true },
       ...(live.account === "player" ? [{ waitText: "Executes", seconds: 30 }] : []),
+      // An error at sign-in would be in the first picture.
+      { waitNoToast: 15, optional: true },
       { waitStill: 10 },
-    ]) {
-      if ("resize" in opening && `${live.size}` === `${size}`) continue;
-      if ("signIn" in opening && filled !== undefined && (await Promise.race([filled, sleep(60_000, "late")])) === "late") {
-        return { problem: "The local server hasn't made a new account after 60 s.", next: anew };
-      }
-      const failed = "resize" in opening ? await resize(opening.resize) : (await step(opening, undefined, { ...blind, settle: false })).failed;
-      if (failed !== null) return { problem: `The app opened, but ${failed}`, next: `read ${live.log}` };
-    }
+    ];
+    const { failed } = await step({ all: opening }, undefined, { ...blind, settle: false });
+    if (failed !== null) return wrong(failed);
     live.openedAt = size;
     return null;
+  }
+
+  /// Waits until a new account has its library. Answers what went wrong, or null.
+  async function complete(filled) {
+    const late = await Promise.race([filled, sleep(60_000, "late")]).catch((error) => error.message);
+    if (late === undefined) return null;
+    return { problem: `The local server ${late === "late" ? "hasn't made a new account after 60 s" : `couldn't make a new account: ${late}`}.`, next: anew };
   }
 
   const unusable = () => ({ problem: live.broken, next: `fix it, then tool/drive/app ${app().exited ? "up" : "reload --restart"}` });
@@ -421,7 +452,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
 
   /// Plays a recording from a clean start, with the closing checks. Stops at
   /// the first step that can't be repeated and leaves the app there.
-  async function replay({ file, filmed = false }) {
+  async function replay({ file, filmed = false, full = false }) {
     await reopening;
     const recording = file ?? (live === null ? newestRecording() : live.recording);
     if (!recording) return { refused: "nothing has been recorded since the session last started", next: "take some steps with tool/drive/app do" };
@@ -447,7 +478,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       timing.push(`${what} ${((Date.now() - since) / 1000).toFixed(1)} s`);
       since = Date.now();
     };
-    const begun = await begin({ account: asked.account, size: asked.size, fresh: true, folder: "-replay", lap });
+    const begun = await begin({ account: asked.account, size: asked.size, fresh: true, full, folder: "-replay", lap });
     if (begun.problem || begun.crash) return begun;
     Object.assign(live, { recording, from: "replay" });
     const steps = asked.steps.filter((entry) => !onlyNote(entry)).map(withoutNote);
@@ -496,6 +527,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
       .catch((error) => (live.broken = `The app didn't open again after the replay: ${error.message}`))
       .finally(() => {
         reopening = null;
+        prepareCopy();
         Object.assign(live, { recording, from: "replay" });
       });
     return answered;
@@ -586,7 +618,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const { account, size, errors, crash, broken, stuck, out, log, recording, from } = live;
     const stopped = crash !== null || app().exited;
     const untold = errors.slice(live.told);
-    return { account, size, code: code(), display: app().display, errors: { count: errors.length, last: errors.slice(-3), untold }, stopped, stuck, crash, broken, out, log, recording, taken: live.taken?.length ?? 0, from, reopening: reopening !== null };
+    return { account, size, code: code(), display: app().display, errors: { count: errors.length, last: errors.slice(-3), untold }, stopped, stuck, crash, broken, out, log, recording, taken: live.taken?.length ?? 0, from, start: live.start, reopening: reopening !== null };
   }
 
   /// The widget keys that are the same in every clean run: written out in

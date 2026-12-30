@@ -96,10 +96,9 @@ export async function main([command = "--help", ...args]) {
 
 async function up(args) {
   const asked = {};
-  if (args.includes("--fresh")) {
-    asked.fresh = true;
-    args = args.filter((word) => word !== "--fresh");
-  }
+  if (args.includes("--fresh")) asked.fresh = true;
+  if (args.includes("--full-start")) asked.fresh = asked.full = true;
+  args = args.filter((word) => !["--fresh", "--full-start"].includes(word));
   for (let i = 0; i < args.length; i += 2) {
     const size = /^(\d+)x(\d+)$/.exec(args[i + 1] ?? "");
     if (args[i] === "--as" && args[i + 1]) asked.account = args[i + 1];
@@ -111,10 +110,15 @@ async function up(args) {
   if (now.problem) throw new Refused(unusable, now.problem, now.next);
   if (now.native) say(now.native);
   say(`up  signed in as ${now.account}  ${now.size.join("x")}${now.code.state === "current" ? `  ${codeFound(now.code)}` : ""}`);
+  if (asked.fresh) say(`    ${startOf(now)}`);
   if (now.code.state !== "current") tellCode(now.code);
   tellErrors(now);
   return worked;
 }
+
+/// How the app started, since only one way covers the tour and the sign-in.
+const startOf = ({ start: { signedIn, why } }) =>
+  signedIn ? "started signed in, without the welcome tour; --full-start goes through both" : `started with the welcome tour and the sign-in: ${why}`;
 
 /// Asks for something that starts the app, and the daemon first when there is
 /// none.
@@ -151,9 +155,10 @@ async function record() {
 
 async function replay(args) {
   const filmed = args.includes("--film");
-  args = args.filter((word) => word !== "--film");
+  const full = args.includes("--full-start");
+  args = args.filter((word) => !["--film", "--full-start"].includes(word));
   if (args.length > 1 || args[0]?.startsWith("--")) throw new Refused(unknown, `replay takes one FILE, not ${args.join(" ")}`, "tool/drive/app --help");
-  const now = await starting("replay", { file: args[0] && path.resolve(args[0]), filmed, said: "replay" }, "still playing");
+  const now = await starting("replay", { file: args[0] && path.resolve(args[0]), filmed, full, said: "replay" }, "still playing");
   if (now.refused) throw new Refused(failed, now.refused, now.next);
   if (now.crash && now.wrong === undefined) return crashed(now.crash);
   if (now.problem) throw new Refused(unusable, now.problem, now.next);
@@ -167,6 +172,7 @@ async function replay(args) {
   tellEach(now.errors.untold, (error) => `  ${breaks(error) ? "error" : "message"} `);
   const count = (n, one, many) => (n === 0 ? `no ${many}` : n === 1 ? `1 ${one}` : `${n} ${many}`);
   say(`  ${played} of ${steps} steps from a new account, ${count(seen.setup, "set-up step", "set-up steps")}, ${count(seen.jump, "jump", "jumps")}`);
+  say(`  ${startOf(now)}`);
   if (unjudged > 0) say(`  ${count(unjudged, "page was", "pages were")} never compared with the server`);
   const uncompared = compared.filter(({ pages }) => pages === null);
   if (uncompared.length > 0) say(`  not compared with the server: ${uncompared.map(({ name }) => quoted(name)).join(", ")}`);
