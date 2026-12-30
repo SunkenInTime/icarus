@@ -179,8 +179,9 @@ async function inspect(args) {
   if (now.problem) throw new Refused(unusable, now.problem, now.next);
   if (now.crash) return crashed(now.crash);
   if (scope) now.controls = now.controls.filter((control) => control.scope === scope);
+  const { untold, ...contract } = now;
   if (flags.includes("--json")) {
-    say(JSON.stringify(now));
+    say(JSON.stringify(contract));
     return worked;
   }
   const { window, screen, sync, tool, selection, items, messages, errors, controls } = now;
@@ -195,7 +196,7 @@ async function inspect(args) {
   if (tool) say(`tool     ${tool}`);
   if (selection.length > 0) say(`selected ${selection.map(quoted).join("  ")}`);
   for (const message of messages) say(`says     ${message}`);
-  const shown = errors.slice(-Math.max(3, now.untold));
+  const shown = errors.slice(-Math.max(3, untold));
   say(errors.length === 0 ? "errors   none" : `errors   ${errors.length}, the last ${shown.length}:`);
   tellEach(shown, () => "  ");
   if (items.length > 0) say(`items    ${items.map(({ name }) => quoted(name)).join("  ")}`);
