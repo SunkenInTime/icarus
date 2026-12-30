@@ -35,9 +35,10 @@ const withoutNote = ({ note, ...step }) => (Object.keys(step).length === 0 ? { n
 /// steps, and what went wrong in it since it opened.
 /// Files that decide how the app starts, signs in, shows the welcome tour or
 /// stores things on the device, by their names. A changed stored field changes
-/// the adapters in lib/hive/ too.
+/// the adapters in lib/hive/ too. The preferences keep the default sizes that
+/// const/settings.dart has.
 const startFiles =
-  /^(lib\/(main\.dart|config\/|onboarding\/|startup\/|hive\/|migrations\/|const\/hive_boxes|library_store\/(library_store|library_migration|store_startup|hive_naming)|providers\/(auth|sign_in|signing_out|welcome_tour|user_preferences)|services\/auth|widgets\/(startup_screen|dialogs\/(auth|welcome_tour)\/))|convex\/(auth|users)|pubspec|third_party\/|native\/|linux\/|\.fvmrc)/;
+  /^(lib\/(main\.dart|config\/|onboarding\/|startup\/|hive\/|migrations\/|const\/(hive_boxes|settings\.dart)|library_store\/(library_store|library_migration|store_startup|hive_naming)|providers\/(auth|sign_in|signing_out|welcome_tour|user_preferences)|services\/auth|widgets\/(startup_screen|dialogs\/(auth|welcome_tour)\/))|convex\/(auth|users)|pubspec|third_party\/|native\/|linux\/|\.fvmrc)/;
 
 /// The words of every other file that takes part in a sign-in: it reads who is
 /// signed in or how far that is, or opens the tour. What passes an account's id
