@@ -32,12 +32,13 @@ const withoutNote = ({ note, ...step }) => (Object.keys(step).length === 0 ? { n
 
 /// The daemon's side of tool/drive/app: one app that stays open and takes
 /// steps, and what went wrong in it since it opened.
-/// Files that decide how the app starts, signs in or shows the welcome tour, by
-/// their names. What else they use isn't followed.
+/// Files that decide how the app starts, signs in, shows the welcome tour or
+/// stores things on the device, by their names. What else they use isn't
+/// followed. A changed stored field changes the adapters in lib/hive/ too.
 const startFiles =
-  /^(lib\/(main\.dart|config\/|onboarding\/|startup\/|hive\/|migrations\/|library_store\/store_startup|providers\/(auth|sign_in|signing_out|welcome_tour|user_preferences)|services\/auth|widgets\/(startup_screen|dialogs\/(auth|welcome_tour)\/))|convex\/(auth|users)|pubspec|third_party\/|native\/|linux\/|\.fvmrc)/;
+  /^(lib\/(main\.dart|config\/|onboarding\/|startup\/|hive\/|migrations\/|const\/hive_boxes|library_store\/(library_store|library_migration|store_startup|hive_naming)|providers\/(auth|sign_in|signing_out|welcome_tour|user_preferences)|services\/auth|widgets\/(startup_screen|dialogs\/(auth|welcome_tour)\/))|convex\/(auth|users)|pubspec|third_party\/|native\/|linux\/|\.fvmrc)/;
 
-export function liveSession({ repo, scratch, load, markMissed = () => {}, builtFrom, deploy, newRun, settingsFor, firstUse, freshCopy, prepareCopy = () => {}, keepDevice = () => {}, canStartSignedIn = () => false, newestRecording, app, words }) {
+export function liveSession({ repo, scratch, load, markMissed = () => {}, builtFrom, deploy, newRun, settingsFor, firstUse, freshCopy, prepareCopy = () => {}, keepDevice = () => {}, keptFrom = () => null, newestRecording, app, words }) {
   let live = null;
   let keys = null;
   let known = new Set();
@@ -65,10 +66,19 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
   }
 
   /// Why a start has to go through the welcome tour and the sign-in, or null.
-  function needsFullStart({ changed: files = [], problem }) {
+  function needsFullStart({ changed: files = [], problem }, code) {
+    if (keptFrom() === null) return "it is the first of this session";
     if (problem) return "it can't be told what changed";
     const file = files.find((name) => startFiles.test(name));
-    return file ? `${file} is part of the start` : null;
+    if (file) return `${file} is part of the start`;
+    return keptFrom() === code ? null : "code that is part of it has changed since the last one";
+  }
+
+  /// The code a start goes through, as it is now.
+  function startCode() {
+    const hash = createHash("sha256");
+    for (const name of [...sources().keys()].filter((name) => startFiles.test(name)).sort()) hash.update(name).update(fs.readFileSync(path.join(repo, name)));
+    return hash.digest("hex");
   }
 
   /// Starts the app on an empty device, signed in as [account]. A [fresh]
@@ -89,7 +99,8 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     const loaded = sources();
     const atRestart = dartSources();
     const old = comparedWithMain(repo);
-    const why = full ? "you asked for it" : !fresh || !canStartSignedIn() ? "it is the first of this session" : needsFullStart(old);
+    const code = startCode();
+    const why = full ? "you asked for it" : !fresh ? "it is the first of this session" : needsFullStart(old, code);
     const signedIn = why === null;
     // An app that is signed in from the start would show what there is so far.
     const incomplete = fresh ? await complete(filled) : null;
@@ -107,7 +118,7 @@ export function liveSession({ repo, scratch, load, markMissed = () => {}, builtF
     lap("restart");
     const opened = await open(size ?? [1600, 900], { signedIn }).catch((error) => ({ problem: `The app opened, but signing in failed: ${error.message}`, next: anew }));
     lap("sign-in");
-    if (opened === null && !signedIn) keepDevice();
+    if (opened === null && !signedIn) keepDevice(code);
     if (folder === "-live") prepareCopy();
     // The first step is compared with this.
     if (opened === null && folder === "-live") {

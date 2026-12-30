@@ -441,11 +441,13 @@ async function serve() {
     return nativeSources(repo, ["pubspec.yaml"]);
   }
 
-  /// What the app left on the device after the welcome tour and a sign-in.
+  /// What the app left on the device after the welcome tour and a sign-in, and
+  /// the [code] that did. It holds tokens for the server here, so it is never
+  /// written anywhere but to the device.
   let returning = null;
-  function keepDevice() {
+  function keepDevice(code) {
     const preferences = path.join(store, "app_preferences_box.hive");
-    if (fs.existsSync(preferences) && fs.existsSync(session)) returning = { preferences: fs.readFileSync(preferences), session: JSON.parse(fs.readFileSync(session, "utf8")) };
+    if (fs.existsSync(preferences) && fs.existsSync(session)) returning = { code, preferences: fs.readFileSync(preferences), session: JSON.parse(fs.readFileSync(session, "utf8")) };
   }
 
   /// Leaves the device as someone does who closed the tour, signed in to
@@ -564,7 +566,7 @@ async function serve() {
     return found.map((file) => [fs.statSync(file).mtimeMs, file]).sort(([a], [b]) => b - a)[0]?.[1] ?? null;
   }
 
-  const live = liveSession({ repo, scratch, load, markMissed, builtFrom, deploy: () => deployIfChanged(), newRun, settingsFor, firstUse, freshCopy, newestRecording, prepareCopy, keepDevice, canStartSignedIn: () => returning !== null, app: () => app, words: () => appWords(app.output) });
+  const live = liveSession({ repo, scratch, load, markMissed, builtFrom, deploy: () => deployIfChanged(), newRun, settingsFor, firstUse, freshCopy, newestRecording, prepareCopy, keepDevice, keptFrom: () => returning?.code ?? null, app: () => app, words: () => appWords(app.output) });
 
   async function play({ script, account, keep, timeout }) {
     const begun = Date.now();
