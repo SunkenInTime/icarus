@@ -8,48 +8,44 @@ a throwaway server on this machine. It needs no account or password. Run
 
 ### A small change, from start to evidence
 
-The task: taller rows in the "Move to folder" menu.
+The task: taller rows in the "Move to folder" menu. The order is what saves
+time: use it, take pictures, **then** edit, then replay.
 
     tool/drive/app up
     tool/drive/app inspect
 
-`inspect` prints what is on screen by name, ready to paste. Walk to the place
-and take the before picture, before you edit:
+`inspect` prints what is on screen by name, ready to paste. Now use what you are
+about to change, as a player would, with a `look` where the change will show. End
+on something that proves it worked:
 
-    tool/drive/app do rtap 'row:A split' then hover 'menu::Move to folder' then look before
-
-Every step prints what changed, so the names for the next step are already
-there: `submenu::Executes`, `submenu::Retakes`. `look` prints the picture's
-path. Open it and look at it.
-
-Edit `_rowHeight` in `lib/widgets/move_to_folder.dart`, then load the edit. The
-menu stays open:
-
-    tool/drive/app reload
-    tool/drive/app do look after
-
-Now use it as a player would, and end on something that shows it worked:
-
+    tool/drive/app do rtap 'row:A split' then hover 'menu::Move to folder' then look menu
     tool/drive/app do tap submenu::Executes then wait shows 'Moved to Executes'
     tool/drive/app do tap row:Executes then wait shows 'row:A split' then look moved
 
-Last, the proof. `replay` does all of it again from a fresh start, then checks
-what a script checks:
+Every step prints what changed, so the names for the next one are already there.
+`look` prints the picture's path. These are the before pictures.
+
+Edit `_rowHeight` in `lib/widgets/move_to_folder.dart`. Then:
 
     tool/drive/app replay
 
     CLEAN, but no strategy was compared with the server: none was opened
-      9 of 9 steps from a new account, no set-up steps, no jumps
+      8 of 8 steps from a new account, no set-up steps, no jumps
 
-For the PR you have `before.png` and `after.png` from the live session, and the
-CLEAN line. The replay's own `before` shows your new code. When the change
-touches a strategy, open it: the line then ends
+It does every step again on your new code, from a fresh start, and then checks
+what a script checks. So its pictures are the after pictures, and CLEAN is the
+proof. Open the pictures and look at them. When the change touches a strategy,
+open it in one of the steps: the line then ends
 `equal to the server's copy: 'Full board'`. Finish with `tool/drive/app down`.
 
-**When you know what to expect, skip the middle.** Take the before pictures,
-edit, and run `replay` at once. It does the same steps from a fresh start on the
-new code, so its pictures are the after pictures, and one run gives you both
-them and the proof. Use `reload` when you want to try things.
+**To explore,** or when the old code can't do the steps yet, load your edits into
+the open app. The screen stays as it is, and a look takes a second:
+
+    tool/drive/app reload
+    tool/drive/app do look try
+
+Replay repeats those steps too. When you have wandered, go back to the library,
+`record`, and do only the steps you want proven.
 
 ### Commands
 
@@ -58,9 +54,9 @@ them and the proof. Use `reload` when you want to try things.
 | `up` | Open it. `--fresh` starts over with a new copy of the library. |
 | `inspect` | What is on screen. `inspect menu` for one part. |
 | `do STEP then STEP` | `tap`, `rtap`, `dtap`, `hover`, `drag A to B`, `scroll`, `type`, `key`, `wait`, `look`. Stops at the first failure. |
-| `look NAME` | A picture. |
-| `reload` | Load your edits. `--restart` when it says some of them aren't running. |
-| `replay` | Every step in the recording, from a fresh start. `status` says how many there are and since when. |
+| `look NAME` | A picture. Take one before you edit. |
+| `reload` | Load your edits, to explore. `--restart` when it says some of them aren't running. |
+| `replay` | Every step in the recording on your code, from a fresh start: the after pictures and the proof. `status` says how many steps there are and since when. |
 | `record` | Forget the steps so far, and record from here. |
 | `status`, `down` | How it is, and close it. |
 

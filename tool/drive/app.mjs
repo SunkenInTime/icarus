@@ -37,7 +37,8 @@ do      Takes steps in order and stops at the first that fails or breaks
         a finger, and --jump skips the way: for setting up only.
         wait takes --for SECONDS, 10 without it. A toast is gone after 3
         seconds: wait for it in the same call as what caused it.
-look    Takes a shot and prints its path. Its name says OLD-CODE when you
+look    Takes a shot and prints its path. Take one before you edit: replay
+        takes it again on your code. Its name says OLD-CODE when you
         have edited files the app hasn't loaded, and DOUBTFUL when a reload
         left some of your edit not running.
 reload  Loads your edits and keeps the screen as it is. What already ran, such
@@ -373,7 +374,7 @@ function tellCode(code, doubts = []) {
   if (code.state === "edited") {
     const more = code.edited.length > 3 ? ` and ${code.edited.length - 3} more` : "";
     say(`CODE OLDER THAN YOUR EDITS  ${code.edited.slice(0, 3).join(", ")}${more}`);
-    return say("next: tool/drive/app reload");
+    return say("next: tool/drive/app replay, for the after pictures and the proof; or reload, to look around");
   }
   if (doubts.length === 0) return say(`code doubtful (${code.doubts.length}), reload --restart clears it`);
   const unknown = doubts.every(({ why }) => why.startsWith("outside"));
