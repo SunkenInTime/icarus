@@ -321,7 +321,9 @@ export function checkFileSizes(root = DEFAULT_ROOT) {
 }
 
 function warnNearSizeLimit(changedFiles, root) {
-  const baseline = JSON.parse(readFileSync(join(root, SIZE_BASELINE_PATH), "utf8"));
+  const baselineFile = join(root, SIZE_BASELINE_PATH);
+  if (!existsSync(baselineFile)) return;
+  const baseline = JSON.parse(readFileSync(baselineFile, "utf8"));
   for (const rel of changedFiles) {
     if (!isSizeTracked(rel) || !existsSync(join(root, rel))) continue;
     const limit = baseline[rel] ?? SIZE_CAP_LINES;
