@@ -1227,6 +1227,14 @@ void mainForShard(int shard, int shards) {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.text(id));
+  }
+
+  Future<void> settleUntilSaid(WidgetTester tester) async {
+    await settleWithDisk(
+      tester,
+      until: () => find.text('Could not load strategy.').evaluate().isNotEmpty,
+    );
+    // The editor it failed in may still be sliding away.
     await settleWithDisk(tester);
   }
 
@@ -1262,6 +1270,7 @@ void mainForShard(int shard, int shards) {
     pages.fails.add('fails');
 
     await quickSwitchTo(tester, 'fails');
+    await settleUntilSaid(tester);
 
     expectSaidAndInTheLibrary();
     await leaveEditors(tester, container);
@@ -1284,6 +1293,7 @@ void mainForShard(int shard, int shards) {
         .setMockMethodCallHandler(_pathProvider, (call) async => disk.path));
 
     await quickSwitchTo(tester, 'fails');
+    await settleUntilSaid(tester);
 
     expect(find.text('Could not load strategy.'), findsOneWidget);
     expect(find.byType(StrategyView, skipOffstage: false), findsOneWidget);
@@ -1306,12 +1316,13 @@ void mainForShard(int shard, int shards) {
     await pumpLibraryWithEditors(tester, container);
     await openClean(tester, 'fails');
     await quickSwitchTo(tester, 'went-to');
+    await settleUntilOpen(tester, container, 'went-to');
     expect(container.read(strategyProvider).strategyId, 'went-to');
     pages.fails.add('fails');
 
     await tester.tapAt(const Offset(1200, 700),
         buttons: kBackMouseButton, kind: PointerDeviceKind.mouse);
-    await settleWithDisk(tester);
+    await settleUntilSaid(tester);
 
     expectSaidAndInTheLibrary();
     await leaveEditors(tester, container);
@@ -1337,7 +1348,7 @@ void mainForShard(int shard, int shards) {
     await tester.tap(find.byType(StrategyTile), buttons: kSecondaryButton);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Export'));
-    await settleWithDisk(tester);
+    await settleUntilSaid(tester);
 
     expectSaidAndInTheLibrary();
     await leaveEditors(tester, container);
