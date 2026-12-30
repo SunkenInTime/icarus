@@ -44,10 +44,10 @@ fvm flutter pub get
 fvm flutter run
 ```
 
-Once per clone, turn on the pre-push hook. It runs CI's repo policy check (about 3 seconds, needs Node.js) before each push, in every worktree of the clone:
+Once per clone, on `main`, install the pre-push hook. It runs the repo policy check from `origin/main` (about 3 seconds, needs Node.js) before each push, in every worktree of the clone:
 
 ```bash
-git config core.hooksPath .githooks
+node tool/install_pre_push.mjs
 ```
 
 If you work on `convex/` or the Node scripts, install npm dependencies too:
