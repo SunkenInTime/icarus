@@ -14,7 +14,7 @@ import { makeIssuer, makeProject, mintToken } from "../convex_cost/lib/local_aut
 import { followFlutter } from "./flutter_machine.mjs";
 import { flutterCommand } from "./flutter_sdk.mjs";
 import { liveSession } from "./live_session.mjs";
-import { nativeBuild } from "./native_build.mjs";
+import { nativeBuild, nativeSources } from "./native_build.mjs";
 
 const usage = `
 Runs Icarus signed in to a throwaway server on this machine (Linux only). It
@@ -73,7 +73,8 @@ function readState(checkout = repo) {
 }
 
 /// Asks the daemon running in [checkout]; null when there is none. A refusal
-/// is thrown, with the answer's status.
+/// is thrown, with the answer's status. One that doesn't know the secret
+/// belongs to another checkout, and got the port after this one's was killed.
 export async function ask(what, body = {}, checkout = repo) {
   const state = readState(checkout);
   if (state === null) return null;
@@ -83,7 +84,7 @@ export async function ask(what, body = {}, checkout = repo) {
       (response) => {
         let text = "";
         response.on("data", (chunk) => (text += chunk));
-        response.on("end", () => (response.statusCode === 200 ? resolve(JSON.parse(text)) : reject(Object.assign(new Error(JSON.parse(text)), { status: response.statusCode }))));
+        response.on("end", () => (response.statusCode === 200 ? resolve(JSON.parse(text)) : response.statusCode === 403 ? resolve(null) : reject(Object.assign(new Error(JSON.parse(text)), { status: response.statusCode }))));
       },
     );
     request.on("error", (error) => (error.code === "ECONNREFUSED" ? resolve(null) : reject(error)));
@@ -218,7 +219,8 @@ async function serve() {
         process.kill(-child.pid, "SIGKILL");
       } catch {}
     }
-    await backend?.stop();
+    // It waits for good when something else ended the server.
+    await Promise.race([backend?.stop(), sleep(3000)]);
     fs.rmSync(scratch, { recursive: true, force: true });
     fs.rmSync(stateFile, { force: true });
     process.exit(0);
@@ -327,6 +329,7 @@ async function serve() {
         });
       const native = await nativeBuild({ repo, home, flutter, defines, run });
       if (native === null) return ended();
+      instance.builtFrom = builtFrom();
       instance.native = native.said;
       instance.display = display;
       const child = launch(
@@ -355,6 +358,11 @@ async function serve() {
       });
       child.once("exit", ended);
     }
+  }
+
+  /// What the files hold that only a new build picks up.
+  function builtFrom() {
+    return nativeSources(repo, ["pubspec.yaml"]);
   }
 
   /// Starts the app, or restarts it with the edits, on [settings]. Answers
@@ -390,6 +398,7 @@ async function serve() {
             ? "Your edit doesn't compile:"
             : `Flutter couldn't restart the app: ${restarted.message}`;
       } else if (app.exited) problem = "The app stopped:";
+      else if (!cold && Date.now() - loading > 180_000) problem = "The app isn't answering; down, then start again:";
       await sleep(50);
     }
     if (problem === null) lap(cold ? "app start" : "reload", loading);
@@ -415,7 +424,7 @@ async function serve() {
     return { id, out, log: path.join(out, "main.log") };
   }
 
-  const live = liveSession({ repo, load, newRun, settingsFor, app: () => app, words: () => appWords(app.output) });
+  const live = liveSession({ repo, load, builtFrom, newRun, settingsFor, app: () => app, words: () => appWords(app.output) });
 
   async function play({ script, account, keep, timeout }) {
     const begun = Date.now();
@@ -471,6 +480,7 @@ async function serve() {
         const what = url.pathname.slice("/control/".length);
         if (what !== "status") lastUse = Date.now();
         if (what === "status") {
+          const { tell } = JSON.parse(body);
           if (busy === null) await live.refresh();
           return reply(200, {
             up: true,
@@ -479,7 +489,7 @@ async function serve() {
             busy: busy !== null,
             running: busy,
             idleSeconds: Math.round((Date.now() - lastUse) / 1000),
-            live: live.status(),
+            live: live.status(tell === true && busy === null),
             convexDeployed: deployed === fingerprint(path.join(repo, "convex")) ? "current" : "older than convex/; the next run deploys it",
             lastRun,
             logs: { app: appLog, server: daemonLog },

@@ -77,6 +77,7 @@ void main() {
       {'typeText': 'secret'},
       {'typeInFocused': 'secret'},
       {'type': 'secret'},
+      {'typetext': 'secret'},
       {
         'path': [
           [1, 1],

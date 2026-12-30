@@ -18,9 +18,11 @@ Future<void> _live(DriveHost host) async {
 var _told = 0;
 
 /// Takes the step in [request], when it has one, and says how it went and
-/// what went wrong in the app since the last answer.
+/// what went wrong in the app since the last answer. A request that only asks
+/// whether the app is alive takes nothing from the answer after it.
 @visibleForTesting
 Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
+  if (request['alive'] == true) return {};
   if (request['keys']
       case {'fixed': final List fixed, 'patterns': final List patterns}) {
     _stableKeys =
@@ -28,26 +30,43 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
   }
   final earlier = _untold();
   String? failed;
-  var refused = false;
+  String? skipped;
   if (request['step'] case final Map<String, dynamic> step) {
     failed = _refusal(step);
-    refused = failed != null;
     if (failed == null) {
-      final failedBefore = _failedSteps;
+      final from = _entries.length;
       await _take(step);
-      if (_failedSteps > failedBefore) failed = _stepFailure(step);
+      failed = _said('FAIL', step, from);
+      skipped = _said('SKIP', step, from);
       await _settle(const Duration(seconds: 2));
     }
   }
+  final shown = switch (request['inspect']) {
+    null => null,
+    final asked => _screenNow(texts: asked == 'text'),
+  };
+  final view = PlatformDispatcher.instance.implicitView!;
+  final size = view.physicalSize / view.devicePixelRatio;
   return {
     'failed': failed,
-    'refused': refused,
+    'skipped': skipped,
+    'size': [size.width.round(), size.height.round()],
     'earlier': earlier,
     'errors': _untold(),
     'busy': _notStill(),
-    if (request['inspect'] case final asked?)
-      'inspect': _inspect(texts: asked == 'text'),
+    'inspect': shown,
   };
+}
+
+/// What is on screen. A screen that can't be read is an error like any other,
+/// so the answer still says how the step went.
+Map<String, Object?>? _screenNow({required bool texts}) {
+  try {
+    return _inspect(texts: texts);
+  } catch (error, stack) {
+    _log('FAIL reading the screen: $error @ ${_lines('$stack', 8, ' | ')}');
+    return null;
+  }
 }
 
 /// Why a live session never takes [step]. Nothing about it is logged.
@@ -56,6 +75,10 @@ String? _refusal(Map<String, dynamic> step) {
     return 'exit ends a script, and this is a live session; '
         'use tool/drive/app down';
   }
+  if (step.containsKey('afterChecks')) {
+    return 'afterChecks steps are taken when a script ends, and a live session '
+        'has no such end; take them as steps of their own';
+  }
   if (_types(step) && _passwordOnScreen()) {
     return 'a password field is on screen, and what is typed gets logged; '
         'sign in with {"signIn": true}';
@@ -63,11 +86,11 @@ String? _refusal(Map<String, dynamic> step) {
   return null;
 }
 
+/// Whether [value] is a step that types, even with its name misspelled.
 bool _types(Object? value) => switch (value) {
-      Map() => value.containsKey('typeText') ||
-          value.containsKey('typeInFocused') ||
-          value.containsKey('type') ||
-          value.values.any(_types),
+      Map() =>
+        value.keys.any((key) => '$key'.toLowerCase().startsWith('type')) ||
+            value.values.any(_types),
       List() => value.any(_types),
       _ => false,
     };
@@ -76,9 +99,11 @@ bool _passwordOnScreen() =>
     _elementOrNull((widget) => widget is EditableText && widget.obscureText) !=
     null;
 
-String? _stepFailure(Map<String, dynamic> step) {
-  final said = ' FAIL ${jsonEncode(_expand(step))}: ';
-  for (final line in _entries.reversed) {
+/// Why [step] ended as [outcome], from the log since [from]. Null when it
+/// didn't.
+String? _said(String outcome, Map<String, dynamic> step, int from) {
+  final said = ' $outcome ${jsonEncode(_expand(step))}: ';
+  for (final line in _entries.skip(from)) {
     final at = line.indexOf(said);
     if (at < 0) continue;
     return _withoutStack(line.substring(at + said.length))
@@ -89,6 +114,8 @@ String? _stepFailure(Map<String, dynamic> step) {
 
 final _wrong = RegExp(
   r'^\S+ (?:(FLUTTER-ERROR)|(MISPLACED)|REPORT (?:ERROR|WARN)|FAIL (?!\{)) ?(.*)$',
+  // Many of Flutter's own errors have line breaks.
+  dotAll: true,
 );
 
 List<Map<String, String>> _untold() {
@@ -110,7 +137,7 @@ List<Map<String, String>> _untold() {
   ];
 }
 
-String _withoutStack(String line) => line.split(RegExp(r' @ #0\s')).first;
+String _withoutStack(String line) => line.split(RegExp(r' @ (?:#0\s|$)')).first;
 
 /// Waits until nothing moves, or [longest] has passed.
 Future<void> _settle(Duration longest) async {
