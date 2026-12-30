@@ -20,6 +20,7 @@ final class _Control {
   /// The map's own drags and presses aren't controls; what floats over it is.
   var onMap = false;
   late String name;
+  var sight = _Sight.away;
 
   Rect get rect => _rectOf(box);
   Offset get at => rect.center;
@@ -41,13 +42,15 @@ final class _Control {
 }
 
 final class _Item {
-  _Item(this.kind, this.id, this.called, this.world, this.at);
+  _Item(this.kind, this.id, this.called, this.world, this.at, this.box);
   final String kind;
   final String id;
   final String called;
   final Offset world;
   final Offset? at;
+  final RenderObject? box;
   late String name;
+  var sight = _Sight.away;
 }
 
 final class _Screen {
@@ -57,7 +60,10 @@ final class _Screen {
   final covered = <_Control>[];
   final scopes = <String>[];
   final messages = <String>[];
+
+  /// The words a player can see, and those something is drawn over.
   final texts = <String>[];
+  final hiddenTexts = <String>[];
 
   /// Tooltips showing now. One goes when the mouse leaves what it is about.
   final tooltips = <Rect>[];
@@ -177,6 +183,8 @@ var _stableKeys = _StableKeys(const {}, const []);
 _Screen _readScreen() {
   final screen = _Screen();
   final made = <_Control>[];
+  final words = <({String text, RenderBox box, bool inMessage})>[];
+  final tooltips = <RenderObject>{};
 
   _Control make(Element element, RenderBox box, String role, _Around around) {
     final control = _Control(element, box, role, around.scope)
@@ -215,17 +223,18 @@ _Screen _readScreen() {
     }
     if ('${widget.runtimeType}' == '_DeferredLayout') {
       if (around.inTooltip) {
+        if (element.renderObject case final layer?) tooltips.add(layer);
         // Its layer fills the window; its words and their padding don't.
-        void words(Element element) {
+        void padded(Element element) {
           if (element.widget is! RichText) {
-            return element.visitChildElements(words);
+            return element.visitChildElements(padded);
           }
           if (_boxOf(element) case final box?) {
             screen.tooltips.add(_rectOf(box).inflate(12));
           }
         }
 
-        words(element);
+        padded(element);
         return;
       }
       final scope = around.inMenuItem ? 'submenu' : 'menu';
@@ -423,24 +432,18 @@ _Screen _readScreen() {
               widget.onHorizontalDragUpdate != null ||
               widget.onVerticalDragUpdate != null:
         own('area', can: ['drag']);
-      case Text():
-        final text =
-            (widget.data ?? widget.textSpan?.toPlainText() ?? '').trim();
-        if (text.isNotEmpty && _seen(box)) {
-          next.owner?.texts.add(text);
-          if (_scrolledAway(box)) return;
-          screen.texts.add(text);
-          if (next.inMessage) screen.messages.add(text);
+      case Text() || RichText():
+        final text = switch (widget) {
+          Text(:final data, :final textSpan) =>
+            data ?? textSpan?.toPlainText() ?? '',
+          RichText(:final text) => text.toPlainText(),
+          _ => '',
         }
-        return;
-      case RichText():
-        final text = widget.text.toPlainText().trim();
+            .trim();
         // An icon is a RichText of one private character.
         if (text.isNotEmpty && text.runes.first < 0xE000 && _seen(box)) {
           next.owner?.texts.add(text);
-          if (_scrolledAway(box)) return;
-          screen.texts.add(text);
-          if (next.inMessage) screen.messages.add(text);
+          words.add((text: text, box: box, inMessage: next.inMessage));
         }
         return;
       default:
@@ -452,7 +455,20 @@ _Screen _readScreen() {
   WidgetsBinding.instance.rootElement
       ?.visitChildElements((child) => visit(child, const _Around()));
 
+  final drawn = _Drawn(tooltips);
+  for (final (:text, :box, :inMessage) in words) {
+    final sight = drawn.sightOf(box);
+    if (sight == _Sight.covered) screen.hiddenTexts.add(text);
+    if (sight != _Sight.shown) continue;
+    screen.texts.add(text);
+    if (inMessage) screen.messages.add(text);
+  }
   screen.items = _itemsOnPage();
+  for (final item in screen.items) {
+    if ((item.box, item.at) case (final box?, final at?)) {
+      item.sight = drawn.sightOf(box, at: at);
+    }
+  }
   screen.page ??= [
     for (final control in made)
       if (control.role == 'row' && control.state.contains('selected'))
@@ -462,6 +478,7 @@ _Screen _readScreen() {
     if (control.can.isEmpty && !control.state.contains('disabled')) continue;
     if (!_seen(control.box) || _backdrop(control)) continue;
     if (control.onMap && control.label == null && control.key == null) continue;
+    control.sight = drawn.sightOf(control.box);
     final press = _pressAt(control) || _underTooltip(control.at, screen);
     (press ? screen.controls : screen.covered).add(control);
   }
@@ -507,26 +524,6 @@ bool _seen(RenderBox box) {
       .overlaps(Offset.zero & window.physicalSize / window.devicePixelRatio);
 }
 
-/// Whether something around [box], such as a list it was scrolled out of,
-/// clips away too much to read it. A list keeps the rows just outside it.
-bool _scrolledAway(RenderBox box) {
-  final whole = _rectOf(box);
-  final (width, height) =
-      (math.min(whole.width / 2, 10), math.min(whole.height / 2, 10));
-  var shown = whole;
-  RenderObject child = box;
-  for (var parent = box.parent; parent != null; parent = parent.parent) {
-    if (parent.describeApproximatePaintClip(child) case final clip?) {
-      shown = shown.intersect(
-        MatrixUtils.transformRect(parent.getTransformTo(null), clip),
-      );
-      if (shown.width < width || shown.height < height) return true;
-    }
-    child = parent;
-  }
-  return false;
-}
-
 bool _underTooltip(Offset at, _Screen screen) =>
     screen.tooltips.any((tooltip) => tooltip.contains(at));
 
@@ -534,6 +531,17 @@ bool _underTooltip(Offset at, _Screen screen) =>
 Future<Offset> _reach(String name) async {
   final screen = _readScreen();
   final at = _find(name, on: screen);
+  if (_matching(name, screen) case [final control]) {
+    final twins = _pick(name, screen, screen.covered)
+        .where((twin) => twin.sight != _Sight.away);
+    if (twins.isNotEmpty) {
+      _notes.add(
+        'there ${twins.length == 1 ? 'is another' : 'are ${twins.length} more'}'
+        ' called $name, covered; this one is '
+        '${_scopeOf(control, screen) ?? 'on the page'}',
+      );
+    }
+  }
   if (!_underTooltip(at, screen)) return at;
   await _hover(at);
   try {
@@ -547,11 +555,38 @@ Future<Offset> _reach(String name) async {
   return _find(name);
 }
 
+/// What the answer to a step says besides how it went.
+final _notes = <String>{};
+
+/// Whether a right click on [name] opens nothing, as far as the widgets around
+/// it say.
+void _noteNoMenu(String name) {
+  final control = _matching(name, _readScreen()).singleOrNull;
+  if (control == null || control.can.contains('rtap')) return;
+  var menu = false;
+  control.element.visitAncestorElements((element) {
+    menu = switch (element.widget) {
+      ContextMenuRegion() => true,
+      GestureDetector(
+        :final onSecondaryTap,
+        :final onSecondaryTapDown,
+        :final onSecondaryTapUp
+      ) =>
+        (onSecondaryTap ?? onSecondaryTapDown ?? onSecondaryTapUp) != null,
+      _ => false,
+    };
+    return !menu;
+  });
+  if (!menu) _notes.add('$name has no right-click menu');
+}
+
+bool _reaches(RenderObject target, Offset at) =>
+    takesTheTap(target, at) || takesTheTapBelow(target, at);
+
 /// Whether a press at the middle of [control] reaches it, or would if it
 /// weren't disabled.
 bool _pressAt(_Control control) =>
-    takesTheTap(control.box, control.at) ||
-    takesTheTapBelow(control.box, control.at) ||
+    _reaches(control.box, control.at) ||
     control.state.contains('disabled') && isOnTop(control.box, control.at);
 
 String? _tileName(Object data) => switch (data) {
@@ -577,6 +612,23 @@ List<_Item> _itemsOnPage() {
         corners.reduce((a, b) => a + b) / corners.length.toDouble(),
       ),
   };
+  final boxes = <String, RenderObject>{};
+  void visit(Element element) {
+    if (element.widget.key case ValueKey<String>(:final value)
+        when value.startsWith('entity-')) {
+      if (element.findRenderObject() case final box?) {
+        final id = value.substring(7);
+        // While pages change, an item can have a copy for the move.
+        boxes[id] = box;
+        boxes.putIfAbsent(pageCopyRoot(id), () => box);
+      }
+      return;
+    }
+    element.visitChildElements(visit);
+  }
+
+  _elementOrNull((widget) => widget is InteractiveMap)
+      ?.visitChildElements(visit);
   String agent(AgentType type) => AgentData.agents[type]?.name ?? type.name;
   final items = [
     for (final item in _placedItems())
@@ -599,6 +651,7 @@ List<_Item> _itemsOnPage() {
         },
         item.position,
         drawn[item.id],
+        boxes[item.id],
       ),
     for (final link in c.read(lineUpProvider).links)
       _Item(
@@ -608,6 +661,7 @@ List<_Item> _itemsOnPage() {
         c.read(lineUpProvider).originById(link.originId)?.agent.position ??
             Offset.zero,
         drawn[link.id] ?? drawn[link.originId],
+        boxes[link.id] ?? boxes[link.originId],
       ),
   ];
   for (final item in items) {
@@ -633,18 +687,11 @@ String _asLabel(String label) =>
 _Control? _rowOf(_Control control, List<_Control> all) {
   if (control.row) return null;
   for (final row in all) {
-    if (row.row && _within(control.box, row.box) && row.label != null) {
+    if (row.row && isWithin(control.box, row.box) && row.label != null) {
       return row;
     }
   }
   return null;
-}
-
-bool _within(RenderObject inner, RenderObject outer) {
-  for (RenderObject? at = inner; at != null; at = at.parent) {
-    if (identical(at, outer)) return true;
-  }
-  return false;
 }
 
 /// Gives every control the shortest name only it has.
@@ -670,12 +717,7 @@ void _nameControls(_Screen screen) {
 
 List<String> _namesOf(_Control control, _Screen screen) {
   final label = control.label;
-  final scope = switch (control.scope) {
-    null || '' => _rowOf(control, screen.controls) == null
-        ? null
-        : 'row:${_rowOf(control, screen.controls)!.label}',
-    final scope => scope,
-  };
+  final scope = _scopeOf(control, screen);
   final floating = control.scope != null && control.scope != '';
   return [
     if (control.key case final key?) ...[
@@ -754,14 +796,33 @@ Offset _find(String name, {_Screen? on}) {
   if (RegExp(r'^(at|map):(-?[\d.]+),(-?[\d.]+)$').firstMatch(name)
       case final match?) {
     final point = Offset(double.parse(match[2]!), double.parse(match[3]!));
-    return match[1] == 'at' ? point : _canvasPointOnScreen(point);
+    if (match[1] == 'at') return point;
+    final at = _canvasPointOnScreen(point);
+    if (_reaches(_renderOf<InteractiveMap>(), at)) return at;
+    throw StateError(
+      'a press at $name does not reach the map: ${whyNotTapped(at)}',
+    );
   }
   final items = [
     for (final item in screen.items)
       if (item.name == name || 'item:${item.id}' == name) item,
   ];
   if (items case [final item]) {
-    return item.at ?? (throw StateError('$name is on the page but not drawn'));
+    final (box, at) = (item.box, item.at);
+    if (box == null || at == null) {
+      throw StateError('$name is on the page but not drawn');
+    }
+    if (_reaches(box, at)) return at;
+    final over = [
+      for (final other in screen.items)
+        if (other.box case final box? when _reaches(box, at)) other.name,
+    ].firstOrNull;
+    throw StateError(
+      over == null
+          ? '$name is there, but a press at its middle does not reach it: '
+              '${whyNotTapped(at)}'
+          : '$name is under $over, which takes a press at its middle',
+    );
   }
   final alike = [
     for (final item in screen.items)
@@ -792,53 +853,36 @@ Offset _find(String name, {_Screen? on}) {
 String _several(String name, List<String> names) =>
     '${names.length} things are called $name: ${names.join(' | ')}';
 
+/// Names on screen with [name] in them.
 List<String> _closeTo(String name, _Screen screen) {
   String plain(String text) =>
       text.toLowerCase().replaceAll(RegExp(r'^\w+::?|@\d+$'), '');
-  int apart(String a, String b) {
-    var row = [for (var i = 0; i <= b.length; i++) i];
-    for (var i = 1; i <= a.length; i++) {
-      final above = row;
-      row = [i];
-      for (var j = 1; j <= b.length; j++) {
-        row.add([
-          above[j] + 1,
-          row[j - 1] + 1,
-          above[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1),
-        ].reduce(math.min));
-      }
-    }
-    return row.last;
-  }
-
   final wanted = plain(name);
-  final all = [
-    for (final control in screen.controls) control.name,
-    for (final item in screen.items) item.name,
-  ];
-  final scored = [
-    for (final other in all)
-      (
-        other,
-        plain(other).contains(wanted) ? 0 : apart(wanted, plain(other)),
-      ),
-  ]..sort((a, b) => a.$2.compareTo(b.$2));
   return [
-    for (final (other, distance) in scored.take(3))
-      if (distance <= math.max(2, wanted.length ~/ 3)) other,
-  ];
+    for (final other in [
+      for (final control in screen.controls) control.name,
+      for (final item in screen.items) item.name,
+    ])
+      if (plain(other).contains(wanted)) other,
+  ].take(3).toList();
 }
 
-/// Whether [name] is a control, an item, a message or any other text on
-/// screen.
-bool _shows(String name) {
+/// Whether a player sees [name]: a control, an item, a message or any other
+/// text. One that takes no press now, such as behind a dialog's shade, is
+/// still seen.
+_Sight _sightOf(String name) {
   final screen = _readScreen();
-  return _matching(name, screen).isNotEmpty ||
-      screen.items.any((item) =>
-          item.name == name || '${item.kind}:${item.called}' == name) ||
-      screen.texts.contains(
-        name.startsWith('label:') ? name.substring(6) : name,
-      );
+  final text = name.startsWith('label:') ? name.substring(6) : name;
+  final found = {
+    if (_matching(name, screen).isNotEmpty) _Sight.shown,
+    for (final control in _pick(name, screen, screen.covered)) control.sight,
+    for (final item in screen.items)
+      if (item.name == name || '${item.kind}:${item.called}' == name)
+        item.sight,
+    if (screen.texts.contains(text)) _Sight.shown,
+    if (screen.hiddenTexts.contains(text)) _Sight.covered,
+  };
+  return _Sight.values.firstWhere(found.contains, orElse: () => _Sight.away);
 }
 
 /// The frozen contract, version 1.

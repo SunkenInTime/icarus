@@ -131,7 +131,7 @@ export function liveSession({ repo, load, builtFrom, newRun, settingsFor, app, w
     live.size = answer.size;
     const before = live.screen;
     live.screen = answer.inspect;
-    return { failed: answer.failed, skipped: answer.skipped, errors: keep(answer.errors, said), busy: answer.busy, changed: changes(before, answer.inspect) };
+    return { failed: answer.failed, skipped: answer.skipped, notes: answer.notes ?? [], errors: keep(answer.errors, said), busy: answer.busy, changed: changes(before, answer.inspect) };
   }
 
   /// What is on screen, by the frozen contract: version 1.
@@ -146,7 +146,7 @@ export function liveSession({ repo, load, builtFrom, newRun, settingsFor, app, w
     live.screen = answer.inspect;
     const { v, ...screen } = answer.inspect;
     const untold = live.errors.length - live.told;
-    return { v, code: { state: code().state, loadedBy: "restart", doubts: [] }, ...screen, errors: live.errors, untold };
+    return { v, code: { ...code(), loadedBy: "restart", doubts: [] }, ...screen, errors: live.errors, untold };
   }
 
   /// Takes [steps] in order. Stops at the first that fails or breaks

@@ -35,6 +35,7 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
     failed = _refusal(step);
     if (failed == null) {
       final from = _entries.length;
+      _notes.clear();
       await _take(step);
       failed = _said('FAIL', step, from);
       skipped = _said('SKIP', step, from);
@@ -50,6 +51,7 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
   return {
     'failed': failed,
     'skipped': skipped,
+    'notes': [..._notes],
     if (request['steps'] == true) 'steps': [..._stepHandlers.keys],
     'size': [size.width.round(), size.height.round()],
     'earlier': earlier,
