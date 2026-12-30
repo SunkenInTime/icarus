@@ -283,6 +283,9 @@ async function serve() {
           env: {
             // The build keeps large files there.
             TMPDIR: undefined,
+            // flutter is a bash script, and bash runs this file before any
+            // script. An agent's machine can use it to set DISPLAY again.
+            BASH_ENV: undefined,
             DISPLAY: `:${String(number).trim()}`,
             GDK_BACKEND: "x11",
             WAYLAND_DISPLAY: "",
