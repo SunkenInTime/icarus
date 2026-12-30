@@ -58,6 +58,9 @@ final class _Screen {
 
   /// There, but a press at the middle would not reach them.
   final covered = <_Control>[];
+
+  /// Where a press closes what is open, when a layer around it waits for one.
+  Offset? closes;
   final scopes = <String>[];
   final messages = <String>[];
 
@@ -475,7 +478,11 @@ _Screen _readScreen() {
   ].firstOrNull;
   for (final control in made) {
     if (control.can.isEmpty && !control.state.contains('disabled')) continue;
-    if (!_seen(control.box) || _backdrop(control)) continue;
+    if (!_seen(control.box)) continue;
+    if (_backdrop(control)) {
+      screen.closes ??= _freePoint(control);
+      continue;
+    }
     if (control.onMap && control.label == null && control.key == null) continue;
     control.sight = drawn.sightOf(control.box);
     final press = _pressAt(control) || _underTooltip(control.at, screen);
@@ -512,6 +519,21 @@ bool _backdrop(_Control control) {
       control.key == null &&
       rect.width >= size.width &&
       rect.height >= size.height * 0.9;
+}
+
+/// A point at which a press gets to [backdrop], near the edge of the window.
+Offset? _freePoint(_Control backdrop) {
+  final rect = backdrop.rect;
+  for (final down in [0.97, 0.5, 0.75, 0.25]) {
+    for (final across in [0.5, 0.25, 0.75, 0.03]) {
+      final at = Offset(
+        (rect.left + rect.width * across).roundToDouble(),
+        (rect.top + rect.height * down).roundToDouble(),
+      );
+      if (_reaches(backdrop.box, at)) return at;
+    }
+  }
+  return null;
 }
 
 String _hex(Color color) =>
@@ -951,6 +973,10 @@ Map<String, Object?> _inspect({bool texts = false}) {
     'screen': {
       'route': screen.route,
       'scopes': screen.scopes,
+      'closes': switch (screen.closes) {
+        final at? => 'at:${at.dx.round()},${at.dy.round()}',
+        null => null,
+      },
       'strategy': open
           ? {
               'name': strategy!.strategyName,

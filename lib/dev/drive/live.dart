@@ -42,9 +42,10 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
     _notes.clear();
     failed = _refusal(step);
     if (failed == null) {
-      settles = true;
+      settles = request['settle'] != false;
+      if (request['still'] == true) await _settle(const Duration(seconds: 2));
       final from = _entries.length;
-      await _take(step);
+      if (await _awaited(request['awaits'], step)) await _take(step);
       failed = _said('FAIL', step, from);
       skipped = _said('SKIP', step, from);
     }
@@ -73,6 +74,21 @@ Future<Map<String, Object?>> answerLive(Map<String, dynamic> request) async {
     'busy': _notStill(),
     'inspect': shown,
   };
+}
+
+/// Waits for the [names] that [step] uses. A replay is quicker than whoever
+/// recorded it, who had looked before pressing.
+Future<bool> _awaited(Object? names, Map<String, dynamic> step) async {
+  try {
+    for (final name in names as List? ?? const []) {
+      await _waitShows(name as String, 10);
+    }
+    return true;
+  } catch (error) {
+    _failedSteps++;
+    _log('FAIL ${jsonEncode(_expand(step))}: $error');
+    return false;
+  }
 }
 
 /// What [step] does that no player can: it changes something without the

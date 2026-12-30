@@ -444,14 +444,21 @@ async function serve() {
     return first;
   }
 
-  /// A new account with the library [account] starts with, by its login.
+  /// A new account, by its login, which is [filled] with the library
+  /// [account] starts with while the app starts.
   let copies = 1;
-  async function freshCopy(account) {
-    const login = `${account}+${++copies}`;
-    await serverReady;
-    deployIfChanged();
-    if (account === "player") await seedLibrary(backend, issuer, login, copies);
-    return login;
+  function freshCopy(account) {
+    const n = ++copies;
+    const login = `${account}+${n}`;
+    const fill = async () => {
+      await serverReady;
+      deployIfChanged();
+      if (account === "player") await seedLibrary(backend, issuer, login, n);
+    };
+    const filled = fill();
+    // Whoever waits for it hears of a failure.
+    filled.catch(() => {});
+    return { login, filled };
   }
 
   function newestRecording() {
@@ -554,6 +561,7 @@ async function serve() {
           if (what === "do") return replyShown(await live.take(asked));
           if (what === "reload") return replyShown(await live.reload(asked));
           if (what === "replay") return replyShown(await live.replay(asked));
+          if (what === "record") return reply(200, await live.forget());
           if (what === "inspect") return replyShown(await live.inspect(asked));
           const result = await play(asked);
           lastRun = { log: result.log, clean: result.clean };
