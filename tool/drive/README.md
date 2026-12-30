@@ -139,6 +139,11 @@ SCRIPT it signs in, opens a strategy and takes a shot of each. It doesn't run
 while a live session is open. Commit a script only when `acceptance.json` will
 run it nightly.
 
+It is the better choice when you already have one and need no before pictures: a
+single pass through the editor takes it about a second less than a replay, which
+moves the mouse for real. For anything else the live session is quicker, most of
+all for a second look or the next task.
+
 ## Every other run
 
 A driver build is the desktop or web app with `lib/dev/drive/drive.dart`
