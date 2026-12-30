@@ -440,8 +440,7 @@ _Screen _readScreen() {
           _ => '',
         }
             .trim();
-        // An icon is a RichText of one private character.
-        if (text.isNotEmpty && text.runes.first < 0xE000 && _seen(box)) {
+        if (text.isNotEmpty && !_isIcon(text) && _seen(box)) {
           next.owner?.texts.add(text);
           words.add((text: text, box: box, inMessage: next.inMessage));
         }
@@ -517,6 +516,12 @@ bool _backdrop(_Control control) {
 
 String _hex(Color color) =>
     (color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0');
+
+/// Icons are drawn as text, with characters from Unicode's private ranges.
+bool _isIcon(String text) => switch (text.runes.first) {
+      >= 0xE000 && <= 0xF8FF || >= 0xF0000 => true,
+      _ => false,
+    };
 
 bool _seen(RenderBox box) {
   final window = WidgetsBinding.instance.platformDispatcher.implicitView!;
