@@ -42,15 +42,14 @@ what a script checks:
       9 of 9 steps from a new account, no set-up steps, no jumps
 
 For the PR you have `before.png` and `after.png` from the live session, and the
-CLEAN line. The replay's own `before` shows your new code.
+CLEAN line. The replay's own `before` shows your new code. When the change
+touches a strategy, open it: the line then ends
+`equal to the server's copy: 'Full board'`. Finish with `tool/drive/app down`.
 
 **When you know what to expect, skip the middle.** Take the before pictures,
 edit, and run `replay` at once. It does the same steps from a fresh start on the
 new code, so its pictures are the after pictures, and one run gives you both
 them and the proof. Use `reload` when you want to try things.
- When the change
-touches a strategy, open it: the line then ends
-`equal to the server's copy: 'Full board'`. Finish with `tool/drive/app down`.
 
 ### Commands
 
